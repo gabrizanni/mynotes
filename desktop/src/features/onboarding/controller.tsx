@@ -27,6 +27,7 @@ import {
   type StepId,
 } from "./model";
 import { browserStorage, loadRecord, saveRecord } from "./storage";
+import { prepareAssistant } from "./assistantSetup";
 
 export interface QueueState {
   running: OpId | null;
@@ -268,7 +269,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const startSetup = useCallback(
     async (provider: Provider) => {
       try {
-        await rpc.call("setup.run", { provider });
+        await prepareAssistant(rpc, provider);
         setPollKey((key) => key + 1);
         return true;
       } catch {
