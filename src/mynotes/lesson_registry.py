@@ -259,11 +259,15 @@ def _revision(ws, old, row):
         if alias not in row['aliases']:
             row['aliases'].append(alias)
         row.setdefault('source_number', old['number'])
-    if row.get('revision_required') and row.get('review_original') == row['number'] and old['course'] == row['course']:
+    if row.get('revision_required') and (row.get('review_course', old['course']), row.get('review_original')) == (row['course'], row['number']):
         row['revision_required'] = False
         row.pop('review_original', None)
-    elif row.get('revision_required') or row['transcript_ids'] or any((ws.runs_dir / key).exists() for key in (before, after) if key):
+        row.pop('review_course', None)
+    # A first number renumbers nothing: earlier notes exist only after another number, or in the folder of the new one.
+    elif (row.get('revision_required') or row['transcript_ids'] and (before or row.get('detached'))
+          or any((ws.runs_dir / key).exists() for key in (before, after) if key)):
         row.setdefault('review_original', old['number'])
+        row.setdefault('review_course', old['course'])
         row['revision_required'] = True
 
 
@@ -510,7 +514,8 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
             'date': sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
             'not_recorded': False, 'hidden': False, 'revision_required': False, 'course': None, 'number': None,
         }
-        destination.update(hidden=False, course=None, number=None, detached=True)
+        destination.update(hidden=False, detached=destination.get('detached') or any(map(lecture_key, sources)))
+        destination.update(course=None, number=None)
         rows[identifier] = destination
         if destination in sources:
             save(ws, value)
@@ -613,6 +618,7 @@ def action(ws, payload):
         if action == 'review-sources':
             row['revision_required'] = False
             row.pop('review_original', None)
+            row.pop('review_course', None)
     elif action == 'move-transcript':
         transcript = payload.get('transcript')
         target = rows.get(payload.get('target'))

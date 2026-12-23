@@ -427,6 +427,26 @@ def test_restore_original_number_clears_review_guard(setup):
     lessons.assert_generation_allowed(ws,row['course'],1)
 
 
+def test_only_audio_detached_from_a_numbered_lesson_asks_for_a_review(setup, tmp_path):
+    from test_recording_library import transcribe
+    ws, folder, _ = setup
+    code = course(ws)
+    identifier = sources.import_audio(ws, [str(audio(tmp_path / 'outside'))])['imported'][0]['recording_id']
+    transcribe(ws, identifier)
+    row = next(iter(lessons.snapshot(ws)['lessons'].values()))
+    lessons.move_audio(ws, identifier, None)
+
+    def number(value):
+        payload = {'action': 'update', 'id': row['id'], 'patch': {'course': code, 'number': value}}
+        token = lessons.update_lesson(ws, {**payload, 'preview': True})['token']
+        lessons.update_lesson(ws, {**payload, 'token': token})
+        return lessons.load(ws)['lessons'][row['id']]['revision_required']
+
+    assert number(3) is False
+    lessons.move_audio(ws, identifier, None)
+    assert number(4) is True
+
+
 def test_single_file_retry_keeps_lesson_visible(setup,tmp_path):
     ws,folder,_=setup;source=audio(tmp_path/'outside');code=course(ws)
     sources.import_audio(ws,[str(source)],course=code,lesson=1)
