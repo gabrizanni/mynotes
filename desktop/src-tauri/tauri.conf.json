@@ -45,6 +45,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../../LICENSE": "licenses/LICENSE",
+      "../../THIRD_PARTY_NOTICES.md": "licenses/THIRD_PARTY_NOTICES.md",
+      "../THIRD_PARTY.md": "licenses/THIRD_PARTY.md",
+      "../src/assets/fonts/eb-garamond/OFL.txt": "licenses/fonts/eb-garamond-OFL.txt",
+      "../src/assets/fonts/figtree/OFL.txt": "licenses/fonts/figtree-OFL.txt",
+      "../src/assets/fonts/jetbrains-mono/OFL.txt": "licenses/fonts/jetbrains-mono-OFL.txt"
+    },
     "linux": {
       "deb": {
         "section": "education"
