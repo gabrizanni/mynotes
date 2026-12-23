@@ -88,11 +88,16 @@ def test_one_joint_write_delivers_and_reopens_without_model(tmp_path,monkeypatch
     assert notes_run.run_notes(ws,'OPS',resume=result['batch_id'])['reused']
     assert calls==[1]
     assert len(renders)==len(set(renders)), 'Same document rendered twice'
-    # Publication must verify the actual stream, not assume a decoded outer JSON is SUCCESS.
+    # Publication must verify the actual stream. A provider error after the
+    # complete answer does not undo it; an answer that cannot be read does.
     from mynotes.publication import _load_candidate,PublicationError
     attempt=next(ws.runs_dir.glob('_batches/*/generation-checkpoints/*/provider-attempts/*.json'))
     record=json.loads(attempt.read_text());events=[json.loads(line) for line in record['stdout'].splitlines()]
     events[-1]['result']['status']='ERROR'
+    record['stdout']='\n'.join(json.dumps(event) for event in events)
+    attempt.write_text(json.dumps(record))
+    assert _load_candidate(ws,'OPS-L01')
+    events[-1]['result']['response']=events[-1]['result']['response'][:-40]
     record['stdout']='\n'.join(json.dumps(event) for event in events)
     attempt.write_text(json.dumps(record))
     with pytest.raises(PublicationError,match='transport'):_load_candidate(ws,'OPS-L01')
@@ -293,23 +298,26 @@ def test_minor_recap_language_issue_delivers_with_comment_not_model_repair(tmp_p
             assert 'riepilogo' in doc.read('word/comments.xml').decode()
 
 
-def test_local_inspection_failure_preserves_successful_writing_for_resume(tmp_path,monkeypatch):
-    from mynotes import notes_run
+def test_unobserved_figure_is_delivered_as_a_point_to_review(tmp_path,monkeypatch):
+    from mynotes import notes_run,publication,batch_documents
     ws=prepared(tmp_path);cfg=ws.configuration_store().load()
     cfg['providers']['configured']['agy']={'model':'gemini-test','effort':'medium'};ws.configuration_store().save(cfg)
     def unobserved(result,request):
         result['lessons'][0]['notes']['visual_decisions']=[{'evidence_id':'S001','decision':'include','inspected':True,'reason':'Unobserved test figure'}]
     calls=[];install(monkeypatch,calls,transform=unobserved)
+    monkeypatch.setattr(publication,'_render_and_validate',fake_render)
+    monkeypatch.setattr(batch_documents,'_render_and_validate',fake_render)
     result=notes_run.run_notes(ws,'OPS',[1,2],provider='agy')
-    assert result['status']=='NEEDS_REVIEW'
+    assert result['status']=='COMPLETED_WITH_WARNINGS',result.get('problem')
     attempts=list(ws.runs_dir.glob('_batches/*/generation-checkpoints/*/provider-attempts/*.json'))
     assert len(attempts)==1
     record=json.loads(attempts[0].read_text())
     assert record['error'] is None and record['envelope']['status']=='SUCCESS'
     assert list(ws.runs_dir.glob('_batches/*/generation-checkpoints/*/returned-writing-*.json'))
-    again=notes_run.run_notes(ws,'OPS',resume=result['batch_id'])
-    assert again['status']=='NEEDS_REVIEW' and calls==[1]
-    assert not list(ws.runs_dir.glob('OPS-L*/lecture_notes.candidate.json'))
+    # The synthetic source has no image: nothing is claimed as inspected.
+    note=json.loads((ws.runs_dir/'OPS-L01/lecture_notes.candidate.json').read_text())['notes']
+    assert not any(v['decision']=='include' for v in note['visual_decisions'])
+    assert notes_run.run_notes(ws,'OPS',resume=result['batch_id'])['reused'] and calls==[1]
 
 
 def test_provided_video_links_are_preserved_locally_not_invented_as_a_lecture(tmp_path):
@@ -366,8 +374,9 @@ def test_native_heading_alias_is_normalized_without_rewriting_content():
     assert block=={'kind':'heading','text':'Source concept','level':3,'evidence_ids':['S001']}
     assert receipt['transformations'][0]['kind']=='heading_text_alias'
     assert raw['lessons'][0]['notes']['blocks'][0]['heading']=='Source concept'
+    # Two different titles are returned untouched, never a reason to lose the lesson.
     raw['lessons'][0]['notes']['blocks'][0]['text']='Conflicting concept'
-    with pytest.raises(ProviderError,match='Conflicting'):_transport_normalization(raw,contract,provider='agy')
+    assert _transport_normalization(raw,contract,provider='agy')[0]==raw
 
 
 def test_joint_clarification_can_cite_both_transcripts_without_copying_input(tmp_path,monkeypatch):
@@ -403,16 +412,21 @@ def test_joint_clarification_can_cite_both_transcripts_without_copying_input(tmp
 
 
 def test_foreign_clarification_does_not_prove_the_owner_taught_a_slide(tmp_path,monkeypatch):
-    from mynotes import notes_run
+    from mynotes import notes_run,publication,batch_documents
     ws=prepared(tmp_path);cfg=ws.configuration_store().load()
     cfg['providers']['configured']['agy']={'model':'gemini-test','effort':'medium'};ws.configuration_store().save(cfg)
     def foreign_proof(result,request):
         result['organization'][0]['evidence_ids']=[i for i in request.batch_context['lesson_evidence']['OPS-L02'] if i.startswith('T')]
     calls=[];install(monkeypatch,calls,transform=foreign_proof)
+    monkeypatch.setattr(publication,'_render_and_validate',fake_render)
+    monkeypatch.setattr(batch_documents,'_render_and_validate',fake_render)
     result=notes_run.run_notes(ws,'OPS',[1,2],provider='agy')
-    assert result['status'] in {'FAILED','NEEDS_REVIEW'} and calls==[1]
-    assert 'transcript' in json.dumps(result.get('problem')).lower()
-    assert not list(ws.runs_dir.glob('OPS-L*/lecture_notes.candidate.json'))
+    assert result['status'] in {'COMPLETED','COMPLETED_WITH_WARNINGS'},result.get('problem')
+    assert calls==[1]
+    candidate=json.loads((ws.runs_dir/'OPS-L01/lecture_notes.candidate.json').read_text())
+    page=next(c for k,c in candidate['slide_ownership'].items() if k.endswith(':page:1'))
+    # The page is kept, labelled as slide material and never as taught.
+    assert page['status']=='supplement' and page['uses']['OPS-L01']['evidence_ids']==[]
 
 
 def test_standard_keeps_foreign_page_recall_without_another_image_decision(tmp_path,monkeypatch):

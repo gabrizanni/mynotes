@@ -88,25 +88,6 @@ def project(request, notes, *, access=None, preview_sheets=None):
     return common_project(request, notes, access=access, preview_sheets=sheets, eligible_pages=eligible)
 
 
-def validate_supplement(note, identifier, evidence):
-    """Preserve the authored topic order, allowing several sources in one block.
-
-    PDF neighbours are not narrative anchors. A real narrative explanation is
-    still required; headings, recalls and footers never manufacture coverage.
-    """
-    from .note_assembly import NARRATIVE
-    positions = [i for i,b in enumerate(note['blocks']) if b['kind'] in NARRATIVE
-                 and b.get('coverage_role') in {'full','supplement','new_insight'}
-                 and identifier in b.get('evidence_ids', [])]
-    if not positions:
-        source = evidence[identifier]
-        references = [i for i,b in enumerate(note['blocks']) if identifier in b.get('evidence_ids', [])]
-        raise ProviderError(f"NEEDS_CONTENT_REVIEW: supplementary source {identifier} "
-                            f"({source.get('source_file')}, page {source.get('page')}) has no substantive explanation; "
-                            f"reference-only block indices: {references}. Saved writing preserved; no regeneration.")
-    return positions
-
-
 def narrative_placements(notes, ownership):
     """Record source-bound topic anchors without imposing PDF page order."""
     from .note_assembly import NARRATIVE

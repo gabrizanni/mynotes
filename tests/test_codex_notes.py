@@ -40,16 +40,6 @@ def test_non_page_s_sources_remain_cited_without_invented_ownership(tmp_path):
     assert raw == original
 
 
-def test_supplement_allows_shared_block_and_narrative_order():
-    note = {'blocks': [dict(kind='recap', evidence_ids=['S001']),
-                       dict(kind='paragraph', coverage_role='supplement', evidence_ids=['S003','S001']),
-                       dict(kind='heading', evidence_ids=['S001'])]}
-    assert codex_notes.validate_supplement(note, 'S001', {}) == [1]
-    note['blocks'][1]['coverage_role'] = 'reference'
-    with pytest.raises(ProviderError, match='NEEDS_CONTENT_REVIEW.*source.pdf.*reference-only'):
-        codex_notes.validate_supplement(note, 'S001', {'S001':dict(source_file='source.pdf',page=3)})
-
-
 def test_joint_transport_uses_stdin_compact_schema_previews_and_requested_settings(tmp_path, monkeypatch):
     req = request(tmp_path)
     monkeypatch.setattr('mynotes.providers.provider_executable', lambda _: '/synthetic/codex')

@@ -239,9 +239,52 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
     return None, None
 
 
+def saved_answer(record, request):
+    """The complete notes inside one retained attempt, or None.
+
+    Reading them again costs nothing; writing the lesson again costs quota.
+    """
+    try:
+        provider=record['requested']['provider']
+        if provider=='codex':
+            from .codex_notes import certified
+            return certified(record,request)
+        if record.get('envelope',{}).get('transport')=='agy_joint_v1':
+            from .simple_notes import certified
+            return certified(record,request)
+        if provider=='claude' and record['requested']==asdict(request.requested):
+            from .providers import _normalize_transport_notes
+            envelope=record.get('envelope') or json.loads(record['stdout'])
+            notes=envelope.get('structured_output')
+            if isinstance(notes,dict) and notes.get('lessons'):
+                return _normalize_transport_notes(notes,request.response_schema)
+    except (ProviderError,ValueError,KeyError,TypeError,AttributeError):
+        pass
+    return None
+
+
+def recovered_attempt(group_dir, request):
+    """A complete answer whose job stopped before it was accepted, or None."""
+    attempts=sorted((group_dir/'provider-attempts').glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
+    for path in attempts:
+        try:
+            record=json.loads(path.read_text())
+        except (OSError,ValueError):
+            continue
+        notes=saved_answer(record,request) if isinstance(record,dict) and record.get('requested') else None
+        if notes is not None:
+            usage=(record.get('envelope') or {}).get('usage')
+            return ProviderResponse(notes,request.requested.provider,'','',usage if isinstance(usage,dict) else {},str(path))
+    return None
+
+
 def certify_response(response,request,root):
     if not response.attempt_path or not Path(response.attempt_path).is_absolute():return response
     record=json.loads(Path(response.attempt_path).read_text())
+    if request.batch_context.get('progressive_protocol')==3:
+        # Checkpoints hold locally projected notes: start again from the answer.
+        raw=saved_answer(record,request)
+        if raw is not None:return replace(response,notes=raw)
     if record.get('requested',{}).get('provider') == 'codex' and '--json' in record.get('command', []):
         from .codex_notes import certified
         raw = certified(record, request)

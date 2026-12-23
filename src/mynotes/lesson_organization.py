@@ -124,6 +124,75 @@ def integrated_schema():
                       "required": ["canonical_slide_id", "status", "reason", "evidence_ids"]}}
 
 
+def settle_pages(response, plan, lectures, mappings):
+    """One usable decision for every open page, from the answer or its citations.
+
+    A returned decision that cannot be read, or that contradicts pages settled by
+    earlier lessons, never changes them and never discards the written lesson.
+    """
+    from dataclasses import replace
+    from .batch import _structural_review
+    inventory, ownership = plan['inventory'], plan['ownership']
+    lecture_scope = plan.get('style', {}).get('slide_scope') == 'lecture'
+    aliases, turns, cited = {}, {}, {}
+    for lecture in lectures:
+        mapping = mappings[lecture]
+        aliases.update({mapping[item['occurrences'][lecture]]: canonical for canonical, item in inventory.items()
+                        if lecture in item['occurrences']})
+        turns[lecture] = [mapping[row['id']] for row in plan['packs'][lecture]['evidence']
+                          if row['id'].startswith('T') and row.get('origin_lecture_id', lecture) == lecture]
+    for row in response.notes['lessons']:
+        for block in row['notes']['blocks']:
+            if block['kind'] not in {'paragraph', 'bullets', 'table', 'formula', 'visual'} or block.get('coverage_role') == 'reference':
+                continue
+            for canonical in {aliases[i] for i in block['evidence_ids'] if i in aliases}:
+                spoken = cited.setdefault(canonical, {}).setdefault(row['lecture_id'], [])
+                spoken.extend(i for i in block['evidence_ids'] if i in turns[row['lecture_id']] and i not in spoken)
+    returned = {}
+    for row in response.notes.get('organization') or []:
+        canonical = aliases.get(row['canonical_slide_id'], row['canonical_slide_id'])
+        if row['owner'] in lectures and row['owner'] in inventory.get(canonical, {}).get('occurrences', {}):
+            returned.setdefault(canonical, {**row, 'canonical_slide_id': canonical})
+    result = []
+    for canonical, item in inventory.items():
+        prior = ownership[canonical]
+        present = [lecture for lecture in lectures if lecture in item['occurrences']]
+        if not present or not (prior.get('provisional') or prior['status'] in {'deferred', 'pending'}):
+            continue
+        explained = cited.get(canonical, {})
+        row = returned.get(canonical)
+        if row is not None and row['status'] == 'pending':
+            row = {**row, 'owner': present[-1]} if set(explained) <= {row['owner']} else None
+        if row is None:
+            owner = next((lecture for lecture in lectures if lecture in explained), present[-1])
+            row = {'canonical_slide_id': canonical, 'owner': owner, 'status': 'taught' if explained else 'pending', 'evidence_ids': [],
+                   'reason': ('Derived from the citations of the written notes; the answer had no usable decision for this page.'
+                              if explained else 'The answer neither explains nor assigns this page.')}
+        owner, status = row['owner'], row['status']
+        ids = [i for i in row['evidence_ids'] if i in turns[owner]]
+        if status == 'taught':
+            ids = ids or explained.get(owner, [])
+            if not ids:
+                status = 'supplement'  # A slide citation alone never proves that a page was spoken.
+        elif status == 'pending' and lecture_scope:
+            ids = ids or turns[owner][-1:]
+        elif status == 'pending':
+            ids = []
+        elif status == 'material':
+            review = row.get('structural_review') or prior.get('structural_review')
+            slide = next(entry for entry in plan['packs'][owner]['evidence'] if entry['id'] == item['occurrences'][owner])
+            try:
+                proven = bool(review) and _structural_review({'status': status, 'structural_review': review}, slide, plan['packs'][owner])
+            except WorkflowError:
+                proven = False
+            if not proven:
+                row = {key: value for key, value in row.items() if key != 'structural_review'}
+        if status != 'material':
+            row = {key: value for key, value in row.items() if key != 'structural_review'}
+        result.append({**row, 'status': status, 'evidence_ids': ids})
+    return replace(response, notes={**response.notes, 'organization': result})
+
+
 def integrate_decisions(response, plan, lecture, mapping, *, scope=None):
     """Validate a separate organization ledger without editing returned prose.
 
@@ -158,6 +227,7 @@ def integrate_decisions(response, plan, lecture, mapping, *, scope=None):
                    if row['id'].startswith('T') and row.get('origin_lecture_id', lecture) == lecture}
     last = lecture == plan['lectures'][-1]
     lecture_scope = plan.get('style',{}).get('slide_scope')=='lecture'
+    settled = plan.get('progressive_protocol') == 3  # settle_pages already repaired these decisions.
     for row in rows:
         if (not isinstance(row, dict) or set(row) - {'canonical_slide_id', 'owner', 'status', 'reason', 'evidence_ids', 'structural_review'}
                 or not {'canonical_slide_id', 'status', 'reason', 'evidence_ids'}.issubset(row)
@@ -169,7 +239,7 @@ def integrate_decisions(response, plan, lecture, mapping, *, scope=None):
         canonical = row['canonical_slide_id']; seen.add(canonical)
         prior = ownership[canonical]
         if canonical not in unresolved:
-            if prior['owner'] != lecture or row['status'] != prior['status']:
+            if not settled and (prior['owner'] != lecture or row['status'] != prior['status']):
                 raise WorkflowError('Integrated writing cannot reassign settled coverage from another lesson')
             continue
         ids = row['evidence_ids']
@@ -181,7 +251,9 @@ def integrate_decisions(response, plan, lecture, mapping, *, scope=None):
         if status == 'taught' and not ids:
             raise WorkflowError('A taught slide needs current-lesson transcript evidence')
         if status == 'pending':
-            if lecture_scope:
+            if settled:
+                pass
+            elif lecture_scope:
                 if not ids or prior.get('required_visual'):
                     raise WorkflowError('Pending course slides need transcript boundary evidence and cannot hide a required figure')
             elif ids or last:
@@ -193,10 +265,10 @@ def integrate_decisions(response, plan, lecture, mapping, *, scope=None):
                     review_before=lecture[:-2]+f'{int(lecture[-2:])+1:02d}')
         elif status == 'material':
             review = row.get('structural_review') or prior.get('structural_review')
-            if not review:
+            if not review and not settled:
                 raise WorkflowError('Only an inspected image-bound structural slide can omit substantive coverage')
-            ownership[canonical] = {'owner': lecture, 'status': 'material',
-                                    'reason': row['reason'], 'structural_review': deepcopy(review)}
+            ownership[canonical] = {'owner': lecture, 'status': 'material', 'reason': row['reason'],
+                                    **({'structural_review': deepcopy(review)} if review else {})}
         else:
             reverse = {value: key for key, value in mapping.items()}
             ownership[canonical] = {'owner': lecture, 'status': status, 'reason': row['reason'],
@@ -301,8 +373,8 @@ def integrate_group_decisions(response, plan, lectures, mappings):
         key, owner = row.get('canonical_slide_id'), row.get('owner')
         if key not in plan['inventory'] or key in seen or owner not in lectures:
             raise WorkflowError('Joint organization has an unknown/duplicate page or owner')
-        pending_allowed=(plan.get('style',{}).get('slide_scope')=='lecture' and owner==lectures[-1]
-                         and bool(row.get('evidence_ids')))
+        pending_allowed=(plan.get('progressive_protocol')==3 or plan.get('style',{}).get('slide_scope')=='lecture'
+                         and owner==lectures[-1] and bool(row.get('evidence_ids')))
         if owner not in plan['inventory'][key]['occurrences'] or (row.get('status') == 'pending' and not pending_allowed):
             raise WorkflowError('Joint organization must settle every page in an available selected lesson')
         seen.add(key)

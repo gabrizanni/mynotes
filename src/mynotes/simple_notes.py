@@ -3,7 +3,8 @@ from copy import deepcopy
 from dataclasses import asdict, replace
 import json
 from pathlib import Path
-from .providers import (ProviderError, ProviderResponse, _decode_agy, _prompt, _save_attempt,
+import subprocess
+from .providers import (ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderResponse, _decode_agy, _prompt, _quota_error, _save_attempt,
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
     provider_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
@@ -28,8 +29,7 @@ def derive_coverage(request, result):
     """Keep cited coverage, or the declared lecture ledger, without a semantic audit."""
     for row in result['lessons']:
         note=row['notes']
-        if note['evidence_coverage']:
-            continue  # Retained historical responses keep their original ledger.
+        original=note['evidence_coverage']
         used={i for block in note['blocks'] for i in block.get('evidence_ids',[])}
         aliases={c['canonical_slide_id']:c['evidence_id'] for c in request.batch_context.get('ownership',[])}
         declared={aliases.get(c['canonical_slide_id'],c['canonical_slide_id']):c for c in result.get('organization',[])
@@ -48,27 +48,60 @@ def derive_coverage(request, result):
                 if not choice:continue
                 entry.update(disposition='excluded' if choice['status']=='pending' else 'used',
                     reason='Writer editorial ledger, not an additional semantic audit: '+choice['reason'])
+        # A returned ledger stands; only the sources it leaves out are derived.
+        returned={entry['evidence_id'] for entry in original}
+        note['evidence_coverage']=original+[entry for entry in note['evidence_coverage'] if entry['evidence_id'] not in returned]
+
+
+def usable_answer(results):
+    """The last complete structured answer, even when the provider then failed.
+
+    A quota or network error after the final object does not undo the text that
+    was already written and paid for. An incomplete object is never patched.
+    """
+    for result in reversed(results):
+        try:
+            notes=_decode_agy(result)
+        except (ProviderError,ValueError):
+            continue
+        if any(isinstance(row,dict) and isinstance(row.get('notes'),dict) and row['notes'].get('blocks')
+               for row in notes.get('lessons') or []):
+            return notes,result
+    return None
+
+
+def _completion(args,error):
+    def text(value):return value.decode(errors='replace') if isinstance(value,bytes) else value or ''
+    return subprocess.CompletedProcess(args,None,text(getattr(error,'output','')),text(getattr(error,'stderr','')))
 
 
 def certified(record, request):
-    if record.get('error') or record.get('returncode')!=0 or record.get('requested')!=asdict(request.requested):
-        raise ProviderError('Joint writing transport failed or requested settings changed')
-    results=[e['result'] for e in _jsonl_events(record['stdout']) if e.get('event')=='result']
-    if len(results)!=1 or results[0].get('status')!='SUCCESS':
-        raise ProviderError('Joint writing needs exactly one successful result')
-    return _normalize_transport_notes(_decode_agy(results[0]),request.response_schema,provider='agy')
+    if record.get('requested')!=asdict(request.requested):
+        raise ProviderError('Joint writing requested settings changed')
+    answer=usable_answer([e['result'] for e in _jsonl_events(record.get('stdout') or '')
+                          if e.get('event')=='result' and isinstance(e.get('result'),dict)])
+    if answer is None:
+        raise ProviderError('Joint writing transport has no complete answer')
+    return _normalize_transport_notes(answer[0],request.response_schema,provider='agy')
 
 
 def project(request, notes, *, access=None, preview_sheets=None, eligible_pages=None):
     """Recover explicit metadata, then use the common figure/layout assembler."""
     from .source_organization import reconcile
     from .note_assembly import compile_notes
+    from .review_points import collecting, tolerant
+    # Notebook cells and document paragraphs are sources, not pages to assign.
+    if eligible_pages is None:
+        eligible_pages={row['evidence_id'] for row in request.batch_context['ownership']}
     result=deepcopy(notes)
     derive_coverage(request,result)
     notices=[]
     if access is not None:
         from .source_inspection import validate
-        notices=validate(result,request,access,preview_sheets or [])
+        with collecting(tolerant()) as points:
+            validate(result,request,access,preview_sheets or [])
+            notices+=points
+            points.clear()
     rows={row['evidence_id']:row['canonical_slide_id'] for row in request.batch_context['ownership']}
     aliases={canonical:identifier for identifier,canonical in rows.items()}
     organization=[{**choice,'canonical_slide_id':aliases.get(choice['canonical_slide_id'],choice['canonical_slide_id'])}
@@ -81,7 +114,10 @@ def project(request, notes, *, access=None, preview_sheets=None, eligible_pages=
     decisions={v['evidence_id']:v for row in result['lessons'] for v in row['notes']['visual_decisions']}
     for row in result['lessons']:
         for visual in row['notes']['visual_decisions']:visual.pop('content_kind',None)
-    result=compile_notes(request,result,decisions)
+    with collecting(tolerant()) as points:
+        result=compile_notes(request,result,decisions)
+        notices+=points
+        points.clear()
     if notices:
         from .note_assembly import attach_comments
         for row in result['lessons']:
@@ -90,7 +126,7 @@ def project(request, notes, *, access=None, preview_sheets=None, eligible_pages=
             owned={c['canonical_slide_id'] for c in result['organization'] if c['owner']==row['lecture_id']}
             applicable=[]
             for notice in notices:
-                if notice['evidence_id'] not in ids|owned:continue
+                if notice.get('evidence_id') not in ids|owned:continue
                 if notice['evidence_id'] not in ids and row['notes']['blocks']:
                     notice={**notice,'block_sha256':digest(row['notes']['blocks'][0])}
                 applicable.append(notice)
@@ -191,31 +227,37 @@ def generate(request):
 
 def _single(request,context,sheets,access,observe):
     """One source-bounded writing pass, matching the simple reference workflow."""
-    import subprocess
     from .agy_parts import run_session
     from .agy_progressive import command
     args=command(request,writing_schema(request),request.run_dir/'joint-provider.log')
     started=AttemptStart();completed=None;answers=[]
     def accept(envelope):
-        if answers or envelope.get('status')!='SUCCESS':
-            raise ProviderError('Joint writer did not return one SUCCESS; saved without regeneration')
         answers.append(envelope)
         return None
     try:
-        with prevent_idle_sleep():
-            completed=run_session(args,_prompt(request,context=context),accept,cwd=str(request.run_dir),
-                env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'},on_event=observe,
-                abort_errors=False,log_file=request.run_dir/'joint-provider.log')
-        if completed.returncode or len(answers)!=1:raise ProviderError('Joint writing did not complete')
-        notes=_normalize_transport_notes(_decode_agy(answers[0]),request.response_schema,provider='agy')
+        try:
+            with prevent_idle_sleep():
+                completed=run_session(args,_prompt(request,context=context),accept,cwd=str(request.run_dir),
+                    env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'},on_event=observe,
+                    abort_errors=False,log_file=request.run_dir/'joint-provider.log')
+        except ProviderCancelledError:
+            raise
+        except (ProviderError,subprocess.TimeoutExpired) as error:
+            # A session that fails after its final object has still written it.
+            if usable_answer(answers) is None:raise
+            completed=_completion(args,error)
+        answer=usable_answer(answers)
+        if answer is None:
+            detail=str((answers[-1].get('error') if answers else '') or 'no result')[:500]
+            message='Joint writer returned no complete answer; saved without regeneration: '+detail
+            raise (ProviderQuotaError if _quota_error(detail) else ProviderError)(message)
+        notes=_normalize_transport_notes(answer[0],request.response_schema,provider='agy')
         attempt=_save_attempt(request,command=args,completed=completed,started=started,
-            envelope={'transport':'agy_joint_v1','status':'SUCCESS','source_access':access,'preview_sheets':sheets})
+            envelope={'transport':'agy_joint_v1','status':answer[1].get('status') or 'UNKNOWN','source_access':access,'preview_sheets':sheets})
         model,effort=_reported_settings(answers)
-        return ProviderResponse(notes,'agy',model,effort,answers[0].get('usage',{}),str(attempt))
+        return ProviderResponse(notes,'agy',model,effort,answer[1].get('usage') or {},str(attempt))
     except BaseException as error:
-        if hasattr(error,'output'):
-            def text(value):return value.decode(errors='replace') if isinstance(value,bytes) else value or ''
-            completed=subprocess.CompletedProcess(args,None,text(error.output),text(getattr(error,'stderr','')))
+        if hasattr(error,'output'):completed=_completion(args,error)
         _save_attempt(request,command=args,completed=completed,started=started,error=str(error),
             envelope={'transport':'agy_joint_v1','status':'ERROR','source_access':access,'preview_sheets':sheets})
         raise
