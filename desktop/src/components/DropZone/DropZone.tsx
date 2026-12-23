@@ -17,20 +17,23 @@ export interface DropZoneProps {
   buttonLabel?: string;
   /** Glyph above the title; defaults to an audio file. */
   icon?: LucideIcon;
-  /** Replaces the hidden file input, e.g. a native folder picker. */
+  /** Replaces the hidden file input, e.g. a native file or folder picker. */
   onChoose?: () => void;
+  /** Something is being dragged over the window, when the page itself gets no drag events. */
+  dragging?: boolean;
 }
 
 /** Drag-and-drop target whose keyboard path is the "Choose files" button. */
-export function DropZone({ title, body, accept, multiple = true, onFiles, buttonLabel, icon = FileAudio, onChoose }: DropZoneProps) {
+export function DropZone({ title, body, accept, multiple = true, onFiles, buttonLabel, icon = FileAudio, onChoose, dragging = false }: DropZoneProps) {
   const t = useT();
-  const [active, setActive] = useState(false);
+  const [over, setOver] = useState(false);
+  const active = over || dragging;
   const input = useRef<HTMLInputElement>(null);
   const titleId = useId();
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
-    setActive(false);
+    setOver(false);
     const files = Array.from(event.dataTransfer.files);
     if (files.length > 0) onFiles(multiple ? files : files.slice(0, 1));
   };
@@ -42,11 +45,11 @@ export function DropZone({ title, body, accept, multiple = true, onFiles, button
       className={cx(styles.zone, active && styles.active)}
       onDragEnter={(event) => {
         event.preventDefault();
-        setActive(true);
+        setOver(true);
       }}
       onDragOver={(event) => event.preventDefault()}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActive(false);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
       }}
       onDrop={onDrop}
     >

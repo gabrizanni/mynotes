@@ -51,6 +51,9 @@ describe("lessons table", () => {
     expect(rows[0]?.canGenerate).toBe(false);
     expect(rows[2]?.chips.notes.status).toBe("COMPLETED");
     expect(rows[2]?.canGenerate).toBe(true);
+    // What the notes commands take, next to the row's own registry id.
+    expect(rows.map((row) => row.lectureId)).toEqual(["STAT-L07", "STAT-L06", "STAT-L05", "STAT-L04", "STAT-L03", "STAT-L02", "STAT-L01"]);
+    expect(rows.every((row) => row.id.startsWith("lesson-") && row.date instanceof Date)).toBe(true);
   });
 });
 

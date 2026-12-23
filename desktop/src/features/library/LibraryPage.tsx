@@ -4,13 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
+import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import type { Route } from "../../state/routes";
+import { pickFiles } from "../lesson/platform";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
 import { deriveLibrary, type LibraryItem } from "./model";
-import { useAudioDrop } from "./useAudioDrop";
+import { useAudioExtensions } from "./useAudioExtensions";
+import { usePathDrop } from "./usePathDrop";
 import styles from "./Library.module.css";
 
 const select = (state: AppState) => ({
@@ -58,11 +61,28 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     setUnassigned(route.unassigned);
   }, [route.q, route.course, route.unassigned]);
 
-  const dragging = useAudioDrop((paths) => setImporting({ kind: "paths", paths }), importing === null);
+  const extensions = useAudioExtensions();
+  const startImport = (paths: string[]) => {
+    if (paths.length > 0) setImporting({ kind: "paths", paths });
+  };
+  const dragging = usePathDrop(startImport, importing === null);
 
   const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }), [library, courses, q, course, unassigned, hidden]);
   const selected: LibraryItem | null = model.items.find((item) => item.id === selectedId) ?? (wide ? (model.items[0] ?? null) : null);
   const filtered = q.trim() !== "" || course !== null || unassigned || hidden;
+
+  // The backend needs real paths: the app asks its native dialog, the browser mock takes names.
+  const choose = async () => {
+    if (!isTauriRuntime()) {
+      fileInput.current?.click();
+      return;
+    }
+    try {
+      startImport(await pickFiles({ title: t.library.importAudio, multiple: true, extensions }));
+    } catch {
+      actions.ui.toast({ message: t.common.chooseError, tone: "danger" });
+    }
+  };
 
   const verify = async () => {
     setVerifying(true);
@@ -87,7 +107,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
           <Button variant="ghost" icon={FolderCheck} loading={verifying} onClick={() => void verify()}>
             {t.library.verifyFiles}
           </Button>
-          <Button variant="primary" icon={FileAudio} onClick={() => fileInput.current?.click()}>
+          <Button variant="primary" icon={FileAudio} onClick={() => void choose()}>
             {t.library.importAudio}
           </Button>
           <input
@@ -98,9 +118,9 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
             hidden
             data-testid="library-file-input"
             onChange={(event) => {
-              const files = Array.from(event.target.files ?? []);
+              const names = Array.from(event.target.files ?? []).map((file) => file.name);
               event.target.value = "";
-              if (files.length > 0) setImporting({ kind: "paths", paths: files.map((file) => file.name) });
+              startImport(names);
             }}
           />
         </>
@@ -140,7 +160,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <h2 className="visually-hidden">{t.library.results(model.items.length)}</h2>
         <List>
           {model.items.map((item) => {
-            const date = item.date ? format.dayShort(new Date(`${item.date}T12:00:00`)) : t.library.row.dateUnknown;
+            const date = item.date ? format.dayShort(item.date) : t.library.row.dateUnknown;
             const kind = item.recordings.length === 0 ? t.library.row.transcriptOnly : item.imported ? t.library.row.imported : t.library.row.recorded;
             const description = [date, item.duration ? format.minutes(item.duration) : null, kind].filter(Boolean).join(" · ");
             return (

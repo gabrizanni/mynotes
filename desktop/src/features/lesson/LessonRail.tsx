@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react";
 import { Button, Card, Icon, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
+import { backendDate } from "../../rpc/lessons";
 import { fileName } from "../courses/model";
 import { flowView, stageTimeline } from "./generate/model";
 import type { StageTiming } from "../../state/slices/jobs";
@@ -108,6 +109,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
   }
 
   const recording = lesson.recording;
+  const recorded = backendDate(recording?.recorded_at);
   return (
     <aside className={styles.rail} aria-label={t.lesson.title}>
       <Card as="section" aria-labelledby={notesId} className={styles.railCard}>
@@ -157,11 +159,11 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
               <dt>{r.length}</dt>
               <dd className={styles.tabular}>{format.minutes(recording.duration ?? 0)}</dd>
             </div>
-            {recording.recorded_at && (
+            {recorded && (
               <div>
                 <dt>{r.recorded}</dt>
                 <dd className={styles.tabular}>
-                  {format.dayShort(new Date(recording.recorded_at))} · {format.time(new Date(recording.recorded_at))}
+                  {format.dayShort(recorded)} · {format.time(recorded)}
                 </dd>
               </div>
             )}

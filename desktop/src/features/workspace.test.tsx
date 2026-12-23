@@ -1,10 +1,12 @@
 /** Page-level tests for the workspace screens (Calendar, Library, Activity, Settings, palette). */
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import realLibrary from "../../tests/fixtures/rpc-real/library.list.json";
 import { loadAll, mockApp } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
+import { methods } from "../rpc/schema";
 import { StoreProvider, type AppStore } from "../state";
 import type { SettingsSection } from "../state/routes";
 import { ActivityPage } from "./activity";
@@ -67,6 +69,16 @@ describe("Calendar", () => {
 });
 
 describe("Library", () => {
+  // Recorded from `mynotes serve` by the contract tests: `date` is a timestamp with microseconds.
+  it.each(["en", "it"] as const)("shows what the engine really lists (%s)", async (lang) => {
+    const { app } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />, lang);
+    const library = methods["library.list"].result.parse(realLibrary).data;
+    expect(library.lessons?.map((lesson) => lesson.date)).toContain("2026-11-26T10:55:22.104000+00:00");
+    act(() => app.actions.library.apply(library));
+    expect(screen.getAllByRole("button", { name: /DEMO-L0[12].*26/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /SYNTHETICSYS|Synthetic/ }).length).toBeGreaterThan(0);
+  });
+
   it("filters to Needs a course and shows the details with Choose a course", async () => {
     const { user } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />);
     expect(primaryButtons().map((button) => button.textContent)).toEqual(["Import audio"]);

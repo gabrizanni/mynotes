@@ -14,6 +14,7 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, Library } from "../../rpc";
+import { lectureIdOf } from "../../rpc/lessons";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -384,10 +385,6 @@ export interface LessonsInput {
 }
 
 const UNASSIGNED_TINT = 5;
-
-export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
-  return courseCode && lessonNumber ? `${courseCode}-L${pad(lessonNumber)}` : null;
-}
 
 /** Stable tint per course: order of the course list, wrapping after six. */
 export function tintFor(courseCode: string | null, courseOrder: readonly string[]): number {

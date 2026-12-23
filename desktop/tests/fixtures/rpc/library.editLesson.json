@@ -1,6 +1,7 @@
 {
   "exitCode": 0,
   "data": {
-    "status": "OK"
+    "status": "OK",
+    "renames": []
   }
 }

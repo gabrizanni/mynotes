@@ -1,10 +1,11 @@
 import { BookOpen, FileText, FolderOpen, Mic, Paperclip, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
-import { Banner, Button, Card, ChoiceList, DropZone, Icon, List, ListRow } from "../../components";
+import { Banner, Button, Card, ChoiceList, Icon, List, ListRow } from "../../components";
 import { useI18n } from "../../i18n";
 import { useActions, useRpc } from "../../state";
 import { pickFolder, revealPath } from "../lesson/platform";
+import { PathDropZone } from "../library/PathDropZone";
 import { fileName, lessonAttachments, linkedFolders, linkPreview, type LinkedFolder, type LinkPreview } from "./model";
 import styles from "./Courses.module.css";
 
@@ -139,7 +140,7 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
           </div>
         </Card>
       ) : (
-        <DropZone title={f.dropTitle} body={f.dropBody} buttonLabel={f.chooseFolder} multiple={false} onChoose={() => void choose()} onFiles={() => void choose()} />
+        <PathDropZone title={f.dropTitle} body={f.dropBody} buttonLabel={f.chooseFolder} onChoose={() => void choose()} onPaths={([path]) => path && void inspect(path)} />
       )}
 
       <Card as="section" padding="none" title={f.attachments} description={f.attachmentsBody}>

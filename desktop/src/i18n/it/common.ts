@@ -19,6 +19,7 @@ export const common: Messages["common"] = {
   decrease: "Diminuisci",
   removeTag: (tag: string) => `Rimuovi ${tag}`,
   chooseFiles: "Scegli file",
+  chooseError: "La finestra dei file non si è aperta. Riprova, oppure trascina qui il file.",
   chooseFolder: "Scegli cartella",
   dropHere: "Trascina qui i file",
   dropRelease: "Rilascia per aggiungere",

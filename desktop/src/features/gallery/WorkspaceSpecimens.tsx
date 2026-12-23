@@ -1,4 +1,4 @@
-import { CalendarPlus, FileAudio, FileText, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarPlus, FileAudio, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { AnchoredPopover, FilterChip, Icon, List, ListRow, Menu, StatusChip, TextField } from "../../components";
@@ -33,7 +33,6 @@ export function WorkspaceSpecimens() {
               items={[
                 { id: "edit", label: t.lesson.menu.edit, icon: Pencil, onSelect: () => undefined },
                 { id: "recording", label: t.lesson.menu.linkRecording, icon: FileAudio, onSelect: () => undefined },
-                { id: "transcript", label: t.lesson.menu.linkTranscript, icon: FileText, onSelect: () => undefined },
                 { id: "remove", label: t.lesson.menu.remove, icon: Trash2, tone: "danger", onSelect: () => undefined },
               ]}
             />

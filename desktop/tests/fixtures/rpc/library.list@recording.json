@@ -15,7 +15,7 @@
         "can_transcribe": false,
         "audio_available": true,
         "association_state": "ASSIGNED",
-        "origin": "capture"
+        "origin": "MyNotes"
       },
       {
         "id": "rdircom02aa71c2",
@@ -31,7 +31,7 @@
         "can_transcribe": false,
         "audio_available": true,
         "association_state": "ASSIGNED",
-        "origin": "capture"
+        "origin": "MyNotes"
       },
       {
         "id": "rmicro04aa71c2",
@@ -47,7 +47,7 @@
         "can_transcribe": false,
         "audio_available": true,
         "association_state": "ASSIGNED",
-        "origin": "capture"
+        "origin": "MyNotes"
       },
       {
         "id": "rcorpfin03aa71c2",
@@ -63,16 +63,20 @@
         "can_transcribe": false,
         "audio_available": true,
         "association_state": "ASSIGNED",
-        "origin": "capture"
+        "origin": "MyNotes"
       }
     ],
     "lessons": [
       {
-        "id": "STAT-L06",
+        "id": "lesson-b9ba10e9a7d751c7bcb32331153fb6ad",
+        "aliases": [
+          "event:uni-timetable:STAT-L06",
+          "lesson:STAT-L06"
+        ],
         "course": "STAT",
         "number": 6,
         "title": "Statistics",
-        "date": "2026-11-24",
+        "date": "2026-11-24T08:00:00Z",
         "recording_ids": [
           "rstat06aa71c2"
         ],
@@ -87,11 +91,15 @@
         "revision_required": false
       },
       {
-        "id": "DIRCOM-L02",
+        "id": "lesson-2c776225d2435a4eb4efd6554a97aecd",
+        "aliases": [
+          "event:uni-timetable:DIRCOM-L02",
+          "lesson:DIRCOM-L02"
+        ],
         "course": "DIRCOM",
         "number": 2,
         "title": "Diritto commerciale",
-        "date": "2026-11-24",
+        "date": "2026-11-24T13:00:00Z",
         "recording_ids": [
           "rdircom02aa71c2"
         ],
@@ -104,11 +112,15 @@
         "revision_required": false
       },
       {
-        "id": "MICRO-L04",
+        "id": "lesson-3d143e56a0b45cfebb83b69d60570bf8",
+        "aliases": [
+          "event:uni-timetable:MICRO-L04",
+          "lesson:MICRO-L04"
+        ],
         "course": "MICRO",
         "number": 4,
         "title": "Microeconomics",
-        "date": "2026-11-25",
+        "date": "2026-11-25T10:00:00Z",
         "recording_ids": [
           "rmicro04aa71c2"
         ],
@@ -123,11 +135,15 @@
         "revision_required": false
       },
       {
-        "id": "CORPFIN-L03",
+        "id": "lesson-35b4bcee24ed589e995345bcb2f8b738",
+        "aliases": [
+          "event:uni-timetable:CORPFIN-L03",
+          "lesson:CORPFIN-L03"
+        ],
         "course": "CORPFIN",
         "number": 3,
         "title": "Corporate Finance",
-        "date": "2026-11-25",
+        "date": "2026-11-25T13:30:00Z",
         "recording_ids": [
           "rcorpfin03aa71c2"
         ],

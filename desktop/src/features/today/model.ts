@@ -7,6 +7,7 @@
  *   transcribed lesson without notes → Generate notes · otherwise → Record now.
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, QueueStatus } from "../../rpc";
+import { backendDate, lectureIdOf, lectureIdOfLesson, newestFirst } from "../../rpc/lessons";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
 
@@ -106,12 +107,6 @@ export interface TodayInput {
 export const NEEDS_YOU_LIMIT = 5;
 /** A transcript newer than this without notes is offered as "Generate notes". */
 const GENERATE_WINDOW_MS = 7 * 86_400_000;
-
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
-  return courseCode && lessonNumber ? `${courseCode}-L${pad2(lessonNumber)}` : null;
-}
 
 export function parseLectureId(id: string): { courseCode: string; lessonNumber: number } | null {
   const match = /^([A-Z0-9]+)-L(\d{1,3})$/.exec(id);
@@ -287,14 +282,15 @@ export function deriveToday(input: TodayInput): TodayModel {
   let action: HeroAction = { kind: "record" };
   const approval = notesJobs.find((job) => job.state !== "running" && notesStatusOf(job) === "AWAITING_APPROVAL");
   const generateCandidate = (library?.lessons ?? [])
-    .filter((lesson) => {
-      const id = lesson.id;
-      if (notesByLecture.has(id) || lesson.hidden) return false;
+    .flatMap((lesson) => {
+      const id = lectureIdOfLesson(lesson);
+      const when = backendDate(lesson.date);
+      if (!id || !when || notesByLecture.has(id) || lesson.hidden) return [];
       const transcribed = lesson.transcript_ids.length > 0 || transcriptionByLecture.get(id) === "COMPLETED";
-      const when = lesson.date ? Date.parse(lesson.date) : Number.NaN;
-      return transcribed && Number.isFinite(when) && nowMs - when < GENERATE_WINDOW_MS && when <= nowMs;
+      const age = nowMs - when.getTime();
+      return transcribed && age >= 0 && age < GENERATE_WINDOW_MS ? [{ id, when, title: lesson.title }] : [];
     })
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))[0];
+    .sort((a, b) => newestFirst(a.when, b.when))[0];
 
   if (live) action = { kind: "stop" };
   else if (micBlocked) action = { kind: "fix", problem: "microphone" };

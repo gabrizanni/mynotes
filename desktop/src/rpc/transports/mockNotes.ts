@@ -11,6 +11,7 @@
  * - `notes.plan` and `library.transcript` answer for the lessons actually asked.
  * - `notes.publish` is a job, as on the server: `job.finished` carries `notes.publish.result.json`.
  */
+import { lectureIdOf } from "../lessons";
 import type { Json } from "./fixtures";
 import type { JsonObject, MockJobs } from "./mockJobs";
 
@@ -37,6 +38,10 @@ function iso(date: Date): string {
 function asParams(params: unknown): Record<string, unknown> {
   return typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
 }
+
+/** Library rows carry course and number; their `id` is the registry's, not the lecture id. */
+const isLecture = (row: JsonObject, lectureId: string): boolean =>
+  !row.hidden && typeof row.course === "string" && typeof row.number === "number" && lectureIdOf(row.course, row.number) === lectureId;
 
 const str = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
@@ -127,7 +132,7 @@ export function createNotesMock(ctx: NotesMockContext) {
       const library = ctx.state.get("library.list");
       const data = isObject(library) && isObject(library.data) ? library.data : null;
       const lessons = data && Array.isArray(data.lessons) ? data.lessons : [];
-      const lesson = lessons.find((item): item is JsonObject => isObject(item) && item.id === lectureId);
+      const lesson = lessons.find((item): item is JsonObject => isObject(item) && isLecture(item, lectureId));
       if (data && lesson) {
         const transcriptId = `t-${lectureId.toLowerCase()}`;
         lesson.transcript_ids = [transcriptId];
@@ -156,7 +161,7 @@ export function createNotesMock(ctx: NotesMockContext) {
         const lectureId = `${course}-L${n.padStart(2, "0")}`;
         const entry = known.find((item) => item.lecture_id === lectureId);
         if (entry) return entry;
-        const lesson = libraryLessons.find((item) => item.id === lectureId);
+        const lesson = libraryLessons.find((item) => isLecture(item, lectureId));
         const transcript = Array.isArray(lesson?.transcript_ids) && lesson.transcript_ids.length > 0;
         return { lecture_id: lectureId, transcript, slides: transcript ? [`Lecture ${Number(n)}.pdf`] : [], notebook_section: transcript ? `Lezione ${Number(n)}` : null };
       });

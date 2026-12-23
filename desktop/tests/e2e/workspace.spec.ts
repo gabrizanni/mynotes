@@ -33,7 +33,7 @@ test("library: import dropped audio with a destination per file", async ({ page 
     { name: "Statistics review session.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("demo") },
   ]);
   const dialog = page.getByRole("dialog", { name: "Import audio" });
-  await expect(dialog.getByRole("combobox", { name: "Destination for Statistics 17 Nov.m4a" })).toHaveValue("lesson:STAT-L05");
+  await expect(dialog.getByRole("combobox", { name: "Destination for Statistics 17 Nov.m4a" })).toHaveValue("lesson:lesson-7245539bd9bf51de9856f2cd844db590");
   await expect(dialog).toContainText("Already in your library. Skipped.");
   await dialog.getByRole("combobox", { name: "Destination for Statistics review session.mp3" }).selectOption("course:STAT");
   await dialog.getByRole("button", { name: "Import 2 recordings" }).click();

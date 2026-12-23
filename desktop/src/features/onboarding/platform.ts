@@ -21,12 +21,6 @@ export async function pickFolder(title: string, fallbackName: string): Promise<s
   }
 }
 
-/** Path of a dropped file: Tauri gives real paths through its drag-drop event; the mock uses the name. */
-export function droppedPath(file: File): string {
-  const withPath = file as File & { path?: unknown };
-  return typeof withPath.path === "string" && withPath.path ? withPath.path : `~/Downloads/${file.name}`;
-}
-
 export async function openPath(path: string): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   try {

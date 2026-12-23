@@ -1,11 +1,14 @@
 import { CircleCheck, Copy, FileAudio } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Button, Dialog, DropZone, Icon, Select } from "../../components";
+import { Button, Dialog, Icon, Select } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Library } from "../../rpc";
+import { backendDate } from "../../rpc/lessons";
 import { useActions } from "../../state";
 import { audioPaths, importItems, openLessons, parseTarget, planImport, targetValue, type ImportRow } from "./model";
+import { PathDropZone } from "./PathDropZone";
+import { useAudioExtensions } from "./useAudioExtensions";
 import styles from "./Library.module.css";
 
 export type ImportRequest = { kind: "choose" } | { kind: "paths"; paths: string[] };
@@ -29,11 +32,12 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
   const { t, format } = useI18n();
   const l = t.library.import;
   const actions = useActions();
+  const extensions = useAudioExtensions();
   const [step, setStep] = useState<Step>(request.kind === "paths" ? { kind: "checking", count: request.paths.length } : { kind: "choose" });
   const [error, setError] = useState<string | null>(null);
 
   const inspect = async (paths: string[]) => {
-    const audio = audioPaths(paths);
+    const audio = audioPaths(paths, extensions);
     if (audio.length === 0) {
       setError(l.notAudio);
       setStep({ kind: "choose" });
@@ -113,7 +117,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       }
     >
       {step.kind === "choose" && (
-        <DropZone title={l.dropTitle} body={l.dropBody} accept="audio/*" onFiles={(files) => void inspect(files.map((file) => file.name))} />
+        <PathDropZone title={l.dropTitle} body={l.dropBody} multiple extensions={extensions} onPaths={(paths) => void inspect(paths)} />
       )}
       {step.kind === "checking" && (
         <p className={styles.checking} role="status" aria-busy="true">
@@ -123,7 +127,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       {rows.length > 0 && (
         <ul className={styles.importList} role="list">
           {rows.map((row, index) => {
-            const recorded = row.file.recorded_at ? new Date(row.file.recorded_at) : null;
+            const recorded = backendDate(row.file.recorded_at);
             const meta = [recorded ? `${format.dayShort(recorded)} ${format.time(recorded)}` : l.noDate, row.file.duration ? format.clock(row.file.duration) : null]
               .filter(Boolean)
               .join(" · ");

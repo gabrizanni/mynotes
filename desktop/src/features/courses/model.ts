@@ -7,6 +7,7 @@
  * - `linkPreview`: `course.link --dry-run` in one sentence of counts.
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
+import { backendDate, newestFirst } from "../../rpc/lessons";
 import { lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type Chip, type LessonState } from "../lesson/model";
 
@@ -171,12 +172,16 @@ export function courseCards(input: CoursesInput): CourseCard[] {
 // ---------------------------------------------------------------------------------------------
 
 export interface LessonRow {
+  /** Registry id: unique, even if two lessons claim one number. */
   id: string;
+  /** `COURSE-LNN`, what the lesson page and notes take; null until the lesson has a number. */
+  lectureId: string | null;
   number: number | null;
-  date: string | null;
+  title: string;
+  date: Date | null;
   state: LessonState;
   chips: { recording: Chip; transcript: Chip; notes: Chip };
-  /** A transcript exists, so notes can be generated (or regenerated). */
+  /** A transcript and a number exist, so notes can be generated (or regenerated). */
   canGenerate: boolean;
 }
 
@@ -189,18 +194,20 @@ export function courseLessons(code: string, input: Omit<CoursesInput, "now">): L
       const detail = deriveLesson(lesson.id, input, lesson.number !== null && lesson.number !== undefined && inNotes.has(lesson.number));
       return {
         id: lesson.id,
-        number: lesson.number ?? lessonNumberOf(lesson.id),
-        date: lesson.date ?? null,
+        lectureId: detail?.lectureId ?? null,
+        number: lesson.number ?? null,
+        title: lesson.title,
+        date: backendDate(lesson.date),
         state: detail?.state ?? "noAudio",
         chips: detail?.chips ?? {
           recording: { kind: "recording", status: "MISSED" },
           transcript: { kind: "transcription", status: "NOT_STARTED" },
           notes: { kind: "notes", status: "NONE" },
         },
-        canGenerate: lesson.transcript_ids.length > 0,
+        canGenerate: lesson.transcript_ids.length > 0 && Boolean(detail?.lectureId),
       };
     })
-    .sort((a, b) => (b.number ?? 0) - (a.number ?? 0) || (b.date ?? "").localeCompare(a.date ?? ""));
+    .sort((a, b) => (b.number ?? 0) - (a.number ?? 0) || newestFirst(a.date, b.date));
 }
 
 // ---------------------------------------------------------------------------------------------

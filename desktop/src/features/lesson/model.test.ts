@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
-import type { Job } from "../../rpc";
+import type { Job, LibraryLesson, LibraryRecording } from "../../rpc";
 import {
   activeSegment,
   deriveLesson,
@@ -9,6 +9,8 @@ import {
   highlightParts,
   initialPlayer,
   keyBelongsToControl,
+  lessonSource,
+  ownTitle,
   parseTranscript,
   playerKey,
   playerReducer,
@@ -53,6 +55,39 @@ describe("lesson detail", () => {
     const fromCalendar = await lessonFor("default", "STAT-L08");
     expect(fromCalendar).toMatchObject({ state: "noAudio", courseName: "Statistics", number: 8 });
     expect(await lessonFor("default", "NOPE-L01")).toBeNull();
+  });
+
+  it("answers to the lecture id and to the registry id, and keeps both", async () => {
+    const lesson = await lessonFor("default", "STAT-L06");
+    expect(lesson).toMatchObject({ id: "STAT-L06", lectureId: "STAT-L06", registryId: expect.stringMatching(/^lesson-[0-9a-f]{32}$/) as string, title: "Statistics" });
+    expect(await lessonFor("default", lesson?.registryId ?? "")).toEqual(lesson);
+    expect(await lessonFor("default", "STAT-L08")).toMatchObject({ id: "STAT-L08", registryId: null });
+  });
+
+  it("reads the start as a moment and the end from the calendar or a local edit", async () => {
+    const lesson = await lessonFor("default", "STAT-L06");
+    expect([lesson?.startsAt?.toISOString(), lesson?.endsAt?.toISOString()]).toEqual(["2026-11-24T08:00:00.000Z", "2026-11-24T09:30:00.000Z"]);
+  });
+
+  it("prefers the lesson in use over a removed one with its number, and still opens the removed one", () => {
+    const row = (id: string, hidden: boolean): LibraryLesson => ({ id, course: "STAT", number: 7, title: id, date: null, recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden, revision_required: false });
+    const input = (lessons: LibraryLesson[]) => ({ library: { recordings: [], transcripts: [], lessons }, queue: null, dashboard: null, config: null, jobs: [] });
+    expect(deriveLesson("STAT-L07", input([row("lesson-a", true), row("lesson-b", false)]))?.registryId).toBe("lesson-b");
+    expect(deriveLesson("STAT-L07", input([row("lesson-a", true)]))?.registryId).toBe("lesson-a");
+  });
+
+  it("asks for a lesson without a number by its recording", () => {
+    const recording: LibraryRecording = { id: "r1", path: "/srv/rec/a.m4a", title: "a", status: "READY", created_at: "2026-11-26T10:55:22.104000+00:00" };
+    const lesson: LibraryLesson = { id: "lesson-a", course: null, number: null, title: "Guest talk", date: recording.created_at, recording_ids: ["r1"], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false };
+    const detail = deriveLesson("lesson-a", { library: { recordings: [recording], transcripts: [], lessons: [lesson] }, queue: null, dashboard: null, config: null, jobs: [] });
+    expect(detail).toMatchObject({ id: "lesson-a", lectureId: null, number: null });
+    expect(detail && lessonSource(detail)).toEqual({ recordingId: "r1" });
+  });
+
+  it("shows a title only when it adds something", () => {
+    const named = (title: string) => ownTitle({ title, courseName: "Statistics", number: 7 });
+    expect([named("Statistics"), named("Lezione 7"), named("lesson 7"), named(" ")]).toEqual([null, null, null, null]);
+    expect(named("Sampling")).toBe("Sampling");
   });
 
   it("flags a transcript that needs a closer look", async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import type { AudioInspection, Library } from "../../rpc";
@@ -12,6 +12,9 @@ async function libraryFor(scenario: string) {
   const state = app.store.getState();
   return { library: state.library.library, courses: state.capture.dashboard?.courses ?? [] };
 }
+
+/** Registry id of `event:uni-timetable:STAT-L05` (lesson_registry.synchronize). */
+const STAT_L05 = "lesson-7245539bd9bf51de9856f2cd844db590";
 
 describe("Library view-model", () => {
   it("lists lessons newest first with their recordings and transcripts", async () => {
@@ -43,6 +46,12 @@ describe("Library view-model", () => {
     expect(normalize("Perché È")).toBe("perche e");
   });
 
+  it("orders lessons of one day by time, whatever offset the engine wrote", () => {
+    const lesson = (id: string, date: string | null) => ({ id, title: id, date, recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false });
+    const library: Library = { recordings: [], transcripts: [], lessons: [lesson("early", "2026-11-24T10:00:00+02:00"), lesson("none", null), lesson("late", "2026-11-24T09:00:00Z")] };
+    expect(deriveLibrary(library, [], none).items.map((item) => item.title)).toEqual(["late", "early", "none"]);
+  });
+
   it("keeps loose recordings and transcripts as their own rows", () => {
     const library: Library = {
       recordings: [{ id: "r1", path: "/x/a.m4a", title: "Loose", status: "READY", created_at: "2026-11-20T10:00:00Z", origin: "Importato" }],
@@ -63,22 +72,31 @@ describe("import plan", () => {
     const { library } = await libraryFor("workspace");
     const rows = planImport([file("a.m4a", "2026-11-17T09:01:12+01:00"), file("b.mp3", null), file("c.m4a", "2026-11-24T08:00:00+01:00", true)], library);
     expect(rows.map((row) => [targetValue(row.target), row.skip])).toEqual([
-      ["lesson:STAT-L05", false],
+      [`lesson:${STAT_L05}`, false],
       ["none", false],
       ["none", true],
     ]);
-    expect(importItems(rows)).toEqual([{ path: "/in/a.m4a", target: "STAT-L05", recorded_at: "2026-11-17T09:01:12+01:00" }, { path: "/in/b.mp3" }]);
+    expect(importItems(rows)).toEqual([{ path: "/in/a.m4a", target: STAT_L05, recorded_at: "2026-11-17T09:01:12+01:00" }, { path: "/in/b.mp3" }]);
   });
 
   it("never offers the same open lesson twice", async () => {
     const { library } = await libraryFor("workspace");
     const rows = planImport([file("a.m4a", "2026-11-17T09:00:00+01:00"), file("b.m4a", "2026-11-17T11:00:00+01:00")], library);
-    expect(rows.map((row) => targetValue(row.target))).toEqual(["lesson:STAT-L05", "none"]);
+    expect(rows.map((row) => targetValue(row.target))).toEqual([`lesson:${STAT_L05}`, "none"]);
+  });
+
+  it("compares the student's days, not the UTC ones", async () => {
+    vi.stubEnv("TZ", "Europe/Rome");
+    const { library } = await libraryFor("workspace");
+    const lessons = (library?.lessons ?? []).map((lesson) => (lesson.id === STAT_L05 ? { ...lesson, date: "2026-11-16T23:30:00Z" } : lesson));
+    expect(planImport([file("late.m4a", "2026-11-17T00:35:00+01:00")], { ...library, lessons } as Library).map((row) => targetValue(row.target))).toEqual([`lesson:${STAT_L05}`]);
+    vi.unstubAllEnvs();
   });
 
   it("round-trips targets and keeps only audio from a drop", () => {
-    for (const value of ["none", "lesson:STAT-L05", "course:MICRO"]) expect(targetValue(parseTarget(value))).toBe(value);
+    for (const value of ["none", `lesson:${STAT_L05}`, "course:MICRO"]) expect(targetValue(parseTarget(value))).toBe(value);
     expect(importItems([{ file: file("x.m4a", null), target: { kind: "course", courseCode: "MICRO" }, skip: false }])).toEqual([{ path: "/in/x.m4a", course: "MICRO" }]);
-    expect(audioPaths(["/a/lecture.M4A", "/a/slides.pdf", "/a/notes.txt", "/a/voice.wav"])).toEqual(["/a/lecture.M4A", "/a/voice.wav"]);
+    expect(audioPaths(["/a/lecture.M4A", "/a/slides.pdf", "/a/notes.txt", "/a/voice.wav", "/a/m4a"])).toEqual(["/a/lecture.M4A", "/a/voice.wav"]);
+    expect(audioPaths(["/a/lecture.m4a", "/a/voice.ogg"], ["ogg"])).toEqual(["/a/voice.ogg"]);
   });
 });

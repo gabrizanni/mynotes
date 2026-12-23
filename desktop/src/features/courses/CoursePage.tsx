@@ -73,6 +73,7 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
   const [sheet, setSheet] = useState(false);
   const chosen = rows.filter((row) => selected.has(row.id)).sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const withoutTranscript = chosen.filter((row) => !row.canGenerate).length;
+  const lectureIds = chosen.flatMap((row) => row.lectureId ?? []);
 
   if (rows.length === 0) return <EmptyState icon={FilePen} title={l.empty} align="start" />;
 
@@ -82,12 +83,12 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
       header: l.lesson,
       rowHeader: true,
       cell: (row) => (
-        <a className={styles.rowLink} href={routeToHash({ name: "lesson", id: row.id })}>
-          {row.number !== null ? t.common.lesson(row.number) : row.id}
+        <a className={styles.rowLink} href={routeToHash({ name: "lesson", id: row.lectureId ?? row.id })}>
+          {row.number !== null ? t.common.lesson(row.number) : row.title}
         </a>
       ),
     },
-    { key: "date", header: l.date, cell: (row) => <span className={styles.date}>{row.date ? format.dayShort(new Date(`${row.date}T12:00:00`)) : "—"}</span> },
+    { key: "date", header: l.date, cell: (row) => <span className={styles.date}>{row.date ? format.dayShort(row.date) : "—"}</span> },
     { key: "recording", header: l.recording, cell: (row) => <StatusChip kind={row.chips.recording.kind} status={row.chips.recording.status} /> },
     { key: "transcript", header: l.transcript, cell: (row) => <StatusChip kind={row.chips.transcript.kind} status={row.chips.transcript.status} /> },
     { key: "notes", header: l.notes, cell: (row) => <StatusChip kind={row.chips.notes.kind} status={row.chips.notes.status} /> },
@@ -127,7 +128,7 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
           allLabel: l.selectAll,
         }}
       />
-      <GenerateSheet open={sheet} onClose={() => setSheet(false)} courseCode={code} lectureIds={chosen.map((row) => row.id)} initialJobId={null} />
+      <GenerateSheet open={sheet} onClose={() => setSheet(false)} courseCode={code} lectureIds={lectureIds} initialJobId={null} />
     </div>
   );
 }

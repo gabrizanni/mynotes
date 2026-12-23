@@ -4,7 +4,8 @@ import { useId, useState } from "react";
 import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
-import type { LibraryItem } from "./model";
+import { backendDate } from "../../rpc/lessons";
+import { fromRecorder, type LibraryItem } from "./model";
 import styles from "./Library.module.css";
 
 export function itemLabel(t: Messages, item: LibraryItem): string {
@@ -37,8 +38,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
 
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const Sub = headingLevel === 2 ? "h3" : "h4";
-  const date = item.date ? new Date(`${item.date}T12:00:00`) : null;
-  const meta = [date ? format.dayLong(date) : t.library.row.dateUnknown, item.duration ? d.duration(format.minutes(item.duration)) : null].filter(Boolean).join(" · ");
+  const meta = [item.date ? format.dayLong(item.date) : t.library.row.dateUnknown, item.duration ? d.duration(format.minutes(item.duration)) : null].filter(Boolean).join(" · ");
   const transcribable = item.recordings.filter((recording) => recording.can_transcribe === true && (recording.transcription_status ?? "NOT_STARTED") === "NOT_STARTED");
 
   const transcribe = async () => {
@@ -113,7 +113,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
                   <span className={styles.fileName}>{fileName(recording.path)}</span>
                   <span className={styles.fileMeta}>
                     {[
-                      recording.origin && recording.origin !== "capture" ? t.library.row.imported : t.library.row.recorded,
+                      fromRecorder(recording) ? t.library.row.recorded : t.library.row.imported,
                       recording.duration ? format.clock(recording.duration) : null,
                     ]
                       .filter(Boolean)
@@ -132,15 +132,18 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
           <p className={styles.detailBody}>{d.noTranscripts}</p>
         ) : (
           <ul className={styles.files} role="list">
-            {item.transcripts.map((transcript) => (
-              <li key={transcript.id} className={styles.file}>
-                <Icon icon={FileText} size={16} className={styles.fileIcon} />
-                <span className={styles.fileText}>
-                  <span className={styles.fileName}>{fileName(transcript.path)}</span>
-                  <span className={styles.fileMeta}>{d.created(format.dayShort(new Date(transcript.created_at)))}</span>
-                </span>
-              </li>
-            ))}
+            {item.transcripts.map((transcript) => {
+              const created = backendDate(transcript.created_at);
+              return (
+                <li key={transcript.id} className={styles.file}>
+                  <Icon icon={FileText} size={16} className={styles.fileIcon} />
+                  <span className={styles.fileText}>
+                    <span className={styles.fileName}>{fileName(transcript.path)}</span>
+                    {created && <span className={styles.fileMeta}>{d.created(format.dayShort(created))}</span>}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

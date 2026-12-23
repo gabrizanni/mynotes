@@ -7,7 +7,8 @@
  */
 import type { CaptureDashboard, Config, Job, Library, LibraryLesson, LibraryRecording, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
-import { latestNotesJob, lessonNumberOf } from "./generate/model";
+import { backendDate, lectureIdOfLesson } from "../../rpc/lessons";
+import { latestNotesJob } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -18,11 +19,20 @@ export interface Chip {
 export type LessonState = "noAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
 
 export interface LessonDetail {
+  /** The lecture id, or the registry id of a lesson that has no number yet. */
   id: string;
+  /** `COURSE-LNN`, what transcription and notes take; null until the lesson has a number. */
+  lectureId: string | null;
+  /** What `library.editLesson` and import targets take; null when only the calendar knows it. */
+  registryId: string | null;
+  /** The lesson's own title, which the calendar often fills with the course name. */
+  title: string;
   courseCode: string | null;
   courseName: string;
   number: number | null;
-  date: string | null;
+  startsAt: Date | null;
+  /** From a local edit or the calendar event; null when neither says. */
+  endsAt: Date | null;
   recordings: LibraryRecording[];
   /** The recording the player and transcription use. */
   recording: LibraryRecording | null;
@@ -96,7 +106,7 @@ function eventLesson(id: string, dashboard: CaptureDashboard | null): LibraryLes
     course: code,
     number,
     title: event.title,
-    date: event.startsAt.slice(0, 10),
+    date: event.startsAt,
     recording_ids: [],
     transcript_ids: [],
     event_ids: [event.id],
@@ -106,13 +116,23 @@ function eventLesson(id: string, dashboard: CaptureDashboard | null): LibraryLes
   };
 }
 
+/** A page's id is a lecture id (Today, Calendar, jobs) or a registry id (a lesson without a number). */
+function registryLesson(id: string, library: Library | null): LibraryLesson | null {
+  const named = (library?.lessons ?? []).filter((candidate) => candidate.id === id || lectureIdOfLesson(candidate) === id);
+  // A removed lesson keeps its number: the one in use wins.
+  return named.find((candidate) => !candidate.hidden) ?? named[0] ?? null;
+}
+
 /**
  * One lesson, or `null` when neither the library nor the calendar knows it. `inCourseNotes`
  * says whether a publication already holds the lesson (from `notes.history`).
  */
-export function deriveLesson(id: string, input: LessonInput, inCourseNotes = false): LessonDetail | null {
-  const lesson = input.library?.lessons?.find((candidate) => candidate.id === id) ?? eventLesson(id, input.dashboard);
+export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes = false): LessonDetail | null {
+  const known = registryLesson(pageId, input.library);
+  const lesson = known ?? eventLesson(pageId, input.dashboard);
   if (!lesson) return null;
+  const lectureId = lectureIdOfLesson(lesson);
+  const id = lectureId ?? lesson.id;
   const all = input.library?.recordings ?? [];
   const recordings = lesson.recording_ids
     .map((recordingId) => all.find((recording) => recording.id === recordingId))
@@ -139,12 +159,17 @@ export function deriveLesson(id: string, input: LessonInput, inCourseNotes = fal
   else state = "notTranscribed";
 
   const courseCode = lesson.course ?? null;
+  const event = input.dashboard?.events.find((candidate) => lesson.event_ids.includes(candidate.id));
   return {
     id,
+    lectureId,
+    registryId: known?.id ?? null,
+    title: lesson.title,
     courseCode,
     courseName: courseNameOf(courseCode, input) || lesson.title,
-    number: lesson.number ?? lessonNumberOf(id),
-    date: lesson.date ?? null,
+    number: lesson.number ?? null,
+    startsAt: backendDate(lesson.date),
+    endsAt: backendDate(lesson.end_override ?? event?.endsAt),
     recordings,
     recording: preferred,
     transcriptId,
@@ -157,6 +182,22 @@ export function deriveLesson(id: string, input: LessonInput, inCourseNotes = fal
       : lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes }),
     notesJob,
   };
+}
+
+/**
+ * What `transcription.run` and `library.transcript` are asked for: the lecture id, or the recording
+ * of a lesson that has no number yet. Null when there is neither.
+ */
+export function lessonSource(lesson: LessonDetail): { lectureId: string } | { recordingId: string } | null {
+  if (lesson.lectureId) return { lectureId: lesson.lectureId };
+  return lesson.recording ? { recordingId: lesson.recording.id } : null;
+}
+
+/** The title, when it says more than the course name and "Lesson 7" already on the page. */
+export function ownTitle(lesson: Pick<LessonDetail, "title" | "courseName" | "number">): string | null {
+  const title = lesson.title.trim();
+  if (!title || title === lesson.courseName || (lesson.number !== null && /^(lezione|lesson)\s+\d+$/i.test(title))) return null;
+  return title;
 }
 
 // ---------------------------------------------------------------------------------------------

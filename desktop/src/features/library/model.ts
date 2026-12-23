@@ -5,19 +5,21 @@
  * The lesson registry (`library.lessons`) is the source of truth when present, as in the Swift
  * `WorkspaceLesson.build`; recordings or transcripts outside every lesson become their own rows.
  */
-import type { AudioImportItem, AudioInspection, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
+import type { AudioImportItem, AudioInspection, Config, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
+import { backendDate, lectureIdOfLesson, localDay, newestFirst } from "../../rpc/lessons";
 
 export interface LibraryItem {
   id: string;
-  /** Registry lesson id (`STAT-L07`, `lesson-…`) or null for a loose recording or transcript. */
+  /** Registry lesson id (`lesson-…`) or null for a loose recording or transcript. */
   lessonId: string | null;
+  /** `STAT-L07`: the lesson's page, and what transcription and notes take. */
   lectureId: string | null;
   courseCode: string | null;
   courseName: string | null;
   lessonNumber: number | null;
   title: string;
-  /** Day of the lesson or the recording, `YYYY-MM-DD`; null when unknown. */
-  date: string | null;
+  /** Start of the lesson or of the recording; null when unknown. */
+  date: Date | null;
   recordings: LibraryRecording[];
   transcripts: LibraryTranscript[];
   hidden: boolean;
@@ -43,8 +45,6 @@ export interface LibraryModel {
   counts: { unassigned: number; hidden: number };
 }
 
-const LECTURE_ID = /^[A-Z0-9]+-L\d{1,3}$/;
-
 /** Lowercase without accents, so "diritto" finds "Diritto" and "perche" finds "perché". */
 export function normalize(text: string): string {
   return text
@@ -53,8 +53,13 @@ export function normalize(text: string): string {
     .toLocaleLowerCase();
 }
 
-function dayOf(value: string | null | undefined): string | null {
-  return value ? value.slice(0, 10) : null;
+/** `origin` of a recording made by the MyNotes recorder (audio_sources.project); others were added. */
+export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boolean {
+  return !recording.origin || recording.origin === "MyNotes";
+}
+
+function recordedAt(recording: LibraryRecording | undefined): Date | null {
+  return backendDate(recording?.recorded_at ?? recording?.created_at);
 }
 
 function transcriptionOf(recordings: readonly LibraryRecording[], transcripts: readonly LibraryTranscript[]): string {
@@ -81,13 +86,13 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     courseCode: string | null,
     number: number | null,
     title: string,
-    date: string | null,
+    date: Date | null,
     rows: LibraryRecording[],
     texts: LibraryTranscript[],
   ): LibraryItem => ({
     id,
     lessonId: lesson?.id ?? null,
-    lectureId: lesson && LECTURE_ID.test(lesson.id) ? lesson.id : (rows.find((row) => row.lecture_id)?.lecture_id ?? null),
+    lectureId: (lesson && lectureIdOfLesson(lesson)) ?? rows.find((row) => row.lecture_id)?.lecture_id ?? null,
     courseCode,
     courseName: courseCode ? (names.get(courseCode) ?? courseCode) : null,
     lessonNumber: number,
@@ -99,7 +104,7 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     unassigned: courseCode === null,
     duration: rows.reduce<number | null>((longest, row) => (row.duration && row.duration > (longest ?? 0) ? row.duration : longest), null),
     transcription: transcriptionOf(rows, texts),
-    imported: rows.some((row) => row.origin !== null && row.origin !== undefined && row.origin !== "capture"),
+    imported: rows.some((row) => !fromRecorder(row)),
   });
 
   for (const lesson of library.lessons ?? []) {
@@ -107,7 +112,7 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     const texts = lesson.transcript_ids.map((id) => transcripts.get(id)).filter((row): row is LibraryTranscript => row !== undefined);
     for (const row of rows) usedRecordings.add(row.id);
     for (const text of texts) usedTranscripts.add(text.id);
-    const date = lesson.date ?? dayOf(rows[0]?.recorded_at ?? rows[0]?.created_at);
+    const date = backendDate(lesson.date) ?? recordedAt(rows[0]);
     items.push(make(`lesson:${lesson.id}`, lesson, lesson.course ?? null, lesson.number ?? null, lesson.title, date, rows, texts));
   }
   for (const recording of library.recordings) {
@@ -115,19 +120,19 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     const texts = (library.transcripts ?? []).filter((transcript) => transcript.recording_id === recording.id && !usedTranscripts.has(transcript.id));
     for (const text of texts) usedTranscripts.add(text.id);
     const number = recording.lecture_id ? Number(recording.lecture_id.split("-L")[1]) || null : null;
-    items.push(make(`recording:${recording.id}`, null, recording.course_code ?? null, number, recording.title, dayOf(recording.recorded_at ?? recording.created_at), [recording], texts));
+    items.push(make(`recording:${recording.id}`, null, recording.course_code ?? null, number, recording.title, recordedAt(recording), [recording], texts));
   }
   for (const transcript of library.transcripts ?? []) {
     if (usedTranscripts.has(transcript.id)) continue;
-    items.push(make(`transcript:${transcript.id}`, null, transcript.course_code ?? null, null, transcript.title, dayOf(transcript.created_at), [], [transcript]));
+    items.push(make(`transcript:${transcript.id}`, null, transcript.course_code ?? null, null, transcript.title, backendDate(transcript.created_at), [], [transcript]));
   }
-  return items.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.id.localeCompare(b.id));
+  return items.sort((a, b) => newestFirst(a.date, b.date) || a.id.localeCompare(b.id));
 }
 
 function matches(item: LibraryItem, query: string): boolean {
   if (!query) return true;
   const haystack = normalize(
-    [item.title, item.courseName ?? "", item.courseCode ?? "", item.lectureId ?? "", item.date ?? "", ...item.recordings.map((row) => row.title), ...item.transcripts.map((row) => row.title)].join(" "),
+    [item.title, item.courseName ?? "", item.courseCode ?? "", item.lectureId ?? "", localDay(item.date) ?? "", ...item.recordings.map((row) => row.title), ...item.transcripts.map((row) => row.title)].join(" "),
   );
   return normalize(query)
     .split(/\s+/)
@@ -176,8 +181,8 @@ export function planImport(files: readonly AudioInspection[], library: Library |
   const open = openLessons(library);
   const taken = new Set<string>();
   return files.map((file) => {
-    const day = dayOf(file.recorded_at);
-    const lesson = day ? open.find((candidate) => candidate.date === day && !taken.has(candidate.id)) : undefined;
+    const day = localDay(backendDate(file.recorded_at));
+    const lesson = day ? open.find((candidate) => localDay(backendDate(candidate.date)) === day && !taken.has(candidate.id)) : undefined;
     if (lesson) taken.add(lesson.id);
     return { file, target: lesson ? { kind: "lesson", lessonId: lesson.id } : { kind: "none" }, skip: file.duplicate === true };
   });
@@ -206,9 +211,16 @@ export function parseTarget(value: string): ImportTarget {
   return { kind: "none" };
 }
 
-const AUDIO = /\.(m4a|mp3|wav|aac|flac|ogg|oga|opus|webm|mp4|caf|aiff?|wma)$/i;
+/** The engine's default (configuration.py), until the configuration has loaded. */
+const DEFAULT_AUDIO_EXTENSIONS: readonly string[] = ["m4a", "mp3", "wav", "caf"];
 
-/** Keep only audio files from a drop (folders and documents are ignored). */
-export function audioPaths(paths: readonly string[]): string[] {
-  return paths.filter((path) => AUDIO.test(path));
+/** File types `library.importAudio` accepts, without the dot: the engine refuses any other. */
+export function audioExtensions(config: Config | null): readonly string[] {
+  const configured = config?.ingestion?.audio_extensions?.map((extension) => extension.replace(/^\./, "").toLowerCase());
+  return configured?.length ? configured : DEFAULT_AUDIO_EXTENSIONS;
+}
+
+/** Keep only the audio files MyNotes reads (folders and documents are ignored). */
+export function audioPaths(paths: readonly string[], extensions: readonly string[] = DEFAULT_AUDIO_EXTENSIONS): string[] {
+  return paths.filter((path) => extensions.includes(/\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""));
 }

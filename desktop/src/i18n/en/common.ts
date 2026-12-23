@@ -18,6 +18,7 @@ export const common = {
   removeTag: (tag: string) => `Remove ${tag}`,
   chooseFiles: "Choose files",
   chooseFolder: "Choose folder",
+  chooseError: "The file window couldn't open. Try again, or drag the file here.",
   dropHere: "Drop files here",
   dropRelease: "Release to add",
   progressSaved: "Progress is saved.",

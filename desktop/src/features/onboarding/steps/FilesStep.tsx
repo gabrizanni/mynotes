@@ -1,13 +1,14 @@
 import { AudioLines, FileCheck, FileText, FolderOpen, LoaderCircle, NotebookPen } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { Banner, Button, Card, ChoiceCards, DropZone, Icon, List, ListRow, Toggle } from "../../../components";
+import { Banner, Button, Card, ChoiceCards, Icon, List, ListRow, Toggle } from "../../../components";
 import { useT } from "../../../i18n";
 import { useRpc } from "../../../state";
+import { PathDropZone } from "../../library/PathDropZone";
 import { useOnboarding } from "../controller";
 import { SELECTION_PARAM, baseName, folderPreview, type FolderPreview } from "../model";
 import styles from "../Onboarding.module.css";
-import { droppedPath, pickFolder } from "../platform";
+import { pickFolder } from "../platform";
 import { StepLayout } from "../StepLayout";
 
 type PreviewState = { kind: "idle" } | { kind: "loading" } | { kind: "ready"; preview: FolderPreview } | { kind: "error" };
@@ -92,7 +93,7 @@ export function FilesStep() {
       primary={folder ? { label: f.connect, onSelect: () => void connect(), loading: connecting, disabled: preview.kind === "loading" } : null}
       secondary={[{ label: f.useDefault, onSelect: () => complete("files", (record) => ({ ...record, folder: null })) }]}
     >
-      {!folder && <DropZone title={f.dropTitle} body={f.dropBody} multiple={false} buttonLabel={f.choose} icon={FolderOpen} onFiles={(files) => files[0] && setFolder(droppedPath(files[0]))} onChoose={() => void choose()} />}
+      {!folder && <PathDropZone title={f.dropTitle} body={f.dropBody} buttonLabel={f.choose} icon={FolderOpen} onPaths={([path]) => path && setFolder(path)} onChoose={() => void choose()} />}
 
       {folder && (
         <div className={styles.folderRow}>

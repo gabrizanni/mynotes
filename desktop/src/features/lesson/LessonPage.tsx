@@ -2,9 +2,10 @@ import { AudioLines, CircleAlert, Clock, LibraryBig } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 
 import { useNow } from "../../app/useNow";
-import { Banner, Button, Card, ChoiceList, DropZone, EmptyState, Icon, PageHeader, StatusChip } from "../../components";
+import { Banner, Button, Card, ChoiceList, EmptyState, Icon, PageHeader, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job, LibraryRecording } from "../../rpc";
+import { backendDate } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { courseFiles, courseRecord, lessonAttachments, notesSummary } from "../courses/model";
@@ -12,7 +13,8 @@ import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
-import { deriveLesson, initialPlayer, keyBelongsToControl, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { LinkRecording } from "./LinkRecording";
+import { deriveLesson, initialPlayer, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
 import { openPath, revealPath } from "./platform";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
 import { useRpcData } from "./useRpcData";
@@ -54,7 +56,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   useEffect(() => dispatch({ type: "duration", duration: lesson?.recording?.duration ?? 0 }), [lesson?.recording?.duration]);
   const transcriptRef = useRef<TranscriptHandle>(null);
 
-  const transcript = useRpcData("library.transcript", lesson?.state === "ready" ? { lectureId: route.id } : null, `${route.id}:${lesson?.transcriptId ?? ""}`);
+  const transcript = useRpcData("library.transcript", lesson?.state === "ready" ? lessonSource(lesson) : null, `${route.id}:${lesson?.transcriptId ?? ""}`);
   const plan = useRpcData(
     "notes.plan",
     lesson?.state === "ready" && lesson.courseCode && lesson.number !== null ? { course: lesson.courseCode, lessons: String(lesson.number) } : null,
@@ -63,11 +65,11 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
   const course = courseRecord(input.config, lesson?.courseCode ?? "");
   const materials: Materials = useMemo(() => {
-    const planned = plan.status === "ready" ? plan.data.data.lessons?.find((entry) => entry.lecture_id === route.id) : undefined;
-    const pinned = lessonAttachments(course).filter((item) => item.lectureId === route.id).map((item) => item.path);
+    const planned = plan.status === "ready" ? plan.data.data.lessons?.find((entry) => entry.lecture_id === lesson?.id) : undefined;
+    const pinned = lessonAttachments(course).filter((item) => item.lectureId === lesson?.id).map((item) => item.path);
     const slides = [...new Set([...pinned, ...(planned?.slides ?? [])].map((path) => path.split(/[\\/]/).pop() ?? path))];
     return { slides, notebookSection: planned?.notebook_section ?? null };
-  }, [plan, course, route.id]);
+  }, [plan, course, lesson?.id]);
 
   // Space / ← / → drive the player, ⌘F / Ctrl+F searches the transcript (UX-SPEC §3).
   useEffect(() => {
@@ -107,9 +109,13 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   );
 
   const transcribe = async (recording?: LibraryRecording) => {
+    if (!lesson) return;
+    // A numbered lesson uses the recording just preferred; the engine takes one id or the other.
+    const source = recording && !lesson.lectureId ? { recordingId: recording.id } : lessonSource(lesson);
+    if (!source) return;
     try {
       if (recording) await rpc.call("library.preferAudio", { recordingId: recording.id });
-      await rpc.call("transcription.run", { lectureId: route.id, ...(recording ? { recordingId: recording.id } : {}) });
+      await rpc.call("transcription.run", source);
       actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
     } catch {
       actions.ui.toast({ message: t.lesson.states.startError, tone: "danger" });
@@ -154,8 +160,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
     );
   }
 
-  const title = lesson.number !== null ? t.common.lesson(lesson.number) : lesson.courseName;
-  const date = lesson.date ? new Date(`${lesson.date}T12:00:00`) : null;
+  const title = lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title;
+  const subject = lesson.number !== null ? ownTitle(lesson) : null;
   const files = courseFiles(course);
   const showJob = (job: Job) => setSheet({ open: true, jobId: job.jobId });
 
@@ -172,10 +178,16 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             ) : (
               <span>{lesson.courseName}</span>
             )}
-            {date && (
+            {subject && (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{format.dayLong(date)}</span>
+                <span>{subject}</span>
+              </>
+            )}
+            {lesson.startsAt && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{format.dayLong(lesson.startsAt)}</span>
               </>
             )}
           </span>
@@ -221,18 +233,18 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
           history={lesson.notesJob ? (input.stages[lesson.notesJob.jobId] ?? EMPTY) : EMPTY}
           materials={materials}
           now={now}
-          onGenerate={() => setSheet({ open: true, jobId: null })}
+          onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
           onShowJob={showJob}
           onOpenWord={() => void openFile(files.handout)}
         />
       </div>
 
-      {lesson.courseCode && (
+      {lesson.courseCode && lesson.lectureId && (
         <GenerateSheet
           open={sheet.open}
           onClose={() => setSheet((value) => ({ ...value, open: false }))}
           courseCode={lesson.courseCode}
-          lectureIds={[lesson.id]}
+          lectureIds={[lesson.lectureId]}
           initialJobId={sheet.jobId}
         />
       )}
@@ -258,7 +270,6 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
   const s = t.lesson.states;
-  const actions = useActions();
   const firstSeen = useRef<{ id: string; at: number } | null>(null);
   const [choice, setChoice] = useState(lesson.recording?.id ?? "");
   useEffect(() => setChoice(lesson.recording?.id ?? ""), [lesson.recording?.id]);
@@ -278,7 +289,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
         />
       );
     case "noAudio":
-      return <DropZone title={s.noAudioTitle} body={s.noAudioBody} accept="audio/*,.txt" multiple={false} onFiles={() => actions.ui.toast({ message: t.lesson.link.desktopOnly, tone: "neutral" })} />;
+      return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />;
     case "transcribing": {
       const queued = lesson.transcription && (lesson.transcription.status === "QUEUED" || lesson.transcription.status === "WAITING") && !lesson.transcriptionJob;
       const key = lesson.transcription?.id ?? lesson.transcriptionJob?.jobId ?? lesson.id;
@@ -313,12 +324,15 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
             label={s.chooseTitle}
             value={choice}
             onChange={setChoice}
-            choices={lesson.recordings.map((recording) => ({
-              value: recording.id,
-              label: recording.title,
-              description: recording.recorded_at ? `${format.dayShort(new Date(recording.recorded_at))} · ${format.time(new Date(recording.recorded_at))} · ${t.lesson.rail.origin(recording.origin ?? "")}` : undefined,
-              meta: format.clock(recording.duration ?? 0),
-            }))}
+            choices={lesson.recordings.map((recording) => {
+              const recorded = backendDate(recording.recorded_at);
+              return {
+                value: recording.id,
+                label: recording.title,
+                description: recorded ? `${format.dayShort(recorded)} · ${format.time(recorded)} · ${t.lesson.rail.origin(recording.origin ?? "")}` : undefined,
+                meta: format.clock(recording.duration ?? 0),
+              };
+            })}
           />
           <p className={styles.muted}>{s.chooseBody}</p>
           <div className={styles.stateActions}>

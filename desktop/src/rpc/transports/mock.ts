@@ -8,11 +8,13 @@
  * - `capture.start` / `capture.stop` and `notes.run` change the mock state and emit the same
  *   notifications the server sends (`capture.changed`, `job.started`, `job.progress`, …),
  *   driven by timers. `simulate: false` keeps everything still (screenshots).
+ * - `library.editLesson` and `library.importAudio` change the library at once (mockLibrary.ts).
  */
 import { RpcCode, RpcError } from "../errors";
 import type { Transport } from "../transport";
 import { dayOffset, resolveFixtures, shiftDates, type Json } from "./fixtures";
 import { mockJobs, type JsonObject } from "./mockJobs";
+import { createLibraryMock } from "./mockLibrary";
 import { createNotesMock } from "./mockNotes";
 import { onboardingMockHandlers } from "./onboardingMock";
 
@@ -187,6 +189,8 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
   // Generate notes flow, transcription and the lesson transcript.
   const notesMock = createNotesMock({ state, emit, jobs, simulate: options.simulate, stageMs: options.stageMs, latencyMs: options.latencyMs, now: options.now });
   Object.assign(handlers, notesMock.handlers);
+  // Edit, remove and link on the lesson page; import in the library.
+  Object.assign(handlers, createLibraryMock({ state, emit, now: options.now }));
 
   return {
     kind: "mock",

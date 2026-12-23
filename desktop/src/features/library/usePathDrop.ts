@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
 
 /**
- * Drag audio anywhere on the page. Inside the app, Tauri reports real file paths
- * (`onDragDropEvent`); in a browser (mock, tests) the HTML drop event only knows file names,
- * which the fixture mock accepts. Returns whether files are being dragged over the window.
+ * Files or folders dropped anywhere on the window. Inside the app, Tauri reports real paths
+ * (`onDragDropEvent`) and the page gets no HTML drop event; in a browser (mock, tests) the HTML
+ * event only knows file names, which the fixture mock accepts. Returns whether something is being
+ * dragged over the window.
  */
-export function useAudioDrop(onPaths: (paths: string[]) => void, enabled = true): boolean {
+export function usePathDrop(onPaths: (paths: string[]) => void, enabled = true): boolean {
   const [dragging, setDragging] = useState(false);
   const callback = useRef(onPaths);
   useEffect(() => {

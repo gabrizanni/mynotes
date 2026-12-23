@@ -206,12 +206,17 @@ export const libraryTranscriptSchema = z.looseObject({
   created_at: str,
 });
 
+/** One row of the lesson registry (lesson_registry.snapshot). Dates and ids: rpc/lessons.ts. */
 export const libraryLessonSchema = z.looseObject({
+  /** `lesson-<hex>`, never `COURSE-LNN`. */
   id: str,
   course: optStr,
   number: optNum,
   title: str,
+  /** Start with its offset: `2026-12-23T21:32:39+00:00`. */
   date: optStr,
+  /** End saved by a local edit; otherwise it is the calendar event's. */
+  end_override: optStr,
   recording_ids: z.array(str),
   transcript_ids: z.array(str),
   event_ids: z.array(str),
@@ -242,6 +247,7 @@ export const configSchema = z.looseObject({
   personal: z.looseObject({ interface_language: optStr, background: optStr }).optional(),
   courses: z.array(z.looseObject({ code: str, name: str, notes_language: optStr })).optional(),
   providers: z.looseObject({ default: optStr }).optional(),
+  ingestion: z.looseObject({ audio_extensions: z.array(str).optional() }).optional(),
 });
 
 export const doctorSchema = z.looseObject({
@@ -530,8 +536,33 @@ export const audioImportSchema = z.looseObject({
   message: optStr,
 });
 
-/** `transcription-queue lesson-edit` request: rename or re-date a lesson, or hide it. */
-export const lessonEditSchema = z.object({ action: z.enum(["update", "hide"]), id: str, title: str.optional(), date: str.optional() });
+/** The fields `update` changes (lesson_registry.update_lesson); dates carry their offset. */
+export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), date: str.optional(), end: str.optional(), number: z.number().int().optional() });
+
+/**
+ * `transcription-queue lesson-edit` request; every `id` and `target` is a registry id.
+ * `update` is asked twice with the same `patch`: `preview: true` answers with the consequences and
+ * a `token`, then the token saves. `rename_paths` picks files from the preview's `renames`.
+ */
+export const lessonEditSchema = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), rename_paths: z.array(str).optional() }),
+  z.strictObject({ action: z.enum(["hide", "restore"]), id: str }),
+  z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),
+]);
+
+/** A file the engine can rename after the lesson, only when asked to. */
+export const lessonRenameSchema = z.looseObject({ kind: optStr, path: str, target: str });
+
+/** `status` CONFLICT (nothing saved) lists the lessons that hold the number already. */
+export const lessonEditResultSchema = z.looseObject({
+  status: str,
+  message: optStr,
+  token: str.optional(),
+  /** The lessons the edit touches, as they are now: only the edited one, unless it swaps or merges. */
+  affected: z.array(libraryLessonSchema).optional(),
+  renames: z.array(lessonRenameSchema).optional(),
+  conflicts: z.array(libraryLessonSchema).optional(),
+});
 
 /**
  * `library.transcript` (serve_transcript.py, docs/SERVE.md "Transcript text"): the text of a
@@ -838,7 +869,7 @@ export const methods = {
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** `prefer-audio`: use this recording for the lesson's transcription. */
   "library.preferAudio": { params: z.object({ recordingId: str }), result: cli(okSchema) },
-  "library.editLesson": { params: z.object({ edit: lessonEditSchema }), result: cli(okSchema) },
+  "library.editLesson": { params: z.object({ edit: lessonEditSchema }), result: cli(lessonEditResultSchema) },
   /** The transcript text of one lesson or recording; the server picks the file, never the app. */
   "library.transcript": {
     params: z.union([
@@ -966,6 +997,8 @@ export type LessonInput = z.input<typeof lessonInputSchema>;
 export type CaptureSettingsPatch = z.input<typeof captureSettingsPatchSchema>;
 export type AudioInspection = z.output<typeof audioInspectionSchema>;
 export type AudioImportItem = z.input<typeof audioImportItemSchema>;
+export type LessonEditPatch = z.input<typeof lessonEditPatchSchema>;
+export type LessonRename = z.output<typeof lessonRenameSchema>;
 export type ModelPreferences = z.output<typeof modelPreferencesSchema>;
 export type ModelSelection = z.output<typeof modelSelectionSchema>;
 export type ModelCatalog = z.output<typeof modelCatalogSchema>;

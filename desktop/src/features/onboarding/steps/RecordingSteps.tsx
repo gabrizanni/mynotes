@@ -1,16 +1,18 @@
 import { CalendarClock, CircleCheck, Clock, FileAudio, FileText, Info, Keyboard, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Banner, Card, ChoiceCards, DropZone, Icon, IconButton, List, ListRow, StatusChip } from "../../../components";
+import { Banner, Card, ChoiceCards, Icon, IconButton, List, ListRow, StatusChip } from "../../../components";
 import { useT } from "../../../i18n";
 import type { Job } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
 import { shallowEqual, useAppState, useRpc } from "../../../state";
 import { isMac } from "../../../app/platform";
+import { fileName } from "../../courses/model";
+import { PathDropZone } from "../../library/PathDropZone";
+import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
 import { classifyImport, isRecordShortcut, lectureIdFor, readySummary } from "../model";
 import styles from "../Onboarding.module.css";
-import { droppedPath } from "../platform";
 import { StepLayout } from "../StepLayout";
 
 function shortcutKeys(): string[] {
@@ -130,17 +132,19 @@ export function FirstNotesStep() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const onFiles = (files: File[]) => {
-    const first = files[0];
-    if (!first) return;
+  const extensions = useAudioExtensions();
+
+  const onPaths = ([path]: string[]) => {
+    if (!path) return;
+    const name = fileName(path) ?? path;
     // `lesson.process` takes an audio file (`audio`) or a TXT transcript (`transcript`, no speech recognition).
-    const kind = classifyImport(first.name);
+    const kind = classifyImport(name);
     if (!kind) {
       setProblem(f.unsupported);
       return;
     }
     setProblem(null);
-    setFile({ name: first.name, path: droppedPath(first), kind });
+    setFile({ name, path, kind });
   };
 
   const generate = async () => {
@@ -176,7 +180,7 @@ export function FirstNotesStep() {
         value={choice}
         onChange={setChoice}
       />
-      {choice === "have" && !file && <DropZone title={f.dropTitle} body={f.dropBody} accept="audio/*,.txt,text/plain" multiple={false} onFiles={onFiles} />}
+      {choice === "have" && !file && <PathDropZone title={f.dropTitle} body={f.dropBody} extensions={[...extensions, "txt"]} onPaths={onPaths} />}
       {choice === "have" && file && (
         <div className={styles.folderRow}>
           <Icon icon={file.kind === "transcript" ? FileText : FileAudio} size={20} />
