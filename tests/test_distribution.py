@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,6 +21,15 @@ def test_public_release_allowlist_is_present_and_free_of_private_references() ->
     checker = _public_checker()
     assert checker.validate(ROOT) == []
     assert all(path.is_file() for path in checker.public_paths(ROOT))
+
+
+@pytest.mark.skipif(not (ROOT / ".git").exists(), reason="needs the Git checkout")
+def test_every_tracked_file_is_read_and_no_app_source_misses_the_installer(monkeypatch) -> None:
+    checker = _public_checker()
+    assert checker.validate_tracked(ROOT) == []
+    source = "setup/Sources/MyNotesSetup/App.swift"
+    monkeypatch.setattr(checker, "PUBLIC_FILES", tuple(name for name in checker.PUBLIC_FILES if name != source))
+    assert checker.validate_tracked(ROOT) == [f"source missing from PUBLIC_FILES: {source}"]
 
 
 def test_installer_is_versioned_and_never_downloads_models() -> None:

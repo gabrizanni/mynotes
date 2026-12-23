@@ -79,6 +79,15 @@ PUBLIC_FILES = (
     "setup/Resources/MyNotesGuideLogo.png",
     "setup/Resources/MyNotes.icns",
     "setup/Sources/MyNotesSetup/App.swift",
+    "setup/Sources/MyNotesSetup/CourseChatRequest.swift",
+    "setup/Sources/MyNotesSetup/NotesEngine.swift",
+    "setup/Sources/MyNotesSetup/NotesGenerateView.swift",
+    "setup/Sources/MyNotesSetup/NotesHistory.swift",
+    "setup/Sources/MyNotesSetup/NotesHistoryView.swift",
+    "setup/Sources/MyNotesSetup/NotesModel.swift",
+    "setup/Sources/MyNotesSetup/NotesModels.swift",
+    "setup/Sources/MyNotesSetup/TranscriptDocument.swift",
+    "setup/Sources/MyNotesSetup/TranscriptReaderView.swift",
     "setup/Sources/MyNotesSetup/ChatTerminal.swift",
     "setup/Sources/MyNotesSetup/SetupProgress.swift",
     "setup/Sources/MyNotesSetup/ModelChoices.swift",
@@ -205,6 +214,29 @@ def validate(root: Path = ROOT) -> list[str]:
     return errors
 
 
+def validate_tracked(root: Path = ROOT) -> list[str]:
+    """Check what the lists above cannot see: every other file that Git publishes.
+
+    A Swift source missing from PUBLIC_FILES would be left out of the installer,
+    and an unlisted text file would reach the public repository unread.
+    """
+    listed = {path.relative_to(root).as_posix() for path in public_paths(root)}
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode("utf-8")
+    errors = []
+    for name in filter(None, tracked.split("\0")):
+        if name in listed or not (root / name).is_file():
+            continue
+        if name.startswith(("setup/Sources/", "capture/Sources/")):
+            errors.append(f"source missing from PUBLIC_FILES: {name}")
+        try:
+            content = (root / name).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if PRIVATE_REFERENCE.search(content):
+            errors.append(f"private reference in tracked file: {name}")
+    return errors
+
+
 def validate_windows_source(root: Path = ROOT) -> list[str]:
     """Audit Windows Git sources without adding them to the macOS installer."""
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "windows/"], cwd=root)
@@ -238,7 +270,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--windows-source", action="store_true")
     arguments = parser.parse_args()
-    issues = validate()
+    issues = validate() + validate_tracked()
     if arguments.windows_source:
         issues += validate_windows_source()
     if issues:
