@@ -7,9 +7,11 @@ from .utils import atomic_json_write,file_sha256
 from .publication import (PublicationError,_load_candidate,_new_document,_replace_or_append,
                           _docx_structure,_render_and_validate,word_renderer_hash,build_word_candidate)
 from .configuration import effective_style
+from .review_points import collecting,drain,summary
 from .workflow import _course,_generation_lock
 
 
+@collecting()
 def build_batch_documents(workspace,batch_id,*,mode='both'):
     from .batch import load_batch_manifest
     if mode not in {'standalone','cumulative','both'}:raise PublicationError('Unknown batch document mode')
@@ -40,10 +42,11 @@ def build_batch_documents(workspace,batch_id,*,mode='both'):
             if all(Path(r['path']).is_file() and file_sha256(Path(r['path']))==r['sha256'] for r in cached['files']):
                 return {**cached,'reused':True}
             raise PublicationError('A completed delivery was changed; preserve it and inspect before rebuilding')
-        output.mkdir(parents=True,exist_ok=True);files=[]
+        output.mkdir(parents=True,exist_ok=True);files=[];points=[]
         if mode in {'standalone','both'}:
             for lesson,_,_ in rows:
                 built=build_word_candidate(workspace,lesson,mode='standalone',timeout_seconds=300)
+                points+=built.get('review_points',[])
                 files.append({'kind':'standalone','lecture_id':lesson,'path':built['candidate'],'sha256':built['candidate_hash'],
                               'validation':str(Path(built['candidate']).with_suffix('.validation.json'))})
         if mode in {'cumulative','both'}:
@@ -51,6 +54,7 @@ def build_batch_documents(workspace,batch_id,*,mode='both'):
             for lesson,candidate,pack in rows:
                 _replace_or_append(document,candidate['notes'],pack,language=course.get('languages',{}).get('notes','en'),
                                    recap_language=profile.get('recap_language','it'))
+                points+=drain(lesson)
             path=output/f"{manifest['course_code']}-L{lessons[0].rsplit('L',1)[1]}-L{lessons[-1].rsplit('L',1)[1]}.candidate.docx"
             document.save(path);structure={}
             for lesson,candidate,pack in rows:
@@ -59,6 +63,7 @@ def build_batch_documents(workspace,batch_id,*,mode='both'):
                     bool(notes.get('formula') or notes.get('formulas') or any(b.get('kind')=='formula' for b in blocks)),
                     [b['rows'] for b in blocks if b.get('kind')=='table'] if blocks else ([notes['table']] if notes.get('table') else []))
             render=_render_and_validate(path,output/'render',timeout_seconds=900)
+            points+=drain()
             validation={'mode':'cumulative','candidate':str(path),'candidate_hash':file_sha256(path),'source_candidates':sources,
                         'renderer_hash':word_renderer_hash(),'structure':structure,'render':render,'published':False}
             atomic_json_write(path.with_suffix('.validation.json'),validation)
@@ -66,6 +71,6 @@ def build_batch_documents(workspace,batch_id,*,mode='both'):
         if any(file_sha256(workspace.runs_dir/l/'lecture_notes.candidate.json')!=h for l,h in sources.items()):
             raise PublicationError('Input candidate changed during build')
         receipt={'batch_id':batch_id,'status':'WORD_CANDIDATES_READY','mode':mode,'source_candidates':sources,
-                 'renderer_hash':word_renderer_hash(),'files':files,'provider_invoked':False,'published':False,'reused':False}
+                 'renderer_hash':word_renderer_hash(),'files':files,'review_points':summary(points),'provider_invoked':False,'published':False,'reused':False}
         atomic_json_write(index,receipt)
         return {**receipt,'index':str(index)}

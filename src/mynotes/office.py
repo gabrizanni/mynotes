@@ -16,6 +16,10 @@ class OfficeError(RuntimeError):
     """A conversion cannot be run or did not produce a fresh PDF."""
 
 
+class OfficeUnavailable(OfficeError):
+    """LibreOffice could not run here: nothing is known about the document."""
+
+
 def find_soffice(managed: str | None = None) -> str | None:
     override = os.environ.get("MYNOTES_SOFFICE")
     if os.name == "nt":
@@ -66,7 +70,7 @@ def macos_launch_restriction() -> str | None:
 def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: int) -> Path:
     restriction = macos_launch_restriction()
     if restriction:
-        raise OfficeError(
+        raise OfficeUnavailable(
             "LibreOffice was not started to prevent a macOS crash: " + restriction
             + ". Run this conversion from the MyNotes app or a normal Terminal outside "
             "the restricted sandbox. No PDF or visual validation has been completed."
@@ -88,9 +92,9 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
             else:
                 completed = subprocess.run(command, text=True, capture_output=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired as error:
-            raise OfficeError(f"LibreOffice conversion timed out after {timeout}s; no automatic retry") from error
+            raise OfficeUnavailable(f"LibreOffice conversion timed out after {timeout}s; no automatic retry") from error
         except OSError as error:
-            raise OfficeError(f"LibreOffice could not be started: {error}") from error
+            raise OfficeUnavailable(f"LibreOffice could not be started: {error}") from error
         fresh_pdf = converted / f"{source.stem}.pdf"
         if completed.returncode != 0 or not fresh_pdf.is_file() or fresh_pdf.stat().st_size == 0:
             detail = (completed.stderr or completed.stdout or "No fresh PDF was produced").strip()

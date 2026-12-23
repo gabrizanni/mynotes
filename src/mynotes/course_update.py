@@ -15,6 +15,7 @@ import uuid
 from docx import Document
 from lxml import etree
 
+from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_json_write, file_sha256, now_compact_utc
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
@@ -201,6 +202,7 @@ def _baseline(workspace, code, lecture, expected):
     return None
 
 
+@collecting()
 def build_course_revision(workspace, lectures, *, timeout_seconds=None):
     from . import publication as pub
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])
@@ -224,14 +226,15 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None):
     # Existing handouts may predate the shared MyNotes style names. Configure
     # the private generated copy exactly as the ordinary Word builder does.
     pub._configure_document(generated, pub.effective_style(workspace.configuration_store().load(), code))
-    sources, conflicts, preserved, applied = {}, {}, {}, []
+    sources, conflicts, preserved, applied, points = {}, {}, {}, [], []
     payloads = {}
     for lecture in lectures:
         path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
         payload, pack = pub._load_candidate(workspace, lecture)
         related = set(payload.get('related_lessons', [])) - set(lectures)
         if related:
-            raise pub.PublicationError('Related published lessons require the same coordinated revision: ' + ', '.join(sorted(related)))
+            degrade(pub.PublicationError('Related published lessons require the same coordinated revision: ' + ', '.join(sorted(related))),
+                    'related_lessons', 'Alcune slide sono passate da una lezione all’altra: possibili ripetizioni con ' + ', '.join(sorted(related)) + '.')
         from .memory import candidate_style
         profile = candidate_style(workspace.configuration_store().load(), code, payload)
         limit = payload.get('request_options', {}).get('image_limit')
@@ -242,6 +245,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None):
         payloads[lecture] = (payload, pack)
         sources[lecture] = file_sha256(path)
         pub._replace_or_append(generated, payload['notes'], pack, language=profile.get('notes_language') or course.get('languages', {}).get('notes', 'en'), recap_language=profile.get('recap_language', 'it'))
+        points += drain(lecture)
     directory = workspace.runs_dir / '_course_updates' / code / uuid.uuid4().hex
     directory.mkdir(parents=True, exist_ok=True)
     raw = directory / 'generated.docx'; generated.save(raw)
@@ -275,12 +279,13 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None):
         structure[lecture] = pub._docx_structure(output, lecture, visuals, formula, tables)
     render = (pub._render_and_validate(output, directory/'render', timeout_seconds=timeout_seconds)
               if timeout_seconds is not None else pub._render_and_validate(output, directory/'render'))
+    points = summary(points + drain())
     if (file_sha256(target) if target.is_file() else None) != baseline_hash or any(file_sha256(workspace.runs_dir/l/'lecture_notes.candidate.json') != digest for l, digest in sources.items()):
         raise pub.PublicationError('Word or notes changed during the cumulative build; no file was overwritten')
     validation = {'lecture_id': lectures[0], 'lecture_ids': applied, 'requested_lectures': lectures, 'mode': 'course_update', 'target': str(target),
         'candidate': str(output), 'candidate_hash': file_sha256(output), 'baseline_hash': baseline_hash,
         'source_candidate_hashes': sources, 'generated_baseline': str(raw), 'generated_baseline_sha256': file_sha256(raw),
-        'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved,
+        'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
         'content_hashes': {l: pub._content_fingerprint(payloads[l][0]) for l in applied},
         'renderer_hash': pub.word_renderer_hash(), 'validated_at': now_compact_utc()}
     atomic_json_write(output.with_suffix('.validation.json'), validation)
@@ -377,7 +382,8 @@ def publish_course_revision(workspace, candidate_path):
             raise
     return {'status': 'PARTIALLY_PUBLISHED' if validation['conflicts'] else 'PUBLISHED', 'lecture_id': lectures[0], 'lectures': lectures,
         'output': str(target), 'backup': transaction['backup'], 'transaction': str(journal),
-        'conflicts': validation['conflicts'], 'preserved_edits': validation['preserved_edits'], 'validation': validation}
+        'conflicts': validation['conflicts'], 'preserved_edits': validation['preserved_edits'],
+        'review_points': validation.get('review_points', []), 'validation': validation}
 
 
 def recover_course_revision(workspace, transaction):

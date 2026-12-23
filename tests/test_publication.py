@@ -13,6 +13,7 @@ from mynotes.configuration import course_template
 from mynotes.publication import (
     PublicationError,
     append_equation,
+    append_note_blocks,
     build_word_candidate,
     publication_history,
     publish_word_candidate,
@@ -92,11 +93,35 @@ def test_real_agy_mathbb_and_inline_math_stay_native(tmp_path, monkeypatch) -> N
     assert document.part.element.xpath('//m:r[m:rPr/m:scr[@m:val="double-struck"]]/m:t')
 
 
-def test_unsupported_formula_blocks_candidate(tmp_path, monkeypatch) -> None:
+def test_inline_math_delimiters_never_reach_the_page() -> None:
+    from mynotes.publication import _new_document
+    document = _new_document({"code": "OPS", "name": "Operations"}, {})
+    before = len(document.paragraphs)
+    append_note_blocks(document, {"blocks": [{"kind": "paragraph", "evidence_ids": [], "text": text} for text in (
+        r"Utilization is \(\rho = \lambda/(c\mu)\) and it costs $5 to $10.", r"The limit is $Q^*$ and then $0, 1, 2$ follow.")]}, {"visuals": []})
+    assert document.part.element.xml.count("</m:oMath>") == 3
+    assert [p.text for p in document.paragraphs[before:]] == ["Utilization is  and it costs $5 to $10.", "The limit is  and then  follow."]
+
+
+def test_introductions_of_lists_and_tables_are_written() -> None:
+    from mynotes.publication import _new_document
+    document = _new_document({"code": "OPS", "name": "Operations"}, {})
+    append_note_blocks(document, {"blocks": [
+        {"kind": "bullets", "text": "Three causes matter.", "items": ["One"], "evidence_ids": []},
+        {"kind": "table", "text": "Costs by plant.", "rows": [["A"], ["B"]], "evidence_ids": []}]}, {"visuals": []})
+    text = [p.text for p in document.paragraphs]
+    assert text.index("Three causes matter.") < text.index("One") < text.index("Costs by plant.")
+
+
+def test_unsupported_formula_is_delivered_as_text_with_a_point(tmp_path, monkeypatch) -> None:
     workspace, _ = prepared(tmp_path, formula=r"\begin{matrix}a\end{matrix}")
     monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
+    result = build_word_candidate(workspace, "OPS7-L01")
+    assert any(r"\begin{matrix}a\end{matrix}" in p.text for p in Document(result["candidate"]).paragraphs)
+    assert [row["code"] for row in result["review_points"]] == ["formula"]
+    # A caller that needs an exact equation still gets the error.
     with pytest.raises(PublicationError, match="Unsupported formula"):
-        build_word_candidate(workspace, "OPS7-L01")
+        append_equation(Document(), r"\begin{matrix}a\end{matrix}")
 
 
 def test_build_embeds_visual_and_publish_backup_restore(tmp_path, monkeypatch) -> None:

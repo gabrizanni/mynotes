@@ -31,7 +31,8 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Inches, Pt, RGBColor
 
 from .configuration import effective_style
-from .office import OfficeError, convert_to_pdf, find_soffice
+from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
+from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
 from .utils import atomic_json_write, file_sha256, now_compact_utc
 from .workspace import Workspace
 
@@ -50,7 +51,37 @@ _GREEK = {
     "theta": "θ", "lambda": "λ", "mu": "μ", "pi": "π", "rho": "ρ",
     "sigma": "σ", "tau": "τ", "phi": "φ", "omega": "ω", "Delta": "Δ",
     "Sigma": "Σ", "Pi": "Π", "Phi": "Φ", "Omega": "Ω",
+    "zeta": "ζ", "eta": "η", "iota": "ι", "kappa": "κ", "nu": "ν", "xi": "ξ", "upsilon": "υ",
+    "chi": "χ", "psi": "ψ", "varepsilon": "ε", "vartheta": "ϑ", "varphi": "φ", "varrho": "ϱ", "varsigma": "ς",
+    "Gamma": "Γ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Upsilon": "Υ", "Psi": "Ψ",
 }
+_MATH_SYMBOLS = {
+    "cdot": "·", "times": "×", "div": "÷", "pm": "±", "mp": "∓", "ast": "∗", "star": "⋆", "circ": "∘", "bullet": "•",
+    "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥", "ll": "≪", "gg": "≫", "neq": "≠", "ne": "≠",
+    "approx": "≈", "sim": "∼", "simeq": "≃", "cong": "≅", "equiv": "≡", "propto": "∝",
+    "to": "→", "rightarrow": "→", "leftarrow": "←", "gets": "←", "leftrightarrow": "↔", "mapsto": "↦",
+    "longrightarrow": "⟶", "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔",
+    "uparrow": "↑", "downarrow": "↓", "implies": "⇒", "iff": "⇔",
+    "quad": "  ", "qquad": "    ", "dots": "…", "ldots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱",
+    "int": "∫", "iint": "∬", "oint": "∮", "partial": "∂", "nabla": "∇", "infty": "∞", "ell": "ℓ", "hbar": "ℏ", "prime": "′",
+    "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "subseteq": "⊆", "supset": "⊃", "supseteq": "⊇",
+    "cup": "∪", "cap": "∩", "setminus": "∖", "emptyset": "∅", "varnothing": "∅",
+    "forall": "∀", "exists": "∃", "neg": "¬", "lnot": "¬", "land": "∧", "wedge": "∧", "lor": "∨", "vee": "∨",
+    "oplus": "⊕", "ominus": "⊖", "otimes": "⊗", "odot": "⊙", "perp": "⊥", "bot": "⊥", "top": "⊤", "parallel": "∥",
+    "langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
+    "lbrace": "{", "rbrace": "}", "mid": "|", "vert": "|", "lvert": "|", "rvert": "|", "Vert": "‖", "lVert": "‖", "rVert": "‖",
+    "therefore": "∴", "because": "∵", "angle": "∠", "triangle": "△", "checkmark": "✓",
+    **{name: name for name in ("max", "min", "sup", "inf", "lim", "arg", "argmax", "argmin", "ln", "log", "exp", "det", "dim", "ker",
+                               "gcd", "deg", "Pr", "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "arcsin", "arccos", "arctan")},
+}
+_MATH_ACCENTS = {"hat": "\u0302", "widehat": "\u0302", "bar": "\u0305", "overline": "\u0305", "tilde": "\u0303", "widetilde": "\u0303",
+                 "vec": "\u20d7", "dot": "\u0307", "ddot": "\u0308"}
+# Size and placement hints without mathematical content.
+_MATH_LAYOUT = {"displaystyle", "textstyle", "scriptstyle", "limits", "nolimits", "big", "Big", "bigg", "Bigg",
+                "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr"}
+_MATH_SPACES = {",": " ", ":": " ", ";": " ", " ": " ", "!": ""}
+LITERAL_FORMULA = 'Una formula contiene un simbolo che Word non ha saputo convertire: controllala.'
+LEFTOVER_MARKUP = 'Qui il testo conteneva segni di formattazione rimasti aperti: controlla che si legga bene.'
 
 
 def _m(tag: str, text: str | None = None) -> OxmlElement:
@@ -92,7 +123,7 @@ class _FormulaParser:
             body = value[start:end-1].replace("\\\\", "MYNOTESROWSEPARATOR")
             value = value[:start] + body + value[end-1:]
         value = value.replace("\\\\", "\\")
-        for left, right in (("$$", "$$"), ("\\[", "\\]"), ("$", "$")):
+        for left, right in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
             if value.startswith(left) and value.endswith(right):
                 value = value[len(left):-len(right)].strip()
                 break
@@ -194,30 +225,23 @@ class _FormulaParser:
             if self.position >= len(self.source):
                 raise PublicationError("Dangling formula escape")
             char = self.source[self.position]; self.position += 1
-            return [_math_run(char)]
+            return [_math_run(_MATH_SPACES.get(char, char))]
         name = match.group(0); self.position += len(name)
         if name in _GREEK:
             return [_math_run(_GREEK[name])]
-        symbols = {
-            "cdot": "·", "times": "×", "le": "≤", "leq": "≤", "ge": "≥", "geq": "≥",
-            "neq": "≠", "ne": "≠", "infty": "∞", "pm": "±", "to": "→", "approx": "≈", "sim": "∼", "propto": "∝",
-            "implies": "⇒", "quad": "  ", "dots": "…", "int": "∫",
-            "max": "max", "min": "min",
-            "ln": "ln", "log": "log", "exp": "exp",
-            "ell": "ℓ",
-            "in": "∈",
-        }
-        if name in symbols:
-            return [_math_run(symbols[name])]
+        if name in _MATH_SYMBOLS:
+            return [_math_run(_MATH_SYMBOLS[name])]
+        if name in _MATH_LAYOUT:
+            return []
         if name in {"left", "right"}:
             # Delimiter size is layout only; retain the following delimiter as
             # editable math, except TeX's explicit invisible delimiter.
             if self.source[self.position:self.position + 1] == ".":
                 self.position += 1
             return []
-        if name == "hat":
+        if name in _MATH_ACCENTS:
             accent = _m("acc"); properties = _m("accPr")
-            character = _m("chr"); character.set(qn("m:val"), "̂")
+            character = _m("chr"); character.set(qn("m:val"), _MATH_ACCENTS[name])
             properties.append(character); accent.append(properties)
             expression = _m("e")
             for item in self._argument(): expression.append(item)
@@ -265,11 +289,7 @@ class _FormulaParser:
                 for item in _FormulaParser(row).parse(): expression.append(item)
                 array.append(expression)
             return [array]
-        if name in {"mid", "vert"}:
-            return [_math_run("|")]
-        if name == "operatorname":
-            return [_math_run(self._literal_argument(), normal=True)]
-        if name == "text":
+        if name in {"operatorname", "text", "textrm", "textbf", "textit", "texttt", "mbox"}:
             return [_math_run(self._literal_argument(), normal=True)]
         if name == "mathbb":
             items = self._argument()
@@ -294,28 +314,43 @@ class _FormulaParser:
                             else char for char in text.text
                         )
             return items
-        if name in {"mathrm", "mathbf"}:
+        if name in {"mathrm", "mathbf", "mathit", "mathsf", "mathtt", "boldsymbol", "bm", "boxed", "underline"}:
             return self._argument()
-        raise PublicationError(f"Unsupported formula command: \\{name}")
+        error = PublicationError(f"Unsupported formula command: \\{name}")
+        if name in {"begin", "end"}:
+            raise error  # The layout of an unknown environment cannot be kept piece by piece.
+        degrade(error, 'formula', LITERAL_FORMULA)
+        return [_math_run("\\" + name, normal=True)]
+
+
+def _equation(formula: str) -> list[OxmlElement]:
+    aligned = re.fullmatch(r"\\begin\{(aligned|gathered)\}(.*?)\\end\{\1\}", formula.strip(), flags=re.DOTALL)
+    if not aligned:
+        return _FormulaParser(formula).parse()
+    # Preserve multiline provider equations as editable Word equations.
+    # TeX alignment markers control placement, not mathematical content.
+    array = _m("eqArr")
+    for row in aligned.group(2).split("\\\\"):
+        expression = _m("e")
+        for item in _FormulaParser(row.replace("&", "")).parse():
+            expression.append(item)
+        array.append(expression)
+    return [array]
 
 
 def append_equation(document: Document, formula: str) -> None:
+    try:
+        items = _equation(formula)
+    except PublicationError as error:
+        degrade(error, 'formula', LITERAL_FORMULA)
+        items = None
     paragraph = document.add_paragraph(style="MyNotes Body" if "MyNotes Body" in document.styles else None)
+    if items is None:
+        paragraph.add_run(formula)
+        return
     math_para = _m("oMathPara"); math = _m("oMath")
-    aligned = re.fullmatch(r"\\begin\{(aligned|gathered)\}(.*?)\\end\{\1\}", formula.strip(), flags=re.DOTALL)
-    if aligned:
-        # Preserve multiline provider equations as editable Word equations.
-        # TeX alignment markers control placement, not mathematical content.
-        array = _m("eqArr")
-        for row in aligned.group(2).split("\\\\"):
-            expression = _m("e")
-            for item in _FormulaParser(row.replace("&", "")).parse():
-                expression.append(item)
-            array.append(expression)
-        math.append(array)
-    else:
-        for item in _FormulaParser(formula).parse():
-            math.append(item)
+    for item in items:
+        math.append(item)
     math_para.append(math); paragraph._p.append(math_para)
 
 
@@ -386,7 +421,8 @@ def _append_rows(document: Document, rows: list[list[str]]) -> None:
     if any(len(row) != width for row in rows):
         raise PublicationError("Word table rows must have the same number of cells; no missing cells were inferred")
     if any(_formatting_residue(cell, inline_supported=True) for row in rows for cell in row):
-        raise PublicationError("Word table cell contains unresolved Markdown or escaped newlines")
+        degrade(PublicationError("Word table cell contains unresolved Markdown or escaped newlines"), 'markup', LEFTOVER_MARKUP)
+        rows = [[_without_residue(cell).replace("\n", " ") for cell in row] for row in rows]
     table = document.add_table(rows=len(rows), cols=width)
     table.style = "Table Grid"
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -433,16 +469,25 @@ def _key_terms(blocks: list[dict[str, Any]]) -> tuple[str, ...]:
     return tuple(sorted(declared, key=len, reverse=True))
 
 
+_TEX_PAIR = re.compile(r"\\{1,2}\(.+?\\{1,2}\)|\\{1,2}\[.+?\\{1,2}\]")
+
+
 def _inline_math_tokens(line: str) -> list[str]:
     """Find TeX delimiters without consuming currency signs or escaped dollars.
 
     Numeric currency can precede a real inline equation. Rejected openings are
     skipped one at a time so the following equation's opening stays available.
+    The unambiguous TeX pairs are always equations.
     """
     tokens: list[str] = []
     cursor = 0
     while cursor < len(line):
         opening = line.find("$", cursor)
+        paired = _TEX_PAIR.search(line, cursor)
+        if paired and (opening < 0 or paired.start() < opening):
+            tokens.append(paired.group())
+            cursor = paired.end()
+            continue
         if opening < 0:
             break
         if opening and line[opening - 1] == "\\":
@@ -462,10 +507,12 @@ def _inline_math_tokens(line: str) -> list[str]:
         numeric = bool(re.match(r"\d", body))
         next_character = line[closing + len(delimiter):closing + len(delimiter) + 1]
         mathematics = bool(re.search(r"\\(?:[A-Za-z]+|%)|[+*/=<>^_-]", body))
-        simple = bool(re.fullmatch(r"[\w.,]+", body))
-        incomplete = bool(re.search(r"[+*/=<>_-]\s*$", body))
+        simple = bool(re.fullmatch(r"[\w.,]+|\d[\d\s.,;]*\d", line[content:closing]))
+        # Four plain words in a row are a sentence between two dollar signs.
+        prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
+        incomplete = bool(re.search(r"(?<!\^)[+*/=<>_-]\s*$", body))
         currency = numeric and (next_character.isalnum() or not (mathematics or simple))
-        if delimiter == "$" and (not body or currency or incomplete or "\n" in body):
+        if delimiter == "$" and (not body or currency or incomplete or prose or "\n" in body or _TEX_PAIR.search(body)):
             cursor = opening + 1
             continue
         tokens.append(line[opening:closing + len(delimiter)])
@@ -520,11 +567,17 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
         if match.start() > cursor:
             append_plain(line[cursor:match.start()])
         if match.group("math") is not None:
+            cursor = match.end()
+            try:
+                items = _FormulaParser(match.group("math")).parse()
+            except PublicationError as error:
+                degrade(error, 'formula', LITERAL_FORMULA)
+                paragraph.add_run(match.group("math"))
+                continue
             math = _m("oMath")
-            for item in _FormulaParser(match.group("math")).parse():
+            for item in items:
                 math.append(item)
             paragraph._p.append(math)
-            cursor = match.end()
             continue
         if match.group("bold") is not None and any(marker in match.group("bold") for marker in ("$", "[[term:", "`")):
             first = len(paragraph.runs)
@@ -571,6 +624,14 @@ def _formatting_residue(value: str, *, inline_supported: bool = False) -> bool:
                 or re.search(r"\|\s*:?-{3,}:?\s*\|", text)
                 or re.search(r"(?m)^\s*\|[^|]+\|", text)
                 or "```" in text)
+
+
+def _without_residue(value: str) -> str:
+    """Drop only unpaired marks; paired emphasis and terms still render."""
+    text = re.sub(r"\\n(?!(?:u|e|eq|eg|i|ot|otin|abla|olimits)\b)", "\n", value).replace("```", "")
+    if text.count("**") % 2:
+        text = text.replace("**", "")
+    return re.sub(r"\[\[term:(?![^\[\]]+\]\])", "", text)
 
 
 def _legacy_table_text(value: str) -> str:
@@ -622,11 +683,19 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
                 index += 1
             if (len(rows) < 2 or not all(re.fullmatch(r":?-{3,}:?", cell) for cell in rows[1])
                     or any(len(row) != len(rows[0]) for row in rows)):
-                raise PublicationError("Malformed Markdown table: expected a rectangular header, separator and rows")
+                degrade(PublicationError("Malformed Markdown table: expected a rectangular header, separator and rows"), 'table_cells',
+                        'Questa tabella era incompleta: controlla righe e colonne.')
+                rows = [row for row in rows if not all(re.fullmatch(r":?-{3,}:?", cell) for cell in row)]
+                width = max(map(len, rows), default=0)
+                _append_rows(document, [row + [""] * (width - len(row)) for row in rows])
+                continue
             _append_rows(document, [rows[0], *rows[2:]])
             continue
         if _formatting_residue(line, inline_supported=True):
-            raise PublicationError("Paragraph contains unresolved Markdown table or escaped newlines")
+            degrade(PublicationError("Paragraph contains unresolved Markdown table or escaped newlines"), 'markup', LEFTOVER_MARKUP)
+            first, *following = _without_residue(line).splitlines() or [""]
+            lines[index + 1:index + 1] = following
+            line = first.strip()
         if line.startswith(("- ", "* ")):
             paragraph = document.add_paragraph(style="MyNotes List Bullet")
             paragraph._p.get_or_add_pPr().append(deepcopy(document.styles["List Bullet"]._element.pPr.numPr))
@@ -705,6 +774,15 @@ def _display_source_citations(text: str, evidence_ids: list[str]) -> str:
     return re.sub(pattern, lambda m: '' if m['ids'] and set(re.findall(r'[ST]\d+', m['ids'])) <= known else m[0], text)
 
 
+def _append_plain(document: Document, block: dict[str, Any]) -> None:
+    """The words of a block whose layout failed, without any interpretation."""
+    values = [*(block.get(field) for field in ('label', 'question', 'text', 'answer', 'expression')), *(block.get('items') or []),
+              *(' | '.join(map(str, row)) for row in block.get('rows') or [] if isinstance(row, (list, tuple)))]
+    for value in values:
+        if value:
+            document.add_paragraph(str(value), style="MyNotes Body")
+
+
 def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, language: str = "en", recap_language: str = "it") -> None:
     """Shared native Word narrative renderer for lectures and standalone study guides."""
     italian = language.lower().startswith("it")
@@ -714,14 +792,12 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
     if blocks:
         key_terms = _key_terms(blocks)
         qa_heading_added = False
-        for original_block in blocks:
-            first_rendered_paragraph=len(document.paragraphs)
-            block = deepcopy(original_block)
-            for field in ('text', 'question', 'answer'):
-                if isinstance(block.get(field), str) and block['kind'] != 'formula':
-                    block[field] = _display_source_citations(block[field],
-                        [*block.get('evidence_ids', []), *pack.get('_render_reference_ids', [])])
+        def render(block):
+            nonlocal qa_heading_added
             kind = block["kind"]
+            if kind in {"bullets", "table"} and block.get("text") and block["text"] != block.get("label"):
+                _append_text(document, block["text"], key_terms)  # The writer's own introduction.
+                document.paragraphs[-1].paragraph_format.keep_with_next = True
             if kind == "overview":
                 _heading(document, "Argomenti della lezione" if italian else "Lecture overview", 3)
                 number_id = _new_numbered_list(document)
@@ -775,13 +851,38 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 # reason is an internal inclusion/inspection audit trail.
                 _append_visual(document, visuals[identifier], {**decisions[identifier],
                     'reason': block.get('text') or decisions[identifier].get('reason', 'Relevant course visual')})
-            if original_block.get('review_comments'):
+        for original_block in blocks:
+            first_rendered_paragraph=len(document.paragraphs)
+            rendered_before = len(document._body._element)
+            block = deepcopy(original_block)
+            for field in ('text', 'question', 'answer'):
+                if isinstance(block.get(field), str) and block['kind'] != 'formula':
+                    block[field] = _display_source_citations(block[field],
+                        [*block.get('evidence_ids', []), *pack.get('_render_reference_ids', [])])
+            with collecting(tolerant()) as found:
+                try:
+                    render(block)
+                except (PublicationError, KeyError, TypeError, ValueError, OSError) as error:
+                    if block['kind'] == 'visual':
+                        degrade(error, 'figure_missing', MISSING_FIGURE)
+                    else:
+                        degrade(error, 'plain_text', 'Questo passaggio è riportato come testo semplice: controllane formule e impaginazione.')
+                    body = document._body._element
+                    added = len(body) - rendered_before
+                    end = len(body) - (1 if body[-1].tag == qn("w:sectPr") else 0)
+                    for element in list(body)[end - added:end]:
+                        body.remove(element)
+                    _append_plain(document, block)
+                comments = list(dict.fromkeys([*original_block.get('review_comments', []), *(point['reason'] for point in found)]))
+            if comments:
                 paragraphs=document.paragraphs[first_rendered_paragraph:]
-                if not paragraphs and kind=='table':paragraphs=document.tables[-1].cell(0,0).paragraphs
-                if not paragraphs:raise PublicationError('A review comment has no rendered content anchor')
+                if not paragraphs and len(document._body._element)>rendered_before and document.tables:paragraphs=document.tables[-1].cell(0,0).paragraphs
+                if not paragraphs:
+                    degrade(PublicationError('A review comment has no rendered content anchor'))
+                    continue
                 paragraph=paragraphs[0]
                 anchor=paragraph.runs[0] if paragraph.runs else paragraph.add_run('')
-                for reason in original_block['review_comments']:
+                for reason in comments:
                     document.add_comment(runs=[anchor],text=str(reason),author='MyNotes',initials='MN')
 
 
@@ -1253,7 +1354,7 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
                     if isinstance(value,list):return [i for item in value for i in joint_references(item)]
                     return []
                 pack['_render_reference_ids']=sorted(set(pack.get('_render_reference_ids',[]))|set(joint_references(verified_notes)))
-                envelope=record['envelope']
+                continue  # The complete answer was just decoded; a later provider error does not undo it.
             elif record.get("requested", {}).get("provider") == "codex" and "--json" in record.get("command", []):
                 from .codex_notes import certified
                 from .batch import batch_notes_schema
@@ -1281,14 +1382,17 @@ def _soffice() -> str | None:
 
 def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float = 300) -> dict[str, Any]:
     soffice = _soffice()
-    if not soffice:
-        raise PublicationError("LibreOffice/soffice is required to validate Word rendering before publication")
     try:
+        if not soffice:
+            raise OfficeUnavailable("LibreOffice/soffice is required to validate Word rendering before publication")
         pdf = convert_to_pdf(soffice, docx, output_dir, timeout=timeout_seconds)
+    except OfficeUnavailable as error:
+        degrade(PublicationError(str(error)), 'layout_not_checked', 'L’impaginazione del Word non è stata controllata: LibreOffice non era disponibile.')
+        return {"pdf": None, "pages": [], "renderer": None}
     except OfficeError as error:
         raise PublicationError(str(error)) from error
     rendered = pdfium.PdfDocument(pdf)
-    pages = []
+    pages, clipped, empty = [], [], []
     try:
         for index, page in enumerate(rendered):
             textpage = page.get_textpage()
@@ -1309,7 +1413,7 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
                     if top >= margin - 3 and bottom <= height - margin + 3:
                         body_characters += 1
                     if left < margin - 3 or right > width - margin + 3 or bottom < -1 or top > height + 1:
-                        raise PublicationError(f'Rendered Word has text outside the printable area at page {index + 1}')
+                        clipped.append(('text', index + 1))
                 images = body_images = 0
                 for obj in page.get_objects():
                     if obj.type == pdfium_raw.FPDF_PAGEOBJ_IMAGE:
@@ -1318,16 +1422,23 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
                         if top >= margin - 3 and bottom <= height - margin + 3:
                             body_images += 1
                         if left < margin - 3 or right > width - margin + 3 or bottom < -1 or top > height + 1:
-                            raise PublicationError(f'Rendered Word has an image outside the printable area at page {index + 1}')
+                            clipped.append(('an image', index + 1))
             finally:
                 textpage.close()
             if not body_characters and not body_images:
-                raise PublicationError(f"Rendered Word contains an empty page at {index + 1}")
+                empty.append(index + 1)
             pages.append({"page": index + 1, "characters": len(text), "body_characters": body_characters, "images": images})
     finally:
         rendered.close()
     if not pages:
         raise PublicationError("Rendered Word has no pages")
+    def numbers(values): return ', '.join(map(str, sorted(set(values))))
+    if clipped:
+        degrade(PublicationError(f'Rendered Word has {clipped[0][0]} outside the printable area at page {clipped[0][1]}'), 'layout_margin',
+                f'Nel Word qualcosa esce dal margine di stampa (pagina {numbers(page for _, page in clipped)}).')
+    if empty:
+        degrade(PublicationError(f"Rendered Word contains an empty page at {empty[0]}"), 'layout_empty_page',
+                f'Nel Word c’è una pagina vuota (pagina {numbers(empty)}).')
     return {"pdf": str(pdf), "pages": pages, "renderer": soffice}
 
 
@@ -1354,9 +1465,9 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         raise PublicationError("Candidate Word does not contain exactly one lecture boundary pair")
     equations = document_xml.count(b"<m:oMath")
     if expected_formula and not equations:
-        raise PublicationError("Formula was not written as a native Word equation")
+        degrade(PublicationError("Formula was not written as a native Word equation"))
     if len(media) < expected_visuals:
-        raise PublicationError("One or more selected visuals were not embedded in Word")
+        degrade(PublicationError("One or more selected visuals were not embedded in Word"))
     document = Document(path)
     in_lesson = False
     tables: list[list[list[str]]] = []
@@ -1374,7 +1485,7 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         for paragraph in element.iter(qn("w:p")):
             text = "".join(node.text or "" for node in paragraph.iter(qn("w:t")))
             if _formatting_residue(text):
-                raise PublicationError("Candidate Word contains literal Markdown or escaped newlines")
+                degrade(PublicationError("Candidate Word contains literal Markdown or escaped newlines"))
         if element.tag == qn("w:tbl"):
             tables.append([["".join(node.text or "" for node in cell.iter(qn("w:t")))
                             for cell in row.findall(qn("w:tc"))] for row in element.findall(qn("w:tr"))])
@@ -1385,16 +1496,18 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         shape = [len(row) for row in expected]
         match = next((index for index, actual in enumerate(unmatched) if [len(row) for row in actual] == shape), None)
         if match is None:
-            raise PublicationError("Candidate Word is missing an expected native table")
+            degrade(PublicationError("Candidate Word is missing an expected native table"))
+            continue
         unmatched.pop(match)
     for section in document.sections:
         if any(abs(margin.cm - 1.5) >= 0.01 for margin in
                (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin)):
-            raise PublicationError("Candidate Word must use 1.5 cm margins in every section")
+            degrade(PublicationError("Candidate Word must use 1.5 cm margins in every section"))
     return {"markers": {"start": start, "end": end}, "equations": equations, "embedded_media": len(media),
             "lesson_tables": len(tables), "margin_cm": 1.5, "sections": len(document.sections)}
 
 
+@collecting()
 def build_word_candidate(workspace: Workspace, lecture_id: str, *, timeout_seconds: float | None = None, mode: str = "update") -> dict[str, Any]:
     if mode not in {"update","standalone"}:raise PublicationError("Unknown Word build mode")
     build_started = time.monotonic()
@@ -1447,7 +1560,8 @@ def build_word_candidate(workspace: Workspace, lecture_id: str, *, timeout_secon
               if timeout_seconds is not None else _render_and_validate(output, run_dir / f"{output.stem}-render"))
     if file_sha256(source_candidate) != source_candidate_hash:
         raise PublicationError("Notes candidate changed during Word build; rebuild from the current notes")
-    validation = {"lecture_id": lecture_id, "mode": mode, "source_candidate_hash": source_candidate_hash, "renderer_hash": word_renderer_hash(), "candidate": str(output), "candidate_hash": file_sha256(output), "target": str(target), "baseline_hash": baseline_hash, "structure": structure, "render": render, "validated_at": now_compact_utc()}
+    review_points = drain(lecture_id)
+    validation = {"lecture_id": lecture_id, "mode": mode, "review_points": review_points, "source_candidate_hash": source_candidate_hash, "renderer_hash": word_renderer_hash(), "candidate": str(output), "candidate_hash": file_sha256(output), "target": str(target), "baseline_hash": baseline_hash, "structure": structure, "render": render, "validated_at": now_compact_utc()}
     atomic_json_write(output.with_suffix(".validation.json"), validation)
     from .workflow import WorkflowState
     state = WorkflowState(workspace.database_path)
