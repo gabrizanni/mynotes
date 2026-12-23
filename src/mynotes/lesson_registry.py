@@ -64,10 +64,11 @@ def same_recording_day(recorded_at, starts_at, timezone):
 
 def snapshot(ws, audio=None, transcripts=None):
     from .capture import CaptureStore
-    from .audio_sources import project
+    from .audio_sources import policy, project, shown_title
     from .recording_library import discover
     from .transcript_library import scan
     store = CaptureStore(ws)
+    imports = policy(ws)['imports']
     from .capture_associations import project_events as association_events
     events = association_events(store, store.source_events())
     # The effective schedule includes local date/title/timezone overrides.
@@ -126,7 +127,8 @@ def snapshot(ws, audio=None, transcripts=None):
             if key.startswith('audio:'):
                 lecture = None
             number = int(lecture.rsplit('-L', 1)[1]) if lecture else None
-            row = ensure(key, item.get('course_code'), number, item['title'], item.get('recorded_at') or item.get('created_at'))
+            row = ensure(key, item.get('course_code'), number, shown_title(item['title'], [item['id']], imports),
+                         item.get('recorded_at') or item.get('created_at'))
         if item['id'] not in row['recording_ids']: row['recording_ids'].append(item['id'])
         by_audio[item['id']] = row
     for item in transcripts:
@@ -136,7 +138,8 @@ def snapshot(ws, audio=None, transcripts=None):
             matches = [r for r in rows.values() if lecture and not r['hidden'] and lecture_key(r) == lecture]
             row = matches[0] if len(matches) == 1 and item.get('association_source') == 'explicit' else None
         if row is None:
-            row = ensure('text:' + item['id'], item.get('course_code'), None, item['title'], item.get('created_at'))
+            row = ensure('text:' + item['id'], item.get('course_code'), None,
+                         shown_title(item['title'], [item.get('recording_id')], imports), item.get('created_at'))
         if item['id'] not in row['transcript_ids']: row['transcript_ids'].append(item['id'])
     return value
 
@@ -188,8 +191,13 @@ def project_events(ws, events):
 
 
 def listing(ws, audio=None, transcripts=None):
-    value = snapshot(ws, audio, transcripts)
-    return list(value['lessons'].values())
+    from .audio_sources import policy, shown_title
+    rows = list(snapshot(ws, audio, transcripts)['lessons'].values())
+    imports = policy(ws)['imports']
+    for row in rows:  # Lessons saved by earlier versions carry the name of the copied file.
+        if not row.get('title_override'):
+            row['title'] = shown_title(row['title'], row['recording_ids'], imports)
+    return rows
 
 
 def _idle(ws, rows, *, allow_renames=False):

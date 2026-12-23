@@ -20,7 +20,13 @@ class ChatError(RuntimeError):
     pass
 
 
-def login_provider(provider: str) -> int:
+def login_provider(provider: str, *, terminal: bool = True) -> dict[str, str]:
+    """Run the agent's own sign-in, then report what its status check says.
+
+    The exit code proves nothing: agy exits with 0 after failing to open a terminal. `status` is
+    the one of `provider_check`; only `ready` means signed in. Without a terminal (an app started
+    this command) the agent's own output goes to stderr.
+    """
     login_arguments = {"codex": ["login"], "agy": [], "claude": ["auth", "login"]}
     if provider not in login_arguments:
         raise ChatError("Choose an agent: codex, agy or claude")
@@ -28,20 +34,34 @@ def login_provider(provider: str) -> int:
     executable = provider_executable(provider)
     if not executable:
         raise ChatError(f"Install {provider}: {PROVIDER_INSTALL_URLS[provider]}")
+    by_hand = f"Open Terminal, type `{' '.join([provider, *login_arguments[provider]])}`, press Return and follow the steps"
+    if provider == "agy" and not terminal:
+        # Its sign-in is its own full-screen app: it cannot even start here.
+        return {"provider": provider, "status": "unverified", "reason": "terminal_required",
+                "message": f"{provider} can only sign in from a terminal window. {by_hand}, then come back to MyNotes."}
     environment.pop("MYNOTES_WORKSPACE", None)
     # Agy starts its interactive app to authenticate. Give it an empty root.
     with tempfile.TemporaryDirectory(prefix="mynotes-login-", ignore_cleanup_errors=True) as directory:
-        return _run_interactive(provider, [executable, *login_arguments[provider]], environment, Path(directory))
+        _run_interactive(provider, [executable, *login_arguments[provider]], environment, Path(directory), terminal=terminal)
+    from .onboarding import provider_check
+    check = provider_check(provider)
+    message = {
+        "ready": f"Signed in to {provider}.",
+        "login_required": f"The sign-in to {provider} was not completed. Try again. If it stops again: {by_hand}.",
+        "unverified": f"MyNotes cannot check whether {provider} is signed in. The first message in the chat will show it.",
+    }.get(check["status"]) or check["action"]
+    return {"provider": provider, "status": check["status"], "message": message}
 
 
-def _run_interactive(provider: str, command: list[str], environment: dict[str, str], directory: Path) -> int:
+def _run_interactive(provider: str, command: list[str], environment: dict[str, str], directory: Path, *,
+                     terminal: bool = True) -> int:
     if os.name == "nt":
         try:
             validate_command_size(command, environment)
             return run_windows_job(command, timeout=None, env=environment, cwd=directory, console=True).returncode
         except (CommandSizeError, OSError) as error:
             raise ChatError(f"Unable to launch {provider}: {error}") from error
-    return subprocess.run(command, env=environment, cwd=directory, check=False).returncode
+    return subprocess.run(command, env=environment, cwd=directory, check=False, stdout=None if terminal else 2).returncode
 
 
 def learner_profile(configuration: dict[str, Any]) -> dict[str, Any]:

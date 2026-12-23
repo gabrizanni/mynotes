@@ -71,8 +71,8 @@ def association_candidates(recording, courses):
 
 
 def pending(store):
-    from .transcription_queue import library
-    recordings = library(store.workspace)
+    from .transcription_queue import library, show_titles
+    recordings = show_titles(store.workspace, library(store.workspace))
     by_id = {r['id']: r for r in recordings}
     items = []
     known = set()
@@ -95,7 +95,7 @@ def pending(store):
     if options(store.workspace).get('folder'):
         from .transcript_library import scan
         represented = {x.get('recordingID') for x in items}
-        for transcript in scan(store.workspace):
+        for transcript in show_titles(store.workspace, scan(store.workspace), 'recording_id'):
             if transcript['course_code'] is None or transcript.get('association_state') == 'estimated' or not transcript.get('lecture_id'):
                 # TXT-only entries must survive deletion of the original audio.
                 if transcript.get('recording_id') in represented:

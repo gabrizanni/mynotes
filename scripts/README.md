@@ -8,7 +8,7 @@
 - `install-mynotes.sh` installs a standalone release into versioned external directories and creates a guarded launcher; this advanced ZIP path requires Python and uv.
 - `build_capture.py` compiles and signs the native recorder; `--native-only` builds the packaging machine's architecture.
 - `test_capture_native.py` runs standalone native recorder/recovery and synthetic audio regressions.
-- `capture_install_guard.py` protects updates and rollback with the same lease as recording/export.
+- `capture_install_guard.py` protects updates and rollback with the same lease as recording/export; it stops and restarts only the recorder installed for its own Capture home.
 - `validate_word_pipeline.py` verifies a synthetic Word pipeline separately from provider quality.
 - `bench_backend.py` measures CLI cold starts, import time, the native apps' polling cost and the `mynotes serve` round trips on a synthetic workspace; `--compare` prints a before/after table. No provider, network, ASR or Word renderer is used.
 - `cli_snapshot.py` records the exit code, stdout and stderr of deterministic commands on a synthetic workspace, so two checkouts can be compared with `diff -u`.

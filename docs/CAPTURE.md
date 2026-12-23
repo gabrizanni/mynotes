@@ -253,6 +253,25 @@ distribution signature. Without it, builds are explicitly local ad-hoc signed
 candidates and may require renewed microphone permission after an upgrade.
 Notarization and public release are separate steps. `MYNOTES_CAPTURE_APP` selects
 a development app bundle; `MYNOTES_CAPTURE_HOME` isolates local test runtime.
+It does not isolate the macOS login service: there is one LaunchAgent label per
+user, and launchd starts it without that variable, so its locks are always in the
+default Capture home.
+
+On macOS the installed LaunchAgent says whose recorder it is, and `capture enable`
+and `capture disable` follow it:
+
+- It belongs to this workspace, or none is installed: they act.
+- It belongs to another workspace: they refuse, change nothing and print the
+  command that disables it there.
+- It belongs to a workspace that was moved, renamed or deleted: the current
+  workspace takes over.
+- Something is being recorded, saved or updated, whichever workspace it belongs
+  to: they refuse and change nothing. Retry when it has finished.
+
+`active.json` in the Capture home is only a note for the installer, rewritten at
+every enable and removed at every disable. The installer stops and restarts only
+the recorder of its own Capture home; otherwise it leaves the recorder running
+and prints one line about it.
 
 
 ## Verified connection and repair (0.2.11)

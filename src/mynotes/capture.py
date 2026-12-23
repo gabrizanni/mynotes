@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,8 @@ from .workspace import Workspace
 from . import capture_links
 
 LABEL = "com.gabrizanni.mynotes-capture"
+RECORDER_BUSY = ("The recorder on this Mac is recording, saving audio or being updated. Nothing was changed. "
+                 "Retry when it has finished; to end a recording now, use Stop and save in MyNotes Capture")
 MAX_FEED_BYTES = 10 * 1024 * 1024
 
 
@@ -68,7 +71,12 @@ def iso(value: datetime) -> str:
 def runtime_home() -> Path:
     if os.name == "nt":
         return Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(mynotes_runtime_home() / "Capture"))).expanduser()
-    return Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(Path.home() / "Library/Application Support/MyNotes/Capture"))).expanduser()
+    return Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(service_home()))).expanduser()
+
+
+def service_home() -> Path:
+    """Where the macOS login recorder keeps its locks: launchd starts it without MYNOTES_CAPTURE_HOME."""
+    return Path.home() / "Library/Application Support/MyNotes/Capture"
 
 
 class CaptureStore:
@@ -673,28 +681,79 @@ def capture_executable() -> Path:
     return app_path() / "Contents/MacOS/MyNotesCapture"
 
 
+def installed_workspace(plist_path: Path) -> str | None:
+    """The workspace an installed LaunchAgent records for; None when absent or unreadable."""
+    import plistlib
+    from xml.parsers.expat import ExpatError
+    try:
+        arguments = plistlib.loads(plist_path.read_bytes())["ProgramArguments"]
+        workspace = arguments[arguments.index("--workspace") + 1]
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, ExpatError):
+        return None
+    return workspace if isinstance(workspace, str) and workspace else None
+
+
+def is_workspace_of(store: CaptureStore, owner: str | None) -> bool:
+    """The same folder, however its path is written."""
+    try:
+        return owner is not None and os.path.samefile(owner, store.workspace.root)
+    except OSError:
+        return False
+
+
+@contextmanager
+def recorder_lease():
+    """Never interrupt a recording: the recorder holds this lock while it records or saves, the installer while it updates."""
+    path = service_home() / "update.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as lease:
+        try:
+            file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
+        except BlockingIOError as error:
+            raise CaptureError(RECORDER_BUSY) from error
+        yield
+
+
 def set_enabled(store: CaptureStore, enabled: bool) -> dict:
+    """Turn this workspace's recorder on or off.
+
+    There is one recorder per macOS user, and the installed plist says whose it is, because launchd runs
+    exactly that. active.json only helps the installer: it is repaired here and never decides.
+    """
     if sys.platform == "win32":
         from .capture_windows import set_enabled as enable_windows_capture
         return enable_windows_capture(store, enabled)
     import plistlib
     if sys.platform != "darwin":
         raise CaptureError("The recording app requires macOS or Windows 11")
+    root = store.workspace.root
     active_path = runtime_home() / "active.json"
-    active = read_json(active_path)
-    if active and active["workspace"] != str(store.workspace.root):
-        raise CaptureError("Disable Capture in its active workspace before switching workspaces")
-    state = capture_status(store)
-    if not enabled and state["running"] is not False and (state["runtime"].get("recording", False) or state["runtime"].get("exporting", False)):
-        raise CaptureError("Stop and save the active recording before disabling Capture")
     plist_path = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
     domain = f"gui/{os.getuid()}"
-    if enabled:
+    if enabled and is_workspace_of(store, installed_workspace(plist_path)) and store.config()["enabled"]:
+        running = capture_status(store)["running"]
+        if running is not False:
+            atomic_json_write(active_path, {"workspace": str(root)})
+            return {"status": "ENABLED", "alreadyRunning": running}
+    with recorder_lease():
+        owner = installed_workspace(plist_path)
+        # A workspace that was moved or deleted cannot be asked to disable its recorder: this one takes over.
+        if owner is not None and not is_workspace_of(store, owner) and Workspace(Path(owner)).is_initialized():
+            raise CaptureError(f"The recorder on this Mac belongs to another workspace: {owner}. Nothing was changed. "
+                               f"Disable it there first: mynotes capture disable --workspace {shlex.quote(owner)}")
+        state = capture_status(store)
+        if state["running"] is not False and (state["runtime"].get("recording", False) or state["runtime"].get("exporting", False)):
+            raise CaptureError(RECORDER_BUSY)  # A recorder from before the shared lock.
+        was_enabled = store.config()["enabled"]
+        if not enabled:
+            # Otherwise nothing says that a loaded recorder is this workspace's: leave launchd alone.
+            if owner is not None or was_enabled:
+                subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True)
+                _save_enabled(store, False)
+                plist_path.unlink(missing_ok=True)
+            active_path.unlink(missing_ok=True)
+            return {"status": "DISABLED"}
         app = app_path()
-        if active and state["running"] is not False:
-            return {"status": "ENABLED", "alreadyRunning": state["running"]}
-        config = store.config()
-        was_enabled = config["enabled"]
         if not store.config_path.exists() or not store.schedule_path.exists():
             raise CaptureError("Configure Capture and import or synchronize a calendar first")
         log_dir = runtime_home() / "logs"
@@ -703,7 +762,7 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
             log = log_dir / name
             if log.exists() and log.stat().st_size > MAX_FEED_BYTES:
                 os.replace(log, log.with_suffix(".log.1"))
-        plist = {"Label": LABEL, "ProgramArguments": [str(app / "Contents/MacOS/MyNotesCapture"), "--workspace", str(store.workspace.root)],
+        plist = {"Label": LABEL, "ProgramArguments": [str(app / "Contents/MacOS/MyNotesCapture"), "--workspace", str(root)],
                  "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 30,
                  "StandardOutPath": str(log_dir / "capture.out.log"), "StandardErrorPath": str(log_dir / "capture.err.log")}
         plist_path.parent.mkdir(parents=True, exist_ok=True)
@@ -711,26 +770,21 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
         temporary.write_bytes(plistlib.dumps(plist))
         os.replace(temporary, plist_path)
         subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True)
-        with store.lock():
-            config["enabled"] = True
-            store.save_config(config)
-        completed = subprocess.run(["launchctl", "bootstrap", domain, str(plist_path)], capture_output=True, text=True)
-        if completed.returncode:
-            with store.lock():
-                config = store.config()
-                config["enabled"] = was_enabled
-                store.save_config(config)
-            raise CaptureError("LaunchAgent bootstrap failed: " + completed.stderr.strip())
-        atomic_json_write(active_path, {"workspace": str(store.workspace.root)})
-        return {"status": "ENABLED", "audioReadinessVerified": False}
-    subprocess.run(["launchctl", "bootout", f"{domain}/{LABEL}"], capture_output=True)
+        _save_enabled(store, True)
+    # The lease is free again: a lesson may be on now, and the new recorder needs it to start recording.
+    completed = subprocess.run(["launchctl", "bootstrap", domain, str(plist_path)], capture_output=True, text=True)
+    if completed.returncode:
+        _save_enabled(store, was_enabled)
+        raise CaptureError("LaunchAgent bootstrap failed: " + completed.stderr.strip())
+    atomic_json_write(active_path, {"workspace": str(root)})
+    return {"status": "ENABLED", "audioReadinessVerified": False}
+
+
+def _save_enabled(store: CaptureStore, enabled: bool) -> None:
     with store.lock():
         config = store.config()
-        config["enabled"] = False
+        config["enabled"] = enabled
         store.save_config(config)
-    plist_path.unlink(missing_ok=True)
-    active_path.unlink(missing_ok=True)
-    return {"status": "DISABLED"}
 
 
 def add_parser(subparsers) -> None:
