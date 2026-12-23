@@ -16,7 +16,7 @@
  *   workspace cannot produce.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,16 +26,19 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fromSession, isRestricted } from "../../src/features/assistant/model";
 import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
+import { gatheredFiles } from "../../src/features/lesson/generate/model";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
-import { deriveLibrary, planImport } from "../../src/features/library/model";
+import { audioRefusal, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
-import { courseRevision, saveCourse } from "../../src/rpc/courses";
+import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
 import { RpcCode, RpcError } from "../../src/rpc/errors";
 import { runJob, untilJobFinished } from "../../src/rpc/jobs";
+import { refusalOf } from "../../src/rpc/outcome";
 import { backendDate, localDay } from "../../src/rpc/lessons";
 import { methods, notifications, type JobMethod, type MethodName, type NotificationName } from "../../src/rpc/schema";
 import { createAppStore, initialAppState, type AppStore } from "../../src/state";
+import { plant } from "./seed";
 import { createStdioTransport, type StdioTransport } from "./stdioTransport";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -58,7 +61,7 @@ const PENDING_METHODS: readonly MethodName[] = [];
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.editLesson"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.editLesson", "library.associate", "library.download", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -76,8 +79,6 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "word.verifyRenderer": "starts LibreOffice",
   "queue.enqueue": "starts the transcription runner",
   "queue.job": "needs a queue job",
-  "library.associate": "needs an imported recording id",
-  "library.finish": "needs an imported recording id",
   "library.preferAudio": "needs an imported recording id",
   "preferences.saveModels": "needs a provider and a saved revision",
   "notes.restore": "needs a saved backup",
@@ -188,11 +189,11 @@ async function waitFor<T>(probe: () => T | undefined, limitMs: number): Promise<
 }
 
 /** One `mynotes serve` on the fixture workspace, like one window of the app. */
-function startServer(): StdioTransport {
+function startServer({ python, workspace, env } = fixture): StdioTransport {
   return createStdioTransport({
-    command: fixture.python,
-    args: ["-I", "-X", "utf8", "-m", "mynotes", "serve", "--stdio", "--workspace", fixture.workspace],
-    env: fixture.env,
+    command: python,
+    args: ["-I", "-X", "utf8", "-m", "mynotes", "serve", "--stdio", "--workspace", workspace],
+    env,
     callTimeoutMs: 90_000,
   });
 }
@@ -419,12 +420,12 @@ describe("mynotes serve contract (protocol 1)", () => {
     }, 120_000);
 
     it("capture.connect: an http:// link is refused before any download, with the reason", async () => {
-      const { exitCode, data } = await runJob(rpc, "capture.connect", {
+      const refused = await runJob(rpc, "capture.connect", {
         source: { url: "http://timetable.example.invalid/lessons.ics", label: "Lessons", timezone: "UTC", periodStart: "2030-01-01", periodEnd: "2030-06-30", importMode: "all_timed", mappings: [] },
-      });
-      expect(exitCode).not.toBe(0);
-      expect(data.status).toBe("FAILED");
-      expect(data.code).toMatch(/^INVALID_/);
+      }).catch((error: unknown) => error);
+      // Not a "done" for the app; the calendar step reads the code to say what is wrong.
+      expect(refused).toMatchObject({ code: RpcCode.NotDone });
+      expect(refusalOf(refused)).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^INVALID_/) as string });
     }, 120_000);
 
     // These install or remove the real recorder service of the machine running the tests
@@ -627,6 +628,186 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await app.actions.library.restoreLesson(removed)).toEqual({ ok: true, value: { kind: "restored" } });
       expect(row(removed)?.hidden).toBe(false);
     });
+  });
+
+  // What the app must not take for "done", and what it must offer next.
+  describe("answers that are not the whole story", () => {
+    let app: AppStore;
+    const incoming = (name: string) => join(fixture.root, "incoming", name);
+    const rowWith = async (recording: string) => {
+      await app.actions.library.refresh();
+      return app.store.getState().library.library?.lessons?.find((lesson) => lesson.recording_ids.includes(recording));
+    };
+    let unsorted = "";
+
+    beforeAll(async () => {
+      app = createAppStore(rpc, initialAppState());
+      mkdirSync(incoming(""), { recursive: true });
+      const { data } = await rpc.call("library.importAudio", { items: [{ path: writeRecording(incoming("unsorted.wav"), 3) }] });
+      unsorted = data.imported?.[0]?.recording_id ?? "";
+    });
+
+    it("library.importAudio: a recording can come in without a course", async () => {
+      expect(await rowWith(unsorted)).toMatchObject({ course: null, number: null });
+    });
+
+    // KNOWN ENGINE DEFECT, on the way in `fix/registro-lezioni`: for an imported recording the engine
+    // answers ASSIGNED and `library.list` still shows no course, so the app says it was not added.
+    // This is the whole expected behaviour: when the engine is fixed this test "fails", and only
+    // `.fails` goes away.
+    it.fails("library.associate: an imported recording joins the course with its number", async () => {
+      const result = await app.actions.library.assignCourse(unsorted, courseCode, 31);
+      expect(result).toEqual({ ok: true, value: { kind: "assigned", number: 31 } });
+      expect(await rowWith(unsorted)).toMatchObject({ course: courseCode, number: 31 });
+    });
+
+    it("library.download: ends OK, and the audio is here", async () => {
+      expect(await app.actions.library.downloadAudio(unsorted)).toMatchObject({ ok: true });
+      expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)?.audio_available).toBe(true);
+      expect(await app.actions.library.downloadAudio("0".repeat(32))).toMatchObject({ ok: false });
+    }, 60_000);
+
+    it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {
+      const good = writeRecording(incoming("good.wav"), 4);
+      const broken = incoming("broken.wav");
+      writeFileSync(broken, "not audio");
+      const settled = new Date(Date.now() - 3_600_000);
+      utimesSync(broken, settled, settled);
+      const fresh = incoming("fresh.wav");
+      writeFileSync(fresh, silentWav(5));
+      const folder = incoming("folder.wav");
+      mkdirSync(folder);
+      const shortcut = incoming("shortcut.wav");
+      symlinkSync(good, shortcut);
+      const text = incoming("text.txt");
+      writeFileSync(text, "x");
+
+      const result = await app.actions.library.inspectAudio([broken, good, fresh, incoming("gone.wav"), folder, shortcut, text]);
+      if (!result.ok) throw new Error("the engine did not answer");
+      expect(result.value.files.map((file) => file.path)).toEqual([good]);
+      expect(result.value.refused.map(({ path, reason }) => [path, audioRefusal(reason)])).toEqual([
+        [broken, "damaged"],
+        [fresh, "settling"],
+        [incoming("gone.wav"), "missing"],
+        [folder, "folder"],
+        [shortcut, "link"],
+        [text, "format"],
+      ]);
+    }, 60_000);
+
+    it("course.link: links nothing until the notebook is chosen, then links that one", async () => {
+      const path = join(fixture.root, "course folder");
+      mkdirSync(path);
+      const [first, second] = [join(path, "Appunti Sistemi.docx"), join(path, "Quaderno.docx")];
+      plant(fixture, "notebook", first, second);
+      const linked = async () => courseRecord((await rpc.call("config.get")).data, courseCode)?.files;
+      const before = await linked();
+
+      const refusal = refusalOf(await rpc.call("course.link", { code: courseCode, path }).catch((error: unknown) => error));
+      expect(refusal).toMatchObject({ status: "NEEDS_SELECTION", saved: false, ambiguities: { notes_file: [first, second] } });
+      expect(await linked()).toEqual(before);
+
+      const { data } = await rpc.call("course.link", { code: courseCode, path, ...selectionParams({ notes_file: second }) });
+      expect(data).toMatchObject({ status: "LINKED", saved: true });
+      expect(await linked()).toMatchObject({ personal_notes: second });
+    });
+  });
+
+  describe("a workspace of its own, at first without a library folder", () => {
+    let bare: Fixture;
+    let server: StdioTransport;
+    let app: AppStore;
+    let code = "";
+    let recording = "";
+
+    beforeAll(async () => {
+      bare = buildEnvironment(serveCheckout());
+      server = startServer(bare);
+      const client = createRpcClient(server);
+      app = createAppStore(client, initialAppState());
+      await client.call("system.hello", { protocol: 1 });
+      const { data } = await client.call("course.add", { name: "Bare Systems", deferContext: true });
+      code = (data.course as { code?: string } | undefined)?.code ?? "";
+      const imported = await client.call("library.importAudio", { items: [{ path: writeRecording(join(bare.root, "five.wav"), 2), course: code, lesson: 5 }] });
+      recording = imported.data.imported?.[0]?.recording_id ?? "";
+      const stored = (await client.call("library.list")).data.recordings.find((item) => item.id === recording);
+      plant(bare, "transcript", bare.workspace, recording, stored?.path ?? "");
+      await client.call("library.finish", { recordingId: recording }); // The engine checks and keeps the transcript, as it does after a real one.
+      plant(bare, "provider", bare.workspace);
+    }, 240_000);
+    afterAll(async () => {
+      expect(await server?.shutdown(), server?.stderr()).toBe(0);
+      if (bare) rmSync(bare.root, { recursive: true, force: true });
+    });
+
+    const lesson = async (pageId: string): Promise<LessonDetail> => {
+      await Promise.all([app.actions.library.refresh(), app.actions.config.refresh()]);
+      const { library, config } = app.store.getState();
+      const detail = deriveLesson(pageId, { library: library.library, config: config.config, dashboard: null, queue: null, jobs: [], now: new Date() });
+      if (!detail) throw new Error(`no lesson ${pageId}`);
+      return detail;
+    };
+    const tableRow = (id: string | null) => courseLessons(code, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [], now: new Date() }).find((row) => row.id === id);
+
+    it("shows a transcribed lesson as transcribed, though no transcript is listed", async () => {
+      const detail = await lesson(`${code}-L05`);
+      const { library } = app.store.getState().library;
+      expect(library).toMatchObject({ folder_configured: false, transcripts: [] });
+      expect(library?.lessons?.[0]?.transcript_ids).toEqual([]);
+      expect(detail).toMatchObject({ state: "ready", notesBlock: null, transcriptSource: { lectureId: `${code}-L05` }, chips: { transcript: { status: "COMPLETED" } } });
+      expect(tableRow(detail.registryId)?.notesNeed).toBeNull();
+      if (!detail.transcriptSource) throw new Error("nothing to read");
+      expect((await app.rpc.call("library.transcript", detail.transcriptSource)).data.text).toMatch(/Hello there\./);
+    });
+
+    it("notes.plan: before the first notes it names no files, and that stops nothing", async () => {
+      const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5", quality: "standard" });
+      expect(data).toMatchObject({ status: "NEEDS_PREPARATION" });
+      expect(gatheredFiles(data, app.store.getState().library.library, `${code}-L05`)).toBeNull();
+    }, 60_000);
+
+    let seminar = "";
+    const renumber = async (id: string, number: number) => {
+      const preview = await previewEdit(app.rpc, id, { number });
+      if (preview.kind !== "ready") throw new Error("unexpected conflict");
+      await saveEdit(app.rpc, id, { number }, preview.token, []);
+    };
+
+    it("library.editLesson: a TXT without a number can be read here once it has one", async () => {
+      await server.request("library.folder", { path: join(bare.root, "recordings") });
+      const texts = join(bare.root, "recordings", "Trascrizioni", code);
+      mkdirSync(texts, { recursive: true });
+      writeFileSync(join(texts, "Seminar.txt"), "Sampling is the first topic today.\n");
+      await app.actions.library.refresh();
+      seminar = app.store.getState().library.library?.lessons?.find((row) => row.title === "Seminar")?.id ?? "";
+      const id = seminar;
+      // Nothing can name its text to `library.transcript` yet: the page opens the file instead.
+      expect(await lesson(id)).toMatchObject({ registryId: id, number: null, courseCode: code, state: "ready", transcriptSource: null, notesBlock: null });
+      expect(tableRow(id)?.notesNeed).toBe("number");
+
+      await renumber(id, 6);
+      const { transcriptSource } = await lesson(`${code}-L06`);
+      expect(transcriptSource).toEqual({ lectureId: `${code}-L06` });
+      if (!transcriptSource) throw new Error("nothing to read");
+      expect((await app.rpc.call("library.transcript", transcriptSource)).data.text).toMatch(/^Sampling/);
+    }, 60_000);
+
+    it("library.editLesson: after a new number, notes wait until the files are confirmed", async () => {
+      const id = seminar;
+      const first = await lesson(`${code}-L06`);
+      expect(await app.actions.library.confirmSources(id, { transcript: first.transcriptId ?? "" })).toMatchObject({ ok: true });
+      await renumber(id, 8);
+      const blocked = await lesson(`${code}-L08`);
+      expect(blocked).toMatchObject({ registryId: id, notesBlock: { kind: "confirm", from: 6, transcripts: [{ id: blocked.transcriptId }] } });
+      expect(tableRow(id)?.notesNeed).toBe("confirm");
+      const plan = () => app.rpc.call("notes.plan", { course: code, lessons: "8", quality: "standard" });
+      await expect(plan()).rejects.toMatchObject({ code: RpcCode.CliError });
+
+      expect(await app.actions.library.confirmSources(id, { transcript: blocked.transcriptId ?? "" })).toMatchObject({ ok: true });
+      expect((await lesson(`${code}-L08`)).notesBlock).toBeNull();
+      expect(tableRow(id)?.notesNeed).toBeNull();
+      await expect(plan()).resolves.toMatchObject({ exitCode: 0 });
+    }, 60_000);
   });
 
   describe("two windows on one workspace", () => {

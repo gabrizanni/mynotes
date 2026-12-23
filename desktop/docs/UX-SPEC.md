@@ -65,7 +65,7 @@
 
 **Courses**
 - **List:** cards showing name, next lesson and "Notes updated 2 days ago · Lesson 6".
-- **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons".
+- **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons"; lessons without a number or with files still to confirm are left out, and the page says so. Each row opens its own lesson by registry id, so two lessons with one number stay apart.
 - **Notes tab, course notes card:** Open in Word, Show in folder, History, Undo last update.
   - History is a drawer listing `history CODE`; Restore runs `restore ID` after a confirmation.
   - Undo asks "Undo last update? Your current Word is saved as a safety copy first." and runs `undo CODE`.
@@ -73,7 +73,7 @@
 - **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`).
 - **Profile tab:** the step-6 form, saved via `course edit CODE --file`.
 - **A course changed elsewhere:** every `course.edit` sends the revision it read (`expectedRevision`). A refused save keeps what was typed, shows the new answers in the other fields and asks to save again; an answer changed in both places is named, with "Use the other version".
-- **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`).
+- **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`). When the folder has more than one notebook or notes folder the preview asks which, and Connect sends the answer; "Folder connected" appears only for `LINKED`.
 
 **Lesson detail**
 - **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Link recording, Link TXT, Manage/remove).
@@ -82,7 +82,8 @@
 - **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (the slides and files gathered for the lesson), and recording metadata.
 - **Removed:** "Remove lesson" offers Undo in its notice. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
 - **File names:** saving asks which files to rename only when the title or the number changed.
-- **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe".
+- **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe". Audio only in the cloud → "Download" in place of the player (`library.download`). Audio file missing → its name, and a drop zone to add it again. A TXT the engine can't name (no lesson number, or a shared one) → "Open full TXT" and "Add the number".
+- **Files to confirm:** after a new number over existing files the engine writes no notes (`revision_required`). The page says which number it had and asks for the right transcript, or recording when there is no transcript (`review-sources`); Generate comes back after that. A lesson whose number another one had, still to confirm, links to that one.
 
 **Calendar**
 - Week view by default, with a now-line. Month view is also available.
@@ -93,7 +94,9 @@
 **Library**
 - Search and filters (course, Needs a course, Hidden). Hidden lists removed lessons, each with "Restore lesson".
 - Lessons still to come go last, soonest first.
-- Drag audio anywhere to import: `inspect-audio`, then pick a target per file, then `import-audio`.
+- Drag audio anywhere to import: `inspect-audio`, then pick a target per file, then `import-audio`. Files the engine can't take are listed by name, each with the reason, and the others go on. A copy that has begun can't be stopped: the dialog offers "Keep working" and a notice tells how it ended.
+- On a wide window the first item opens by itself and stays open while newer files arrive.
+- "Add to course" says "Added" only when the library then shows the recording in that course.
 - "Verify files" runs `verify-library`.
 
 **Activity**

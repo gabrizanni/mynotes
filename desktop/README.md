@@ -217,7 +217,8 @@ and targets, not by a run on Windows.
 4. **Data.** Read with `useAppState`; if the screen needs a new backend call, add it to
    `methods` in `src/rpc/schema.ts`, write `tests/fixtures/rpc/<method>.json`, and put state
    and actions in the matching slice (`src/state/slices/<topic>.ts`). A new topic gets its own
-   slice file, registered in `state/types.ts` and `state/app.ts`.
+   slice file, registered in `state/types.ts` and `state/app.ts`. A method that changes
+   something also needs its line in `src/rpc/outcome.ts` (below); a test fails without it.
 5. **States.** Scenario patches (`<method>@<scenario>.json`, JSON merge patch) drive the other
    states. Add scenes to `tests/screenshots/scenes.ts` and run `npm run shots`.
 
@@ -227,6 +228,10 @@ and targets, not by a run on Windows.
   (`library.editLesson`, import targets); transcription and notes take the lecture id
   `COURSE-LNN`. `date` carries an offset: read it with `backendDate`, which never throws, and
   compare days with `localDay`. Never slice or concatenate the string.
+- **Outcomes.** A call that resolves is done. `src/rpc/outcome.ts` lists, for every method that
+  changes something, the statuses that mean done; the client rejects any other status or exit
+  code, so a screen says "done" after `await` and "it didn't work" in `catch`. The few screens
+  that act on a refusal read it with `refusalOf(error)`.
 - **Files** reach the engine by absolute path: use `PathDropZone` or `pickFiles`. A `File` from
   the page only has a name, which works in the browser mock and nowhere else.
 - Components and tokens only: no raw colors, sizes or shadows outside `src/design/tokens.css`.
