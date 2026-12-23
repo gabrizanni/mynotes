@@ -253,6 +253,10 @@ distribution signature. Without it, builds are explicitly local ad-hoc signed
 candidates and may require renewed microphone permission after an upgrade.
 Notarization and public release are separate steps. `MYNOTES_CAPTURE_APP` selects
 a development app bundle; `MYNOTES_CAPTURE_HOME` isolates local test runtime.
+It does not isolate the macOS login service: there is one LaunchAgent label per
+user. `capture enable` and `capture disable` therefore read the workspace that
+the installed service declares and refuse, changing nothing, when it belongs to
+another workspace. Disable the recorder in that workspace first.
 
 
 ## Verified connection and repair (0.2.11)
