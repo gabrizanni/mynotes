@@ -335,6 +335,29 @@ def test_study_profile_uses_neutral_template_and_character_style(tmp_path, monke
     assert "Why hold stock?" in "\n".join(paragraph.text for paragraph in document.paragraphs)
 
 
+@pytest.mark.parametrize("language, recap, title, caption, closing", [
+    ("en", "it", "Lecture 3: Scorte", "Figure — Costi. (deck.pdf, page 2)", "Riepilogo in italiano"),
+    ("en", "same_as_notes", "Lecture 3: Scorte", "Figure — Costi. (deck.pdf, page 2)", "Recap"),
+    ("it", "it", "Lezione 3: Scorte", "Figura — Costi. (deck.pdf, pagina 2)", "Riepilogo"),
+    ("it", "same_as_notes", "Lezione 3: Scorte", "Figura — Costi. (deck.pdf, pagina 2)", "Riepilogo"),
+    ("it", "en", "Lezione 3: Scorte", "Figura — Costi. (deck.pdf, pagina 2)", "Recap in English"),
+])
+def test_fixed_labels_follow_the_language_of_the_notes(tmp_path, language, recap, title, caption, closing):
+    from mynotes.publication import _append_block, _new_document
+    from PIL import Image
+    image = tmp_path / "graph.png"; Image.new("RGB", (50, 50), "orange").save(image)
+    for written in ("Scorte", "Lezione 3: Scorte", "Lecture 3 - Scorte"):
+        document = _new_document({}, {})
+        _append_block(document, {"lecture_id": "OPS-L03", "title": written, "blocks": [
+            {"kind": "visual", "visual_id": "S001", "text": "Costi.", "evidence_ids": ["S001"]},
+            {"kind": "recap", "text": "Fine.", "evidence_ids": ["S001"]}],
+            "visual_decisions": [{"evidence_id": "S001", "decision": "include", "reason": "x"}]},
+            {"visuals": [{"evidence_id": "S001", "image_path": str(image), "source_file": "deck.pdf", "page": 2}]},
+            language=language, recap_language=recap)
+        texts = [paragraph.text for paragraph in document.paragraphs]
+        assert title in texts and caption in texts and closing in texts
+
+
 def test_style_preview_is_self_contained_and_preferences_change_output(tmp_path) -> None:
     sparse = tmp_path / "sparse.docx"
     rich = tmp_path / "rich.docx"
