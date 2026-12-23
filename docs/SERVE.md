@@ -387,14 +387,11 @@ nobody can approve a permission request there, and HTML is not rendered.
 | Agent | First turn | Next turns |
 | --- | --- | --- |
 | Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
-| Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
+| Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
 | Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
 
-- **Permissions.** Claude Code may run `mynotes` commands and read files,
-  nothing else: other tools are not loaded, and anything that would ask is
-  denied (`dontAsk`), never `--dangerously-skip-permissions`. Codex keeps the
-  workspace-write sandbox of `mynotes chat`. Antigravity uses the managed
-  `mynotes` agent, as `mynotes chat` does.
+- **Permissions.** Only Claude Code is limited to MyNotes. Each conversation
+  says so in `restrictedToMyNotes` (see What the agent can do).
 - **Resume.** The provider's own session id (`session_id`, `thread_id`,
   `conversation_id`) is kept as `providerSession`. If a provider reported
   none, the next turn sends the startup prompt again with the last 6
@@ -427,8 +424,35 @@ while the agent works, then exactly one of `assistant.done` or
 | `assistant.done` | `{sessionId, turnId, text, providerSession, usage?}`; `text` is the whole reply |
 | `assistant.error` | `{sessionId, turnId, code, message}`; `code` is `QUOTA`, `AUTH`, `NETWORK`, `TIMEOUT`, `UNAVAILABLE` (CLI not installed), `CANCELLED` or `PROVIDER`, from the existing provider error classes |
 
+### What the agent can do
+
+Nobody approves commands in the panel, so what the agent's CLI allows is what
+can happen. `restrictedToMyNotes` is `true` when the CLI itself enforces
+"`mynotes` commands and reading files, nothing else". When it is `false`, show a
+warning before the user relies on the panel: the agent can change or delete
+files without asking.
+
+| Agent | `restrictedToMyNotes` | Limit | Not limited |
+| --- | --- | --- | --- |
+| Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`) | Harmless read-only shell commands, and rules the user added to their own Claude Code settings, still apply |
+| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. MCP servers, plugins and command rules of the user's own Codex settings are loaded and can act outside the sandbox |
+| Antigravity | `false` | None that MyNotes has verified. The managed `mynotes` agent asks for the CLI's sandbox (`commandExecutionPolicy: sandbox`) | Any command: in real use it ran `rm` and `cp`. File edits are accepted without asking (`--mode accept-edits`) |
+
+- The first prompt asks every agent to use only `mynotes` commands and never to
+  create, change, move or delete files itself. That is a request, not a limit.
+- `mynotes` commands that need the network or another agent (writing notes,
+  calendar sync) cannot finish inside the Codex sandbox: start them from the app
+  (`notes.run`, `capture.sync`).
+- The Codex boundary was checked on macOS with `codex sandbox` and the built-in
+  `:workspace` profile (a write outside the workspace and a connection were
+  refused), not during a reply and not on Windows.
+- `codex exec` has no option that allows only some commands. `agy` documents
+  `--settings` with `permissions` rules, but how they combine with the agent's
+  own policy and with the user's rules in this mode has not been verified, so
+  MyNotes neither uses nor promises them.
+
 Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
-`providerSession`, `resume`, `title`, `createdAt`, `updatedAt`, `turns`. Turn:
+`restrictedToMyNotes`, `providerSession`, `resume`, `title`, `createdAt`, `updatedAt`, `turns`. Turn:
 `id` (`turn-1`, `turn-2`, ...), `message`, `context`, `state` (`RUNNING`,
 `COMPLETED`, `FAILED`, `CANCELLED`, `INTERRUPTED`), `text`, `tools`, `error`
 (`{code, message}`), `usage`, `startedAt`, `finishedAt`, `invalidLines`.
@@ -442,9 +466,9 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | --- | --- | --- | --- | --- | --- |
 | `assistant.cancel` | fast | `sessionId`: string<br>`force`?: boolean | `{sessionId, turnId, cancelRequested}` | `assistant.error` (`CANCELLED`) | -32602, -32007 |
 | `assistant.get` | fast | `sessionId`: string | Conversation | — | -32602, -32007 |
-| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running}]}` | — | -32602 |
+| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes}]}` | — | -32602 |
 | `assistant.send` | job | `sessionId`: string<br>`message`: string<br>`context`?: json | `{sessionId, turnId}` | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32007, -32008 |
-| `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
+| `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; `session` is a row of `assistant.list`, with `restrictedToMyNotes`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
 | `capture.addLesson` | slow | `lesson`: json | `{exitCode, data}` of `mynotes capture add-lesson` | — | -32602, -32001 |
 | `capture.assign` | slow | `assignments`: json | `{exitCode, data}` of `mynotes capture assign` | — | -32602, -32001 |
 | `capture.configure` | slow | `config`?: json | `{exitCode, data}` of `mynotes capture configure` | — | -32602, -32001 |

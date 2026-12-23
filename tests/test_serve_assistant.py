@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from mynotes import serve_assistant
-from mynotes.serve_assistant import (CLAUDE_ALLOWED, CLAUDE_TOOLS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
+from mynotes.serve_assistant import (CLAUDE_ALLOWED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
                                      TURN_RUNNING, Assistant, TurnOutput, parse_agy, parse_codex, provider_failure)
 from mynotes.providers import RequestedModel, provider_override_flags
 from mynotes.serve_methods import INVALID_PARAMS, RpcError
@@ -356,7 +356,8 @@ def test_codex_exec_json_and_resume(fakes):
     overrides = provider_override_flags(RequestedModel("codex", record["model"], record["effort"], "standard"))
     assert overrides, "the configured Codex model is passed as in `mynotes chat`"
     assert first["argv"] == ["exec", "--json", "--skip-git-repo-check", "-C", str(workspace.root), "--sandbox", "workspace-write",
-                             *overrides, "-"]
+                             "-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
+                             "-c", "sandbox_workspace_write.writable_roots=[]", *overrides, "-"]
     assert "CODEX_LAUNCH_DENIED" in first["stdin"] and "User request: Check my setup" in first["stdin"]
     tool = recorder.of("assistant.tool", started["turnId"])[-1]
     assert tool == {**tool, "toolId": "item_0", "name": "shell", "status": "completed", "command": "bash -lc 'mynotes status'"}
@@ -386,6 +387,36 @@ def test_antigravity_streams_like_agy_progressive_and_resumes_the_conversation(f
     send(assistant, sessionId=started["sessionId"], message="Again")
     recorder.end("turn-2")
     assert runs(log)[1]["argv"][-2:] == ["--conversation", "conv-1"]
+
+
+@pytest.mark.parametrize(("provider", "restricted"), [("claude", True), ("codex", False), ("agy", False)])
+def test_a_conversation_says_whether_the_agent_is_limited_to_mynotes(fakes, provider, restricted):
+    """The interface warns when it is not: only Claude Code gets a list of allowed commands."""
+    workspace, plan, log = fakes
+    write_plan(plan, claude={"first": claude_stream("s", ["Hi."])}, codex={"first": CODEX_FIRST}, agy={"first": AGY_FIRST})
+    recorder = Recorder()
+    assistant = open_assistant(workspace, recorder)
+    started = start(assistant, provider=provider, message="Hello")
+    assert started["session"]["restrictedToMyNotes"] is restricted
+    recorder.end(started["turnId"])
+    assert assistant.dispatch("assistant.get", {"sessionId": started["sessionId"]})["restrictedToMyNotes"] is restricted
+    # Conversations saved before this field existed answer it too: it is derived, not stored.
+    path = workspace.root / "state" / "assistant" / f"{started['sessionId']}.json"
+    assert "restrictedToMyNotes" not in json.loads(path.read_text())
+    reloaded = open_assistant(workspace, Recorder())
+    assert [row["restrictedToMyNotes"] for row in reloaded.dispatch("assistant.list", {})["sessions"]] == [restricted]
+    argv = runs(log)[0]["argv"]
+    assert restricted is ("--allowedTools" in argv)
+    # Without a list, the agent is at least told; docs/SERVE.md says this is a request, not a limit.
+    assert "Never create, change, move or delete files yourself" in runs(log)[0]["stdin"]
+
+
+def test_codex_limits_are_valid_overrides_that_only_narrow():
+    import tomllib
+    assert set(CODEX_LIMITS[::2]) == {"-c"}
+    assert [tomllib.loads(value) for value in CODEX_LIMITS[1::2]] == [
+        {"approval_policy": "never"}, {"sandbox_workspace_write": {"network_access": False}},
+        {"sandbox_workspace_write": {"writable_roots": []}}]
 
 
 def test_without_a_provider_session_the_next_turn_replays_a_bounded_transcript(fakes):
