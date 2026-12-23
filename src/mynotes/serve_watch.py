@@ -63,7 +63,8 @@ def compute_library(path: str) -> Any:
 
 
 def compute_config(path: str) -> Any:
-    return _workspace(path).configuration_store().load()
+    from .memory import config_view
+    return config_view(_workspace(path).configuration_store().load())
 
 
 def _queue_files(root: Path) -> list[Path]:

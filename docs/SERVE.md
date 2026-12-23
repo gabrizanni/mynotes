@@ -77,6 +77,38 @@ passed as `--flag=value`, so a value that starts with `-` (a file named
 backup) and each key and value of an `object<string>` parameter
 (`--flag KEY VALUE`) cannot start with `-`: the call gets `-32602`.
 
+## Saving without losing another change
+
+Two windows, the CLI or the assistant can edit the same settings. Read, change
+and save with the revision you read; a stale save is refused and writes
+nothing.
+
+| Save | Revision to send as `expectedRevision` | Where to read it | Refused with |
+| --- | --- | --- | --- |
+| `course.edit` | optional | `config.get` (or the `config` topic): `data.courseRevisions[CODE]` | `COURSE_CONFLICT: ...` |
+| `memory.update`, `memory.reset` | required | `memory.show`: `data.revision` | `MEMORY_CONFLICT: ...` |
+| `preferences.saveModels` | required | `preferences.get`: `data.revision` | `CONFIGURATION_CONFLICT: ...` |
+
+A refusal is error `-32001` whose `message` starts with the word above. Keep
+what the user typed, read again, apply it again and save.
+
+`course.edit` merges: top-level fields of `course` replace the saved ones,
+objects such as `style` and `folders` are merged key by key, and new
+`persistent_instructions` are added to the saved ones. A client that sends back
+the whole record it read therefore also writes every field it did not change:
+without `expectedRevision` it silently undoes a change made since. Send
+`expectedRevision`, or only the changed fields. A course revision covers that
+course only, so an edit to another course or to the model choices does not
+refuse the save.
+
+- With `expectedRevision`: `{exitCode: 0, data: {status: "SAVED", code,
+  revision}}`; `revision` is the one to send with the next save.
+- Without it, as before: `{exitCode: 0, data: null, text}`.
+
+`courseRevisions` is computed on every read and is not part of the saved
+settings. The CLI has the same check: `mynotes config show --json`, then
+`mynotes course edit CODE --file course.json --expected-revision REVISION`.
+
 ## Errors
 
 | Code | Meaning | `data` |
@@ -211,6 +243,88 @@ transcripts linked to it. A normalized `.json` transcript is read through its
 - A lesson id that is not `COURSE-LNN` gets `-32602`; an unknown recording,
   or a lesson or recording without a transcript, gets `-32009`.
 
+## Editing a lesson and importing audio
+
+These three methods take the request file of their command as JSON. Field names
+**inside** `edit` and `items` are the engine's own (snake_case), not the
+camelCase of RPC parameters. `tests/test_serve_library_payloads.py` runs the
+examples below against the real engine.
+
+**Dates carry a time and an offset**: `2030-03-01T09:00:00+01:00` or
+`2030-03-01T08:00:00Z`. A date alone (`2030-03-01`) or a time without offset is
+refused with `-32001`.
+
+### `library.editLesson {edit}`
+
+`id` is the `id` of a row of `library.lessons` (`lesson-...`), not
+`COURSE-LNN`. `update` and `create` always take two calls:
+
+```json
+{"edit": {"action": "update", "id": "lesson-...", "preview": true,
+          "patch": {"title": "Limits", "date": "2030-03-01T09:00:00+01:00"}}}
+{"edit": {"action": "update", "id": "lesson-...", "token": "<data.token>",
+          "patch": {"title": "Limits", "date": "2030-03-01T09:00:00+01:00"}}}
+```
+
+1. With `preview: true` nothing is written. `data` is `{status: "OK", token,
+   new_id, before, after, affected, renames}`: show it when something other than
+   the requested fields changes.
+2. The same `patch` and `conflict` with `token` saves: `data` is `{status: "OK",
+   id, message}`. Without a token, or when a lesson changed after the preview,
+   the call gets `-32001` and nothing is written: preview again.
+
+`patch` may contain only `course`, `number`, `title`, `date`, `end` and
+`timezone` (an IANA name); `title` or `date` outside `patch` is ignored. A
+lesson without a course or a number needs both in `patch`. If the number is
+taken, the preview answers `exitCode: 0` with `{status: "CONFLICT", conflicts,
+message}` and no token: ask, then preview again with `conflict: "swap"` or
+`"merge"`. `renames` lists managed files whose name no longer matches; send
+the chosen `path` values as `rename_paths` when saving. `create` has no `id`:
+send the preview's `new_id` when saving.
+
+| `action` | Other fields | Two calls |
+| --- | --- | --- |
+| `update`, `create` | as above | required |
+| `renumber` | `changes: [{id, number, before?}]` | `preview`, then `token` (recommended, not required) |
+| `move-audio` | `recording`, `target` (a lesson id, or `null` to detach) | `preview`, then `token` (recommended, not required) |
+| `hide`, `restore`, `cancelled`, `uncancelled`, `not-recorded`, `recorded` | `id` | no |
+| `prefer-transcript`, `review-sources`, `move-transcript` | `id`, `transcript`; `recording` for `review-sources`; `target` for `move-transcript` | no |
+| `inventory` | `id`; answers `files`, the managed files of the lesson | no |
+| `delete` | `id`, `files`: exactly the list `inventory` gave | after `inventory` |
+| `delete-file`, `cancel-file-trash` | `id`, `path` | no |
+| `trash-completed` | `id`, `completed`: the paths the app moved to the Trash | after `delete` or `delete-file` |
+| `resume-renames` | `id` | no |
+
+`delete` and `delete-file` delete nothing themselves: they mark the files, the
+app moves them to the Trash and then reports `trash-completed`.
+
+### `library.inspectAudio {paths}`
+
+`paths` is a list of absolute paths (the server's working directory is not the
+app's). `data` is `{status: "OK", files: [{path, name, duration, recorded_at,
+size, duplicate, name_collision, ...}]}`; `duration` and `recorded_at` can be
+`null`. Nothing is copied. One unusable file refuses the whole call with
+`-32001`, and the message says why: not found, a symbolic link, a folder, an
+unsupported format, still in the cloud, still being copied, or unreadable.
+
+### `library.importAudio {items}` or `{paths, eventId?, course?, lesson?}`
+
+```json
+{"items": [{"path": "/absolute/path/dictaphone.m4a", "target": "lesson-...",
+            "recorded_at": "2030-03-01T09:00:00+01:00"}]}
+```
+
+- `items`, 1 to 100: `path`, and optionally `target` (a lesson id), `event_id`,
+  `course`, `lesson` (a number, with `course`), `recorded_at` and
+  `move_duplicate: true` (attach a file already in the library to `target`).
+  `eventId`, `course` and `lesson` beside `items` are ignored: put them in each
+  item.
+- `paths`, 1 to 100: every file gets the same `eventId`, or `course` and
+  `lesson`.
+- `data` is `{status: "OK", imported: [{recording_id, duplicate, name}],
+  message}`. Originals are copied, never moved; a file already in the library is
+  reported as `duplicate` and not copied.
+
 ## Watching instead of polling
 
 `watch.subscribe {topics}` returns the current snapshot of each topic, then
@@ -273,14 +387,11 @@ nobody can approve a permission request there, and HTML is not rendered.
 | Agent | First turn | Next turns |
 | --- | --- | --- |
 | Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
-| Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
+| Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
 | Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
 
-- **Permissions.** Claude Code may run `mynotes` commands and read files,
-  nothing else: other tools are not loaded, and anything that would ask is
-  denied (`dontAsk`), never `--dangerously-skip-permissions`. Codex keeps the
-  workspace-write sandbox of `mynotes chat`. Antigravity uses the managed
-  `mynotes` agent, as `mynotes chat` does.
+- **Permissions.** Only Claude Code is limited to MyNotes. Each conversation
+  says so in `restrictedToMyNotes` (see What the agent can do).
 - **Resume.** The provider's own session id (`session_id`, `thread_id`,
   `conversation_id`) is kept as `providerSession`. If a provider reported
   none, the next turn sends the startup prompt again with the last 6
@@ -313,8 +424,35 @@ while the agent works, then exactly one of `assistant.done` or
 | `assistant.done` | `{sessionId, turnId, text, providerSession, usage?}`; `text` is the whole reply |
 | `assistant.error` | `{sessionId, turnId, code, message}`; `code` is `QUOTA`, `AUTH`, `NETWORK`, `TIMEOUT`, `UNAVAILABLE` (CLI not installed), `CANCELLED` or `PROVIDER`, from the existing provider error classes |
 
+### What the agent can do
+
+Nobody approves commands in the panel, so what the agent's CLI allows is what
+can happen. `restrictedToMyNotes` is `true` when the CLI itself enforces
+"`mynotes` commands and reading files, nothing else". When it is `false`, show a
+warning before the user relies on the panel: the agent can change or delete
+files without asking.
+
+| Agent | `restrictedToMyNotes` | Limit | Not limited |
+| --- | --- | --- | --- |
+| Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`) | Harmless read-only shell commands, and rules the user added to their own Claude Code settings, still apply |
+| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. MCP servers, plugins and command rules of the user's own Codex settings are loaded and can act outside the sandbox |
+| Antigravity | `false` | None that MyNotes has verified. The managed `mynotes` agent asks for the CLI's sandbox (`commandExecutionPolicy: sandbox`) | Any command: in real use it ran `rm` and `cp`. File edits are accepted without asking (`--mode accept-edits`) |
+
+- The first prompt asks every agent to use only `mynotes` commands and never to
+  create, change, move or delete files itself. That is a request, not a limit.
+- `mynotes` commands that need the network or another agent (writing notes,
+  calendar sync) cannot finish inside the Codex sandbox: start them from the app
+  (`notes.run`, `capture.sync`).
+- The Codex boundary was checked on macOS with `codex sandbox` and the built-in
+  `:workspace` profile (a write outside the workspace and a connection were
+  refused), not during a reply and not on Windows.
+- `codex exec` has no option that allows only some commands. `agy` documents
+  `--settings` with `permissions` rules, but how they combine with the agent's
+  own policy and with the user's rules in this mode has not been verified, so
+  MyNotes neither uses nor promises them.
+
 Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
-`providerSession`, `resume`, `title`, `createdAt`, `updatedAt`, `turns`. Turn:
+`restrictedToMyNotes`, `providerSession`, `resume`, `title`, `createdAt`, `updatedAt`, `turns`. Turn:
 `id` (`turn-1`, `turn-2`, ...), `message`, `context`, `state` (`RUNNING`,
 `COMPLETED`, `FAILED`, `CANCELLED`, `INTERRUPTED`), `text`, `tools`, `error`
 (`{code, message}`), `usage`, `startedAt`, `finishedAt`, `invalidLines`.
@@ -328,9 +466,9 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | --- | --- | --- | --- | --- | --- |
 | `assistant.cancel` | fast | `sessionId`: string<br>`force`?: boolean | `{sessionId, turnId, cancelRequested}` | `assistant.error` (`CANCELLED`) | -32602, -32007 |
 | `assistant.get` | fast | `sessionId`: string | Conversation | — | -32602, -32007 |
-| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running}]}` | — | -32602 |
+| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes}]}` | — | -32602 |
 | `assistant.send` | job | `sessionId`: string<br>`message`: string<br>`context`?: json | `{sessionId, turnId}` | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32007, -32008 |
-| `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
+| `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; `session` is a row of `assistant.list`, with `restrictedToMyNotes`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
 | `capture.addLesson` | slow | `lesson`: json | `{exitCode, data}` of `mynotes capture add-lesson` | — | -32602, -32001 |
 | `capture.assign` | slow | `assignments`: json | `{exitCode, data}` of `mynotes capture assign` | — | -32602, -32001 |
 | `capture.configure` | slow | `config`?: json | `{exitCode, data}` of `mynotes capture configure` | — | -32602, -32001 |
@@ -356,10 +494,10 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.sync` | job | `ifDue`?: boolean<br>`source`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture sync` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
-| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show` | — | -32602, -32001 |
+| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
-| `course.edit` | slow | `code`: string<br>`course`: json | `{exitCode, data}` of `mynotes course edit` | — | -32602, -32001 |
+| `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
 | `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
@@ -372,12 +510,12 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.associateAudio` | slow | `recordingId`: string<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json | `{exitCode, data}` of `mynotes transcription-queue associate-audio` | — | -32602, -32001 |
 | `library.courseProfile` | fast | `course`: string | `{exitCode, data}` of `mynotes transcription-queue course-profile` | — | -32602, -32001 |
 | `library.download` | job | `recordingId`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes transcription-queue download` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
-| `library.editLesson` | slow | `edit`: json | `{exitCode, data}` of `mynotes transcription-queue lesson-edit` | — | -32602, -32001 |
+| `library.editLesson` | slow | `edit`: json | `{exitCode, data}` of `mynotes transcription-queue lesson-edit` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.excludeAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue exclude-audio` | — | -32602, -32001 |
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
-| `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` | — | -32602, -32001 |
-| `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` | — | -32602, -32001 |
+| `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
+| `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
 | `library.preferAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prefer-audio` | — | -32602, -32001 |

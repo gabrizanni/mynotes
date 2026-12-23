@@ -677,6 +677,37 @@ def capture_executable() -> Path:
     return app_path() / "Contents/MacOS/MyNotesCapture"
 
 
+def installed_workspace(plist_path: Path) -> str | None:
+    """The workspace an installed LaunchAgent records for; None when absent or unreadable."""
+    import plistlib
+    from xml.parsers.expat import ExpatError
+    try:
+        arguments = plistlib.loads(plist_path.read_bytes())["ProgramArguments"]
+        workspace = arguments[arguments.index("--workspace") + 1]
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, ExpatError):
+        return None
+    return workspace if isinstance(workspace, str) and workspace else None
+
+
+def require_own_service(store: CaptureStore, plist_path: Path) -> str | None:
+    """The LaunchAgent label is one per user, whatever MYNOTES_CAPTURE_HOME says: never touch another workspace's.
+
+    Returns the workspace the installed plist declares, None when there is none to read.
+    """
+    owner = installed_workspace(plist_path)
+    if owner is None:
+        return None
+    try:
+        same = os.path.samefile(owner, store.workspace.root)
+    except OSError:
+        same = Path(owner) == store.workspace.root
+    if same:
+        return owner
+    advice = (f'Disable it there first: mynotes capture disable --workspace "{owner}"' if Path(owner).is_dir() else
+              f"That folder is not available now. Reconnect it, or if you deleted it remove {plist_path} and retry")
+    raise CaptureError(f"The recorder on this Mac belongs to another workspace: {owner}. Nothing was changed. {advice}")
+
+
 def set_enabled(store: CaptureStore, enabled: bool) -> dict:
     if sys.platform == "win32":
         from .capture_windows import set_enabled as enable_windows_capture
@@ -695,6 +726,10 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
     if not enabled and state["running"] is not False and (state["runtime"].get("recording", False) or state["runtime"].get("exporting", False)):
         raise CaptureError("Stop and save the active recording before disabling Capture")
     plist_path = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
+    owner = require_own_service(store, plist_path)
+    if not enabled and owner is None and not active and not store.config()["enabled"]:
+        # Nothing says a loaded recorder is this workspace's: leave launchd alone.
+        return {"status": "DISABLED"}
     domain = f"gui/{os.getuid()}"
     if enabled:
         app = app_path()

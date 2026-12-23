@@ -149,7 +149,11 @@ def inspect_audio(ws, source):
     from .ingestion import is_stable
     from .recording_library import local_audio
     path = Path(source).expanduser()
-    if path.is_symlink() or not path.is_file(): raise ValueError('Scegli un file audio locale, non un collegamento')
+    if path.is_symlink(): raise ValueError('Scegli un file audio locale, non un collegamento')
+    if path.is_dir(): raise ValueError('Scegli un file audio, non una cartella')
+    if not path.is_file():
+        raise ValueError(f'File audio non trovato: {source}. ' + (
+            'Controlla che non sia stato spostato o eliminato.' if path.is_absolute() else 'Indica il percorso completo del file.'))
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
         raise ValueError('Formato audio non supportato')
     if not local_audio(path): raise ValueError('Scarica il file dal cloud prima di importarlo')

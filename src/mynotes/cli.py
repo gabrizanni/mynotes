@@ -311,6 +311,7 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--settings-json", help="interpreted course context and style as one JSON object")
         if name == "edit":
             command.add_argument("code", help="course code to replace")
+            command.add_argument("--expected-revision", help="courseRevisions value from config show --json; refuse the edit if the course changed since")
         command.add_argument("--create-missing-dirs", action="store_true")
     link = course_subparsers.add_parser("link", help="connect a supplied course folder or Finder alias in one step")
     link.add_argument("code", help="configured course code")
@@ -600,6 +601,7 @@ def _configure(arguments: argparse.Namespace) -> int:
 
 
 def _course(arguments: argparse.Namespace) -> int:
+    from .memory import fingerprint
     if arguments.course_command in {"pending", "defer-context"}:
         from .capture_courses import pending_courses, defer_context
         ws = Workspace.from_value(arguments.workspace)
@@ -641,6 +643,8 @@ def _course(arguments: argparse.Namespace) -> int:
     store = workspace.configuration_store()
     configuration = store.load()
     course = _load_json(arguments.file) if arguments.file else _interactive_course_entry(configuration)
+    revision = arguments.expected_revision if arguments.course_command == "edit" else None
+    edited = {}
     def edit(current):
         if arguments.course_command == "add":
             current["courses"].append(course)
@@ -649,11 +653,20 @@ def _course(arguments: argparse.Namespace) -> int:
             positions = [i for i, item in enumerate(current["courses"]) if item["code"] == code]
             if not positions:
                 raise ConfigurationError(f"Course not found: {code}")
-            current["courses"][positions[0]] = merge_course(current["courses"][positions[0]], course)
+            before = current["courses"][positions[0]]
+            if revision is not None and fingerprint(before) != revision:
+                raise ConfigurationError("COURSE_CONFLICT: this course changed; reread it before saving")
+            current["courses"][positions[0]] = merge_course(before, course)
+            edited["position"] = positions[0]
         return current
-    saved = store.update(edit, expected_configuration=configuration)
+    # A course revision, checked under the settings lock, is more precise than the whole file.
+    saved = store.update(edit, expected_configuration=configuration if revision is None else None)
     if arguments.create_missing_dirs:
         _write_directories(saved)
+    if revision is not None:
+        stored = saved["courses"][edited["position"]]
+        print(json.dumps({"status": "SAVED", "code": stored["code"], "revision": fingerprint(stored)}, ensure_ascii=False))
+        return 0
     print(f"Course configuration saved: {arguments.course_command}.")
     return 0
 
@@ -730,7 +743,8 @@ def _config(arguments: argparse.Namespace) -> int:
     if arguments.config_command == "show":
         configuration = store.load()
         if arguments.json:
-            print(json.dumps(configuration, ensure_ascii=False, indent=2, sort_keys=True))
+            from .memory import config_view
+            print(json.dumps(config_view(configuration), ensure_ascii=False, indent=2, sort_keys=True))
         else:
             print(f"workspace: {workspace.root}")
             print(f"onboarding: {configuration['onboarding']['status']}")

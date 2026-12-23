@@ -21,6 +21,16 @@ def fingerprint(value) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def course_revisions(settings) -> dict[str, str]:
+    """What `course edit --expected-revision` compares: one fingerprint per course record."""
+    return {course["code"]: fingerprint(course) for course in settings.get("courses", [])}
+
+
+def config_view(settings) -> dict:
+    """`config show --json`: the saved settings plus each course's revision (derived, never stored)."""
+    return {**settings, "courseRevisions": course_revisions(settings)}
+
+
 def _course(settings, code):
     course = next((c for c in settings.get("courses", []) if c["code"] == code.upper()), None)
     if course is None:
