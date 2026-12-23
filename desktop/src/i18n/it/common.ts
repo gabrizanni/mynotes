@@ -4,6 +4,7 @@ export const common: Messages["common"] = {
   appName: "MyNotes",
   close: "Chiudi",
   cancel: "Annulla",
+  undo: "Annulla",
   back: "Indietro",
   continue: "Continua",
   retry: "Riprova",

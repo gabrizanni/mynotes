@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { LibraryLesson } from "./schema";
+import type { CaptureEvent, LibraryLesson } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -42,6 +42,29 @@ export function localDay(date: Date | null): string | null {
   if (!date) return null;
   const pad = (value: number, width = 2) => String(value).padStart(width, "0");
   return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export interface LessonTimes {
+  startsAt: Date | null;
+  /** From a local edit or the calendar event; null when neither says. */
+  endsAt: Date | null;
+}
+
+export function lessonTimes(lesson: Pick<LibraryLesson, "date" | "end_override">, event: Pick<CaptureEvent, "endsAt"> | undefined): LessonTimes {
+  const startsAt = backendDate(lesson.date);
+  const endsAt = backendDate(lesson.end_override ?? event?.endsAt);
+  // A day moved without its end leaves the old end before the new start: that is no end.
+  return { startsAt, endsAt: startsAt && endsAt && endsAt <= startsAt ? null : endsAt };
+}
+
+/**
+ * `ahead` until the lesson has ended, so its recording can still come. Without an end, until its
+ * day is over for the student.
+ */
+export function lessonPhase({ startsAt, endsAt }: LessonTimes, now: Date): "ahead" | "over" | "undated" {
+  if (endsAt) return endsAt > now ? "ahead" : "over";
+  if (!startsAt) return "undated";
+  return (localDay(startsAt) ?? "") < (localDay(now) ?? "") ? "over" : "ahead";
 }
 
 /** Newest first; unknown dates last. */

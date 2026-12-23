@@ -29,6 +29,7 @@ export const library = {
     imported: "Imported",
     recorded: "Recorded",
     transcriptOnly: "Transcript only",
+    noAudio: "No audio",
     audioCount: (n: number) => plural("en", n, { one: "1 recording", other: `${n} recordings` }),
   },
   detail: {

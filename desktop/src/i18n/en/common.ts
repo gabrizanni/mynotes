@@ -2,6 +2,7 @@ export const common = {
   appName: "MyNotes",
   close: "Close",
   cancel: "Cancel",
+  undo: "Undo",
   back: "Back",
   continue: "Continue",
   retry: "Try again",

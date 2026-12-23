@@ -1,6 +1,7 @@
 import { FileAudio, FileText, FolderCheck, LibraryBig, Search, SearchX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
@@ -19,6 +20,7 @@ import styles from "./Library.module.css";
 const select = (state: AppState) => ({
   library: state.library.library,
   load: state.library.load,
+  dashboard: state.capture.dashboard,
   courses: state.capture.dashboard?.courses ?? state.config.config?.courses ?? null,
 });
 
@@ -41,9 +43,10 @@ function useWide(): boolean {
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
-  const { library, load, courses: rawCourses } = useAppState(select, shallowEqual);
+  const { library, load, dashboard, courses: rawCourses } = useAppState(select, shallowEqual);
   const courses = useMemo(() => rawCourses ?? [], [rawCourses]);
   const wide = useWide();
+  const now = useNow();
 
   const [q, setQ] = useState(route.q);
   const [course, setCourse] = useState<string | null>(route.course);
@@ -67,7 +70,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   };
   const dragging = usePathDrop(startImport, importing === null);
 
-  const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }), [library, courses, q, course, unassigned, hidden]);
+  const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }, { dashboard, now }), [library, courses, q, course, unassigned, hidden, dashboard, now]);
   const selected: LibraryItem | null = model.items.find((item) => item.id === selectedId) ?? (wide ? (model.items[0] ?? null) : null);
   const filtered = q.trim() !== "" || course !== null || unassigned || hidden;
 
@@ -161,7 +164,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <List>
           {model.items.map((item) => {
             const date = item.date ? format.dayShort(item.date) : t.library.row.dateUnknown;
-            const kind = item.recordings.length === 0 ? t.library.row.transcriptOnly : item.imported ? t.library.row.imported : t.library.row.recorded;
+            const kind = item.recordings.length === 0 ? (item.transcripts.length > 0 ? t.library.row.transcriptOnly : t.library.row.noAudio) : item.imported ? t.library.row.imported : t.library.row.recorded;
             const description = [date, item.duration ? format.minutes(item.duration) : null, kind].filter(Boolean).join(" · ");
             return (
               <li key={item.id}>
@@ -169,7 +172,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
                   title={itemLabel(t, item)}
                   description={description}
                   leading={<Icon icon={item.recordings.length === 0 ? FileText : FileAudio} size={16} />}
-                  meta={item.unassigned ? <StatusChip kind="recording" status="NEEDS_COURSE" /> : <StatusChip kind="transcription" status={item.transcription} />}
+                  meta={item.unassigned ? <StatusChip kind="recording" status="NEEDS_COURSE" /> : item.upcoming ? <StatusChip kind="recording" status={item.upcoming} /> : <StatusChip kind="transcription" status={item.transcription} />}
                   selected={wide && selected?.id === item.id}
                   chevron={!wide}
                   onSelect={() => setSelectedId(item.id)}

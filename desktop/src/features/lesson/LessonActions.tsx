@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n";
 import type { LessonEditPatch } from "../../rpc";
 import { useActions, useRpc } from "../../state";
 import { fileName } from "../courses/model";
-import { draftOf, editPatch, previewEdit, saveEdit, validNumber, type EditPreview } from "./edit";
+import { draftOf, editPatch, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview } from "./edit";
 import { LinkRecording } from "./LinkRecording";
 import type { LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
@@ -25,12 +25,19 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 
   const close = () => setOpen(null);
 
+  /** From the notice, when this page is already gone: its answer is another notice. */
+  const undo = async (id: string) => {
+    const result = await actions.library.restoreLesson(id);
+    if (result.ok && result.value.kind === "restored") actions.ui.toast({ message: t.lesson.removed.restored, tone: "success" });
+    else actions.ui.toast({ message: result.ok && result.value.kind === "taken" ? t.lesson.removed.taken(result.value.lesson.number ?? 0) : t.lesson.removed.error, tone: "danger" });
+  };
+
   const remove = async (id: string) => {
     setBusy(true);
     try {
       await rpc.call("library.editLesson", { edit: { action: "hide", id } });
       await actions.library.refresh();
-      actions.ui.toast({ message: t.lesson.remove.removed, tone: "neutral" });
+      actions.ui.toast({ message: t.lesson.remove.removed, tone: "neutral", action: { label: t.common.undo, run: () => void undo(id) } });
       close();
       actions.ui.navigate(lesson.courseCode ? { name: "course", code: lesson.courseCode, tab: "lessons" } : { name: "library", course: null, q: "", unassigned: false });
     } catch {
@@ -78,7 +85,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 
 type Review = { patch: LessonEditPatch; preview: Extract<EditPreview, { kind: "ready" }> };
 
-/** Title and day. When the engine reports consequences, a second step shows them before saving. */
+/** Title and day. A new name can reach the lesson's files: a second step asks which, before saving. */
 function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; registryId: string; onClose: () => void }) {
   const { t } = useI18n();
   const e = t.lesson.edit;
@@ -123,7 +130,7 @@ function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; reg
       }
       const preview = await previewEdit(rpc, registryId, patch);
       if (preview.kind === "conflict") setError(e.conflict);
-      else if (preview.renames.length > 0) {
+      else if (namesLesson(patch) && preview.renames.length > 0) {
         setRenaming(new Set());
         setReview({ patch, preview });
       } else await save({ patch, preview });

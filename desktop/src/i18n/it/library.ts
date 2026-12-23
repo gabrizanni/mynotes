@@ -30,6 +30,7 @@ export const library: Messages["library"] = {
     imported: "Importata",
     recorded: "Registrata",
     transcriptOnly: "Solo trascrizione",
+    noAudio: "Senza audio",
     audioCount: (n: number) => plural("it", n, { one: "1 registrazione", other: `${n} registrazioni` }),
   },
   detail: {

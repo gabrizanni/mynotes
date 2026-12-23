@@ -186,7 +186,7 @@ export interface LessonRow {
 }
 
 /** The course's lessons, newest first, hidden ones left out. */
-export function courseLessons(code: string, input: Omit<CoursesInput, "now">): LessonRow[] {
+export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
   const inNotes = new Set(notesSummary(code, input.backups, input.jobs).lessons);
   return (input.library?.lessons ?? [])
     .filter((lesson) => lesson.course === code && !lesson.hidden)
@@ -200,7 +200,7 @@ export function courseLessons(code: string, input: Omit<CoursesInput, "now">): L
         date: backendDate(lesson.date),
         state: detail?.state ?? "noAudio",
         chips: detail?.chips ?? {
-          recording: { kind: "recording", status: "MISSED" },
+          recording: { kind: "recording", status: "NONE" },
           transcript: { kind: "transcription", status: "NOT_STARTED" },
           notes: { kind: "notes", status: "NONE" },
         },

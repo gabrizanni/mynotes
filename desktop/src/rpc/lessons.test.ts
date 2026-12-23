@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFormatters } from "../i18n/format";
-import { backendDate, lectureIdOf, localDay, newestFirst } from "./lessons";
+import { backendDate, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst } from "./lessons";
 
 /** As the screens show it. A formatter keeps the zone it was made in, so each call makes one. */
 const shown = (value: string | null) => {
@@ -50,6 +50,33 @@ describe("backend dates", () => {
     // As text, "10:00+02:00" would sort after "09:00Z", although it is an hour earlier.
     const dates = [null, backendDate("2026-11-24T10:00:00+02:00"), backendDate("2026-11-24T09:00:00Z"), null];
     expect(dates.sort(newestFirst).map((date) => date?.toISOString() ?? null)).toEqual(["2026-11-24T09:00:00.000Z", "2026-11-24T08:00:00.000Z", null, null]);
+  });
+});
+
+describe("lesson phase", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  const at = (date: string | null, end: string | null, now: string) => lessonPhase(lessonTimes({ date, end_override: end }, undefined), new Date(now));
+
+  it.each(["Europe/Rome", "America/Los_Angeles", "Asia/Tokyo"])("turns over at the end of the lesson, in %s too", (timeZone) => {
+    vi.stubEnv("TZ", timeZone);
+    expect(at("2026-12-23T23:00:00+00:00", "2026-12-24T01:00:00+01:00", "2026-12-23T23:59:59Z")).toBe("ahead");
+    expect(at("2026-12-23T23:00:00+00:00", "2026-12-24T01:00:00+01:00", "2026-12-24T00:00:00Z")).toBe("over");
+  });
+
+  it("without an end, waits for the student's day to pass", () => {
+    // 22:30 UTC on the 23rd: already the 23rd at 23:30 in Rome, and the 24th at 07:30 in Tokyo.
+    vi.stubEnv("TZ", "Europe/Rome");
+    expect(at("2026-12-23T22:30:00Z", null, "2026-12-23T22:59:00Z")).toBe("ahead");
+    expect(at("2026-12-23T22:30:00Z", null, "2026-12-23T23:01:00Z")).toBe("over");
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    expect(at("2026-12-23T22:30:00Z", null, "2026-12-23T23:01:00Z")).toBe("ahead");
+  });
+
+  it("ignores an end left before the start, and says when there is no date", () => {
+    expect(lessonTimes({ date: "2026-12-24T08:00:00Z" }, { endsAt: "2026-12-23T09:30:00Z" }).endsAt).toBeNull();
+    expect(at(null, null, "2026-12-23T00:00:00Z")).toBe("undated");
   });
 });
 

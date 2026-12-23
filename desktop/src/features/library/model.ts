@@ -5,8 +5,9 @@
  * The lesson registry (`library.lessons`) is the source of truth when present, as in the Swift
  * `WorkspaceLesson.build`; recordings or transcripts outside every lesson become their own rows.
  */
-import type { AudioImportItem, AudioInspection, Config, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
+import type { AudioImportItem, AudioInspection, CaptureDashboard, Config, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
 import { backendDate, lectureIdOfLesson, localDay, newestFirst } from "../../rpc/lessons";
+import { isAhead, noAudioStatus } from "../lesson/model";
 
 export interface LibraryItem {
   id: string;
@@ -23,6 +24,8 @@ export interface LibraryItem {
   recordings: LibraryRecording[];
   transcripts: LibraryTranscript[];
   hidden: boolean;
+  /** Recording status of a lesson that has not ended and has no files yet; null otherwise. */
+  upcoming: string | null;
   unassigned: boolean;
   /** Seconds of the longest recording. */
   duration: number | null;
@@ -36,6 +39,12 @@ export interface LibraryFilters {
   course: string | null;
   unassigned: boolean;
   hidden: boolean;
+}
+
+/** What tells a lesson still to come from one that was missed. */
+export interface LibrarySchedule {
+  dashboard: CaptureDashboard | null;
+  now: Date;
 }
 
 export interface LibraryModel {
@@ -71,7 +80,19 @@ function transcriptionOf(recordings: readonly LibraryRecording[], transcripts: r
   return "NOT_STARTED";
 }
 
-export function buildItems(library: Library | null, courses: ReadonlyArray<{ code: string; name: string }>): LibraryItem[] {
+/** Rows the engine leaves behind when it moves their files elsewhere: there is nothing to restore. */
+function isLeftover(lesson: LibraryLesson): boolean {
+  if (!lesson.hidden) return false;
+  return Boolean(lesson.merged_into) || (!lesson.manual && lesson.event_ids.length + lesson.recording_ids.length + lesson.transcript_ids.length === 0);
+}
+
+/** Newest first; lessons still to come go after everything there is to open, soonest first. */
+function byRelevance(a: LibraryItem, b: LibraryItem): number {
+  if ((a.upcoming === null) !== (b.upcoming === null)) return a.upcoming === null ? -1 : 1;
+  return (a.upcoming === null ? newestFirst(a.date, b.date) : newestFirst(b.date, a.date)) || a.id.localeCompare(b.id);
+}
+
+export function buildItems(library: Library | null, courses: ReadonlyArray<{ code: string; name: string }>, schedule: LibrarySchedule): LibraryItem[] {
   if (!library) return [];
   const names = new Map(courses.map((course) => [course.code, course.name]));
   const recordings = new Map(library.recordings.map((recording) => [recording.id, recording]));
@@ -101,6 +122,7 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     recordings: rows,
     transcripts: texts,
     hidden: lesson?.hidden ?? false,
+    upcoming: lesson && rows.length === 0 && texts.length === 0 && isAhead(lesson, schedule) ? noAudioStatus(lesson, schedule) : null,
     unassigned: courseCode === null,
     duration: rows.reduce<number | null>((longest, row) => (row.duration && row.duration > (longest ?? 0) ? row.duration : longest), null),
     transcription: transcriptionOf(rows, texts),
@@ -108,6 +130,7 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
   });
 
   for (const lesson of library.lessons ?? []) {
+    if (isLeftover(lesson)) continue;
     const rows = lesson.recording_ids.map((id) => recordings.get(id)).filter((row): row is LibraryRecording => row !== undefined);
     const texts = lesson.transcript_ids.map((id) => transcripts.get(id)).filter((row): row is LibraryTranscript => row !== undefined);
     for (const row of rows) usedRecordings.add(row.id);
@@ -126,7 +149,7 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     if (usedTranscripts.has(transcript.id)) continue;
     items.push(make(`transcript:${transcript.id}`, null, transcript.course_code ?? null, null, transcript.title, backendDate(transcript.created_at), [], [transcript]));
   }
-  return items.sort((a, b) => newestFirst(a.date, b.date) || a.id.localeCompare(b.id));
+  return items.sort(byRelevance);
 }
 
 function matches(item: LibraryItem, query: string): boolean {
@@ -140,8 +163,8 @@ function matches(item: LibraryItem, query: string): boolean {
     .every((word) => haystack.includes(word));
 }
 
-export function deriveLibrary(library: Library | null, courses: ReadonlyArray<{ code: string; name: string }>, filters: LibraryFilters): LibraryModel {
-  const all = buildItems(library, courses);
+export function deriveLibrary(library: Library | null, courses: ReadonlyArray<{ code: string; name: string }>, filters: LibraryFilters, schedule: LibrarySchedule): LibraryModel {
+  const all = buildItems(library, courses, schedule);
   const visible = all.filter((item) => !item.hidden);
   const items = all.filter((item) => {
     if (filters.hidden ? !item.hidden : item.hidden) return false;

@@ -217,6 +217,10 @@ export const libraryLessonSchema = z.looseObject({
   date: optStr,
   /** End saved by a local edit; otherwise it is the calendar event's. */
   end_override: optStr,
+  /** Set on a hidden row whose files and number went to another lesson: nothing to restore. */
+  merged_into: optStr,
+  /** Created by hand, so it stays a lesson even without files or a calendar event. */
+  manual: optBool,
   recording_ids: z.array(str),
   transcript_ids: z.array(str),
   event_ids: z.array(str),

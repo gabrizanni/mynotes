@@ -19,6 +19,9 @@ export interface LinkTarget {
 /** `elsewhere`: the audio already belongs to `lesson`; nothing changed until the student agrees. */
 export type LinkOutcome = { readonly kind: "linked" | "already" } | { readonly kind: "elsewhere"; readonly recordingId: string; readonly lesson: LibraryLesson };
 
+/** `taken`: `lesson` has the removed one's number now, so nothing was restored. */
+export type RestoreOutcome = { readonly kind: "restored" } | { readonly kind: "taken"; readonly lesson: LibraryLesson };
+
 export const libraryInitial: LibraryState = { load: idle, library: null };
 
 export function libraryActions(ctx: SliceContext<"library">) {
@@ -64,6 +67,23 @@ export function libraryActions(ctx: SliceContext<"library">) {
       }),
     /** Take a recording from the lesson that has it; its transcript follows. */
     moveRecording: (recordingId: string, registryId: string) => attempt(() => move(recordingId, registryId)),
+    /** Bring back a removed lesson. */
+    restoreLesson: (registryId: string) =>
+      attempt(async (): Promise<RestoreOutcome> => {
+        try {
+          await ctx.rpc.call("library.editLesson", { edit: { action: "restore", id: registryId } });
+        } catch (error) {
+          // The engine says why only in words: look for the one reason the student can act on.
+          await refresh();
+          const lessons = ctx.get().library?.lessons ?? [];
+          const removed = lessons.find((lesson) => lesson.id === registryId);
+          const holder = lessons.find((lesson) => !lesson.hidden && lesson.id !== registryId && removed?.course && removed.number && lesson.course === removed.course && lesson.number === removed.number);
+          if (!holder) throw error;
+          return { kind: "taken", lesson: holder };
+        }
+        await refresh();
+        return { kind: "restored" };
+      }),
     inspectAudio: (paths: readonly string[]) => attempt(async () => (await ctx.rpc.call("library.inspectAudio", { paths: [...paths] })).data.files),
     importAudio: (items: readonly AudioImportItem[]) => attempt(async () => (await ctx.rpc.call("library.importAudio", { items: [...items] })).data),
     verifyFiles: () => attempt(async () => (await ctx.rpc.call("library.verify")).data),

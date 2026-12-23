@@ -55,10 +55,19 @@ export const lesson = {
   },
   remove: {
     title: "Remove this lesson?",
-    body: "Recordings and transcripts stay in Library.",
+    body: "It leaves your lists and MyNotes won't record it. Its recordings and transcripts stay on this computer. You can restore it from Library, under Hidden.",
     confirm: "Remove lesson",
-    removed: "Lesson removed. Find its files in Library.",
+    removed: "Lesson removed. It's in Library, under Hidden.",
     error: "The lesson couldn't be removed. Try again.",
+  },
+  removed: {
+    title: "You removed this lesson.",
+    body: "Its recordings and transcripts are still on this computer. Restore it to edit it or write its notes.",
+    restore: "Restore lesson",
+    restored: "Lesson restored.",
+    taken: (n: number) => `Another lesson of this course is number ${n} now, so nothing was restored. Remove that one first, then restore this lesson.`,
+    openHolder: "Open that lesson",
+    error: "The lesson couldn't be restored. Its recordings and transcripts are safe. Try again.",
   },
   player: {
     label: "Recording",

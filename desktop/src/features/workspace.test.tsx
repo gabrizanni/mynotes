@@ -1,5 +1,5 @@
 /** Page-level tests for the workspace screens (Calendar, Library, Activity, Settings, palette). */
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,6 +87,30 @@ describe("Library", () => {
     expect(rows.some((row) => row.textContent?.includes("Recording 19 Nov 14:02"))).toBe(true);
     expect(screen.getByRole("heading", { level: 2, name: "Recording 19 Nov 14:02" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to course" })).toBeTruthy();
+  });
+
+  it("restores a removed lesson from Hidden, and opens that one rather than its namesake", async () => {
+    const { app, user } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />);
+    const find = () => app.store.getState().library.library?.lessons?.find((lesson) => lesson.title === "Microphone test");
+    const id = find()?.id ?? "";
+    await user.click(screen.getByRole("button", { name: /^Hidden/ }));
+    expect(screen.getByRole("heading", { level: 2, name: "Microphone test" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open lesson" }).getAttribute("href")).toBe(`#/lessons/${id}`);
+    await user.click(screen.getByRole("button", { name: "Restore lesson" }));
+    await waitFor(() => expect(find()?.hidden).toBe(false));
+    expect(screen.queryByRole("heading", { level: 2, name: "Microphone test" })).toBeNull();
+  });
+
+  it("shows a lesson still to come as scheduled, below the ones to open", async () => {
+    const { app } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />);
+    const library = app.store.getState().library.library;
+    const [first] = library?.lessons ?? [];
+    if (!library || !first) throw new Error("no lessons");
+    const coming = { ...first, id: "lesson-coming", number: 40, date: "2026-12-10T08:00:00Z", recording_ids: [], transcript_ids: [], event_ids: [] };
+    act(() => app.actions.library.apply({ ...library, lessons: [coming, ...(library.lessons ?? [])] }));
+    const rows = screen.getAllByRole("button", { name: /Lesson \d+/ });
+    expect(rows.at(-1)?.textContent).toMatch(/Lesson 40.*No audio.*Scheduled/);
+    expect(screen.queryByRole("heading", { level: 2, name: /Lesson 40/ })).toBeNull();
   });
 
   it("searches without accents and offers to clear filters", async () => {

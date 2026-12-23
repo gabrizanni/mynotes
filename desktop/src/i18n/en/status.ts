@@ -23,6 +23,7 @@ export const status = {
     waiting: "Audio not ready",
   },
   recording: {
+    none: "No recording",
     scheduled: "Scheduled",
     starting: "Starting",
     live: "Recording",

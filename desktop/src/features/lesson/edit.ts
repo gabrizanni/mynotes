@@ -44,6 +44,14 @@ export function editPatch(lesson: Editable, draft: LessonDraft): LessonEditPatch
   return patch;
 }
 
+/**
+ * Whether the edit changes what the lesson is called. The engine proposes renames at every edit of
+ * a lesson with files, whatever changed: after a new day alone they are not worth a question.
+ */
+export function namesLesson(patch: LessonEditPatch): boolean {
+  return patch.title !== undefined || patch.number !== undefined;
+}
+
 export function validNumber(value: string): boolean {
   return /^\d{1,3}$/.test(value.trim()) && Number(value) >= 1;
 }

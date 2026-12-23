@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { backendDate } from "../../rpc/lessons";
-import { draftOf, editPatch, validNumber } from "./edit";
+import { draftOf, editPatch, namesLesson, validNumber } from "./edit";
 
 const lesson = { title: "Sampling", number: 7, startsAt: backendDate("2026-11-26T08:00:00Z"), endsAt: backendDate("2026-11-26T09:30:00Z") };
 
@@ -32,6 +32,12 @@ describe("lesson edit", () => {
 
   it("dates a lesson that had none, at noon", () => {
     expect(editPatch({ ...lesson, startsAt: null, endsAt: null }, { title: "Sampling", day: "2026-11-27", number: "" })).toEqual({ date: "2026-11-27T11:00:00Z" });
+  });
+
+  it("asks about file names only when the lesson's name changes", () => {
+    expect(namesLesson(editPatch(lesson, { ...draftOf(lesson), day: "2026-11-27" }))).toBe(false);
+    expect(namesLesson(editPatch(lesson, { ...draftOf(lesson), title: "Estimators" }))).toBe(true);
+    expect(namesLesson(editPatch({ ...lesson, number: null }, { ...draftOf(lesson), number: "8" }))).toBe(true);
   });
 
   it("adds the number a lesson lacks", () => {

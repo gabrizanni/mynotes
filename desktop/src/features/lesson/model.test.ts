@@ -18,12 +18,14 @@ import {
   type LessonDetail,
 } from "./model";
 
+const NOW = new Date("2026-11-26T09:42:00Z");
+
 async function lessonFor(scenario: string, id: string): Promise<LessonDetail | null> {
   const { app } = mockApp(scenario);
   await loadAll(app);
   const state = app.store.getState();
   const jobs = state.jobs.order.map((jobId) => state.jobs.byId[jobId]).filter((job): job is Job => job !== undefined);
-  return deriveLesson(id, { library: state.library.library, queue: state.queue.status, dashboard: state.capture.dashboard, config: state.config.config, jobs });
+  return deriveLesson(id, { library: state.library.library, queue: state.queue.status, dashboard: state.capture.dashboard, config: state.config.config, jobs, now: NOW });
 }
 
 describe("lesson detail", () => {
@@ -71,15 +73,15 @@ describe("lesson detail", () => {
 
   it("prefers the lesson in use over a removed one with its number, and still opens the removed one", () => {
     const row = (id: string, hidden: boolean): LibraryLesson => ({ id, course: "STAT", number: 7, title: id, date: null, recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden, revision_required: false });
-    const input = (lessons: LibraryLesson[]) => ({ library: { recordings: [], transcripts: [], lessons }, queue: null, dashboard: null, config: null, jobs: [] });
+    const input = (lessons: LibraryLesson[]) => ({ library: { recordings: [], transcripts: [], lessons }, queue: null, dashboard: null, config: null, jobs: [], now: NOW });
     expect(deriveLesson("STAT-L07", input([row("lesson-a", true), row("lesson-b", false)]))?.registryId).toBe("lesson-b");
-    expect(deriveLesson("STAT-L07", input([row("lesson-a", true)]))?.registryId).toBe("lesson-a");
+    expect(deriveLesson("STAT-L07", input([row("lesson-a", true)]))).toMatchObject({ registryId: "lesson-a", state: "removed" });
   });
 
   it("asks for a lesson without a number by its recording", () => {
     const recording: LibraryRecording = { id: "r1", path: "/srv/rec/a.m4a", title: "a", status: "READY", created_at: "2026-11-26T10:55:22.104000+00:00" };
     const lesson: LibraryLesson = { id: "lesson-a", course: null, number: null, title: "Guest talk", date: recording.created_at, recording_ids: ["r1"], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false };
-    const detail = deriveLesson("lesson-a", { library: { recordings: [recording], transcripts: [], lessons: [lesson] }, queue: null, dashboard: null, config: null, jobs: [] });
+    const detail = deriveLesson("lesson-a", { library: { recordings: [recording], transcripts: [], lessons: [lesson] }, queue: null, dashboard: null, config: null, jobs: [], now: NOW });
     expect(detail).toMatchObject({ id: "lesson-a", lectureId: null, number: null });
     expect(detail && lessonSource(detail)).toEqual({ recordingId: "r1" });
   });
@@ -92,6 +94,45 @@ describe("lesson detail", () => {
 
   it("flags a transcript that needs a closer look", async () => {
     expect((await lessonFor("default", "DIRCOM-L02"))?.state).toBe("transcriptProblem");
+  });
+});
+
+describe("recording status without audio", () => {
+  const event = { id: "e1", sourceID: "s", courseCode: "STAT", lessonNumber: 9, title: "Statistics", startsAt: "2026-11-26T08:00:00Z", endsAt: "2026-11-26T09:30:00Z", timezone: "Europe/Rome", eligibility: "SCHEDULED" };
+  const row: LibraryLesson = { id: "lesson-a", course: "STAT", number: 9, title: "Statistics", date: event.startsAt, recording_ids: [], transcript_ids: [], event_ids: ["e1"], not_recorded: false, hidden: false, revision_required: false };
+
+  async function statusAt(now: string, lesson: Partial<LibraryLesson> = {}, change: Partial<typeof event> = {}, live = false): Promise<string | undefined> {
+    const { app } = mockApp("default");
+    await loadAll(app);
+    const base = app.store.getState().capture.dashboard;
+    if (!base) throw new Error("no dashboard");
+    const events = [{ ...base.events[0], ...event, ...change }] as typeof base.events;
+    const session = { id: "s1", event: { id: "e1", courseCode: "STAT", lessonNumber: 9, title: "Statistics" }, status: "RECORDING" };
+    const dashboard = { ...base, events, running: true, runtime: { ...base.runtime, recording: live, currentSession: live ? session : null } } as typeof base;
+    return deriveLesson("lesson-a", { library: { recordings: [], transcripts: [], lessons: [{ ...row, ...lesson }] }, dashboard, queue: null, config: null, jobs: [], now: new Date(now) })?.chips.recording.status;
+  }
+
+  it("is missed only once the lesson has ended", async () => {
+    expect(await statusAt("2026-11-25T12:00:00Z")).toBe("SCHEDULED");
+    expect(await statusAt("2026-11-26T07:59:59Z")).toBe("SCHEDULED");
+    expect(await statusAt("2026-11-26T09:29:59Z")).toBe("SCHEDULED");
+    expect(await statusAt("2026-11-26T09:30:00Z")).toBe("MISSED");
+  });
+
+  it("compares moments, whatever offset the engine wrote", async () => {
+    const shifted = { startsAt: "2026-11-26T09:00:00+01:00", endsAt: "2026-11-26T10:30:00+01:00" };
+    expect(await statusAt("2026-11-26T09:29:59Z", { date: shifted.startsAt }, shifted)).toBe("SCHEDULED");
+    expect(await statusAt("2026-11-26T09:30:00Z", { date: shifted.startsAt }, shifted)).toBe("MISSED");
+  });
+
+  it("follows a local edit over the calendar", async () => {
+    expect(await statusAt("2026-11-26T12:00:00Z", { date: "2026-11-27T08:00:00Z", end_override: "2026-11-27T09:30:00Z" })).toBe("SCHEDULED");
+  });
+
+  it("says when it is being recorded, excluded or undated", async () => {
+    expect(await statusAt("2026-11-26T08:30:00Z", {}, {}, true)).toBe("RECORDING");
+    expect(await statusAt("2026-11-26T08:30:00Z", {}, { eligibility: "CANCELLED" })).toBe("CANCELLED");
+    expect(await statusAt("2026-11-26T08:30:00Z", { date: null, event_ids: [] })).toBe("NONE");
   });
 });
 

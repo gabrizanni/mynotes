@@ -334,6 +334,12 @@
   min-width: 0;
 }
 
+.removedHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
 .stateTitle {
   font: var(--text-heading);
   color: var(--color-text-primary);

@@ -484,7 +484,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       const { library, capture, config } = app.actions;
       await Promise.all([library.refresh(), capture.refresh(), config.refresh()]);
       const state = app.store.getState();
-      const detail = deriveLesson(lectureId(number), { library: state.library.library, dashboard: state.capture.dashboard, queue: null, config: state.config.config, jobs: [] });
+      const detail = deriveLesson(lectureId(number), { library: state.library.library, dashboard: state.capture.dashboard, queue: null, config: state.config.config, jobs: [], now: new Date() });
       if (!detail?.registryId) throw new Error(`${lectureId(number)} is not in the library`);
       return { ...detail, registryId: detail.registryId };
     };
@@ -510,8 +510,13 @@ describe("mynotes serve contract (protocol 1)", () => {
 
       const { library } = app.store.getState().library;
       const format = createFormatters("it-IT");
-      const { items } = deriveLibrary(library, [], { q: "", course: null, unassigned: false, hidden: false });
+      const { items } = deriveLibrary(library, [], { q: "", course: null, unassigned: false, hidden: false }, { dashboard: app.store.getState().capture.dashboard, now: new Date() });
       expect(items.length).toBeGreaterThan(2);
+      // The lessons of 2030 have no audio yet: after the recordings, and never "Missed".
+      const coming = items.findIndex((item) => item.upcoming !== null);
+      expect(items.slice(coming).map((item) => item.upcoming)).toEqual(items.slice(coming).map(() => "SCHEDULED"));
+      expect(items.slice(0, coming).every((item) => item.recordings.length + item.transcripts.length > 0)).toBe(true);
+      expect((await lesson(FIRST)).chips.recording.status).toBe("SCHEDULED");
       for (const item of items) {
         expect(item.date, item.id).toBeInstanceOf(Date);
         if (item.date) expect(format.dayLong(item.date)).not.toBe("");
@@ -583,14 +588,37 @@ describe("mynotes serve contract (protocol 1)", () => {
       const { registryId } = await lesson(FIRST);
       const listed = async () => {
         await app.actions.library.refresh();
-        return courseLessons(courseCode, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [] }).some((item) => item.id === registryId);
+        return courseLessons(courseCode, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [], now: new Date() }).some((item) => item.id === registryId);
       };
       expect(await listed()).toBe(true);
       await rpc.call("library.editLesson", { edit: { action: "hide", id: registryId } });
       expect(await listed()).toBe(false);
       expect(row(registryId)?.hidden).toBe(true);
-      await rpc.call("library.editLesson", { edit: { action: "restore", id: registryId } });
+      expect((await lesson(FIRST)).state).toBe("removed");
+      // The recorder will skip it; the calendar row says so.
+      expect(app.store.getState().capture.dashboard?.events.find((event) => event.lessonNumber === FIRST)?.eligibility).toBe("CANCELLED");
+      expect(await app.actions.library.restoreLesson(registryId)).toEqual({ ok: true, value: { kind: "restored" } });
       expect(await listed()).toBe(true);
+    });
+
+    it("library.editLesson: a removed lesson refuses edits, and its restore waits for a taken number", async () => {
+      const removed = (await lesson(FIRST)).registryId;
+      const holder = (await lesson(SECOND)).registryId;
+      const renumber = async (number: number) => {
+        const preview = await previewEdit(rpc, holder, { number });
+        if (preview.kind !== "ready") throw new Error("unexpected conflict");
+        await saveEdit(rpc, holder, { number }, preview.token, []);
+      };
+      await rpc.call("library.editLesson", { edit: { action: "hide", id: removed } });
+      await expect(previewEdit(rpc, removed, { title: "Too late" })).rejects.toMatchObject({ code: RpcCode.CliError });
+
+      await renumber(FIRST);
+      expect(await app.actions.library.restoreLesson(removed)).toMatchObject({ ok: true, value: { kind: "taken", lesson: { id: holder, number: FIRST } } });
+      expect(row(removed)?.hidden).toBe(true);
+      // What the message asks for: remove the other one, then restore.
+      await rpc.call("library.editLesson", { edit: { action: "hide", id: holder } });
+      expect(await app.actions.library.restoreLesson(removed)).toEqual({ ok: true, value: { kind: "restored" } });
+      expect(row(removed)?.hidden).toBe(false);
     });
   });
 

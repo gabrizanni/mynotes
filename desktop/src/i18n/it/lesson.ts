@@ -56,10 +56,19 @@ export const lesson: Messages["lesson"] = {
   },
   remove: {
     title: "Rimuovere questa lezione?",
-    body: "Registrazioni e trascrizioni restano nella Raccolta.",
+    body: "Esce dai tuoi elenchi e MyNotes non la registra. Registrazioni e trascrizioni restano su questo computer. Puoi ripristinarla dalla Raccolta, tra le nascoste.",
     confirm: "Rimuovi lezione",
-    removed: "Lezione rimossa. I suoi file sono nella Raccolta.",
+    removed: "Lezione rimossa. La trovi nella Raccolta, tra le nascoste.",
     error: "La lezione non è stata rimossa. Riprova.",
+  },
+  removed: {
+    title: "Hai rimosso questa lezione.",
+    body: "Registrazioni e trascrizioni sono ancora su questo computer. Ripristinala per modificarla o scriverne gli appunti.",
+    restore: "Ripristina lezione",
+    restored: "Lezione ripristinata.",
+    taken: (n: number) => `Ora un'altra lezione di questo corso ha il numero ${n}, quindi non è stato ripristinato nulla. Rimuovi prima quella, poi ripristina questa lezione.`,
+    openHolder: "Apri quella lezione",
+    error: "La lezione non è stata ripristinata. Registrazioni e trascrizioni sono al sicuro. Riprova.",
   },
   player: {
     label: "Registrazione",

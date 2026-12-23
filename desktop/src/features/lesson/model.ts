@@ -5,9 +5,9 @@
  * - transcript search (accent- and case-insensitive, Italian-friendly) and match stepping;
  * - the audio player state machine (play, ±15 s, speed, keys).
  */
-import type { CaptureDashboard, Config, Job, Library, LibraryLesson, LibraryRecording, QueueJob, QueueStatus } from "../../rpc";
+import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
-import { backendDate, lectureIdOfLesson } from "../../rpc/lessons";
+import { lectureIdOfLesson, lessonPhase, lessonTimes } from "../../rpc/lessons";
 import { latestNotesJob } from "./generate/model";
 
 export interface Chip {
@@ -16,7 +16,8 @@ export interface Chip {
 }
 
 /** What the main column shows (UX-SPEC §3 Lesson detail › States). */
-export type LessonState = "noAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
+/** `removed`: hidden in the registry; the engine refuses every change but restoring it. */
+export type LessonState = "removed" | "noAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
 
 export interface LessonDetail {
   /** The lecture id, or the registry id of a lesson that has no number yet. */
@@ -53,6 +54,7 @@ export interface LessonInput {
   dashboard: CaptureDashboard | null;
   config: Config | null;
   jobs: readonly Job[];
+  now: Date;
 }
 
 const TRANSCRIPTION_ACTIVE = new Set(["QUEUED", "RUNNING", "CANCELLING", "WAITING"]);
@@ -72,19 +74,40 @@ export function notesChipOf(job: Job | null, inCourseNotes = false): Chip {
   return { kind: "notes", status: job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : "NEEDS_REVIEW") };
 }
 
+function eventOf(lesson: Pick<LibraryLesson, "event_ids">, dashboard: CaptureDashboard | null): CaptureEvent | undefined {
+  return dashboard?.events.find((event) => lesson.event_ids.includes(event.id));
+}
+
+type Unrecorded = Pick<LibraryLesson, "date" | "end_override" | "event_ids">;
+
+/** The lesson has not ended, so having no audio is no news yet. */
+export function isAhead(lesson: Unrecorded, { dashboard, now }: Pick<LessonInput, "dashboard" | "now">): boolean {
+  return lessonPhase(lessonTimes(lesson, eventOf(lesson, dashboard)), now) === "ahead";
+}
+
+/** Recording status of a lesson without audio: "Missed" only once the lesson has ended. */
+export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dashboard" | "now">): string {
+  const { dashboard, now } = input;
+  const event = eventOf(lesson, dashboard);
+  if (event && dashboard?.running === true && dashboard.runtime.recording === true && dashboard.runtime.currentSession?.event.id === event.id) return "RECORDING";
+  if (event?.eligibility === "CANCELLED") return "CANCELLED";
+  return { ahead: "SCHEDULED", over: "MISSED", undated: "NONE" }[lessonPhase(lessonTimes(lesson, event), now)];
+}
+
 interface ChipInput {
-  lesson: Pick<LibraryLesson, "recording_ids" | "transcript_ids" | "not_recorded">;
+  lesson: LibraryLesson;
   recordings: readonly LibraryRecording[];
   transcription: QueueJob | null;
   notesJob: Job | null;
   inCourseNotes: boolean;
+  input: Pick<LessonInput, "dashboard" | "now">;
 }
 
-export function lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes }: ChipInput): LessonDetail["chips"] {
+function lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes, input }: ChipInput): LessonDetail["chips"] {
   const audio = recordings.some((recording) => recording.audio_available !== false);
   const recording: Chip = audio
     ? { kind: "recording", status: "COMPLETED" }
-    : { kind: "recording", status: lesson.not_recorded || lesson.recording_ids.length === 0 ? "MISSED" : "PARTIAL" };
+    : { kind: "recording", status: lesson.recording_ids.length > 0 && !lesson.not_recorded ? "PARTIAL" : noAudioStatus(lesson, input) };
   let transcriptStatus = lesson.transcript_ids.length > 0 ? "COMPLETED" : (transcription?.status ?? recordings.find((r) => r.transcription_status)?.transcription_status ?? "NOT_STARTED");
   if (lesson.transcript_ids.length === 0 && transcriptStatus === "COMPLETED") transcriptStatus = "NOT_STARTED";
   return {
@@ -110,7 +133,7 @@ function eventLesson(id: string, dashboard: CaptureDashboard | null): LibraryLes
     recording_ids: [],
     transcript_ids: [],
     event_ids: [event.id],
-    not_recorded: true,
+    not_recorded: false,
     hidden: false,
     revision_required: false,
   };
@@ -151,7 +174,8 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const transcriptionJob = input.jobs.find((job) => job.kind === "transcription" && job.state === "running" && (job.lectureIds ?? []).includes(id)) ?? null;
 
   let state: LessonState;
-  if (transcriptId) state = "ready";
+  if (lesson.hidden) state = "removed";
+  else if (transcriptId) state = "ready";
   else if (!hasAudio) state = "noAudio";
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
@@ -159,7 +183,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   else state = "notTranscribed";
 
   const courseCode = lesson.course ?? null;
-  const event = input.dashboard?.events.find((candidate) => lesson.event_ids.includes(candidate.id));
+  const chips = lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes, input });
   return {
     id,
     lectureId,
@@ -168,8 +192,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     courseCode,
     courseName: courseNameOf(courseCode, input) || lesson.title,
     number: lesson.number ?? null,
-    startsAt: backendDate(lesson.date),
-    endsAt: backendDate(lesson.end_override ?? event?.endsAt),
+    ...lessonTimes(lesson, eventOf(lesson, input.dashboard)),
     recordings,
     recording: preferred,
     transcriptId,
@@ -177,9 +200,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     transcription,
     transcriptionJob,
     state,
-    chips: transcriptionJob
-      ? { ...lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes }), transcript: { kind: "transcription", status: "RUNNING" } }
-      : lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes }),
+    chips: transcriptionJob ? { ...chips, transcript: { kind: "transcription", status: "RUNNING" } } : chips,
     notesJob,
   };
 }

@@ -100,6 +100,8 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     }
     const row = lessons().find((lesson) => lesson.id === edit.id);
     if (!row || (edit.action !== "hide" && edit.action !== "restore")) throw refuse(method, "Lezione non disponibile");
+    const taken = (other: JsonObject) => other !== row && !other.hidden && Boolean(row.number) && other.course === row.course && other.number === row.number;
+    if (edit.action === "restore" && lessons().some(taken)) throw refuse(method, "Il numero della lezione è occupato; libera il numero prima di ripristinare");
     row.hidden = edit.action === "hide";
     changed();
     return { exitCode: 0, data: { status: "OK", files: [], message: "Stato della lezione aggiornato." } };

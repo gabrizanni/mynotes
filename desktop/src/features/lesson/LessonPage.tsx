@@ -1,4 +1,4 @@
-import { AudioLines, CircleAlert, Clock, LibraryBig } from "lucide-react";
+import { AudioLines, CircleAlert, Clock, EyeOff, LibraryBig } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 
 import { useNow } from "../../app/useNow";
@@ -16,6 +16,7 @@ import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
 import { deriveLesson, initialPlayer, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
 import { openPath, revealPath } from "./platform";
+import { RestoreLesson } from "./RestoreLesson";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
 import { useRpcData } from "./useRpcData";
 import styles from "./Lesson.module.css";
@@ -42,7 +43,10 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const actions = useActions();
   const rpc = useRpc();
   const now = useNow(1000);
-  const input = useAppState(selectInput, shallowEqual);
+  // The lesson itself changes with the clock only when it ends: no need to derive it every second.
+  const clock = useNow();
+  const state = useAppState(selectInput, shallowEqual);
+  const input = useMemo(() => ({ ...state, now: clock }), [state, clock]);
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
   const history = useRpcData("notes.history", {}, "all");
   const backups = history.status === "ready" ? history.data.data : EMPTY;
@@ -162,6 +166,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
   const title = lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title;
   const subject = lesson.number !== null ? ownTitle(lesson) : null;
+  const removed = lesson.state === "removed";
   const files = courseFiles(course);
   const showJob = (job: Job) => setSheet({ open: true, jobId: job.jobId });
 
@@ -192,7 +197,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             )}
           </span>
         }
-        actions={<LessonActions lesson={lesson} />}
+        actions={removed ? undefined : <LessonActions lesson={lesson} />}
       />
       <ul role="list" className={styles.chips} aria-label={t.lesson.statusLabel}>
         <li>
@@ -211,7 +216,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
           {lesson.recording && (
             <AudioPlayer
               recording={lesson.recording}
-              alternatives={lesson.state === "chooseSource" ? [] : lesson.recordings.filter((recording) => recording.id !== lesson.recording?.id)}
+              alternatives={lesson.state === "chooseSource" || removed ? [] : lesson.recordings.filter((recording) => recording.id !== lesson.recording?.id)}
               state={player}
               dispatch={dispatch}
               onUseForTranscription={(recording) => void useForTranscription(recording)}
@@ -228,18 +233,20 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             onOpenFull={lesson.transcriptPath ? () => void openFile(lesson.transcriptPath) : null}
           />
         </div>
-        <LessonRail
-          lesson={lesson}
-          history={lesson.notesJob ? (input.stages[lesson.notesJob.jobId] ?? EMPTY) : EMPTY}
-          materials={materials}
-          now={now}
-          onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
-          onShowJob={showJob}
-          onOpenWord={() => void openFile(files.handout)}
-        />
+        {!removed && (
+          <LessonRail
+            lesson={lesson}
+            history={lesson.notesJob ? (input.stages[lesson.notesJob.jobId] ?? EMPTY) : EMPTY}
+            materials={materials}
+            now={now}
+            onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
+            onShowJob={showJob}
+            onOpenWord={() => void openFile(files.handout)}
+          />
+        )}
       </div>
 
-      {lesson.courseCode && lesson.lectureId && (
+      {lesson.courseCode && lesson.lectureId && !removed && (
         <GenerateSheet
           open={sheet.open}
           onClose={() => setSheet((value) => ({ ...value, open: false }))}
@@ -275,6 +282,21 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
   useEffect(() => setChoice(lesson.recording?.id ?? ""), [lesson.recording?.id]);
 
   switch (lesson.state) {
+    case "removed":
+      return (
+        <Card as="section" aria-label={t.lesson.removed.title} className={styles.chooseCard}>
+          <div className={styles.removedHead}>
+            <span className={styles.stateIcon} aria-hidden="true">
+              <Icon icon={EyeOff} size={20} />
+            </span>
+            <div className={styles.stateText}>
+              <p className={styles.stateTitle}>{t.lesson.removed.title}</p>
+              <p className={styles.muted}>{t.lesson.removed.body}</p>
+            </div>
+          </div>
+          {lesson.registryId && <RestoreLesson registryId={lesson.registryId} variant="primary" />}
+        </Card>
+      );
     case "ready":
       return (
         <TranscriptPanel

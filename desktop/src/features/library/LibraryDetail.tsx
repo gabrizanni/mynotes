@@ -5,6 +5,7 @@ import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
 import { backendDate } from "../../rpc/lessons";
+import { RestoreLesson } from "../lesson/RestoreLesson";
 import { fromRecorder, type LibraryItem } from "./model";
 import styles from "./Library.module.css";
 
@@ -35,6 +36,9 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
   const [course, setCourse] = useState(courses[0]?.code ?? "");
   const [number, setNumber] = useState("");
   const [numberError, setNumberError] = useState<string | null>(null);
+
+  // Another lesson may have a removed one's number, and so its lecture id.
+  const pageId = item.hidden ? item.lessonId : item.lectureId;
 
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const Sub = headingLevel === 2 ? "h3" : "h4";
@@ -73,6 +77,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
         <p className={styles.detailMeta}>{meta}</p>
         <div className={styles.detailChips}>
           {item.recordings.length > 0 || item.transcripts.length > 0 ? <StatusChip kind="transcription" status={item.transcription} /> : null}
+          {item.upcoming && <StatusChip kind="recording" status={item.upcoming} />}
           {item.unassigned && <StatusChip kind="recording" status="NEEDS_COURSE" />}
         </div>
       </header>
@@ -83,6 +88,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
           {d.hidden}
         </p>
       )}
+      {item.hidden && item.lessonId && <RestoreLesson key={item.lessonId} registryId={item.lessonId} />}
 
       {item.unassigned && item.recordings.length > 0 && !item.hidden && (
         <section className={styles.assign} aria-label={d.assignTitle}>
@@ -148,15 +154,15 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
         )}
       </section>
 
-      {(transcribable.length > 0 || item.lectureId) && (
+      {(transcribable.length > 0 || pageId) && (
         <div className={styles.detailActions}>
           {transcribable.length > 0 && !item.hidden && (
             <Button variant="outline" icon={AudioLines} loading={busy === "transcribe"} onClick={() => void transcribe()}>
               {d.transcribe}
             </Button>
           )}
-          {item.lectureId && (
-            <a className={styles.detailLink} href={routeToHash({ name: "lesson", id: item.lectureId })}>
+          {pageId && (
+            <a className={styles.detailLink} href={routeToHash({ name: "lesson", id: pageId })}>
               {d.openLesson}
             </a>
           )}

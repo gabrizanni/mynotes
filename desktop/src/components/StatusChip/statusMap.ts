@@ -74,6 +74,7 @@ const transcription: Record<string, ChipSpec> = {
 };
 
 const recording: Record<string, ChipSpec> = {
+  NONE: { tone: "neutral", icon: CircleDashed, label: (t) => t.recording.none },
   SCHEDULED: { tone: "neutral", icon: CalendarClock, label: (t) => t.recording.scheduled },
   PENDING: { tone: "info", icon: LoaderCircle, label: (t) => t.recording.starting, busy: true },
   RECORDING: { tone: "live", icon: AudioLines, label: (t) => t.recording.live },

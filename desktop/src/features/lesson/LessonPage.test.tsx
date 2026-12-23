@@ -1,5 +1,5 @@
 /** The lesson page and its menu, against the ids, dates and requests of the real engine. */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,7 +52,7 @@ async function openLesson(pageId: string | ((lessons: LibraryLesson[]) => string
     await user.click(screen.getByRole("menuitem", { name: item }));
     return screen.getByRole(item === "Remove lesson" ? "alertdialog" : "dialog");
   };
-  return { user, find, sent, menu };
+  return { app, rpc, user, find, sent, menu };
 }
 
 const registryIdOf = (course: string, number: number) => (lessons: LibraryLesson[]) => lessons.find((row) => row.course === course && row.number === number)?.id ?? "";
@@ -132,6 +132,19 @@ describe("Edit lesson", () => {
     expect(sent("library.editLesson")[1]).toEqual({ edit: { action: "update", id, patch: { title: "Estimators" }, token: "t1", rename_paths: ["/srv/txt/lecture.txt"] } });
   });
 
+  it("saves a new day at once, even when the engine proposes renames", async () => {
+    const renames = [{ kind: "audio", path: "/srv/rec/lecture.m4a", target: "/srv/rec/STAT-L07-1.m4a" }];
+    const { user, sent, menu } = await openLesson("STAT-L07", "generate", () => Promise.resolve({ exitCode: 0, data: { status: "OK", token: "t1", affected: [], renames } }));
+    const dialog = await menu("Edit lesson");
+    const day = within(dialog).getByLabelText("Date");
+    await user.clear(day);
+    await user.type(day, "2026-11-27");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent("library.editLesson")).toHaveLength(2);
+    expect(sent("library.editLesson")[1]).not.toHaveProperty("edit.rename_paths");
+  });
+
   it("keeps the dialog and what was typed when the engine refuses", async () => {
     const { user, menu } = await openLesson("STAT-L07", "generate", () => Promise.reject(new Error("Lezione in uso")));
     const dialog = await menu("Edit lesson");
@@ -153,9 +166,66 @@ describe("Remove and menu", () => {
     await waitFor(() => expect(find("STAT", 7).hidden).toBe(true));
   });
 
+  it("undoes the removal from the notice", async () => {
+    const { app, user, find, sent, menu } = await openLesson("STAT-L07");
+    const { id } = find("STAT", 7);
+    await user.click(within(await menu("Remove lesson")).getByRole("button", { name: "Remove lesson" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.action?.label).toBe("Undo"));
+    act(() => app.store.getState().ui.toasts.at(-1)?.action?.run());
+    await waitFor(() => expect(find("STAT", 7).hidden).toBe(false));
+    expect(sent("library.editLesson").at(-1)).toEqual({ edit: { action: "restore", id } });
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Lesson restored."));
+  });
+
   it("offers only what works: no TXT, and no edit for a lesson only the calendar knows", async () => {
     const { user } = await openLesson("STAT-L08", "default");
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Link recording"]);
+  });
+});
+
+describe("a removed lesson", () => {
+  /** Opens STAT-L07 after it was removed, by its own registry id. */
+  async function openRemoved() {
+    const page = await openLesson(registryIdOf("STAT", 7));
+    const { id } = page.find("STAT", 7);
+    const edit = async (change: Parameters<typeof page.rpc.call<"library.editLesson">>[1]) => {
+      await page.rpc.call("library.editLesson", change);
+      await act(() => page.app.actions.library.refresh());
+    };
+    await edit({ edit: { action: "hide", id } });
+    return { ...page, id, edit };
+  }
+
+  it("says so and offers to restore it, not changes the engine refuses", async () => {
+    const { user, find } = await openRemoved();
+    expect(screen.getByText("You removed this lesson.")).toBeTruthy();
+    for (const name of ["Lesson actions", "Generate notes"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Restore lesson" }));
+    await waitFor(() => expect(screen.queryByText("You removed this lesson.")).toBeNull());
+    expect(find("STAT", 7).hidden).toBe(false);
+    expect(screen.getByRole("button", { name: "Lesson actions" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Generate notes" })).toBeTruthy();
+  });
+
+  it("says what to do when another lesson took its number, and leads there", async () => {
+    const { app, rpc, user, find, id, edit } = await openRemoved();
+    const other = find("STAT", 6).id;
+    const { data } = await rpc.call("library.editLesson", { edit: { action: "update", id: other, patch: { number: 7 }, preview: true } });
+    await edit({ edit: { action: "update", id: other, patch: { number: 7 }, token: data.token } });
+
+    await user.click(screen.getByRole("button", { name: "Restore lesson" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Another lesson of this course is number 7 now, so nothing was restored\. Remove that one first/);
+    expect(app.store.getState().library.library?.lessons?.find((lesson) => lesson.id === id)?.hidden).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Open that lesson" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "lesson", id: other });
+  });
+
+  it("keeps the offer when the engine refuses for another reason", async () => {
+    const { rpc, user } = await openRemoved();
+    vi.spyOn(rpc, "call").mockRejectedValueOnce(new Error("Completa l’eliminazione dei file"));
+    await user.click(screen.getByRole("button", { name: "Restore lesson" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't be restored\. Its recordings and transcripts are safe/);
+    expect(screen.getByRole("button", { name: "Restore lesson" })).toBeTruthy();
   });
 });

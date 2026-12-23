@@ -24,6 +24,7 @@ export const status: Messages["status"] = {
     waiting: "Audio non pronto",
   },
   recording: {
+    none: "Senza registrazione",
     scheduled: "In programma",
     starting: "Avvio",
     live: "In registrazione",
