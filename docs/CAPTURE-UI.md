@@ -8,7 +8,7 @@ Una sola sidebar sostituisce MyNotes/Capture e le schede successive.
 | --- | --- |
 | Oggi | Lezioni del giorno, prossima lezione, audio da associare, errori e sorgenti da scegliere |
 | Calendario | Settimana con orari e momento attuale; mese per raggiungere altre date; dettaglio comune della lezione |
-| Raccolta | Ricerca e filtro corso/Da associare; audio, alternative e trascrizioni nello stesso dettaglio |
+| Raccolta | Ricerca e filtro corso/Da associare; audio, alternative e trascrizioni nello stesso dettaglio; appunti Word della lezione e del corso |
 | Attività | Coda, avanzamento, interruzione, errori, riprova e cronologia |
 | Impostazioni | Generali/cartella e corsi; calendari; registrazione; trascrizione/concorrenza; agenti e componenti |
 
@@ -23,6 +23,34 @@ spaziature su base 8 pt e separatori leggeri. Finestra iniziale 1120×780,
 minima 900×620. La Raccolta usa elenco/dettaglio affiancati quando il contenuto
 ha almeno 740 pt; altrimenti il dettaglio ha un ritorno all’elenco.
 Ricerca, filtri e selezione sono stato della finestra, indipendente dal polling.
+
+## Genera appunti
+
+**Genera appunti…** si trova nella pagina della lezione e, con un corso
+selezionato, nella Raccolta. Il foglio elenca le lezioni con una trascrizione o
+un audio e, per quelle scelte, le fonti che il motore userà davvero:
+trascrizione, slide e materiali, quaderno personale, programma. Il riepilogo è
+locale e gratuito: prepara le fonti dalla trascrizione esistente e non avvia mai
+una trascrizione né un agente. **Rileggi le fonti** cerca di nuovo i file nelle
+cartelle del corso.
+
+- La partenza chiede conferma con lezioni, agente e modello. Un secondo clic, o
+  una seconda finestra, non avvia un altro lavoro: mostra quello già in corso.
+- Una barra in alto mostra la fase da ogni pagina. Il lavoro continua anche con
+  il foglio o MyNotes chiusi; alla riapertura l'app lo ritrova.
+- **Interrompi…**, **Riprendi…** e **Genera da capo…** sono sempre scelte
+  esplicite. Riprendi usa il lavoro salvato; Genera da capo dichiara che serve
+  una nuova generazione. L'app non ripete mai una richiesta da sola.
+- L'esito offre **Apri Word** ogni volta che esiste un documento e un elenco
+  breve dei punti da rivedere, con le parole del motore. Con l'approvazione
+  attiva mostra l'anteprima e **Aggiorna il Word del corso…**. Se il Word del
+  corso contiene testo modificato, resta com'è e i nuovi appunti sono in un Word
+  separato.
+
+L'app usa `mynotes serve --stdio` ([SERVE.md](SERVE.md)) con un processo breve per
+richiesta: i lavori restano registrati nel workspace, quindi non serve tenere
+aperta una connessione. Solo la preparazione locale delle fonti usa
+`mynotes prepare --transcript`.
 
 ## Importazione e sorgenti audio
 

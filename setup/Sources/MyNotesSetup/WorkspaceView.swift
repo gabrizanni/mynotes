@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor final class WorkspaceState: ObservableObject {
     let capture = CaptureModel()
     let setup = SetupModel()
+    let notes = NotesModel()
     @Published var route: WorkspaceRoute = .today
 }
 
@@ -18,7 +19,7 @@ enum WorkspaceStyle {
 }
 
 private enum WorkspaceSheet: Identifiable {
-    case courses(String?), record, schedule, createLesson, edit(CaptureEvent), detail(String), importAudio([URL], String?)
+    case courses(String?), record, schedule, createLesson, edit(CaptureEvent), detail(String), importAudio([URL], String?), notes(String?)
     var id: String {
         switch self {
         case .courses: return "courses"; case .record: return "record"; case .schedule: return "schedule"
@@ -26,6 +27,7 @@ private enum WorkspaceSheet: Identifiable {
         case .edit(let event): return "edit:" + event.id
         case .detail(let id): return "detail:" + id
         case .importAudio: return "import"
+        case .notes(let course): return "notes:" + (course ?? "")
         }
     }
 }
@@ -122,6 +124,7 @@ struct MyNotesWorkspaceView: View {
                     WorkspaceRecordingBar(model: model)
                     Divider()
                 }
+                NotesActivityBar(notes: state.notes) { sheet = .notes(nil) }
                 if model.error != nil || model.refreshWarning != nil || model.recorderRecoveryBlocked {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
@@ -175,6 +178,7 @@ struct MyNotesWorkspaceView: View {
         .task {
             if ProcessInfo.processInfo.environment["MYNOTES_INITIAL_SECTION"] == "capture" { state.route = .calendar }
             if let route = ProcessInfo.processInfo.environment["MYNOTES_INITIAL_ROUTE"].flatMap(WorkspaceRoute.init(rawValue:)) { state.route = route }
+            if !model.isPreview { state.notes.reattach() }
             await refresh(recover: true)
         }
         .environment(\.timeZone, TimeZone(identifier: displayTimezoneID) ?? .autoupdatingCurrent)
@@ -221,10 +225,11 @@ struct MyNotesWorkspaceView: View {
                         CaptureLessonForm(model: model, snapshot: snapshot, event: event, immediate: false)
                     }
                 case .importAudio(let urls, let eventID): WorkspaceAudioImportView(model: model, urls: urls, initialEventID: eventID, initialCourse: course == "all" || course == "none" ? nil : course)
+                case .notes(let course): NotesGenerateView(notes: state.notes, capture: model, writer: setup.notesModelSelection.summary, course: course)
                 case .detail(let id):
                     NavigationStack {
                         if let lesson = model.lesson(withID: id) {
-                            WorkspaceLessonDetail(model: model, lesson: lesson, courseName: courseName(lesson.courseCode))
+                            WorkspaceLessonDetail(model: model, notes: state.notes, writer: setup.notesModelSelection.summary, lesson: lesson, courseName: courseName(lesson.courseCode))
                         } else { ContentUnavailableView("Lezione non disponibile", systemImage: "doc.questionmark") }
                     }.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fine") { sheet = nil } } }
                         .frame(minWidth: 560, idealWidth: 660, minHeight: 580, idealHeight: 680)
@@ -346,7 +351,7 @@ struct MyNotesWorkspaceView: View {
                 HSplitView {
                     lessonList.frame(minWidth: 280, idealWidth: 310, maxWidth: 370, maxHeight: .infinity, alignment: .topLeading)
                     if let lesson = selectedLessonID.flatMap({ model.lesson(withID: $0) }) {
-                        WorkspaceLessonDetail(model: model, lesson: lesson, courseName: courseName(lesson.courseCode)).frame(minWidth: 410, maxHeight: .infinity, alignment: .topLeading)
+                        WorkspaceLessonDetail(model: model, notes: state.notes, writer: setup.notesModelSelection.summary, lesson: lesson, courseName: courseName(lesson.courseCode)).frame(minWidth: 410, maxHeight: .infinity, alignment: .topLeading)
                     } else { ContentUnavailableView("Tutto parte da una lezione", systemImage: "waveform", description: Text("Scegli una lezione per ascoltare l’audio e leggere la trascrizione.")).frame(minWidth: 410, maxWidth: .infinity, maxHeight: .infinity) }
                 }.frame(width: container.size.width, height: container.size.height)
                 } else {
@@ -358,7 +363,7 @@ struct MyNotesWorkspaceView: View {
                             Spacer()
                         }.padding(.horizontal, 20).padding(.vertical, 12)
                         Divider()
-                        WorkspaceLessonDetail(model: model, lesson: lesson, courseName: courseName(lesson.courseCode))
+                        WorkspaceLessonDetail(model: model, notes: state.notes, writer: setup.notesModelSelection.summary, lesson: lesson, courseName: courseName(lesson.courseCode))
                     } else {
                         List(collection) { lesson in
                             Button { selectedLessonID = lesson.id } label: {
@@ -388,6 +393,7 @@ struct MyNotesWorkspaceView: View {
     private var libraryActions: some View {
         HStack(spacing: 10) {
             let code = selectedCourse?.code
+            if let code { Button("Genera appunti…", systemImage: "doc.text") { sheet = .notes(code) }.disabled(model.isPreview) }
             Button(code == nil ? "Elenco corsi…" : "Organizza lezioni…") { sheet = .courses(code) }
             Button(libraryRefreshing ? "Aggiornamento…" : "Aggiorna", systemImage: "arrow.clockwise") {
                 libraryRefreshing = true

@@ -5,13 +5,15 @@ import Combine
 import UniformTypeIdentifiers
 
 private enum LessonSheet: Identifiable {
-    case metadata, linkAudio, linkText, manage, rename(CaptureRecording), renameTranscript(CaptureTranscript), associate(CaptureRecording), eventAssociation(CaptureEvent), edit(CaptureEvent), files([URL])
-    var id: String { switch self { case .metadata: return "metadata"; case .linkAudio: return "linkAudio"; case .linkText: return "linkText"; case .manage: return "manage"; case .rename(let x): return "rename:" + x.id; case .renameTranscript(let x): return "transcript:" + x.id; case .associate(let x): return "associate:" + x.id; case .eventAssociation(let x): return "event-association:" + x.id; case .edit(let x): return "edit:" + x.id; case .files: return "files" } }
+    case metadata, notes, linkAudio, linkText, manage, rename(CaptureRecording), renameTranscript(CaptureTranscript), associate(CaptureRecording), eventAssociation(CaptureEvent), edit(CaptureEvent), files([URL])
+    var id: String { switch self { case .metadata: return "metadata"; case .notes: return "notes"; case .linkAudio: return "linkAudio"; case .linkText: return "linkText"; case .manage: return "manage"; case .rename(let x): return "rename:" + x.id; case .renameTranscript(let x): return "transcript:" + x.id; case .associate(let x): return "associate:" + x.id; case .eventAssociation(let x): return "event-association:" + x.id; case .edit(let x): return "edit:" + x.id; case .files: return "files" } }
 }
 
 struct WorkspaceLessonDetail: View {
     @Environment(\.timeZone) private var displayTimeZone
     @ObservedObject var model: CaptureModel
+    @ObservedObject var notes: NotesModel
+    let writer: String
     let fallback: WorkspaceLesson
     let courseName: String
     @CaptureViewState<LessonSheet?> private var sheet: LessonSheet?
@@ -20,7 +22,7 @@ struct WorkspaceLessonDetail: View {
     @CaptureViewState<String?> private var trashTranscript: String?
     @CaptureViewState<Bool> private var showAlternatives = false
     @CaptureViewState<String> private var transcript = ""
-    init(model: CaptureModel, lesson: WorkspaceLesson, courseName: String) { self.model = model; self.fallback = lesson; self.courseName = courseName }
+    init(model: CaptureModel, notes: NotesModel, writer: String, lesson: WorkspaceLesson, courseName: String) { self.model = model; self.notes = notes; self.writer = writer; self.fallback = lesson; self.courseName = courseName }
     private var lesson: WorkspaceLesson {
         model.lesson(withID: fallback.id) ?? fallback
     }
@@ -115,6 +117,7 @@ struct WorkspaceLessonDetail: View {
                         Label(lesson.transcriptionLabel + " · segui l’avanzamento in Attività", systemImage: "waveform.path").font(.callout).foregroundStyle(.secondary)
                     }
                 }
+                notesSection
                 if let path = lesson.transcriptPath {
                     Divider()
                     VStack(alignment: .leading, spacing: 12) {
@@ -170,6 +173,7 @@ struct WorkspaceLessonDetail: View {
         .dropDestination(for: URL.self) { urls, _ in guard !urls.isEmpty else { return false }; sheet = .files(urls); return true }
         .sheet(item: $sheet) { kind in
             switch kind {
+            case .notes: NotesGenerateView(notes: notes, capture: model, writer: writer, course: lesson.courseCode, preselected: [lesson.id])
             case .metadata: LessonMetadataEditor(model: model, lessonID: lesson.id)
             case .linkAudio: LessonLinkEditor(model: model, lessonID: lesson.id, transcriptMode: false)
             case .linkText: LessonLinkEditor(model: model, lessonID: lesson.id, transcriptMode: true)
@@ -189,6 +193,28 @@ struct WorkspaceLessonDetail: View {
             Button("Sposta nel Cestino", role: .destructive) { Task { await model.trashAudio(audio) }; trashCandidate = nil }
             Button("Annulla", role: .cancel) { trashCandidate = nil }
         } message: { audio in Text("Verrà spostato solo \(audio.originalName ?? audio.title). La trascrizione e gli altri audio restano conservati.") }
+    }
+    /// Notes need a transcript, a course and a number; without them the section says what is missing.
+    @ViewBuilder private var notesSection: some View {
+        if let course = lesson.courseCode, let choice = NotesLessonChoice.all([lesson], course: course).first {
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Appunti").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if let run = notes.run, choice.lecture.map(run.lectures.contains) == true {
+                        ProgressView().controlSize(.small)
+                        Button("Mostra avanzamento") { sheet = .notes }
+                    } else {
+                        Button("Genera appunti…", systemImage: "doc.text") { sheet = .notes }.disabled(choice.lecture == nil || choice.transcriptPath == nil || model.isPreview)
+                    }
+                }
+                Text(choice.lecture == nil ? "Assegna un numero alla lezione da «Modifica lezione…» per generare gli appunti."
+                     : choice.transcriptPath == nil ? "Prima serve una trascrizione: trascrivi l’audio o collega un TXT."
+                     : "Dalla trascrizione e dai materiali del corso al documento Word. Prima di partire vedi le fonti e confermi tu.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
     }
     @ViewBuilder private var audioSection: some View {
         VStack(alignment: .leading, spacing: 16) {
