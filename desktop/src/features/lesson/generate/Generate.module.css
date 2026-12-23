@@ -174,6 +174,13 @@
   color: var(--color-text-muted);
 }
 
+.separate {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-left: calc(40px + var(--space-4));
+}
+
 .warnings {
   display: grid;
   gap: var(--space-2);

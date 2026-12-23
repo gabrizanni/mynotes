@@ -62,6 +62,7 @@ export type NeedsReason =
   | "notesPausedAuth"
   | "notesPausedNetwork"
   | "notesConflict"
+  | "notesPartial"
   | "notesWarnings"
   | "notesNeedsReview"
   | "notesNeedsTranscript"
@@ -126,6 +127,7 @@ const NOTES_REASONS: Record<string, { reason: NeedsReason; severity: 0 | 1 }> = 
   PAUSED_NETWORK: { reason: "notesPausedNetwork", severity: 1 },
   PAUSED_SLEEP: { reason: "notesPausedNetwork", severity: 1 },
   PERSONAL_CONTENT_CONFLICT: { reason: "notesConflict", severity: 0 },
+  PARTIALLY_PUBLISHED: { reason: "notesPartial", severity: 1 },
   COMPLETED_WITH_WARNINGS: { reason: "notesWarnings", severity: 1 },
   NEEDS_REVIEW: { reason: "notesNeedsReview", severity: 0 },
   STOPPED: { reason: "notesNeedsReview", severity: 0 },

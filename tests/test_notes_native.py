@@ -92,10 +92,11 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
         case "review":
             let model = await opened(2, 1)
             precondition(model.selection.compactMap(\.number) == [1, 2])
+            mode("doubt")
             await model.start(.new)?.value
             let waiting = model.outcome!
             precondition(waiting.kind == .awaitingApproval && exists(waiting.documents.first) && waiting.documents.first?.path == waiting.candidate)
-            precondition(!waiting.points.isEmpty, "The engine's own points are listed")
+            precondition(waiting.points.count == 1 && waiting.points[0].hasPrefix("Lezione 2: ") && waiting.points[0].contains("Ask how long the lead time is."), "The engine's own points are listed: \(waiting.points)")
             precondition(!FileManager.default.fileExists(atPath: root + "/course/handout/DEMO_NOTES.docx"))
             let approval = model.approve()
             precondition(model.approve() == nil && model.start(.resume) == nil)

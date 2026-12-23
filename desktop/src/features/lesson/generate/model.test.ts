@@ -11,6 +11,7 @@ import {
   OUTCOME_STATUSES,
   outcomeOf,
   runParams,
+  lessonWords,
   sourceChecklist,
   stageTimeline,
   warningsOf,
@@ -48,7 +49,8 @@ describe("outcome mapping", () => {
     ["PAUSED_NETWORK", "pausedNetwork", "resume", "warning"],
     ["PAUSED_SLEEP", "pausedSleep", "resume", "warning"],
     ["AWAITING_APPROVAL", "awaitingApproval", "openPreview", "warning"],
-    ["PERSONAL_CONTENT_CONFLICT", "conflict", "askAssistant", "danger"],
+    ["PARTIALLY_PUBLISHED", "partial", "askAssistant", "warning"],
+    ["PERSONAL_CONTENT_CONFLICT", "conflict", "askAssistant", "warning"],
     ["NEEDS_REVIEW", "needsReview", "askAssistant", "danger"],
     ["STOPPED", "needsReview", "askAssistant", "danger"],
   ])("%s → %s with one fix", (status, kind, fix, tone) => {
@@ -74,6 +76,7 @@ describe("outcome mapping", () => {
         "COMPLETED_WITH_WARNINGS",
         "NEEDS_REVIEW",
         "NEEDS_TRANSCRIPT",
+        "PARTIALLY_PUBLISHED",
         "PAUSED_AUTH",
         "PAUSED_NETWORK",
         "PAUSED_QUOTA",
@@ -160,11 +163,37 @@ describe("sources and parameters", () => {
     expect(missingTranscripts(sourceChecklist(data, library, ["STAT-L99"]))).toHaveLength(1);
   });
 
-  it("reads warnings as strings or {message} objects, without duplicates", () => {
-    expect(warningsOf({ warnings: ["Slide 14 skipped.", { message: "Check two formulas." }, 3, "Slide 14 skipped."] }, null)).toEqual([
-      "Slide 14 skipped.",
-      "Check two formulas.",
-    ]);
+  it("reads what the engine wrote for the student, once, and never shows a code", () => {
+    const point = (text: string | null, lessonNumber: number | null = null) => ({ text, lessonNumber });
+    const reason = "Una figura scelta per questa lezione non è disponibile e non è stata inserita.";
+    expect(
+      warningsOf({
+        warnings: [
+          "Slide 14 skipped.",
+          { message: "Check two formulas." },
+          3,
+          "Slide 14 skipped.",
+          { code: "missing_figure", reason, lecture_id: "STAT-L06", word: true },
+          { code: "missing_figure", reason, lecture_id: "STAT-L07" },
+          { code: "MISSING_TRANSCRIPT", reason: "MISSING_TRANSCRIPT", lecture_id: "STAT-L08" },
+          { code: "PARTIAL_TRANSCRIPT", lecture_id: "STAT-L08" },
+        ],
+      }),
+    ).toEqual([point("Slide 14 skipped."), point("Check two formulas."), point(reason, 6), point(reason, 7), point(null, 8)]);
+    expect(warningsOf(null)).toEqual([]);
+  });
+
+  it("finds the Word of the lessons the course notes did not take", () => {
+    const files = [
+      { kind: "standalone", lecture_id: "STAT-L06", path: "/w/six.docx" },
+      { kind: "standalone", lecture_id: "STAT-L07", path: "/w/seven.docx" },
+      { kind: "cumulative", path: "/w/all.docx" },
+    ];
+    const six = { lessonNumber: 6, path: "/w/six.docx" };
+    const seven = { lessonNumber: 7, path: "/w/seven.docx" };
+    expect(lessonWords({ delivery: { files }, publication: { conflicts: { "STAT-L07": [] } } })).toEqual([seven]);
+    expect(lessonWords({ delivery: { files } })).toEqual([six, seven]);
+    expect(lessonWords({ status: "PERSONAL_CONTENT_CONFLICT" })).toEqual([]);
   });
 
   it("maps the sheet options onto notes.run flags", () => {

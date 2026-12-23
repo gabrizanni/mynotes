@@ -27,6 +27,7 @@ export type OutcomeKind =
   | "pausedNetwork"
   | "pausedSleep"
   | "awaitingApproval"
+  | "partial"
   | "conflict"
   | "needsReview"
   | "cancelled";
@@ -35,7 +36,7 @@ export type OutcomeKind =
 export type OutcomeFix = "openWord" | "viewWarnings" | "transcribe" | "resume" | "signIn" | "openPreview" | "askAssistant";
 
 /** At most one quieter action next to the fix. */
-export type OutcomeSecondary = "approve" | "copyDetails" | "resume" | "undo" | null;
+export type OutcomeSecondary = "approve" | "copyDetails" | "openWord" | "resume" | "undo" | null;
 
 export interface Outcome {
   kind: OutcomeKind;
@@ -64,7 +65,9 @@ const OUTCOMES: Record<string, OutcomeSpec> = {
   PAUSED_NETWORK: { kind: "pausedNetwork", tone: "warning", fix: "resume", secondary: null, resumable: true, retry: true },
   PAUSED_SLEEP: { kind: "pausedSleep", tone: "warning", fix: "resume", secondary: null, resumable: true, retry: true },
   AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview", secondary: "approve" },
-  PERSONAL_CONTENT_CONFLICT: { kind: "conflict", tone: "danger", fix: "askAssistant", secondary: null },
+  // Some lessons met the student's own edits, which stay: their new notes are in a Word of their own (`lessonWords`).
+  PARTIALLY_PUBLISHED: { kind: "partial", tone: "warning", fix: "askAssistant", secondary: "openWord" },
+  PERSONAL_CONTENT_CONFLICT: { kind: "conflict", tone: "warning", fix: "askAssistant", secondary: null },
   NEEDS_REVIEW: { kind: "needsReview", tone: "danger", fix: "askAssistant", secondary: "copyDetails", retry: true },
   STOPPED: { kind: "needsReview", tone: "danger", fix: "askAssistant", secondary: "copyDetails", retry: true },
 };
@@ -191,24 +194,56 @@ export function missingTranscripts(rows: readonly SourceRow[]): SourceRow[] {
 // Warnings and details
 // ---------------------------------------------------------------------------------------------
 
-const warningSchema = z.union([z.string(), z.looseObject({ message: z.string() }), z.looseObject({ detail: z.string() })]);
+const optionalText = z.string().nullish().catch(null);
+const warningSchema = z.union([
+  z.string().transform((message) => ({ message, reason: null, lecture_id: null })),
+  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText }),
+]);
 const resultWarningsSchema = z.looseObject({ warnings: z.array(z.unknown()).optional() });
+/** A row nobody described carries its code: codes never appear in the UI (UX-SPEC §5). */
+const CODE = /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+$/;
 
-/** Human warning lines from `job.result.warnings` or `batch-status` (strings or `{message}`). */
-export function warningsOf(...sources: unknown[]): string[] {
-  const lines: string[] = [];
-  for (const source of sources) {
-    const parsed = resultWarningsSchema.safeParse(source ?? {});
-    for (const raw of parsed.success ? (parsed.data.warnings ?? []) : []) {
-      const warning = warningSchema.safeParse(raw);
-      if (!warning.success) continue;
-      const value = warning.data;
-      const candidate: unknown = typeof value === "string" ? value : (value.message ?? value.detail);
-      const text = typeof candidate === "string" ? candidate.trim() : "";
-      if (text && !lines.includes(text)) lines.push(text);
-    }
+export interface ReviewPoint {
+  /** `null` when the engine named the point by its code only: the screen says it in its own words. */
+  text: string | null;
+  /** The lesson it is about, when the engine says so. */
+  lessonNumber: number | null;
+}
+
+/** What is worth checking in the notes: the engine writes it for the student, in `reason`. */
+export function warningsOf(source: unknown): ReviewPoint[] {
+  const parsed = resultWarningsSchema.safeParse(source ?? {});
+  const points: ReviewPoint[] = [];
+  for (const raw of parsed.success ? (parsed.data.warnings ?? []) : []) {
+    const warning = warningSchema.safeParse(raw);
+    if (!warning.success) continue;
+    const written = [warning.data.message, warning.data.reason].map((value) => value?.trim() ?? "").find((value) => value !== "") ?? "";
+    const point = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? "") };
+    if (!points.some((other) => other.text === point.text && other.lessonNumber === point.lessonNumber)) points.push(point);
   }
-  return lines;
+  return points;
+}
+
+const deliverySchema = z.looseObject({
+  delivery: z.looseObject({ files: z.array(z.looseObject({ kind: z.string(), lecture_id: optionalText, path: z.string() })) }),
+  publication: z.looseObject({ conflicts: z.record(z.string(), z.unknown()).nullish().catch(null) }).nullish().catch(null),
+});
+
+export interface LessonWord {
+  lessonNumber: number;
+  path: string;
+}
+
+/** The Word of each lesson the course notes did not take, because of the student's own edits. */
+export function lessonWords(result: unknown): LessonWord[] {
+  const parsed = deliverySchema.safeParse(result ?? {});
+  if (!parsed.success) return [];
+  const kept = Object.keys(parsed.data.publication?.conflicts ?? {});
+  return parsed.data.delivery.files.flatMap((file) => {
+    const lessonNumber = lessonNumberOf(file.lecture_id ?? "");
+    if (file.kind !== "standalone" || lessonNumber === null) return [];
+    return kept.length === 0 || kept.includes(file.lecture_id ?? "") ? [{ lessonNumber, path: file.path }] : [];
+  });
 }
 
 /** "Copy details": codes and ids, which never appear in the UI itself (UX-SPEC §5). */

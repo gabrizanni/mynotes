@@ -38,7 +38,8 @@ for index, lecture in enumerate(sorted(set(re.findall(r'DEMO-L\d\d', sys.argv[-1
     number, evidence = int(lecture[-2:]), [f'T{index:03d}']
     rows.append({'lecture_id': lecture, 'notes': {
         'title': f'Lesson {number}', 'summary': 'Synthetic', 'bullets': [], 'table': [], 'formula': None, 'formulas': [],
-        'sections': [], 'evidence_coverage': [], 'visual_decisions': [], 'model_knowledge': [], 'review_questions': [], 'blocks': [
+        'sections': [], 'evidence_coverage': [], 'visual_decisions': [], 'model_knowledge': [],
+        'review_questions': ['Ask how long the lead time is.'] if mode == 'doubt' and number == 2 else [], 'blocks': [
             {'kind': 'overview', 'items': ['Buffer stock'], 'evidence_ids': evidence},
             {'kind': 'paragraph', 'text': f'Lecture {number} {wording} policy number {number}: buffer stock protects from uncertain demand and lead time.',
              'evidence_ids': evidence, 'coverage_role': 'full'},

@@ -58,7 +58,7 @@ export const assistant: Messages["assistant"] = {
   footer: (assistantName: string, company: string) => `I messaggi vanno a ${assistantName} (${company}).`,
   handoff: {
     personalContentConflict: (course: string, lessons: string) =>
-      `Le mie modifiche agli appunti del corso ${course} si sovrappongono ai nuovi appunti (${lessons}), quindi non è cambiato niente. Aiutami a inserirli senza perdere le mie modifiche.`,
+      `Le mie modifiche agli appunti del corso ${course} si sovrappongono ai nuovi appunti (${lessons}), che per questo non sono stati inseriti. Aiutami a inserirli senza perdere le mie modifiche.`,
     needsReview: (course: string, lessons: string) => `MyNotes dice che gli appunti (${lessons}) di ${course} vanno controllati. Aiutami a finirli.`,
   },
 };

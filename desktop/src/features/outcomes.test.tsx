@@ -119,9 +119,9 @@ describe("Approve & update Word", () => {
     expect(toasts()).toEqual([]);
   });
 
-  it("asks for a closer look when only some pages went in", async () => {
+  it("says when only some pages went in", async () => {
     const { toasts } = await approve("PARTIALLY_PUBLISHED");
-    expect(await screen.findByText("This needs a closer look. Your work is saved.")).toBeTruthy();
+    expect(await screen.findByText(/^Your course notes are partly updated/)).toBeTruthy();
     expect(toasts()).toEqual([]);
   });
 
@@ -155,6 +155,20 @@ describe("approving a run of several lessons", () => {
     await waitFor(() => expect(toasts().at(-1)).toMatch(/in your course notes/));
     expect(call.mock.calls.filter(([method]) => method === "notes.publish")).toEqual([["notes.publish", { lecture: "STAT-L06", candidate: CANDIDATE }]]);
     expect(app.store.getState().jobs.byId["j-stat-67"]?.result?.status).toBe("COMPLETED");
+  });
+
+  it("keeps the new notes at hand when they meet the student's edits", async () => {
+    const reason = "Una figura scelta per questa lezione non è disponibile e non è stata inserita.";
+    const delivery = { files: [6, 7].map((n) => ({ kind: "standalone", lecture_id: `STAT-L0${n}`, path: `~/runs/lesson-${n}.docx` })) };
+    const warned = { ...run, result: { exitCode: 0, data: { ...run.result.data, delivery, warnings: [{ code: "missing_figure", reason, lecture_id: "STAT-L06" }] } } };
+    const answer = { "notes.publish.result": { exitCode: 0, data: { status: "PARTIALLY_PUBLISHED", lecture_id: "STAT-L06", conflicts: { "STAT-L07": [{ current: "mine" }] } } } };
+    const { user, toasts } = await open(sheet, "approval", { fixtures: { "job.list@approval": { jobs: [warned] }, ...answer } });
+    await user.click(await button("Open preview"));
+    await user.click(await button(/^Approve/));
+    expect(await screen.findByText(`Lesson 6: ${reason}`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open the new notes: Lesson 6" })).toBeNull();
+    await user.click(await button("Open the new notes: Lesson 7"));
+    await waitFor(() => expect(toasts().at(-1)).toBe("Opening lesson-7.docx…"));
   });
 
   it("asks for no approval again after a restart", async () => {

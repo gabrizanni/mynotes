@@ -115,11 +115,14 @@ export function settleApprovals(byId: Readonly<Record<string, Job>>): Readonly<R
   const settled = jobs.flatMap((run) => {
     if (!run.candidate || run.result?.status !== "AWAITING_APPROVAL") return [];
     const answers = jobs.filter((job) => job.kind === "publish" && job.candidate === run.candidate && job.state === "succeeded");
-    const status = answers.map((job) => RUN_AFTER_PUBLISH[job.result?.status ?? ""]).find((after) => after !== undefined);
-    if (!status) return [];
+    const answer = answers.find((job) => RUN_AFTER_PUBLISH[job.result?.status ?? ""] !== undefined)?.result;
+    const status = answer ? RUN_AFTER_PUBLISH[answer.status] : undefined;
+    if (!answer || !status) return [];
+    // Which lessons met the student's own edits: known only now.
+    const publication = isBag(answer.conflicts) ? { publication: { ...(isBag(run.result.publication) ? run.result.publication : {}), conflicts: answer.conflicts } } : {};
     // As the engine ends a run that needs no approval (notes_run.py).
     const warned = status === "COMPLETED" && Array.isArray(run.result.warnings) && run.result.warnings.length > 0;
-    return [{ ...run, result: { ...run.result, status: warned ? "COMPLETED_WITH_WARNINGS" : status } }];
+    return [{ ...run, result: { ...run.result, ...publication, status: warned ? "COMPLETED_WITH_WARNINGS" : status } }];
   });
   return settled.length === 0 ? byId : { ...byId, ...Object.fromEntries(settled.map((run) => [run.jobId, run])) };
 }

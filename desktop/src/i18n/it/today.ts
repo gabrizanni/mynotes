@@ -43,6 +43,7 @@ export const today: Messages["today"] = {
     notesPausedAuth: (assistant: string) => `Sei uscito da ${assistant}.`,
     notesPausedNetwork: "Connessione persa. I progressi sono salvati.",
     notesConflict: "Le tue modifiche si sovrappongono alla nuova lezione. Nulla è cambiato.",
+    notesPartial: "Aggiornata in parte: le tue modifiche sono rimaste.",
     notesWarnings: "Aggiunta. Alcune cose da controllare.",
     notesNeedsReview: "Serve un controllo più attento. Il lavoro è salvato.",
     notesNeedsTranscript: "Questa lezione non ha ancora una trascrizione.",

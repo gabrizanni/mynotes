@@ -42,6 +42,7 @@ export const today = {
     notesPausedAuth: (assistant: string) => `You're signed out of ${assistant}.`,
     notesPausedNetwork: "Connection lost. Progress is saved.",
     notesConflict: "Your edits overlap the new lesson. Nothing was changed.",
+    notesPartial: "Partly updated: your own edits stayed.",
     notesWarnings: "Added. A few things to check.",
     notesNeedsReview: "This needs a closer look. Your work is saved.",
     notesNeedsTranscript: "This lesson has no transcript yet.",

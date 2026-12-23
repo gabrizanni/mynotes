@@ -75,7 +75,7 @@ export interface NotesSummary {
   canUndo: boolean;
 }
 
-const PUBLISHED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS"]);
+const PUBLISHED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS", "PARTIALLY_PUBLISHED"]);
 
 /**
  * Course notes status from the backups (`before CODE-LNN publication`) and the app's notes jobs.
@@ -138,7 +138,7 @@ export interface CoursesInput {
   now: Date;
 }
 
-const ATTENTION = new Set(["AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "PAUSED_NETWORK", "PAUSED_SLEEP", "PERSONAL_CONTENT_CONFLICT", "NEEDS_REVIEW", "STOPPED", "COMPLETED_WITH_WARNINGS", "NEEDS_TRANSCRIPT", "CANCELLED"]);
+const ATTENTION = new Set(["AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "PAUSED_NETWORK", "PAUSED_SLEEP", "PERSONAL_CONTENT_CONFLICT", "PARTIALLY_PUBLISHED", "NEEDS_REVIEW", "STOPPED", "COMPLETED_WITH_WARNINGS", "NEEDS_TRANSCRIPT", "CANCELLED"]);
 
 export function courseList(input: Pick<CoursesInput, "config" | "dashboard">): Array<{ code: string; name: string }> {
   const seen = new Map<string, string>();

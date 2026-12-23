@@ -60,6 +60,7 @@ export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
       pausedNetwork: o.pausedNetwork,
       pausedSleep: o.pausedSleep,
       awaitingApproval: o.awaitingApproval,
+      partial: o.partial,
       conflict: o.conflict(ctx.lessons, ctx.count),
       needsReview: o.needsReview,
       cancelled: o.cancelled,

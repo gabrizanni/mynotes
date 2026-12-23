@@ -1086,7 +1086,8 @@ def _notes(arguments: argparse.Namespace) -> int:
         context_lessons=[f'{arguments.course.upper()}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)] if arguments.context_lessons else None,
         plan_only=arguments.plan_only, contiguous_transcripts=arguments.contiguous_transcripts, progress=progress)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if arguments.plan_only or result['status'] in {'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'AWAITING_APPROVAL'} else 2
+    from .lesson_pipeline import NOTES_DONE
+    return 0 if arguments.plan_only or result['status'] in NOTES_DONE else 2
 
 
 def _lesson(arguments: argparse.Namespace) -> int:

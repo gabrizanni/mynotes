@@ -32,7 +32,8 @@ from .workspace import Workspace
 
 Progress = Callable[[str, dict[str, Any]], None]
 TRANSCRIPT_REASONS = {"MISSING_TRANSCRIPT", "UNBOUND_CACHED_TRANSCRIPT"}
-NOTES_DONE = {"COMPLETED", "COMPLETED_WITH_WARNINGS", "AWAITING_APPROVAL"}
+# PARTIALLY_PUBLISHED: every lesson has its Word; the course's kept the personal edits it met.
+NOTES_DONE = {"COMPLETED", "COMPLETED_WITH_WARNINGS", "AWAITING_APPROVAL", "PARTIALLY_PUBLISHED"}
 
 
 def _watch_transcription(workspace: Workspace, lecture_id: str, emit: Progress, stop: threading.Event) -> None:

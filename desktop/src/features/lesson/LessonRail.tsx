@@ -64,6 +64,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
       pausedNetwork: t.common.progressSaved,
       pausedSleep: t.common.progressSaved,
       cancelled: t.common.progressSaved,
+      partial: t.lesson.outcome.separateWord,
       conflict: t.lesson.outcome.needsReview,
       needsReview: t.lesson.outcome.needsReview,
     };

@@ -1,4 +1,4 @@
-import { Check, CircleAlert, CircleCheck, CircleStop, Send, TriangleAlert, Undo2, type LucideIcon } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, CircleStop, FileText, Send, TriangleAlert, Undo2, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useNow } from "../../../app/useNow";
@@ -20,6 +20,7 @@ import {
   flowView,
   jobDetails,
   lessonNumberOf,
+  lessonWords,
   missingTranscripts,
   normalizeLessonList,
   NOTES_STAGES,
@@ -445,7 +446,13 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const files = courseFiles(courseRecord(config, courseCode));
   // The code lets the assistant find the course; the name is what the student recognises.
   const courseLabel = courseName === courseCode ? courseCode : `${courseName} (${courseCode})`;
-  const warnings = warningsOf(job?.result ?? null);
+  const answer = job?.result ?? null;
+  // Which lesson a point is about matters only when there are more.
+  const warnings = warningsOf(answer).map((point) => {
+    const line = point.text ?? o.needsReview;
+    return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
+  });
+  const separate = outcome.kind === "partial" || outcome.kind === "conflict" ? lessonWords(answer) : [];
 
   const open = (path: string | null) => {
     if (!path) {
@@ -532,7 +539,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         return;
       }
       case "askAssistant":
-        ask(outcome.kind === "conflict" ? t.assistant.handoff.personalContentConflict(courseLabel, lessons) : t.assistant.handoff.needsReview(courseLabel, lessons));
+        ask(outcome.kind === "conflict" || outcome.kind === "partial" ? t.assistant.handoff.personalContentConflict(courseLabel, separate.length > 0 ? t.lesson.lessonsLabel(separate.map((word) => word.lessonNumber)) : lessons) : t.assistant.handoff.needsReview(courseLabel, lessons));
         return;
       case "copyDetails": {
         const copied = job ? await copyText(jobDetails(job)) : false;
@@ -594,8 +601,13 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
       headline = o.awaitingApproval;
       detail = o.awaitingApprovalBody;
       break;
+    case "partial":
+      headline = o.partial;
+      detail = o.separateWord;
+      break;
     case "conflict":
       headline = o.conflict(lessons, count);
+      detail = separate.length > 0 ? o.separateWord : null;
       break;
     case "needsReview":
       headline = o.needsReview;
@@ -613,13 +625,13 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     resume: o.resume,
     signIn: o.signIn,
     openPreview: previewed ? o.approve : o.openPreview,
-    askAssistant: outcome.kind === "conflict" ? o.askToMerge : o.askAssistant,
+    askAssistant: outcome.kind === "conflict" || outcome.kind === "partial" ? o.askToMerge : o.askAssistant,
   };
   // After the preview, approving becomes the one primary action and the preview steps back.
   const primary: Outcome["fix"] | "approve" = outcome.fix === "openPreview" && previewed ? "approve" : outcome.fix;
   const secondary = outcome.fix === "openPreview" ? (previewed ? "openPreview" : null) : outcome.secondary;
   const secondaryLabel =
-    secondary === "openPreview" ? o.openPreviewAgain : secondary === "copyDetails" ? o.copyDetails : secondary === "resume" ? o.resume : secondary === "approve" ? o.approve : secondary === "undo" ? o.undo : null;
+    secondary === "openPreview" ? o.openPreviewAgain : secondary === "copyDetails" ? o.copyDetails : secondary === "resume" ? o.resume : secondary === "approve" ? o.approve : secondary === "undo" ? o.undo : secondary === "openWord" ? o.openInWord : null;
   const canResume = outcome.fix !== "resume" || outcome.resumable;
   const timeline = job && (outcome.kind === "completed" || outcome.kind === "warnings") ? stageTimeline(job, history, now) : null;
 
@@ -661,7 +673,16 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           {outcome.kind === "needsTranscript" && transcribing && <p className={styles.outcomeDetail}>{o.transcribing}</p>}
         </div>
       </div>
-      {outcome.kind === "warnings" && listOpen && (
+      {separate.length > 0 && (
+        <div className={styles.separate}>
+          {separate.map((word) => (
+            <Button key={word.path} size="sm" variant="soft" icon={FileText} onClick={() => open(word.path)}>
+              {o.openNewNotes(t.lesson.lessonsLabel([word.lessonNumber]))}
+            </Button>
+          ))}
+        </div>
+      )}
+      {((outcome.kind === "warnings" && listOpen) || (outcome.kind === "partial" && warnings.length > 0)) && (
         <ul className={styles.warnings}>
           {(warnings.length ? warnings : [o.needsReview]).map((warning) => (
             <li key={warning}>{warning}</li>
