@@ -20,6 +20,7 @@ PUBLIC_FILES = (
     "docs/GIT_WORKFLOW.md",
     "docs/LINUX.md",
     "docs/LIBRARY_COURSE_MANAGEMENT.md",
+    "docs/PRINCIPLES.md",
     "docs/SOFT_PROGRESS_POLICY.md",
     ".github/workflows/ci.yml",
     ".agents/skills/mynotes/SKILL.md",

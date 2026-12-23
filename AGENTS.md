@@ -1,5 +1,8 @@
 # Working on MyNotes
 
+Read `docs/PRINCIPLES.md` first: it decides what to build, what may stop a
+delivery and what counts as done.
+
 Use `main` for stable releases and `develop` for integrated development.
 Start a focused `feat/`, `fix/`, `docs/`, `test/`, or `chore/` branch from the
 current `develop` before changing files. Inspect the working tree first and
