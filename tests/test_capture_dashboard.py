@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from mynotes import capture, capture_dashboard as dashboard
+from mynotes import capture, capture_dashboard as dashboard, lesson_registry as lessons
 from mynotes.cli import main
 from mynotes.utils import atomic_json_write
 from test_capture import store, event, subscription, feed, component
@@ -111,6 +111,41 @@ def test_sync_all_refreshes_every_calendar(store, monkeypatch):
     assert calls == ['teaching', 'other']
     assert [r['sourceID'] for r in result['sources']] == calls
     assert set(capture.read_json(store.directory / 'sync.json')['sources']) == set(calls)
+
+
+def saved_by_an_earlier_version(store, **overrides):
+    """A lesson of the calendar whose times and title are still in lessons.json."""
+    value = lessons.snapshot(store.workspace)
+    row, = value['lessons'].values()
+    row.update(overrides)
+    atomic_json_write(lessons.path(store.workspace), value)
+    return row
+
+
+def test_an_earlier_edit_equal_to_the_calendar_follows_it_again(store, monkeypatch):
+    capture.subscribe(store, subscription())
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {}))
+    capture.sync(store)
+    event = store.schedule()['events'][0]
+    # The Mac app sent date, end and timezone with every edit, also when only the number changed.
+    saved_by_an_earlier_version(store, date_override=event['startsAt'], end_override=event['endsAt'], timezone_override=event['timezone'])
+    assert not dashboard.dashboard(store)['events'][0]['localChanges']
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component(start='20261012T140000Z', end='20261012T150000Z')), {}))
+    for _ in range(2):
+        capture.sync(store)
+        assert store.schedule()['events'][0]['startsAt'] == '2026-10-12T14:00:00Z'
+
+
+@pytest.mark.parametrize('end', [None, '2026-10-21T10:00:00Z'])
+def test_an_earlier_edit_without_a_usable_end_never_blocks_the_calendar(store, monkeypatch, end):
+    capture.subscribe(store, subscription())
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {}))
+    capture.sync(store)
+    saved_by_an_earlier_version(store, date_override='2026-10-20T10:00:00+02:00', end_override=end)
+    assert capture.sync(store)['status'] == 'SYNCED'
+    event = store.schedule()['events'][0]
+    assert (event['startsAt'], event['endsAt']) == ('2026-10-20T08:00:00Z', '2026-10-20T09:00:00Z')
+    assert dashboard.dashboard(store)['events'][0]['localChanges']
 
 
 def test_failed_or_unchanged_sync_preserves_overrides(store,monkeypatch):

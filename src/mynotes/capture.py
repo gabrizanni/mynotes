@@ -124,13 +124,17 @@ class CaptureStore:
         config["pythonExecutable"] = sys.executable
         self.save(self.config_path, config)
 
-    def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
-        from .capture_dashboard import apply_local_changes
-        changes = read_json(self.directory / "overrides.json", {"events": {}}) if overrides is None else overrides
+    def effective(self, events: list[dict], changes: dict, config: dict) -> list[dict]:
+        """Calendar events with their lesson's course and number, then the local changes: what recorder and pages show."""
         from .capture_associations import project_events
+        from .capture_dashboard import apply_local_changes
         from .lesson_registry import project_events as lesson_events
-        effective = apply_local_changes(lesson_events(self.workspace, project_events(self, events)), changes, config)
-        effective = validate_windows(lesson_events(self.workspace, effective), config)
+        config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
+        return apply_local_changes(lesson_events(self.workspace, project_events(self, events)), changes, config)
+
+    def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
+        from .capture_dashboard import local_changes
+        effective = self.effective(events, local_changes(self) if overrides is None else overrides, config)
         self.save(self.directory / "source-events.json", {"schemaVersion": 1, "events": events})
         self.save(self.schedule_path, {"schemaVersion": 1, "events": effective})
 
@@ -267,6 +271,8 @@ def import_schedule(store: CaptureStore, payload: Any) -> dict:
     raw_events = payload.get("events") if isinstance(payload, dict) else payload
     if not isinstance(raw_events, list):
         raise CaptureError("Supply a JSON list or an object containing events")
+    from .lesson_registry import release_overrides
+    release_overrides(store.workspace)
     with store.lock():
         config = store.config()
         courses = {c["code"] for c in store.workspace.configuration_store().load()["courses"]}
@@ -405,6 +411,8 @@ def connect(store: CaptureStore, raw: dict) -> dict:
         if data is None:
             raise capture_links.CalendarLinkError("INVALID_CALENDAR")
         project_calendar(data, source, [], store.workspace.configuration_store().load()["courses"])
+        from .lesson_registry import release_overrides
+        release_overrides(store.workspace)
         with store.lock():
             config = store.config()
             current = next((s for s in config["sources"] if s["sourceID"] == source["sourceID"]), None)
@@ -555,6 +563,8 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
 
 def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = None, source_id: str | None = None) -> dict:
     now = now or datetime.now(UTC)
+    from .lesson_registry import release_overrides
+    release_overrides(store.workspace)
     with store.lock():
         config = store.config()
         events = store.source_events()

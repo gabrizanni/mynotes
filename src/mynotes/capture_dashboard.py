@@ -2,7 +2,7 @@
 from __future__ import annotations
 import copy
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from . import capture
@@ -33,6 +33,36 @@ def apply_local_changes(events: list[dict], overrides: dict, config: dict) -> li
     return capture.validate_windows(effective, config)
 
 
+def local_changes(store, lessons: dict | None = None) -> dict:
+    """Local times, titles and exclusions by occurrence: the one source for recorder, calendar and lesson page.
+
+    `lessons` is a registry about to be saved: the times and titles edited there move here, so the last edit
+    wins from any page. Without it, this reads the ones that earlier versions left in the saved registry.
+    """
+    from .lesson_registry import load, take_overrides
+    changes = capture.read_json(store.directory / "overrides.json", {"schemaVersion": 1, "events": {}})
+    calendar = {event["id"]: event for event in store.source_events()}
+    for event_id, edit in take_overrides(load(store.workspace) if lessons is None else lessons, calendar).items():
+        merged = _merge(calendar[event_id], changes["events"].pop(event_id, {}), edit)
+        if merged:
+            changes["events"][event_id] = merged
+    return changes
+
+
+def _merge(event: dict, saved: dict, edit: dict) -> dict:
+    """What equals the calendar is not a change: the lesson keeps following it, and there is nothing to restore."""
+    before, after = {**event, **saved}, {**event, **saved, **edit}
+    start, end, *old = (capture.timestamp(value[key], value["timezone"]) for value in (after, before) for key in ("startsAt", "endsAt"))
+    if not start < end <= start + timedelta(hours=12):  # Only the day was moved: keep the duration.
+        end = start + (old[1] - old[0])
+    result = {key: value for key, value in saved.items() if key == "recordingEnabled"}
+    if (start, end, after["timezone"]) != (capture.timestamp(event["startsAt"]), capture.timestamp(event["endsAt"]), event["timezone"]):
+        result.update(startsAt=capture.iso(start), endsAt=capture.iso(end), timezone=after["timezone"])
+    if after["title"] != event["title"]:
+        result["title"] = after["title"]
+    return result
+
+
 def _assert_editable(store, event_id: str) -> None:
     state = capture.capture_status(store)
     runtime = state["runtime"]
@@ -52,8 +82,7 @@ def _missing():
 
 def _save_changes(store, changes: dict) -> None:
     events, config = store.source_events(), store.config()
-    from .capture_associations import project_events
-    apply_local_changes(project_events(store, events), changes, config)  # Validate the same effective associations that will be saved.
+    store.effective(events, changes, config)  # Validate what will be saved before writing anything.
     path = store.directory / "overrides.json"
     store.save(path, changes)
     store.save_schedule(events, config, overrides=changes)
@@ -69,6 +98,8 @@ def edit_lesson(store, event_id: str, patch: dict) -> dict:
         raise capture.CaptureError("recordingEnabled must be true or false")
     if "title" in patch and (not isinstance(patch["title"], str) or not patch["title"].strip() or len(patch["title"]) > 300):
         raise capture.CaptureError("Lesson title must contain between 1 and 300 characters")
+    from .lesson_registry import release_overrides
+    release_overrides(store.workspace)
     with store.lock():
         _base_event(store, event_id)
         _assert_editable(store, event_id)
@@ -79,6 +110,8 @@ def edit_lesson(store, event_id: str, patch: dict) -> dict:
 
 
 def reset_lesson(store, event_id: str) -> dict:
+    from .lesson_registry import release_overrides
+    release_overrides(store.workspace)
     with store.lock():
         _base_event(store, event_id)
         _assert_editable(store, event_id)
@@ -134,7 +167,7 @@ def dashboard(store) -> dict:
         config = store.config()
         # Read a coherent local snapshot; do not invoke sync or launch an app.
         state = capture.capture_status(store)
-        changes = capture.read_json(store.directory / "overrides.json", {"events": {}})["events"]
+        changes = local_changes(store)["events"]
         base = {e["id"]: e for e in store.source_events()}
         events = []
         for original in store.schedule()["events"]:

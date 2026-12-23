@@ -427,6 +427,26 @@ def test_restore_original_number_clears_review_guard(setup):
     lessons.assert_generation_allowed(ws,row['course'],1)
 
 
+def test_only_audio_detached_from_a_numbered_lesson_asks_for_a_review(setup, tmp_path):
+    from test_recording_library import transcribe
+    ws, folder, _ = setup
+    code = course(ws)
+    identifier = sources.import_audio(ws, [str(audio(tmp_path / 'outside'))])['imported'][0]['recording_id']
+    transcribe(ws, identifier)
+    row = next(iter(lessons.snapshot(ws)['lessons'].values()))
+    lessons.move_audio(ws, identifier, None)
+
+    def number(value):
+        payload = {'action': 'update', 'id': row['id'], 'patch': {'course': code, 'number': value}}
+        token = lessons.update_lesson(ws, {**payload, 'preview': True})['token']
+        lessons.update_lesson(ws, {**payload, 'token': token})
+        return lessons.load(ws)['lessons'][row['id']]['revision_required']
+
+    assert number(3) is False
+    lessons.move_audio(ws, identifier, None)
+    assert number(4) is True
+
+
 def test_single_file_retry_keeps_lesson_visible(setup,tmp_path):
     ws,folder,_=setup;source=audio(tmp_path/'outside');code=course(ws)
     sources.import_audio(ws,[str(source)],course=code,lesson=1)
@@ -475,3 +495,36 @@ def test_collection_date_matches_saved_calendar_edit_without_mutation(setup):
     assert effective['title']=='Updated lecture'
     assert lessons.path(ws).read_bytes()==original
     assert store.source_events()[0]['startsAt']=='2026-10-31T12:30:00Z'
+
+
+def test_a_lesson_merged_with_the_calendar_follows_one_time_and_title(setup):
+    from mynotes import capture_dashboard
+    ws, folder, _ = setup
+    code = course(ws)
+    audio(folder, 'Phone memo.wav')
+    lessons.save(ws, lessons.snapshot(ws))  # The audio is older than the calendar in the saved lessons.
+    store = capture.CaptureStore(ws)
+    capture.configure(store, {})
+    capture.import_schedule(store, [event(courseCode=code)])
+    row = next(row for row in lessons.listing(ws) if row['recording_ids'])
+    payload = {'action': 'update', 'id': row['id'], 'patch': {'course': code, 'number': 1}, 'conflict': 'merge'}
+    lessons.update_lesson(ws, {**payload, 'token': lessons.update_lesson(ws, {**payload, 'preview': True})['token']})
+    identity = 'static:' + code + '-L01'
+    capture_dashboard.edit_lesson(store, identity, {'startsAt': '2026-10-19T10:00:00Z', 'endsAt': '2026-10-19T11:00:00Z'})
+    scheduled, = store.schedule()['events']
+    merged, = [row for row in lessons.listing(ws) if not row['hidden']]
+    assert scheduled['eligibility'] == 'SCHEDULED' and merged['event_ids'] == [identity]
+    assert (merged['date'], merged['title']) == (scheduled['startsAt'], scheduled['title'])
+    assert scheduled['startsAt'] == '2026-10-19T10:00:00Z'
+
+
+def test_a_calendar_lesson_cannot_be_longer_than_the_recorder_allows(setup):
+    ws, _, _ = setup
+    code = course(ws)
+    store = capture.CaptureStore(ws)
+    capture.configure(store, {})
+    capture.import_schedule(store, [event(courseCode=code)])
+    row, = lessons.listing(ws)
+    patch = {'date': '2026-10-12T08:00:00Z', 'end': '2026-10-12T21:00:00Z'}
+    with pytest.raises(ValueError, match='12 ore'):
+        lessons.update_lesson(ws, {'action': 'update', 'id': row['id'], 'patch': patch, 'preview': True})

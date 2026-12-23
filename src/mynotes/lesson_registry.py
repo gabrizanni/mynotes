@@ -6,7 +6,7 @@ library lock and save a versioned registry with a recoverable previous copy.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, UTC
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 import json
 import hashlib
@@ -52,6 +52,36 @@ def lecture_key(row):
     return None
 
 
+# Times and titles edited in a lesson, and their names in the calendar.
+OVERRIDES = {'title_override': 'title', 'date_override': 'startsAt', 'end_override': 'endsAt', 'timezone_override': 'timezone'}
+
+
+def _event_rows(rows):
+    """The lesson of each calendar occurrence; after a merge, the visible one."""
+    return {key: row for row in sorted(rows, key=lambda row: not row['hidden']) for key in row['event_ids']}
+
+
+def take_overrides(value, calendar):
+    """Remove times and titles from the lessons of these occurrences, and return them: Capture keeps them.
+
+    A lesson without an occurrence has no other place for them and keeps its own.
+    """
+    taken = {}
+    for row in sorted(value['lessons'].values(), key=lambda row: not row['hidden']):
+        known = [key for key in row['event_ids'] if key in calendar]
+        edit = {name: row.pop(field) for field, name in OVERRIDES.items() if known and row.get(field)}
+        for key in known if edit else []:
+            taken[key] = {**taken.get(key, {}), **edit}
+    return taken
+
+
+def _same_instant(first, second):
+    try:
+        return datetime.fromisoformat(first) == datetime.fromisoformat(second)
+    except (TypeError, ValueError):
+        return False
+
+
 def same_recording_day(recorded_at, starts_at, timezone):
     try:
         zone = ZoneInfo(timezone or 'UTC')
@@ -85,6 +115,7 @@ def snapshot(ws, audio=None, transcripts=None):
     value = deepcopy(load(ws))
     rows = value['lessons']
     by_alias = {alias: row for row in rows.values() for alias in row['aliases']}
+    by_alias.update({'event:' + key: row for key, row in _event_rows(rows.values()).items()})
     by_audio = {key: row for row in rows.values() for key in row['recording_ids']}
     by_text = {key: row for row in rows.values() for key in row['transcript_ids']}
     def ensure(key, course=None, number=None, title='', date=None):
@@ -103,8 +134,8 @@ def snapshot(ws, audio=None, transcripts=None):
         if code and number:
             event_lectures.setdefault(f'{code}-L{number:02d}', []).append(event)
         row = ensure('event:' + event['id'], code, number, event['title'], event['startsAt'])
-        row['title'] = row.get('title_override') or event['title']
-        row['date'] = row.get('date_override') or event['startsAt']
+        row['title'] = event['title']
+        if not _same_instant(row['date'], event['startsAt']): row['date'] = event['startsAt']
         if event['id'] not in row['event_ids']: row['event_ids'].append(event['id'])
     # Link a unique legacy lecture alias to its calendar lesson; ambiguity stays separate.
     for lecture, matches in event_lectures.items():
@@ -174,7 +205,7 @@ def project_audio(ws, audio):
 
 def project_events(ws, events):
     rows = load(ws)['lessons'].values()
-    bindings = {key: row for row in rows for key in row['event_ids']}
+    bindings = _event_rows(rows)
     retired = {key for row in rows for key in row.get('retired_event_ids', [])}
     for event in events:
         if event['id'] in retired:
@@ -183,8 +214,6 @@ def project_events(ws, events):
         row = bindings.get(event['id'])
         if not row: continue
         event.update(courseCode=row['course'], lessonNumber=row['number'])
-        for field, key in [('title', 'title_override'), ('startsAt', 'date_override'), ('endsAt', 'end_override'), ('timezone', 'timezone_override')]:
-            if row.get(key): event[field] = row[key]
         if row['hidden'] or row.get('cancelled'):
             event.update(eligibility='CANCELLED', reason='Lezione rimossa localmente', reasonCode='LOCAL_EXCLUSION')
     return events
@@ -200,14 +229,14 @@ def listing(ws, audio=None, transcripts=None):
     return rows
 
 
-def _idle(ws, rows, *, allow_renames=False):
+def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
     if not allow_renames and any(row.get('pending_renames') for row in rows):
         raise ValueError('Completa la rinomina dei file prima di modificare la lezione')
     from .audio_sources import _idle as idle_audio
     from .capture import CaptureStore
     from .capture_dashboard import _assert_editable
-    identifiers = {key for row in rows for key in row['recording_ids']}
-    idle_audio(ws, identifiers)
+    if not allow_queued:
+        idle_audio(ws, {key for row in rows for key in row['recording_ids']})
     store = CaptureStore(ws)
     for row in rows:
         for event in row['event_ids']: _assert_editable(store, event)
@@ -239,14 +268,28 @@ def _idle(ws, rows, *, allow_renames=False):
                     raise ValueError('Interrompi il lavoro attivo prima di modificare la lezione')
 
 
-def _publish_calendar(ws):
-    from .capture import CaptureStore
+def _publish(ws, value):
+    """Save the lessons, then the calendar that shows them."""
+    from .capture import CaptureStore, read_json
+    from .capture_dashboard import local_changes
     store = CaptureStore(ws)
-    if store.schedule_path.exists():
-        with store.lock():
-            config = store.config()
-            store.save_schedule(store.source_events(), config)
-            store.save_config(config)
+    if not store.schedule_path.exists():
+        return save(ws, value)
+    with store.lock():
+        changes, target = local_changes(store, value), store.directory / 'overrides.json'
+        if changes['events'] != read_json(target, {'events': {}})['events']:
+            store.save(target, changes)
+        save(ws, value)
+        config = store.config()
+        store.save_schedule(store.source_events(), config, overrides=changes)
+        store.save_config(config)
+
+
+def release_overrides(ws):
+    """Move to Capture what earlier versions saved in the lessons, before anything newer is written there."""
+    from .capture import CaptureStore
+    if take_overrides(load(ws), {event['id'] for event in CaptureStore(ws).source_events()}):
+        locked(lambda ws: _publish(ws, load(ws)))(ws)
 
 
 def _revision(ws, old, row):
@@ -259,11 +302,15 @@ def _revision(ws, old, row):
         if alias not in row['aliases']:
             row['aliases'].append(alias)
         row.setdefault('source_number', old['number'])
-    if row.get('revision_required') and row.get('review_original') == row['number'] and old['course'] == row['course']:
+    if row.get('revision_required') and (row.get('review_course', old['course']), row.get('review_original')) == (row['course'], row['number']):
         row['revision_required'] = False
         row.pop('review_original', None)
-    elif row.get('revision_required') or row['transcript_ids'] or any((ws.runs_dir / key).exists() for key in (before, after) if key):
+        row.pop('review_course', None)
+    # A first number renumbers nothing: earlier notes exist only after another number, or in the folder of the new one.
+    elif (row.get('revision_required') or row['transcript_ids'] and (before or row.get('detached'))
+          or any((ws.runs_dir / key).exists() for key in (before, after) if key)):
         row.setdefault('review_original', old['number'])
+        row.setdefault('review_course', old['course'])
         row['revision_required'] = True
 
 
@@ -377,6 +424,8 @@ def update_lesson(ws, payload):
         end = datetime.fromisoformat(row['end_override'])
         if end.tzinfo is None or not row['date'] or end <= datetime.fromisoformat(row['date']):
             raise ValueError('La fine deve essere successiva all’inizio')
+        if row['event_ids'] and end - datetime.fromisoformat(row['date']) > timedelta(hours=12):
+            raise ValueError('Una lezione del calendario può durare al massimo 12 ore')
     if row.get('timezone_override'):
         ZoneInfo(row['timezone_override'])
     conflicts = [other for other in rows.values() if other['id'] != identifier and not other['hidden']
@@ -424,8 +473,7 @@ def update_lesson(ws, payload):
         from .recording_library import sync
         sync(ws)
     rows[identifier] = row
-    save(ws, value)
-    _publish_calendar(ws)
+    _publish(ws, value)
     if row['pending_renames']:
         resume_renames(ws, identifier)
     return {'status': 'OK', 'id': identifier, 'message': 'Lezione aggiornata.'}
@@ -480,7 +528,7 @@ def renumber(ws, changes, *, preview=False, expected=None):
             row = rows[old['id']]
             _revision(ws, old, row)
             _refresh_title(old, row)
-        save(ws, value); _publish_calendar(ws)
+        _publish(ws, value)
     return {'status': 'OK', 'changes': result, 'token': token, 'message': 'Numerazione verificata.' if preview else 'Numerazione aggiornata.'}
 
 
@@ -510,31 +558,38 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
             'date': sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
             'not_recorded': False, 'hidden': False, 'revision_required': False, 'course': None, 'number': None,
         }
-        destination.update(hidden=False, course=None, number=None, detached=True)
+        destination.update(hidden=False, detached=destination.get('detached') or any(map(lecture_key, sources)))
+        destination.update(course=None, number=None)
         rows[identifier] = destination
         if destination in sources:
             save(ws, value)
             return {'status': 'OK', 'message': 'Audio scollegato. Lo trovi tra i file da associare.'}
-    moved_texts = {t['id'] for t in texts}
+    _transfer(ws, value, sources, destination, {recording}, {t['id'] for t in texts})
+    return {'status': 'OK', 'message': 'Registrazione aggiornata.'}
+
+
+def _transfer(ws, value, sources, destination, recordings, texts):
+    """Move recordings and transcripts out of `sources` and save; other sources stay where they are."""
     for row in sources:
-        row['recording_ids'].remove(recording)
-        row['transcript_ids'] = [key for key in row['transcript_ids'] if key not in moved_texts]
+        row['recording_ids'] = [key for key in row['recording_ids'] if key not in recordings]
+        row['transcript_ids'] = [key for key in row['transcript_ids'] if key not in texts]
         row['sources_revision'] = uuid.uuid4().hex
-        if row.get('preferred_transcript') in moved_texts:
+        if row.get('preferred_transcript') in texts:
             row.pop('preferred_transcript')
-            row['sources_revision'] = uuid.uuid4().hex
         if not row['recording_ids'] and not row['transcript_ids'] and not row['event_ids'] and not row.get('manual'):
             row['hidden'] = True
-    destination['recording_ids'].append(recording)
-    destination['not_recorded'] = False
+    destination['recording_ids'] = list(dict.fromkeys([*destination['recording_ids'], *sorted(recordings)]))
+    destination['transcript_ids'] = list(dict.fromkeys([*destination['transcript_ids'], *sorted(texts)]))
     destination['sources_revision'] = uuid.uuid4().hex
-    destination['transcript_ids'] = list(dict.fromkeys([*destination['transcript_ids'], *sorted(moved_texts)]))
+    if not recordings:
+        return save(ws, value)
+    destination['not_recorded'] = False
     save(ws, value)
     from .audio_sources import policy, save_policy
     choices = policy(ws)
     for row in [*sources, destination]:
         key = row['id']
-        if key == destination['id'] or choices['preferred'].get(key) == recording:
+        if key == destination['id'] or choices['preferred'].get(key) in recordings:
             choices['preferred'].pop(key, None)
         required = choices.setdefault('require_choice', [])
         if key == destination['id'] and len(row['recording_ids']) > 1 and key not in required:
@@ -542,7 +597,6 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
         if len(row['recording_ids']) <= 1 and key in required:
             required.remove(key)
     save_policy(ws, choices)
-    return {'status': 'OK', 'message': 'Registrazione aggiornata.'}
 
 
 def inventory(ws, row):
@@ -613,6 +667,7 @@ def action(ws, payload):
         if action == 'review-sources':
             row['revision_required'] = False
             row.pop('review_original', None)
+            row.pop('review_course', None)
     elif action == 'move-transcript':
         transcript = payload.get('transcript')
         target = rows.get(payload.get('target'))
@@ -662,7 +717,7 @@ def action(ws, payload):
     else: raise ValueError('Azione lezione non valida')
     from .recording_library import sync
     sync(ws)
-    save(ws, value); _publish_calendar(ws)
+    _publish(ws, value)
     return {'status': 'OK', 'files': row.get('pending_trash', []), 'message': 'Stato della lezione aggiornato.'}
 
 
@@ -759,27 +814,48 @@ def inspect_imports(ws, paths):
     return files
 
 
-def rebind_audio(ws, identifier, course, number, event_id):
-    """Keep the source's durable membership consistent with the legacy command."""
+def rebind(ws, source, course, number, event_id=None, *, deleted=None):
+    """Give an explicitly associated recording or transcript to its lesson in the saved registry.
+
+    The saved registry outranks every other association: one that skips it has no effect.
+    Callers check for active work before they write anything. `deleted` is a recording that no longer exists.
+    """
     if not path(ws).exists(): return
     value = snapshot(ws); rows = value['lessons']
-    current = next((r for r in rows.values() if identifier in r['recording_ids']), None)
+    current = next((r for r in rows.values() if source in {*r['recording_ids'], *r['transcript_ids']}), None)
     if not current: return
-    target = next((r for r in rows.values() if not r['hidden'] and
-                   (event_id and event_id in r['event_ids'] or course and number and r['course'] == course and r['number'] == number)), None)
-    if target and target['id'] == current['id']: return
-    if not target and not current['event_ids'] and current['recording_ids'] == [identifier]:
-        current.update(course=course, number=number)
+    visible = [r for r in rows.values() if not r['hidden']]
+    target = (next((r for r in visible if event_id and event_id in r['event_ids']), None)
+              or next((r for r in visible if course and number and (r['course'], r['number']) == (course, number)), None))
+    if target is current: return save(ws, value)
+    is_audio = source in current['recording_ids']
+    alone = not set(current['recording_ids']) - {source, deleted} and (is_audio or current['transcript_ids'] == [source])
+    if not target and alone and not current['event_ids']:
+        _classify(ws, current, course, number)
         save(ws, value); return
     if not target:
-        key = 'event:' + event_id if event_id else f'lesson:{course}-L{number:02d}' if course and number else 'unassigned:' + identifier
-        target = {'id': 'lesson-' + uuid.uuid5(uuid.NAMESPACE_URL, key).hex, 'aliases': [key],
-                  'course': course, 'number': number, 'title': current['title'], 'date': current['date'],
+        target = {'id': 'lesson-' + uuid.uuid4().hex, 'aliases': [], 'course': course, 'number': number,
+                  'title': current['title'], 'date': current['date'],
                   'recording_ids': [], 'transcript_ids': [], 'event_ids': [event_id] if event_id else [],
                   'not_recorded': False, 'hidden': False, 'revision_required': False}
         rows[target['id']] = target
+    from .transcript_library import scan
+    texts = {t['id'] for t in scan(ws) if source in {t['id'], t.get('recording_id')}}
+    _transfer(ws, value, [current], target, {source} if is_audio else set(), texts)
+
+
+def rebind_event(ws, event_id, course, number):
+    """Set the course and number of a calendar lesson in the saved registry."""
+    if not path(ws).exists(): return
+    value = snapshot(ws)
+    _classify(ws, next(r for r in value['lessons'].values() if event_id in r['event_ids'] and not r['hidden']), course, number)
     save(ws, value)
-    move_audio(ws, identifier, target['id'])
+
+
+def _classify(ws, row, course, number):
+    old = deepcopy(row)
+    row.update(course=course, number=number)
+    _revision(ws, old, row)
 
 
 def source_number(ws, code, number):
