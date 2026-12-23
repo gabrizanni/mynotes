@@ -7,7 +7,8 @@
  *   transcribed lesson without notes → Generate notes · otherwise → Record now.
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, QueueStatus } from "../../rpc";
-import { backendDate, lectureIdOf, lectureIdOfLesson, newestFirst } from "../../rpc/lessons";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf } from "../../rpc/lessons";
+import { notesBlockOf } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
 
@@ -223,9 +224,13 @@ export function deriveToday(input: TodayInput): TodayModel {
     if (job) return { kind: "notes", status: notesStatusOf(job) };
     const transcription = lectureId ? transcriptionByLecture.get(lectureId) : undefined;
     if (transcription && transcription !== "NOT_STARTED") return { kind: "transcription", status: transcription };
-    const session = sessionByEvent.get(event.id);
-    if (session) return { kind: "recording", status: session.status };
-    return { kind: "recording", status: "MISSED" };
+    return { kind: "recording", status: recordingOf(event) };
+  }
+
+  /** What became of a lesson that is over: an audio file added since counts as its recording. */
+  function recordingOf(event: CaptureEvent): string {
+    const lesson = lessonOfEvent(event.id, library);
+    return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : []);
   }
 
   // Needs you ----------------------------------------------------------------------------------
@@ -263,6 +268,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     const lesson = ref(event.courseCode, event.lessonNumber, event.title);
     const calendar: Route = { name: "calendar", view: "week", date: null };
     if (session?.status === "FAILED" || session?.status === "MISSED") {
+      if (recordingOf(event) === "COMPLETED") continue;
       needs.push({
         id: `session:${session.id}`,
         lesson,
@@ -285,8 +291,8 @@ export function deriveToday(input: TodayInput): TodayModel {
     .flatMap((lesson) => {
       const id = lectureIdOfLesson(lesson);
       const when = backendDate(lesson.date);
-      if (!id || !when || notesByLecture.has(id) || lesson.hidden) return [];
-      const transcribed = lesson.transcript_ids.length > 0 || transcriptionByLecture.get(id) === "COMPLETED";
+      if (!id || !when || notesByLecture.has(id) || lesson.hidden || notesBlockOf(lesson, library)) return [];
+      const transcribed = isTranscribed(lesson, recordingsOf(lesson, library));
       const age = nowMs - when.getTime();
       return transcribed && age >= 0 && age < GENERATE_WINDOW_MS ? [{ id, when, title: lesson.title }] : [];
     })

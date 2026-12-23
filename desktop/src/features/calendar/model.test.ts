@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { addedLater, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import {
   addDays,
   calendarLessons,
@@ -218,9 +218,9 @@ describe("time zone labels", () => {
 });
 
 describe("lessons from the dashboard", () => {
-  async function lessonsFor(scenario: string) {
+  async function lessonsFor(scenario: string, options: MockAppOptions = {}) {
     const now = at("2026-11-26T09:42:00Z");
-    const { app } = mockApp(scenario, { now });
+    const { app } = mockApp(scenario, { now, ...options });
     await loadAll(app);
     const state = app.store.getState();
     return calendarLessons({ dashboard: state.capture.dashboard, library: state.library.library, now });
@@ -234,6 +234,18 @@ describe("lessons from the dashboard", () => {
     expect(tintFor("MICRO", ["STAT", "MICRO"])).toBe(2);
     expect(tintFor(null, ["STAT"])).toBe(5);
     expect(tintFor("NEW", [])).toBe(tintFor("NEW", []));
+  });
+
+  it.each([
+    ["missed by the recorder", "MISSED", {}, "COMPLETED"],
+    ["unknown to the recorder", null, {}, "COMPLETED"],
+    ["lost by the recorder", "FAILED", {}, "COMPLETED"],
+    ["cut short, with only what the recorder saved", "INTERRUPTED", { origin: "MyNotes" }, "INTERRUPTED"],
+    ["missed and never added", "MISSED", null, "MISSED"],
+    ["unknown and never added", null, null, "MISSED"],
+  ])("shows the recording added to a lesson %s", async (_name, session, audio, status) => {
+    const lessons = await lessonsFor("generate", { fixtures: addedLater(session, audio) });
+    expect(lessons.find((lesson) => lesson.id === "uni-timetable:STAT-L07")?.recording.status).toBe(status);
   });
 
   it("flags clashes, a course to pick and local edits", async () => {
