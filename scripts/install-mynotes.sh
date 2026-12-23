@@ -55,7 +55,11 @@ home = Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(Path.home() / "Library/Ap
 active = home / "active.json"
 if active.is_file():
     workspace = json.loads(active.read_text())["workspace"]
-    subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace], check=True)
+    if (Path(workspace) / "config/settings.json").is_file() and (Path(workspace) / "state/mynotes.sqlite3").is_file():
+        subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace], check=True)
+    else:  # Moved or deleted since: nothing to refresh, and no reason to undo the update.
+        print(f"MyNotes Capture: its workspace is no longer in {workspace}. The update continues; "
+              "enable Capture again from your current workspace.", file=sys.stderr)
 PY_CAPTURE
 }
 

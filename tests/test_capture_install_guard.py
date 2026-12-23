@@ -6,6 +6,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from mynotes import capture
+from mynotes.workspace import Workspace
 from test_capture_service_ownership import install, unknown_owner
 
 spec = importlib.util.spec_from_file_location("capture_install_guard", Path(__file__).parents[1] / "scripts/capture_install_guard.py")
@@ -24,14 +26,14 @@ spec.loader.exec_module(guard)
 @pytest.fixture
 def active_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
-    home = tmp_path / "Capture"
-    home.mkdir()
+    home = tmp_path / "Library/Application Support/MyNotes/Capture"
+    home.mkdir(parents=True)
     workspace = tmp_path / "workspace"
     (home / "active.json").write_text(json.dumps({"workspace": str(workspace)}))
     plist = tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
     plist.parent.mkdir(parents=True)
     install(plist, workspace)
-    monkeypatch.setenv("MYNOTES_CAPTURE_HOME", str(home))
+    monkeypatch.delenv("MYNOTES_CAPTURE_HOME", raising=False)
     monkeypatch.setattr(sys, "argv", ["guard", "fake-installer"])
     calls = []
     def run(command, **kwargs):
@@ -110,6 +112,55 @@ def test_busy_lease_never_stops_capture(active_guard, monkeypatch):
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert guard.main() == 2
     assert calls == []
+
+
+@pytest.mark.parametrize("owner", ["workspace", "other workspace"])
+def test_a_separate_home_waits_only_for_the_recorder_it_would_stop(active_guard, monkeypatch, tmp_path, owner):
+    """launchd starts the recorder without MYNOTES_CAPTURE_HOME: while recording it holds the default home's lease."""
+    home, calls = active_guard
+    separate = tmp_path / "separate"
+    separate.mkdir()
+    (separate / "active.json").write_text((home / "active.json").read_text())
+    monkeypatch.setenv("MYNOTES_CAPTURE_HOME", str(separate))
+    install(tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist", tmp_path / owner)
+    monkeypatch.setattr(guard.subprocess, "Popen", fake_child())
+    with (home / "update.lock").open("a+") as lease:
+        fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert guard.main() == (2 if owner == "workspace" else 0)
+    assert calls == []
+    assert guard.main() == 0
+    assert [command[1] for command in calls] == (["bootout", "bootstrap"] if owner == "workspace" else [])
+
+
+REFRESH = (Path(__file__).parents[1] / "scripts/install-mynotes.sh").read_text().split("<<'PY_CAPTURE'\n")[1].split("\nPY_CAPTURE")[0]
+
+
+@pytest.mark.parametrize("fate", ["present", "deleted", "leftovers", "no hint"])
+def test_the_update_goes_on_when_the_recorders_workspace_is_gone(tmp_path, fate):
+    """The real step of install-mynotes.sh, with a synthetic home and the real `mynotes capture configure`."""
+    workspace = Workspace.from_value(tmp_path / "workspace")
+    workspace.initialize()
+    home = tmp_path / "Capture"
+    home.mkdir()
+    if fate != "no hint":
+        (home / "active.json").write_text(json.dumps({"workspace": str(workspace.root)}))
+    if fate in {"deleted", "leftovers"}:
+        shutil.rmtree(workspace.root)
+    if fate == "leftovers":
+        (workspace.root / "state/capture").mkdir(parents=True)
+    cli = tmp_path / "mynotes"
+    cli.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m mynotes "$@"\n')
+    cli.chmod(0o755)
+    result = subprocess.run([sys.executable, "-", str(cli)], input=REFRESH, capture_output=True, text=True, timeout=60, env={
+        "HOME": str(tmp_path), "MYNOTES_CAPTURE_HOME": str(home), "PATH": "/usr/bin:/bin",
+        "PYTHONPATH": str(Path(capture.__file__).parents[1])})
+    assert result.returncode == 0, result.stderr
+    assert (workspace.root / "config/capture.json").exists() is (fate == "present")
+    if fate in {"deleted", "leftovers"}:
+        assert result.stderr.splitlines() == [f"MyNotes Capture: its workspace is no longer in {workspace.root}. The update continues; "
+                                              "enable Capture again from your current workspace."]
+    else:
+        assert result.stderr == ""
 
 
 def test_real_targeted_termination_stops_child_and_releases_lease(tmp_path):

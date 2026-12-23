@@ -13,8 +13,8 @@ from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 
-# Same rule as mynotes.capture.installed_workspace and require_own_service, copied because this
-# script also runs before any MyNotes runtime exists: it cannot import the package.
+# Copied from mynotes.capture.installed_workspace, because this script also runs before any MyNotes
+# runtime exists: it cannot import the package.
 def installed_workspace(plist: Path) -> str | None:
     """The workspace an installed LaunchAgent records for; None when absent or unreadable."""
     try:
@@ -51,17 +51,21 @@ def own_recorder(active: Path, plist: Path) -> Path | None:
 
 
 def main() -> int:
-    home = Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(Path.home() / "Library/Application Support/MyNotes/Capture")))
+    service_home = Path.home() / "Library/Application Support/MyNotes/Capture"
+    home = Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(service_home)))
     home.mkdir(parents=True, exist_ok=True)
-    with (home / "update.lock").open("a+") as lease:
+    plist = Path.home() / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
+    workspace = own_recorder(home / "active.json", plist)
+    # launchd starts the recorder without MYNOTES_CAPTURE_HOME, so that is where its lease is. Take it only
+    # to stop that recorder: while it is held here, no lesson can start recording.
+    lease_home = home if workspace is None else service_home
+    lease_home.mkdir(parents=True, exist_ok=True)
+    with (lease_home / "update.lock").open("a+") as lease:
         try:
             fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print("Capture is recording or exporting. Retry the installation after audio is saved.", file=sys.stderr)
             return 2
-        active = home / "active.json"
-        plist = Path.home() / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
-        workspace = own_recorder(active, plist)
         domain = f"gui/{os.getuid()}"
         if workspace is not None:
             runtime_path = workspace / "state/capture/runtime.json"
