@@ -112,6 +112,23 @@ def test_import_rejects_invalid_symlink_or_still_copying_inputs(setup, tmp_path)
     assert source.exists() and not list(folder.glob('.import-*'))
 
 
+def test_a_missing_file_is_not_reported_as_a_link(setup, tmp_path, monkeypatch):
+    ws, _, _ = setup
+    monkeypatch.chdir(tmp_path)
+    missing = tmp_path / 'gone.wav'
+    with pytest.raises(ValueError) as error: sources.inspect_audio(ws, str(missing))
+    assert str(error.value) == f'File audio non trovato: {missing}. Controlla che non sia stato spostato o eliminato.'
+    with pytest.raises(ValueError) as error: sources.inspect_audio(ws, 'gone.wav')
+    assert str(error.value) == 'File audio non trovato: gone.wav. Indica il percorso completo del file.'
+    source = audio(tmp_path / 'External')
+    for target in (source, missing):  # A link is named as such, whether or not its target exists.
+        link = tmp_path / f'link-{target.stem}.wav'; link.symlink_to(target)
+        with pytest.raises(ValueError, match='collegamento'): sources.inspect_audio(ws, str(link))
+    with pytest.raises(ValueError, match='cartella'): sources.inspect_audio(ws, str(tmp_path))
+    # A relative path that exists keeps working from the command line.
+    assert sources.inspect_audio(ws, str(source.relative_to(tmp_path)))['path'] == str(source.resolve())
+
+
 def test_direct_transcription_respects_preferred_source(setup):
     from mynotes.transcription import run_transcription
     from mynotes.asr import ASRError

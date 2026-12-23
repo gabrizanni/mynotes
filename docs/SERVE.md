@@ -243,6 +243,88 @@ transcripts linked to it. A normalized `.json` transcript is read through its
 - A lesson id that is not `COURSE-LNN` gets `-32602`; an unknown recording,
   or a lesson or recording without a transcript, gets `-32009`.
 
+## Editing a lesson and importing audio
+
+These three methods take the request file of their command as JSON. Field names
+**inside** `edit` and `items` are the engine's own (snake_case), not the
+camelCase of RPC parameters. `tests/test_serve_library_payloads.py` runs the
+examples below against the real engine.
+
+**Dates carry a time and an offset**: `2030-03-01T09:00:00+01:00` or
+`2030-03-01T08:00:00Z`. A date alone (`2030-03-01`) or a time without offset is
+refused with `-32001`.
+
+### `library.editLesson {edit}`
+
+`id` is the `id` of a row of `library.lessons` (`lesson-...`), not
+`COURSE-LNN`. `update` and `create` always take two calls:
+
+```json
+{"edit": {"action": "update", "id": "lesson-...", "preview": true,
+          "patch": {"title": "Limits", "date": "2030-03-01T09:00:00+01:00"}}}
+{"edit": {"action": "update", "id": "lesson-...", "token": "<data.token>",
+          "patch": {"title": "Limits", "date": "2030-03-01T09:00:00+01:00"}}}
+```
+
+1. With `preview: true` nothing is written. `data` is `{status: "OK", token,
+   new_id, before, after, affected, renames}`: show it when something other than
+   the requested fields changes.
+2. The same `patch` and `conflict` with `token` saves: `data` is `{status: "OK",
+   id, message}`. Without a token, or when a lesson changed after the preview,
+   the call gets `-32001` and nothing is written: preview again.
+
+`patch` may contain only `course`, `number`, `title`, `date`, `end` and
+`timezone` (an IANA name); `title` or `date` outside `patch` is ignored. A
+lesson without a course or a number needs both in `patch`. If the number is
+taken, the preview answers `exitCode: 0` with `{status: "CONFLICT", conflicts,
+message}` and no token: ask, then preview again with `conflict: "swap"` or
+`"merge"`. `renames` lists managed files whose name no longer matches; send
+the chosen `path` values as `rename_paths` when saving. `create` has no `id`:
+send the preview's `new_id` when saving.
+
+| `action` | Other fields | Two calls |
+| --- | --- | --- |
+| `update`, `create` | as above | required |
+| `renumber` | `changes: [{id, number, before?}]` | `preview`, then `token` (recommended, not required) |
+| `move-audio` | `recording`, `target` (a lesson id, or `null` to detach) | `preview`, then `token` (recommended, not required) |
+| `hide`, `restore`, `cancelled`, `uncancelled`, `not-recorded`, `recorded` | `id` | no |
+| `prefer-transcript`, `review-sources`, `move-transcript` | `id`, `transcript`; `recording` for `review-sources`; `target` for `move-transcript` | no |
+| `inventory` | `id`; answers `files`, the managed files of the lesson | no |
+| `delete` | `id`, `files`: exactly the list `inventory` gave | after `inventory` |
+| `delete-file`, `cancel-file-trash` | `id`, `path` | no |
+| `trash-completed` | `id`, `completed`: the paths the app moved to the Trash | after `delete` or `delete-file` |
+| `resume-renames` | `id` | no |
+
+`delete` and `delete-file` delete nothing themselves: they mark the files, the
+app moves them to the Trash and then reports `trash-completed`.
+
+### `library.inspectAudio {paths}`
+
+`paths` is a list of absolute paths (the server's working directory is not the
+app's). `data` is `{status: "OK", files: [{path, name, duration, recorded_at,
+size, duplicate, name_collision, ...}]}`; `duration` and `recorded_at` can be
+`null`. Nothing is copied. One unusable file refuses the whole call with
+`-32001`, and the message says why: not found, a symbolic link, a folder, an
+unsupported format, still in the cloud, still being copied, or unreadable.
+
+### `library.importAudio {items}` or `{paths, eventId?, course?, lesson?}`
+
+```json
+{"items": [{"path": "/absolute/path/dictaphone.m4a", "target": "lesson-...",
+            "recorded_at": "2030-03-01T09:00:00+01:00"}]}
+```
+
+- `items`, 1 to 100: `path`, and optionally `target` (a lesson id), `event_id`,
+  `course`, `lesson` (a number, with `course`), `recorded_at` and
+  `move_duplicate: true` (attach a file already in the library to `target`).
+  `eventId`, `course` and `lesson` beside `items` are ignored: put them in each
+  item.
+- `paths`, 1 to 100: every file gets the same `eventId`, or `course` and
+  `lesson`.
+- `data` is `{status: "OK", imported: [{recording_id, duplicate, name}],
+  message}`. Originals are copied, never moved; a file already in the library is
+  reported as `duplicate` and not copied.
+
 ## Watching instead of polling
 
 `watch.subscribe {topics}` returns the current snapshot of each topic, then
@@ -404,12 +486,12 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.associateAudio` | slow | `recordingId`: string<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json | `{exitCode, data}` of `mynotes transcription-queue associate-audio` | — | -32602, -32001 |
 | `library.courseProfile` | fast | `course`: string | `{exitCode, data}` of `mynotes transcription-queue course-profile` | — | -32602, -32001 |
 | `library.download` | job | `recordingId`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes transcription-queue download` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
-| `library.editLesson` | slow | `edit`: json | `{exitCode, data}` of `mynotes transcription-queue lesson-edit` | — | -32602, -32001 |
+| `library.editLesson` | slow | `edit`: json | `{exitCode, data}` of `mynotes transcription-queue lesson-edit` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.excludeAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue exclude-audio` | — | -32602, -32001 |
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
-| `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` | — | -32602, -32001 |
-| `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` | — | -32602, -32001 |
+| `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
+| `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
 | `library.preferAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prefer-audio` | — | -32602, -32001 |
