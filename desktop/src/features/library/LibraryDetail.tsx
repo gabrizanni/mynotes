@@ -4,9 +4,9 @@ import { useId, useState } from "react";
 import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
-import { backendDate } from "../../rpc/lessons";
+import { backendDate, fromRecorder } from "../../rpc/lessons";
 import { RestoreLesson } from "../lesson/RestoreLesson";
-import { fromRecorder, type LibraryItem } from "./model";
+import type { LibraryItem } from "./model";
 import styles from "./Library.module.css";
 
 export function itemLabel(t: Messages, item: LibraryItem): string {
@@ -37,8 +37,8 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
   const [number, setNumber] = useState("");
   const [numberError, setNumberError] = useState<string | null>(null);
 
-  // Another lesson may have a removed one's number, and so its lecture id.
-  const pageId = item.hidden ? item.lessonId : item.lectureId;
+  // Two lessons can have the same number, and so the same lecture id: the registry's is its own.
+  const pageId = item.lessonId ?? item.lectureId;
 
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const Sub = headingLevel === 2 ? "h3" : "h4";
@@ -65,7 +65,11 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
     const result = await actions.library.assignCourse(recording.id, course, lesson);
     setBusy(null);
     const name = courses.find((candidate) => candidate.code === course)?.name ?? course;
-    actions.ui.toast(result.ok ? { message: d.assigned(name), tone: "success" } : { message: d.assignFailed, tone: "danger" });
+    if (!result.ok) actions.ui.toast({ message: d.assignFailed(name), tone: "danger" });
+    else if (result.value.kind !== "assigned") actions.ui.toast({ message: result.value.kind === "later" ? d.assignLater : d.assignTaken(name, lesson ?? 0), tone: "warning" });
+    // The engine can keep the course and leave the number out.
+    else if (lesson !== undefined && result.value.number !== lesson) actions.ui.toast({ message: d.assignedNoNumber(name, lesson), tone: "warning" });
+    else actions.ui.toast({ message: d.assigned(name), tone: "success" });
   };
 
   return (

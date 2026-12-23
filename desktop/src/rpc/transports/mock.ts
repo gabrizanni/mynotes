@@ -199,7 +199,7 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
   const notesMock = createNotesMock({ state, emit, jobs, simulate: options.simulate, stageMs: options.stageMs, latencyMs: options.latencyMs, now: options.now });
   Object.assign(handlers, notesMock.handlers);
   // Edit, remove and link on the lesson page; import in the library.
-  Object.assign(handlers, createLibraryMock({ state, emit, now: options.now }));
+  Object.assign(handlers, createLibraryMock({ state, emit, jobs, now: options.now }));
 
   return {
     kind: "mock",

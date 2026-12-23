@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Banner, Button, Dialog, Menu, TextField, Toggle, type MenuItem } from "../../components";
 import { useI18n } from "../../i18n";
 import type { LessonEditPatch } from "../../rpc";
-import { useActions, useRpc } from "../../state";
+import { useActions, useAppState, useRpc } from "../../state";
 import { fileName } from "../courses/model";
 import { draftOf, editPatch, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview } from "./edit";
 import { LinkRecording } from "./LinkRecording";
@@ -19,6 +19,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const m = t.lesson.menu;
   const actions = useActions();
   const rpc = useRpc();
+  const route = useAppState((state) => state.ui.route);
   const [open, setOpen] = useState<Open>(null);
   const [busy, setBusy] = useState(false);
   const { registryId } = lesson;
@@ -39,7 +40,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
       await actions.library.refresh();
       actions.ui.toast({ message: t.lesson.remove.removed, tone: "neutral", action: { label: t.common.undo, run: () => void undo(id) } });
       close();
-      actions.ui.navigate(lesson.courseCode ? { name: "course", code: lesson.courseCode, tab: "lessons" } : { name: "library", course: null, q: "", unassigned: false });
+      actions.ui.navigateFrom(route, lesson.courseCode ? { name: "course", code: lesson.courseCode, tab: "lessons" } : { name: "library", course: null, q: "", unassigned: false });
     } catch {
       actions.ui.toast({ message: t.lesson.remove.error, tone: "danger" });
     } finally {
@@ -66,11 +67,12 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
         open={open === "remove"}
         onClose={close}
         role="alertdialog"
+        dismissible={!busy}
         title={t.lesson.remove.title}
         description={t.lesson.remove.body}
         footer={
           <>
-            <Button variant="ghost" onClick={close}>
+            <Button variant="ghost" disabled={busy} onClick={close}>
               {t.common.cancel}
             </Button>
             <Button variant="destructive" loading={busy} onClick={() => registryId && void remove(registryId)}>
@@ -86,18 +88,20 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 type Review = { patch: LessonEditPatch; preview: Extract<EditPreview, { kind: "ready" }> };
 
 /** Title and day. A new name can reach the lesson's files: a second step asks which, before saving. */
-function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; registryId: string; onClose: () => void }) {
+export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; registryId: string; onClose: () => void }) {
   const { t } = useI18n();
   const e = t.lesson.edit;
   const actions = useActions();
   const rpc = useRpc();
-  const [draft, setDraft] = useState(() => draftOf(lesson));
+  // The lesson can change under the form (a sync, another window): what the student edits is this.
+  const [opened] = useState(lesson);
+  const [draft, setDraft] = useState(() => draftOf(opened));
   const [review, setReview] = useState<Review | null>(null);
   const [renaming, setRenaming] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const needsNumber = lesson.number === null;
-  const complete = draft.title.trim() !== "" && (draft.day !== "" || lesson.startsAt === null) && (!needsNumber || validNumber(draft.number));
+  const needsNumber = opened.number === null;
+  const complete = draft.title.trim() !== "" && (draft.day !== "" || opened.startsAt === null) && (!needsNumber || validNumber(draft.number));
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -123,7 +127,7 @@ function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; reg
 
   const check = () =>
     run(async () => {
-      const patch = editPatch(lesson, draft);
+      const patch = editPatch(opened, draft, lesson);
       if (Object.keys(patch).length === 0) {
         onClose();
         return;
@@ -147,6 +151,7 @@ function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; reg
     <Dialog
       open
       onClose={onClose}
+      dismissible={!busy}
       title={e.title}
       footer={
         <>

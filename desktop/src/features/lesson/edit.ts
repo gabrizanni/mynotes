@@ -27,14 +27,18 @@ function stamp(date: Date): string {
   return date.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-/** Only what the student changed; empty when nothing did. */
-export function editPatch(lesson: Editable, draft: LessonDraft): LessonEditPatch {
+/**
+ * Only what the student changed since the form opened on `opened`; empty when nothing did. `lesson`
+ * is how it is now: a title changed meanwhile by another window or the calendar is left alone, and
+ * a new day keeps the current clock time.
+ */
+export function editPatch(opened: Editable, draft: LessonDraft, lesson: Editable = opened): LessonEditPatch {
   const patch: LessonEditPatch = {};
   const title = draft.title.trim();
-  if (title !== lesson.title) patch.title = title;
-  if (lesson.number === null) patch.number = Number(draft.number);
+  if (title !== opened.title) patch.title = title;
+  if (opened.number === null) patch.number = Number(draft.number);
   const [year, month, date] = draft.day.split("-").map(Number);
-  if (draft.day !== localDay(lesson.startsAt) && year && month && date) {
+  if (draft.day !== (localDay(opened.startsAt) ?? "") && year && month && date) {
     // Another day, same clock time; the end moves along, or it would fall before the start.
     const start = lesson.startsAt ? new Date(lesson.startsAt) : new Date(year, month - 1, date, 12);
     start.setFullYear(year, month - 1, date);

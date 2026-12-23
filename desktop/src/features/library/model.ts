@@ -6,7 +6,7 @@
  * `WorkspaceLesson.build`; recordings or transcripts outside every lesson become their own rows.
  */
 import type { AudioImportItem, AudioInspection, CaptureDashboard, Config, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
-import { backendDate, lectureIdOfLesson, localDay, newestFirst } from "../../rpc/lessons";
+import { backendDate, fromRecorder, lectureIdOfLesson, localDay, newestFirst } from "../../rpc/lessons";
 import { isAhead, noAudioStatus } from "../lesson/model";
 
 export interface LibraryItem {
@@ -60,11 +60,6 @@ export function normalize(text: string): string {
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLocaleLowerCase();
-}
-
-/** `origin` of a recording made by the MyNotes recorder (audio_sources.project); others were added. */
-export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boolean {
-  return !recording.origin || recording.origin === "MyNotes";
 }
 
 function recordedAt(recording: LibraryRecording | undefined): Date | null {
@@ -152,6 +147,16 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
   return items.sort(byRelevance);
 }
 
+/**
+ * The same item after the library changed: by id, or by recording, since a recording that gets a
+ * lesson changes id. Keeps the details on what the student is looking at when newer files arrive.
+ */
+export function followItem(items: readonly LibraryItem[], shown: LibraryItem | null): LibraryItem | null {
+  if (!shown) return null;
+  const files = new Set(shown.recordings.map((recording) => recording.id));
+  return items.find((item) => item.id === shown.id) ?? items.find((item) => item.recordings.some((recording) => files.has(recording.id))) ?? null;
+}
+
 function matches(item: LibraryItem, query: string): boolean {
   if (!query) return true;
   const haystack = normalize(
@@ -221,6 +226,25 @@ export function importItems(rows: readonly ImportRow[]): AudioImportItem[] {
       if (row.file.recorded_at) item.recorded_at = row.file.recorded_at;
       return item;
     });
+}
+
+/** Why the engine refuses an audio file, by the words of its message (audio_sources.py). */
+const REFUSALS = {
+  damaged: "Il file audio non è leggibile",
+  missing: "File audio non trovato",
+  folder: "Scegli un file audio, non una cartella",
+  link: "Scegli un file audio locale, non un collegamento",
+  format: "Formato audio non supportato",
+  cloud: "Scarica il file dal cloud",
+  settling: "Il file è ancora in copia",
+  silent: "Il file non contiene una traccia audio",
+} as const;
+export type AudioRefusal = keyof typeof REFUSALS;
+
+/** Null for a message this app does not know: the engine's own words are shown then. */
+export function audioRefusal(message: string): AudioRefusal | null {
+  const known = Object.keys(REFUSALS) as AudioRefusal[];
+  return known.find((refusal) => message.includes(REFUSALS[refusal])) ?? null;
 }
 
 /** `<select>` value for a target, and back. */

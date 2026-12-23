@@ -37,6 +37,23 @@ export function lessonOfEvent(eventId: string, library: Library | null): Library
   return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
 }
 
+/** `origin` of a recording made by the MyNotes recorder (audio_sources.project); others were added. */
+export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boolean {
+  return !recording.origin || recording.origin === "MyNotes";
+}
+
+/**
+ * Recording status of a lesson that is over. The recorder's word (`session`) stands, unless it lost
+ * the lesson and the student has put its audio in the library since; a lesson the recorder knows
+ * nothing about was missed only when the library has no audio either.
+ */
+export function pastRecording(session: string | null | undefined, recordings: readonly LibraryRecording[]): string {
+  if (!session || session === "MISSED") return recordings.length > 0 ? "COMPLETED" : "MISSED";
+  // What a failed session saved is in the library too: only an added file makes up for it.
+  const lost = session === "FAILED" || session === "INTERRUPTED";
+  return lost && recordings.some((recording) => !fromRecorder(recording)) ? "COMPLETED" : session;
+}
+
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**

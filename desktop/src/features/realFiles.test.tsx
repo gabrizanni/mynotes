@@ -7,8 +7,9 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadAll, mockApp } from "../../tests/unit/helpers";
+import { libraryWith, loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
+import { RpcCode, RpcError } from "../rpc";
 import { StoreProvider } from "../state";
 import { CoursePage } from "./courses/CoursePage";
 import { LessonPage } from "./lesson";
@@ -48,8 +49,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function setup(ui: ReactNode, scenario = "workspace") {
-  const { app, rpc } = mockApp(scenario, { now: new Date(NOW) });
+async function setup(ui: ReactNode, scenario = "workspace", options: MockAppOptions = {}) {
+  const { app, rpc } = mockApp(scenario, { now: new Date(NOW), ...options });
   await loadAll(app);
   const call = vi.spyOn(rpc, "call");
   render(
@@ -63,7 +64,8 @@ async function setup(ui: ReactNode, scenario = "workspace") {
     if (!row) throw new Error(`no ${course} ${number}`);
     return row;
   };
-  return { app, sent, lesson, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
+  const toasts = () => app.store.getState().ui.toasts.map((toast) => toast.message);
+  return { app, sent, lesson, toasts, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
 }
 
 async function drop(...paths: string[]) {
@@ -101,6 +103,93 @@ describe("Import audio", () => {
     const { sent } = await setup(library);
     await drop(...picked, "/srv/in/slides.pdf");
     await waitFor(() => expect(sent("library.inspectAudio")).toEqual([{ paths: picked }]));
+  });
+
+  const good = "/srv/in/good.m4a";
+  /** Like the engine: the first bad file fails the whole list, with a reason and no name. */
+  const inspecting = (bad: Record<string, string>) => ({
+    "library.inspectAudio": (params: unknown) => {
+      const { paths } = params as { paths: string[] };
+      const reason = paths.map((path) => bad[path]).find(Boolean);
+      if (reason) throw new RpcError("library.inspectAudio", RpcCode.CliError, reason);
+      const files = paths.map((path) => ({ path, name: path.split("/").pop(), duration: 60, recorded_at: null, size: 1, duplicate: false, name_collision: false }));
+      return { exitCode: 0, data: { status: "OK", files } };
+    },
+  });
+
+  it("names each file it cannot take and why, and imports the others", async () => {
+    const bad = {
+      "/srv/in/broken.m4a": "Il file audio non è leggibile o è incompleto",
+      "/srv/in/cloud.m4a": "Scarica il file dal cloud prima di importarlo",
+      "/srv/in/odd.m4a": "Un motivo nuovo",
+    };
+    const { user, sent } = await setup(library, "workspace", { answers: inspecting(bad) });
+    await drop(...Object.keys(bad), good);
+    const refused = await screen.findByRole("region", { name: "3 files can't be imported" });
+    expect(within(refused).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "broken.m4aIt can't be read, or it's incomplete. Copy it again from where it was recorded.",
+      "cloud.m4aIt's still in the cloud. Download it, then try again.",
+      "odd.m4aUn motivo nuovo",
+    ]);
+    await user.click(screen.getByRole("button", { name: "Import 1 recording" }));
+    await waitFor(() => expect(sent("library.importAudio")).toEqual([{ items: [{ path: good }] }]));
+  });
+
+  it("says why when the only file is no good, and offers to choose again", async () => {
+    await setup(library, "workspace", { answers: inspecting({ [good]: "Il file non contiene una traccia audio" }) });
+    await drop(good);
+    expect((await screen.findByRole("region", { name: "1 file can't be imported" })).textContent).toMatch(/good\.m4a.*It has no audio in it\./);
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+  });
+
+  it("blames no file when the engine does not answer", async () => {
+    const down = () => {
+      throw new RpcError("library.inspectAudio", RpcCode.InternalError, "gone");
+    };
+    await setup(library, "workspace", { answers: { "library.inspectAudio": down } });
+    await drop(...picked);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^MyNotes couldn't check these files\. Nothing was imported\./);
+    expect(screen.queryByRole("region", { name: /can't be imported/ })).toBeNull();
+  });
+
+  describe("while it copies", () => {
+    /** Leaves the dialog during the copy, which then ends with `answer`. */
+    async function leave(answer: () => unknown) {
+      let end = () => {};
+      const copied = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      const page = await setup(library, "workspace", { answers: { ...inspecting({}), "library.importAudio": () => copied.then(answer) } });
+      await drop(good);
+      await page.user.click(await screen.findByRole("button", { name: "Import 1 recording" }));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect(dialog.textContent).toMatch(/You can close this window: the copy goes on/);
+      await page.user.click(within(dialog).getByRole("button", { name: "Keep working" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(page.toasts()).toEqual([]);
+      end();
+      return page;
+    }
+    const imported = (duplicate: boolean) => () => ({ exitCode: 0, data: { status: "OK", imported: [{ recording_id: "r", duplicate, name: "good.m4a" }] } });
+
+    it("offers no cancel it cannot keep, and tells how it ended", async () => {
+      const { toasts } = await leave(imported(false));
+      await waitFor(() => expect(toasts()).toEqual(["1 recording imported."]));
+    });
+
+    it("tells when it failed", async () => {
+      const { toasts } = await leave(() => {
+        throw new RpcError("library.importAudio", RpcCode.CliError, "disco pieno");
+      });
+      await waitFor(() => expect(toasts()).toEqual(["Couldn't import the recordings. Your originals are untouched. Try again."]));
+    });
+
+    it("counts nothing as imported when the engine already had it", async () => {
+      const { toasts } = await leave(imported(true));
+      await waitFor(() => expect(toasts()).toEqual(["These recordings are already in your library."]));
+    });
   });
 });
 
@@ -141,6 +230,18 @@ describe("Link recording", () => {
     await waitFor(() => expect(lesson("STAT", 5).recording_ids).toEqual([recording]));
     expect(sent("library.editLesson")).toEqual([{ edit: { action: "move-audio", recording, target: lesson("STAT", 5).id } }]);
     expect(lesson("STAT", 6).recording_ids).toEqual([]);
+  });
+
+  it("asks before taking the audio of a removed lesson, and says whose it was", async () => {
+    const fixtures = libraryWith("workspace", ({ lesson }) => Object.assign(lesson("STAT", 6), { hidden: true }));
+    const { user, sent, toasts, lesson } = await setup(page("STAT-L05"), "workspace", { fixtures });
+    const recording = lesson("STAT", 6).recording_ids[0];
+    const dialog = await start(user);
+    await drop("/srv/in/STAT-L06.m4a");
+    expect(await within(dialog).findByText(/^STAT-L06\.m4a belongs to Statistics.*6, which you removed\. Move it to this lesson/)).toBeTruthy();
+    expect([sent("library.editLesson"), toasts()]).toEqual([[], []]);
+    await user.click(within(dialog).getByRole("button", { name: "Move here" }));
+    await waitFor(() => expect(lesson("STAT", 5).recording_ids).toEqual([recording]));
   });
 
   it("refuses a file that is not audio before calling the engine", async () => {

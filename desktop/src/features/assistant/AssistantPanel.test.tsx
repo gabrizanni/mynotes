@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Config } from "../../rpc";
 import { createRpcClient } from "../../rpc/client";
@@ -34,6 +34,16 @@ describe("AssistantPanel", () => {
     await user.click(suggestion);
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("Quiz me on lessons 1–4");
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  });
+
+  it("tells the agent the course and number of a lesson opened by its registry id", async () => {
+    const { app, rpc } = renderPanel({ simulate: false });
+    await act(() => app.actions.library.refresh());
+    const lesson = app.store.getState().library.library?.lessons?.find((row) => row.course === "STAT" && row.number === 6);
+    act(() => app.actions.ui.navigate({ name: "lesson", id: lesson?.id ?? "" }));
+    const call = vi.spyOn(rpc, "call");
+    await userEvent.setup().type(await screen.findByRole("textbox", { name: "Message" }), "Hello{Enter}");
+    await waitFor(() => expect(call.mock.calls.find(([method]) => method === "assistant.start")?.[1]).toMatchObject({ context: { course: "STAT", lesson: 6, lectureId: "STAT-L06" } }));
   });
 
   describe("an agent that can run more than MyNotes commands", () => {

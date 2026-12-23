@@ -4,8 +4,10 @@ import { AssistantDock } from "../../components";
 import { useT } from "../../i18n";
 import type { Messages } from "../../i18n";
 import { roleProvider } from "../../rpc/courses";
+import { lectureIdOfLesson } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
+import { registryLesson } from "../lesson/model";
 import { Conversation } from "./Conversation";
 import { isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
 import { useAssistantStore } from "./store";
@@ -47,7 +49,12 @@ function openToolsFromUrl(): string[] {
 export function AssistantPanel() {
   const t = useT();
   const { ui, assistant } = useActions();
-  const route = useAppState((state) => state.ui.route);
+  const page = useAppState((state) => state.ui.route);
+  const library = useAppState((state) => state.library.library);
+  // A lesson's page may go by the registry's id: the agent knows lessons by course and number.
+  const lesson = page.name === "lesson" ? registryLesson(page.id, library) : null;
+  const lectureId = lesson && lectureIdOfLesson(lesson);
+  const route: Route = lectureId ? { name: "lesson", id: lectureId } : page;
   const draft = useAppState((state) => state.assistant.draft);
   const chosen = useAppState((state) => roleProvider(state.config.config, "chat"));
   const { store, view } = useAssistantStore();
@@ -57,7 +64,7 @@ export function AssistantPanel() {
     void store.restore();
   }, [store]);
 
-  const label = contextLabel(route, t);
+  const label = lesson && !lectureId ? lesson.title : contextLabel(route, t);
   const context = pageContext(route, label);
   const conversation = view.status === "ready" ? view.conversation : null;
   const provider = providerInfo(conversation?.provider ?? chosen);

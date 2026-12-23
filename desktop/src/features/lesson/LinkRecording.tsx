@@ -78,7 +78,12 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
       )}
       {step.kind === "elsewhere" && (
         <>
-          <p>{l.elsewhere(step.name, step.lesson.number ? t.common.courseLesson(courseNameOf(step.lesson.course ?? null, names), step.lesson.number) : step.lesson.title)}</p>
+          <p>
+            {(step.lesson.hidden ? l.elsewhereRemoved : l.elsewhere)(
+              step.name,
+              step.lesson.number ? t.common.courseLesson(courseNameOf(step.lesson.course ?? null, names), step.lesson.number) : step.lesson.title,
+            )}
+          </p>
           <div className={styles.stateActions}>
             <Button variant="ghost" disabled={step.moving} onClick={() => setStep({ kind: "choose" })}>
               {t.common.cancel}

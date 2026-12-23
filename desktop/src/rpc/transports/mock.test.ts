@@ -24,6 +24,26 @@ describe("mock transport", () => {
     await expect(transport.request("memory.show", {})).rejects.toMatchObject({ code: RpcCode.MethodNotFound });
   });
 
+  it("asks to confirm the files of a lesson whose number changed, like the engine", async () => {
+    const client = createRpcClient(createMockTransport({ scenario: "generate", simulate: false, latencyMs: 0 }));
+    const row = async (number: number) => (await client.call("library.list")).data.lessons?.find((lesson) => lesson.course === "STAT" && lesson.number === number);
+    const renumber = async (id: string, number: number) => {
+      const { data } = await client.call("library.editLesson", { edit: { action: "update", id, patch: { number }, preview: true } });
+      await client.call("library.editLesson", { edit: { action: "update", id, patch: { number }, token: data.token } });
+    };
+    const id = (await row(7))?.id ?? "";
+
+    await renumber(id, 9);
+    expect(await row(9)).toMatchObject({ id, revision_required: true, review_original: 7, aliases: expect.arrayContaining(["lesson:STAT-L07"]) as string[] });
+    await renumber(id, 7); // Back to the number its files were made for: nothing to confirm.
+    expect(await row(7)).toMatchObject({ id, revision_required: false });
+
+    await renumber(id, 9);
+    await expect(client.call("library.editLesson", { edit: { action: "review-sources", id, transcript: "of-another-lesson" } })).rejects.toMatchObject({ code: RpcCode.CliError });
+    await client.call("library.editLesson", { edit: { action: "review-sources", id, transcript: "tstat07" } });
+    expect(await row(9)).toMatchObject({ revision_required: false, preferred_transcript: "tstat07" });
+  });
+
   it("simulates a notes job through every stage with notifications", async () => {
     vi.useFakeTimers();
     const client = createRpcClient(createMockTransport({ simulate: true, latencyMs: 1, stageMs: 100, now: () => new Date() }));

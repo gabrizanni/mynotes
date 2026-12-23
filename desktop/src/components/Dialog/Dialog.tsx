@@ -20,11 +20,16 @@ export interface DialogProps {
   inline?: boolean;
   /** `lg` (640 px) for forms with a row per item, such as the audio import. */
   size?: "md" | "lg";
+  /** False while something that cannot be stopped is running: no X, and Esc does nothing. */
+  dismissible?: boolean;
 }
 
-export function Dialog({ open, onClose, title, description, children, footer, role = "dialog", inline = false, size = "md" }: DialogProps) {
+const stay = () => undefined;
+
+export function Dialog({ open, onClose, title, description, children, footer, role = "dialog", inline = false, size = "md", dismissible = true }: DialogProps) {
   const t = useT();
-  const ref = useNativeDialog(open && !inline, onClose);
+  const dismiss = dismissible ? onClose : stay;
+  const ref = useNativeDialog(open && !inline, dismiss);
   const titleId = useId();
   const descriptionId = useId();
   const inner = (
@@ -33,7 +38,7 @@ export function Dialog({ open, onClose, title, description, children, footer, ro
         <h2 id={titleId} className={styles.title}>
           {title}
         </h2>
-        <IconButton label={t.common.close} icon={X} size="sm" className={styles.close} onClick={onClose} />
+        {dismissible && <IconButton label={t.common.close} icon={X} size="sm" className={styles.close} onClick={onClose} />}
       </div>
       {description && (
         <p id={descriptionId} className={styles.description}>
@@ -59,7 +64,7 @@ export function Dialog({ open, onClose, title, description, children, footer, ro
       aria-describedby={description ? descriptionId : undefined}
       className={size === "lg" ? `${styles.dialog} ${styles.lg}` : styles.dialog}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) dismiss();
       }}
     >
       {open && inner}

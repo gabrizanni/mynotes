@@ -1,4 +1,4 @@
-import { AudioLines, CircleAlert, Clock, EyeOff, LibraryBig } from "lucide-react";
+import { AudioLines, CircleAlert, Clock, EyeOff, FileText, LibraryBig } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 
 import { useNow } from "../../app/useNow";
@@ -9,15 +9,17 @@ import { backendDate } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { courseFiles, courseRecord, lessonAttachments, notesSummary } from "../courses/model";
+import { AbsentAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { gatheredFiles } from "./generate/model";
-import { LessonActions } from "./LessonActions";
+import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
-import { deriveLesson, initialPlayer, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { deriveLesson, initialPlayer, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
 import { openPath, revealPath } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
+import { ReviewSources } from "./ReviewSources";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
 import { useRpcData } from "./useRpcData";
 import styles from "./Lesson.module.css";
@@ -61,11 +63,14 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   useEffect(() => dispatch({ type: "duration", duration: lesson?.recording?.duration ?? 0 }), [lesson?.recording?.duration]);
   const transcriptRef = useRef<TranscriptHandle>(null);
 
-  const transcript = useRpcData("library.transcript", lesson?.state === "ready" ? lessonSource(lesson) : null, `${route.id}:${lesson?.transcriptId ?? ""}`);
+  const [numbering, setNumbering] = useState(false);
+
+  const transcriptSource = lesson?.state === "ready" ? lesson.transcriptSource : null;
+  const transcript = useRpcData("library.transcript", transcriptSource, `${route.id}:${lesson?.transcriptId ?? ""}:${JSON.stringify(transcriptSource)}`);
   const plan = useRpcData(
     "notes.plan",
-    lesson?.state === "ready" && lesson.courseCode && lesson.number !== null ? { course: lesson.courseCode, lessons: String(lesson.number) } : null,
-    `${route.id}:${lesson?.state ?? ""}`,
+    lesson?.state === "ready" && !lesson.notesBlock && lesson.courseCode && lesson.number !== null ? { course: lesson.courseCode, lessons: String(lesson.number) } : null,
+    `${route.id}:${lesson?.state ?? ""}:${lesson?.notesBlock?.kind ?? ""}`,
   );
 
   const course = courseRecord(input.config, lesson?.courseCode ?? "");
@@ -88,7 +93,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
       }
       if (mod || event.altKey || keyBelongsToControl(event.target, event.key)) return;
       const action = playerKey(event.key);
-      if (!action || !lesson?.recording) return;
+      if (!action || !lesson?.recording || !isLocal(lesson.recording)) return;
       event.preventDefault();
       dispatch(action);
     };
@@ -115,7 +120,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const transcribe = async (recording?: LibraryRecording) => {
     if (!lesson) return;
     // A numbered lesson uses the recording just preferred; the engine takes one id or the other.
-    const source = recording && !lesson.lectureId ? { recordingId: recording.id } : lessonSource(lesson);
+    const source = lessonSource(lesson, recording);
     if (!source) return;
     try {
       if (recording) await rpc.call("library.preferAudio", { recordingId: recording.id });
@@ -213,10 +218,12 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
       <div className={styles.layout}>
         <div className={styles.main}>
-          {lesson.recording && (
+          {lesson.notesBlock && !removed && <ReviewSources key={lesson.id} lesson={lesson} block={lesson.notesBlock} primary={lesson.state === "ready"} onOpen={(path) => void openFile(path)} />}
+          {lesson.recording && !isLocal(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
+          {lesson.recording && isLocal(lesson.recording) && (
             <AudioPlayer
               recording={lesson.recording}
-              alternatives={lesson.state === "chooseSource" || removed ? [] : lesson.recordings.filter((recording) => recording.id !== lesson.recording?.id)}
+              alternatives={lesson.state === "chooseSource" || removed ? [] : lesson.recordings.filter((recording) => recording.id !== lesson.recording?.id && isLocal(recording))}
               state={player}
               dispatch={dispatch}
               onUseForTranscription={(recording) => void useForTranscription(recording)}
@@ -231,6 +238,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             onSeek={(to) => dispatch({ type: "seek", to })}
             onTranscribe={(recording) => void transcribe(recording)}
             onOpenFull={lesson.transcriptPath ? () => void openFile(lesson.transcriptPath) : null}
+            onNumber={lesson.number === null && lesson.courseCode && lesson.registryId ? () => setNumbering(true) : null}
           />
         </div>
         {!removed && (
@@ -246,6 +254,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
         )}
       </div>
 
+      {numbering && lesson.registryId && <EditDialog lesson={lesson} registryId={lesson.registryId} onClose={() => setNumbering(false)} />}
       {lesson.courseCode && lesson.lectureId && !removed && (
         <GenerateSheet
           open={sheet.open}
@@ -270,9 +279,11 @@ interface MainStateProps {
   onSeek: (seconds: number) => void;
   onTranscribe: (recording?: LibraryRecording) => void;
   onOpenFull: (() => void) | null;
+  /** Opens Edit lesson, for a lesson that still needs its number. */
+  onNumber: (() => void) | null;
 }
 
-function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onOpenFull }: MainStateProps) {
+function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onOpenFull, onNumber }: MainStateProps) {
   const { t, format } = useI18n();
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
@@ -298,6 +309,33 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
         </Card>
       );
     case "ready":
+      if (!lesson.transcriptSource) {
+        return (
+          <Card as="section" aria-label={s.fileOnlyTitle} className={styles.chooseCard}>
+            <div className={styles.removedHead}>
+              <span className={styles.stateIcon} aria-hidden="true">
+                <Icon icon={FileText} size={20} />
+              </span>
+              <div className={styles.stateText}>
+                <p className={styles.stateTitle}>{s.fileOnlyTitle}</p>
+                <p className={styles.muted}>{onNumber ? s.fileOnlyNumber : s.fileOnlyBody}</p>
+              </div>
+            </div>
+            <div className={styles.stateActions}>
+              {onOpenFull && (
+                <Button variant={onNumber ? "ghost" : "soft"} onClick={onOpenFull}>
+                  {t.lesson.openFullText}
+                </Button>
+              )}
+              {onNumber && (
+                <Button variant="soft" onClick={onNumber}>
+                  {s.fileOnlyAddNumber}
+                </Button>
+              )}
+            </div>
+          </Card>
+        );
+      }
       return (
         <TranscriptPanel
           ref={transcriptRef}
@@ -310,6 +348,10 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
           onOpenFull={onOpenFull}
         />
       );
+    case "inCloud":
+      return null; // AbsentAudio, where the player would be, says it all.
+    case "lostAudio":
+      return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
     case "noAudio":
       return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />;
     case "transcribing": {
@@ -346,7 +388,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
             label={s.chooseTitle}
             value={choice}
             onChange={setChoice}
-            choices={lesson.recordings.map((recording) => {
+            choices={lesson.recordings.filter(isLocal).map((recording) => {
               const recorded = backendDate(recording.recorded_at);
               return {
                 value: recording.id,

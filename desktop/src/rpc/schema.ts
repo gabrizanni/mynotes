@@ -236,8 +236,8 @@ export const libraryLessonSchema = z.looseObject({
   revision_required: z.boolean(),
   /** `event:…`, `audio:…` and, after a new number, `lesson:STAT-L07` for the one it had. */
   aliases: z.array(str).optional(),
-  /** What it was before the change that asked for a review. */
-  review_original: z.looseObject({ course: optStr, number: optNum }).nullable().optional(),
+  /** The number its files were made for, while `revision_required`. */
+  review_original: optNum,
 });
 
 export const librarySchema = z.looseObject({

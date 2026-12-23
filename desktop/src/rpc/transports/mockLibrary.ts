@@ -6,17 +6,23 @@
  * - `library.editLesson` · `update` answers a preview with a token, then saves the same patch with
  *   that token; `hide`, `restore` and `move-audio` act at once. The fixture `library.editLesson.json`
  *   gives the preview's `renames`.
+ *   A new number under files made for the old one asks for a confirmation: `review-sources`.
+ * - `library.associate` puts a recording in a course. It joins the lesson with the number asked for
+ *   when that one has no audio, and is refused when it has.
+ * - `library.download` is a job that brings a recording from the cloud.
+ * - `queue.enqueue` counts the recordings ready to transcribe; those queued or done are left out.
  * - `library.importAudio` copies each file into its `target`, its `course` and `lesson`, or a new
  *   row. Files that `library.inspectAudio` marks as duplicates, or already imported, stay put.
  */
 import { RpcCode, RpcError } from "../errors";
 import { lectureIdOf } from "../lessons";
 import type { Json } from "./fixtures";
-import type { JsonObject } from "./mockJobs";
+import type { JsonObject, MockJobs } from "./mockJobs";
 
 export interface LibraryMockContext {
   state: Map<string, Json>;
   emit: (method: string, params: Json) => void;
+  jobs: MockJobs;
   now: () => Date;
 }
 
@@ -48,6 +54,25 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return row;
   };
 
+  /** lesson_registry._revision: files made for the old number wait for the student's confirmation. */
+  const revision = (row: JsonObject, after: JsonObject): JsonObject => {
+    if (row.course === after.course && row.number === after.number) return {};
+    const old = lectureIdOf(text(row.course), typeof row.number === "number" ? row.number : null);
+    const aliases = [...new Set([...ids(row.aliases), ...(old ? [`lesson:${old}`] : [])])];
+    if (row.revision_required === true && row.review_original === after.number && row.course === after.course) return { aliases, revision_required: false, review_original: null };
+    if (row.revision_required !== true && ids(row.transcript_ids).length === 0) return { aliases };
+    return { aliases, revision_required: true, review_original: row.review_original ?? row.number ?? null };
+  };
+
+  const review = (method: string, edit: JsonObject): Json => {
+    const row = available(method, edit.id);
+    const known = edit.transcript ? ids(row.transcript_ids).includes(text(edit.transcript)) : ids(row.recording_ids).includes(text(edit.recording));
+    if (!known) throw refuse(method, "Scegli una trascrizione di questa lezione");
+    Object.assign(row, { revision_required: false, review_original: null }, edit.transcript ? { preferred_transcript: edit.transcript } : {});
+    changed();
+    return { exitCode: 0, data: { status: "OK", message: "Stato della lezione aggiornato." } };
+  };
+
   const update = (edit: JsonObject): Json => {
     const method = "library.editLesson";
     const row = available(method, edit.id);
@@ -67,7 +92,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     }
     if (edit.token !== token) throw refuse(method, "I collegamenti sono cambiati. Aggiorna l’anteprima.");
     const { end, ...fields } = patch;
-    Object.assign(row, fields, end === undefined ? {} : { end_override: end });
+    Object.assign(row, revision(row, after), fields, end === undefined ? {} : { end_override: end });
     changed();
     return { exitCode: 0, data: { status: "OK", id: row.id ?? null, message: "Lezione aggiornata." } };
   };
@@ -98,6 +123,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       move(method, text(edit.recording), available(method, edit.target));
       return { exitCode: 0, data: { status: "OK", message: "Registrazione aggiornata." } };
     }
+    if (edit.action === "review-sources") return review(method, edit);
     const row = lessons().find((lesson) => lesson.id === edit.id);
     if (!row || (edit.action !== "hide" && edit.action !== "restore")) throw refuse(method, "Lezione non disponibile");
     const taken = (other: JsonObject) => other !== row && !other.hidden && Boolean(row.number) && other.course === row.course && other.number === row.number;
@@ -144,5 +170,50 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "OK", imported, message: `${imported.length} audio riconosciuti; i duplicati non sono stati copiati.` } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio };
+  const recordingOf = (method: string, id: string): JsonObject => {
+    const recording = rows(dataOf("library.list").recordings).find((row) => row.id === id);
+    if (!recording) throw refuse(method, "Recording or event not found");
+    return recording;
+  };
+
+  const associate = (params: unknown): Json => {
+    const method = "library.associate";
+    const request = isObject(params) ? params : {};
+    const recording = recordingOf(method, text(request.recordingId));
+    const id = text(recording.id);
+    const number = typeof request.lesson === "number" ? request.lesson : null;
+    const row = lessons().find((lesson) => !lesson.hidden && ids(lesson.recording_ids).includes(id));
+    const holder = number === null ? undefined : lessons().find((lesson) => lesson !== row && !lesson.hidden && lesson.course === request.course && lesson.number === number);
+    if (holder && ids(holder.recording_ids).length > 0) throw refuse(method, `La lezione ${number} di ${text(request.course)} esiste già. Scegli un altro numero.`);
+    Object.assign(recording, { course_code: request.course ?? null, association_state: "resolved", lecture_id: lectureIdOf(text(request.course), number) });
+    if (holder) {
+      holder.recording_ids = [id];
+      if (row) dataOf("library.list").lessons = lessons().filter((lesson) => lesson !== row);
+    } else if (row) Object.assign(row, { course: request.course ?? null, number });
+    changed();
+    return { exitCode: 0, data: { status: "ASSIGNED", recordingIDs: [text(recording.id)] } };
+  };
+
+  const download = (params: unknown): Json => {
+    const method = "library.download";
+    const recording = recordingOf(method, text(isObject(params) ? params.recordingId : undefined));
+    return ctx.jobs.quick(method, { recordingId: text(recording.id) }, () => {
+      const answer = ctx.jobs.result(method, { status: "OK", message: "Audio disponibile sul Mac." });
+      if (answer.exitCode !== 0) return answer;
+      Object.assign(recording, { audio_available: true, actions: ids(recording.actions).filter((action) => action !== "download") });
+      changed();
+      return answer;
+    });
+  };
+
+  const enqueue = (params: unknown): Json => {
+    const request = isObject(params) ? params : {};
+    const asked = request.recordingId ? [text(request.recordingId)] : request.readyRecordings ? ids(request.readyRecordings) : null;
+    const ready = rows(dataOf("library.list").recordings).filter((row) => row.can_transcribe === true && (row.transcription_status ?? "NOT_STARTED") === "NOT_STARTED" && (!asked || asked.includes(text(row.id))));
+    const fixture = ctx.state.get("queue.enqueue");
+    const data = isObject(fixture) && isObject(fixture.data) ? fixture.data : {};
+    return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
+  };
+
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.associate": associate, "library.download": download, "queue.enqueue": enqueue };
 }

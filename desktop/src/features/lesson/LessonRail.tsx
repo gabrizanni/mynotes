@@ -37,7 +37,9 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
   const recordingId = useId();
   const job = lesson.notesJob;
   const view = flowView(job);
-  const transcriptReady = lesson.state === "ready";
+  // The engine refuses to write while the lesson's files wait for a confirmation (ReviewSources).
+  const blocked = lesson.notesBlock !== null;
+  const transcriptReady = lesson.state === "ready" && !blocked;
 
   let notesBody: string;
   let action: ReactNode = null;
@@ -77,9 +79,11 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
           </Button>
         </>
       );
+    } else if (blocked && kind !== "awaitingApproval") {
+      notesBody = r.confirmFirst;
     } else {
       action = (
-        <Button variant="primary" fullWidth icon={kind === "awaitingApproval" ? FileSearch : undefined} onClick={() => onShowJob(view.job)}>
+        <Button variant={blocked ? "soft" : "primary"} fullWidth icon={kind === "awaitingApproval" ? FileSearch : undefined} onClick={() => onShowJob(view.job)}>
           {kind === "awaitingApproval" ? r.reviewNotes : r.seeDetails}
         </Button>
       );
@@ -106,7 +110,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
       </Button>
     );
   } else {
-    notesBody = r.afterTranscript;
+    notesBody = blocked ? r.confirmFirst : lesson.state === "ready" ? r.noNotes : r.afterTranscript;
   }
 
   const recording = lesson.recording;

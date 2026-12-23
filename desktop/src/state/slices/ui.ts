@@ -1,7 +1,7 @@
 /** Window-level UI: route, language, theme, panels and toasts. */
 import type { ThemePreference } from "../../design/theme";
 import type { Lang } from "../../i18n/lang";
-import { DEFAULT_ROUTE, type Route } from "../routes";
+import { DEFAULT_ROUTE, routeToHash, type Route } from "../routes";
 import type { SliceContext } from "../types";
 
 export type ToastTone = "neutral" | "success" | "warning" | "danger";
@@ -30,6 +30,10 @@ export function uiActions(ctx: SliceContext<"ui">) {
     /** Update the route in state only; `app/useHashRoute` mirrors it into the URL. */
     navigate: (route: Route) => {
       ctx.set({ route });
+    },
+    /** For the end of a slow action: goes on only if the student is still where they started it. */
+    navigateFrom: (from: Route, to: Route) => {
+      if (routeToHash(ctx.get().route) === routeToHash(from)) ctx.set({ route: to });
     },
     setLang: (lang: Lang) => {
       ctx.set({ lang });

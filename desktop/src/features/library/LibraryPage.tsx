@@ -12,7 +12,7 @@ import { pickFiles } from "../lesson/platform";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
-import { deriveLibrary, type LibraryItem } from "./model";
+import { deriveLibrary, followItem, type LibraryItem } from "./model";
 import { useAudioExtensions } from "./useAudioExtensions";
 import { usePathDrop } from "./usePathDrop";
 import styles from "./Library.module.css";
@@ -71,7 +71,12 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const dragging = usePathDrop(startImport, importing === null);
 
   const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }, { dashboard, now }), [library, courses, q, course, unassigned, hidden, dashboard, now]);
-  const selected: LibraryItem | null = model.items.find((item) => item.id === selectedId) ?? (wide ? (model.items[0] ?? null) : null);
+  // On a wide window the first item opens by itself, and then stays: a recording that arrives later
+  // must not slip under a form the student is filling in.
+  const shown = useRef<LibraryItem | null>(null);
+  const kept = selectedId !== null || wide ? followItem(model.items, shown.current) : null;
+  const selected: LibraryItem | null = model.items.find((item) => item.id === selectedId) ?? kept ?? (wide ? (model.items[0] ?? null) : null);
+  shown.current = selected;
   const filtered = q.trim() !== "" || course !== null || unassigned || hidden;
 
   // The backend needs real paths: the app asks its native dialog, the browser mock takes names.

@@ -1,12 +1,14 @@
-import { CircleCheck, Copy, FileAudio } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CircleAlert, CircleCheck, Copy, FileAudio } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button, Dialog, Icon, Select } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Library } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { useActions } from "../../state";
-import { audioPaths, importItems, openLessons, parseTarget, planImport, targetValue, type ImportRow } from "./model";
+import type { InspectedAudio } from "../../state/slices/library";
+import { fileName } from "../courses/model";
+import { audioPaths, audioRefusal, importItems, openLessons, parseTarget, planImport, targetValue, type ImportRow } from "./model";
 import { PathDropZone } from "./PathDropZone";
 import { useAudioExtensions } from "./useAudioExtensions";
 import styles from "./Library.module.css";
@@ -35,6 +37,15 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
   const extensions = useAudioExtensions();
   const [step, setStep] = useState<Step>(request.kind === "paths" ? { kind: "checking", count: request.paths.length } : { kind: "choose" });
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<InspectedAudio["refused"]>([]);
+  /** The dialog can close while files are copied: the answer is a notice then. */
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const inspect = async (paths: string[]) => {
     const audio = audioPaths(paths, extensions);
@@ -44,6 +55,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       return;
     }
     setError(null);
+    setRefused([]);
     setStep({ kind: "checking", count: audio.length });
     const result = await actions.library.inspectAudio(audio);
     if (!result.ok) {
@@ -51,7 +63,8 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       setStep({ kind: "choose" });
       return;
     }
-    setStep({ kind: "review", rows: planImport(result.value, library) });
+    setRefused(result.value.refused);
+    setStep(result.value.files.length > 0 ? { kind: "review", rows: planImport(result.value.files, library) } : { kind: "choose" });
   };
 
   useEffect(() => {
@@ -84,11 +97,12 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     if (!result.ok) {
       setError(l.failedImport);
       setStep({ kind: "review", rows: step.rows });
+      if (!open.current) actions.ui.toast({ message: l.failedImport, tone: "danger" });
       return;
     }
-    const imported = (result.value.imported ?? []).filter((item) => !item.duplicate).length || toImport;
-    actions.ui.toast({ message: l.done(imported), tone: "success" });
-    onClose();
+    const imported = (result.value.imported ?? []).filter((item) => !item.duplicate).length;
+    actions.ui.toast(imported > 0 ? { message: l.done(imported), tone: "success" } : { message: l.nothing, tone: "neutral" });
+    if (open.current) onClose();
   };
 
   const setTarget = (index: number, value: string) => {
@@ -102,12 +116,13 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       size="lg"
       onClose={onClose}
       title={l.title}
-      description={step.kind === "choose" ? l.chooseBody : step.kind === "checking" ? undefined : l.reviewBody}
+      description={{ choose: l.chooseBody, checking: undefined, review: l.reviewBody, importing: l.importingBody }[step.kind]}
       footer={
         step.kind === "review" || step.kind === "importing" ? (
           <>
+            {/* The engine cannot stop a copy it has begun: closing leaves it going, and says so. */}
             <Button variant="ghost" onClick={onClose}>
-              {t.common.cancel}
+              {step.kind === "importing" ? l.keepWorking : t.common.cancel}
             </Button>
             <Button variant="primary" loading={step.kind === "importing"} onClick={() => void submit()}>
               {toImport > 0 ? l.submit(toImport) : t.common.close}
@@ -161,6 +176,27 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
             );
           })}
         </ul>
+      )}
+      {refused.length > 0 && (
+        <section className={styles.refused} aria-label={l.refusedTitle(refused.length)}>
+          <p className={styles.importName}>{l.refusedTitle(refused.length)}</p>
+          <ul className={styles.importList} role="list">
+            {refused.map(({ path, reason }) => {
+              const known = audioRefusal(reason);
+              return (
+                <li key={path} className={styles.importRow}>
+                  <span className={styles.importIcon}>
+                    <Icon icon={CircleAlert} size={16} />
+                  </span>
+                  <div className={styles.importText}>
+                    <span className={styles.importName}>{fileName(path) ?? path}</span>
+                    <span className={styles.importReason}>{known ? l.refusals[known] : reason}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       {error && (
         <p className={styles.formError} role="alert">

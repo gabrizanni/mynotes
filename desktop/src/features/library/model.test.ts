@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import type { AudioInspection, Library, LibraryLesson } from "../../rpc";
-import { audioPaths, deriveLibrary, importItems, normalize, parseTarget, planImport, targetValue, type LibraryFilters, type LibrarySchedule } from "./model";
+import { audioPaths, audioRefusal, deriveLibrary, followItem, importItems, normalize, parseTarget, planImport, targetValue, type LibraryFilters, type LibrarySchedule } from "./model";
 
 const none: LibraryFilters = { q: "", course: null, unassigned: false, hidden: false };
 
@@ -25,6 +25,27 @@ describe("Library view-model", () => {
     expect(model.items.map((item) => item.lectureId)).toEqual(["STAT-L07", "CORPFIN-L03", "MICRO-L04", "DIRCOM-L02", "STAT-L06"]);
     expect(model.items[0]).toMatchObject({ courseName: "Statistics", lessonNumber: 7, transcription: "RUNNING", duration: 5521.6 });
     expect(model.items.find((item) => item.lectureId === "STAT-L06")).toMatchObject({ transcription: "COMPLETED", imported: false });
+  });
+
+  it("follows an item through a new id, and lets go of one that is gone", async () => {
+    const { library, courses } = await libraryFor("workspace");
+    const { items } = deriveLibrary(library, courses, none, schedule);
+    const shown = items.find((item) => item.recordings.length > 0);
+    if (!shown) throw new Error("fixture changed");
+    const others = items.filter((item) => item !== shown);
+    const renamed = { ...shown, id: "another-id" };
+    expect(followItem([...others, renamed], shown)).toBe(renamed);
+    expect(followItem([renamed, { ...others[0], id: shown.id } as typeof shown], shown)?.id).toBe(shown.id);
+    expect(followItem(others, shown)).toBeNull();
+    expect(followItem(items, null)).toBeNull();
+  });
+
+  it("knows the engine's reasons for refusing a file, and no others", () => {
+    expect(audioRefusal("File audio non trovato: /srv/in/a.m4a")).toBe("missing");
+    expect(audioRefusal("Il file è ancora in copia o è stato modificato da poco. Attendi e riprova.")).toBe("settling");
+    expect(audioRefusal("Scegli un file audio, non una cartella")).toBe("folder");
+    expect(audioRefusal("Scegli un file audio locale, non un collegamento")).toBe("link");
+    expect(audioRefusal("Disco pieno")).toBeNull();
   });
 
   it("filters by course, by Needs a course and by Hidden, and counts each", async () => {
