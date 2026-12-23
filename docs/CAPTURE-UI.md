@@ -64,6 +64,15 @@ richiesta: i lavori restano registrati nel workspace, quindi non serve tenere
 aperta una connessione. Solo la preparazione locale delle fonti usa
 `mynotes prepare --transcript`.
 
+## Lettore della trascrizione
+
+**Leggi e cerca…**, nella pagina della lezione, mostra il TXT salvato: minutaggi,
+voci e passaggi incerti quando il file li contiene, altrimenti solo il testo. La
+ricerca parte da due caratteri, ignora maiuscole e accenti e scorre i risultati
+(⌘F, ⌘G, ⇧⌘G). Se la registrazione di origine è sul Mac, un clic sul minutaggio
+la ascolta da quel punto. Il lettore non modifica il file; oltre 8 MB mostra la
+prima parte e rimanda al TXT.
+
 ## Importazione e sorgenti audio
 
 Selezione file e trascinamento aprono lo stesso modulo: verifica audio/durata,

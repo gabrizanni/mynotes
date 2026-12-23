@@ -5,8 +5,8 @@ import Combine
 import UniformTypeIdentifiers
 
 private enum LessonSheet: Identifiable {
-    case metadata, notes, linkAudio, linkText, manage, rename(CaptureRecording), renameTranscript(CaptureTranscript), associate(CaptureRecording), eventAssociation(CaptureEvent), edit(CaptureEvent), files([URL])
-    var id: String { switch self { case .metadata: return "metadata"; case .notes: return "notes"; case .linkAudio: return "linkAudio"; case .linkText: return "linkText"; case .manage: return "manage"; case .rename(let x): return "rename:" + x.id; case .renameTranscript(let x): return "transcript:" + x.id; case .associate(let x): return "associate:" + x.id; case .eventAssociation(let x): return "event-association:" + x.id; case .edit(let x): return "edit:" + x.id; case .files: return "files" } }
+    case metadata, notes, transcript(String), linkAudio, linkText, manage, rename(CaptureRecording), renameTranscript(CaptureTranscript), associate(CaptureRecording), eventAssociation(CaptureEvent), edit(CaptureEvent), files([URL])
+    var id: String { switch self { case .metadata: return "metadata"; case .notes: return "notes"; case .transcript(let path): return "read:" + path; case .linkAudio: return "linkAudio"; case .linkText: return "linkText"; case .manage: return "manage"; case .rename(let x): return "rename:" + x.id; case .renameTranscript(let x): return "transcript:" + x.id; case .associate(let x): return "associate:" + x.id; case .eventAssociation(let x): return "event-association:" + x.id; case .edit(let x): return "edit:" + x.id; case .files: return "files" } }
 }
 
 struct WorkspaceLessonDetail: View {
@@ -124,8 +124,9 @@ struct WorkspaceLessonDetail: View {
                         HStack {
                             Text("Trascrizione").font(.headline)
                             Spacer()
-                            Button("Apri completa", systemImage: "arrow.up.right") { model.openFile(path) }.controlSize(.small)
+                            Button("Leggi e cerca…", systemImage: "text.magnifyingglass") { sheet = .transcript(path) }.controlSize(.small)
                             Menu {
+                                Button("Apri completa") { model.openFile(path) }
                                 Button("Mostra nel Finder") { model.revealFile(path) }
                                 if let item = lesson.transcripts.first(where: { $0.path == path }) {
                                     Button("Rinomina trascrizione…") { sheet = .renameTranscript(item) }
@@ -144,7 +145,7 @@ struct WorkspaceLessonDetail: View {
                     .task(id: path) {
                         transcript = ""
                         let value = await Task.detached { () -> String in
-                            guard let handle = FileHandle(forReadingAtPath: path) else { return "Il file non è disponibile. Usa Apri completa per verificarlo." }
+                            guard let handle = FileHandle(forReadingAtPath: path) else { return "Il file non è disponibile. Usa Apri completa dal menu per verificarlo." }
                             defer { try? handle.close() }
                             let data = (try? handle.read(upToCount: 80_000)) ?? Data()
                             return String(decoding: data, as: UTF8.self)
@@ -174,6 +175,9 @@ struct WorkspaceLessonDetail: View {
         .sheet(item: $sheet) { kind in
             switch kind {
             case .notes: NotesGenerateView(notes: notes, capture: model, writer: writer, course: lesson.courseCode, preselected: [lesson.id])
+            case .transcript(let path):
+                TranscriptReaderView(capture: model, title: lesson.registry?.number.map { "Lezione \($0) · \(lesson.title)" } ?? lesson.title, path: path,
+                                     audio: path == lesson.transcriptPath ? lesson.audio.first { $0.id == lesson.transcriptAudioID && $0.audioAvailable != false } : nil)
             case .metadata: LessonMetadataEditor(model: model, lessonID: lesson.id)
             case .linkAudio: LessonLinkEditor(model: model, lessonID: lesson.id, transcriptMode: false)
             case .linkText: LessonLinkEditor(model: model, lessonID: lesson.id, transcriptMode: true)
@@ -317,7 +321,7 @@ private final class PreparedAudio: @unchecked Sendable {
     func toggle() {
         if let player {
             if player.isPlaying { player.pause(); playing = false }
-            else { if position >= duration { player.currentTime = 0 }; playing = player.play() }
+            else { if position >= duration { player.currentTime = 0 }; playing = play() }
             return
         }
         guard !loading else { return }
@@ -329,13 +333,25 @@ private final class PreparedAudio: @unchecked Sendable {
                 guard !Task.isCancelled, generation == expected else { return }
                 player = prepared.player; player?.delegate = self
                 player?.currentTime = position; loading = false
-                playing = player?.play() ?? false
+                playing = play()
                 if !playing { failure = "Impossibile riprodurre l’audio. Aprilo con QuickTime dal menu." }
             } catch {
                 guard !Task.isCancelled, generation == expected else { return }
                 loading = false; failure = "Anteprima non disponibile. Apri l’audio con QuickTime dal menu."
             }
         }
+    }
+    // The lesson page and the transcript reader each have a player: only one is heard.
+    private static weak var audible: AudioPlayback?
+    private func play() -> Bool {
+        if Self.audible !== self { Self.audible?.stop() }
+        Self.audible = self
+        return player?.play() ?? false
+    }
+    func play(from value: Double) {
+        // Some recordings have no known length until they are loaded.
+        seek(duration > 0 ? min(value, max(0, duration - 0.1)) : value)
+        if !playing { toggle() }
     }
     func seek(_ value: Double) { player?.currentTime = value; position = value }
     func tick() { position = player?.currentTime ?? 0; playing = player?.isPlaying == true }
@@ -348,10 +364,14 @@ private final class PreparedAudio: @unchecked Sendable {
     }
 }
 
-private struct WorkspaceAudioPlayer: View {
+/// A request to play from a moment; asking twice for the same moment is two requests.
+struct AudioSeek: Equatable { let id = UUID(); let seconds: Double }
+
+struct WorkspaceAudioPlayer: View {
     @StateObject private var playback: AudioPlayback
+    private let seek: AudioSeek?
     private let timer = Timer.publish(every: 0.3, on: .main, in: .common).autoconnect()
-    init(url: URL, duration: Double) { _playback = StateObject(wrappedValue: AudioPlayback(url: url, duration: duration)) }
+    init(url: URL, duration: Double, seek: AudioSeek? = nil) { self.seek = seek; _playback = StateObject(wrappedValue: AudioPlayback(url: url, duration: duration)) }
     var body: some View {
         if let failure = playback.failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
         else {
@@ -364,6 +384,7 @@ private struct WorkspaceAudioPlayer: View {
                 Slider(value: Binding(get: { playback.position }, set: { playback.seek($0) }), in: 0...max(1, playback.duration)).accessibilityLabel("Posizione audio")
                 Text(Duration.seconds(playback.duration).formatted(.time(pattern: .minuteSecond))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }.onReceive(timer) { _ in if playback.playing { playback.tick() } }.onDisappear { playback.stop() }
+                .onChange(of: seek) { _, value in if let value { playback.play(from: value.seconds) } }
         }
     }
 }

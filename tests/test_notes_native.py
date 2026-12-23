@@ -235,6 +235,24 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
             precondition(model.phase == .ready && !model.canStart && model.error?.isEmpty == false)
             print(model.error!)
 
+        case "transcript":
+            let written = try TranscriptDocument.load(root + "/written.txt")
+            precondition(written.hasTimings && !written.truncated && written.lines.map(\.stamp) == [nil, "0:01", "1:01:01", nil, nil], written.lines.description)
+            precondition(written.lines[1].seconds == 1 && written.lines[1].speaker == "SPEAKER_00" && written.lines[1].voice == "Voce 1" && written.lines[1].uncertain && written.lines[1].text == "Perché la scorta: serve")
+            precondition(written.lines[2].speaker == nil && !written.lines[2].uncertain && written.lines[2].text == "Il lead time")
+            precondition(written.lines[3].text == "Nota: scritta a mano" && written.lines[3].speaker == nil, "Words typed by the person stay as they are")
+            precondition(written.lines[4].text == "senza tempo")
+            precondition(written.matches("PERCHE") == [1] && written.matches("scort") == [1] && written.matches("s") == [] && written.matches(" ") == [] && written.matches("assente") == [])
+            precondition(TranscriptDocument.ranges(of: "aba", in: "ababa ABA").count == 2)
+
+            let sentence = "Una frase abbastanza lunga da contare davvero. ", long = String(repeating: sentence, count: 200)
+            let single = TranscriptDocument(long)
+            precondition(single.lines.count > 5 && !single.hasTimings && single.lines.map(\.text).joined(separator: " ") == long.trimmingCharacters(in: .whitespaces))
+            precondition(TranscriptDocument("").lines.isEmpty && TranscriptDocument("[non un tempo] testo").lines[0].text == "[non un tempo] testo")
+            let old = try TranscriptDocument.load(root + "/latin.txt")
+            precondition(old.lines.map(\.text) == ["Perché"])
+            do { _ = try TranscriptDocument.load(root + "/absent.txt"); preconditionFailure() } catch {}
+
         case "shapes":
             func result(_ text: String) throws -> NotesOutcome { NotesOutcome(try JSONDecoder().decode(NotesResult.self, from: Data(text.utf8))) }
             let mixed = try result(#"{"status":"COMPLETED_WITH_WARNINGS","batch_id":"B","lectures":["DEMO-L01","DEMO-L02"],"warnings":["plain text",{"code":"X","message":"Check the formula"},{"lecture_id":"DEMO-L02","code":"Y","reason":"Check the table"},{"lecture_id":"DEMO-L02","code":"Y","reason":"Check the table"},{"code":"ONLY_CODE"}],"publication":{"status":"PUBLISHED","output":"/tmp/a.docx","conflicts":{}}}"#)
@@ -267,7 +285,7 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
 
 @pytest.fixture(scope='module')
 def driver(tmp_path_factory):
-    return compile_driver(tmp_path_factory.mktemp('notes-driver'), DRIVER, 'NotesEngine.swift', 'NotesModels.swift', 'NotesModel.swift', 'NotesHistory.swift')
+    return compile_driver(tmp_path_factory.mktemp('notes-driver'), DRIVER, 'NotesEngine.swift', 'NotesModels.swift', 'NotesModel.swift', 'NotesHistory.swift', 'TranscriptDocument.swift')
 
 
 def test_one_generation_is_delivered_and_a_double_click_starts_nothing(tmp_path, monkeypatch, driver):
@@ -333,6 +351,19 @@ def test_a_second_window_follows_the_running_job(tmp_path, monkeypatch, driver):
 
 def test_word_versions_can_be_undone_and_restored(tmp_path, monkeypatch, driver):
     NotesSandbox(tmp_path, monkeypatch).run(driver, 'history')
+
+
+def test_transcript_reader_keeps_words_and_reads_timings(tmp_path, monkeypatch, driver):
+    from mynotes.asr import timestamp, write_transcript_text
+    sandbox = NotesSandbox(tmp_path, monkeypatch)
+    segments = [{'start': timestamp(1), 'end': timestamp(4), 'speaker': 'SPEAKER_00', 'uncertainty_codes': ['LOW_AGREEMENT'], 'text': 'Perché la scorta: serve'},
+                {'start': timestamp(3661), 'end': timestamp(3670), 'text': 'Il lead time'},
+                {'text': 'segnaposto', 'timestamp_unavailable': True}]
+    path = tmp_path / 'written.txt'
+    write_transcript_text(path, {'timestamp_quality': 'indicative', 'segments': segments})
+    path.write_text(path.read_text().replace('UNKNOWN: segnaposto', 'Nota: scritta a mano\n\nUNKNOWN: senza tempo'))
+    (tmp_path / 'latin.txt').write_bytes('Perché'.encode('latin-1'))
+    sandbox.run(driver, 'transcript')
 
 
 def test_engine_problems_are_reported(tmp_path, monkeypatch, driver):
