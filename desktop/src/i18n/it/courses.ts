@@ -148,6 +148,9 @@ export const courses: Messages["courses"] = {
     save: "Salva il profilo",
     saved: "Profilo salvato.",
     saveError: "Il profilo non è stato salvato. Riprova.",
+    changedElsewhere: "Questo corso è cambiato altrove. Quello che hai scritto è ancora qui, non ancora salvato: controllalo, poi salva.",
+    clashes: (fields: string) => `Cambiato anche altrove: ${fields}. Se salvi, resta la tua versione.`,
+    useOther: "Usa l'altra versione",
   },
   files: {
     intro: "Dove sono i file del corso. MyNotes li legge e non li sposta mai.",

@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNow } from "../../app/useNow";
 import { useT } from "../../i18n";
 import { setupDetailSchema, type Config, type RpcClient } from "../../rpc";
+import { courseRevision, saveCourse } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "../../state";
 import { chosenModel } from "../../state/slices/settings";
 import {
@@ -32,7 +33,11 @@ import { prepareAssistant } from "./assistantSetup";
 export interface QueueState {
   running: OpId | null;
   error: string | null;
+  /** The save was refused because the course changed elsewhere; trying again reads it first. */
+  changed?: boolean;
 }
+
+class CourseChanged extends Error {}
 
 export interface OnboardingController {
   step: StepId;
@@ -130,24 +135,21 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         if (exitCode !== 0 || !code) throw new Error("course");
         return code;
       }
-      // `course edit` replaces the whole course: start from the saved one, change our fields only.
+      // Start from the saved course, change our fields only.
       const { data } = await rpc.call("config.get");
       const current = (data.courses ?? []).find((course) => course.code === op.code) ?? { code: op.code };
       const settings = op.payload.settingsJson;
-      const { exitCode } = await rpc.call("course.edit", {
-        code: op.code,
-        course: {
-          ...current,
-          name: op.payload.name,
-          kind: settings.kind,
-          languages: settings.languages,
-          assessment: settings.assessment,
-          difficult_topics: settings.difficult_topics,
-          style: settings.style,
-          ...(op.payload.contextAnswer ? { context: op.payload.contextAnswer } : {}),
-        },
-      });
-      if (exitCode !== 0) throw new Error("course");
+      const course = {
+        ...current,
+        name: op.payload.name,
+        kind: settings.kind,
+        languages: settings.languages,
+        assessment: settings.assessment,
+        difficult_topics: settings.difficult_topics,
+        style: settings.style,
+        ...(op.payload.contextAnswer ? { context: op.payload.contextAnswer } : {}),
+      };
+      if ((await saveCourse(rpc, op.code, course, courseRevision(data, op.code))) === "changed") throw new CourseChanged();
       return op.code;
     }
   }
@@ -227,9 +229,9 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
         setQueue({ running: null, error: null });
         if (op.id === "course") void actions.config.refresh();
       },
-      () => {
+      (error: unknown) => {
         inFlight.current = null;
-        setQueue({ running: null, error: op.id });
+        setQueue({ running: null, error: op.id, changed: error instanceof CourseChanged });
       },
     );
   }, [commandReady, pending, queue.error, rpc, update, actions]);

@@ -6,6 +6,7 @@ import { Banner, Button, ChoiceList, Disclosure, Icon, Sheet, StageStepper, Step
 import { cx } from "../../../design/cx";
 import { useI18n } from "../../../i18n";
 import type { Job } from "../../../rpc";
+import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
 import { useActions, useAppState, useRpc } from "../../../state";
 import type { StageTiming } from "../../../state/slices/jobs";
@@ -59,7 +60,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const config = useAppState((state) => state.config.config);
   const course = useMemo(() => courseRecord(config, courseCode), [config, courseCode]);
   const courseName = typeof course?.name === "string" ? course.name : courseCode;
-  const assistant = assistantName(config?.providers?.default);
+  const assistant = assistantName(roleProvider(config, "notes"));
   const numbers = useMemo(() => lectureIds.map(lessonNumberOf).filter((n): n is number => n !== null).sort((a, b) => a - b), [lectureIds]);
   const lessons = t.lesson.lessonsLabel(numbers);
   const lectureKey = lectureIds.join(",");
@@ -68,6 +69,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const [options, setOptions] = useState<GenerateOptions>(DEFAULT_OPTIONS);
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(() => reviewFirst(course));
+  const [savingReview, setSavingReview] = useState(false);
   const [contextError, setContextError] = useState(false);
   const shown = useRef({ open, jobId });
   shown.current = { open, jobId };
@@ -132,12 +134,19 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const onReviewChange = async (next: boolean) => {
     if (!course) return;
     setReview(next);
+    setSavingReview(true); // A second choice waits for the revision this one makes.
     try {
-      await rpc.call("course.edit", { code: courseCode, course: withPublicationMode(course, next) });
-      await actions.config.refresh();
+      const result = await saveCourse(rpc, courseCode, withPublicationMode(course, next), courseRevision(config, courseCode));
+      if (result === "changed") {
+        setReview(!next);
+        actions.ui.toast({ message: g.reviewFirstChanged, tone: "warning" });
+      }
+      await actions.config.refresh(); // The toggle follows the course as it is now.
     } catch {
       setReview(!next);
       actions.ui.toast({ message: g.reviewFirstError, tone: "danger" });
+    } finally {
+      setSavingReview(false);
     }
   };
 
@@ -221,7 +230,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         contextError={contextError}
         review={review}
         onReviewChange={(next) => void onReviewChange(next)}
-        reviewDisabled={!course}
+        reviewDisabled={!course || savingReview}
         courseCode={courseCode}
       />
     );

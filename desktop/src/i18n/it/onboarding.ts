@@ -77,6 +77,7 @@ export const onboarding: Messages["onboarding"] = {
     state: { done: "Fatto", running: "In corso", waiting: "In attesa" },
     auto: "Questa pagina prosegue da sola.",
     saveFailed: "Le tue risposte non sono ancora salvate.",
+    courseChanged: "Il corso è cambiato altrove, quindi le tue risposte non sono ancora salvate. Sono ancora qui: riprova per salvarle.",
   },
 
   language: {

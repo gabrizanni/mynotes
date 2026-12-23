@@ -16,7 +16,7 @@ import { dayOffset, resolveFixtures, shiftDates, type Json } from "./fixtures";
 import { mockJobs, type JsonObject } from "./mockJobs";
 import { createLibraryMock } from "./mockLibrary";
 import { createNotesMock } from "./mockNotes";
-import { onboardingMockHandlers } from "./onboardingMock";
+import { configView, onboardingMockHandlers } from "./onboardingMock";
 
 export interface MockOptions {
   scenario: string;
@@ -72,7 +72,8 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
   const emit = (method: string, params: Json) => {
     const topic = method.endsWith(".changed") ? method.slice(0, -".changed".length) : null;
     revision += 1;
-    const payload: Json = topic && WATCH_TOPICS.has(topic) ? { topic, hash: `mock-${revision}`, data: params } : params;
+    const data = topic === "config" && isObject(params) ? configView(params) : params;
+    const payload: Json = topic && WATCH_TOPICS.has(topic) ? { topic, hash: `mock-${revision}`, data } : params;
     for (const listener of listeners) listener(method, structuredClone(payload));
   };
   const later = (ms: number, run: () => void) => {
@@ -111,10 +112,16 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       const snapshots: JsonObject = {};
       for (const topic of asked) {
         const method = WATCH_TOPICS.get(topic);
-        const data = method ? envelopeData(method) : null;
+        const saved = method ? envelopeData(method) : null;
+        const data = saved && topic === "config" ? configView(saved) : saved;
         if (method) snapshots[topic] = data ? { topic, hash: `mock-${revision}`, data } : { topic, hash: "", data: null, error: { message: "No snapshot" } };
       }
       return { topics: [...asked].sort(), snapshots };
+    },
+
+    "config.get": () => {
+      const saved = envelopeData("config.get");
+      return { exitCode: 0, data: saved ? configView(saved) : null };
     },
 
     "capture.start": () => {

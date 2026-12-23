@@ -1,5 +1,8 @@
 {
   "exitCode": 0,
-  "data": null,
-  "text": "Course configuration saved: edit."
+  "data": {
+    "status": "SAVED",
+    "code": "STAT",
+    "revision": "mock-1"
+  }
 }

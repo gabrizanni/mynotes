@@ -168,6 +168,7 @@ export const lesson = {
     reviewFirst: "Review before updating Word",
     reviewFirstHint: "Applies to every lesson of this course.",
     reviewFirstError: "The setting couldn't be saved. Try again.",
+    reviewFirstChanged: "This course changed somewhere else, so your choice wasn't saved. Check it and choose again.",
     more: "More options",
     moreSummary: "Instructions, images, focus",
     instructions: "Extra instructions",

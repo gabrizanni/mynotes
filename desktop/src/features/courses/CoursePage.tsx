@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { Button, EmptyState, PageHeader, StatusChip, TabNav, Table, type TableColumn } from "../../components";
 import { useI18n } from "../../i18n";
+import { courseRevision } from "../../rpc/courses";
 import { COURSE_TABS, routeToHash, useActions, type Route } from "../../state";
 import { GenerateSheet } from "../lesson";
 import { courseLessons, courseList, courseRecord, nextLessonOf, type LessonRow } from "./model";
@@ -20,7 +21,7 @@ export function CoursePage({ route }: { route: Extract<Route, { name: "course" }
   const courses = useCoursesInput();
   const { input } = courses;
   const known = courseList(input).find((course) => course.code === route.code);
-  const record = courseRecord(input.config, route.code);
+  const record = useMemo(() => courseRecord(input.config, route.code), [input.config, route.code]);
   const rows = useMemo(() => courseLessons(route.code, input), [route.code, input]);
 
   if (!known) {
@@ -57,7 +58,7 @@ export function CoursePage({ route }: { route: Extract<Route, { name: "course" }
         {route.tab === "lessons" && <LessonsTab code={route.code} name={known.name} rows={rows} />}
         {route.tab === "notes" && <NotesTab code={route.code} name={known.name} record={record} courses={courses} />}
         {route.tab === "style" && <StyleTab code={route.code} />}
-        {route.tab === "profile" && <ProfileTab code={route.code} record={record} />}
+        {route.tab === "profile" && <ProfileTab code={route.code} record={record} revision={courseRevision(input.config, route.code)} />}
         {route.tab === "files" && <FilesTab code={route.code} record={record} />}
       </div>
     </>

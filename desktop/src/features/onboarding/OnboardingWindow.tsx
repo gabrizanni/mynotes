@@ -78,7 +78,7 @@ function AlmostThere() {
       {setup.phase === "waiting" && <Banner tone="info">{t.onboarding.setup.waitingBody}</Banner>}
       {queue.error !== null && (
         <Banner tone="danger" action={{ label: t.common.retry, onSelect: retryQueue }}>
-          {w.saveFailed}
+          {queue.changed ? w.courseChanged : w.saveFailed}
         </Banner>
       )}
       <section aria-labelledby="wait-checklist" aria-live="polite">

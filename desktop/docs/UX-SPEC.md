@@ -72,6 +72,7 @@
 - **Notes tab, notebook card:** Open notebook, plus a NOTA AI tip.
 - **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`).
 - **Profile tab:** the step-6 form, saved via `course edit CODE --file`.
+- **A course changed elsewhere:** every `course.edit` sends the revision it read (`expectedRevision`). A refused save keeps what was typed, shows the new answers in the other fields and asks to save again; an answer changed in both places is named, with "Use the other version".
 - **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`).
 
 **Lesson detail**
@@ -79,6 +80,8 @@
 - **Main column, audio player:** play, ±15 s, speed 1×/1.5×/2×, and keys Space/←/→. Alternative recordings are listed with "Use for transcription".
 - **Main column, transcript:** ⌘F search with match count and ↑/↓, timestamps that seek the audio, and "Open full TXT".
 - **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (PDFs with page counts, "Notebook section *Lezione 3* found"), and recording metadata.
+- **Removed:** "Remove lesson" offers Undo in its notice. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
+- **File names:** saving asks which files to rename only when the title or the number changed.
 - **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe".
 
 **Calendar**
@@ -88,7 +91,8 @@
 - Local edits come with "Restore from calendar".
 
 **Library**
-- Search and filters (course, Needs a course, Hidden).
+- Search and filters (course, Needs a course, Hidden). Hidden lists removed lessons, each with "Restore lesson".
+- Lessons still to come go last, soonest first.
 - Drag audio anywhere to import: `inspect-audio`, then pick a target per file, then `import-audio`.
 - "Verify files" runs `verify-library`.
 
@@ -232,7 +236,7 @@ Full palette, measured contrast and token notes: [`DESIGN-TOKENS.md`](DESIGN-TOK
 | Notes | AWAITING_APPROVAL → To review · PAUSED_* → Paused · COMPLETED_WITH_WARNINGS → Ready, check | warning |
 | Notes | PERSONAL_CONTENT_CONFLICT / NEEDS_REVIEW → Needs you | danger |
 | Transcription | QUEUED → In queue · RUNNING → Transcribing · COMPLETED → Transcribed · FAILED/NEEDS_REVIEW/OUTDATED → To check · WAITING → Audio not ready | by meaning |
-| Recording | SCHEDULED · RECORDING (live) · EXPORTING → Saving · COMPLETED → Recorded · PARTIAL · MISSED · FAILED · CONFLICT → Time clash | by meaning |
+| Recording | SCHEDULED · RECORDING (live) · EXPORTING → Saving · COMPLETED → Recorded · PARTIAL · MISSED (only once the lesson has ended) · FAILED · CONFLICT → Time clash | by meaning |
 | Assistant | missing → Not installed · incompatible → Update needed · login_required → Sign in · unverified → Not checked · ready → Ready | by meaning |
 
 ## 5. Microcopy rules and glossary

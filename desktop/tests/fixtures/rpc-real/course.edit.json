@@ -1,5 +1,8 @@
 {
   "exitCode": 0,
-  "data": null,
-  "text": "Course configuration saved: edit.\n"
+  "data": {
+    "status": "SAVED",
+    "code": "SYNTHETICSYS",
+    "revision": "0d9a53534474924f531da61a8f3fcc65e75be8b9eab36c7ef169e4ef681a0d37"
+  }
 }

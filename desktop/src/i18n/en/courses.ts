@@ -146,6 +146,9 @@ export const courses = {
     save: "Save profile",
     saved: "Profile saved.",
     saveError: "The profile couldn't be saved. Try again.",
+    changedElsewhere: "This course changed somewhere else. What you typed is still here, not saved yet: check it, then save.",
+    clashes: (fields: string) => `Changed there too: ${fields}. Saving keeps your version.`,
+    useOther: "Use the other version",
   },
   files: {
     intro: "Where this course's files live. MyNotes reads them and never moves them.",

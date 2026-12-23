@@ -76,6 +76,7 @@ export const onboarding = {
     state: { done: "Done", running: "In progress", waiting: "Waiting" },
     auto: "This page continues on its own.",
     saveFailed: "Your answers didn't save yet.",
+    courseChanged: "Your course changed somewhere else, so your answers didn't save yet. They're still here: try again to save them.",
   },
 
   language: {

@@ -23,12 +23,13 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { courseLessons } from "../../src/features/courses/model";
+import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
 import { deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
+import { courseRevision, saveCourse } from "../../src/rpc/courses";
 import { RpcCode, RpcError } from "../../src/rpc/errors";
 import { runJob, untilJobFinished } from "../../src/rpc/jobs";
 import { backendDate, localDay } from "../../src/rpc/lessons";
@@ -185,14 +186,19 @@ async function waitFor<T>(probe: () => T | undefined, limitMs: number): Promise<
   return probe();
 }
 
-beforeAll(async () => {
-  fixture = buildEnvironment(serveCheckout());
-  transport = createStdioTransport({
+/** One `mynotes serve` on the fixture workspace, like one window of the app. */
+function startServer(): StdioTransport {
+  return createStdioTransport({
     command: fixture.python,
     args: ["-I", "-X", "utf8", "-m", "mynotes", "serve", "--stdio", "--workspace", fixture.workspace],
     env: fixture.env,
     callTimeoutMs: 90_000,
   });
+}
+
+beforeAll(async () => {
+  fixture = buildEnvironment(serveCheckout());
+  transport = startServer();
   transport.subscribe((method, params) => {
     const list = seen.get(method) ?? [];
     list.push(params);
@@ -620,6 +626,68 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await app.actions.library.restoreLesson(removed)).toEqual({ ok: true, value: { kind: "restored" } });
       expect(row(removed)?.hidden).toBe(false);
     });
+  });
+
+  describe("two windows on one workspace", () => {
+    let secondTransport: StdioTransport;
+    let second: RpcClient;
+
+    beforeAll(async () => {
+      secondTransport = startServer();
+      second = createRpcClient(secondTransport);
+      await second.call("system.hello", { protocol: 1 });
+    }, 120_000);
+    afterAll(async () => {
+      expect(await secondTransport?.shutdown(), secondTransport?.stderr()).toBe(0);
+    });
+
+    /** The course as a window reads it: the record and the revision that belongs to it. */
+    const read = async (client: RpcClient) => {
+      const { data } = await client.call("config.get");
+      const record = courseRecord(data, courseCode);
+      const revision = courseRevision(data, courseCode);
+      if (!record || !revision) throw new Error("no course or no revision");
+      return { record, revision };
+    };
+
+    it("course.edit: the second save is refused, then lands on top of the first", async () => {
+      const here = await read(rpc);
+      const there = await read(second);
+      expect(there.revision).toBe(here.revision);
+      const typed = { ...profileDraft(here.record), examUnknown: false, assessment: "Oral exam" };
+
+      expect(await saveCourse(second, courseCode, applyProfile(there.record, { ...profileDraft(there.record), name: "Renamed elsewhere" }), there.revision)).toBe("saved");
+      expect(await saveCourse(rpc, courseCode, applyProfile(here.record, typed), here.revision)).toBe("changed");
+      const now = await read(rpc);
+      expect(now.record).toMatchObject({ name: "Renamed elsewhere", assessment: here.record.assessment });
+
+      // What the Profile tab does with the refusal: the new answers, under what was typed.
+      const form = rebaseProfile({ base: profileDraft(here.record), draft: typed, clashes: [] }, profileDraft(now.record));
+      expect(form).toMatchObject({ draft: { name: "Renamed elsewhere", assessment: "Oral exam" }, clashes: [] });
+      expect(await saveCourse(rpc, courseCode, applyProfile(now.record, form.draft), now.revision)).toBe("saved");
+      expect((await read(second)).record).toMatchObject({ name: "Renamed elsewhere", assessment: "Oral exam" });
+    });
+
+    it("course.edit: the review choice has the same check, and answers the next revision", async () => {
+      const { record, revision } = await read(rpc);
+      const { data } = await second.call("course.edit", { code: courseCode, course: withPublicationMode(record, true), expectedRevision: revision });
+      expect(data).toEqual({ status: "SAVED", code: courseCode, revision: (await read(rpc)).revision });
+      expect(await saveCourse(rpc, courseCode, withPublicationMode(record, false), revision)).toBe("changed");
+      expect((await read(rpc)).record.publication).toMatchObject({ mode: "review" });
+    });
+
+    it("the config topic carries the revision of the other window's save", async () => {
+      const changed = new Promise<string | undefined>((done) => {
+        const stop = rpc.on("config.changed", ({ data }) => {
+          stop();
+          done(courseRevision(data ?? null, courseCode));
+        });
+      });
+      await rpc.call("watch.subscribe", { topics: ["config"] });
+      const { record, revision } = await read(second);
+      expect(await saveCourse(second, courseCode, { ...record, context: "Synthetic context" }, revision)).toBe("saved");
+      expect(await changed).toBe((await read(second)).revision);
+    }, 60_000);
   });
 
   it("seeded a workspace with a course and a finished job", () => {

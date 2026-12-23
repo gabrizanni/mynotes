@@ -1,29 +1,53 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
-import { Button, Select, TagInput, TextArea, TextField, Toggle } from "../../components";
+import { Banner, Button, Select, TagInput, TextArea, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
+import { saveCourse } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
-import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, validateProfile, type ProfileDraft } from "./model";
+import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, rebaseProfile, takeFields, validateProfile, type ProfileDraft, type ProfileField, type ProfileForm } from "./model";
 import styles from "./Courses.module.css";
 
+interface ProfileTabProps {
+  code: string;
+  record: Record<string, unknown> | null;
+  /** Of `record`: the engine refuses the save if the course changed after it. */
+  revision: string | undefined;
+}
+
 /** Profile tab: the onboarding course form, saved with `course edit --file` (whole record). */
-export function ProfileTab({ code, record }: { code: string; record: Record<string, unknown> | null }) {
+export function ProfileTab({ code, record, revision }: ProfileTabProps) {
+  const { t } = useI18n();
+  if (!record) return <div className={styles.skeletonPanel} aria-busy="true" aria-label={t.common.loading} />;
+  return <CourseProfileForm key={code} code={code} record={record} revision={revision} />;
+}
+
+function CourseProfileForm({ code, record, revision }: ProfileTabProps & { record: Record<string, unknown> }) {
   const { t } = useI18n();
   const p = t.courses.profile;
   const actions = useActions();
   const rpc = useRpc();
-  const initial = useMemo(() => (record ? profileDraft(record) : null), [record]);
-  const [draft, setDraft] = useState<ProfileDraft | null>(initial);
+  const saved = useMemo(() => profileDraft(record), [record]);
+  const [form, setForm] = useState<ProfileForm>({ base: saved, draft: saved, clashes: [] });
+  const [refused, setRefused] = useState(false);
   const [showError, setShowError] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setDraft(initial), [initial]);
+  // The course can change while it is edited here: another window, the CLI, the assistant.
+  useEffect(() => setForm((current) => (current.base === saved ? current : rebaseProfile(current, saved))), [saved]);
 
-  if (!draft || !record) return <div className={styles.skeletonPanel} aria-busy="true" aria-label={t.common.loading} />;
-
+  const { base, draft, clashes } = form;
   const error = validateProfile(draft);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
-  const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => setDraft({ ...draft, [key]: value });
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
+  const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => setForm((current) => ({ ...current, draft: { ...current.draft, [key]: value } }));
   const languages = NOTE_LANGUAGES.map((value) => ({ value, label: p.languages[value] }));
+  const labels: Record<ProfileField, string> = {
+    name: p.name,
+    lectureLanguage: p.lectureLanguage,
+    notesLanguage: p.notesLanguage,
+    kind: p.kind,
+    exam: p.exam,
+    topics: p.topics,
+    context: p.context,
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -33,14 +57,22 @@ export function ProfileTab({ code, record }: { code: string; record: Record<stri
     }
     setBusy(true);
     try {
-      await rpc.call("course.edit", { code, course: applyProfile(record, draft) });
+      const result = await saveCourse(rpc, code, applyProfile(record, draft), revision);
+      setRefused(result === "changed");
+      // Anything typed while it was saving is still to save.
+      if (result === "saved") setForm((current) => ({ ...current, base: draft, clashes: [] }));
       await actions.config.refresh();
-      actions.ui.toast({ message: p.saved, tone: "success" });
+      if (result === "saved") actions.ui.toast({ message: p.saved, tone: "success" });
     } catch {
       actions.ui.toast({ message: p.saveError, tone: "danger" });
     } finally {
       setBusy(false);
     }
+  };
+
+  const useOther = () => {
+    setForm((current) => ({ ...current, draft: takeFields(current.draft, current.base, current.clashes), clashes: [] }));
+    setRefused(false);
   };
 
   return (
@@ -58,6 +90,11 @@ export function ProfileTab({ code, record }: { code: string; record: Record<stri
       </div>
       <TagInput label={p.topics} hint={p.topicsHint} placeholder={p.topicsPlaceholder} optional value={draft.difficultTopics} onChange={(value) => set("difficultTopics", value)} />
       <TextArea label={p.context} hint={p.contextHint} optional rows={4} value={draft.context} onChange={(event) => set("context", event.target.value)} />
+      {(refused || clashes.length > 0) && (
+        <Banner tone="warning" action={clashes.length > 0 ? { label: p.useOther, onSelect: useOther } : undefined}>
+          {[p.changedElsewhere, clashes.length > 0 ? p.clashes(clashes.map((field) => labels[field]).join(", ")) : null].filter(Boolean).join(" ")}
+        </Banner>
+      )}
       <div className={styles.formActions}>
         <Button type="submit" variant="primary" loading={busy} disabled={!dirty}>
           {p.save}

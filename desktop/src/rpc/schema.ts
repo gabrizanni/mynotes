@@ -241,6 +241,8 @@ export const librarySchema = z.looseObject({
 // configuration, doctor, providers, setup
 // ---------------------------------------------------------------------------------------------
 
+const roleSchema = z.looseObject({ provider: optStr }).nullable().optional();
+
 export const configSchema = z.looseObject({
   onboarding: z.looseObject({
     status: str,
@@ -250,7 +252,15 @@ export const configSchema = z.looseObject({
   }),
   personal: z.looseObject({ interface_language: optStr, background: optStr }).optional(),
   courses: z.array(z.looseObject({ code: str, name: str, notes_language: optStr })).optional(),
-  providers: z.looseObject({ default: optStr }).optional(),
+  providers: z
+    .looseObject({
+      default: optStr,
+      /** An activity's own agent; without one it uses `default` (rpc/courses.ts roleProvider). */
+      roles: z.looseObject({ chat: roleSchema, notes: roleSchema }).optional(),
+    })
+    .optional(),
+  /** By course code, computed on every read: what `course.edit` takes as `expectedRevision`. */
+  courseRevisions: z.record(str, str).optional(),
   ingestion: z.looseObject({ audio_extensions: z.array(str).optional() }).optional(),
 });
 
@@ -406,7 +416,12 @@ export const doctorReportSchema = z.looseObject({ ready: optBool, status: optStr
 export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, course: z.looseObject({ code: str }).nullable().optional() });
 
 /** `course edit` prints a sentence, not JSON: the server answers `{exitCode: 0, data: null, text}`. */
-export const textResultSchema = z.object({ exitCode: z.number().int(), data: z.null(), text: str.optional() });
+/** `data` is null, with the CLI's `text`, only for a save sent without `expectedRevision`. */
+export const courseEditResultSchema = z.object({
+  exitCode: z.number().int(),
+  data: z.looseObject({ status: str, code: str, revision: str }).nullable(),
+  text: str.optional(),
+});
 
 const notePair = z.looseObject({ personal_notes: optStr, handout: optStr });
 
@@ -795,7 +810,7 @@ export const methods = {
     result: cli(courseAddSchema),
   },
   /** `course edit CODE --file`: the course record to save (merged into the saved one). */
-  "course.edit": { params: z.object({ code: str, course: z.record(str, z.unknown()) }), result: textResultSchema },
+  "course.edit": { params: z.object({ code: str, course: z.record(str, z.unknown()), expectedRevision: str.optional() }), result: courseEditResultSchema },
   "course.link": {
     params: z.object({
       code: str,

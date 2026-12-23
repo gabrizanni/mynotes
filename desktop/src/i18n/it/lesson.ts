@@ -168,6 +168,7 @@ export const lesson: Messages["lesson"] = {
     reviewFirst: "Rivedi prima di aggiornare il Word",
     reviewFirstHint: "Vale per tutte le lezioni del corso.",
     reviewFirstError: "L'impostazione non è stata salvata. Riprova.",
+    reviewFirstChanged: "Questo corso è cambiato altrove, quindi la tua scelta non è stata salvata. Controllala e scegli di nuovo.",
     more: "Altre opzioni",
     moreSummary: "Istruzioni, immagini, docente",
     instructions: "Istruzioni in più",

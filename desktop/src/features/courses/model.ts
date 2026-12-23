@@ -264,10 +264,49 @@ export function validateProfile(draft: ProfileDraft): ProfileError | null {
   return draft.name.trim() ? null : "nameRequired";
 }
 
-/**
- * `course edit --file` replaces the record, so the app sends every field it received plus the
- * edited ones (configuration.normalize_course fills defaults for anything missing).
- */
+/** One entry per question of the form; the exam is one question with two controls. */
+const PROFILE_FIELDS = {
+  name: ["name"],
+  lectureLanguage: ["lectureLanguage"],
+  notesLanguage: ["notesLanguage"],
+  kind: ["kind"],
+  exam: ["assessment", "examUnknown"],
+  topics: ["difficultTopics"],
+  context: ["context"],
+} as const satisfies Record<string, readonly (keyof ProfileDraft)[]>;
+
+export type ProfileField = keyof typeof PROFILE_FIELDS;
+
+/** `draft` with the answers `source` gives to these questions. */
+export function takeFields(draft: ProfileDraft, source: ProfileDraft, fields: readonly ProfileField[]): ProfileDraft {
+  return { ...draft, ...Object.fromEntries(fields.flatMap((field) => PROFILE_FIELDS[field]).map((key) => [key, source[key]])) };
+}
+
+/** The form being filled in: the saved answers it started from, and what the student has now. */
+export interface ProfileForm {
+  readonly base: ProfileDraft;
+  readonly draft: ProfileDraft;
+  /** Answered here and, differently, elsewhere: saving replaces the other answer. */
+  readonly clashes: readonly ProfileField[];
+}
+
+/** The course was read again: take its new answers, but never over one the student is changing. */
+export function rebaseProfile({ base, draft, clashes }: ProfileForm, saved: ProfileDraft): ProfileForm {
+  const typed = (a: ProfileDraft, b: ProfileDraft, field: ProfileField) => PROFILE_FIELDS[field].some((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+  // As saved: without the spaces around an answer or an exam hidden by "Don't know yet".
+  const stored = (value: ProfileDraft) => profileDraft(applyProfile({}, value));
+  const differs = (a: ProfileDraft, b: ProfileDraft, field: ProfileField) => typed(stored(a), stored(b), field);
+  const fields = Object.keys(PROFILE_FIELDS) as ProfileField[];
+  const moved = fields.filter((field) => differs(saved, base, field));
+  const kept = fields.filter((field) => typed(draft, base, field) && (!moved.includes(field) || differs(draft, saved, field)));
+  return {
+    base: saved,
+    draft: takeFields(saved, draft, kept),
+    clashes: kept.filter((field) => (moved.includes(field) || clashes.includes(field)) && differs(draft, saved, field)),
+  };
+}
+
+/** The whole record with the edited fields, saved against its revision (rpc/courses.ts). */
 export function applyProfile(course: CourseRecord, draft: ProfileDraft): CourseRecord {
   return {
     ...course,

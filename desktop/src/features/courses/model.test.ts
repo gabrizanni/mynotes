@@ -13,6 +13,7 @@ import {
   notesSummary,
   parseStamp,
   profileDraft,
+  rebaseProfile,
   styleChanges,
   styleDraft,
   validateProfile,
@@ -90,6 +91,21 @@ describe("profile and style forms", () => {
     expect(saved).toMatchObject({ code: "STAT", name: "Statistics I", assessment: "", files: course.files, lesson_sources: course.lesson_sources });
     expect(validateProfile({ ...draft, name: "  " })).toBe("nameRequired");
     expect(withPublicationMode(course, true).publication).toEqual({ mode: "review" });
+  });
+
+  it("puts new saved answers under the ones being typed", () => {
+    const base = profileDraft({ name: "Statistics", kind: "mixed", assessment: "Written", context: "" });
+    const typed = { ...base, name: "Stats", context: "Tables " };
+    const other = profileDraft({ name: "Statistics II", kind: "cases", assessment: "", context: "" });
+    const form = rebaseProfile({ base, draft: typed, clashes: [] }, other);
+    expect(form.draft).toEqual({ ...other, name: "Stats", context: "Tables " });
+    expect(form.clashes).toEqual(["name"]);
+    // Reading the same answers again changes nothing, and does not forget the clash.
+    expect(rebaseProfile(form, { ...other })).toEqual(form);
+    // This form's own save coming back (spaces trimmed) is not a change made elsewhere.
+    const own = rebaseProfile({ base, draft: typed, clashes: [] }, profileDraft({ name: "Stats", kind: "mixed", assessment: "Written", context: "Tables" }));
+    expect(own).toMatchObject({ draft: { name: "Stats", context: "Tables" }, clashes: [] });
+    expect(own.draft).toEqual(own.base);
   });
 
   it("sends only the style fields that changed", async () => {

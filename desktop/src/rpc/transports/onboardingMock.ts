@@ -12,6 +12,7 @@
  *   then `job.finished` with `<method>.result.json` (the dashboard changes when the job ends);
  * - `lesson.process` runs the stage sequence of a notes job (a `transcript` skips TRANSCRIBING).
  */
+import { RpcCode, RpcError } from "../errors";
 import type { Json } from "./fixtures";
 import type { MockJobs, QuickOutcome } from "./mockJobs";
 
@@ -58,6 +59,19 @@ function params(value: unknown): Record<string, unknown> {
 
 function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+/** Same course, same revision; the engine's is a hash of the record too (memory.fingerprint). */
+function revisionOf(course: JsonObject): string {
+  let hash = 0;
+  for (const character of JSON.stringify(course)) hash = (Math.imul(hash, 31) + (character.codePointAt(0) ?? 0)) | 0;
+  return `mock-${(hash >>> 0).toString(16)}`;
+}
+
+/** The settings as `config.get` and the `config` topic answer them (memory.config_view). */
+export function configView(settings: JsonObject): JsonObject {
+  const courses = Array.isArray(settings.courses) ? settings.courses.filter(isObject) : [];
+  return { ...settings, courseRevisions: Object.fromEntries(courses.map((course) => [text(course.code) ?? "", revisionOf(course)])) };
 }
 
 /** Derive a course code the way a student would abbreviate it (STAT, MICRO, …). */
@@ -281,6 +295,28 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       completeGroup("courses", "style");
       emitDashboard();
       return ok({ status: "ADDED", code, course });
+    },
+
+    // Merged like configuration.merge_course; refused when the course changed since `expectedRevision`.
+    "course.edit": (raw) => {
+      const { code, course, expectedRevision } = jobParams(raw);
+      const current = config();
+      const rows = current && Array.isArray(current.courses) ? current.courses.filter(isObject) : [];
+      const row = rows.find((candidate) => candidate.code === code);
+      if (!current || !row || !isObject(course)) throw new RpcError("course.edit", RpcCode.CliError, `Course not found: ${text(code) ?? ""}`);
+      if (typeof expectedRevision === "string" && expectedRevision !== revisionOf(row)) {
+        throw new RpcError("course.edit", RpcCode.CliError, "COURSE_CONFLICT: this course changed; reread it before saving");
+      }
+      for (const [key, value] of Object.entries(course)) {
+        const before = row[key];
+        row[key] = isObject(before) && isObject(value) ? { ...before, ...value } : value;
+      }
+      emit("config.changed", current);
+      const answer: Json =
+        typeof expectedRevision === "string"
+          ? { exitCode: 0, data: { status: "SAVED", code: text(code) ?? "", revision: revisionOf(row) } }
+          : { exitCode: 0, data: null, text: "Course configuration saved: edit." };
+      return answer;
     },
 
     "course.link": (raw) => {
