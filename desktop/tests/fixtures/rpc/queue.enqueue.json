@@ -1,7 +1,10 @@
 {
   "exitCode": 0,
   "data": {
-    "status": "OK",
-    "message": null
+    "status": "QUEUED",
+    "added": 1,
+    "completed_reused": 0,
+    "skipped": [],
+    "notices": []
   }
 }

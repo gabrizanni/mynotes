@@ -63,7 +63,11 @@ export const activity: Messages["activity"] = {
     paused: "Trascrizione in pausa. I lavori avviati finiscono.",
     resumed: "Trascrizione ripresa.",
     parallel: (n: number) => plural("it", n, { one: "Una registrazione alla volta.", other: `${n} registrazioni in contemporanea.` }),
-    enqueued: (n: number) => plural("it", n, { one: "1 registrazione aggiunta alla coda.", other: `${n} registrazioni aggiunte alla coda.` }),
+    enqueued: (n: number, skipped = 0) => {
+      if (n === 0) return "Niente di nuovo da trascrivere: queste registrazioni sono già in coda o già trascritte.";
+      const added = plural("it", n, { one: "1 registrazione aggiunta alla coda.", other: `${n} registrazioni aggiunte alla coda.` });
+      return skipped > 0 ? `${added} ${plural("it", skipped, { one: "1 è rimasta fuori: non è pronta.", other: `${skipped} sono rimaste fuori: non sono pronte.` })}` : added;
+    },
     cleared: "Registrazioni in attesa rimosse. L'audio resta salvato.",
     action: "Fatto.",
   },

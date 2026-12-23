@@ -9,6 +9,11 @@ export interface QueueState {
   readonly status: QueueStatus | null;
 }
 
+export interface Enqueued {
+  readonly added: number;
+  readonly skipped: number;
+}
+
 export const queueInitial: QueueState = { load: idle, status: null };
 
 export function queueActions(ctx: SliceContext<"queue">) {
@@ -40,9 +45,15 @@ export function queueActions(ctx: SliceContext<"queue">) {
         if (status) ctx.set({ status: { ...status, parallel } });
         return data;
       }),
-    /** Transcribe every ready recording, or only the given ones. */
+    /**
+     * Transcribe every ready recording, or only the given ones. `added` can be less than asked: a
+     * recording may be queued or transcribed already, or the queue may leave it out (`skipped`).
+     */
     enqueue: (recordingIds?: readonly string[]) =>
-      attempt(async () => (await ctx.rpc.call("queue.enqueue", recordingIds ? { readyRecordings: [...recordingIds] } : { allUntranscribed: true })).data),
+      attempt(async (): Promise<Enqueued> => {
+        const { data } = await ctx.rpc.call("queue.enqueue", recordingIds ? { readyRecordings: [...recordingIds] } : { allUntranscribed: true });
+        return { added: data.added ?? 0, skipped: data.skipped?.length ?? 0 };
+      }),
     clearWaiting: () =>
       attempt(async () => {
         const { data } = await ctx.rpc.call("queue.clear");

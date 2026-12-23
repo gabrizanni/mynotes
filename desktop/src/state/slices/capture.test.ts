@@ -17,7 +17,7 @@ describe("capture actions on the job lane", () => {
     const { app } = mockApp("schedule-error");
     await loadAll(app);
     const result = await app.actions.capture.connectCalendar(SOURCE);
-    expect(result).toEqual({ ok: false, error: "GOOGLE_FEED_UNAVAILABLE" });
+    expect(result).toEqual({ ok: false, error: "Il calendario Google non è accessibile tramite il feed pubblico." });
     app.rpc.close();
   });
 

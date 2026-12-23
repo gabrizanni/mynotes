@@ -1,7 +1,9 @@
 {
   "exitCode": 0,
   "data": {
-    "status": "OK",
-    "message": null
+    "status": "ASSIGNED",
+    "recordingIDs": [
+      "rimpstatrev"
+    ]
   }
 }

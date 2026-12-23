@@ -41,7 +41,6 @@ export const library: Messages["library"] = {
     noTranscripts: "Non ancora trascritta.",
     openLesson: "Apri la lezione",
     transcribe: "Trascrivi",
-    transcribing: "Aggiunta alla coda di trascrizione.",
     transcribeFailed: "Impossibile avviare la trascrizione. Riprova.",
     hidden: "Nascosta dagli elenchi. I file restano su questo computer.",
     assignTitle: "Scegli un corso",

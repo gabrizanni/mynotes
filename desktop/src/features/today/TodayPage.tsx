@@ -44,7 +44,7 @@ export function TodayPage() {
     (action: HeroAction) => {
       switch (action.kind) {
         case "stop":
-          void actions.capture.stop().then(() => actions.ui.toast({ message: t.nav.recorderSaving, tone: "neutral" }));
+          void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: t.nav.stopFailed, tone: "danger" }));
           return;
         case "fix":
           // TODO(settings agent): call the OS privacy pane / capture restart from Settings › Recording.
@@ -56,10 +56,9 @@ export function TodayPage() {
           return;
         case "record": {
           const stamp = new Date();
-          void actions.capture.start({
-            unassigned: true,
-            title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`),
-            durationMinutes: 180,
+          const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
+          void actions.capture.start(request).then((result) => {
+            if (!result.ok) actions.ui.toast({ message: t.nav.startFailed, tone: "danger" });
           });
           return;
         }

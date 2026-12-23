@@ -107,7 +107,7 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
     case "language": {
       const { data } = await rpc.call("preferences.get");
       const shared = chosenModel(data.default) ?? (provider ? { provider, model: "", effort: "" } : null);
-      const { exitCode } = await rpc.call("preferences.saveModels", {
+      await rpc.call("preferences.saveModels", {
         models: {
           default: shared,
           overrides: { chat: data.overrides.chat ?? null, notes: data.overrides.notes ?? null },
@@ -115,24 +115,22 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         },
         expectedRevision: data.revision,
       });
-      if (exitCode !== 0) throw new Error("language");
       return null;
     }
     case "profile": {
-      const { exitCode } = await rpc.call("profile.save", op.background === null ? { skip: true } : { background: op.background });
-      if (exitCode !== 0) throw new Error("profile");
+      await rpc.call("profile.save", op.background === null ? { skip: true } : { background: op.background });
       return null;
     }
     case "course": {
       if (op.mode === "add" || !op.code) {
-        const { exitCode, data } = await rpc.call("course.add", {
+        const { data } = await rpc.call("course.add", {
           name: op.payload.name,
           notesLanguage: op.payload.notesLanguage,
           settings: { ...op.payload.settingsJson },
           ...(op.payload.contextAnswer ? { contextAnswer: op.payload.contextAnswer } : {}),
         });
         const code = data.code ?? data.course?.code ?? null;
-        if (exitCode !== 0 || !code) throw new Error("course");
+        if (!code) throw new Error("course");
         return code;
       }
       // Start from the saved course, change our fields only.

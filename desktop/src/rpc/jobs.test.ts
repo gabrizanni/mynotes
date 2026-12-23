@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createRpcClient, type RpcClient } from "./client";
 import { RpcCode, RpcError } from "./errors";
 import { jobAnswer, jobKind, runJob } from "./jobs";
+import { refusalOf } from "./outcome";
 import type { Transport } from "./transport";
 import { createMockTransport } from "./transports/mock";
 
@@ -37,11 +38,11 @@ describe("runJob: job-lane methods awaited like direct calls", () => {
     rpc.close();
   });
 
-  it("keeps an answer that carries an exit code other than 0 (a calendar that could not be read)", async () => {
+  it("throws an answer that is not done, and keeps it (a calendar that could not be read)", async () => {
     const rpc = createRpcClient(createMockTransport({ scenario: "schedule-error", simulate: false, latencyMs: 0 }));
-    const { exitCode, data } = await runJob(rpc, "capture.connect", { source: { url: "https://calendar.example/x.ics" } });
-    expect(exitCode).toBe(1);
-    expect(data).toMatchObject({ status: "FAILED", code: "GOOGLE_FEED_UNAVAILABLE" });
+    const refused = await runJob(rpc, "capture.connect", { source: { url: "https://calendar.example/x.ics" } }).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ code: RpcCode.NotDone, data: { exitCode: 1 } });
+    expect(refusalOf(refused)).toMatchObject({ status: "FAILED", code: "GOOGLE_FEED_UNAVAILABLE" });
     rpc.close();
   });
 

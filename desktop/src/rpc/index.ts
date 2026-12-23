@@ -12,6 +12,7 @@ import { createTauriTransport, isTauriRuntime } from "./transports/tauri";
 
 export type { RpcClient } from "./client";
 export { RpcCode, RpcError } from "./errors";
+export { refusalOf } from "./outcome";
 export * from "./schema";
 
 export interface ConnectOptions {

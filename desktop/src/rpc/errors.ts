@@ -25,6 +25,8 @@ export const RpcCode = {
   MethodNotAllowed: -32012,
   /** App-side: no answer within the method's time limit (the server may still finish). */
   Timeout: -32013,
+  /** App-side: the command answered, but not that it did what it was asked (rpc/outcome.ts). */
+  NotDone: -32091,
   /** App-side: the result did not match its zod schema. */
   InvalidResult: -32090,
 } as const;

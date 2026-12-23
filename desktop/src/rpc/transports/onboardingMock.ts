@@ -278,7 +278,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
 
     "profile.save": () => {
       completeGroup("personal");
-      return ok({ status: "SAVED" });
+      return fixture("profile.save", ok({}));
     },
 
     "course.add": (raw) => {

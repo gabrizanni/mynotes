@@ -71,13 +71,12 @@ export function FilesStep() {
     }
     setConnecting(true);
     try {
-      const { exitCode } = await rpc.call("course.link", {
+      await rpc.call("course.link", {
         code: courseCode,
         path: folder.path,
         publicationMode: folder.reviewFirst ? "review" : "automatic",
         ...(choice && lastQuestion ? { [SELECTION_PARAM[lastQuestion.role]]: choice } : {}),
       });
-      if (exitCode !== 0) throw new Error("link");
       complete("files");
     } catch {
       setLinkError(true);

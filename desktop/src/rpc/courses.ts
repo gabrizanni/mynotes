@@ -17,8 +17,7 @@ export function courseRevision(config: Config | null, code: string): string | un
 /** The one way the app edits a course: always against the revision the edit started from. */
 export async function saveCourse(rpc: RpcClient, code: string, course: Record<string, unknown>, revision: string | undefined): Promise<CourseSave> {
   try {
-    const { exitCode } = await rpc.call("course.edit", { code, course, expectedRevision: revision });
-    if (exitCode !== 0) throw new RpcError("course.edit", RpcCode.CliError, "The course was not saved");
+    await rpc.call("course.edit", { code, course, expectedRevision: revision });
     return "saved";
   } catch (error) {
     if (error instanceof RpcError && error.code === RpcCode.CliError && error.message.startsWith("COURSE_CONFLICT:")) return "changed";

@@ -10,8 +10,9 @@
  *   the UI maps the statuses it knows (see components/StatusChip/statusMap.ts).
  * - CLI-backed methods answer `{ exitCode, data }`, because exit codes 1–3 can still carry JSON.
  *
- * To add a method: add its params and result here, add a fixture
- * `tests/fixtures/rpc/<method>.json`, then call it with `rpc.call("<method>", params)`.
+ * To add a method: add its params and result here, say in outcome.ts whether it only reads or
+ * which statuses mean it did its work, add a fixture `tests/fixtures/rpc/<method>.json`, then call
+ * it with `rpc.call("<method>", params)`. An answer that is not "done" throws (`RpcCode.NotDone`).
  */
 import { z } from "zod";
 
@@ -193,6 +194,8 @@ export const libraryRecordingSchema = z.looseObject({
   audio_available: optBool,
   association_state: optStr,
   origin: optStr,
+  /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
+  actions: z.array(str).optional(),
 });
 
 export const libraryTranscriptSchema = z.looseObject({
@@ -226,7 +229,15 @@ export const libraryLessonSchema = z.looseObject({
   event_ids: z.array(str),
   not_recorded: z.boolean(),
   hidden: z.boolean(),
+  /**
+   * The lesson's number changed under files made for the old one: the engine writes no notes until
+   * `review-sources` says which transcript, or recording, is right for the number it has now.
+   */
   revision_required: z.boolean(),
+  /** `event:…`, `audio:…` and, after a new number, `lesson:STAT-L07` for the one it had. */
+  aliases: z.array(str).optional(),
+  /** What it was before the change that asked for a review. */
+  review_original: z.looseObject({ course: optStr, number: optNum }).nullable().optional(),
 });
 
 export const librarySchema = z.looseObject({
@@ -567,6 +578,10 @@ export const lessonEditSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), rename_paths: z.array(str).optional() }),
   z.strictObject({ action: z.enum(["hide", "restore"]), id: str }),
   z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),
+  /** Confirms the lesson's files after a new number (`revision_required`), by one of its own. */
+  z
+    .strictObject({ action: z.literal("review-sources"), id: str, transcript: str.optional(), recording: str.optional() })
+    .refine((edit) => (edit.transcript === undefined) !== (edit.recording === undefined), { message: "Confirm one transcript or one recording" }),
 ]);
 
 /** A file the engine can rename after the lesson, only when asked to. */
@@ -753,6 +768,12 @@ const notesParams = z.object({
 });
 const libraryQuery = z.object({ query: str.optional(), date: str.optional(), course: str.optional(), sync: z.boolean().optional() }).optional();
 const okSchema = z.looseObject({ status: str.optional(), message: optStr });
+/** `skipped`: recordings the queue would not take, each with the engine's reasons. */
+const enqueueSchema = okSchema.extend({
+  added: z.number().int().optional(),
+  completed_reused: z.number().int().optional(),
+  skipped: z.array(z.looseObject({ recording_id: str, reason: optStr, blocking_reasons: z.array(z.looseObject({ message: optStr })).optional() })).optional(),
+});
 const anyObject = z.looseObject({});
 
 export const methods = {
@@ -878,7 +899,7 @@ export const methods = {
       z.object({ recordingId: str, parallel: z.number().int().optional() }),
       z.object({ readyRecordings: z.array(str).min(1), parallel: z.number().int().optional() }),
     ]),
-    result: cli(okSchema),
+    result: cli(enqueueSchema),
   },
   "queue.job": { params: z.object({ action: queueJobActionSchema, jobId: str }), result: cli(queueChangeSchema) },
 
@@ -889,6 +910,8 @@ export const methods = {
   "library.verify": { params: none, result: cli(okSchema) },
   "library.associate": { params: z.object({ recordingId: str, course: str, lesson: z.number().int().optional() }), result: cli(okSchema) },
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
+  /** Job lane: brings a recording that is only in the cloud onto this computer. */
+  "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },
   /** `prefer-audio`: use this recording for the lesson's transcription. */
   "library.preferAudio": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   "library.editLesson": { params: z.object({ edit: lessonEditSchema }), result: cli(lessonEditResultSchema) },
@@ -958,6 +981,7 @@ export const jobResults = {
   "capture.sync": cli(okSchema),
   "capture.enable": cli(okSchema),
   "capture.disable": cli(okSchema),
+  "library.download": cli(okSchema),
   "notes.publish": cli(notesPublishSchema),
 } as const;
 

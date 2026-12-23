@@ -1,5 +1,6 @@
 import { RpcCode, RpcError, toRpcError } from "./errors";
 import {
+  jobResults,
   methods,
   notifications,
   type MethodName,
@@ -8,6 +9,7 @@ import {
   type NotificationName,
   type NotificationParams,
 } from "./schema";
+import { requireDone } from "./outcome";
 import type { Transport } from "./transport";
 
 type ParamsArg<M extends MethodName> = undefined extends MethodParams<M>
@@ -16,7 +18,10 @@ type ParamsArg<M extends MethodName> = undefined extends MethodParams<M>
 
 export interface RpcClient {
   readonly transport: Transport["kind"];
-  /** Call a method; params and result are checked with the zod schemas in schema.ts. */
+  /**
+   * Call a method; params and result are checked with the zod schemas in schema.ts. A command that
+   * did not do what it was asked throws `RpcCode.NotDone`, whatever its exit code (outcome.ts).
+   */
   call<M extends MethodName>(method: M, ...args: ParamsArg<M>): Promise<MethodResult<M>>;
   /** Listen to one notification; invalid payloads are dropped with a warning. */
   on<N extends NotificationName>(name: N, handler: (params: NotificationParams<N>) => void): () => void;
@@ -62,6 +67,8 @@ export function createRpcClient(transport: Transport): RpcClient {
       if (!result.success) {
         throw new RpcError(method, RpcCode.InvalidResult, "The backend answered in an unexpected shape", result.error.issues);
       }
+      // A job answers `{jobId}` now; its command's answer is checked when it ends (jobs.ts).
+      if (!Object.hasOwn(jobResults, method)) requireDone(method, params.data, result.data);
       return result.data as MethodResult<M>;
     },
 

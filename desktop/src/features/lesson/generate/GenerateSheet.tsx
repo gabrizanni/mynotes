@@ -5,7 +5,7 @@ import { useNow } from "../../../app/useNow";
 import { Banner, Button, ChoiceList, Disclosure, Icon, Sheet, StageStepper, Stepper, TextArea, TextField, Toggle, type Stage } from "../../../components";
 import { cx } from "../../../design/cx";
 import { useI18n } from "../../../i18n";
-import type { Job } from "../../../rpc";
+import { refusalOf, type Job } from "../../../rpc";
 import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
 import { useActions, useAppState, useRpc } from "../../../state";
@@ -464,6 +464,11 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     }
   };
 
+  // The job record keeps AWAITING_APPROVAL: what publishing answers is how the lesson ended.
+  const settleJob = (status: string) => {
+    if (job) actions.jobs.finished({ jobId: job.jobId, state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: { status } } });
+  };
+
   // The assistant panel opens beside the sheet's screen with the message prefilled; nothing is sent.
   const ask = (text: string) => {
     openAssistant(text);
@@ -504,14 +509,15 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           const path = await candidate();
           for (const lecture of job?.lectureIds ?? []) {
             // A job (LibreOffice renders the Word file): wait for its `job.finished` answer.
-            const published = await runJob(rpc, "notes.publish", path ? { lecture, candidate: path } : { lecture });
-            if (published.exitCode !== 0) throw new Error(published.data.status);
+            await runJob(rpc, "notes.publish", path ? { lecture, candidate: path } : { lecture });
           }
-          // The job record keeps AWAITING_APPROVAL; publishing is what completes it.
-          if (job) actions.jobs.finished({ jobId: job.jobId, state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: { status: "COMPLETED" } } });
+          settleJob("COMPLETED");
           completedToast({ rpc, actions, t, course: courseCode, lessons, count });
-        } catch {
-          actions.ui.toast({ message: o.approveError, tone: "danger" });
+        } catch (error) {
+          const refused = refusalOf(error)?.status;
+          // The new pages meet the student's own edits: closing Word and trying again won't help.
+          if (refused === "PERSONAL_CONTENT_CONFLICT" || refused === "PARTIALLY_PUBLISHED") settleJob(refused);
+          else actions.ui.toast({ message: o.approveError, tone: "danger" });
         } finally {
           setBusy(false);
         }

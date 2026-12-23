@@ -99,8 +99,7 @@ export function MicrophoneStep() {
       // Recorder on with the schedule paused, then a fixed 60 s test (UX-SPEC §2 step 10).
       await runJob(rpc, "capture.enable", undefined);
       await rpc.call("capture.pause");
-      const { exitCode } = await rpc.call("capture.test");
-      if (exitCode !== 0) throw new Error("test");
+      await rpc.call("capture.test");
       update((current) => ({ ...current, micTestAt: Date.now() }));
     } catch {
       setError(m.failed);
@@ -118,8 +117,7 @@ export function MicrophoneStep() {
     }
     setConfirming(true);
     try {
-      const { exitCode } = await rpc.call("capture.confirmTest", { audio, audibleConfirmed: true });
-      if (exitCode !== 0) throw new Error("confirm");
+      await rpc.call("capture.confirmTest", { audio, audibleConfirmed: true });
       complete("microphone");
     } catch {
       setError(m.confirmFailed);

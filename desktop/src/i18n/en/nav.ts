@@ -15,6 +15,8 @@ export const nav = {
   recorderOff: "Recorder off",
   recorderIdle: "No lessons coming up",
   recorderProblem: "Recorder needs you",
+  startFailed: "Recording didn't start. Check the recorder in Settings, then try again.",
+  stopFailed: "The recording didn't stop: it may still be running. Try again.",
   shortcut: (key: string) => `Shortcut ${key}`,
   activityCount: (n: number) => `${n} need you`,
 };

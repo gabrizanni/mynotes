@@ -47,12 +47,8 @@ export function AutomaticStep() {
     setFailed(false);
     try {
       // The recorder service may still be off (microphone step skipped): turning it on is a job.
-      if (!recorderOn) {
-        const enabled = await runJob(rpc, "capture.enable", undefined);
-        if (enabled.exitCode !== 0) throw new Error("enable");
-      }
-      const { exitCode } = await rpc.call("capture.resume");
-      if (exitCode !== 0) throw new Error("resume");
+      if (!recorderOn) await runJob(rpc, "capture.enable", undefined);
+      await rpc.call("capture.resume");
       complete("automatic");
     } catch {
       setFailed(true);

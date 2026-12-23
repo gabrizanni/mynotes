@@ -40,7 +40,6 @@ export const library = {
     noTranscripts: "Not transcribed yet.",
     openLesson: "Open lesson",
     transcribe: "Transcribe",
-    transcribing: "Added to the transcription queue.",
     transcribeFailed: "Couldn't start the transcription. Try again.",
     hidden: "Hidden from your lists. Files stay on this computer.",
     assignTitle: "Choose a course",

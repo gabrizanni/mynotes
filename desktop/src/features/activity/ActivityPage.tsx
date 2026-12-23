@@ -7,6 +7,7 @@ import { useI18n, type Messages } from "../../i18n";
 import type { Job } from "../../rpc";
 import { routeToHash, shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { attempt, type ActionResult } from "../../state/result";
+import type { Enqueued } from "../../state/slices/queue";
 import { requestImport } from "../library/importRequest";
 import { deriveActivity, type ActivityLesson, type NotesRow, type QueueRow, type RowAction } from "./model";
 import styles from "./Activity.module.css";
@@ -63,12 +64,14 @@ export function ActivityPage() {
     [input.queue, input.library, jobs, input.courses],
   );
 
-  const run = async (key: string, task: () => Promise<ActionResult<unknown>>, success: string) => {
+  const run = async <T,>(key: string, task: () => Promise<ActionResult<T>>, success: string | ((value: T) => string)) => {
     setBusy(key);
     const result = await task();
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: success, tone: "neutral" } : { message: t.activity.failed, tone: "danger" });
+    if (result.ok) actions.ui.toast({ message: typeof success === "string" ? success : success(result.value), tone: "neutral" });
+    else actions.ui.toast({ message: t.activity.failed, tone: "danger" });
   };
+  const enqueued = ({ added, skipped }: Enqueued) => t.activity.done.enqueued(added, skipped);
 
   const header = <PageHeader title={t.activity.title} subtitle={model.ready ? t.activity.summary(model.finishing, model.toCheck.length) : undefined} />;
 
@@ -202,7 +205,7 @@ export function ActivityPage() {
               icon={AudioLines}
               disabled={readyIds.length === 0}
               loading={busy === "all"}
-              onClick={() => void run("all", () => actions.queue.enqueue(), t.activity.done.enqueued(readyIds.length))}
+              onClick={() => void run("all", () => actions.queue.enqueue(), enqueued)}
             >
               {t.activity.transcribeAll}
             </Button>
@@ -252,7 +255,7 @@ export function ActivityPage() {
             {model.readyToTranscribe.map((row) =>
               queueRow(
                 row,
-                <Button size="sm" variant="outline" loading={busy === row.id} onClick={() => void run(row.id, () => actions.queue.enqueue([row.recordingId]), t.activity.done.enqueued(1))}>
+                <Button size="sm" variant="outline" loading={busy === row.id} onClick={() => void run(row.id, () => actions.queue.enqueue([row.recordingId]), enqueued)}>
                   {t.activity.actions.transcribe}
                 </Button>,
               ),

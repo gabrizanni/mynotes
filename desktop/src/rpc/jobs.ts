@@ -6,6 +6,7 @@
  */
 import type { RpcClient } from "./client";
 import { RpcCode, RpcError } from "./errors";
+import { requireDone } from "./outcome";
 import { jobResults, type Job, type JobMethod, type JobRecord, type JobResult, type MethodParams, type NotificationParams } from "./schema";
 
 export type JobFinished = NotificationParams<"job.finished">;
@@ -28,6 +29,8 @@ const JOB_TIMEOUT_MS: Readonly<Record<JobMethod, number>> = {
   "capture.sync": 120_000,
   "capture.enable": 60_000,
   "capture.disable": 60_000,
+  // A whole recording comes down from the cloud.
+  "library.download": 1_800_000,
   "notes.publish": 300_000,
 };
 
@@ -160,14 +163,15 @@ export async function untilJobFinished(rpc: RpcClient, start: () => Promise<{ jo
 
 /**
  * The command's answer from a `job.finished` event, as a direct call would return it: the
- * `{exitCode, data}` result (exit codes other than 0 can still carry data, as with direct
- * calls), else the command's error as an RpcError (`-32001` with the CLI's message, …).
+ * `{exitCode, data}` result when the command did what it was asked (outcome.ts), else an
+ * RpcError: `NotDone` with that answer, or the command's own (`-32001` with the CLI's message, …).
  */
-export function jobAnswer<M extends JobMethod>(method: M, finished: JobFinished | null): JobResult<M> {
+export function jobAnswer<M extends JobMethod>(method: M, finished: JobFinished | null, params?: MethodParams<M>): JobResult<M> {
   if (!finished) throw new RpcError(method, RpcCode.Timeout, `${method} did not finish in time; it keeps running`);
   if (finished.result) {
     const parsed = jobResults[method].safeParse(finished.result);
     if (!parsed.success) throw new RpcError(method, RpcCode.InvalidResult, "The backend answered in an unexpected shape", parsed.error.issues);
+    requireDone(method, params, parsed.data);
     return parsed.data as JobResult<M>;
   }
   const error = finished.error;
@@ -185,5 +189,5 @@ export function jobAnswer<M extends JobMethod>(method: M, finished: JobFinished 
 export async function runJob<M extends JobMethod>(rpc: RpcClient, method: M, params: MethodParams<M>, timeoutMs: number = JOB_TIMEOUT_MS[method]): Promise<JobResult<M>> {
   // The client's rest-parameter overloads do not resolve for a generic method name.
   const start = rpc.call.bind(rpc) as (name: M, params: MethodParams<M>) => Promise<{ jobId: string }>;
-  return jobAnswer(method, await untilJobFinished(rpc, () => start(method, params), timeoutMs));
+  return jobAnswer(method, await untilJobFinished(rpc, () => start(method, params), timeoutMs), params);
 }

@@ -62,7 +62,11 @@ export const activity = {
     paused: "Transcription paused. Work already started finishes.",
     resumed: "Transcription resumed.",
     parallel: (n: number) => plural("en", n, { one: "One recording at a time.", other: `${n} recordings at the same time.` }),
-    enqueued: (n: number) => plural("en", n, { one: "1 recording added to the queue.", other: `${n} recordings added to the queue.` }),
+    enqueued: (n: number, skipped = 0) => {
+      if (n === 0) return "Nothing new to transcribe: these recordings are queued or done already.";
+      const added = plural("en", n, { one: "1 recording added to the queue.", other: `${n} recordings added to the queue.` });
+      return skipped > 0 ? `${added} ${plural("en", skipped, { one: "1 was left out: it isn't ready.", other: `${skipped} were left out: they aren't ready.` })}` : added;
+    },
     cleared: "Waiting recordings removed. The audio is kept.",
     action: "Done.",
   },

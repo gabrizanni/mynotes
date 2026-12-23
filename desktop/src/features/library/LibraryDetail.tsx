@@ -49,7 +49,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
     setBusy("transcribe");
     const result = await actions.queue.enqueue(transcribable.map((recording) => recording.id));
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: d.transcribing, tone: "success" } : { message: d.transcribeFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: d.transcribeFailed, tone: "danger" });
   };
 
   const assign = async () => {

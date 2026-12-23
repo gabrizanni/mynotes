@@ -12,7 +12,7 @@ export async function prepareAssistant(rpc: RpcClient, provider: Provider): Prom
   const selection = data.default.provider === provider
     ? { provider, model: data.default.model, effort: data.default.effort }
     : { provider, model: "", effort: "" };
-  const saved = await rpc.call("preferences.saveModels", {
+  await rpc.call("preferences.saveModels", {
     models: {
       default: selection,
       overrides: { chat: data.overrides.chat ?? null, notes: data.overrides.notes ?? null },
@@ -20,5 +20,4 @@ export async function prepareAssistant(rpc: RpcClient, provider: Provider): Prom
     },
     expectedRevision: data.revision,
   });
-  if (saved.exitCode !== 0) throw new Error("The assistant preference could not be saved");
 }

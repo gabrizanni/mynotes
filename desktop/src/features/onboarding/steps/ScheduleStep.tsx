@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Banner, Card, Icon, Segmented, Select, TextField } from "../../../components";
 import { useT } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
+import { refusalOf } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
 import { useOnboarding } from "../controller";
 import { calendarProblem, defaultPeriod, schedulePreview, validateCalendarUrl, type CalendarCode, type CalendarFix } from "../model";
@@ -61,15 +62,13 @@ export function ScheduleStep() {
           mappings: courseCode && courseName ? [{ match: courseName, courseCode }] : [],
         },
       });
-      if (data.status === "CONNECTED" && data.sourceID) {
-        const sourceID = data.sourceID;
-        update((current) => ({ ...current, calendar: { url: url.trim(), sourceID } }));
-        await actions.capture.refresh();
-      } else {
-        setProblem(calendarProblem(data.code));
-      }
-    } catch {
-      setProblem(calendarProblem("INTERNAL_ERROR"));
+      const sourceID = data.sourceID;
+      if (!sourceID) throw new Error("capture connect answered without the calendar");
+      update((current) => ({ ...current, calendar: { url: url.trim(), sourceID } }));
+      await actions.capture.refresh();
+    } catch (error) {
+      const code = refusalOf(error)?.code;
+      setProblem(calendarProblem(typeof code === "string" ? code : "INTERNAL_ERROR"));
     } finally {
       setBusy(false);
     }
