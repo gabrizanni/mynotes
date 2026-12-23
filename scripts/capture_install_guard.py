@@ -5,10 +5,49 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import plistlib
 import signal
 import subprocess
 import sys
 from pathlib import Path
+from xml.parsers.expat import ExpatError
+
+
+# Same rule as mynotes.capture.installed_workspace and require_own_service, copied because this
+# script also runs before any MyNotes runtime exists: it cannot import the package.
+def installed_workspace(plist: Path) -> str | None:
+    """The workspace an installed LaunchAgent records for; None when absent or unreadable."""
+    try:
+        arguments = plistlib.loads(plist.read_bytes())["ProgramArguments"]
+        workspace = arguments[arguments.index("--workspace") + 1]
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, ExpatError):
+        return None
+    return workspace if isinstance(workspace, str) and workspace else None
+
+
+def own_recorder(active: Path, plist: Path) -> Path | None:
+    """The workspace whose recorder this installation stops and restarts, if any.
+
+    The LaunchAgent label is one per user, whatever MYNOTES_CAPTURE_HOME says: active.json alone
+    does not prove that the installed recorder is this home's.
+    """
+    if not (active.is_file() and plist.is_file()):
+        return None
+    workspace = Path(json.loads(active.read_text())["workspace"])
+    owner = installed_workspace(plist)
+    if owner is None:
+        print(f"MyNotes Capture: cannot read whose recorder is installed ({plist}), so this installation will not stop "
+              "or restart it. Open MyNotes Capture afterwards and check its status.", file=sys.stderr)
+        return None
+    try:
+        same = os.path.samefile(owner, workspace)
+    except OSError:
+        same = Path(owner) == workspace
+    if same:
+        return workspace
+    print(f"MyNotes Capture: the installed recorder belongs to another workspace: {owner}. "
+          "This installation will not stop or restart it.", file=sys.stderr)
+    return None
 
 
 def main() -> int:
@@ -22,10 +61,9 @@ def main() -> int:
             return 2
         active = home / "active.json"
         plist = Path.home() / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
-        restart = active.is_file() and plist.is_file()
+        workspace = own_recorder(active, plist)
         domain = f"gui/{os.getuid()}"
-        if restart:
-            workspace = Path(json.loads(active.read_text())["workspace"])
+        if workspace is not None:
             runtime_path = workspace / "state/capture/runtime.json"
             runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {}
             if runtime.get("pid") and (runtime.get("recording") or runtime.get("exporting")):
@@ -61,7 +99,7 @@ def main() -> int:
         for signum in previous_handlers:
             signal.signal(signum, interrupted)
         try:
-            if restart:
+            if workspace is not None:
                 # Mark before launchctl so an interruption during bootout also
                 # attempts recovery. An already-running service needs no restart.
                 stop_attempted = True

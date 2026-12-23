@@ -1,13 +1,20 @@
-"""Recorder recovery stays paired with installer lease release."""
+"""Recorder recovery stays paired with installer lease release, for this home's own recorder only.
+
+launchctl and the home folder are synthetic: no test reads or writes ~/Library/LaunchAgents.
+"""
 import fcntl
 import importlib.util
 import json
+import os
 import signal
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from mynotes import capture
+from test_capture_service_ownership import install, unknown_owner
 
 spec = importlib.util.spec_from_file_location("capture_install_guard", Path(__file__).parents[1] / "scripts/capture_install_guard.py")
 guard = importlib.util.module_from_spec(spec)
@@ -23,7 +30,7 @@ def active_guard(tmp_path, monkeypatch):
     (home / "active.json").write_text(json.dumps({"workspace": str(workspace)}))
     plist = tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
     plist.parent.mkdir(parents=True)
-    plist.write_text("fake")
+    install(plist, workspace)
     monkeypatch.setenv("MYNOTES_CAPTURE_HOME", str(home))
     monkeypatch.setattr(sys, "argv", ["guard", "fake-installer"])
     calls = []
@@ -107,13 +114,12 @@ def test_busy_lease_never_stops_capture(active_guard, monkeypatch):
 
 def test_real_targeted_termination_stops_child_and_releases_lease(tmp_path):
     """Real isolated processes; no active Capture or account configuration."""
-    import os
     import time
     home = tmp_path / "guard"
     pid_file = tmp_path / "child.pid"
     command = [sys.executable, str(Path(__file__).parents[1] / "scripts/capture_install_guard.py"),
                sys.executable, "-c", "import os,time,sys;from pathlib import Path;Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(60)", str(pid_file)]
-    environment = dict(os.environ, MYNOTES_CAPTURE_HOME=str(home))
+    environment = dict(os.environ, HOME=str(tmp_path), MYNOTES_CAPTURE_HOME=str(home))
     with subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         deadline = time.monotonic() + 5
         while not pid_file.exists() and time.monotonic() < deadline:
@@ -140,3 +146,84 @@ def test_uncheckable_recording_process_defers_update(active_guard, monkeypatch):
     monkeypatch.setattr(guard.subprocess, "Popen", lambda *args,**kwargs: pytest.fail("Must not launch installer"))
     assert guard.main() == 2
     assert calls == []
+
+
+def recording(workspace: Path) -> None:
+    """A recorder of `workspace` that is alive and recording now."""
+    runtime = workspace / "state/capture/runtime.json"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text(json.dumps({"pid": os.getpid(), "recording": True}))
+
+
+@pytest.mark.parametrize("busy", [None, "workspace", "other workspace"])
+def test_another_workspaces_recorder_is_left_running(active_guard, monkeypatch, tmp_path, capsys, busy):
+    _, calls = active_guard
+    plist = tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
+    other = tmp_path / "other workspace"
+    before = install(plist, other)
+    if busy:  # Neither would be stopped, so neither can hold the installation back.
+        recording(tmp_path / busy)
+    monkeypatch.setattr(guard.subprocess, "Popen", fake_child(code=7))
+    assert guard.main() == 7
+    assert calls == []
+    assert plist.read_bytes() == before
+    said = capsys.readouterr()
+    assert said.out == "" and len(said.err.splitlines()) == 1
+    assert f"another workspace: {other}" in said.err and "will not stop or restart it" in said.err
+
+
+def test_a_recording_in_progress_defers_the_update_of_its_own_recorder(active_guard, monkeypatch, tmp_path, capsys):
+    """The installed recorder is this home's, even when its plist names the workspace through a link."""
+    _, calls = active_guard
+    recording(tmp_path / "workspace")
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path / "workspace", target_is_directory=True)
+    install(tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist", alias)
+    monkeypatch.setattr(guard.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Must not launch installer"))
+    assert guard.main() == 2
+    assert calls == [] and "Capture is busy" in capsys.readouterr().err
+    (tmp_path / "workspace/state/capture/runtime.json").unlink()
+    monkeypatch.setattr(guard.subprocess, "Popen", fake_child())
+    assert guard.main() == 0
+    assert [command[1] for command in calls] == ["bootout", "bootstrap"]
+
+
+@unknown_owner
+def test_a_recorder_of_unknown_owner_is_left_alone(active_guard, monkeypatch, tmp_path, capsys, content):
+    _, calls = active_guard
+    plist = tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
+    plist.unlink() if content is None else plist.write_bytes(content)
+    monkeypatch.setattr(guard.subprocess, "Popen", fake_child())
+    assert guard.main() == 0
+    assert calls == []
+    assert len(capsys.readouterr().err.splitlines()) == (0 if content is None else 1)
+    # The script cannot import the package: its copy must read a plist the same way.
+    assert guard.installed_workspace(plist) is capture.installed_workspace(plist) is None
+    install(plist, tmp_path / "workspace")
+    assert guard.installed_workspace(plist) == capture.installed_workspace(plist) == str(tmp_path / "workspace")
+
+
+@pytest.mark.parametrize("owner", ["workspace", "other workspace"])
+def test_the_real_script_runs_without_the_package(tmp_path, owner):
+    """A real process with a synthetic user and launchctl; -S hides site-packages, as before the first install."""
+    home = tmp_path / "Capture"
+    home.mkdir()
+    (home / "active.json").write_text(json.dumps({"workspace": str(tmp_path / "workspace")}))
+    plist = tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist"
+    plist.parent.mkdir(parents=True)
+    install(plist, tmp_path / owner)
+    launchctl = tmp_path / "bin/launchctl"
+    launchctl.parent.mkdir()
+    launchctl.write_text(f'#!/bin/sh\necho "$1" >> "{tmp_path}/launchctl.log"\n')
+    launchctl.chmod(0o755)
+    result = subprocess.run(
+        [sys.executable, "-S", str(Path(guard.__file__)), sys.executable, "-S", "-c",
+         "import importlib.util; print('installed', importlib.util.find_spec('mynotes'))"],
+        env={"HOME": str(tmp_path), "MYNOTES_CAPTURE_HOME": str(home), "PATH": f"{launchctl.parent}:/usr/bin:/bin"},
+        capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout) == (0, "installed None\n"), result.stderr
+    log = tmp_path / "launchctl.log"
+    if owner == "workspace":
+        assert log.read_text().split() == ["bootout", "bootstrap"] and result.stderr == ""
+    else:
+        assert not log.exists() and len(result.stderr.splitlines()) == 1

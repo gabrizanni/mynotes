@@ -256,7 +256,9 @@ a development app bundle; `MYNOTES_CAPTURE_HOME` isolates local test runtime.
 It does not isolate the macOS login service: there is one LaunchAgent label per
 user. `capture enable` and `capture disable` therefore read the workspace that
 the installed service declares and refuse, changing nothing, when it belongs to
-another workspace. Disable the recorder in that workspace first.
+another workspace. Disable the recorder in that workspace first. The installer
+follows the same rule: it stops and restarts only the recorder of its own
+Capture home, and otherwise says so in one line and leaves it running.
 
 
 ## Verified connection and repair (0.2.11)
