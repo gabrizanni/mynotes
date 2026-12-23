@@ -113,6 +113,27 @@ describe("the Generate sheet", () => {
     await waitFor(async () => expect(await stored()).toMatchObject({ name: "Statistics II", publication: { mode: "review" } }));
     expect(review.getAttribute("aria-checked")).toBe("true");
   });
+
+  it("waits for one choice to be saved before it takes the next", async () => {
+    const { app, call, user, stored } = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L07"]} initialJobId={null} />);
+    const review = await screen.findByRole<HTMLButtonElement>("switch", { name: /^Review before updating Word/ });
+    const read = app.actions.config.refresh;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(app.actions.config, "refresh").mockImplementationOnce(() => held.then(read));
+    await user.click(review);
+    // Until the new revision is read, a second save would clash with this one.
+    await waitFor(async () => expect(await stored()).toMatchObject({ publication: { mode: "review" } }));
+    expect(review.disabled).toBe(true);
+    await user.click(review);
+    expect(call.mock.calls.filter(([method]) => method === "course.edit")).toHaveLength(1);
+    act(release);
+    await waitFor(() => expect(review.disabled).toBe(false));
+    await user.click(review);
+    await waitFor(async () => expect(await stored()).toMatchObject({ publication: { mode: "automatic" } }));
+  });
 });
 
 describe("onboarding answers", () => {

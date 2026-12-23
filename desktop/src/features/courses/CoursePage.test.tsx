@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
@@ -25,14 +26,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function renderWith(node: ReactNode, scenario = "course", lang: "en" | "it" = "en") {
-  const { app } = mockApp(scenario, { now: new Date(NOW) });
+async function renderWith(node: ReactNode, scenario = "course", lang: "en" | "it" = "en", options: MockAppOptions = {}) {
+  const { app, rpc } = mockApp(scenario, { now: new Date(NOW), ...options });
   await loadAll(app);
+  const call = vi.spyOn(rpc, "call");
   render(
     <StoreProvider value={app}>
       <I18nProvider lang={lang}>{node}</I18nProvider>
     </StoreProvider>,
   );
+  return {
+    app,
+    user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }),
+    sent: (method: string) => call.mock.calls.filter(([name]) => name === method).map(([, params]) => params),
+    toasts: () => app.store.getState().ui.toasts.map((toast) => toast.message),
+  };
 }
 
 /** Primary buttons carry the `primary` variant class from Button.module.css. */
@@ -58,6 +66,96 @@ describe("course screens", () => {
     await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it");
     expect(await screen.findByRole("button", { name: "Apri in Word" })).toBeTruthy();
     expect(screen.getByText("Il tuo quaderno")).toBeTruthy();
+  });
+});
+
+describe("Lessons tab", () => {
+  const lessons = <CoursePage route={{ name: "course", code: "STAT", tab: "lessons" }} />;
+  const hrefs = () => within(screen.getByRole("table")).getAllByRole("link").map((link) => link.getAttribute("href"));
+  const pick = (user: ReturnType<typeof userEvent.setup>, number: number) => user.click(screen.getByRole("checkbox", { name: `Select lesson ${number}` }));
+
+  it("gives each row its own lesson, even with the same number twice", async () => {
+    const fixtures = libraryWith("course", ({ lessons, lesson }) => lessons.push({ ...lesson("STAT", 5), id: "lesson-twin", title: "Extra session", recording_ids: [], transcript_ids: [], event_ids: [] }));
+    const { app } = await renderWith(lessons, "course", "en", { fixtures });
+    const ids = (app.store.getState().library.library?.lessons ?? []).filter((lesson) => lesson.course === "STAT").map((lesson) => `#/lessons/${lesson.id}`);
+    expect(ids).toContain("#/lessons/lesson-twin");
+    expect(hrefs().toSorted()).toEqual(ids.toSorted());
+  });
+
+  it("knows a transcribed lesson when no library folder is set", async () => {
+    // What the engine answers then: the recording is done, and no transcript is listed anywhere.
+    const fixtures = libraryWith("course", (library) => {
+      library.transcripts.length = 0;
+      for (const lesson of library.lessons) lesson.transcript_ids = [];
+    });
+    const { user } = await renderWith(lessons, "course", "en", { fixtures });
+    await pick(user, 5);
+    expect(screen.queryByText(/no transcript yet/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Generate notes for 1 lesson" }).disabled).toBe(false);
+  });
+
+  it("leaves out the lessons the engine would refuse, and says why", async () => {
+    const fixtures = libraryWith("course", ({ lesson }) => {
+      lesson("STAT", 5).revision_required = true;
+      lesson("STAT", 4).number = null;
+    });
+    const { user } = await renderWith(lessons, "course", "en", { fixtures });
+    await pick(user, 5);
+    const generate = () => screen.getByRole<HTMLButtonElement>("button", { name: /^Generate notes for/ });
+    expect(generate().disabled).toBe(true);
+    await pick(user, 6);
+    expect([generate().disabled, generate().textContent]).toEqual([false, "Generate notes for 1 lesson"]);
+    expect(screen.getByText("1 selected lesson needs you to confirm its files: open it first. It's left out.")).toBeTruthy();
+    await user.click(generate());
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toMatch(/Lesson 6/);
+  });
+});
+
+describe("Files tab", () => {
+  const files = <CoursePage route={{ name: "course", code: "STAT", tab: "files" }} />;
+  const PATH = "~/Documents/University/Statistics";
+  const notebook = (name: string) => `${PATH}/${name}.docx`;
+
+  it("sends the notebook the student chose, and only then says connected", async () => {
+    const { user, sent, toasts } = await renderWith(files, "files-selection");
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("radio", { name: /Esercizi svolti/ }));
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(toasts()).toEqual(["Folder connected."]));
+    expect(sent("course.link")).toEqual([
+      { code: "STAT", path: PATH, dryRun: true },
+      { code: "STAT", path: PATH, notesFile: notebook("Esercizi svolti") },
+    ]);
+  });
+
+  it("asks the next question instead of saying connected", async () => {
+    const asks = (ambiguities: Record<string, string[]>) => ({ exitCode: 1, data: { status: "NEEDS_SELECTION", course: "STAT", saved: false, ambiguities } });
+    const answers = {
+      "course.link": (params: unknown) => {
+        const { notes, notesFile } = params as { notes?: string; notesFile?: string };
+        if (!notes) return asks({ personal_notes: [`${PATH}/Notes`, `${PATH}/Old notes`] });
+        if (!notesFile) return asks({ notes_file: [notebook("Notes/a"), notebook("Notes/b")] });
+        return { exitCode: 0, data: { status: "LINKED", course: "STAT", saved: true } };
+      },
+    };
+    const { user, sent, toasts } = await renderWith(files, "course", "en", { answers });
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    expect(await screen.findByRole("radio", { name: /^b\.docx/ })).toBeTruthy();
+    expect(toasts()).toEqual([]);
+    await user.click(screen.getByRole("radio", { name: /^b\.docx/ }));
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(toasts()).toEqual(["Folder connected."]));
+    expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, notes: `${PATH}/Notes`, notesFile: notebook("Notes/b") });
+  });
+
+  it("offers no link when the engine has nothing to ask", async () => {
+    const answers = { "course.link": () => ({ exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: {}, inventory: { warnings: ["too many files"] } } }) };
+    const { user } = await renderWith(files, "course", "en", { answers });
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText(/^MyNotes can't link this folder/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(true);
   });
 });
 

@@ -73,8 +73,14 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [sheet, setSheet] = useState(false);
   const chosen = rows.filter((row) => selected.has(row.id)).sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
-  const withoutTranscript = chosen.filter((row) => !row.canGenerate).length;
-  const lectureIds = chosen.flatMap((row) => row.lectureId ?? []);
+  const needing = (need: LessonRow["notesNeed"]) => chosen.filter((row) => row.notesNeed === need).length;
+  // The sheet can still transcribe what has no transcript; the engine refuses the other two.
+  const lectureIds = chosen.flatMap((row) => (row.lectureId && row.notesNeed !== "confirm" ? [row.lectureId] : []));
+  const left = [
+    needing("transcript") > 0 && l.noTranscript(needing("transcript")),
+    needing("number") > 0 && l.noNumber(needing("number")),
+    needing("confirm") > 0 && l.toConfirm(needing("confirm")),
+  ].filter((line) => line !== false);
 
   if (rows.length === 0) return <EmptyState icon={FilePen} title={l.empty} align="start" />;
 
@@ -84,7 +90,7 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
       header: l.lesson,
       rowHeader: true,
       cell: (row) => (
-        <a className={styles.rowLink} href={routeToHash({ name: "lesson", id: row.lectureId ?? row.id })}>
+        <a className={styles.rowLink} href={routeToHash({ name: "lesson", id: row.id })}>
           {row.number !== null ? t.common.lesson(row.number) : row.title}
         </a>
       ),
@@ -104,14 +110,18 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
           <>
             <div className={styles.selectionText}>
               <p className={styles.selectionCount}>{l.selected(chosen.length)}</p>
-              {withoutTranscript > 0 && <p className={styles.mutedText}>{l.noTranscript(withoutTranscript)}</p>}
+              {left.map((line) => (
+                <p key={line} className={styles.mutedText}>
+                  {line}
+                </p>
+              ))}
             </div>
             <div className={styles.selectionActions}>
               <Button variant="ghost" onClick={() => setSelected(new Set())}>
                 {l.clear}
               </Button>
-              <Button variant="primary" icon={FilePen} onClick={() => setSheet(true)}>
-                {l.generateFor(chosen.length)}
+              <Button variant="primary" icon={FilePen} disabled={lectureIds.length === 0} onClick={() => setSheet(true)}>
+                {l.generateFor(lectureIds.length || chosen.length)}
               </Button>
             </div>
           </>

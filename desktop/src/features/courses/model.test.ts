@@ -49,9 +49,9 @@ describe("lessons table", () => {
     const rows = courseLessons("STAT", await inputFor("course"));
     expect(rows.map((row) => row.number)).toEqual([7, 6, 5, 4, 3, 2, 1]);
     expect(rows[0]?.chips.transcript.status).toBe("RUNNING");
-    expect(rows[0]?.canGenerate).toBe(false);
+    expect(rows[0]?.notesNeed).toBe("transcript");
     expect(rows[2]?.chips.notes.status).toBe("COMPLETED");
-    expect(rows[2]?.canGenerate).toBe(true);
+    expect(rows[2]?.notesNeed).toBeNull();
     // What the notes commands take, next to the row's own registry id.
     expect(rows.map((row) => row.lectureId)).toEqual(["STAT-L07", "STAT-L06", "STAT-L05", "STAT-L04", "STAT-L03", "STAT-L02", "STAT-L01"]);
     expect(rows.every((row) => row.id.startsWith("lesson-") && row.date instanceof Date)).toBe(true);

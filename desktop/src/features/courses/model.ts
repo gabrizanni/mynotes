@@ -7,6 +7,7 @@
  * - `linkPreview`: `course.link --dry-run` in one sentence of counts.
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
+import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
 import { backendDate, newestFirst } from "../../rpc/lessons";
 import { lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type Chip, type LessonState } from "../lesson/model";
@@ -181,8 +182,8 @@ export interface LessonRow {
   date: Date | null;
   state: LessonState;
   chips: { recording: Chip; transcript: Chip; notes: Chip };
-  /** A transcript and a number exist, so notes can be generated (or regenerated). */
-  canGenerate: boolean;
+  /** Why notes cannot be written yet; null when they can (or can be written again). */
+  notesNeed: "transcript" | "number" | "confirm" | null;
 }
 
 /** The course's lessons, newest first, hidden ones left out. */
@@ -190,7 +191,7 @@ export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
   const inNotes = new Set(notesSummary(code, input.backups, input.jobs).lessons);
   return (input.library?.lessons ?? [])
     .filter((lesson) => lesson.course === code && !lesson.hidden)
-    .map((lesson) => {
+    .map((lesson): LessonRow => {
       const detail = deriveLesson(lesson.id, input, lesson.number !== null && lesson.number !== undefined && inNotes.has(lesson.number));
       return {
         id: lesson.id,
@@ -204,7 +205,7 @@ export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
           transcript: { kind: "transcription", status: "NOT_STARTED" },
           notes: { kind: "notes", status: "NONE" },
         },
-        canGenerate: lesson.transcript_ids.length > 0 && Boolean(detail?.lectureId),
+        notesNeed: detail?.state !== "ready" ? "transcript" : !detail.lectureId ? "number" : detail.notesBlock ? "confirm" : null,
       };
     })
     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0) || newestFirst(a.date, b.date));
@@ -387,7 +388,7 @@ export interface LinkPreview {
   notebook: { name: string; isNew: boolean } | null;
   handout: string | null;
   /** Roles with more than one candidate (one radio question each). */
-  choices: Array<{ role: string; options: string[] }>;
+  choices: Array<{ role: SelectionRole; options: string[] }>;
 }
 
 export function fileName(path: string | null | undefined): string | null {
@@ -412,7 +413,7 @@ export function linkPreview(result: CourseLink): LinkPreview {
     transcripts: counts.transcripts ?? 0,
     notebook: notebookPath ? { name: fileName(notebookPath) ?? notebookPath, isNew: !existingNotes.includes(notebookPath) } : null,
     handout: fileName(files?.handout),
-    choices: Object.entries(result.ambiguities ?? {}).map(([role, options]) => ({ role, options })),
+    choices: Object.entries(result.ambiguities ?? {}).flatMap(([role, options]) => (isSelectionRole(role) && options.length > 0 ? [{ role, options }] : [])),
   };
 }
 

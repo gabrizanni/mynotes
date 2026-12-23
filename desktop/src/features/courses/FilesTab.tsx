@@ -3,6 +3,8 @@ import { useState } from "react";
 
 import { Banner, Button, Card, ChoiceList, Icon, List, ListRow } from "../../components";
 import { useI18n } from "../../i18n";
+import { refusalOf, type CourseLink } from "../../rpc";
+import { selectionParams, type SelectionRole } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
 import { pickFolder, revealPath } from "../lesson/platform";
 import { PathDropZone } from "../library/PathDropZone";
@@ -23,16 +25,21 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
   const folders = linkedFolders(record);
   const attachments = lessonAttachments(record);
   const [preview, setPreview] = useState<{ path: string; result: LinkPreview } | null>(null);
-  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [choices, setChoices] = useState<Partial<Record<SelectionRole, string>>>({});
   const [busy, setBusy] = useState(false);
+
+  /** Shows what the engine found and its questions, each with an answer already picked. */
+  const ask = (path: string, data: CourseLink, chosen: Partial<Record<SelectionRole, string>>) => {
+    const result = linkPreview(data);
+    setPreview({ path, result });
+    setChoices({ ...Object.fromEntries(result.choices.map((choice) => [choice.role, choice.options[0] ?? ""])), ...chosen });
+  };
 
   const inspect = async (path: string) => {
     setBusy(true);
     try {
       const { data } = await rpc.call("course.link", { code, path, dryRun: true });
-      const result = linkPreview(data);
-      setPreview({ path, result });
-      setChoices(Object.fromEntries(result.choices.map((choice) => [choice.role, choice.options[0] ?? ""])));
+      ask(path, data, {});
     } catch {
       actions.ui.toast({ message: f.previewError, tone: "danger" });
     } finally {
@@ -49,16 +56,23 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
     if (!preview) return;
     setBusy(true);
     try {
-      await rpc.call("course.link", { code, path: preview.path });
+      await rpc.call("course.link", { code, path: preview.path, ...selectionParams(choices) });
       await actions.config.refresh();
       setPreview(null);
       actions.ui.toast({ message: f.connected, tone: "success" });
-    } catch {
-      actions.ui.toast({ message: f.connectError, tone: "danger" });
+    } catch (error) {
+      const refusal = refusalOf(error);
+      const more = refusal?.status === "NEEDS_SELECTION" ? (refusal as CourseLink) : null;
+      // One answer can open another question (the notebooks of the folder just chosen).
+      if (more && linkPreview(more).choices.some((choice) => !choices[choice.role])) ask(preview.path, more, choices);
+      else actions.ui.toast({ message: f.connectError, tone: "danger" });
     } finally {
       setBusy(false);
     }
   };
+
+  // The engine will not link this folder and has nothing to ask: too many files, or some it can't read.
+  const stuck = preview?.result.status === "needsSelection" && preview.result.choices.length === 0;
 
   const reveal = async (path: string) => {
     try {
@@ -123,15 +137,15 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
           {preview.result.choices.map((choice) => (
             <ChoiceList
               key={choice.role}
-              label={f.choose(f.roles[choice.role as LinkedFolder["role"]] ?? choice.role)}
+              label={f.choose(f.roles[choice.role])}
               value={choices[choice.role] ?? ""}
               onChange={(value) => setChoices({ ...choices, [choice.role]: value })}
               choices={choice.options.map((option) => ({ value: option, label: fileName(option) ?? option, description: option }))}
             />
           ))}
-          {preview.result.status === "needsSelection" && preview.result.choices.length === 0 && <Banner tone="warning">{f.previewError}</Banner>}
+          {stuck && <Banner tone="warning">{f.selectionImpossible}</Banner>}
           <div className={styles.formActions}>
-            <Button variant="primary" loading={busy} onClick={() => void connect()}>
+            <Button variant="primary" loading={busy} disabled={stuck} onClick={() => void connect()}>
               {f.connect}
             </Button>
             <Button variant="ghost" onClick={() => setPreview(null)}>

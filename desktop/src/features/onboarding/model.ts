@@ -8,6 +8,7 @@
  * - Validation and small mappers for setup progress, sign-in, folders, calendars and imports.
  */
 import { isLang, type Lang } from "../../i18n/lang";
+import type { SelectionRole } from "../../rpc/courses";
 import { WELCOME_STEPS, type WelcomeStep } from "../../state/routes";
 
 export type StepId = WelcomeStep;
@@ -633,13 +634,6 @@ export function defaultPeriod(now: Date): { start: string; end: string } {
 // ---------------------------------------------------------------------------------------------
 // Course folder preview (course.link --dry-run)
 // ---------------------------------------------------------------------------------------------
-
-export type SelectionRole = "notes_file" | "personal_notes" | "recordings";
-export const SELECTION_PARAM: Record<SelectionRole, "notesFile" | "notes" | "recordings"> = {
-  notes_file: "notesFile",
-  personal_notes: "notes",
-  recordings: "recordings",
-};
 
 export interface FolderPreview {
   status: "ready" | "selection" | "other";

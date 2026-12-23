@@ -6,7 +6,8 @@ import { useT } from "../../../i18n";
 import { useRpc } from "../../../state";
 import { PathDropZone } from "../../library/PathDropZone";
 import { useOnboarding } from "../controller";
-import { SELECTION_PARAM, baseName, folderPreview, type FolderPreview } from "../model";
+import { selectionParams, type SelectionRole } from "../../../rpc/courses";
+import { baseName, folderPreview, type FolderPreview } from "../model";
 import styles from "../Onboarding.module.css";
 import { pickFolder } from "../platform";
 import { StepLayout } from "../StepLayout";
@@ -21,17 +22,16 @@ export function FilesStep() {
   const f = t.onboarding.files;
   const folder = record.folder;
   const [preview, setPreview] = useState<PreviewState>({ kind: "idle" });
-  const [choice, setChoice] = useState<string | null>(null);
+  const [choices, setChoices] = useState<Partial<Record<SelectionRole, string>>>({});
   const [connecting, setConnecting] = useState(false);
   const [linkError, setLinkError] = useState(false);
 
   const run = useCallback(
-    async (path: string, selection: string | null, role: FolderPreview["question"] = null) => {
+    async (path: string, chosen: Partial<Record<SelectionRole, string>>) => {
       if (!courseCode) return;
       setPreview({ kind: "loading" });
       try {
-        const extra = selection && role ? { [SELECTION_PARAM[role.role]]: selection } : {};
-        const { data } = await rpc.call("course.link", { code: courseCode, path, dryRun: true, ...extra });
+        const { data } = await rpc.call("course.link", { code: courseCode, path, dryRun: true, ...selectionParams(chosen) });
         setPreview({ kind: "ready", preview: folderPreview(data) });
       } catch {
         setPreview({ kind: "error" });
@@ -42,11 +42,11 @@ export function FilesStep() {
 
   // A folder kept in the draft (resume, Back) gets its preview again.
   useEffect(() => {
-    if (folder?.path) void run(folder.path, null);
+    if (folder?.path) void run(folder.path, {});
   }, [folder?.path, run]);
 
   const setFolder = (path: string) => {
-    setChoice(null);
+    setChoices({});
     setLinkError(false);
     update((current) => ({ ...current, folder: { path, reviewFirst: current.folder?.reviewFirst ?? false } }));
   };
@@ -58,10 +58,6 @@ export function FilesStep() {
   const current = preview.kind === "ready" ? preview.preview : null;
   const question = current?.status === "selection" ? current.question : null;
   const connectable = current?.status === "ready";
-  const [lastQuestion, setLastQuestion] = useState<FolderPreview["question"]>(null);
-  useEffect(() => {
-    if (question) setLastQuestion(question);
-  }, [question]);
 
   const connect = async () => {
     if (!folder || !courseCode) return;
@@ -75,7 +71,7 @@ export function FilesStep() {
         code: courseCode,
         path: folder.path,
         publicationMode: folder.reviewFirst ? "review" : "automatic",
-        ...(choice && lastQuestion ? { [SELECTION_PARAM[lastQuestion.role]]: choice } : {}),
+        ...selectionParams(choices),
       });
       complete("files");
     } catch {
@@ -126,11 +122,12 @@ export function FilesStep() {
             label={f.question}
             columns={1}
             options={question.options.map((option) => ({ value: option, title: baseName(option), description: option }))}
-            value={choice}
+            value={choices[question.role] ?? null}
             onChange={(value) => {
-              setChoice(value);
+              const next = { ...choices, [question.role]: value };
+              setChoices(next);
               setLinkError(false);
-              void run(folder.path, value, question);
+              void run(folder.path, next);
             }}
           />
           <p className={styles.note}>{f.questionHint}</p>

@@ -38,6 +38,10 @@ export const courses: Messages["courses"] = {
     generateFor: (n: number) => plural("it", n, { one: "Crea gli appunti di 1 lezione", other: `Crea gli appunti di ${n} lezioni` }),
     clear: "Deseleziona",
     hint: "Seleziona più lezioni per crearne gli appunti insieme.",
+    noNumber: (n: number) =>
+      plural("it", n, { one: "1 lezione selezionata non ha ancora un numero: aprila e aggiungilo. Resta fuori.", other: `${n} lezioni selezionate non hanno ancora un numero: aprile e aggiungilo. Restano fuori.` }),
+    toConfirm: (n: number) =>
+      plural("it", n, { one: "Di 1 lezione selezionata vanno confermati i file: aprila prima. Resta fuori.", other: `Di ${n} lezioni selezionate vanno confermati i file: aprile prima. Restano fuori.` }),
     noTranscript: (n: number) =>
       plural("it", n, { one: "1 lezione selezionata non ha ancora la trascrizione.", other: `${n} lezioni selezionate non hanno ancora la trascrizione.` }),
     empty: "Ancora nessuna lezione. Le registrazioni compaiono qui dopo ogni lezione.",
@@ -155,7 +159,7 @@ export const courses: Messages["courses"] = {
   files: {
     intro: "Dove sono i file del corso. MyNotes li legge e non li sposta mai.",
     folders: "Cartelle collegate",
-    roles: { materials: "Cartella del corso", personal_notes: "Cartella del quaderno", recordings: "Cartella delle registrazioni" },
+    roles: { materials: "Cartella del corso", personal_notes: "Cartella del quaderno", recordings: "Cartella delle registrazioni", notes_file: "Quaderno" },
     change: "Cambia",
     reveal: "Mostra nella cartella",
     changeLabel: (role: string) => `Cambia ${role.toLocaleLowerCase("it")}`,
@@ -173,6 +177,7 @@ export const courses: Messages["courses"] = {
     connect: "Collega",
     connected: "Cartella collegata.",
     previewError: "La cartella non si legge. Scegline un'altra.",
+    selectionImpossible: "MyNotes non può collegare questa cartella: ha troppi file, o alcuni non si leggono. Scegli la cartella di questo solo corso.",
     connectError: "La cartella non è stata collegata. Riprova.",
     desktopOnly: "Scegliere le cartelle funziona nell'app MyNotes.",
     attachments: "File delle lezioni",
