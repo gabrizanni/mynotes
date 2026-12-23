@@ -63,6 +63,13 @@ l'operazione se lo spostamento nel Cestino fallisce.
 Le modifiche strutturali controllano lavori di registrazione, trascrizione e
 richieste di generazione attive. Nessuna operazione richiede API o nuovi servizi.
 
+L'app non scrive mai il profilo di un corso. **Modifica profilo in chat** chiede
+all'agente di leggere prima `courseRevisions` da `mynotes config show --json` e
+di salvare con `mynotes course edit CODE --file FILE --expected-revision REVISIONE`.
+Con `COURSE_CONFLICT` non viene salvato nulla: l'agente rilegge, mostra la
+differenza e aspetta una conferma. Anche `memory update` di un corso ne cambia la
+revisione, quindi le preferenze si salvano per ultime.
+
 ## Comandi locali
 
 - `mynotes transcription-queue lessons --json`: proiezione completa, comprese le rimosse.
