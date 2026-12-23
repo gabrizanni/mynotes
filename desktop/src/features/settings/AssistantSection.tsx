@@ -172,6 +172,7 @@ export function AssistantSection() {
               </Button>
             )}
           </div>
+          {draft.main.provider === "agy" && status === "unverified" && <p className={styles.muted}>{a.byHand("agy")}</p>}
           <ChoiceFields idPrefix="main" value={draft.main} catalog={mainCatalog?.value ?? null} onChange={(main) => setDraft({ ...draft, main })} />
           <div className={styles.inlineNote}>
             {catalogNote && <span className={styles.muted}>{catalogNote}</span>}

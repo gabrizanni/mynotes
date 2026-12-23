@@ -104,6 +104,8 @@ export const onboarding: Messages["onboarding"] = {
   signIn: {
     title: (provider: string) => `Accedi a ${provider}`,
     lede: "Ora si apre il browser. Torna qui quando hai finito.",
+    ledeByHand: "Questo accesso si fa dal terminale, una volta sola.",
+    byHand: (command: string) => `Apri il terminale, scrivi ${command} e premi Invio. Segui i passaggi, poi conferma qui.`,
     action: "Accedi",
     later: "Lo faccio dopo",
     checking: "Controllo l'accesso…",

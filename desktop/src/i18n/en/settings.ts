@@ -27,6 +27,7 @@ export const settings = {
     companies: { claude: "Anthropic", codex: "OpenAI", agy: "Google" } as Record<string, string>,
     status: "Status",
     signIn: "Sign in",
+    byHand: (command: string) => `Sign in from a terminal: open one, type ${command} and press Return. MyNotes can't check it: the first message will tell.`,
     signingIn: "Finish signing in in your browser, then check again.",
     checkAgain: "Check again",
     model: "Model",

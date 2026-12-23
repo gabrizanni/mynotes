@@ -5,9 +5,10 @@ import { Banner, Card, ChoiceCards, Icon, Segmented, StatusChip } from "../../..
 import { useT, type Lang } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { useOnboarding } from "../controller";
-import { AUTO_ADVANCE_MS, LOGIN_POLL_MS, PROVIDERS, signInPhase, type Provider } from "../model";
+import { AUTO_ADVANCE_MS, LOGIN_POLL_MS, LOGIN_TIMEOUT_MS, PROVIDERS, signInPhase, type Provider } from "../model";
 import styles from "../Onboarding.module.css";
 import { GUIDES } from "../platform";
+import { jobOutcome, untilJobFinished } from "../../../rpc/jobs";
 import { isTauriRuntime } from "../../../rpc/transports/tauri";
 import { StepLayout } from "../StepLayout";
 
@@ -120,6 +121,7 @@ export function SignInStep() {
   const [status, setStatus] = useState<string | null>(null);
   const [loginAt, setLoginAt] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
+  const [unfinished, setUnfinished] = useState(false);
   const [checking, setChecking] = useState(false);
   const arrivedReady = useRef<boolean | null>(null);
 
@@ -143,7 +145,7 @@ export function SignInStep() {
     });
   }, [check, rpc, provider]);
 
-  const phase = failed ? "error" : signInPhase(status, loginAt, now.getTime());
+  const phase = failed ? "error" : unfinished && status === "login_required" ? "timeout" : signInPhase(status, loginAt, now.getTime());
   if (arrivedReady.current === null && status !== null) arrivedReady.current = status === "ready";
 
   // While the browser sign-in runs, ask again every 3 s (UX-SPEC §2 step 3).
@@ -161,10 +163,17 @@ export function SignInStep() {
   }, [phase, complete]);
 
   const login = async () => {
+    setUnfinished(false);
     try {
-      await rpc.call("provider.login", { provider });
-      setLoginAt(Date.now());
-      setFailed(false);
+      const start = async () => {
+        const job = await rpc.call("provider.login", { provider });
+        setLoginAt(Date.now());
+        setFailed(false);
+        return job;
+      };
+      // Closed halfway: say it now, not when the wait runs out.
+      const ended = await untilJobFinished(rpc, start, LOGIN_TIMEOUT_MS);
+      setUnfinished(jobOutcome(ended?.result)?.status === "login_required");
     } catch {
       setFailed(true);
     }
@@ -185,10 +194,16 @@ export function SignInStep() {
       primary = { label: s.checkAgain, onSelect: () => void check(), loading: checking };
       break;
     case "unverified":
-      message = { tone: "info", text: s.unverified(providerName) };
+      if (provider === "agy") {
+        // Its sign-in is a full-screen terminal program: no app can open it, and nothing can check it.
+        message = { tone: "info", text: s.byHand("agy") };
+        primary = { label: s.confirm, onSelect: () => complete("sign-in") };
+      } else {
+        message = { tone: "info", text: s.unverified(providerName) };
+      }
       break;
     case "waiting":
-      if (provider === "agy" || status === "unverified") {
+      if (status === "unverified") {
         message = { tone: "info", text: s.unverified(providerName) };
         primary = { label: s.confirm, onSelect: () => complete("sign-in") };
       } else {
@@ -213,7 +228,7 @@ export function SignInStep() {
   return (
     <StepLayout
       title={s.title(providerName)}
-      lede={s.lede}
+      lede={provider === "agy" ? s.ledeByHand : s.lede}
       primary={primary}
       secondary={phase === "ready" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
     >
@@ -229,7 +244,7 @@ export function SignInStep() {
               {s.checking}
             </p>
           )}
-          {phase === "waiting" && provider !== "agy" && (
+          {phase === "waiting" && status !== "unverified" && (
             <p className={styles.liveLine}>
               <Icon icon={LoaderCircle} size={20} className={styles.spin} />
               {s.waiting}

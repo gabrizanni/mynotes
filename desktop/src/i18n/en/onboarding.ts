@@ -103,6 +103,8 @@ export const onboarding = {
   signIn: {
     title: (provider: string) => `Sign in to ${provider}`,
     lede: "Your browser opens next. Come back when you're done.",
+    ledeByHand: "This sign-in happens in a terminal, just once.",
+    byHand: (command: string) => `Open a terminal, type ${command} and press Return. Follow the steps, then confirm here.`,
     action: "Sign in",
     later: "Do this later",
     checking: "Checking your sign-in…",
