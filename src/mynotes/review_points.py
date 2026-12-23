@@ -31,6 +31,13 @@ def collecting(active=True):
             _add(outer, point)
 
 
+def comment(block, reason):
+    """Write a Word comment beside one block, once."""
+    comments = block.setdefault('review_comments', [])
+    if reason not in comments:
+        comments.append(reason)
+
+
 def _add(points, point):
     if points is not None and point not in points:
         points.append(point)
@@ -47,9 +54,7 @@ def degrade(error, code=None, reason=None, *, block=None, evidence_id=None):
     if reason is None:
         return
     if block is not None:
-        comments = block.setdefault('review_comments', [])
-        if reason not in comments:
-            comments.append(reason)
+        comment(block, reason)
     _add(points, {'issue_code': code, 'reason': reason, **({'evidence_id': evidence_id} if evidence_id else {}),
                   **({'anchored': True} if block is not None else {})})
 
@@ -78,9 +83,7 @@ def attach(note):
         anchored = point.pop('anchored', False)
         _add(note.setdefault('review_issues', []), point)
         if not anchored and blocks:
-            comments = blocks[0].setdefault('review_comments', [])
-            if point['reason'] not in comments:
-                comments.append(point['reason'])
+            comment(blocks[0], point['reason'])
     points.clear()
     return note
 

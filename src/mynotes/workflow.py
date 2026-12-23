@@ -537,6 +537,8 @@ def _validate_integer_table_totals(rows: list[list[str]]) -> None:
             raise WorkflowError(f"Candidate table total disagrees with row values in column {column + 1}: {actual} != {expected}")
 
 
+# "4.2 Demand" and "3) Demand" are written numbering; "5 forces" and "3.5 million" are text.
+WRITTEN_NUMBER = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+(?=\s+[^a-z]))\s+")
 _NUMBER_IN_TEXT_RE = re.compile(r"(?<![\w])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w])")
 
 
@@ -823,13 +825,13 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             raise WorkflowError(f"Candidate {kind} block needs text")
         if kind == "heading" and block.get("level") not in {3, 4}:
             raise WorkflowError("Candidate heading block needs level 3 or 4")
-        if style is not None and kind == "heading" and re.match(r"^\s*\d+(?:\.\d+)*[.)]?\s+", block["text"]):
+        if style is not None and kind == "heading" and WRITTEN_NUMBER.match(block["text"]):
             raise WorkflowError("Editorial headings must omit written section numbers")
         if kind == "formula" and not str(block.get("expression", "")).strip():
             raise WorkflowError("Candidate formula block needs an expression")
         if kind in {"overview", "bullets"} and (not isinstance(block.get("items"), list) or not block["items"] or any(not isinstance(item, str) or not item.strip() for item in block["items"])):
             raise WorkflowError("Candidate bullets block needs non-empty items")
-        if style is not None and kind == "overview" and any(re.match(r"^\s*\d+[.)]\s+", item) for item in block["items"]):
+        if style is not None and kind == "overview" and any(WRITTEN_NUMBER.match(item) for item in block["items"]):
             raise WorkflowError("Overview items must omit written numbers; Word numbers the list")
         if kind == "qa" and (not str(block.get("question", "")).strip() or not str(block.get("answer", "")).strip()):
             raise WorkflowError("Candidate qa block needs a question and answer")

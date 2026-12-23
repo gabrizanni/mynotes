@@ -3,13 +3,15 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import random
+import re
+import zipfile
 
 from docx import Document
 import pytest
 
 from mynotes import batch_documents, notes_run, office, publication
 from mynotes.note_repair import page_list, tidy
-from mynotes.providers import ProviderError
+from mynotes.providers import ProviderError, notes_schema
 from mynotes.review_points import attach, collecting, degrade, drain, summary
 from mynotes.workflow import WorkflowError
 from test_autonomous_organization import IntegratedWriter, prepared
@@ -96,9 +98,69 @@ def test_corrupted_answers_still_reach_an_openable_word(run, seed):
     assert len(result['warnings']) == len({(row.get('lecture_id'), row['code'], row['reason']) for row in result['warnings']})
 
 
+def marked(schema, words, path=''):
+    """An answer with one unique word in every free text field, also in fields the schema does not have."""
+    if 'enum' in schema or 'pattern' in schema:
+        return None
+    if schema['type'] == 'object':
+        row = {key: marked(value, words, f'{path}/{key}') for key, value in schema['properties'].items()}
+        return {**{key: value for key, value in row.items() if value is not None},
+                'surprise': marked({'type': 'string'}, words, f'{path}/surprise')}
+    if schema['type'] == 'array':
+        return [row for row in (marked(schema['items'], words, f'{path}[{n}]') for n in range(2)) if row is not None]
+    if 'string' in schema['type']:
+        number = len(words)
+        words[f'{path} {number}'] = 'Zq' + ''.join(chr(97 + int(digit)) for digit in f'{number:03}')
+        return words[f'{path} {number}']
+
+
+def every_word(path):
+    """All the text of a Word file, comments included, without the spaces and marks around it."""
+    with zipfile.ZipFile(path) as archive:
+        parts = [archive.read(name).decode() for name in archive.namelist() if re.fullmatch(r'word/(document|comments)\.xml', name)]
+    return ''.join(re.findall(r'<(?:w|m):t(?: [^>]*)?>([^<]*)<', ''.join(parts)))
+
+
+@pytest.mark.parametrize('ordered', [True, False])
+def test_every_returned_word_is_in_the_word_or_named_in_a_point(run, ordered):
+    schema, words = notes_schema(), {}
+    kinds = schema['properties']['blocks']['items']['properties']['kind']['enum']
+    def fill(result, request):
+        for row in result['lessons'][:1]:
+            blocks = [{**marked(schema['properties']['blocks']['items'], words, f'/blocks/{kind}'), 'kind': kind, 'evidence_ids': ['T001']}
+                      for kind in [*kinds, 'an unknown kind']]
+            ledgers = {key: row['notes'][key] for key in ('evidence_coverage', 'visual_decisions')}  # Page and figure records, not text.
+            fields = {key: value for key, value in schema['properties'].items() if key != 'blocks' and key not in ledgers}
+            note = marked({**schema, 'properties': fields}, words)
+            row['notes'] = {**note, **ledgers, 'blocks': blocks if ordered else []}
+            if not ordered:
+                for key in [key for key in words if key.startswith('/blocks')]:
+                    words.pop(key)
+    result = run(fill)
+    assert len(words) > (100 if ordered else 20)
+    points = ' '.join(row['reason'] for row in result['warnings'])
+    for row in result['delivery']['files']:
+        if row.get('lecture_id') != 'OPS-L02':
+            text = every_word(row['path']) + points
+            assert [key for key, word in words.items() if word not in text] == [], row.get('lecture_id', 'course')
+
+
+def test_the_lesson_is_not_written_twice():
+    paragraph = {'kind': 'paragraph', 'text': 'Pooling the queues reduces the average waiting time.', 'evidence_ids': ['T001']}
+    note = {'title': 'Queues', 'summary': 'Pooling reduces waiting.', 'bullets': ['The average waiting time reduces.', 'Pooling costs flexibility.'],
+            'blocks': [{'kind': 'overview', 'items': ['1. Pooling'], 'evidence_ids': []}, {'kind': 'heading', 'text': '1.1 Pooling', 'level': 3},
+                       {'kind': 'heading', 'text': '5 forces', 'level': 3}, paragraph,
+                       {'kind': 'recap', 'text': 'In breve:\n1. Una fila sola\n2. Meno attesa'}]}
+    result = tidy({'lessons': [{'lecture_id': 'OPS-L01', 'notes': note}]}, {'OPS-L01': ['T001']})['lessons'][0]['notes']
+    assert [block.get('text') or block['items'] for block in result['blocks']] == [
+        ['Pooling'], 'Pooling', '5 forces', paragraph['text'], ['Pooling costs flexibility.'], 'In breve:\n1. Una fila sola\n2. Meno attesa']
+    assert [row['issue_code'] for row in result['review_issues']] == ['outside_main_text']
+
+
 def test_a_lesson_without_text_is_never_delivered(tmp_path):
     ws = prepared(tmp_path)
-    def empty(result, request): result['lessons'][1]['notes']['blocks'] = [{'kind': 'heading', 'text': 'Only a title', 'evidence_ids': []}]
+    def empty(result, request):
+        result['lessons'][1]['notes'].update(summary='', blocks=[{'kind': 'heading', 'text': 'Only a title', 'evidence_ids': []}])
     result = notes_run.run_notes(ws, 'OPS', [1, 2], provider='codex', provider_adapter=IntegratedWriter(empty))
     assert result['status'] == 'FAILED' and 'no usable text for OPS-L02' in result['problem']['message']
     assert not list(ws.root.rglob('*.docx'))

@@ -98,11 +98,17 @@ page, a figure that was never opened is labelled as such, a formula Word cannot
 convert is written as text, an overflow names its page.
 
 `note_repair.tidy` gives a returned answer the shape the later steps rely on. It
-moves misplaced text and never discards or invents any. A repair the reader
-cannot see, such as deriving an empty register, adds no point. A point states
-what could not be verified: it is not permission to conceal missing content or
-fabricate evidence. Outside a collecting context the same checks still raise,
-so saved jobs of earlier contracts keep their original behavior.
+invents nothing, and every word the model returned is in the Word, in a Word
+comment or named in a point. Text in a field its block does not show becomes a
+paragraph. The lesson fields beside `blocks` should be empty: when they are not,
+passages with words the lesson does not have are listed once at its end, and when
+`blocks` is empty they become the lesson. The model's summary and the additions
+it declares are Word comments; what it left open is a point. The reasons of the
+page and figure records stay in the saved notes. A repair the reader cannot see,
+such as deriving an empty register, adds no point. A point states what could not
+be verified: it is not permission to conceal missing content or fabricate
+evidence. Outside a collecting context the same checks still raise, so saved jobs
+of earlier contracts keep their original behavior.
 
 ## Recovery and limits
 
