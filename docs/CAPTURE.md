@@ -15,7 +15,8 @@ all connected calendars. The subscription URL remains private.
 The **Calendar** page shows lessons in a week or month grid. Select a lesson to inspect
 its origin, times, timezone and recording eligibility. **Modifica** saves local
 time/title changes and recording exclusions without writing to the external
-calendar. These changes survive refresh; **Ripristina calendario** restores the
+calendar. The lesson page edits the same time and title: the last change wins.
+These changes survive refresh; **Ripristina calendario** restores the
 latest source values. Conflicts, cancellations and unresolved events are explicit.
 An externally cancelled or disappeared event cannot be re-enabled locally.
 

@@ -4,7 +4,8 @@ import wave
 
 import pytest
 
-from mynotes import capture
+from mynotes import capture, lesson_registry as registry
+from mynotes.utils import atomic_json_write
 from serve_helpers import COURSE, Client, build_workspace, environment
 
 
@@ -178,3 +179,73 @@ def test_a_transcript_already_in_the_saved_lessons_gets_its_course_and_number(cl
     answer = client.call('capture.assign', {'assignments': {'assignments': [{'transcriptID': identifier, 'courseCode': second, 'lessonNumber': 4}]}})
     assert answer['data'] == {'status': 'ASSIGNED', 'transcriptIDs': [identifier]}
     assert (lesson(client, row['id'])['course'], lesson(client, row['id'])['number']) == (second, 4)
+
+
+def times(day) -> dict:
+    return {'startsAt': f'2030-03-{day}T09:00:00Z', 'endsAt': f'2030-03-{day}T10:30:00Z'}
+
+
+def from_calendar(client, event, **patch) -> None:
+    assert client.call('capture.editLesson', {'event': event, 'patch': patch})['data']['localChanges'] is True
+
+
+def everywhere(client, event) -> tuple:
+    """Start, end and title for the recorder; the same start and title in the lesson page; whether they can be restored."""
+    scheduled = next(row for row in client.call('capture.schedule')['data']['events'] if row['id'] == event)
+    changed = next(row for row in client.call('capture.dashboard')['data']['events'] if row['id'] == event)['localChanges']
+    row = next(row for row in lessons(client) if event in row['event_ids'])
+    assert (row['date'], row['title']) == (scheduled['startsAt'], scheduled['title'])
+    assert 'end_override' not in row
+    return scheduled['startsAt'], scheduled['endsAt'], scheduled['title'], changed
+
+
+def test_the_last_change_of_time_and_title_wins_from_any_page(client):
+    row = calendar_lesson(client, 1)
+    event, = row['event_ids']
+    original = everywhere(client, event)
+    assert original == (*times('01').values(), 'Lesson 1', False)
+    edit(client, row['id'], date=times('11')['startsAt'], end=times('11')['endsAt'], title='From the page')
+    assert everywhere(client, event) == (*times('11').values(), 'From the page', True)
+    from_calendar(client, event, **times('12'), title='From the calendar')
+    assert everywhere(client, event) == (*times('12').values(), 'From the calendar', True)
+    edit(client, row['id'], date=times('13')['startsAt'], end=times('13')['endsAt'])
+    assert everywhere(client, event) == (*times('13').values(), 'From the calendar', True)
+    assert client.call('capture.resetLesson', {'event': event})['data']['status'] == 'RESET'
+    assert everywhere(client, event) == original
+
+
+def test_a_new_day_alone_keeps_the_duration_and_the_same_time_is_not_a_change(client):
+    row = calendar_lesson(client, 1)
+    event, = row['event_ids']
+    # The Mac app always sends the whole form.
+    edit(client, row['id'], course=COURSE, number=1, date='2030-03-01T10:00:00+01:00', end='2030-03-01T11:30:00+01:00', timezone='UTC')
+    assert next(row for row in client.call('capture.dashboard')['data']['events'] if row['id'] == event)['localChanges'] is False
+    edit(client, row['id'], date=times('14')['startsAt'])
+    assert everywhere(client, event) == (*times('14').values(), 'Lesson 1', True)
+
+
+def test_changes_saved_in_the_lesson_by_earlier_versions(client):
+    save_registry(client)
+    row, manual = calendar_lesson(client, 1), {'date': '2030-04-01T09:00:00Z', 'title': 'Guest lecture'}
+    payload = {'action': 'create', 'patch': {'course': COURSE, 'number': 20, **manual}}
+    preview = client.call('library.editLesson', {'edit': {**payload, 'preview': True}})['data']
+    client.call('library.editLesson', {'edit': {**payload, 'token': preview['token'], 'new_id': preview['new_id']}})
+    event, = row['event_ids']
+    # As they wrote them: in the saved lesson, and in the schedule made from it.
+    saved = registry.load(client.workspace)
+    saved['lessons'][row['id']].update(title='Old title', title_override='Old title', date=times('21')['startsAt'],
+                                       date_override=times('21')['startsAt'], end_override=times('21')['endsAt'])
+    atomic_json_write(registry.path(client.workspace), saved)
+    store = capture.CaptureStore(client.workspace)
+    schedule = store.schedule()
+    next(row for row in schedule['events'] if row['id'] == event).update(times('21'), title='Old title')
+    atomic_json_write(store.schedule_path, schedule)
+
+    dashboard = client.call('capture.dashboard')['data']['events']
+    assert {row['id']: row['localChanges'] for row in dashboard if row['localChanges']} == {event: True}
+    from_calendar(client, event, **times('22'))
+    assert everywhere(client, event) == (*times('22').values(), 'Old title', True)
+    client.call('capture.resetLesson', {'event': event})
+    assert everywhere(client, event) == (*times('01').values(), 'Lesson 1', False)
+    guest = lesson(client, preview['new_id'])
+    assert {key: guest[key] for key in manual} == manual

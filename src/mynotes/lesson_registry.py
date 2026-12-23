@@ -6,7 +6,7 @@ library lock and save a versioned registry with a recoverable previous copy.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, UTC
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 import json
 import hashlib
@@ -52,6 +52,36 @@ def lecture_key(row):
     return None
 
 
+# Times and titles edited in a lesson, and their names in the calendar.
+OVERRIDES = {'title_override': 'title', 'date_override': 'startsAt', 'end_override': 'endsAt', 'timezone_override': 'timezone'}
+
+
+def _event_rows(rows):
+    """The lesson of each calendar occurrence; after a merge, the visible one."""
+    return {key: row for row in sorted(rows, key=lambda row: not row['hidden']) for key in row['event_ids']}
+
+
+def take_overrides(value, calendar):
+    """Remove times and titles from the lessons of these occurrences, and return them: Capture keeps them.
+
+    A lesson without an occurrence has no other place for them and keeps its own.
+    """
+    taken = {}
+    for row in sorted(value['lessons'].values(), key=lambda row: not row['hidden']):
+        known = [key for key in row['event_ids'] if key in calendar]
+        edit = {name: row.pop(field) for field, name in OVERRIDES.items() if known and row.get(field)}
+        for key in known if edit else []:
+            taken[key] = {**taken.get(key, {}), **edit}
+    return taken
+
+
+def _same_instant(first, second):
+    try:
+        return datetime.fromisoformat(first) == datetime.fromisoformat(second)
+    except (TypeError, ValueError):
+        return False
+
+
 def same_recording_day(recorded_at, starts_at, timezone):
     try:
         zone = ZoneInfo(timezone or 'UTC')
@@ -85,6 +115,7 @@ def snapshot(ws, audio=None, transcripts=None):
     value = deepcopy(load(ws))
     rows = value['lessons']
     by_alias = {alias: row for row in rows.values() for alias in row['aliases']}
+    by_alias.update({'event:' + key: row for key, row in _event_rows(rows.values()).items()})
     by_audio = {key: row for row in rows.values() for key in row['recording_ids']}
     by_text = {key: row for row in rows.values() for key in row['transcript_ids']}
     def ensure(key, course=None, number=None, title='', date=None):
@@ -103,8 +134,8 @@ def snapshot(ws, audio=None, transcripts=None):
         if code and number:
             event_lectures.setdefault(f'{code}-L{number:02d}', []).append(event)
         row = ensure('event:' + event['id'], code, number, event['title'], event['startsAt'])
-        row['title'] = row.get('title_override') or event['title']
-        row['date'] = row.get('date_override') or event['startsAt']
+        row['title'] = event['title']
+        if not _same_instant(row['date'], event['startsAt']): row['date'] = event['startsAt']
         if event['id'] not in row['event_ids']: row['event_ids'].append(event['id'])
     # Link a unique legacy lecture alias to its calendar lesson; ambiguity stays separate.
     for lecture, matches in event_lectures.items():
@@ -174,7 +205,7 @@ def project_audio(ws, audio):
 
 def project_events(ws, events):
     rows = load(ws)['lessons'].values()
-    bindings = {key: row for row in rows for key in row['event_ids']}
+    bindings = _event_rows(rows)
     retired = {key for row in rows for key in row.get('retired_event_ids', [])}
     for event in events:
         if event['id'] in retired:
@@ -183,8 +214,6 @@ def project_events(ws, events):
         row = bindings.get(event['id'])
         if not row: continue
         event.update(courseCode=row['course'], lessonNumber=row['number'])
-        for field, key in [('title', 'title_override'), ('startsAt', 'date_override'), ('endsAt', 'end_override'), ('timezone', 'timezone_override')]:
-            if row.get(key): event[field] = row[key]
         if row['hidden'] or row.get('cancelled'):
             event.update(eligibility='CANCELLED', reason='Lezione rimossa localmente', reasonCode='LOCAL_EXCLUSION')
     return events
@@ -239,14 +268,28 @@ def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
                     raise ValueError('Interrompi il lavoro attivo prima di modificare la lezione')
 
 
-def _publish_calendar(ws):
-    from .capture import CaptureStore
+def _publish(ws, value):
+    """Save the lessons, then the calendar that shows them."""
+    from .capture import CaptureStore, read_json
+    from .capture_dashboard import local_changes
     store = CaptureStore(ws)
-    if store.schedule_path.exists():
-        with store.lock():
-            config = store.config()
-            store.save_schedule(store.source_events(), config)
-            store.save_config(config)
+    if not store.schedule_path.exists():
+        return save(ws, value)
+    with store.lock():
+        changes, target = local_changes(store, value), store.directory / 'overrides.json'
+        if changes['events'] != read_json(target, {'events': {}})['events']:
+            store.save(target, changes)
+        save(ws, value)
+        config = store.config()
+        store.save_schedule(store.source_events(), config, overrides=changes)
+        store.save_config(config)
+
+
+def release_overrides(ws):
+    """Move to Capture what earlier versions saved in the lessons, before anything newer is written there."""
+    from .capture import CaptureStore
+    if take_overrides(load(ws), {event['id'] for event in CaptureStore(ws).source_events()}):
+        locked(lambda ws: _publish(ws, load(ws)))(ws)
 
 
 def _revision(ws, old, row):
@@ -381,6 +424,8 @@ def update_lesson(ws, payload):
         end = datetime.fromisoformat(row['end_override'])
         if end.tzinfo is None or not row['date'] or end <= datetime.fromisoformat(row['date']):
             raise ValueError('La fine deve essere successiva all’inizio')
+        if row['event_ids'] and end - datetime.fromisoformat(row['date']) > timedelta(hours=12):
+            raise ValueError('Una lezione del calendario può durare al massimo 12 ore')
     if row.get('timezone_override'):
         ZoneInfo(row['timezone_override'])
     conflicts = [other for other in rows.values() if other['id'] != identifier and not other['hidden']
@@ -428,8 +473,7 @@ def update_lesson(ws, payload):
         from .recording_library import sync
         sync(ws)
     rows[identifier] = row
-    save(ws, value)
-    _publish_calendar(ws)
+    _publish(ws, value)
     if row['pending_renames']:
         resume_renames(ws, identifier)
     return {'status': 'OK', 'id': identifier, 'message': 'Lezione aggiornata.'}
@@ -484,7 +528,7 @@ def renumber(ws, changes, *, preview=False, expected=None):
             row = rows[old['id']]
             _revision(ws, old, row)
             _refresh_title(old, row)
-        save(ws, value); _publish_calendar(ws)
+        _publish(ws, value)
     return {'status': 'OK', 'changes': result, 'token': token, 'message': 'Numerazione verificata.' if preview else 'Numerazione aggiornata.'}
 
 
@@ -673,7 +717,7 @@ def action(ws, payload):
     else: raise ValueError('Azione lezione non valida')
     from .recording_library import sync
     sync(ws)
-    save(ws, value); _publish_calendar(ws)
+    _publish(ws, value)
     return {'status': 'OK', 'files': row.get('pending_trash', []), 'message': 'Stato della lezione aggiornato.'}
 
 

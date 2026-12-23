@@ -282,6 +282,14 @@ message}` and no token: ask, then preview again with `conflict: "swap"` or
 the chosen `path` values as `rename_paths` when saving. `create` has no `id`:
 send the preview's `new_id` when saving.
 
+A lesson of the calendar has one time and one title, shared with
+`capture.editLesson`: the last edit wins from either call, `capture.schedule`
+and `library.list` show it, and `capture.dashboard` marks the event with
+`localChanges: true`. `capture.resetLesson` goes back to the calendar. A new
+`date` without `end` keeps the duration when the old end no longer fits; the
+lesson can last 12 hours at most. Values equal to the calendar are not a local
+change. A lesson without a calendar event keeps its own `date` and `title`.
+
 | `action` | Other fields | Two calls |
 | --- | --- | --- |
 | `update`, `create` | as above | required |
