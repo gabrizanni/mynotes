@@ -6,7 +6,8 @@ MyNotes rules and skills, but each message is one non-interactive turn:
 
 - Claude Code: `claude --print --output-format stream-json --verbose
   --include-partial-messages`, then `--resume <session>`; tools limited to
-  `mynotes` commands and read-only file tools (`--permission-mode dontAsk`).
+  `mynotes` commands and read-only file tools (`--permission-mode dontAsk`),
+  whatever the user's own Claude Code settings allow.
 - Codex: `codex exec --json`, then `codex exec ... resume <thread>`, in the
   workspace-write sandbox of `mynotes chat`, without its approvals.
 - Antigravity: stream-json in and out like `agy_progressive`, then
@@ -72,6 +73,9 @@ SESSION_NOT_FOUND, TURN_RUNNING = -32007, -32008
 PROVIDERS = ("codex", "agy", "claude")
 CLAUDE_TOOLS = "Bash,Read,Glob,Grep"
 CLAUDE_ALLOWED = "Bash(mynotes:*),Read,Glob,Grep"
+# Load no user, project or local settings and no MCP servers: a broad `allow` rule or a hook there would
+# run other commands, and nobody can approve them here. Rules managed by an organization still apply.
+CLAUDE_LIMITS = ("--setting-sources=", "--strict-mcp-config")
 # Codex has no list of allowed commands, only a sandbox around all of them. Keep it closed
 # whatever the user's own config.toml opens: nobody can review an escalation here.
 CODEX_LIMITS = ("-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
@@ -240,7 +244,7 @@ class TurnCommand:
 def claude_argv(executable: str, instructions: Path, overrides: list[str], provider_session: str | None) -> list[str]:
     command = [executable, "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                "--permission-mode", "dontAsk", "--tools", CLAUDE_TOOLS, "--allowedTools", CLAUDE_ALLOWED,
-               "--append-system-prompt-file", str(instructions), *overrides]
+               *CLAUDE_LIMITS, "--append-system-prompt-file", str(instructions), *overrides]
     if provider_session:
         command += ["--resume", provider_session]
     return command  # The prompt goes to stdin.

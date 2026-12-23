@@ -292,7 +292,8 @@ def test_claude_argv_prompt_tools_and_resume(fakes):
     executable = str(workspace.root.parent / "bin" / "claude")
     assert first["argv"] == ["--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                              "--permission-mode", "dontAsk", "--tools", CLAUDE_TOOLS, "--allowedTools", CLAUDE_ALLOWED,
-                             "--append-system-prompt-file", str(workspace.root / "AGENTS.md"),
+                             # The user's own settings may allow more commands, or add hooks and MCP servers: load none.
+                             "--setting-sources=", "--strict-mcp-config", "--append-system-prompt-file", str(workspace.root / "AGENTS.md"),
                              "--model", "haiku", "--effort", "low"]
     assert not any("dangerously" in part or "bypass" in part for part in first["argv"])
     assert first["cwd"] == str(workspace.root)
