@@ -389,9 +389,9 @@ mod tests {
     #[test]
     fn hello_rejects_a_mismatched_protocol() {
         let hello: HelloResult =
-            serde_json::from_value(json!({"protocol": 1, "methods": ["system.ping"], "version": "0.4.1"})).unwrap();
+            serde_json::from_value(json!({"protocol": 1, "methods": ["system.ping"], "version": "0.5.0"})).unwrap();
         assert_eq!(check_hello(&hello), Ok(()));
-        assert_eq!(hello.extra["version"], "0.4.1");
+        assert_eq!(hello.extra["version"], "0.5.0");
         let future = HelloResult { protocol: 2, ..hello };
         assert_eq!(check_hello(&future), Err(ProtocolError::VersionMismatch { expected: 1, found: 2 }));
     }

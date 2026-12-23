@@ -1,5 +1,45 @@
 # Versioned updates and recovery
 
+## 0.5.0 · A Word for every lesson, two desktop apps on one engine
+
+Notes
+- A saved answer with usable text always becomes a Word. Slide records, missing
+  figures, layout, irregular tables and formulas that Word cannot build no longer
+  stop a delivery: they are repaired, or become a comment in the Word and a point
+  in the final list (`COMPLETED_WITH_WARNINGS`). Only an answer without text, a
+  Word that cannot be opened and a risk for existing work still stop it.
+- Every word of the answer reaches the Word or a named point.
+- `--resume` starts again from the saved answer, without a new paid request, for
+  the current contract. Jobs of earlier contracts keep their original rules.
+- Personal edits in the course Word stay. The new notes of those lessons are in
+  the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
+- Notes in Italian have Italian labels.
+
+Lessons and calendar
+- A first number, a course chosen for an imported recording and a date edited
+  from the lesson are now kept. The recorder follows the edited time.
+- A removed lesson gives its number back: a new lesson with the same number can
+  be transcribed and written, and never uses the removed one's text.
+
+Recorder
+- The installed service says whose recorder it is, on macOS and Linux. Another
+  installation neither stops nor replaces it, and a workspace that was moved or
+  deleted no longer blocks it, on Windows too.
+- The installer names what it left alone; the setup app shows it.
+
+Apps
+- The Mac app writes notes without a Terminal, shows the history of the course
+  Word and reads transcripts beside the audio.
+- `desktop/` is a second app (Tauri) for macOS and Linux on the same engine,
+  through `mynotes serve --stdio`. It is new: installers are not published yet.
+- Two open apps cannot overwrite each other's course settings: the second save is
+  refused and asks to reload.
+- The Claude panel starts without the user's own plugins and MCP servers.
+
+Not certified: Windows and Linux recording on real computers, long lectures with
+the new engine, and Codex or Antigravity confined to the workspace.
+
+
 ## 0.4.1 · Separate chat/writing models and Codex lesson recovery
 
 - Keep one shared model or choose independent agent/model/effort settings for

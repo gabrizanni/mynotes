@@ -5,7 +5,7 @@ import type { BackendStatus } from "../rpc/native";
 import { toJob } from "../rpc/jobs";
 import { startSync } from "./sync";
 
-const ready = (generation: number): BackendStatus => ({ state: "ready", pid: 1, serverPid: 2, protocol: 1, version: "0.4.1", generation });
+const ready = (generation: number): BackendStatus => ({ state: "ready", pid: 1, serverPid: 2, protocol: 1, version: "0.5.0", generation });
 
 async function settle() {
   for (let i = 0; i < 5; i += 1) await new Promise((done) => setTimeout(done, 0));

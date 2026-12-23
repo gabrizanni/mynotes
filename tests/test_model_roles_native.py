@@ -61,13 +61,13 @@ struct ChatTerminal {
   try setup.savePreferences()
   try await setup.launchChat()
   let fm=FileManager.default
-  let version=setup.runtime.appendingPathComponent("app/versions/0.4.1")
+  let version=setup.runtime.appendingPathComponent("app/versions/0.5.0")
   try fm.createDirectory(at:version,withIntermediateDirectories:true)
   try Data("{}".utf8).write(to:version.appendingPathComponent("installation.json"))
   try fm.createSymbolicLink(at:setup.runtime.appendingPathComponent("app/current"),withDestinationURL:version)
   try JSONSerialization.data(withJSONObject:["version":"0.4.0"]).write(to:setup.runtime.appendingPathComponent("setup.json"))
-  precondition(setup.receiptIsCurrent(expectedVersion:"0.4.1"))
-  precondition(!setup.receiptIsCurrent(expectedVersion:"0.4.2"))
+  precondition(setup.receiptIsCurrent(expectedVersion:"0.5.0"))
+  precondition(!setup.receiptIsCurrent(expectedVersion:"0.5.1"))
  }
 }
 ''')
