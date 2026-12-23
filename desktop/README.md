@@ -77,13 +77,15 @@ repository) on a temporary workspace with a private `HOME` and no agent CLIs on 
 course, a schedule, a recordings folder and one finished job through the API, then calls every
 method of `src/rpc/schema.ts` that needs no agent, recorder or network through the app's own
 `RpcClient` (Node stdio transport, `tests/contract/stdioTransport.ts`). Every method of the table
-is classified once: called with the params the app sends, `NOT_CALLED` with its reason, answered
-by the shell, or `PENDING_METHODS` (modelled but not in SERVE.md yet; the suite fails the day the
+is classified once: called with the params the app sends, called in a sequence with checks on the
+result (`JOB_METHODS`, and `LESSON_METHODS`: importing audio, editing, moving, removing and
+restoring lessons through the screens' own code), `NOT_CALLED` with its reason, answered by the
+shell, or `PENDING_METHODS` (modelled but not in SERVE.md yet; the suite fails the day the
 server knows them). The `EXPECTED` table pins which answers the schemas accept; a `drift` entry
 fails the suite once the schema is fixed, so the entry goes away with the fix.
 
 The mock fixtures use the same wire shapes as the server (job records, watch snapshots, the
-`{exitCode, data}` envelope). Features read the app's `Job` view, built from records and job
+`{exitCode, data}` envelope, lesson rows named `lesson-<hex>` whose `date` is a timestamp). Features read the app's `Job` view, built from records and job
 notifications in one place, `src/rpc/jobs.ts`. Job-lane methods the app waits on
 (`capture.connect`, `.sync`, `.enable`, `.disable`, `notes.publish`) go through `runJob`
 there: it starts the job and resolves with the `{exitCode, data}` of its `job.finished`, or
@@ -221,6 +223,12 @@ and targets, not by a run on Windows.
 
 ## Conventions
 
+- **Lesson ids and dates** go through `src/rpc/lessons.ts`. A library row's `id` is the registry's
+  (`library.editLesson`, import targets); transcription and notes take the lecture id
+  `COURSE-LNN`. `date` carries an offset: read it with `backendDate`, which never throws, and
+  compare days with `localDay`. Never slice or concatenate the string.
+- **Files** reach the engine by absolute path: use `PathDropZone` or `pickFiles`. A `File` from
+  the page only has a name, which works in the browser mock and nowhere else.
 - Components and tokens only: no raw colors, sizes or shadows outside `src/design/tokens.css`.
   Use `--space-*`, `--radius-*`, `--text-*`, `--shadow-e*`, `--duration-*`.
 - Palette, roles and measured contrast: [`docs/DESIGN-TOKENS.md`](docs/DESIGN-TOKENS.md). A new

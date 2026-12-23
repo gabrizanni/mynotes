@@ -23,10 +23,17 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { courseLessons } from "../../src/features/courses/model";
+import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
+import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
+import { deriveLibrary, planImport } from "../../src/features/library/model";
+import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { RpcCode, RpcError } from "../../src/rpc/errors";
 import { runJob, untilJobFinished } from "../../src/rpc/jobs";
+import { backendDate, localDay } from "../../src/rpc/lessons";
 import { methods, notifications, type JobMethod, type MethodName, type NotificationName } from "../../src/rpc/schema";
+import { createAppStore, initialAppState, type AppStore } from "../../src/state";
 import { createStdioTransport, type StdioTransport } from "./stdioTransport";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -48,6 +55,8 @@ const PENDING_METHODS: readonly MethodName[] = [];
  * `job.finished` by the job-lane test below, through the app's own `runJob` / `untilJobFinished`.
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process"];
+/** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.editLesson"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -68,8 +77,6 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "library.associate": "needs an imported recording id",
   "library.finish": "needs an imported recording id",
   "library.preferAudio": "needs an imported recording id",
-  "library.editLesson": "needs a library lesson id",
-  "library.importAudio": "copies audio into the library (covered by inspectAudio)",
   "preferences.saveModels": "needs a provider and a saved revision",
   "notes.restore": "needs a saved backup",
   "assistant.start": "starts an agent turn",
@@ -106,6 +113,14 @@ function silentWav(seconds = 1): Buffer {
   return Buffer.concat([header, data]);
 }
 
+/** An hour old: import checks refuse files that may still be copying. */
+function writeRecording(path: string, seconds = 1): string {
+  const settled = new Date(Date.now() - 3_600_000);
+  writeFileSync(path, silentWav(seconds));
+  utimesSync(path, settled, settled);
+  return path;
+}
+
 function scrub(value: unknown, root: string): unknown {
   return JSON.parse(JSON.stringify(value).split(root).join(SCRUBBED_ROOT)) as unknown;
 }
@@ -134,16 +149,12 @@ function buildEnvironment(repo: string): Fixture {
     LANG: "C.UTF-8",
     MYNOTES_HOME: join(root, "runtime"),
     MYNOTES_CAPTURE_HOME: join(root, "capture-runtime"),
+    MYNOTES_USER_HOME: dirs.home,
+    MYNOTES_WORKSPACE: dirs.workspace,
     TMPDIR: tmpdir(),
   };
   execFileSync(python, ["-I", "-X", "utf8", "-m", "mynotes", "init", "--workspace", dirs.workspace], { env, stdio: "ignore" });
-  // An hour old: import checks refuse files that may still be copying.
-  const settled = new Date(Date.now() - 3_600_000);
-  for (const lesson of [1, 2]) {
-    const path = join(dirs.recordings, `DEMO-L0${lesson}.wav`);
-    writeFileSync(path, silentWav());
-    utimesSync(path, settled, settled);
-  }
+  for (const lesson of [1, 2]) writeRecording(join(dirs.recordings, `DEMO-L0${lesson}.wav`));
   return { root, workspace: dirs.workspace, env, python };
 }
 
@@ -374,7 +385,7 @@ describe("mynotes serve contract (protocol 1)", () => {
     for (const method of PENDING_METHODS) expect(server.has(method), `${method} now exists: model its real shape`).toBe(false);
   });
 
-  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...JOB_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
+  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...JOB_METHODS, ...LESSON_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
   const called = (Object.keys(methods) as MethodName[]).filter((m) => !skipped.has(m));
   it.each(called)("%s answers in the shape the app expects", async (method) => {
     check(method, await outcomeOf(method), EXPECTED[method]);
@@ -458,6 +469,129 @@ describe("mynotes serve contract (protocol 1)", () => {
       const raw = await transport.request("lesson.process", { lectureId, resume: "batch-x", regenerate: true }).catch((error: unknown) => error);
       expect(raw).toMatchObject({ code: RpcCode.InvalidParams, message: "Give at most one of: resume, regenerate" });
     }, 120_000);
+  });
+
+  // The screens' own code (view-models, edit.ts, the library slice) on the server's real answers.
+  describe("lessons and recordings", () => {
+    let app: AppStore;
+    let incoming = "";
+    /** Lessons of this block only, so that the calls above cannot disturb them. */
+    const FIRST = 21;
+    const SECOND = 22;
+    const lectureId = (number: number) => `${courseCode}-L${number}`;
+
+    const lesson = async (number: number): Promise<LessonDetail & { registryId: string }> => {
+      const { library, capture, config } = app.actions;
+      await Promise.all([library.refresh(), capture.refresh(), config.refresh()]);
+      const state = app.store.getState();
+      const detail = deriveLesson(lectureId(number), { library: state.library.library, dashboard: state.capture.dashboard, queue: null, config: state.config.config, jobs: [] });
+      if (!detail?.registryId) throw new Error(`${lectureId(number)} is not in the library`);
+      return { ...detail, registryId: detail.registryId };
+    };
+    const row = (id: string) => app.store.getState().library.library?.lessons?.find((item) => item.id === id);
+
+    beforeAll(async () => {
+      app = createAppStore(rpc, initialAppState());
+      incoming = join(fixture.root, "incoming");
+      mkdirSync(incoming);
+      for (const number of [FIRST, SECOND]) {
+        await rpc.call("capture.addLesson", {
+          lesson: { courseCode, lessonNumber: number, title: `Seminar ${number}`, startsAt: `2030-04-${number}T09:00:00+02:00`, endsAt: `2030-04-${number}T10:30:00+02:00`, timezone: "Europe/Rome" },
+        });
+      }
+    });
+
+    it("library.list: lessons carry a registry id and a start with its offset, and every date can be shown", async () => {
+      const { registryId, startsAt, endsAt, id } = await lesson(FIRST);
+      expect(registryId).toMatch(/^lesson-[0-9a-f]{32}$/);
+      expect(id).toBe(lectureId(FIRST));
+      expect(row(registryId)?.date).toMatch(/^2030-04-21T07:00:00(Z|\+00:00)$/);
+      expect([startsAt?.toISOString(), endsAt?.toISOString()]).toEqual(["2030-04-21T07:00:00.000Z", "2030-04-21T08:30:00.000Z"]);
+
+      const { library } = app.store.getState().library;
+      const format = createFormatters("it-IT");
+      const { items } = deriveLibrary(library, [], { q: "", course: null, unassigned: false, hidden: false });
+      expect(items.length).toBeGreaterThan(2);
+      for (const item of items) {
+        expect(item.date, item.id).toBeInstanceOf(Date);
+        if (item.date) expect(format.dayLong(item.date)).not.toBe("");
+      }
+    });
+
+    it("library.importAudio: copies a real path into the lesson and refuses a bare file name", async () => {
+      const target = await lesson(FIRST);
+      const path = writeRecording(join(incoming, "seminar.wav"), 2);
+      await expect(rpc.call("library.importAudio", { items: [{ path: "seminar.wav", target: target.registryId }] })).rejects.toMatchObject({ code: RpcCode.CliError });
+
+      expect(await app.actions.library.linkRecording(path, target)).toEqual({ ok: true, value: { kind: "linked" } });
+      const linked = await lesson(FIRST);
+      expect(linked.recordings).toHaveLength(1);
+      expect(linked.recordings[0]?.origin).toBe("Importato");
+      expect(existsSync(path)).toBe(true);
+      expect(await app.actions.library.linkRecording(path, target)).toEqual({ ok: true, value: { kind: "already" } });
+    });
+
+    it("library.importAudio: leaves audio another lesson uses where it is until it is moved", async () => {
+      const [from, to] = [await lesson(FIRST), await lesson(SECOND)];
+      const recordingId = from.recordings[0]?.id ?? "";
+      const result = await app.actions.library.linkRecording(join(incoming, "seminar.wav"), to);
+      expect(result).toMatchObject({ ok: true, value: { kind: "elsewhere", recordingId, lesson: { id: from.registryId } } });
+      expect((await lesson(SECOND)).recordings).toHaveLength(0);
+      expect(await app.actions.library.moveRecording(recordingId, to.registryId)).toMatchObject({ ok: true });
+      expect((await lesson(SECOND)).recordings.map((recording) => recording.id)).toEqual([recordingId]);
+      expect((await lesson(FIRST)).recordings).toHaveLength(0);
+    });
+
+    it("library.importAudio: the import plan proposes the lesson of the recording's day", async () => {
+      const { registryId, startsAt } = await lesson(FIRST);
+      const file = { path: join(incoming, "x.wav"), name: "x.wav", size: 1, duration: 60, recorded_at: startsAt?.toISOString() ?? null, duplicate: false };
+      const { library } = app.store.getState().library;
+      expect(planImport([file], library)[0]?.target).toEqual({ kind: "lesson", lessonId: registryId });
+    });
+
+    it("library.editLesson: a preview changes nothing, then its token saves title and day", async () => {
+      const before = await lesson(SECOND);
+      expect(before.title).toBe("Seminar 22");
+      const patch = editPatch(before, { ...draftOf(before), title: "Seminar, moved", day: "2030-04-25" });
+      const preview = await previewEdit(rpc, before.registryId, patch);
+      if (preview.kind !== "ready") throw new Error("unexpected conflict");
+      expect((await lesson(SECOND)).title).toBe("Seminar 22");
+
+      await saveEdit(rpc, before.registryId, patch, preview.token, []);
+      const after = await lesson(SECOND);
+      expect(after.registryId).toBe(before.registryId);
+      expect(after.title).toBe("Seminar, moved");
+      expect(localDay(after.startsAt)).toBe("2030-04-25");
+      expect((after.endsAt?.getTime() ?? 0) - (after.startsAt?.getTime() ?? 0)).toBe(90 * 60_000);
+      expect(backendDate(row(before.registryId)?.date)).toEqual(after.startsAt);
+      // The library changed since the preview: its token is spent.
+      await expect(saveEdit(rpc, before.registryId, patch, preview.token, [])).rejects.toMatchObject({ code: RpcCode.CliError });
+    });
+
+    it("library.editLesson: refuses fields outside the patch, a day without offset, and a taken number", async () => {
+      const { registryId } = await lesson(FIRST);
+      const edit = (request: Record<string, unknown>) => transport.request("library.editLesson", { edit: { action: "update", id: registryId, preview: true, ...request } });
+      await expect(edit({ patch: { date: "2030-04-26" } })).rejects.toMatchObject({ code: RpcCode.CliError });
+      await expect(edit({ patch: { titolo: "x" } })).rejects.toMatchObject({ code: RpcCode.CliError });
+      // What the app used to send: accepted without a word, and nothing in the preview changes.
+      const flat = (await edit({ title: "Ignored" })) as { data: { before: { title: string }; after: { title: string } } };
+      expect(flat.data.after.title).toBe(flat.data.before.title);
+      expect(await previewEdit(rpc, registryId, { number: SECOND })).toEqual({ kind: "conflict" });
+    });
+
+    it("library.editLesson: hide removes the lesson from its course, restore brings it back", async () => {
+      const { registryId } = await lesson(FIRST);
+      const listed = async () => {
+        await app.actions.library.refresh();
+        return courseLessons(courseCode, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [] }).some((item) => item.id === registryId);
+      };
+      expect(await listed()).toBe(true);
+      await rpc.call("library.editLesson", { edit: { action: "hide", id: registryId } });
+      expect(await listed()).toBe(false);
+      expect(row(registryId)?.hidden).toBe(true);
+      await rpc.call("library.editLesson", { edit: { action: "restore", id: registryId } });
+      expect(await listed()).toBe(true);
+    });
   });
 
   it("seeded a workspace with a course and a finished job", () => {
