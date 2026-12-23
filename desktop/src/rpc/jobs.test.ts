@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createRpcClient, type RpcClient } from "./client";
 import { RpcCode, RpcError } from "./errors";
-import { jobAnswer, jobKind, runJob } from "./jobs";
+import { jobAnswer, jobKind, runJob, toJob } from "./jobs";
 import { refusalOf } from "./outcome";
 import type { Transport } from "./transport";
 import { createMockTransport } from "./transports/mock";
@@ -83,9 +83,17 @@ describe("mock job methods behave like the server's job lane", () => {
   });
 
   it("publishes a lesson through a job that answers the publish fixture", async () => {
-    const rpc = fixtureFree();
-    const answer = await runJob(rpc, "notes.publish", { lecture: "stat-l06", candidate: "/tmp/candidate.docx" });
+    const rpc = createRpcClient(createMockTransport({ scenario: "approval", simulate: false, latencyMs: 0 }));
+    const run = (await rpc.call("job.list")).jobs.map(toJob).find((job) => job.result?.status === "AWAITING_APPROVAL");
+    const candidate = run?.candidate ?? "";
+    expect(candidate).toMatch(/course\.candidate\.docx$/);
+    const answer = await runJob(rpc, "notes.publish", { lecture: "stat-l06", candidate });
     expect(answer).toMatchObject({ exitCode: 0, data: { status: "PUBLISHED", lecture_id: "STAT-L06" } });
+    // Publishing changed the Word it was checked against: the engine takes each candidate once.
+    await expect(runJob(rpc, "notes.publish", { lecture: "stat-l07", candidate })).rejects.toThrow("Cumulative Word changed after validation");
+    // The lesson's own Word (`word_candidate`) is not one the course's can become.
+    const { data } = await rpc.call("notes.batchStatus", { batchId: "b-stat-06" });
+    await expect(runJob(rpc, "notes.publish", { lecture: "stat-l06", candidate: data.lessons[0]?.word_candidate ?? "" })).rejects.toThrow("their own explicit publication workflow");
     rpc.close();
   });
 

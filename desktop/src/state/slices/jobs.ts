@@ -4,7 +4,7 @@
  * turned into the app's Job by rpc/jobs.ts.
  */
 import type { Job, MethodParams, NotificationParams } from "../../rpc";
-import { finishedFields, isoTime, startedJob, toJob } from "../../rpc/jobs";
+import { finishedFields, isoTime, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
 import type { SliceContext } from "../types";
@@ -33,7 +33,7 @@ function closeLast(timings: readonly StageTiming[], at: string): StageTiming[] {
 export function jobsActions(ctx: SliceContext<"jobs">) {
   const upsert = (job: Job) =>
     ctx.set((state) => ({
-      byId: { ...state.byId, [job.jobId]: job },
+      byId: settleApprovals({ ...state.byId, [job.jobId]: job }),
       order: state.order.includes(job.jobId) ? state.order : [job.jobId, ...state.order],
       stages: state.stages[job.jobId]
         ? state.stages
@@ -76,7 +76,7 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         if (!job) return {};
         const at = new Date().toISOString();
         return {
-          byId: { ...state.byId, [job.jobId]: { ...job, ...finishedFields(event, at) } },
+          byId: settleApprovals({ ...state.byId, [job.jobId]: { ...job, ...finishedFields(event, at) } }),
           stages: { ...state.stages, [job.jobId]: closeLast(state.stages[job.jobId] ?? [], at) },
         };
       });

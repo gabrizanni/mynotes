@@ -16,8 +16,8 @@ export interface MockAppOptions {
    * unlike with a spy on `rpc.call`.
    */
   answers?: Answers;
-  /** How a job-lane command ends: the `{exitCode, data}` its `job.finished` carries. */
-  jobResults?: Readonly<Record<string, { exitCode: number; data: unknown }>>;
+  /** Fixtures of this test alone, by file name without `.json` (`job.list@approval`, `notes.publish.result`). */
+  fixtures?: Readonly<Record<string, unknown>>;
 }
 
 function answeredBy(transport: Transport, answers: Answers): Transport {
@@ -33,8 +33,8 @@ function answeredBy(transport: Transport, answers: Answers): Transport {
 /** A store fed by the fixture mock, frozen (no timers) unless `simulate` is set. */
 export function mockApp(scenario = "default", options: MockAppOptions = {}): { app: AppStore; rpc: RpcClient } {
   const now = options.now ?? new Date("2026-11-26T09:42:00Z");
-  const results = Object.fromEntries(Object.entries(options.jobResults ?? {}).map(([method, value]) => [`../fixtures/rpc/${method}.result.json`, value]));
-  const transport = createMockTransport({ scenario, simulate: options.simulate ?? false, latencyMs: 0, stageMs: 10, now: () => now, modules: { ...fixtures, ...results } });
+  const own = Object.fromEntries(Object.entries(options.fixtures ?? {}).map(([name, value]) => [`../fixtures/rpc/${name}.json`, value]));
+  const transport = createMockTransport({ scenario, simulate: options.simulate ?? false, latencyMs: 0, stageMs: 10, now: () => now, modules: { ...fixtures, ...own } });
   const rpc = createRpcClient(options.answers ? answeredBy(transport, options.answers) : transport);
   return { app: createAppStore(rpc, initialAppState()), rpc };
 }

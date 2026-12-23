@@ -6,6 +6,7 @@ import { startSync } from "../../../state";
 import {
   flowView,
   jobDetails,
+  missingTranscripts,
   normalizeLessonList,
   OUTCOME_STATUSES,
   outcomeOf,
@@ -133,13 +134,30 @@ describe("stage timeline", () => {
 });
 
 describe("sources and parameters", () => {
-  it("builds the checklist from notes.plan in the requested order", async () => {
-    const { rpc } = mockApp("default");
-    const { data } = await rpc.call("notes.plan", { course: "STAT", lessons: "7,6" });
-    const rows = sourceChecklist(data, ["STAT-L07", "STAT-L06"]);
-    expect(rows[0]).toEqual({ lectureId: "STAT-L07", lessonNumber: 7, transcript: true, slides: ["Lecture 7 - Hypothesis testing.pdf"], notebookSection: "Lezione 7" });
-    expect(rows[1]?.lessonNumber).toBe(6);
-    expect(sourceChecklist(null, ["STAT-L03"])[0]).toMatchObject({ transcript: false, slides: [], notebookSection: null });
+  it("takes the transcript from the library and the files from notes.plan, in the requested order", async () => {
+    const { app, rpc } = mockApp("generate");
+    await app.actions.library.refresh();
+    const { library } = app.store.getState().library;
+    const { data } = await rpc.call("notes.plan", { course: "STAT", lessons: "7" });
+    // The transcript is among the gathered files, but it is not a slide.
+    expect(sourceChecklist(data, library, ["STAT-L07"])).toEqual([
+      { lectureId: "STAT-L07", lessonNumber: 7, transcript: true, files: ["Lecture 7 - Hypothesis testing.pdf", "Appunti personali.docx"] },
+    ]);
+    expect(sourceChecklist(null, library, ["STAT-L03", "STAT-L07"]).map((row) => row.lessonNumber)).toEqual([3, 7]);
+  });
+
+  // What the engine answers before the first notes of a lesson: nothing gathered, and no word on
+  // the transcript. It used to read as "no transcript", so notes could never start.
+  it("does not take files still to gather for a missing transcript", async () => {
+    const { app, rpc } = mockApp("generate");
+    await app.actions.library.refresh();
+    const { library } = app.store.getState().library;
+    const { data } = await rpc.call("notes.plan", { course: "STAT", lessons: "6" });
+    expect(data.status).toBe("NEEDS_PREPARATION");
+    const rows = sourceChecklist(data, library, ["STAT-L06"]);
+    expect(rows).toEqual([{ lectureId: "STAT-L06", lessonNumber: 6, transcript: true, files: null }]);
+    expect(missingTranscripts(rows)).toEqual([]);
+    expect(missingTranscripts(sourceChecklist(data, library, ["STAT-L99"]))).toHaveLength(1);
   });
 
   it("reads warnings as strings or {message} objects, without duplicates", () => {

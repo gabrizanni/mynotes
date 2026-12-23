@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { CaptureEvent, LibraryLesson } from "./schema";
+import type { CaptureEvent, Library, LibraryLesson, LibraryRecording } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -16,6 +16,25 @@ export function lectureIdOf(courseCode: string | null | undefined, lessonNumber:
 
 export function lectureIdOfLesson(lesson: Pick<LibraryLesson, "course" | "number">): string | null {
   return lectureIdOf(lesson.course, lesson.number);
+}
+
+/** The lesson's recordings the library still lists, in the lesson's order. */
+export function recordingsOf(lesson: Pick<LibraryLesson, "recording_ids">, library: Library | null): LibraryRecording[] {
+  return lesson.recording_ids.flatMap((id) => library?.recordings.find((recording) => recording.id === id) ?? []);
+}
+
+/**
+ * Whether the lesson has a transcript to read. `transcript_ids` lists the TXT files of the library
+ * folder: until that folder is chosen it stays empty, and a recording's own `COMPLETED` (the engine
+ * verified its transcript) is all there is; `library.transcript` reads the text either way.
+ */
+export function isTranscribed(lesson: Pick<LibraryLesson, "transcript_ids">, recordings: readonly LibraryRecording[]): boolean {
+  return lesson.transcript_ids.length > 0 || recordings.some((recording) => recording.transcription_status === "COMPLETED");
+}
+
+/** The library's lesson for a calendar event, removed ones left out. */
+export function lessonOfEvent(eventId: string, library: Library | null): LibraryLesson | null {
+  return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
 }
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;

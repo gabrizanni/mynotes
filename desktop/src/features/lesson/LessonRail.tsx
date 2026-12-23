@@ -1,4 +1,4 @@
-import { BookOpen, FilePen, FileText, FileSearch, Presentation } from "lucide-react";
+import { FilePen, FileText, FileSearch, Presentation } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { Button, Card, Icon, StatusChip } from "../../components";
@@ -12,8 +12,9 @@ import type { LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
 
 export interface Materials {
-  slides: string[];
-  notebookSection: string | null;
+  files: string[];
+  /** False until MyNotes has looked in the course folder for this lesson: it does when notes start. */
+  gathered: boolean;
 }
 
 export interface LessonRailProps {
@@ -128,24 +129,18 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
           {r.materialsTitle}
         </h2>
         <ul role="list" className={styles.facts}>
-          {materials.slides.length === 0 && (
+          {materials.files.length === 0 && (
             <li className={styles.fact}>
               <Icon icon={Presentation} size={16} className={styles.factIcon} />
-              <span className={styles.muted}>{r.noMaterials}</span>
+              <span className={styles.muted}>{materials.gathered ? r.noMaterials : r.materialsLater}</span>
             </li>
           )}
-          {materials.slides.map((slide) => (
-            <li key={slide} className={styles.fact}>
+          {materials.files.map((name) => (
+            <li key={name} className={styles.fact}>
               <Icon icon={FileText} size={16} className={styles.factIcon} />
-              <span className={styles.factText}>{fileName(slide) ?? slide}</span>
+              <span className={styles.factText}>{name}</span>
             </li>
           ))}
-          <li className={styles.fact}>
-            <Icon icon={BookOpen} size={16} className={styles.factIcon} />
-            <span className={materials.notebookSection ? styles.factText : styles.muted}>
-              {materials.notebookSection ? r.notebookSection(materials.notebookSection) : r.noNotebookSection}
-            </span>
-          </li>
         </ul>
       </Card>
 

@@ -58,7 +58,11 @@
         "exitCode": 0,
         "data": {
           "status": "AWAITING_APPROVAL",
-          "batch_id": "b-stat-06"
+          "batch_id": "b-stat-06",
+          "publication": {
+            "status": "AWAITING_APPROVAL",
+            "candidate": "~/Documents/MyNotes/workspace/runs/_course_updates/STAT/b-stat-06/course.candidate.docx"
+          }
         }
       },
       "cancelRequested": false

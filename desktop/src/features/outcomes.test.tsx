@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
 import { StoreProvider } from "../state";
+import { startSync } from "../state/sync";
 import { ActivityPage } from "./activity";
 import { CoursePage } from "./courses";
 import { GenerateSheet } from "./lesson";
@@ -28,6 +29,7 @@ afterEach(() => {
 async function open(ui: ReactNode, scenario: string, options: MockAppOptions, now = NOW) {
   vi.setSystemTime(new Date(now));
   const { app } = mockApp(scenario, { now: new Date(now), ...options });
+  startSync(app);
   await loadAll(app);
   render(
     <StoreProvider value={app}>
@@ -98,8 +100,8 @@ describe("Verify files and the course notes", () => {
 
 describe("Approve & update Word", () => {
   const approve = async (status: string, exitCode = 0) => {
-    const job = { "notes.publish": { exitCode, data: { status, lecture_id: "STAT-L06" } } };
-    const opened = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06"]} initialJobId="j-stat-06" />, "approval", { jobResults: job });
+    const answer = { "notes.publish.result": { exitCode, data: { status, lecture_id: "STAT-L06" } } };
+    const opened = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06"]} initialJobId="j-stat-06" />, "approval", { fixtures: answer });
     await opened.user.click(await button("Open preview"));
     await opened.user.click(await button(/^Approve/));
     // The preview opening is announced too.
@@ -128,5 +130,63 @@ describe("Approve & update Word", () => {
     await waitFor(() => expect(toasts()).toEqual(["Word couldn't be updated. Close it in Word and try again."]));
     await act(() => Promise.resolve());
     expect(await button(/^Approve/)).toBeTruthy();
+  });
+});
+
+describe("approving a run of several lessons", () => {
+  const CANDIDATE = "~/Documents/MyNotes/workspace/runs/_course_updates/STAT/b-stat-67/course.candidate.docx";
+  const run = {
+    id: "j-stat-67",
+    method: "notes.run",
+    params: { course: "STAT", lessons: "6,7" },
+    state: "COMPLETED",
+    startedAt: 1795684320,
+    finishedAt: 1795684897,
+    exitCode: 0,
+    result: { exitCode: 0, data: { status: "AWAITING_APPROVAL", batch_id: "b-stat-67", publication: { status: "AWAITING_APPROVAL", candidate: CANDIDATE } } },
+  };
+  const sheet = <GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06", "STAT-L07"]} initialJobId="j-stat-67" />;
+
+  it("publishes their one Word once", async () => {
+    const { app, user, toasts } = await open(sheet, "approval", { fixtures: { "job.list@approval": { jobs: [run] } } });
+    const call = vi.spyOn(app.rpc, "call");
+    await user.click(await button("Open preview"));
+    await user.click(await button(/^Approve/));
+    await waitFor(() => expect(toasts().at(-1)).toMatch(/in your course notes/));
+    expect(call.mock.calls.filter(([method]) => method === "notes.publish")).toEqual([["notes.publish", { lecture: "STAT-L06", candidate: CANDIDATE }]]);
+    expect(app.store.getState().jobs.byId["j-stat-67"]?.result?.status).toBe("COMPLETED");
+  });
+
+  it("asks for no approval again after a restart", async () => {
+    const publish = { id: "j-publish", method: "notes.publish", params: { lecture: "STAT-L06", candidate: CANDIDATE }, state: "COMPLETED", startedAt: 1795685000, finishedAt: 1795685020, exitCode: 0, result: { exitCode: 0, data: { status: "PUBLISHED", candidate: CANDIDATE } } };
+    const { app } = await open(<TodayPage />, "approval", { fixtures: { "job.list@approval": { jobs: [publish, run] } } });
+    expect(app.store.getState().jobs.byId["j-stat-67"]?.result?.status).toBe("COMPLETED");
+    expect(screen.queryByRole("button", { name: "Review notes" })).toBeNull();
+  });
+
+  it("still asks when only another candidate was approved, or publishing failed", async () => {
+    const other = { id: "j-other", method: "notes.publish", params: { lecture: "STAT-L05", candidate: "~/other.docx" }, state: "COMPLETED", startedAt: 1795685000, exitCode: 0, result: { exitCode: 0, data: { status: "PUBLISHED" } } };
+    const failed = { id: "j-failed", method: "notes.publish", params: { lecture: "STAT-L06", candidate: CANDIDATE }, state: "FAILED", startedAt: 1795685000, exitCode: 2, result: null };
+    const { app } = await open(<TodayPage />, "approval", { fixtures: { "job.list@approval": { jobs: [failed, other, run] } } });
+    expect(app.store.getState().jobs.byId["j-stat-67"]?.result?.status).toBe("AWAITING_APPROVAL");
+    expect(screen.getByRole("button", { name: "Review notes" })).toBeTruthy();
+  });
+
+  it("approves nothing it could not show", async () => {
+    const bare = { ...run, result: { exitCode: 0, data: { status: "AWAITING_APPROVAL", batch_id: "b-stat-67" } } };
+    const { user, toasts } = await open(sheet, "approval", { fixtures: { "job.list@approval": { jobs: [bare] }, "notes.batchStatus@approval": { data: { notes_request: null } } } });
+    await user.click(await button("Open preview"));
+    await waitFor(() => expect(toasts()).toEqual(["The preview isn't there any more. Resume to build it again: your notes are saved."]));
+    expect(screen.queryByRole("button", { name: /^Approve/ })).toBeNull();
+  });
+});
+
+describe("Generate notes", () => {
+  it("starts for a transcribed lesson whose files are still to gather", async () => {
+    const { app, user } = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06"]} initialJobId={null} />, "generate", {});
+    const run = vi.spyOn(app.actions.jobs, "runNotes");
+    expect(await screen.findByText("MyNotes looks in the course folder when it starts")).toBeTruthy();
+    await user.click(await button("Generate notes"));
+    await waitFor(() => expect(run).toHaveBeenCalledWith({ course: "STAT", lessons: "6", quality: "standard" }));
   });
 });

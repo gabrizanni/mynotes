@@ -4,11 +4,13 @@
  * - `flowView(job)`: which face the sheet shows (setup, live stepper, or an outcome).
  * - `outcomeOf(job)`: every backend outcome → one problem + one fix (UX-SPEC §3 outcome table).
  * - `stageTimeline(job, timings, now)`: StageStepper input, elapsed per stage, never a percentage.
- * - `sourceChecklist(plan, lectureIds)`: the transcript / slides / notebook rows from `notes.plan`.
+ * - `sourceChecklist(plan, library, lectureIds)`: per lesson, its transcript (the library knows) and
+ *   its slides and files (`notes.plan` knows, once they are gathered).
  */
 import { z } from "zod";
 
-import type { Job, MethodResult } from "../../../rpc";
+import type { Job, Library, MethodResult } from "../../../rpc";
+import { isTranscribed, lectureIdOfLesson, recordingsOf } from "../../../rpc/lessons";
 import type { StageTiming } from "../../../state/slices/jobs";
 
 export const NOTES_STAGES = ["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"] as const;
@@ -136,15 +138,15 @@ export function stageTimeline(job: Job, history: readonly StageTiming[], now: Da
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sources (notes.plan)
+// Sources (library and notes.plan)
 // ---------------------------------------------------------------------------------------------
 
 export interface SourceRow {
   lectureId: string;
   lessonNumber: number | null;
   transcript: boolean;
-  slides: string[];
-  notebookSection: string | null;
+  /** File names; `null` while MyNotes has not gathered them: it does when notes start. */
+  files: string[] | null;
 }
 
 type Plan = MethodResult<"notes.plan">["data"];
@@ -154,17 +156,28 @@ export function lessonNumberOf(lectureId: string): number | null {
   return match?.[1] ? Number(match[1]) : null;
 }
 
-/** One row per requested lesson, in the requested order; lessons the plan misses have no sources. */
-export function sourceChecklist(plan: Plan | null, lectureIds: readonly string[]): SourceRow[] {
-  const byId = new Map((plan?.lessons ?? []).map((lesson) => [lesson.lecture_id, lesson]));
+const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+
+/** The slides and files gathered for a lesson, without its transcript and audio; `null` before that. */
+export function gatheredFiles(plan: Plan | null, library: Library | null, lectureId: string): string[] | null {
+  const gathered = plan?.sources?.[lectureId]?.sources;
+  if (!gathered) return null;
+  // `asr/transcript.json` is the transcript MyNotes wrote for a recording.
+  const heard = new Set(["transcript.json", ...[...(library?.transcripts ?? []), ...(library?.recordings ?? [])].map((file) => baseName(file.path))]);
+  return Object.keys(gathered).map(baseName).filter((name) => !heard.has(name));
+}
+
+/** One row per requested lesson, in the requested order. */
+export function sourceChecklist(plan: Plan | null, library: Library | null, lectureIds: readonly string[]): SourceRow[] {
   return lectureIds.map((lectureId) => {
-    const entry = byId.get(lectureId);
+    const lesson = library?.lessons?.find((row) => !row.hidden && lectureIdOfLesson(row) === lectureId);
+    const files = gatheredFiles(plan, library, lectureId);
     return {
       lectureId,
       lessonNumber: lessonNumberOf(lectureId),
-      transcript: entry?.transcript === true,
-      slides: entry?.slides ?? [],
-      notebookSection: entry?.notebook_section ?? null,
+      // Files are gathered around a transcript: a lesson that has them has one too.
+      transcript: files !== null || (lesson !== undefined && isTranscribed(lesson, recordingsOf(lesson, library))),
+      files,
     };
   });
 }

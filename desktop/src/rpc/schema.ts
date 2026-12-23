@@ -302,6 +302,7 @@ export const setupStatusSchema = z.looseObject({
 export const batchLessonSchema = z.looseObject({
   lecture_id: str,
   content_validated: z.boolean(),
+  /** The lesson's own Word. Not what `notes.publish` takes: that is the course's (`publication.candidate`). */
   word_candidate: optStr,
   status: str,
 });
@@ -310,13 +311,25 @@ export const batchStatusSchema = z.looseObject({
   batch_id: str,
   status: str,
   lessons: z.array(batchLessonSchema),
-  problem: optStr,
+  /** The saved `notes.run` of this batch: what its job answered. */
+  notes_request: z.looseObject({ status: str, publication: z.looseObject({ candidate: optStr }).nullable().optional() }).nullable().optional(),
+  problem: z.unknown().optional(),
   warnings: z.array(z.unknown()).optional(),
 });
 
+/**
+ * `notes --plan-only`: what is ready for these lessons, without writing anything. It does not say
+ * whether a lesson has a transcript: the library does.
+ */
 export const notesPlanSchema = z.looseObject({
+  /**
+   * PLANNED; NEEDS_PREPARATION while the files of a lesson are not gathered yet, which is where
+   * every first generation starts (`notes.run` gathers them); NEEDS_SELECTION.
+   */
   status: str,
-  lessons: z.array(z.looseObject({ lecture_id: str, transcript: optBool, slides: z.array(str).optional(), notebook_section: optStr })).optional(),
+  /** By lecture id, once gathered: `sources` maps each file's path (transcript included) to its hash. */
+  sources: z.record(str, z.looseObject({ sources: z.record(str, str).optional() })).optional(),
+  lessons_needing_preparation: z.array(z.looseObject({ lecture_id: str, reason: optStr })).optional(),
 });
 
 /** `{exitCode, data}` of the command a job ran (`job.finished.result`, `Job.result`). */
@@ -368,6 +381,8 @@ export const jobSchema = z.looseObject({
   lectureIds: z.array(str).optional(),
   batchId: optStr,
   exitCode: optNum,
+  /** The course Word a notes run left for approval; for a `publish` job, the one it was given. */
+  candidate: optStr,
   result: z.looseObject({ status: str }).nullable().optional(),
 });
 

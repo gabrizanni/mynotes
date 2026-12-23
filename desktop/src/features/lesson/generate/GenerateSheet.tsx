@@ -89,7 +89,8 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const view = starting ? ({ view: "running" } as const) : flowView(job);
 
   const plan = useRpcData("notes.plan", open && view.view === "setup" ? { course: courseCode, lessons: numbers.join(",") } : null, `${courseCode}:${lectureKey}:${open}`);
-  const rows = useMemo(() => sourceChecklist(plan.status === "ready" ? plan.data.data : null, lectureIds), [plan, lectureIds]);
+  const library = useAppState((state) => state.library.library);
+  const rows = useMemo(() => sourceChecklist(plan.status === "ready" ? plan.data.data : null, library, lectureIds), [plan, library, lectureIds]);
   const missing = plan.status === "ready" ? missingTranscripts(rows) : [];
 
   const watchContext = useCallback(
@@ -278,7 +279,7 @@ function SetupView({ rows, planStatus, onRetryPlan, options, setOptions, context
   const actions = useActions();
   const sourcesId = useId();
   const many = rows.length > 1;
-  const addSlides = () => actions.ui.navigate({ name: "course", code: courseCode, tab: "files" });
+  const addFiles = () => actions.ui.navigate({ name: "course", code: courseCode, tab: "files" });
 
   return (
     <div className={styles.stack}>
@@ -299,12 +300,12 @@ function SetupView({ rows, planStatus, onRetryPlan, options, setOptions, context
               <ul role="list" className={styles.sources}>
                 <SourceItem ok={row.transcript} label={g.transcript} value={row.transcript ? null : g.missingTranscript} />
                 <SourceItem
-                  ok={row.slides.length > 0}
-                  label={g.slides}
-                  value={row.slides.length > 0 ? row.slides.join(", ") : g.noneFound}
-                  action={row.slides.length === 0 ? { label: g.addSlides, onSelect: addSlides } : undefined}
+                  ok={row.files !== null && row.files.length > 0}
+                  label={g.files}
+                  value={row.files === null ? g.filesLater : row.files.length > 0 ? row.files.join(", ") : g.noneFound}
+                  action={row.files?.length === 0 ? { label: g.addFiles, onSelect: addFiles } : undefined}
+                  optional={row.files === null}
                 />
-                <SourceItem ok={row.notebookSection !== null} label={g.notebook} value={row.notebookSection ?? "—"} optional />
               </ul>
             </div>
           ))
@@ -454,20 +455,20 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     openFile(path);
   };
 
+  /** The course Word with the new pages, waiting for approval: one for all the lessons of the run. */
   const candidate = async (): Promise<string | null> => {
+    if (job?.candidate) return job.candidate;
     if (!job?.batchId) return null;
     try {
       const { data } = await rpc.call("notes.batchStatus", { batchId: job.batchId });
-      return data.lessons.find((lesson) => lesson.word_candidate)?.word_candidate ?? null;
+      return data.notes_request?.publication?.candidate ?? null;
     } catch {
       return null;
     }
   };
 
-  // The job record keeps AWAITING_APPROVAL: what publishing answers is how the lesson ended.
-  const settleJob = (status: string) => {
-    if (job) actions.jobs.finished({ jobId: job.jobId, state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: { status } } });
-  };
+  // Nothing is approved unseen. Resuming builds the Word again from the saved notes.
+  const noPreview = () => actions.ui.toast({ message: o.previewMissing, tone: "warning", ...(job?.batchId ? { action: { label: o.resume, run: () => void run("resume") } } : {}) });
 
   // The assistant panel opens beside the sheet's screen with the message prefilled; nothing is sent.
   const ask = (text: string) => {
@@ -499,7 +500,11 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         return;
       case "openPreview": {
         const path = await candidate();
-        open(path ?? files.handout);
+        if (!path) {
+          noPreview();
+          return;
+        }
+        open(path);
         setPreviewed(true);
         return;
       }
@@ -507,17 +512,20 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         setBusy(true);
         try {
           const path = await candidate();
-          for (const lecture of job?.lectureIds ?? []) {
-            // A job (LibreOffice renders the Word file): wait for its `job.finished` answer.
-            await runJob(rpc, "notes.publish", path ? { lecture, candidate: path } : { lecture });
+          const lecture = job?.lectureIds?.[0];
+          if (!path || !lecture) {
+            noPreview();
+            return;
           }
-          settleJob("COMPLETED");
+          // Once, whatever the number of lessons: this Word has them all, and publishing changes
+          // the file it was compared with, so the engine refuses it a second time.
+          await runJob(rpc, "notes.publish", { lecture, candidate: path });
           completedToast({ rpc, actions, t, course: courseCode, lessons, count });
         } catch (error) {
           const refused = refusalOf(error)?.status;
-          // The new pages meet the student's own edits: closing Word and trying again won't help.
-          if (refused === "PERSONAL_CONTENT_CONFLICT" || refused === "PARTIALLY_PUBLISHED") settleJob(refused);
-          else actions.ui.toast({ message: o.approveError, tone: "danger" });
+          // The new pages meet the student's own edits: closing Word and trying again won't help,
+          // and the run now shows why (settleApprovals).
+          if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: o.approveError, tone: "danger" });
         } finally {
           setBusy(false);
         }

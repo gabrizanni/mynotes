@@ -79,7 +79,7 @@
 - **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Link recording, Link TXT, Manage/remove).
 - **Main column, audio player:** play, ±15 s, speed 1×/1.5×/2×, and keys Space/←/→. Alternative recordings are listed with "Use for transcription".
 - **Main column, transcript:** ⌘F search with match count and ↑/↓, timestamps that seek the audio, and "Open full TXT".
-- **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (PDFs with page counts, "Notebook section *Lezione 3* found"), and recording metadata.
+- **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (the slides and files gathered for the lesson), and recording metadata.
 - **Removed:** "Remove lesson" offers Undo in its notice. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
 - **File names:** saving asks which files to rename only when the title or the number changed.
 - **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe".
@@ -113,10 +113,9 @@
 
 ### Generate notes flow
 
-1. **Sheet "Notes for Lesson 3 · Statistics":** a source checklist built from `notes CODE --lessons 3 --plan-only --json` plus the lesson registry:
-   - Transcript ✓
-   - Slides: ✓, or "None found [Add slides]"
-   - Notebook section: ✓, or "—"
+1. **Sheet "Notes for Lesson 3 · Statistics":** a source checklist:
+   - Transcript: ✓, from the lesson registry. `notes --plan-only` does not say whether there is one.
+   - Slides and other files: the names in `sources` of `notes CODE --lessons 3 --plan-only --json`, or "None found [Add files]". Before the first notes of a lesson the plan answers `NEEDS_PREPARATION`: the run gathers the files, so this row says MyNotes looks in the course folder when it starts, and Generate works.
 2. **Options:**
    - **Quality:** Standard (default) / Thorough (`approfondito`) / Full review (`revisione`), each with a one-line explanation. "Standard usually takes under 10 min."
    - **Review before updating Word:** a course-level toggle.
@@ -133,7 +132,7 @@
 | PAUSED_QUOTA | "Claude Code's usage limit is reached. Progress is saved." | Resume |
 | PAUSED_AUTH | "You're signed out of Codex." | Sign in (resumes after) |
 | PAUSED_NETWORK / PAUSED_SLEEP | "Connection lost / computer slept. Progress is saved." | Resume |
-| AWAITING_APPROVAL | "Review the new pages before they join your course notes." | Open preview → **Approve & update Word** (`publish CODE-L03 --candidate PATH`) |
+| AWAITING_APPROVAL | "Review the new pages before they join your course notes." | Open preview → **Approve & update Word** (`publish CODE-L03 --candidate PATH`, once for all the lessons of the run: PATH is `publication.candidate`, one Word with every new page). The run's record keeps this status; a finished `notes.publish` of the same candidate in `job.list` ends it |
 | PERSONAL_CONTENT_CONFLICT | "Your edits overlap the new Lesson 3. Nothing was changed." | Ask the assistant to merge (opens the Assistant with this prefilled) |
 | NEEDS_REVIEW / STOPPED | "This needs a closer look. Your work is saved." | Ask the assistant · Copy details |
 

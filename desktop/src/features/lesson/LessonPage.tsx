@@ -11,6 +11,7 @@ import type { Route } from "../../state/routes";
 import { courseFiles, courseRecord, lessonAttachments, notesSummary } from "../courses/model";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
+import { gatheredFiles } from "./generate/model";
 import { LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
@@ -69,11 +70,10 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
   const course = courseRecord(input.config, lesson?.courseCode ?? "");
   const materials: Materials = useMemo(() => {
-    const planned = plan.status === "ready" ? plan.data.data.lessons?.find((entry) => entry.lecture_id === lesson?.id) : undefined;
-    const pinned = lessonAttachments(course).filter((item) => item.lectureId === lesson?.id).map((item) => item.path);
-    const slides = [...new Set([...pinned, ...(planned?.slides ?? [])].map((path) => path.split(/[\\/]/).pop() ?? path))];
-    return { slides, notebookSection: planned?.notebook_section ?? null };
-  }, [plan, course, lesson?.id]);
+    const gathered = plan.status === "ready" ? gatheredFiles(plan.data.data, input.library, lesson?.lectureId ?? "") : null;
+    const pinned = lessonAttachments(course).filter((item) => item.lectureId === lesson?.lectureId).map((item) => item.path.split(/[\\/]/).pop() ?? item.path);
+    return { files: [...new Set([...pinned, ...(gathered ?? [])])], gathered: gathered !== null };
+  }, [plan, course, input.library, lesson?.lectureId]);
 
   // Space / ← / → drive the player, ⌘F / Ctrl+F searches the transcript (UX-SPEC §3).
   useEffect(() => {

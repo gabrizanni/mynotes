@@ -86,9 +86,47 @@ export function jobOutcome(result: unknown): { status: string; [key: string]: un
   return status ? { ...result.data, status } : null;
 }
 
+/** What the notes run answered: the whole result of `notes.run`, the `notes` part of `lesson.process`. */
+function runData(result: unknown): Bag | null {
+  if (!isBag(result) || !isBag(result.data)) return null;
+  return isBag(result.data.notes) ? result.data.notes : result.data;
+}
+
+/** One candidate holds the new pages of every lesson of the run: it is published once, for all. */
+function candidateOf(params: Bag, result: unknown): string | null {
+  const data = runData(result);
+  return text(params.candidate) ?? text(data?.candidate) ?? (isBag(data?.publication) ? text(data.publication.candidate) : null);
+}
+
+/** What each answer of `notes.publish` makes of the run that was waiting for it. */
+const RUN_AFTER_PUBLISH: Readonly<Record<string, string>> = {
+  PUBLISHED: "COMPLETED",
+  SKIPPED: "COMPLETED",
+  PERSONAL_CONTENT_CONFLICT: "PERSONAL_CONTENT_CONFLICT",
+  PARTIALLY_PUBLISHED: "PARTIALLY_PUBLISHED",
+};
+
+/**
+ * The server's record of a run says AWAITING_APPROVAL for good: that the student approved it is
+ * told by a finished `notes.publish` of the same candidate, whichever app or session started it.
+ */
+export function settleApprovals(byId: Readonly<Record<string, Job>>): Readonly<Record<string, Job>> {
+  const jobs = Object.values(byId);
+  const settled = jobs.flatMap((run) => {
+    if (!run.candidate || run.result?.status !== "AWAITING_APPROVAL") return [];
+    const answers = jobs.filter((job) => job.kind === "publish" && job.candidate === run.candidate && job.state === "succeeded");
+    const status = answers.map((job) => RUN_AFTER_PUBLISH[job.result?.status ?? ""]).find((after) => after !== undefined);
+    if (!status) return [];
+    // As the engine ends a run that needs no approval (notes_run.py).
+    const warned = status === "COMPLETED" && Array.isArray(run.result.warnings) && run.result.warnings.length > 0;
+    return [{ ...run, result: { ...run.result, status: warned ? "COMPLETED_WITH_WARNINGS" : status } }];
+  });
+  return settled.length === 0 ? byId : { ...byId, ...Object.fromEntries(settled.map((run) => [run.jobId, run])) };
+}
+
 function batchIdOf(params: Bag, record: { lastProgress?: unknown; result?: unknown; resumeHint?: unknown }): string | null {
   const progress = isBag(record.lastProgress) ? text(record.lastProgress.batch_id) : null;
-  const data = isBag(record.result) && isBag(record.result.data) ? text(record.result.data.batch_id) : null;
+  const data = text(runData(record.result)?.batch_id);
   const hint = isBag(record.resumeHint) && isBag(record.resumeHint.params) ? text(record.resumeHint.params.resume) : null;
   return progress ?? data ?? hint ?? text(params.resume);
 }
@@ -111,6 +149,7 @@ export function toJob(record: JobRecord): Job {
     lectureIds: lectureIdsOf(params),
     batchId: batchIdOf(params, record),
     exitCode: record.exitCode ?? null,
+    candidate: candidateOf(params, record.result),
     result: jobOutcome(record.result),
   };
 }
@@ -121,14 +160,16 @@ export function startedJob(event: JobStarted, now: Date): Job {
 }
 
 /** The fields `job.finished` changes on a Job. */
-export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt"> & { batchId?: string } {
+export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt"> & { batchId?: string; candidate?: string } {
   const batch = batchIdOf({}, event);
+  const candidate = candidateOf({}, event.result);
   return {
     state: jobState(event.state),
     exitCode: event.exitCode ?? null,
     result: jobOutcome(event.result),
     finishedAt: at,
     ...(batch ? { batchId: batch } : {}),
+    ...(candidate ? { candidate } : {}),
   };
 }
 

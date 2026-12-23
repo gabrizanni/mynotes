@@ -10,6 +10,7 @@
  * - `transcription.run` transcribes for a while, then adds the transcript to the library.
  * - `notes.plan` and `library.transcript` answer for the lessons actually asked.
  * - `notes.publish` is a job, as on the server: `job.finished` carries `notes.publish.result.json`.
+ *   It takes the candidate of a run that waits for approval, whole and once (course_update.py).
  */
 import { lectureIdOf } from "../lessons";
 import type { Json } from "./fixtures";
@@ -100,6 +101,7 @@ export function createNotesMock(ctx: NotesMockContext) {
       const outcome = plan.outcome;
       const succeeded = ["COMPLETED", "COMPLETED_WITH_WARNINGS", "AWAITING_APPROVAL"].includes(outcome);
       const data: JsonObject = { status: outcome, batch_id: batch, ...(plan.warnings.length ? { warnings: plan.warnings } : {}) };
+      if (outcome === "AWAITING_APPROVAL") data.publication = { status: outcome, candidate: `~/Documents/MyNotes/workspace/runs/_course_updates/${batch}/course.candidate.docx` };
       // serve_jobs: exit 0 is COMPLETED; a paused or failed run exits non-zero and is FAILED.
       ctx.jobs.finish(job, succeeded ? "COMPLETED" : "FAILED", succeeded ? 0 : 2, data);
     });
@@ -151,22 +153,14 @@ export function createNotesMock(ctx: NotesMockContext) {
     const course = str(request.course) ?? "";
     const fixture = ctx.state.get("notes.plan");
     const data = isObject(fixture) && isObject(fixture.data) ? fixture.data : {};
-    const known = Array.isArray(data.lessons) ? data.lessons.filter(isObject) : [];
-    const library = ctx.state.get("library.list");
-    const libraryLessons = isObject(library) && isObject(library.data) && Array.isArray(library.data.lessons) ? library.data.lessons.filter(isObject) : [];
-    const lessons = (str(request.lessons) ?? "")
-      .split(",")
-      .filter(Boolean)
-      .map((n): JsonObject => {
-        const lectureId = `${course}-L${n.padStart(2, "0")}`;
-        const entry = known.find((item) => item.lecture_id === lectureId);
-        if (entry) return entry;
-        const lesson = libraryLessons.find((item) => isLecture(item, lectureId));
-        const transcript = Array.isArray(lesson?.transcript_ids) && lesson.transcript_ids.length > 0;
-        return { lecture_id: lectureId, transcript, slides: transcript ? [`Lecture ${Number(n)}.pdf`] : [], notebook_section: transcript ? `Lezione ${Number(n)}` : null };
-      });
-    const missing = lessons.some((lesson) => lesson.transcript !== true);
-    return { exitCode: missing ? 2 : 0, data: { status: missing ? "NEEDS_TRANSCRIPT" : "READY", lessons } };
+    const gathered = isObject(data.sources) ? data.sources : {};
+    const lectures = (str(request.lessons) ?? "").split(",").filter(Boolean).map((n) => `${course}-L${n.padStart(2, "0")}`);
+    const common: JsonObject = { ...data, course_code: course, lectures };
+    // One lesson whose files are not gathered yet holds back what the engine says of the others.
+    const pending = lectures.filter((lectureId) => !gathered[lectureId]);
+    if (pending.length === 0) return { exitCode: 0, data: { ...common, sources: Object.fromEntries(lectures.map((lectureId) => [lectureId, gathered[lectureId] ?? null])) } };
+    delete common.sources;
+    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => ({ lecture_id: lectureId, reason: `Prepare ${lectureId} before batch generation` })) } };
   };
 
   // The server reads the file it has on record for the lesson; the fixture's file stands in for it.
@@ -180,11 +174,20 @@ export function createNotesMock(ctx: NotesMockContext) {
     return fixture;
   };
 
+  const candidateOf = (job: JsonObject): string | null => {
+    const data = isObject(job.result) && isObject(job.result.data) ? job.result.data : {};
+    return isObject(data.publication) ? str(data.publication.candidate) : null;
+  };
+  const refused = (message: string) => ({ exitCode: 2, error: { code: -32001, message, data: { exitCode: 2, stdout: `mynotes: ${message}\n`, stderr: "" } } });
+
   const publish = (params: unknown): Json => {
     const request = asParams(params);
     const lecture = str(request.lecture)?.toUpperCase() ?? "";
     const candidate = str(request.candidate);
     return ctx.jobs.quick("notes.publish", candidate ? { lecture, candidate } : { lecture }, () => {
+      const jobs = ctx.jobs.all();
+      if (candidate && !jobs.some((job) => candidateOf(job) === candidate)) return refused("Standalone or cumulative candidates require their own explicit publication workflow");
+      if (jobs.some((job) => job.method === "notes.publish" && job.state === "COMPLETED" && isObject(job.params) && str(job.params.candidate) === candidate)) return refused("Cumulative Word changed after validation; rebuild from the current file");
       const answer = ctx.jobs.result("notes.publish", { status: "PUBLISHED", lecture_id: lecture, output: null });
       if (isObject(answer.data)) answer.data.lecture_id = lecture;
       return answer;

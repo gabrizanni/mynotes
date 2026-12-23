@@ -1,16 +1,30 @@
 {
   "exitCode": 0,
   "data": {
-    "status": "READY",
-    "lessons": [
-      {
-        "lecture_id": "STAT-L07",
-        "transcript": true,
-        "slides": [
-          "Lecture 7 - Hypothesis testing.pdf"
-        ],
-        "notebook_section": "Lezione 7"
+    "status": "PLANNED",
+    "course_code": "STAT",
+    "lectures": [
+      "STAT-L07"
+    ],
+    "batch_id": "STAT-5f0c2d9a1b7e",
+    "sources": {
+      "STAT-L07": {
+        "path": "~/Documents/MyNotes/workspace/runs/STAT-L07/source_pack.json",
+        "sha256": "synthetic",
+        "assets": {},
+        "sources": {
+          "~/Documents/MyNotes/workspace/runs/STAT-L07/asr/transcript.json": "synthetic",
+          "~/Documents/MyNotes/Statistics/Lecture 7 - Hypothesis testing.pdf": "synthetic",
+          "~/Documents/MyNotes/Statistics/Appunti personali.docx": "synthetic"
+        }
       }
-    ]
+    },
+    "unresolved": [],
+    "warnings": [],
+    "requested_lectures": [
+      "STAT-L07"
+    ],
+    "provider_invoked": false,
+    "published_to_word": false
   }
 }
