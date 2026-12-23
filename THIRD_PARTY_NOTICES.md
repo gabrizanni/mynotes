@@ -69,6 +69,30 @@ the native recorder. MyNotes does not alter their license terms.
   and its ONNX Runtime dependency. The installed wheel retains their license
   files. The bundled models retain the [Pyannote segmentation MIT license](https://huggingface.co/pyannote/segmentation-3.0)
   and the [3D-Speaker Apache 2.0 license](https://github.com/alibaba-damo-academy/3D-Speaker/blob/main/LICENSE).
+- The Linux payload (`setup/components.linux.lock.json`) carries `whisper-cli`, built
+  from the same whisper.cpp tag at its pinned commit, with the upstream MIT license in
+  `third-party/whisper.cpp/`. The program also contains
+  [miniaudio](https://github.com/mackron/miniaudio) (public domain or MIT-0) and
+  [stb_vorbis](https://github.com/nothings/stb) (public domain or MIT). It also carries uv
+  0.12.9, with both of its licenses in `third-party/uv/`, and whisper.cpp's speech sample
+  `samples/jfk.wav`, whose license is to be verified: upstream does not state one beside it.
+- Linux setup downloads the large-v3-turbo weights from the pinned
+  [whisper.cpp model repository](https://huggingface.co/ggerganov/whisper.cpp), which
+  declares MIT. LibreOffice comes from the user's own distribution, not from MyNotes.
+
+## MyNotes Desktop
+
+- Fonts under the SIL Open Font License 1.1, reduced to the characters and weights in use;
+  `desktop/src/assets/fonts/` holds each license and how the files were made:
+  [EB Garamond](https://github.com/octaviopardo/EBGaramond12), Copyright 2017 The EB Garamond Project Authors;
+  [Figtree](https://github.com/erikdkennedy/figtree), Copyright 2022 The Figtree Project Authors;
+  [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), Copyright 2020 The JetBrains Mono Project Authors.
+- npm packages in the interface and Rust crates in the program: the source repository's
+  [desktop/THIRD_PARTY.md](desktop/THIRD_PARTY.md), generated from the lock files with the
+  license each package declares. Most are MIT or Apache-2.0. cssparser, dtoa-short,
+  option-ext and selectors are MPL-2.0, unmodified, with sources on crates.io.
+- The AppImage also copies system libraries, such as WebKitGTK and GTK, from the machine
+  that builds it. Their list and licenses are to be verified on the built file.
 
 Provider CLIs are external installations managed by their publishers. They are
 not bundled into MyNotes, and their terms are separate from the MyNotes MIT

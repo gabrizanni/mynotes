@@ -1,0 +1,490 @@
+/**
+ * Lesson detail view-model (unit-tested in model.test.ts). Pure functions, no strings:
+ * - `deriveLesson`: one lesson from the library, the queue, the calendar and notes jobs;
+ * - `lessonChips`: the recording / transcript / notes chips (also used by the Lessons table);
+ * - transcript search (accent- and case-insensitive, Italian-friendly) and match stepping;
+ * - the audio player state machine (play, ±15 s, speed, keys).
+ */
+import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
+import type { ChipKind } from "../../components/StatusChip";
+import { isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, recordingsOf } from "../../rpc/lessons";
+import { latestNotesJob } from "./generate/model";
+
+export interface Chip {
+  kind: ChipKind;
+  status: string;
+}
+
+/**
+ * What the main column shows (UX-SPEC §3 Lesson detail › States).
+ * - `removed`: hidden in the registry; the engine refuses every change but restoring it.
+ * - `inCloud`: its audio is known, but only a placeholder of the file is on this computer.
+ * - `lostAudio`: its audio is known, but the file is not where MyNotes saved it.
+ */
+export type LessonState = "removed" | "noAudio" | "inCloud" | "lostAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
+
+/**
+ * Why the engine writes no notes for this lesson, whatever it has (lesson_registry.assert_generation_allowed):
+ * - `confirm`: its number changed under files made for the old one; the student confirms which of
+ *   them is right, a transcript or, while there is none, the recording;
+ * - `elsewhere`: `lesson` had this number until it changed, and is still waiting for that.
+ */
+export type NotesBlock =
+  | { readonly kind: "confirm"; readonly from: number | null; readonly transcripts: readonly LibraryTranscript[]; readonly recording: LibraryRecording | null }
+  | { readonly kind: "elsewhere"; readonly lesson: LibraryLesson };
+
+/** What `transcription.run` and `library.transcript` take. */
+export type LessonSource = { lectureId: string } | { recordingId: string };
+
+export interface LessonDetail {
+  /** The lecture id, or the registry id of a lesson that has no number yet. */
+  id: string;
+  /** `COURSE-LNN`, what transcription and notes take; null until the lesson has a number. */
+  lectureId: string | null;
+  /** What `library.editLesson` and import targets take; null when only the calendar knows it. */
+  registryId: string | null;
+  /** The lesson's own title, which the calendar often fills with the course name. */
+  title: string;
+  courseCode: string | null;
+  courseName: string;
+  number: number | null;
+  startsAt: Date | null;
+  /** From a local edit or the calendar event; null when neither says. */
+  endsAt: Date | null;
+  recordings: LibraryRecording[];
+  /** The recording the player and transcription use. */
+  recording: LibraryRecording | null;
+  transcriptId: string | null;
+  transcriptPath: string | null;
+  /** What to ask `library.transcript` for; null without a transcript, or for a TXT the server cannot name. */
+  transcriptSource: LessonSource | null;
+  /** Another lesson of the course has this number too: a lecture id would name either. */
+  sharedNumber: boolean;
+  notesBlock: NotesBlock | null;
+  /** The queue job for this lesson's audio, if any. */
+  transcription: QueueJob | null;
+  /** A `transcription.run` job this app started and that still runs. */
+  transcriptionJob: Job | null;
+  state: LessonState;
+  chips: { recording: Chip; transcript: Chip; notes: Chip };
+  notesJob: Job | null;
+}
+
+export interface LessonInput {
+  library: Library | null;
+  queue: QueueStatus | null;
+  dashboard: CaptureDashboard | null;
+  config: Config | null;
+  jobs: readonly Job[];
+  now: Date;
+}
+
+const TRANSCRIPTION_ACTIVE = new Set(["QUEUED", "RUNNING", "CANCELLING", "WAITING"]);
+const TRANSCRIPTION_PROBLEM = new Set(["FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"]);
+const NOTES_RUNNING = new Set(["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"]);
+
+export function courseNameOf(code: string | null, input: Pick<LessonInput, "config" | "dashboard">): string {
+  if (!code) return "";
+  return input.config?.courses?.find((course) => course.code === code)?.name ?? input.dashboard?.courses.find((course) => course.code === code)?.name ?? code;
+}
+
+/** Chip of a notes job: its live stage while running, its outcome after. */
+export function notesChipOf(job: Job | null, inCourseNotes = false): Chip {
+  if (!job) return { kind: "notes", status: inCourseNotes ? "COMPLETED" : "NONE" };
+  if (job.state === "running") return { kind: "notes", status: job.stage && NOTES_RUNNING.has(job.stage) ? job.stage : "CHECKING" };
+  if (job.state === "cancelled" && (!job.result?.status || job.result.status === "STOPPED")) return { kind: "notes", status: "CANCELLED" };
+  return { kind: "notes", status: job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : "NEEDS_REVIEW") };
+}
+
+function eventOf(lesson: Pick<LibraryLesson, "event_ids">, dashboard: CaptureDashboard | null): CaptureEvent | undefined {
+  return dashboard?.events.find((event) => lesson.event_ids.includes(event.id));
+}
+
+type Unrecorded = Pick<LibraryLesson, "date" | "end_override" | "event_ids">;
+
+/** The lesson has not ended, so having no audio is no news yet. */
+export function isAhead(lesson: Unrecorded, { dashboard, now }: Pick<LessonInput, "dashboard" | "now">): boolean {
+  return lessonPhase(lessonTimes(lesson, eventOf(lesson, dashboard)), now) === "ahead";
+}
+
+/** Recording status of a lesson without audio: "Missed" only once the lesson has ended. */
+export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dashboard" | "now">): string {
+  const { dashboard, now } = input;
+  const event = eventOf(lesson, dashboard);
+  if (event && dashboard?.running === true && dashboard.runtime.recording === true && dashboard.runtime.currentSession?.event.id === event.id) return "RECORDING";
+  if (event?.eligibility === "CANCELLED") return "CANCELLED";
+  return { ahead: "SCHEDULED", over: "MISSED", undated: "NONE" }[lessonPhase(lessonTimes(lesson, event), now)];
+}
+
+interface ChipInput {
+  lesson: LibraryLesson;
+  recordings: readonly LibraryRecording[];
+  transcription: QueueJob | null;
+  notesJob: Job | null;
+  inCourseNotes: boolean;
+  input: Pick<LessonInput, "dashboard" | "now">;
+}
+
+function lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes, input }: ChipInput): LessonDetail["chips"] {
+  const audio = recordings.some(isLocal);
+  const recording: Chip = audio
+    ? { kind: "recording", status: "COMPLETED" }
+    : { kind: "recording", status: lesson.recording_ids.length > 0 && !lesson.not_recorded ? "PARTIAL" : noAudioStatus(lesson, input) };
+  const transcribed = isTranscribed(lesson, recordings);
+  let transcriptStatus = transcribed ? "COMPLETED" : (transcription?.status ?? recordings.find((r) => r.transcription_status)?.transcription_status ?? "NOT_STARTED");
+  if (!transcribed && transcriptStatus === "COMPLETED") transcriptStatus = "NOT_STARTED";
+  return {
+    recording,
+    transcript: { kind: "transcription", status: audio || transcribed ? transcriptStatus : "NOT_STARTED" },
+    notes: notesChipOf(notesJob, inCourseNotes),
+  };
+}
+
+function eventLesson(id: string, dashboard: CaptureDashboard | null): LibraryLesson | null {
+  const parsed = /^([A-Z0-9]+)-L(\d{1,3})$/.exec(id);
+  if (!parsed?.[1] || !parsed[2]) return null;
+  const code = parsed[1];
+  const number = Number(parsed[2]);
+  const event = dashboard?.events.find((candidate) => candidate.courseCode === code && candidate.lessonNumber === number);
+  if (!event) return null;
+  return {
+    id,
+    course: code,
+    number,
+    title: event.title,
+    date: event.startsAt,
+    recording_ids: [],
+    transcript_ids: [],
+    event_ids: [event.id],
+    not_recorded: false,
+    hidden: false,
+    revision_required: false,
+  };
+}
+
+/** A page's id is a lecture id (Today, Calendar, jobs) or a registry id (a lesson without a number). */
+export function registryLesson(id: string, library: Library | null): LibraryLesson | null {
+  const named = (library?.lessons ?? []).filter((candidate) => candidate.id === id || lectureIdOfLesson(candidate) === id);
+  // A removed lesson keeps its number: the one in use wins.
+  return named.find((candidate) => !candidate.hidden) ?? named[0] ?? null;
+}
+
+/** Read from the registry, so a lesson the engine would refuse says so before the student asks. */
+export function notesBlockOf(lesson: LibraryLesson, library: Library | null): NotesBlock | null {
+  if (lesson.revision_required) {
+    const recordings = recordingsOf(lesson, library);
+    return {
+      kind: "confirm",
+      from: lesson.review_original ?? null,
+      transcripts: (library?.transcripts ?? []).filter((transcript) => lesson.transcript_ids.includes(transcript.id)),
+      recording: recordings.find(isLocal) ?? recordings[0] ?? null,
+    };
+  }
+  const lectureId = lectureIdOfLesson(lesson);
+  const other = lectureId ? library?.lessons?.find((row) => row.id !== lesson.id && row.revision_required && row.aliases?.includes(`lesson:${lectureId}`)) : undefined;
+  return other ? { kind: "elsewhere", lesson: other } : null;
+}
+
+/** The file is on this computer: it can be played and transcribed. */
+export function isLocal(recording: Pick<LibraryRecording, "audio_available">): boolean {
+  return recording.audio_available !== false;
+}
+
+/** Only a placeholder of the file is here: the engine can bring the rest down. */
+export function isInCloud(recording: Pick<LibraryRecording, "audio_available" | "actions">): boolean {
+  return !isLocal(recording) && recording.actions?.includes("download") === true;
+}
+
+/**
+ * One lesson, or `null` when neither the library nor the calendar knows it. `inCourseNotes`
+ * says whether a publication already holds the lesson (from `notes.history`).
+ */
+export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes = false): LessonDetail | null {
+  const known = registryLesson(pageId, input.library);
+  const lesson = known ?? eventLesson(pageId, input.dashboard);
+  if (!lesson) return null;
+  const lectureId = lectureIdOfLesson(lesson);
+  const id = lectureId ?? lesson.id;
+  const recordings = recordingsOf(lesson, input.library);
+  const transcriptions = (input.queue?.jobs ?? []).filter((job) => recordings.some((recording) => recording.id === job.recording_id));
+  const transcription = transcriptions.find((job) => TRANSCRIPTION_ACTIVE.has(job.status)) ?? transcriptions[0] ?? null;
+  const preferred =
+    recordings.find((recording) => recording.id === transcription?.recording_id) ??
+    recordings.find(isLocal) ??
+    recordings[0] ??
+    null;
+  const transcriptId = lesson.transcript_ids[0] ?? null;
+  const transcript = input.library?.transcripts?.find((candidate) => candidate.id === transcriptId) ?? null;
+  const transcribed = isTranscribed(lesson, recordings);
+  const sharedNumber = lectureId !== null && (input.library?.lessons ?? []).filter((row) => !row.hidden && lectureIdOfLesson(row) === lectureId).length > 1;
+  // The server reads a transcript by lecture id or by recording, never by file: a TXT of its own in
+  // a lesson without a number of its own has neither.
+  const heard = transcript?.recording_id ?? recordings.find((recording) => recording.transcription_status === "COMPLETED")?.id ?? (transcriptId ? preferred?.id : null);
+  const transcriptSource: LessonSource | null = !transcribed ? null : lectureId && !sharedNumber ? { lectureId } : heard ? { recordingId: heard } : null;
+  const notesJob = latestNotesJob(input.jobs, id);
+  const hasAudio = recordings.some(isLocal);
+  const transcriptionJob = input.jobs.find((job) => job.kind === "transcription" && job.state === "running" && (job.lectureIds ?? []).includes(id)) ?? null;
+
+  let state: LessonState;
+  if (lesson.hidden) state = "removed";
+  else if (transcribed) state = "ready";
+  else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : recordings.length > 0 ? "lostAudio" : "noAudio";
+  else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
+  else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
+  else if (recordings.filter(isLocal).length > 1) state = "chooseSource";
+  else state = "notTranscribed";
+
+  const courseCode = lesson.course ?? null;
+  const chips = lessonChips({ lesson, recordings, transcription, notesJob, inCourseNotes, input });
+  return {
+    id,
+    lectureId,
+    registryId: known?.id ?? null,
+    title: lesson.title,
+    courseCode,
+    courseName: courseNameOf(courseCode, input) || lesson.title,
+    number: lesson.number ?? null,
+    ...lessonTimes(lesson, eventOf(lesson, input.dashboard)),
+    recordings,
+    recording: preferred,
+    transcriptId,
+    transcriptPath: transcript?.path ?? null,
+    transcriptSource,
+    sharedNumber,
+    notesBlock: known ? notesBlockOf(known, input.library) : null,
+    transcription,
+    transcriptionJob,
+    state,
+    chips: transcriptionJob ? { ...chips, transcript: { kind: "transcription", status: "RUNNING" } } : chips,
+    notesJob,
+  };
+}
+
+/**
+ * What `transcription.run` is asked for: the lecture id, or the recording of a lesson without a
+ * number of its own. Null when there is neither.
+ */
+export function lessonSource(lesson: LessonDetail, recording = lesson.recording): LessonSource | null {
+  if (lesson.lectureId && !lesson.sharedNumber) return { lectureId: lesson.lectureId };
+  return recording ? { recordingId: recording.id } : null;
+}
+
+/** The title, when it says more than the course name and "Lesson 7" already on the page. */
+export function ownTitle(lesson: Pick<LessonDetail, "title" | "courseName" | "number">): string | null {
+  const title = lesson.title.trim();
+  if (!title || title === lesson.courseName || (lesson.number !== null && /^(lezione|lesson)\s+\d+$/i.test(title))) return null;
+  return title;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transcript search
+// ---------------------------------------------------------------------------------------------
+
+export interface Match {
+  segment: number;
+  /** Character offsets in the original text, end exclusive. */
+  start: number;
+  end: number;
+}
+
+/** Lower-case, accent-free text plus a map from each folded character to its original index. */
+export function fold(text: string): { folded: string; map: number[] } {
+  let folded = "";
+  const map: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    const plain = char.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+    for (const piece of plain) {
+      folded += piece;
+      map.push(index);
+    }
+    index += char.length;
+  }
+  return { folded, map };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transcript text (`library.transcript`)
+// ---------------------------------------------------------------------------------------------
+
+/** One transcript line; `start_seconds` is null for a line without a timestamp (a plain TXT). */
+export interface TranscriptSegment {
+  readonly start_seconds: number | null;
+  readonly end_seconds: number | null;
+  readonly speaker: string | null;
+  readonly text: string;
+  /** The speech engine marked the passage as uncertain (`[passaggio incerto]`). */
+  readonly uncertain: boolean;
+}
+
+const TIMED_LINE = /^\[(\d{1,3}:\d{2}:\d{2})\s*[–-]\s*(\d{1,3}:\d{2}:\d{2})\]\s*(.*)$/u;
+const SPEAKER = /^([^:[\]]{1,60}?)( \[passaggio incerto\])?:\s(.*)$/u;
+
+function clockSeconds(value: string): number {
+  return value.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+/**
+ * Lines of the transcript TXT that MyNotes writes (asr.write_transcript_text:
+ * `[00:01:02–00:01:09] SPEAKER: text`), or of any plain text, as segments. Empty lines are
+ * dropped; header lines and plain text keep no timestamp.
+ */
+export function parseTranscript(text: string): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const timed = TIMED_LINE.exec(line);
+    if (!timed) {
+      segments.push({ start_seconds: null, end_seconds: null, speaker: null, text: line, uncertain: false });
+      continue;
+    }
+    const [, start = "0:00:00", end = "0:00:00", rest = ""] = timed;
+    const spoken = SPEAKER.exec(rest);
+    const speaker = spoken?.[1]?.trim() ?? null;
+    segments.push({
+      start_seconds: clockSeconds(start),
+      end_seconds: clockSeconds(end),
+      speaker: speaker && speaker !== "UNKNOWN" ? speaker : null,
+      text: spoken ? (spoken[3] ?? "") : rest,
+      uncertain: Boolean(spoken?.[2]),
+    });
+  }
+  return segments;
+}
+
+/** Every match of `query` across the segments, in reading order (case- and accent-insensitive). */
+export function findMatches(segments: readonly Pick<TranscriptSegment, "text">[], query: string): Match[] {
+  const needle = fold(query.trim()).folded;
+  if (needle.length < 2) return [];
+  const matches: Match[] = [];
+  segments.forEach((segment, segmentIndex) => {
+    const { folded, map } = fold(segment.text);
+    let from = folded.indexOf(needle);
+    while (from !== -1) {
+      const last = map[from + needle.length - 1];
+      const first = map[from];
+      if (first !== undefined && last !== undefined) {
+        const lastChar = segment.text.codePointAt(last) ?? 0;
+        matches.push({ segment: segmentIndex, start: first, end: last + (lastChar > 0xffff ? 2 : 1) });
+      }
+      from = folded.indexOf(needle, from + needle.length);
+    }
+  });
+  return matches;
+}
+
+/** Next (`+1`) or previous (`-1`) match, wrapping around; `-1` when there is none. */
+export function stepMatch(current: number, count: number, direction: 1 | -1): number {
+  if (count === 0) return -1;
+  if (current < 0) return direction === 1 ? 0 : count - 1;
+  return (current + direction + count) % count;
+}
+
+export interface TextPart {
+  text: string;
+  /** Index of the match in the global list, or null for plain text. */
+  match: number | null;
+}
+
+/** Split one segment's text into plain and highlighted parts. */
+export function highlightParts(text: string, matches: readonly Match[], segment: number): TextPart[] {
+  const parts: TextPart[] = [];
+  let cursor = 0;
+  matches.forEach((match, index) => {
+    if (match.segment !== segment || match.start < cursor) return;
+    if (match.start > cursor) parts.push({ text: text.slice(cursor, match.start), match: null });
+    parts.push({ text: text.slice(match.start, match.end), match: index });
+    cursor = match.end;
+  });
+  if (cursor < text.length || parts.length === 0) parts.push({ text: text.slice(cursor), match: null });
+  return parts;
+}
+
+/** Index of the segment playing at `position` seconds (the last one that started), or -1. */
+export function activeSegment(segments: readonly Pick<TranscriptSegment, "start_seconds">[], position: number): number {
+  let active = -1;
+  for (let index = 0; index < segments.length; index += 1) {
+    const start = segments[index]?.start_seconds;
+    if (start === null || start === undefined) continue; // A line without a timestamp never plays.
+    if (start <= position + 0.25) active = index;
+    else break;
+  }
+  return active;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Audio player
+// ---------------------------------------------------------------------------------------------
+
+export const SKIP_SECONDS = 15;
+export const RATES = [1, 1.5, 2] as const;
+export type Rate = (typeof RATES)[number];
+
+export interface PlayerState {
+  position: number;
+  duration: number;
+  playing: boolean;
+  rate: Rate;
+}
+
+export type PlayerAction =
+  | { type: "toggle" }
+  | { type: "pause" }
+  | { type: "seek"; to: number }
+  | { type: "skip"; by: number }
+  | { type: "rate"; rate: Rate }
+  /** Time reported by the audio element (or the simulated clock). */
+  | { type: "tick"; position: number }
+  | { type: "duration"; duration: number }
+  | { type: "ended" };
+
+export function initialPlayer(duration: number): PlayerState {
+  return { position: 0, duration: Math.max(0, duration), playing: false, rate: 1 };
+}
+
+const clampTo = (value: number, duration: number) => Math.min(Math.max(0, value), duration > 0 ? duration : Number.POSITIVE_INFINITY);
+
+export function playerReducer(state: PlayerState, action: PlayerAction): PlayerState {
+  switch (action.type) {
+    case "toggle":
+      if (!state.playing && state.duration > 0 && state.position >= state.duration) return { ...state, position: 0, playing: true };
+      return { ...state, playing: !state.playing };
+    case "pause":
+      return state.playing ? { ...state, playing: false } : state;
+    case "seek":
+      return { ...state, position: clampTo(action.to, state.duration) };
+    case "skip":
+      return { ...state, position: clampTo(state.position + action.by, state.duration) };
+    case "rate":
+      return { ...state, rate: action.rate };
+    case "tick": {
+      const position = clampTo(action.position, state.duration);
+      if (state.duration > 0 && position >= state.duration) return { ...state, position: state.duration, playing: false };
+      return { ...state, position };
+    }
+    case "duration":
+      return { ...state, duration: Math.max(0, action.duration), position: clampTo(state.position, action.duration) };
+    case "ended":
+      return { ...state, position: state.duration, playing: false };
+  }
+}
+
+/** Space plays or pauses, ←/→ jump 15 s (UX-SPEC §3). Other keys are not the player's. */
+export function playerKey(key: string): PlayerAction | null {
+  if (key === " " || key === "Spacebar") return { type: "toggle" };
+  if (key === "ArrowLeft") return { type: "skip", by: -SKIP_SECONDS };
+  if (key === "ArrowRight") return { type: "skip", by: SKIP_SECONDS };
+  return null;
+}
+
+/** Keys typed into a field, or pressed on a control that handles them, stay with that control. */
+export function keyBelongsToControl(target: EventTarget | null, key: string): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  const role = target.getAttribute("role");
+  if (role === "radio" || role === "slider" || role === "spinbutton" || role === "menuitem" || role === "switch") return true;
+  return key === " " && (tag === "BUTTON" || tag === "A");
+}

@@ -249,9 +249,9 @@ def test_a_recorder_of_unknown_owner_is_left_alone(active_guard, monkeypatch, tm
     assert calls == []
     assert len(capsys.readouterr().err.splitlines()) == (0 if content is None else 1)
     # The script cannot import the package: its copy must read a plist the same way.
-    assert guard.installed_workspace(plist) is capture.installed_workspace(plist) is None
+    assert guard.installed_option(plist, "--workspace") is capture.installed_workspace(plist) is None
     install(plist, tmp_path / "workspace")
-    assert guard.installed_workspace(plist) == capture.installed_workspace(plist) == str(tmp_path / "workspace")
+    assert guard.installed_option(plist, "--workspace") == capture.installed_workspace(plist) == str(tmp_path / "workspace")
 
 
 @pytest.mark.parametrize("owner", ["workspace", "other workspace"])

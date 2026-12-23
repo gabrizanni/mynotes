@@ -1,0 +1,163 @@
+/** Lessons, recordings and transcripts (`library.list`, pushed by `library.changed`). */
+import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson } from "../../rpc";
+import { runJob } from "../../rpc/jobs";
+import { failed, idle, loading, ready, type Load } from "../load";
+import { attempt } from "../result";
+import type { SliceContext } from "../types";
+
+export interface LibraryState {
+  readonly load: Load;
+  readonly library: Library | null;
+}
+
+/** The lesson a recording joins; `registryId` is null when only the calendar knows it. */
+export interface LinkTarget {
+  readonly registryId: string | null;
+  readonly courseCode: string | null;
+  readonly number: number | null;
+}
+
+/** `elsewhere`: the audio already belongs to `lesson`; nothing changed until the student agrees. */
+export type LinkOutcome = { readonly kind: "linked" | "already" } | { readonly kind: "elsewhere"; readonly recordingId: string; readonly lesson: LibraryLesson };
+
+/** `taken`: `lesson` has the removed one's number now, so nothing was restored. */
+export type RestoreOutcome = { readonly kind: "restored" } | { readonly kind: "taken"; readonly lesson: LibraryLesson };
+
+/**
+ * `number`: the lesson's, null without one. `taken`: another lesson has the number asked for, and
+ * `later`: the engine is still busy with the recording; neither put it in the course.
+ */
+export type AssignOutcome = { readonly kind: "assigned"; readonly number: number | null } | { readonly kind: "taken" | "later" };
+
+/** `refused`: the files the engine cannot take, each with its own words for why. */
+export interface InspectedAudio {
+  readonly files: AudioInspection[];
+  readonly refused: ReadonlyArray<{ readonly path: string; readonly reason: string }>;
+}
+
+export const libraryInitial: LibraryState = { load: idle, library: null };
+
+export function libraryActions(ctx: SliceContext<"library">) {
+  const refresh = async () => {
+    ctx.set({ load: ctx.get().library ? ctx.get().load : loading });
+    try {
+      const { data } = await ctx.rpc.call("library.list");
+      ctx.set({ library: data, load: ready });
+    } catch (error) {
+      ctx.set({ load: failed(error) });
+    }
+  };
+  const move = async (recordingId: string, registryId: string) => {
+    await ctx.rpc.call("library.editLesson", { edit: { action: "move-audio", recording: recordingId, target: registryId } });
+    await refresh();
+  };
+
+  return {
+    apply: (library: Library) => {
+      ctx.set({ library, load: ready });
+    },
+    refresh,
+    /**
+     * Copy one audio file into a lesson. The engine recognizes bytes it already has and leaves them
+     * where they are: a recording still to be sorted is moved here; one that another lesson has,
+     * even one the student removed, only after they agree (`moveRecording`).
+     */
+    linkRecording: (path: string, target: LinkTarget) =>
+      attempt(async (): Promise<LinkOutcome> => {
+        const { registryId, courseCode, number } = target;
+        const place = registryId ? { target: registryId } : { ...(courseCode ? { course: courseCode } : {}), ...(number ? { lesson: number } : {}) };
+        const { data } = await ctx.rpc.call("library.importAudio", { items: [{ path, ...place }] });
+        await refresh();
+        const audio = data.imported?.[0];
+        if (!audio) throw new Error("import-audio answered without the recording");
+        if (!audio.duplicate) return { kind: "linked" };
+        const owners = (ctx.get().library?.lessons ?? []).filter((lesson) => lesson.recording_ids.includes(audio.recording_id));
+        if (owners.some((lesson) => lesson.id === registryId)) return { kind: "already" };
+        const inUse = owners.find((lesson) => !lesson.hidden && lesson.course) ?? owners.find((lesson) => lesson.hidden);
+        if (inUse) return { kind: "elsewhere", recordingId: audio.recording_id, lesson: inUse };
+        if (!registryId) throw new Error("the lesson is not in the library yet");
+        await move(audio.recording_id, registryId);
+        return { kind: "linked" };
+      }),
+    /** Take a recording from the lesson that has it; its transcript follows. */
+    moveRecording: (recordingId: string, registryId: string) => attempt(() => move(recordingId, registryId)),
+    /** Bring back a removed lesson. */
+    restoreLesson: (registryId: string) =>
+      attempt(async (): Promise<RestoreOutcome> => {
+        try {
+          await ctx.rpc.call("library.editLesson", { edit: { action: "restore", id: registryId } });
+        } catch (error) {
+          // The engine says why only in words: look for the one reason the student can act on.
+          await refresh();
+          const lessons = ctx.get().library?.lessons ?? [];
+          const removed = lessons.find((lesson) => lesson.id === registryId);
+          const holder = lessons.find((lesson) => !lesson.hidden && lesson.id !== registryId && removed?.course && removed.number && lesson.course === removed.course && lesson.number === removed.number);
+          if (!holder) throw error;
+          return { kind: "taken", lesson: holder };
+        }
+        await refresh();
+        return { kind: "restored" };
+      }),
+    /**
+     * After a new number: the transcript, or while there is none the recording, that is right for
+     * the lesson. The engine writes no notes for it until then.
+     */
+    confirmSources: (registryId: string, source: { transcript: string } | { recording: string }) =>
+      attempt(async () => {
+        await ctx.rpc.call("library.editLesson", { edit: { action: "review-sources", id: registryId, ...source } });
+        await refresh();
+      }),
+    /** Bring a recording that is only in the cloud onto this computer. */
+    downloadAudio: (recordingId: string) =>
+      attempt(async () => {
+        await runJob(ctx.rpc, "library.download", { recordingId });
+        await refresh();
+      }),
+    /** The engine refuses the whole list for one bad file, without naming it: then they go one by one. */
+    inspectAudio: (paths: readonly string[]) =>
+      attempt(async (): Promise<InspectedAudio> => {
+        const inspect = async (some: readonly string[]) => (await ctx.rpc.call("library.inspectAudio", { paths: [...some] })).data.files;
+        const reasonOf = (error: unknown): string => {
+          if (error instanceof RpcError && error.code === RpcCode.CliError) return error.message;
+          throw error; // The engine did not answer: nothing is known about the files.
+        };
+        try {
+          return { files: await inspect(paths), refused: [] };
+        } catch (error) {
+          const reason = reasonOf(error);
+          if (paths.length === 1) return { files: [], refused: paths.map((path) => ({ path, reason })) };
+        }
+        const files: AudioInspection[] = [];
+        const refused: Array<{ path: string; reason: string }> = [];
+        for (const path of paths) {
+          try {
+            files.push(...(await inspect([path])));
+          } catch (error) {
+            refused.push({ path, reason: reasonOf(error) });
+          }
+        }
+        return { files, refused };
+      }),
+    importAudio: (items: readonly AudioImportItem[]) => attempt(async () => (await ctx.rpc.call("library.importAudio", { items: [...items] })).data),
+    verifyFiles: () => attempt(async () => (await ctx.rpc.call("library.verify")).data),
+    /** `assigned` is what the library then shows, whatever the engine said. */
+    assignCourse: (recordingId: string, course: string, lesson?: number) =>
+      attempt(async (): Promise<AssignOutcome> => {
+        let refused: Error | null = null;
+        try {
+          await ctx.rpc.call("library.associate", { recordingId, course, ...(lesson ? { lesson } : {}) });
+        } catch (error) {
+          if (refusalOf(error)?.status === "DEFERRED") return { kind: "later" };
+          refused = error instanceof Error ? error : new Error(String(error));
+        }
+        await refresh();
+        const { library } = ctx.get();
+        const lessons = (library?.lessons ?? []).filter((candidate) => !candidate.hidden);
+        const row = lessons.find((candidate) => candidate.recording_ids.includes(recordingId));
+        const shown = row ? row.course : library?.recordings.find((candidate) => candidate.id === recordingId)?.course_code;
+        if (refused === null && shown === course) return { kind: "assigned", number: row?.number ?? null };
+        if (lesson && lessons.some((candidate) => candidate !== row && candidate.course === course && candidate.number === lesson)) return { kind: "taken" };
+        throw refused ?? new Error("the library does not show the recording in the course");
+      }),
+  };
+}

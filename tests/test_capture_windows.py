@@ -135,6 +135,36 @@ def test_maintenance_uses_native_result_tokens(monkeypatch, tmp_path):
     assert capture_windows.maintenance("quiesce", binary, tmp_path) == "ABSENT"
 
 
+@pytest.mark.parametrize("exists", [True, False], ids=["another workspace", "moved or deleted"])
+def test_only_a_workspace_that_still_exists_keeps_the_recorder(store, tmp_path, monkeypatch, exists):
+    binary = tmp_path / "MyNotes.Capture.exe"
+    binary.touch()
+    monkeypatch.setenv("MYNOTES_CAPTURE_EXE", str(binary))
+    monkeypatch.setattr(capture_windows, "_user_sid", lambda: "S-1-5-21-100-101-102-1001")
+    monkeypatch.setattr(capture_windows, "_control_task", lambda operation, target: "ABSENT")
+    # A renamed folder brings its own state along: enabled, with the old recorder still running.
+    monkeypatch.setattr(capture_windows, "capture_status", lambda _store: {"running": True})
+    config = store.config()
+    config["enabled"] = True
+    store.save_config(config)
+    commands = []
+    monkeypatch.setattr(capture_windows, "_task", lambda action, name, *arguments:
+                        commands.append(action) or subprocess.CompletedProcess([action], 0, "", ""))
+    owner = Workspace(tmp_path / "first workspace")
+    if exists:
+        owner.initialize()
+    active = capture.runtime_home() / "active.json"
+    active.parent.mkdir(parents=True, exist_ok=True)
+    atomic_json_write(active, {"workspace": str(owner.root)})
+    if exists:
+        with pytest.raises(capture.CaptureError, match="another workspace.*Nothing was changed"):
+            capture_windows.set_enabled(store, True)
+        assert commands == [] and capture.read_json(active) == {"workspace": str(owner.root)}
+    else:
+        assert "alreadyRunning" not in capture_windows.set_enabled(store, True)
+        assert "/Create" in commands and capture.read_json(active) == {"workspace": str(store.workspace.root)}
+
+
 def test_normal_disable_handles_stale_configuration_without_a_task(store, tmp_path, monkeypatch):
     binary = tmp_path / "MyNotes.Capture.exe"
     binary.touch()

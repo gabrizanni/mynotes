@@ -1,0 +1,109 @@
+/**
+ * Lesson identity and dates, in the forms the engine really returns (lesson_registry.py).
+ *
+ * - `library.lessons` rows are named `lesson-<hex>`: `library.editLesson` and import targets take
+ *   that id. Every other command (`transcription.run`, `notes.*`, `library.transcript`) takes the
+ *   lecture id `COURSE-LNN`, made of the row's course and number (`lesson_registry.lecture_key`).
+ * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
+ *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
+ */
+import type { CaptureEvent, Library, LibraryLesson, LibraryRecording } from "./schema";
+
+/** `STAT-L07`, or null while the course or the number is missing. */
+export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
+  return courseCode && lessonNumber ? `${courseCode}-L${String(lessonNumber).padStart(2, "0")}` : null;
+}
+
+export function lectureIdOfLesson(lesson: Pick<LibraryLesson, "course" | "number">): string | null {
+  return lectureIdOf(lesson.course, lesson.number);
+}
+
+/** The lesson's recordings the library still lists, in the lesson's order. */
+export function recordingsOf(lesson: Pick<LibraryLesson, "recording_ids">, library: Library | null): LibraryRecording[] {
+  return lesson.recording_ids.flatMap((id) => library?.recordings.find((recording) => recording.id === id) ?? []);
+}
+
+/**
+ * Whether the lesson has a transcript to read. `transcript_ids` lists the TXT files of the library
+ * folder: until that folder is chosen it stays empty, and a recording's own `COMPLETED` (the engine
+ * verified its transcript) is all there is; `library.transcript` reads the text either way.
+ */
+export function isTranscribed(lesson: Pick<LibraryLesson, "transcript_ids">, recordings: readonly LibraryRecording[]): boolean {
+  return lesson.transcript_ids.length > 0 || recordings.some((recording) => recording.transcription_status === "COMPLETED");
+}
+
+/** The library's lesson for a calendar event, removed ones left out. */
+export function lessonOfEvent(eventId: string, library: Library | null): LibraryLesson | null {
+  return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
+}
+
+/** `origin` of a recording made by the MyNotes recorder (audio_sources.project); others were added. */
+export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boolean {
+  return !recording.origin || recording.origin === "MyNotes";
+}
+
+/**
+ * Recording status of a lesson that is over. The recorder's word (`session`) stands, unless it lost
+ * the lesson and the student has put its audio in the library since; a lesson the recorder knows
+ * nothing about was missed only when the library has no audio either.
+ */
+export function pastRecording(session: string | null | undefined, recordings: readonly LibraryRecording[]): string {
+  if (!session || session === "MISSED") return recordings.length > 0 ? "COMPLETED" : "MISSED";
+  // What a failed session saved is in the library too: only an added file makes up for it.
+  const lost = session === "FAILED" || session === "INTERRUPTED";
+  return lost && recordings.some((recording) => !fromRecorder(recording)) ? "COMPLETED" : session;
+}
+
+const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * A day (`2026-11-24`, noon local time) or a timestamp from the backend. Null when it is missing
+ * or unreadable: never an invalid Date, which `Intl` refuses with a RangeError.
+ */
+export function backendDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const day = DAY.exec(value);
+  if (day) {
+    const [year, month, date] = [Number(day[1]), Number(day[2]), Number(day[3])];
+    const noon = new Date(year, month - 1, date, 12);
+    return noon.getMonth() === month - 1 && noon.getDate() === date ? noon : null;
+  }
+  // Python writes microseconds; ECMAScript only promises to read milliseconds.
+  const parsed = Date.parse(value.replace(/(\.\d{3})\d+/, "$1"));
+  return Number.isFinite(parsed) ? new Date(parsed) : null;
+}
+
+/** The student's calendar day of a date, `YYYY-MM-DD` (what a date field holds). */
+export function localDay(date: Date | null): string | null {
+  if (!date) return null;
+  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export interface LessonTimes {
+  startsAt: Date | null;
+  /** From a local edit or the calendar event; null when neither says. */
+  endsAt: Date | null;
+}
+
+export function lessonTimes(lesson: Pick<LibraryLesson, "date" | "end_override">, event: Pick<CaptureEvent, "endsAt"> | undefined): LessonTimes {
+  const startsAt = backendDate(lesson.date);
+  const endsAt = backendDate(lesson.end_override ?? event?.endsAt);
+  // A day moved without its end leaves the old end before the new start: that is no end.
+  return { startsAt, endsAt: startsAt && endsAt && endsAt <= startsAt ? null : endsAt };
+}
+
+/**
+ * `ahead` until the lesson has ended, so its recording can still come. Without an end, until its
+ * day is over for the student.
+ */
+export function lessonPhase({ startsAt, endsAt }: LessonTimes, now: Date): "ahead" | "over" | "undated" {
+  if (endsAt) return endsAt > now ? "ahead" : "over";
+  if (!startsAt) return "undated";
+  return (localDay(startsAt) ?? "") < (localDay(now) ?? "") ? "over" : "ahead";
+}
+
+/** Newest first; unknown dates last. */
+export function newestFirst(a: Date | null, b: Date | null): number {
+  return (b?.getTime() ?? Number.NEGATIVE_INFINITY) - (a?.getTime() ?? Number.NEGATIVE_INFINITY) || 0;
+}

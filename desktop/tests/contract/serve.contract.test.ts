@@ -1,0 +1,907 @@
+/**
+ * Contract tests: the app's zod schemas (`src/rpc/schema.ts`) against the real `mynotes serve`.
+ *
+ * - The server runs from a serve checkout (`MYNOTES_SERVE_REPO`, else this repository once the
+ *   server is in it) on a temporary workspace, with a private HOME, runtime folders and a PATH
+ *   without agent CLIs. The workspace is built through the API itself (course, schedule,
+ *   recordings folder, queue settings, one finished job).
+ * - Every method in the app's table that the server answers without an agent, a recorder or the
+ *   network is called with the params the app sends, through the app's own `RpcClient`.
+ * - `EXPECTED` records, per method, whether the app's schema accepts the real answer today. A
+ *   `drift` entry is a known mismatch: the test fails when it disappears, so the entry is
+ *   removed together with the fix (nothing silently starts or stops parsing).
+ * - `MYNOTES_CONTRACT_RECORD=1` writes every real answer, scrubbed of temporary paths, to
+ *   `tests/fixtures/rpc-real/`. They do not replace `tests/fixtures/rpc/`: the mock fixtures
+ *   describe the screens' scenarios (a recording lesson, a notes run, …) that an empty fixture
+ *   workspace cannot produce.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { fromSession, isRestricted } from "../../src/features/assistant/model";
+import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
+import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
+import { gatheredFiles } from "../../src/features/lesson/generate/model";
+import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
+import { audioRefusal, deriveLibrary, planImport } from "../../src/features/library/model";
+import { createFormatters } from "../../src/i18n/format";
+import { createRpcClient, type RpcClient } from "../../src/rpc/client";
+import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
+import { RpcCode, RpcError } from "../../src/rpc/errors";
+import { runJob, untilJobFinished } from "../../src/rpc/jobs";
+import { refusalOf } from "../../src/rpc/outcome";
+import { backendDate, localDay } from "../../src/rpc/lessons";
+import { methods, notifications, type JobMethod, type MethodName, type NotificationName } from "../../src/rpc/schema";
+import { createAppStore, initialAppState, type AppStore } from "../../src/state";
+import { plant } from "./seed";
+import { createStdioTransport, type StdioTransport } from "./stdioTransport";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DESKTOP = resolve(HERE, "../..");
+const RECORD = process.env.MYNOTES_CONTRACT_RECORD === "1";
+const RECORD_DIR = join(DESKTOP, "tests/fixtures/rpc-real");
+/** Placeholder for the temporary root in recorded fixtures. */
+const SCRUBBED_ROOT = "/tmp/mynotes-contract";
+
+/** Answered by the Rust shell (src-tauri/src/installer.rs), never by the server. */
+const SHELL_METHODS: readonly MethodName[] = ["setup.status", "setup.run"];
+/**
+ * Modelled by the app but not in docs/SERVE.md yet: the server must not know them. When it
+ * does, this test fails, so the entry moves to the called methods with its real shape.
+ */
+const PENDING_METHODS: readonly MethodName[] = [];
+/**
+ * Job-lane methods (docs/SERVE.md "Jobs") the app awaits: each is started and followed to its
+ * `job.finished` by the job-lane test below, through the app's own `runJob` / `untilJobFinished`.
+ */
+const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process"];
+/** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.editLesson", "library.associate", "library.download", "library.finish"];
+/** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
+const NOT_CALLED: Partial<Record<MethodName, string>> = {
+  "notes.run": "starts an agent",
+  "provider.login": "starts an agent sign-in",
+  "capture.start": "starts the recorder",
+  "capture.test": "starts the recorder",
+  "capture.recover": "asks the recorder",
+  "capture.confirmTest": "needs a recorded test file",
+  "capture.unsubscribe": "needs a connected calendar",
+  "capture.setImportMode": "needs a connected calendar",
+  "models.refresh": "asks the provider over the network",
+  "transcription.run": "starts speech recognition",
+  "speech.installModel": "downloads the speech model",
+  "speech.verify": "starts speech recognition",
+  "word.verifyRenderer": "starts LibreOffice",
+  "queue.enqueue": "starts the transcription runner",
+  "queue.job": "needs a queue job",
+  "library.preferAudio": "needs an imported recording id",
+  "preferences.saveModels": "needs a provider and a saved revision",
+  "notes.restore": "needs a saved backup",
+  "assistant.start": "starts an agent turn",
+  "assistant.send": "starts an agent turn",
+};
+
+type Expectation = { parses: true } | { drift: string } | { error: number; why: string };
+
+function serveCheckout(): string {
+  const explicit = process.env.MYNOTES_SERVE_REPO;
+  if (explicit) return resolve(explicit);
+  const repo = resolve(DESKTOP, "..");
+  if (existsSync(join(repo, "src/mynotes/serve.py"))) return repo;
+  throw new Error("No serve checkout: set MYNOTES_SERVE_REPO to a checkout that has `mynotes serve`.");
+}
+
+/** A 1-second silent 16 kHz mono WAV. */
+function silentWav(seconds = 1): Buffer {
+  const rate = 16_000;
+  const data = Buffer.alloc(rate * 2 * seconds);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+/** An hour old: import checks refuse files that may still be copying. */
+function writeRecording(path: string, seconds = 1): string {
+  const settled = new Date(Date.now() - 3_600_000);
+  writeFileSync(path, silentWav(seconds));
+  utimesSync(path, settled, settled);
+  return path;
+}
+
+function scrub(value: unknown, root: string): unknown {
+  return JSON.parse(JSON.stringify(value).split(root).join(SCRUBBED_ROOT)) as unknown;
+}
+
+interface Fixture {
+  root: string;
+  workspace: string;
+  env: NodeJS.ProcessEnv;
+  python: string;
+}
+
+function buildEnvironment(repo: string): Fixture {
+  // The serve checkout's interpreter, resolved (and synced) with the developer's own uv setup.
+  const python = execFileSync("uv", ["run", "--project", repo, "python", "-c", "import sys; print(sys.executable)"], {
+    encoding: "utf8",
+  }).trim();
+  // Python resolves paths when indexing files; macOS aliases /var to /private/var.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "mynotes-contract-")));
+  // Not `home`: `/home/<name>/` reads as a personal path to the public-tree audit.
+  const dirs = { home: join(root, "user-home"), bin: join(root, "bin"), workspace: join(root, "workspace"), recordings: join(root, "recordings") };
+  for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
+  const env: NodeJS.ProcessEnv = {
+    HOME: dirs.home,
+    USERPROFILE: dirs.home,
+    PATH: [dirs.bin, "/usr/bin", "/bin"].join(":"),
+    LANG: "C.UTF-8",
+    MYNOTES_HOME: join(root, "runtime"),
+    MYNOTES_CAPTURE_HOME: join(root, "capture-runtime"),
+    MYNOTES_USER_HOME: dirs.home,
+    MYNOTES_WORKSPACE: dirs.workspace,
+    TMPDIR: tmpdir(),
+  };
+  execFileSync(python, ["-I", "-X", "utf8", "-m", "mynotes", "init", "--workspace", dirs.workspace], { env, stdio: "ignore" });
+  for (const lesson of [1, 2]) writeRecording(join(dirs.recordings, `DEMO-L0${lesson}.wav`));
+  return { root, workspace: dirs.workspace, env, python };
+}
+
+const TRANSCRIPT_TEXT = "[00:00:01–00:00:09] professor: Today, sampling distributions.\n[00:00:10–00:00:15] UNKNOWN: A question.\n";
+
+let fixture: Fixture;
+let transport: StdioTransport;
+let rpc: RpcClient;
+let courseCode = "";
+let jobId = "";
+const seen = new Map<string, unknown[]>();
+const recorded = new Map<string, unknown>();
+
+/** Raw call for workspace seeding (methods the app does not model yet). */
+async function seed(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const answer = await transport.request(method, params);
+  recorded.set(method, answer);
+  return answer as Record<string, unknown>;
+}
+
+async function waitFor<T>(probe: () => T | undefined, limitMs: number): Promise<T | undefined> {
+  const deadline = Date.now() + limitMs;
+  while (Date.now() < deadline) {
+    const value = probe();
+    if (value !== undefined) return value;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  return probe();
+}
+
+/** One `mynotes serve` on the fixture workspace, like one window of the app. */
+function startServer({ python, workspace, env } = fixture): StdioTransport {
+  return createStdioTransport({
+    command: python,
+    args: ["-I", "-X", "utf8", "-m", "mynotes", "serve", "--stdio", "--workspace", workspace],
+    env,
+    callTimeoutMs: 90_000,
+  });
+}
+
+beforeAll(async () => {
+  fixture = buildEnvironment(serveCheckout());
+  transport = startServer();
+  transport.subscribe((method, params) => {
+    const list = seen.get(method) ?? [];
+    list.push(params);
+    seen.set(method, list);
+  });
+  // Record each raw answer under its method, whatever the schema makes of it.
+  rpc = createRpcClient({
+    ...transport,
+    request: async (method, params) => {
+      const answer = await transport.request(method, params);
+      recorded.set(method, answer);
+      return answer;
+    },
+  });
+  await rpc.call("system.hello", { protocol: 1 });
+
+  const added = await seed("course.add", { name: "Synthetic Systems", deferContext: true });
+  const course = (added.data as { course?: { code?: string } } | undefined)?.course;
+  courseCode = course?.code ?? "";
+  await seed("capture.configure", { config: {} });
+  await seed("capture.import", {
+    events: [1, 2, 3].map((lesson) => ({
+      courseCode,
+      lessonNumber: lesson,
+      title: `Lesson ${lesson}`,
+      startsAt: `2030-03-0${lesson}T09:00:00Z`,
+      endsAt: `2030-03-0${lesson}T10:30:00Z`,
+    })),
+  });
+  await seed("library.folder", { path: join(fixture.root, "recordings") });
+  // A lesson transcript in the managed folder, named after lesson 1 (what `notes` would read).
+  mkdirSync(join(fixture.root, "recordings", "Trascrizioni"), { recursive: true });
+  writeFileSync(join(fixture.root, "recordings", "Trascrizioni", `${courseCode}-L01.txt`), TRANSCRIPT_TEXT);
+  await seed("queue.configure", { parallel: 1 });
+  // One real job, so job.list / job.get / job notifications carry a record.
+  const started = await seed("capture.sync", { ifDue: true });
+  jobId = typeof started.jobId === "string" ? started.jobId : "";
+  if (jobId) await seed("job.wait", { jobId, timeoutSeconds: 60 });
+}, 240_000);
+
+afterAll(async () => {
+  const code = await transport?.shutdown();
+  if (RECORD && fixture) {
+    mkdirSync(RECORD_DIR, { recursive: true });
+    for (const [name, value] of [...recorded, ...[...seen].map(([n, list]) => [`${n}.notification`, list[0]] as const)]) {
+      writeFileSync(join(RECORD_DIR, `${name}.json`), `${JSON.stringify(scrub(value, fixture.root), null, 2)}\n`);
+    }
+  }
+  if (fixture) rmSync(fixture.root, { recursive: true, force: true });
+  expect(code, transport?.stderr()).toBe(0);
+}, 60_000);
+
+/** Params the app sends (src/state/slices/*.ts, the features) on the seeded workspace. */
+function paramsFor(method: MethodName): unknown {
+  const event = `static:${courseCode}-L01`;
+  const params: Partial<Record<MethodName, unknown>> = {
+    "system.hello": { protocol: 1 },
+    "session.open": { visible: true },
+    "session.setVisible": { visible: false },
+    "watch.subscribe": { topics: ["capture", "queue", "library", "config"] },
+    "doctor.get": {},
+    "provider.status": { provider: "claude" },
+    "models.catalog": { provider: "claude" },
+    "profile.save": { skip: true },
+    "course.add": { name: "Second Synthetic Course", deferContext: true },
+    "course.edit": { code: courseCode, course: { name: "Synthetic Systems II" } },
+    "course.link": { code: courseCode, path: join(fixture.root, "recordings"), dryRun: true },
+    "style.show": { course: courseCode },
+    "style.edit": { course: courseCode, reset: true },
+    "style.preview": { course: courseCode },
+    "capture.configure": { config: { recordBeforeSeconds: 60 } },
+    "capture.addLesson": { lesson: { courseCode, lessonNumber: 9, title: "Extra lesson", startsAt: "2030-03-09T09:00:00Z", endsAt: "2030-03-09T10:30:00Z", timezone: "UTC" } },
+    "capture.editLesson": { event, patch: { title: "Lesson one, renamed" } },
+    "capture.resetLesson": { event },
+    "queue.configure": { parallel: 1 },
+    "library.list": {},
+    "library.inspectAudio": { paths: [join(fixture.root, "recordings", "DEMO-L01.wav")] },
+    "library.transcript": { lectureId: `${courseCode}-L01` },
+    "notes.plan": { course: courseCode, lessons: "1", quality: "standard" },
+    "notes.batchStatus": { batchId: "batch-missing" },
+    "notes.history": { course: courseCode },
+    "notes.undo": { course: courseCode },
+    "job.list": {},
+    "job.get": { jobId },
+    "job.wait": { jobId, timeoutSeconds: 5 },
+    "job.cancel": { jobId },
+    "assistant.list": { limit: 20 },
+    "assistant.get": { sessionId: "session-missing" },
+    "assistant.cancel": { sessionId: "session-missing" },
+  };
+  return params[method];
+}
+
+/**
+ * What today's schemas make of the real answers (server of the serve checkout, protocol 1).
+ * Drift entries name the mismatch for whoever updates src/rpc/schema.ts.
+ */
+const EXPECTED: Record<string, Expectation> = {
+  "system.hello": { parses: true },
+  "system.ping": { parses: true },
+  "session.open": { parses: true },
+  "session.setVisible": { parses: true },
+  "watch.subscribe": { parses: true },
+  "doctor.get": { parses: true },
+  "provider.status": { parses: true },
+  "config.get": { parses: true },
+  "profile.save": { parses: true },
+  "preferences.get": { parses: true },
+  "models.catalog": { parses: true },
+  "course.add": { parses: true },
+  "course.edit": { parses: true },
+  "course.link": { parses: true },
+  "style.show": { parses: true },
+  "style.edit": { parses: true },
+  "style.preview": { parses: true },
+  "capture.dashboard": { parses: true },
+  "capture.stop": { parses: true },
+  "capture.pause": { parses: true },
+  "capture.resume": { parses: true },
+  "capture.configure": { parses: true },
+  "capture.addLesson": { parses: true },
+  "capture.editLesson": { parses: true },
+  "capture.resetLesson": { parses: true },
+  "queue.status": { parses: true },
+  "queue.pause": { parses: true },
+  "queue.resume": { parses: true },
+  "queue.clear": { parses: true },
+  "queue.configure": { parses: true },
+  "library.list": { parses: true },
+  "library.inspectAudio": { parses: true },
+  "library.verify": { parses: true },
+  "library.transcript": { parses: true },
+  "notes.plan": { error: RpcCode.CliError, why: "no provider in the fixture workspace" },
+  "notes.batchStatus": { error: RpcCode.CliError, why: "unknown batch id" },
+  "notes.history": { parses: true },
+  "notes.undo": { error: RpcCode.CliError, why: "a fresh course has no update to undo" },
+  "job.list": { parses: true },
+  "job.get": { parses: true },
+  "job.wait": { parses: true },
+  "job.cancel": { parses: true },
+  "assistant.list": { parses: true },
+  "assistant.get": { error: RpcCode.UnknownAssistantSession, why: "unknown assistant session" },
+  "assistant.cancel": { error: RpcCode.UnknownAssistantSession, why: "unknown assistant session" },
+};
+
+const NOTIFICATION_EXPECTED: Partial<Record<NotificationName, Expectation>> = {
+  "capture.changed": { parses: true },
+  "job.started": { parses: true },
+  "job.finished": { parses: true },
+  "job.progress": { parses: true },
+};
+
+interface Outcome {
+  kind: "parsed" | "rejected" | "error";
+  code?: number;
+  message?: string;
+}
+
+async function outcomeOf(method: MethodName): Promise<Outcome> {
+  // Params come from paramsFor; the client checks them with the method's own schema.
+  const call = rpc.call.bind(rpc) as (name: MethodName, params?: unknown) => Promise<unknown>;
+  try {
+    const result = await call(method, paramsFor(method));
+    if (method === "watch.subscribe" && !(result as { snapshots?: { capture?: { data?: unknown } } }).snapshots?.capture?.data) {
+      return { kind: "rejected", message: "no capture snapshot where the app reads it" };
+    }
+    return { kind: "parsed" };
+  } catch (error) {
+    if (!(error instanceof RpcError)) throw error;
+    if (error.code === RpcCode.InvalidResult) return { kind: "rejected", code: error.code, message: JSON.stringify(error.data).slice(0, 400) };
+    return { kind: "error", code: error.code, message: error.message };
+  }
+}
+
+function check(name: string, outcome: Outcome, expectation: Expectation | undefined) {
+  expect(expectation, `${name}: add an EXPECTED entry`).toBeDefined();
+  if (!expectation) return;
+  if ("parses" in expectation) expect(outcome, `${name} should parse`).toEqual({ kind: "parsed" });
+  if ("drift" in expectation) expect(outcome.kind, `${name}: drift fixed? remove the entry (${expectation.drift})`).toBe("rejected");
+  if ("error" in expectation) expect(outcome.code, `${name}: ${expectation.why}: ${outcome.message ?? ""}`).toBe(expectation.error);
+}
+
+describe("mynotes serve contract (protocol 1)", () => {
+  it("knows every backend method the app calls", async () => {
+    const hello = await rpc.call("system.hello", { protocol: 1 });
+    const server = new Set(hello.methods ?? []);
+    const missing = (Object.keys(methods) as MethodName[]).filter((m) => !SHELL_METHODS.includes(m) && !PENDING_METHODS.includes(m) && !server.has(m));
+    expect(missing).toEqual([]);
+    for (const method of SHELL_METHODS) expect(server.has(method), `${method} belongs to the shell`).toBe(false);
+    for (const method of PENDING_METHODS) expect(server.has(method), `${method} now exists: model its real shape`).toBe(false);
+  });
+
+  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...JOB_METHODS, ...LESSON_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
+  const called = (Object.keys(methods) as MethodName[]).filter((m) => !skipped.has(m));
+  it.each(called)("%s answers in the shape the app expects", async (method) => {
+    check(method, await outcomeOf(method), EXPECTED[method]);
+  }, 120_000);
+
+  it("reads a lesson transcript as text, and never a file the app names", async () => {
+    const { data } = await rpc.call("library.transcript", { lectureId: `${courseCode}-L01` });
+    expect(data).toEqual({ path: join(fixture.root, "recordings", "Trascrizioni", `${courseCode}-L01.txt`), text: TRANSCRIPT_TEXT, truncated: false, encoding: "utf-8", size: Buffer.byteLength(TRANSCRIPT_TEXT) });
+    const capped = await rpc.call("library.transcript", { lectureId: `${courseCode}-L01`, maxBytes: 12 });
+    // 12 bytes: "[00:00:01" and the 3-byte dash, never half a character.
+    expect(capped.data).toMatchObject({ text: Buffer.from(TRANSCRIPT_TEXT).subarray(0, 12).toString("utf8"), truncated: true });
+    expect(capped.data.text).toBe("[00:00:01–");
+    const call = rpc.call.bind(rpc) as (name: MethodName, params?: unknown) => Promise<unknown>;
+    await expect(call("library.transcript", { lectureId: "../../../etc/passwd" })).rejects.toMatchObject({ code: RpcCode.InvalidParams });
+    await expect(call("library.transcript", { recordingId: "../../../etc/passwd" })).rejects.toMatchObject({ code: -32009 });
+    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: "No transcript yet" });
+  });
+
+  describe("job-lane methods end in the answer the app reads (runJob)", () => {
+
+    it("capture.sync: job.finished carries {exitCode, data}", async () => {
+      const answer = await runJob(rpc, "capture.sync", { ifDue: true });
+      expect(answer.exitCode).toBe(0);
+    }, 120_000);
+
+    it("capture.connect: an http:// link is refused before any download, with the reason", async () => {
+      const refused = await runJob(rpc, "capture.connect", {
+        source: { url: "http://timetable.example.invalid/lessons.ics", label: "Lessons", timezone: "UTC", periodStart: "2030-01-01", periodEnd: "2030-06-30", importMode: "all_timed", mappings: [] },
+      }).catch((error: unknown) => error);
+      // Not a "done" for the app; the calendar step reads the code to say what is wrong.
+      expect(refused).toMatchObject({ code: RpcCode.NotDone });
+      expect(refusalOf(refused)).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^INVALID_/) as string });
+    }, 120_000);
+
+    // These install or remove the real recorder service of the machine running the tests
+    // (LaunchAgent on macOS, systemd user unit on Linux, Windows worker), so they only run
+    // when explicitly asked for, on a disposable machine.
+    const recorderService = process.env.MYNOTES_CONTRACT_RECORDER_SERVICE === "1";
+    it.runIf(recorderService).each(["capture.enable", "capture.disable"] as const)("%s: job.finished carries {exitCode, data} or the command's error", async (method: JobMethod) => {
+      const outcome = await runJob(rpc, method, undefined).then(
+        (answer) => ({ answer }),
+        (error: unknown) => ({ error }),
+      );
+      if ("answer" in outcome) expect(typeof outcome.answer.exitCode).toBe("number");
+      else expect(outcome.error).toMatchObject({ code: RpcCode.CliError });
+    }, 120_000);
+
+    it("notes.publish: runs `mynotes publish` (no candidate yet: the CLI's own error)", async () => {
+      await expect(runJob(rpc, "notes.publish", { lecture: `${courseCode}-L01` })).rejects.toMatchObject({
+        code: RpcCode.CliError,
+        message: "No validated Word candidate exists; run mynotes build first",
+      });
+    }, 120_000);
+
+    it("lesson.process: a transcript is imported without speech recognition", async () => {
+      const path = join(fixture.root, "lesson two.txt");
+      writeFileSync(path, "Lesson two, from a text file.\n");
+      const lectureId = `${courseCode}-L02`;
+      let started = "";
+      const finished = await untilJobFinished(rpc, async () => {
+        const ref = await rpc.call("lesson.process", { lectureId, transcript: path });
+        started = ref.jobId;
+        return ref;
+      }, 120_000);
+      const stages = (seen.get("job.progress") ?? []).filter((event) => (event as { jobId?: string }).jobId === started).map((event) => (event as { stage: string }).stage);
+      expect(stages).toContain("PREPARING");
+      expect(stages).not.toContain("TRANSCRIBING");
+      // No agent in this workspace: the notes step stops before any provider call.
+      expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
+      expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
+      const { data } = await rpc.call("library.transcript", { lectureId });
+      expect(data).toMatchObject({ path, text: "Lesson two, from a text file.\n" });
+    }, 120_000);
+
+    it("lesson.process: regenerate reaches the notes step; resume with regenerate is refused", async () => {
+      const lectureId = `${courseCode}-L02`;
+      const finished = await untilJobFinished(rpc, () => rpc.call("lesson.process", { lectureId, regenerate: true }), 120_000);
+      // The real CLI accepted --regenerate (no usage error) and stopped where notes need an agent.
+      expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
+      expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
+      const raw = await transport.request("lesson.process", { lectureId, resume: "batch-x", regenerate: true }).catch((error: unknown) => error);
+      expect(raw).toMatchObject({ code: RpcCode.InvalidParams, message: "Give at most one of: resume, regenerate" });
+    }, 120_000);
+  });
+
+  // The screens' own code (view-models, edit.ts, the library slice) on the server's real answers.
+  describe("lessons and recordings", () => {
+    let app: AppStore;
+    let incoming = "";
+    /** Lessons of this block only, so that the calls above cannot disturb them. */
+    const FIRST = 21;
+    const SECOND = 22;
+    const lectureId = (number: number) => `${courseCode}-L${number}`;
+
+    const lesson = async (number: number): Promise<LessonDetail & { registryId: string }> => {
+      const { library, capture, config } = app.actions;
+      await Promise.all([library.refresh(), capture.refresh(), config.refresh()]);
+      const state = app.store.getState();
+      const detail = deriveLesson(lectureId(number), { library: state.library.library, dashboard: state.capture.dashboard, queue: null, config: state.config.config, jobs: [], now: new Date() });
+      if (!detail?.registryId) throw new Error(`${lectureId(number)} is not in the library`);
+      return { ...detail, registryId: detail.registryId };
+    };
+    const row = (id: string) => app.store.getState().library.library?.lessons?.find((item) => item.id === id);
+
+    beforeAll(async () => {
+      app = createAppStore(rpc, initialAppState());
+      incoming = join(fixture.root, "incoming");
+      mkdirSync(incoming);
+      for (const number of [FIRST, SECOND]) {
+        await rpc.call("capture.addLesson", {
+          lesson: { courseCode, lessonNumber: number, title: `Seminar ${number}`, startsAt: `2030-04-${number}T09:00:00+02:00`, endsAt: `2030-04-${number}T10:30:00+02:00`, timezone: "Europe/Rome" },
+        });
+      }
+    });
+
+    it("library.list: lessons carry a registry id and a start with its offset, and every date can be shown", async () => {
+      const { registryId, startsAt, endsAt, id } = await lesson(FIRST);
+      expect(registryId).toMatch(/^lesson-[0-9a-f]{32}$/);
+      expect(id).toBe(lectureId(FIRST));
+      expect(row(registryId)?.date).toMatch(/^2030-04-21T07:00:00(Z|\+00:00)$/);
+      expect([startsAt?.toISOString(), endsAt?.toISOString()]).toEqual(["2030-04-21T07:00:00.000Z", "2030-04-21T08:30:00.000Z"]);
+
+      const { library } = app.store.getState().library;
+      const format = createFormatters("it-IT");
+      const { items } = deriveLibrary(library, [], { q: "", course: null, unassigned: false, hidden: false }, { dashboard: app.store.getState().capture.dashboard, now: new Date() });
+      expect(items.length).toBeGreaterThan(2);
+      // The lessons of 2030 have no audio yet: after the recordings, and never "Missed".
+      const coming = items.findIndex((item) => item.upcoming !== null);
+      expect(items.slice(coming).map((item) => item.upcoming)).toEqual(items.slice(coming).map(() => "SCHEDULED"));
+      expect(items.slice(0, coming).every((item) => item.recordings.length + item.transcripts.length > 0)).toBe(true);
+      expect((await lesson(FIRST)).chips.recording.status).toBe("SCHEDULED");
+      for (const item of items) {
+        expect(item.date, item.id).toBeInstanceOf(Date);
+        if (item.date) expect(format.dayLong(item.date)).not.toBe("");
+      }
+    });
+
+    it("library.importAudio: copies a real path into the lesson and refuses a bare file name", async () => {
+      const target = await lesson(FIRST);
+      const path = writeRecording(join(incoming, "seminar.wav"), 2);
+      await expect(rpc.call("library.importAudio", { items: [{ path: "seminar.wav", target: target.registryId }] })).rejects.toMatchObject({ code: RpcCode.CliError });
+
+      expect(await app.actions.library.linkRecording(path, target)).toEqual({ ok: true, value: { kind: "linked" } });
+      const linked = await lesson(FIRST);
+      expect(linked.recordings).toHaveLength(1);
+      expect(linked.recordings[0]?.origin).toBe("Importato");
+      expect(existsSync(path)).toBe(true);
+      expect(await app.actions.library.linkRecording(path, target)).toEqual({ ok: true, value: { kind: "already" } });
+    });
+
+    it("library.importAudio: leaves audio another lesson uses where it is until it is moved", async () => {
+      const [from, to] = [await lesson(FIRST), await lesson(SECOND)];
+      const recordingId = from.recordings[0]?.id ?? "";
+      const result = await app.actions.library.linkRecording(join(incoming, "seminar.wav"), to);
+      expect(result).toMatchObject({ ok: true, value: { kind: "elsewhere", recordingId, lesson: { id: from.registryId } } });
+      expect((await lesson(SECOND)).recordings).toHaveLength(0);
+      expect(await app.actions.library.moveRecording(recordingId, to.registryId)).toMatchObject({ ok: true });
+      expect((await lesson(SECOND)).recordings.map((recording) => recording.id)).toEqual([recordingId]);
+      expect((await lesson(FIRST)).recordings).toHaveLength(0);
+    });
+
+    it("library.importAudio: the import plan proposes the lesson of the recording's day", async () => {
+      const { registryId, startsAt } = await lesson(FIRST);
+      const file = { path: join(incoming, "x.wav"), name: "x.wav", size: 1, duration: 60, recorded_at: startsAt?.toISOString() ?? null, duplicate: false };
+      const { library } = app.store.getState().library;
+      expect(planImport([file], library)[0]?.target).toEqual({ kind: "lesson", lessonId: registryId });
+    });
+
+    it("library.editLesson: a preview changes nothing, then its token saves title and day", async () => {
+      const before = await lesson(SECOND);
+      expect(before.title).toBe("Seminar 22");
+      const patch = editPatch(before, { ...draftOf(before), title: "Seminar, moved", day: "2030-04-25" });
+      const preview = await previewEdit(rpc, before.registryId, patch);
+      if (preview.kind !== "ready") throw new Error("unexpected conflict");
+      expect((await lesson(SECOND)).title).toBe("Seminar 22");
+
+      await saveEdit(rpc, before.registryId, patch, preview.token, []);
+      const after = await lesson(SECOND);
+      expect(after.registryId).toBe(before.registryId);
+      expect(after.title).toBe("Seminar, moved");
+      expect(localDay(after.startsAt)).toBe("2030-04-25");
+      expect((after.endsAt?.getTime() ?? 0) - (after.startsAt?.getTime() ?? 0)).toBe(90 * 60_000);
+      expect(backendDate(row(before.registryId)?.date)).toEqual(after.startsAt);
+      // The library changed since the preview: its token is spent.
+      await expect(saveEdit(rpc, before.registryId, patch, preview.token, [])).rejects.toMatchObject({ code: RpcCode.CliError });
+    });
+
+    it("library.editLesson: refuses fields outside the patch, a day without offset, and a taken number", async () => {
+      const { registryId } = await lesson(FIRST);
+      const edit = (request: Record<string, unknown>) => transport.request("library.editLesson", { edit: { action: "update", id: registryId, preview: true, ...request } });
+      await expect(edit({ patch: { date: "2030-04-26" } })).rejects.toMatchObject({ code: RpcCode.CliError });
+      await expect(edit({ patch: { titolo: "x" } })).rejects.toMatchObject({ code: RpcCode.CliError });
+      // What the app used to send: accepted without a word, and nothing in the preview changes.
+      const flat = (await edit({ title: "Ignored" })) as { data: { before: { title: string }; after: { title: string } } };
+      expect(flat.data.after.title).toBe(flat.data.before.title);
+      expect(await previewEdit(rpc, registryId, { number: SECOND })).toEqual({ kind: "conflict" });
+    });
+
+    it("library.editLesson: hide removes the lesson from its course, restore brings it back", async () => {
+      const { registryId } = await lesson(FIRST);
+      const listed = async () => {
+        await app.actions.library.refresh();
+        return courseLessons(courseCode, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [], now: new Date() }).some((item) => item.id === registryId);
+      };
+      expect(await listed()).toBe(true);
+      await rpc.call("library.editLesson", { edit: { action: "hide", id: registryId } });
+      expect(await listed()).toBe(false);
+      expect(row(registryId)?.hidden).toBe(true);
+      expect((await lesson(FIRST)).state).toBe("removed");
+      // The recorder will skip it; the calendar row says so.
+      expect(app.store.getState().capture.dashboard?.events.find((event) => event.lessonNumber === FIRST)?.eligibility).toBe("CANCELLED");
+      expect(await app.actions.library.restoreLesson(registryId)).toEqual({ ok: true, value: { kind: "restored" } });
+      expect(await listed()).toBe(true);
+    });
+
+    it("library.editLesson: a removed lesson refuses edits, and its restore waits for a taken number", async () => {
+      const removed = (await lesson(FIRST)).registryId;
+      const holder = (await lesson(SECOND)).registryId;
+      const renumber = async (number: number) => {
+        const preview = await previewEdit(rpc, holder, { number });
+        if (preview.kind !== "ready") throw new Error("unexpected conflict");
+        await saveEdit(rpc, holder, { number }, preview.token, []);
+      };
+      await rpc.call("library.editLesson", { edit: { action: "hide", id: removed } });
+      await expect(previewEdit(rpc, removed, { title: "Too late" })).rejects.toMatchObject({ code: RpcCode.CliError });
+
+      await renumber(FIRST);
+      expect(await app.actions.library.restoreLesson(removed)).toMatchObject({ ok: true, value: { kind: "taken", lesson: { id: holder, number: FIRST } } });
+      expect(row(removed)?.hidden).toBe(true);
+      // What the message asks for: remove the other one, then restore.
+      await rpc.call("library.editLesson", { edit: { action: "hide", id: holder } });
+      expect(await app.actions.library.restoreLesson(removed)).toEqual({ ok: true, value: { kind: "restored" } });
+      expect(row(removed)?.hidden).toBe(false);
+    });
+  });
+
+  // What the app must not take for "done", and what it must offer next.
+  describe("answers that are not the whole story", () => {
+    let app: AppStore;
+    const incoming = (name: string) => join(fixture.root, "incoming", name);
+    const rowWith = async (recording: string) => {
+      await app.actions.library.refresh();
+      return app.store.getState().library.library?.lessons?.find((lesson) => lesson.recording_ids.includes(recording));
+    };
+    let unsorted = "";
+
+    beforeAll(async () => {
+      app = createAppStore(rpc, initialAppState());
+      mkdirSync(incoming(""), { recursive: true });
+      const { data } = await rpc.call("library.importAudio", { items: [{ path: writeRecording(incoming("unsorted.wav"), 3) }] });
+      unsorted = data.imported?.[0]?.recording_id ?? "";
+    });
+
+    it("library.importAudio: a recording can come in without a course", async () => {
+      expect(await rowWith(unsorted)).toMatchObject({ course: null, number: null });
+    });
+
+    it("library.associate: an imported recording joins the course with its number", async () => {
+      const result = await app.actions.library.assignCourse(unsorted, courseCode, 31);
+      expect(result).toEqual({ ok: true, value: { kind: "assigned", number: 31 } });
+      expect(await rowWith(unsorted)).toMatchObject({ course: courseCode, number: 31 });
+    });
+
+    it("library.download: ends OK, and the audio is here", async () => {
+      expect(await app.actions.library.downloadAudio(unsorted)).toMatchObject({ ok: true });
+      expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)?.audio_available).toBe(true);
+      expect(await app.actions.library.downloadAudio("0".repeat(32))).toMatchObject({ ok: false });
+    }, 60_000);
+
+    it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {
+      const good = writeRecording(incoming("good.wav"), 4);
+      const broken = incoming("broken.wav");
+      writeFileSync(broken, "not audio");
+      const settled = new Date(Date.now() - 3_600_000);
+      utimesSync(broken, settled, settled);
+      const fresh = incoming("fresh.wav");
+      writeFileSync(fresh, silentWav(5));
+      const folder = incoming("folder.wav");
+      mkdirSync(folder);
+      const shortcut = incoming("shortcut.wav");
+      symlinkSync(good, shortcut);
+      const text = incoming("text.txt");
+      writeFileSync(text, "x");
+
+      const result = await app.actions.library.inspectAudio([broken, good, fresh, incoming("gone.wav"), folder, shortcut, text]);
+      if (!result.ok) throw new Error("the engine did not answer");
+      expect(result.value.files.map((file) => file.path)).toEqual([good]);
+      expect(result.value.refused.map(({ path, reason }) => [path, audioRefusal(reason)])).toEqual([
+        [broken, "damaged"],
+        [fresh, "settling"],
+        [incoming("gone.wav"), "missing"],
+        [folder, "folder"],
+        [shortcut, "link"],
+        [text, "format"],
+      ]);
+    }, 60_000);
+
+    it("course.link: links nothing until the notebook is chosen, then links that one", async () => {
+      const path = join(fixture.root, "course folder");
+      mkdirSync(path);
+      const [first, second] = [join(path, "Appunti Sistemi.docx"), join(path, "Quaderno.docx")];
+      plant(fixture, "notebook", first, second);
+      const linked = async () => courseRecord((await rpc.call("config.get")).data, courseCode)?.files;
+      const before = await linked();
+
+      const refusal = refusalOf(await rpc.call("course.link", { code: courseCode, path }).catch((error: unknown) => error));
+      expect(refusal).toMatchObject({ status: "NEEDS_SELECTION", saved: false, ambiguities: { notes_file: [first, second] } });
+      expect(await linked()).toEqual(before);
+
+      const { data } = await rpc.call("course.link", { code: courseCode, path, ...selectionParams({ notes_file: second }) });
+      expect(data).toMatchObject({ status: "LINKED", saved: true });
+      expect(await linked()).toMatchObject({ personal_notes: second });
+    });
+  });
+
+  describe("a workspace of its own, at first without a library folder", () => {
+    let bare: Fixture;
+    let server: StdioTransport;
+    let app: AppStore;
+    let code = "";
+    let recording = "";
+
+    beforeAll(async () => {
+      bare = buildEnvironment(serveCheckout());
+      server = startServer(bare);
+      const client = createRpcClient(server);
+      app = createAppStore(client, initialAppState());
+      await client.call("system.hello", { protocol: 1 });
+      const { data } = await client.call("course.add", { name: "Bare Systems", deferContext: true });
+      code = (data.course as { code?: string } | undefined)?.code ?? "";
+      const imported = await client.call("library.importAudio", { items: [{ path: writeRecording(join(bare.root, "five.wav"), 2), course: code, lesson: 5 }] });
+      recording = imported.data.imported?.[0]?.recording_id ?? "";
+      const stored = (await client.call("library.list")).data.recordings.find((item) => item.id === recording);
+      plant(bare, "transcript", bare.workspace, recording, stored?.path ?? "");
+      await client.call("library.finish", { recordingId: recording }); // The engine checks and keeps the transcript, as it does after a real one.
+      plant(bare, "provider", bare.workspace);
+    }, 240_000);
+    afterAll(async () => {
+      expect(await server?.shutdown(), server?.stderr()).toBe(0);
+      if (bare) rmSync(bare.root, { recursive: true, force: true });
+    });
+
+    const lesson = async (pageId: string): Promise<LessonDetail> => {
+      await Promise.all([app.actions.library.refresh(), app.actions.config.refresh()]);
+      const { library, config } = app.store.getState();
+      const detail = deriveLesson(pageId, { library: library.library, config: config.config, dashboard: null, queue: null, jobs: [], now: new Date() });
+      if (!detail) throw new Error(`no lesson ${pageId}`);
+      return detail;
+    };
+    const tableRow = (id: string | null) => courseLessons(code, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [], now: new Date() }).find((row) => row.id === id);
+
+    it("shows a transcribed lesson as transcribed, though no transcript is listed", async () => {
+      const detail = await lesson(`${code}-L05`);
+      const { library } = app.store.getState().library;
+      expect(library).toMatchObject({ folder_configured: false, transcripts: [] });
+      expect(library?.lessons?.[0]?.transcript_ids).toEqual([]);
+      expect(detail).toMatchObject({ state: "ready", notesBlock: null, transcriptSource: { lectureId: `${code}-L05` }, chips: { transcript: { status: "COMPLETED" } } });
+      expect(tableRow(detail.registryId)?.notesNeed).toBeNull();
+      if (!detail.transcriptSource) throw new Error("nothing to read");
+      expect((await app.rpc.call("library.transcript", detail.transcriptSource)).data.text).toMatch(/Hello there\./);
+    });
+
+    it("notes.plan: before the first notes it names no files, and that stops nothing", async () => {
+      const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5", quality: "standard" });
+      expect(data).toMatchObject({ status: "NEEDS_PREPARATION" });
+      expect(gatheredFiles(data, app.store.getState().library.library, `${code}-L05`)).toBeNull();
+    }, 60_000);
+
+    let seminar = "";
+    const renumber = async (id: string, number: number) => {
+      const preview = await previewEdit(app.rpc, id, { number });
+      if (preview.kind !== "ready") throw new Error("unexpected conflict");
+      await saveEdit(app.rpc, id, { number }, preview.token, []);
+    };
+
+    it("library.editLesson: a TXT without a number can be read here once it has one", async () => {
+      await server.request("library.folder", { path: join(bare.root, "recordings") });
+      const texts = join(bare.root, "recordings", "Trascrizioni", code);
+      mkdirSync(texts, { recursive: true });
+      writeFileSync(join(texts, "Seminar.txt"), "Sampling is the first topic today.\n");
+      await app.actions.library.refresh();
+      seminar = app.store.getState().library.library?.lessons?.find((row) => row.title === "Seminar")?.id ?? "";
+      const id = seminar;
+      // Nothing can name its text to `library.transcript` yet: the page opens the file instead.
+      expect(await lesson(id)).toMatchObject({ registryId: id, number: null, courseCode: code, state: "ready", transcriptSource: null, notesBlock: null });
+      expect(tableRow(id)?.notesNeed).toBe("number");
+
+      await renumber(id, 6);
+      const { transcriptSource } = await lesson(`${code}-L06`);
+      expect(transcriptSource).toEqual({ lectureId: `${code}-L06` });
+      if (!transcriptSource) throw new Error("nothing to read");
+      expect((await app.rpc.call("library.transcript", transcriptSource)).data.text).toMatch(/^Sampling/);
+    }, 60_000);
+
+    it("library.editLesson: after a new number, notes wait until the files are confirmed", async () => {
+      const id = seminar;
+      const first = await lesson(`${code}-L06`);
+      expect(await app.actions.library.confirmSources(id, { transcript: first.transcriptId ?? "" })).toMatchObject({ ok: true });
+      await renumber(id, 8);
+      const blocked = await lesson(`${code}-L08`);
+      expect(blocked).toMatchObject({ registryId: id, notesBlock: { kind: "confirm", from: 6, transcripts: [{ id: blocked.transcriptId }] } });
+      expect(tableRow(id)?.notesNeed).toBe("confirm");
+      const plan = () => app.rpc.call("notes.plan", { course: code, lessons: "8", quality: "standard" });
+      await expect(plan()).rejects.toMatchObject({ code: RpcCode.CliError });
+
+      expect(await app.actions.library.confirmSources(id, { transcript: blocked.transcriptId ?? "" })).toMatchObject({ ok: true });
+      expect((await lesson(`${code}-L08`)).notesBlock).toBeNull();
+      expect(tableRow(id)?.notesNeed).toBeNull();
+      await expect(plan()).resolves.toMatchObject({ exitCode: 0 });
+    }, 60_000);
+  });
+
+  describe("two windows on one workspace", () => {
+    let secondTransport: StdioTransport;
+    let second: RpcClient;
+
+    beforeAll(async () => {
+      secondTransport = startServer();
+      second = createRpcClient(secondTransport);
+      await second.call("system.hello", { protocol: 1 });
+    }, 120_000);
+    afterAll(async () => {
+      expect(await secondTransport?.shutdown(), secondTransport?.stderr()).toBe(0);
+    });
+
+    /** The course as a window reads it: the record and the revision that belongs to it. */
+    const read = async (client: RpcClient) => {
+      const { data } = await client.call("config.get");
+      const record = courseRecord(data, courseCode);
+      const revision = courseRevision(data, courseCode);
+      if (!record || !revision) throw new Error("no course or no revision");
+      return { record, revision };
+    };
+
+    it("course.edit: the second save is refused, then lands on top of the first", async () => {
+      const here = await read(rpc);
+      const there = await read(second);
+      expect(there.revision).toBe(here.revision);
+      const typed = { ...profileDraft(here.record), examUnknown: false, assessment: "Oral exam" };
+
+      expect(await saveCourse(second, courseCode, applyProfile(there.record, { ...profileDraft(there.record), name: "Renamed elsewhere" }), there.revision)).toBe("saved");
+      expect(await saveCourse(rpc, courseCode, applyProfile(here.record, typed), here.revision)).toBe("changed");
+      const now = await read(rpc);
+      expect(now.record).toMatchObject({ name: "Renamed elsewhere", assessment: here.record.assessment });
+
+      // What the Profile tab does with the refusal: the new answers, under what was typed.
+      const form = rebaseProfile({ base: profileDraft(here.record), draft: typed, clashes: [] }, profileDraft(now.record));
+      expect(form).toMatchObject({ draft: { name: "Renamed elsewhere", assessment: "Oral exam" }, clashes: [] });
+      expect(await saveCourse(rpc, courseCode, applyProfile(now.record, form.draft), now.revision)).toBe("saved");
+      expect((await read(second)).record).toMatchObject({ name: "Renamed elsewhere", assessment: "Oral exam" });
+    });
+
+    it("course.edit: the review choice has the same check, and answers the next revision", async () => {
+      const { record, revision } = await read(rpc);
+      const { data } = await second.call("course.edit", { code: courseCode, course: withPublicationMode(record, true), expectedRevision: revision });
+      expect(data).toEqual({ status: "SAVED", code: courseCode, revision: (await read(rpc)).revision });
+      expect(await saveCourse(rpc, courseCode, withPublicationMode(record, false), revision)).toBe("changed");
+      expect((await read(rpc)).record.publication).toMatchObject({ mode: "review" });
+    });
+
+    it("the config topic carries the revision of the other window's save", async () => {
+      const changed = new Promise<string | undefined>((done) => {
+        const stop = rpc.on("config.changed", ({ data }) => {
+          stop();
+          done(courseRevision(data ?? null, courseCode));
+        });
+      });
+      await rpc.call("watch.subscribe", { topics: ["config"] });
+      const { record, revision } = await read(second);
+      expect(await saveCourse(second, courseCode, { ...record, context: "Synthetic context" }, revision)).toBe("saved");
+      expect(await changed).toBe((await read(second)).revision);
+    }, 60_000);
+
+    // Saved conversations stand in for real ones: no agent is started.
+    it("assistant: the engine and the app agree on which agents are limited to MyNotes", async () => {
+      const directory = join(fixture.workspace, "state", "assistant");
+      mkdirSync(directory, { recursive: true });
+      const providers = ["claude", "codex", "agy"] as const;
+      providers.forEach((provider, index) => {
+        const id = `as-${String(index).padStart(16, "0")}`;
+        const turn = { id: "turn-1", message: "Hello", context: null, state: "COMPLETED", text: "Hi", tools: [], error: null };
+        writeFileSync(join(directory, `${id}.json`), JSON.stringify({ schemaVersion: 1, id, provider, model: "", effort: "", providerSession: null, resume: "native", title: "Hello", createdAt: index, updatedAt: index, turns: [turn] }));
+      });
+      const { sessions } = await second.call("assistant.list", { limit: 20 });
+      expect(sessions.map((session) => session.provider).sort()).toEqual([...providers].sort());
+      for (const { id, provider, restrictedToMyNotes } of sessions) {
+        expect(restrictedToMyNotes, provider).toBe(provider === "claude");
+        expect(isRestricted(null, provider), provider).toBe(restrictedToMyNotes); // Before the first message.
+        expect(fromSession(await second.call("assistant.get", { sessionId: id })).restricted, provider).toBe(restrictedToMyNotes);
+      }
+    });
+  });
+
+  it("seeded a workspace with a course and a finished job", () => {
+    expect(courseCode).not.toBe("");
+    expect(jobId).toMatch(/^job-/);
+  });
+
+  it("notifications match the app's notification schemas", async () => {
+    await rpc.call("watch.subscribe", { topics: ["capture"] });
+    await transport.request("capture.pause", undefined);
+    await waitFor(() => seen.get("capture.changed")?.[0], 15_000);
+    await transport.request("capture.resume", undefined);
+    for (const [name, expectation] of Object.entries(NOTIFICATION_EXPECTED) as [NotificationName, Expectation][]) {
+      const payload = seen.get(name)?.[0];
+      expect(payload, `${name} was not received`).toBeDefined();
+      const parsed = notifications[name].safeParse(payload);
+      check(name, parsed.success ? { kind: "parsed" } : { kind: "rejected" }, expectation);
+    }
+  }, 60_000);
+});

@@ -258,8 +258,9 @@ It does not isolate the macOS login service: there is one LaunchAgent label per
 user, and launchd starts it without that variable, so its locks are always in the
 default Capture home.
 
-On macOS the installed LaunchAgent says whose recorder it is, and `capture enable`
-and `capture disable` follow it:
+What is installed says whose recorder it is: the LaunchAgent on macOS, the systemd
+user service on Linux. On Windows `active.json` says it. `capture enable` and
+`capture disable` follow it:
 
 - It belongs to this workspace, or none is installed: they act.
 - It belongs to another workspace: they refuse, change nothing and print the
@@ -269,8 +270,8 @@ and `capture disable` follow it:
 - Something is being recorded, saved or updated, whichever workspace it belongs
   to: they refuse and change nothing. Retry when it has finished.
 
-`active.json` in the Capture home is only a note for the installer, rewritten at
-every enable and removed at every disable. The installer stops and restarts only
+On macOS and Linux `active.json` in the Capture home is only a note for the
+installer, rewritten at every enable and removed at every disable. The installer stops and restarts only
 the recorder of its own Capture home; otherwise it leaves the recorder running
 and prints one line about it.
 
