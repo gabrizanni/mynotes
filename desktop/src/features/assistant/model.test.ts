@@ -8,6 +8,7 @@ import {
   isBusy,
   lastTurn,
   pageContext,
+  isRestricted,
   providerInfo,
   reduce,
   splitBlocks,
@@ -180,6 +181,14 @@ describe("tool labels, durations, errors, provider, page context", () => {
     expect(providerInfo("codex")).toEqual({ name: "Codex", company: "OpenAI" });
     expect(providerInfo("agy")).toEqual({ name: "Antigravity", company: "Google" });
     expect(providerInfo(null)).toEqual({ name: "Claude Code", company: "Anthropic" });
+  });
+
+  it("believes the engine about what a conversation's agent can do", () => {
+    const conversation = { sessionId: "as-1", turns: [] };
+    expect(isRestricted({ ...conversation, provider: "codex", restricted: true }, "claude")).toBe(true);
+    expect(isRestricted({ ...conversation, provider: "claude", restricted: false }, "claude")).toBe(false);
+    // An older engine does not say: only Claude Code is known to be limited.
+    expect(isRestricted({ ...conversation, provider: "agy", restricted: null }, "claude")).toBe(false);
   });
 
   it("sends the page as data, with course and lesson when they are known", () => {

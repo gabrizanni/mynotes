@@ -671,6 +671,7 @@ export const assistantSessionSchema = z.looseObject({
   resume: optStr,
   title: optStr,
   updatedAt: optNum,
+  restrictedToMyNotes: optBool,
   turns: z.array(assistantTurnSchema),
 });
 
@@ -682,6 +683,8 @@ export const assistantSummarySchema = z.looseObject({
   turns: z.number().int(),
   state: optStr,
   running: z.boolean(),
+  /** False: nothing keeps this agent to `mynotes` commands and reading files (docs/SERVE.md). */
+  restrictedToMyNotes: optBool,
 });
 
 const assistantMessage = z.string().trim().min(1).max(20_000);
@@ -696,7 +699,7 @@ const assistantMethods = {
       effort: str.optional(),
       context: assistantContextSchema.optional(),
     }),
-    result: assistantTurnRef,
+    result: assistantTurnRef.extend({ session: assistantSummarySchema.optional() }),
   },
   "assistant.send": { params: z.object({ sessionId: str, message: assistantMessage, context: assistantContextSchema.optional() }), result: assistantTurnRef },
   "assistant.cancel": {

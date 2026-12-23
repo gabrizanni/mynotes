@@ -3,10 +3,11 @@ import { useEffect, useMemo } from "react";
 import { AssistantDock } from "../../components";
 import { useT } from "../../i18n";
 import type { Messages } from "../../i18n";
+import { roleProvider } from "../../rpc/courses";
 import { useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { Conversation } from "./Conversation";
-import { isBusy, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
+import { isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
 import { useAssistantStore } from "./store";
 
 export { openAssistantWith, useOpenAssistant } from "./handoff";
@@ -48,7 +49,7 @@ export function AssistantPanel() {
   const { ui, assistant } = useActions();
   const route = useAppState((state) => state.ui.route);
   const draft = useAppState((state) => state.assistant.draft);
-  const defaultProvider = useAppState((state) => state.config.config?.providers?.default ?? null);
+  const chosen = useAppState((state) => roleProvider(state.config.config, "chat"));
   const { store, view } = useAssistantStore();
   const openTools = useMemo(openToolsFromUrl, []);
 
@@ -59,7 +60,7 @@ export function AssistantPanel() {
   const label = contextLabel(route, t);
   const context = pageContext(route, label);
   const conversation = view.status === "ready" ? view.conversation : null;
-  const provider = providerInfo(conversation?.provider ?? defaultProvider);
+  const provider = providerInfo(conversation?.provider ?? chosen);
   const busy = isBusy(view);
 
   const send = (text: string) => {
@@ -76,6 +77,7 @@ export function AssistantPanel() {
       context={label}
       assistantName={provider.name}
       company={provider.company}
+      notice={isRestricted(conversation, chosen) ? undefined : t.assistant.unrestricted(provider.name)}
       draft={draft}
       onDraftChange={assistant.setDraft}
       onClose={() => ui.setAssistantOpen(false)}

@@ -10,7 +10,9 @@
  *   driven by timers. `simulate: false` keeps everything still (screenshots).
  * - `library.editLesson` and `library.importAudio` change the library at once (mockLibrary.ts).
  */
+import { roleProvider } from "../courses";
 import { RpcCode, RpcError } from "../errors";
+import type { Config } from "../schema";
 import type { Transport } from "../transport";
 import { dayOffset, resolveFixtures, shiftDates, type Json } from "./fixtures";
 import { mockJobs, type JsonObject } from "./mockJobs";
@@ -311,13 +313,33 @@ function assistantMockHandlers({ state, later, emit, latencyMs }: AssistantMockC
     return { sessionId: text(session.id), turnId: text(turn.id) };
   };
 
+  /** A row of `assistant.list`, which `assistant.start` answers too. */
+  const summary = (session: JsonObject): JsonObject => {
+    const turns = turnsOf(session);
+    const last = turns.at(-1);
+    const provider = text(session.provider, "claude");
+    return {
+      id: text(session.id),
+      title: text(session.title),
+      provider,
+      updatedAt: typeof session.updatedAt === "number" ? session.updatedAt : 0,
+      turns: turns.length,
+      state: last ? text(last.state) : null,
+      running: last?.state === "RUNNING",
+      restrictedToMyNotes: provider === "claude",
+    };
+  };
+
   return {
     "assistant.start": (params) => {
       counter += 1;
       const id = `as-${counter.toString(16).padStart(16, "0")}`;
-      const session: JsonObject = { id, provider: "claude", model: "", providerSession: null, resume: "native", title: "", turns: [] };
+      const settings = state.get("config.get");
+      const provider = roleProvider(isObject(settings) ? (settings.data as unknown as Config) : null, "chat") ?? "claude";
+      const session: JsonObject = { id, provider, restrictedToMyNotes: provider === "claude", model: "", providerSession: null, resume: "native", title: "", turns: [] };
       sessions.set(id, session);
-      return begin(session, params);
+      const ref = begin(session, params);
+      return { ...ref, session: summary(session) };
     },
     "assistant.send": (params) => {
       const session = find(isObject(params as Json) ? (params as JsonObject).sessionId : null);
@@ -341,19 +363,7 @@ function assistantMockHandlers({ state, later, emit, latencyMs }: AssistantMockC
       const saved = fixture();
       const all = [...sessions.values(), ...(saved && turnsOf(saved).length > 0 ? [saved] : [])];
       return {
-        sessions: all.map((session) => {
-          const turns = turnsOf(session);
-          const last = turns.at(-1);
-          return {
-            id: text(session.id),
-            title: text(session.title),
-            provider: text(session.provider, "claude"),
-            updatedAt: typeof session.updatedAt === "number" ? session.updatedAt : 0,
-            turns: turns.length,
-            state: last ? text(last.state) : null,
-            running: last?.state === "RUNNING",
-          };
-        }),
+        sessions: all.map(summary),
       };
     },
     "assistant.get": (params) => {

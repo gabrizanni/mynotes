@@ -2,6 +2,7 @@ import { ArrowUp, SquarePen, Square, X } from "lucide-react";
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { useT } from "../../i18n";
+import { Banner } from "../Banner";
 import { Button, IconButton } from "../Button";
 import styles from "./AssistantDock.module.css";
 
@@ -25,6 +26,8 @@ export interface AssistantDockProps {
   available?: boolean;
   /** Shown instead of the suggestions while the last conversation loads. */
   status?: string;
+  /** Something to know before sending, always in view above the composer. */
+  notice?: string;
 }
 
 /** The right-hand assistant panel (⌘J): context chip, conversation or suggestions, composer, footer. */
@@ -41,11 +44,13 @@ export function AssistantDock({
   busy = false,
   conversation = null,
   status,
+  notice,
   available = true,
 }: AssistantDockProps) {
   const t = useT();
   const titleId = useId();
   const inputId = useId();
+  const noticeId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   const canSend = available && !busy && draft.trim().length > 0;
 
@@ -109,6 +114,11 @@ export function AssistantDock({
         )}
       </div>
       <div className={styles.composer}>
+        {notice && (
+          <div id={noticeId}>
+            <Banner tone="info">{notice}</Banner>
+          </div>
+        )}
         <label htmlFor={inputId} className="visually-hidden">
           {t.assistant.composerLabel}
         </label>
@@ -116,6 +126,7 @@ export function AssistantDock({
           <textarea
             ref={input}
             id={inputId}
+            aria-describedby={notice ? noticeId : undefined}
             className={styles.input}
             rows={2}
             value={draft}

@@ -6,7 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-import { RpcCode, RpcError, type AssistantNotification, type RpcClient } from "../../rpc";
+import { RpcCode, RpcError, type AssistantNotification, type MethodResult, type RpcClient } from "../../rpc";
 import { useRpc } from "../../state";
 import { PENDING_TURN, isBusy, lastTurn, reduce, type AssistantEvent, type AssistantView, type PageContext } from "./model";
 
@@ -61,8 +61,8 @@ export function createAssistantStore(rpc: RpcClient): AssistantStore {
     rpc.on(name, (params) => receive({ type: name, ...params } as AssistantNotification));
   }
 
-  const accept = (sessionId: string, turnId: string) => {
-    dispatch({ type: "accepted", sessionId, turnId });
+  const accept = ({ sessionId, turnId, session }: MethodResult<"assistant.start">) => {
+    dispatch({ type: "accepted", sessionId, turnId, session });
     const held = early.filter((event) => event.sessionId === sessionId);
     early = [];
     for (const event of held) dispatch(event);
@@ -95,7 +95,7 @@ export function createAssistantStore(rpc: RpcClient): AssistantStore {
         const answer = sessionId
           ? await rpc.call("assistant.send", { sessionId, message: text, context })
           : await rpc.call("assistant.start", { message: text, context });
-        accept(answer.sessionId, answer.turnId);
+        accept(answer);
       } catch (error) {
         early = [];
         dispatch({ type: "rejected", error: rejection(error) });

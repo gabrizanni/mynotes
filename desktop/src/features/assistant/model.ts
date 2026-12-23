@@ -40,6 +40,8 @@ export interface Turn {
 export interface Conversation {
   readonly sessionId: string | null;
   readonly provider: string | null;
+  /** `restrictedToMyNotes`; null until the engine has said it. */
+  readonly restricted: boolean | null;
   readonly turns: readonly Turn[];
 }
 
@@ -54,7 +56,7 @@ export const PENDING_TURN = "pending";
 export type AssistantEvent =
   | { readonly type: "restored"; readonly session: AssistantSession | null }
   | { readonly type: "sending"; readonly message: string; readonly provider: string | null }
-  | { readonly type: "accepted"; readonly sessionId: string; readonly turnId: string }
+  | { readonly type: "accepted"; readonly sessionId: string; readonly turnId: string; readonly session?: Pick<AssistantSession, "provider" | "restrictedToMyNotes"> }
   | { readonly type: "rejected"; readonly error: TurnError }
   | { readonly type: "reset" }
   | AssistantNotification;
@@ -93,6 +95,7 @@ export function fromSession(session: AssistantSession): Conversation {
   return {
     sessionId: session.id,
     provider: session.provider,
+    restricted: session.restrictedToMyNotes ?? null,
     turns: session.turns.map((turn) => ({
       id: turn.id,
       message: turn.message,
@@ -126,13 +129,18 @@ export function reduce(view: AssistantView, event: AssistantEvent): AssistantVie
     case "reset":
       return emptyView;
     case "sending": {
-      const previous = view.status === "ready" ? view.conversation : { sessionId: null, provider: event.provider, turns: [] };
+      const previous = view.status === "ready" ? view.conversation : { sessionId: null, provider: event.provider, restricted: null, turns: [] };
       const turn: Turn = { id: PENDING_TURN, message: event.message, text: "", tools: [], state: "sending", error: null };
       return { status: "ready", conversation: { ...previous, turns: [...previous.turns, turn] } };
     }
     case "accepted": {
       if (view.status !== "ready") return view;
-      const conversation = { ...view.conversation, sessionId: event.sessionId };
+      const { session } = event;
+      const conversation = {
+        ...view.conversation,
+        sessionId: event.sessionId,
+        ...(session ? { provider: session.provider, restricted: session.restrictedToMyNotes ?? null } : {}),
+      };
       return {
         status: "ready",
         conversation: mapLast(conversation, PENDING_TURN, (turn) => ({ ...turn, id: event.turnId, state: turn.state === "sending" ? "running" : turn.state })),
@@ -411,6 +419,16 @@ const PROVIDERS: Record<string, ProviderInfo> = {
 
 export function providerInfo(provider: string | null | undefined): ProviderInfo {
   return PROVIDERS[provider ?? ""] ?? PROVIDERS.claude ?? { name: "Claude Code", company: "Anthropic" };
+}
+
+/**
+ * Whether the agent can only run `mynotes` commands and read files. The engine says it for a
+ * conversation; before the first message there is none yet, so the same rule is applied to the
+ * agent chosen in Settings (a contract test keeps the two alike).
+ */
+export function isRestricted(conversation: Conversation | null, chosen: string | null): boolean {
+  const provider = conversation?.provider ?? chosen;
+  return conversation?.restricted ?? (provider === null || provider === "claude");
 }
 
 // ---------------------------------------------------------------------------------------------

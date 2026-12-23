@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { fromSession, isRestricted } from "../../src/features/assistant/model";
 import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
@@ -688,6 +689,25 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await saveCourse(second, courseCode, { ...record, context: "Synthetic context" }, revision)).toBe("saved");
       expect(await changed).toBe((await read(second)).revision);
     }, 60_000);
+
+    // Saved conversations stand in for real ones: no agent is started.
+    it("assistant: the engine and the app agree on which agents are limited to MyNotes", async () => {
+      const directory = join(fixture.workspace, "state", "assistant");
+      mkdirSync(directory, { recursive: true });
+      const providers = ["claude", "codex", "agy"] as const;
+      providers.forEach((provider, index) => {
+        const id = `as-${String(index).padStart(16, "0")}`;
+        const turn = { id: "turn-1", message: "Hello", context: null, state: "COMPLETED", text: "Hi", tools: [], error: null };
+        writeFileSync(join(directory, `${id}.json`), JSON.stringify({ schemaVersion: 1, id, provider, model: "", effort: "", providerSession: null, resume: "native", title: "Hello", createdAt: index, updatedAt: index, turns: [turn] }));
+      });
+      const { sessions } = await second.call("assistant.list", { limit: 20 });
+      expect(sessions.map((session) => session.provider).sort()).toEqual([...providers].sort());
+      for (const { id, provider, restrictedToMyNotes } of sessions) {
+        expect(restrictedToMyNotes, provider).toBe(provider === "claude");
+        expect(isRestricted(null, provider), provider).toBe(restrictedToMyNotes); // Before the first message.
+        expect(fromSession(await second.call("assistant.get", { sessionId: id })).restricted, provider).toBe(restrictedToMyNotes);
+      }
+    });
   });
 
   it("seeded a workspace with a course and a finished job", () => {

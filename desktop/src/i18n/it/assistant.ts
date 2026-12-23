@@ -54,6 +54,7 @@ export const assistant: Messages["assistant"] = {
     other: "L'assistente non è riuscito a finire questa risposta.",
   },
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
+  unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
   footer: (assistantName: string, company: string) => `I messaggi vanno a ${assistantName} (${company}).`,
   handoff: {
     personalContentConflict: (course: string, lessons: string) =>

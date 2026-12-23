@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import type { Config } from "../../rpc";
 import { createRpcClient } from "../../rpc/client";
 import { createMockTransport } from "../../rpc/transports/mock";
 import { I18nProvider } from "../../i18n";
@@ -9,9 +10,9 @@ import { createAppStore, initialAppState, StoreProvider, type AppStore } from ".
 import { AssistantPanel, openAssistantWith } from ".";
 import { en } from "../../i18n/en";
 
-function renderPanel(options: { scenario?: string; simulate?: boolean; lang?: "en" | "it" } = {}) {
+function renderPanel(options: { scenario?: string; simulate?: boolean; latencyMs?: number; lang?: "en" | "it" } = {}) {
   const rpc = createRpcClient(
-    createMockTransport({ scenario: options.scenario ?? "default", simulate: options.simulate ?? true, latencyMs: 5, now: () => new Date("2026-11-26T09:42:00Z") }),
+    createMockTransport({ scenario: options.scenario ?? "default", simulate: options.simulate ?? true, latencyMs: options.latencyMs ?? 5, now: () => new Date("2026-11-26T09:42:00Z") }),
   );
   const app: AppStore = createAppStore(rpc, initialAppState({ assistantOpen: true }));
   render(
@@ -35,6 +36,49 @@ describe("AssistantPanel", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   });
 
+  describe("an agent that can run more than MyNotes commands", () => {
+    const configured = async (providers: Config["providers"], lang: "en" | "it" = "en") => {
+      const { app, rpc } = renderPanel({ simulate: true, lang });
+      const { data } = await rpc.call("config.get");
+      act(() => app.actions.config.apply({ ...data, providers }));
+      return { app, rpc, input: await screen.findByRole("textbox", { name: lang === "en" ? "Message" : "Messaggio" }) };
+    };
+
+    it.each([
+      ["codex", "en", /^Codex works in your MyNotes folder\. It can also run other commands there, .* without asking you first\.$/],
+      ["agy", "it", /^Antigravity lavora nella tua cartella di MyNotes\. Può eseguire anche altri comandi, .* senza chiederti conferma\.$/],
+    ] as const)("says so before the first message (%s, %s)", async (provider, lang, text) => {
+      const { input } = await configured({ default: provider }, lang);
+      const notice = screen.getByText(text);
+      expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.contains(notice)).toBe(true);
+    });
+
+    it("says nothing about Claude Code, which only runs MyNotes commands", async () => {
+      const { input } = await configured({ default: "claude" });
+      expect(screen.queryByText(/other commands/)).toBeNull();
+      expect(input.getAttribute("aria-describedby")).toBeNull();
+    });
+
+    it("speaks of the agent chosen for the assistant, not of the default one", async () => {
+      await configured({ default: "claude", roles: { chat: { provider: "codex", model: "", effort: "" }, notes: null } });
+      expect(screen.getByText("Messages go to Codex (OpenAI).")).toBeTruthy();
+      expect(screen.getByText(/^Codex works in your MyNotes folder/)).toBeTruthy();
+    });
+
+    it("follows the conversation's own agent once Settings change", async () => {
+      const { app, rpc, input } = await configured({ default: "claude" });
+      const user = userEvent.setup();
+      await user.type(input, "Hello{Enter}");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeTruthy(), { timeout: 3000 });
+      const { data } = await rpc.call("config.get");
+      act(() => app.actions.config.apply({ ...data, providers: { default: "codex" } }));
+      expect(screen.getByText("Messages go to Claude Code (Anthropic).")).toBeTruthy();
+      expect(screen.queryByText(/other commands/)).toBeNull();
+      await user.click(screen.getByRole("button", { name: "New conversation" }));
+      expect(screen.getByText(/^Codex works in your MyNotes folder/)).toBeTruthy();
+    });
+  });
+
   it("streams a reply with a tool row that expands to its command", async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -55,7 +99,7 @@ describe("AssistantPanel", () => {
 
   it("stops a running reply and keeps what was written", async () => {
     const user = userEvent.setup();
-    renderPanel();
+    renderPanel({ latencyMs: 100 }); // Slow enough to press Stop before the reply ends, on a busy machine too.
     await user.type(await screen.findByRole("textbox", { name: "Message" }), "Long task{Enter}");
     await screen.findByText(/I checked the sources for/, undefined, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "Stop" }));
