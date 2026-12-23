@@ -191,7 +191,9 @@ unresolved associations. `capture assign --file assignments.json --json` accepts
 `lessonNumber` is optional. Use `eventID` instead of `recordingID` to identify a
 scheduled event. An optional `rule: {"match": "Example subject"}` saves recognition
 for future events from the same source. Active acquisition/export/ASR returns
-`DEFERRED`; no association is partly applied. Legacy canonical destinations cannot
+`DEFERRED`; no association is partly applied. `ASSIGNED` means that the library
+now shows that course and number: audio given to a calendar lesson without audio
+joins it, and a number that has its own audio is refused with the next step. Legacy canonical destinations cannot
 be reassigned to another lesson. Use the existing name-only course flow to add a
 subject and complete context at the next relevant conversation.
 

@@ -200,14 +200,14 @@ def listing(ws, audio=None, transcripts=None):
     return rows
 
 
-def _idle(ws, rows, *, allow_renames=False):
+def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
     if not allow_renames and any(row.get('pending_renames') for row in rows):
         raise ValueError('Completa la rinomina dei file prima di modificare la lezione')
     from .audio_sources import _idle as idle_audio
     from .capture import CaptureStore
     from .capture_dashboard import _assert_editable
-    identifiers = {key for row in rows for key in row['recording_ids']}
-    idle_audio(ws, identifiers)
+    if not allow_queued:
+        idle_audio(ws, {key for row in rows for key in row['recording_ids']})
     store = CaptureStore(ws)
     for row in rows:
         for event in row['event_ids']: _assert_editable(store, event)
@@ -520,26 +520,32 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
         if destination in sources:
             save(ws, value)
             return {'status': 'OK', 'message': 'Audio scollegato. Lo trovi tra i file da associare.'}
-    moved_texts = {t['id'] for t in texts}
+    _transfer(ws, value, sources, destination, {recording}, {t['id'] for t in texts})
+    return {'status': 'OK', 'message': 'Registrazione aggiornata.'}
+
+
+def _transfer(ws, value, sources, destination, recordings, texts):
+    """Move recordings and transcripts out of `sources` and save; other sources stay where they are."""
     for row in sources:
-        row['recording_ids'].remove(recording)
-        row['transcript_ids'] = [key for key in row['transcript_ids'] if key not in moved_texts]
+        row['recording_ids'] = [key for key in row['recording_ids'] if key not in recordings]
+        row['transcript_ids'] = [key for key in row['transcript_ids'] if key not in texts]
         row['sources_revision'] = uuid.uuid4().hex
-        if row.get('preferred_transcript') in moved_texts:
+        if row.get('preferred_transcript') in texts:
             row.pop('preferred_transcript')
-            row['sources_revision'] = uuid.uuid4().hex
         if not row['recording_ids'] and not row['transcript_ids'] and not row['event_ids'] and not row.get('manual'):
             row['hidden'] = True
-    destination['recording_ids'].append(recording)
-    destination['not_recorded'] = False
+    destination['recording_ids'] = list(dict.fromkeys([*destination['recording_ids'], *sorted(recordings)]))
+    destination['transcript_ids'] = list(dict.fromkeys([*destination['transcript_ids'], *sorted(texts)]))
     destination['sources_revision'] = uuid.uuid4().hex
-    destination['transcript_ids'] = list(dict.fromkeys([*destination['transcript_ids'], *sorted(moved_texts)]))
+    if not recordings:
+        return save(ws, value)
+    destination['not_recorded'] = False
     save(ws, value)
     from .audio_sources import policy, save_policy
     choices = policy(ws)
     for row in [*sources, destination]:
         key = row['id']
-        if key == destination['id'] or choices['preferred'].get(key) == recording:
+        if key == destination['id'] or choices['preferred'].get(key) in recordings:
             choices['preferred'].pop(key, None)
         required = choices.setdefault('require_choice', [])
         if key == destination['id'] and len(row['recording_ids']) > 1 and key not in required:
@@ -547,7 +553,6 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
         if len(row['recording_ids']) <= 1 and key in required:
             required.remove(key)
     save_policy(ws, choices)
-    return {'status': 'OK', 'message': 'Registrazione aggiornata.'}
 
 
 def inventory(ws, row):
@@ -765,27 +770,48 @@ def inspect_imports(ws, paths):
     return files
 
 
-def rebind_audio(ws, identifier, course, number, event_id):
-    """Keep the source's durable membership consistent with the legacy command."""
+def rebind(ws, source, course, number, event_id=None, *, deleted=None):
+    """Give an explicitly associated recording or transcript to its lesson in the saved registry.
+
+    The saved registry outranks every other association: one that skips it has no effect.
+    Callers check for active work before they write anything. `deleted` is a recording that no longer exists.
+    """
     if not path(ws).exists(): return
     value = snapshot(ws); rows = value['lessons']
-    current = next((r for r in rows.values() if identifier in r['recording_ids']), None)
+    current = next((r for r in rows.values() if source in {*r['recording_ids'], *r['transcript_ids']}), None)
     if not current: return
-    target = next((r for r in rows.values() if not r['hidden'] and
-                   (event_id and event_id in r['event_ids'] or course and number and r['course'] == course and r['number'] == number)), None)
-    if target and target['id'] == current['id']: return
-    if not target and not current['event_ids'] and current['recording_ids'] == [identifier]:
-        current.update(course=course, number=number)
+    visible = [r for r in rows.values() if not r['hidden']]
+    target = (next((r for r in visible if event_id and event_id in r['event_ids']), None)
+              or next((r for r in visible if course and number and (r['course'], r['number']) == (course, number)), None))
+    if target is current: return save(ws, value)
+    is_audio = source in current['recording_ids']
+    alone = not set(current['recording_ids']) - {source, deleted} and (is_audio or current['transcript_ids'] == [source])
+    if not target and alone and not current['event_ids']:
+        _classify(ws, current, course, number)
         save(ws, value); return
     if not target:
-        key = 'event:' + event_id if event_id else f'lesson:{course}-L{number:02d}' if course and number else 'unassigned:' + identifier
-        target = {'id': 'lesson-' + uuid.uuid5(uuid.NAMESPACE_URL, key).hex, 'aliases': [key],
-                  'course': course, 'number': number, 'title': current['title'], 'date': current['date'],
+        target = {'id': 'lesson-' + uuid.uuid4().hex, 'aliases': [], 'course': course, 'number': number,
+                  'title': current['title'], 'date': current['date'],
                   'recording_ids': [], 'transcript_ids': [], 'event_ids': [event_id] if event_id else [],
                   'not_recorded': False, 'hidden': False, 'revision_required': False}
         rows[target['id']] = target
+    from .transcript_library import scan
+    texts = {t['id'] for t in scan(ws) if source in {t['id'], t.get('recording_id')}}
+    _transfer(ws, value, [current], target, {source} if is_audio else set(), texts)
+
+
+def rebind_event(ws, event_id, course, number):
+    """Set the course and number of a calendar lesson in the saved registry."""
+    if not path(ws).exists(): return
+    value = snapshot(ws)
+    _classify(ws, next(r for r in value['lessons'].values() if event_id in r['event_ids'] and not r['hidden']), course, number)
     save(ws, value)
-    move_audio(ws, identifier, target['id'])
+
+
+def _classify(ws, row, course, number):
+    old = deepcopy(row)
+    row.update(course=course, number=number)
+    _revision(ws, old, row)
 
 
 def source_number(ws, code, number):

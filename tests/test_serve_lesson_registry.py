@@ -57,6 +57,48 @@ def refused(client, number, course=COURSE) -> bool:
     return 'verifica i collegamenti' in plan(client, number, course).get('error', {}).get('message', '')
 
 
+def add_audio(folder, name) -> str:
+    folder.mkdir(exist_ok=True)
+    path = folder / name
+    with wave.open(str(path), 'wb') as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(bytes(31998) + name.encode()[:2])
+    os.utime(path, (1_700_000_000, 1_700_000_000))
+    return str(path)
+
+
+def import_audio(client, name) -> str:
+    path = add_audio(client.folder / 'outside', name)
+    return client.call('library.importAudio', {'paths': [path]}, timeout=120)['data']['imported'][0]['recording_id']
+
+
+def found_audio(client, name) -> str:
+    """A file the student put in the recordings folder: the saved lessons do not know it."""
+    path = add_audio(client.folder / 'recordings', name)
+    return next(row['id'] for row in client.call('library.list')['data']['recordings'] if row['path'] == path)
+
+
+def shown(client, identifier) -> tuple:
+    """Course and number of a recording, and of the visible lesson that holds it."""
+    data = client.call('library.list')['data']
+    recording = next(row for row in data['recordings'] if row['id'] == identifier)
+    holder, = [row for row in data['lessons'] if identifier in row['recording_ids'] and not row['hidden']]
+    return recording['course_code'], recording['lecture_id'], holder['course'], holder['number']
+
+
+def calendar_lesson(client, number) -> dict:
+    return next(row for row in lessons(client) if row['number'] == number and row['event_ids'])
+
+
+def save_registry(client) -> None:
+    """Any removal and restore saves every lesson as it is now."""
+    identifier = calendar_lesson(client, 2)['id']
+    for action in ('hide', 'restore'):
+        client.call('library.editLesson', {'edit': {'action': action, 'id': identifier}})
+
+
 def test_the_first_number_of_a_lesson_does_not_ask_for_a_review(client):
     row = transcript(client)
     assert row['course'] == COURSE and row['number'] is None
@@ -93,3 +135,46 @@ def test_a_new_course_asks_for_a_review_until_the_lesson_is_back_in_its_own(clie
     edit(client, row['id'], course=COURSE)
     assert lesson(client, row['id'])['revision_required'] is False
     assert not refused(client, 7)
+
+
+@pytest.mark.parametrize('method', ['library.associate', 'capture.assign'])
+def test_add_to_course_reaches_imported_audio(client, method):
+    recording = import_audio(client, 'memo.wav')
+    assert shown(client, recording) == (None, None, None, None)
+    for number in (None, 8):
+        if method == 'library.associate':
+            answer = client.call(method, {'recordingId': recording, 'course': COURSE, **({'lesson': number} if number else {})})
+        else:
+            answer = client.call(method, {'assignments': {'assignments': [{'recordingID': recording, 'courseCode': COURSE, 'lessonNumber': number}]}})
+        assert answer['data'] == {'status': 'ASSIGNED', 'recordingIDs': [recording]}
+        assert shown(client, recording) == (COURSE, f'{COURSE}-L08' if number else None, COURSE, number)
+
+
+@pytest.mark.parametrize('saved', [False, True])
+def test_audio_given_to_a_calendar_lesson_joins_it(client, saved):
+    if saved:
+        save_registry(client)
+    recording = found_audio(client, 'loose.wav')
+    answer = client.call('library.associate', {'recordingId': recording, 'course': COURSE, 'lesson': 3})
+    assert answer['data']['status'] == 'ASSIGNED'
+    assert shown(client, recording) == (COURSE, f'{COURSE}-L03', COURSE, 3)
+    assert calendar_lesson(client, 3)['recording_ids'] == [recording]
+
+
+def test_a_number_that_cannot_be_given_is_an_error_and_changes_nothing(client):
+    first, second = import_audio(client, 'first.wav'), import_audio(client, 'second.wav')
+    client.call('library.associate', {'recordingId': first, 'course': COURSE, 'lesson': 8})
+    before = client.call('library.list')['data']
+    error = client.request('library.associate', {'recordingId': second, 'course': COURSE, 'lesson': 8})['error']
+    assert error['code'] == -32001 and 'Scegli un altro numero' in error['message']
+    assert client.call('library.list')['data'] == before
+
+
+def test_a_transcript_already_in_the_saved_lessons_gets_its_course_and_number(client):
+    row = transcript(client)
+    save_registry(client)
+    identifier, = row['transcript_ids']
+    second = client.call('course.add', {'name': 'Other Subject', 'deferContext': True})['data']['course']['code']
+    answer = client.call('capture.assign', {'assignments': {'assignments': [{'transcriptID': identifier, 'courseCode': second, 'lessonNumber': 4}]}})
+    assert answer['data'] == {'status': 'ASSIGNED', 'transcriptIDs': [identifier]}
+    assert (lesson(client, row['id'])['course'], lesson(client, row['id'])['number']) == (second, 4)

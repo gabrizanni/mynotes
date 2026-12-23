@@ -174,28 +174,64 @@ def assign(ws, assignments):
             raise ValueError('Alternative corso non valide')
         if row.get('associationState') == 'estimated' and not row.get('reason'):
             raise ValueError('Indica il motivo dell’associazione stimata')
+    from .capture import CaptureStore
+    from .capture_associations import assign_recordings, registry
+    from .lesson_registry import load as lesson_registry, rebind
+    from .recording_library import discover
+    changes, notices = {}, []
+    lessons = {key: row for row in lesson_registry(ws)['lessons'].values() for key in row['transcript_ids']}
     for row in assignments:
-        item = items[row['transcriptID']]
-        if item.get('association_state') == 'resolved' and row.get('associationState') == 'estimated':
-            continue
-        code, number = row['courseCode'], row.get('lessonNumber')
+        item, code, number = items[row['transcriptID']], row['courseCode'], row.get('lessonNumber')
         lecture = f'{code}-L{number:02d}' if number is not None else None
-        if lecture and any(x['id'] != item['id'] and x.get('lecture_id') == lecture for x in items.values()):
-            lecture = None  # Both files remain independent sources.
+        lesson = lessons.get(item['id'], {'course': None, 'number': None, 'hidden': False})
+        chosen = item.get('association_state') == 'resolved' or lesson['course'] and (lesson['course'], lesson['number']) != (code, None)
+        if row.get('associationState') == 'estimated' and chosen:
+            if (item['course_code'], item['lecture_id']) != (code, lecture):
+                notices.append('La scelta già salvata per questa trascrizione resta: una stima non la sostituisce.')
+            continue
+        if lesson['hidden']:
+            raise ValueError('Questa lezione è stata rimossa dall’app. Ripristinala, poi scegli il corso.')
+        if lecture and (any(x['id'] != item['id'] and x.get('lecture_id') == lecture for x in items.values())
+                        or any((c['courseCode'], c['lessonNumber']) == (code, number) for c in changes.values())):
+            message = f'La lezione {number} di {code} ha già una trascrizione. Scegli un altro numero, oppure apri quella lezione e aggiungi lì questo TXT.'
+            if row.get('associationState') != 'estimated':
+                raise ValueError(message)
+            notices.append(message)
+            number = None  # Both files remain independent sources.
+        changes[item['id']] = {'courseCode': code, 'lessonNumber': number, 'associationState': row.get('associationState', 'resolved'),
+                               'reason': row.get('reason'), 'alternatives': row.get('alternatives', [])}
+    # A transcript follows its recording while the audio or its calendar lesson exists.
+    store = CaptureStore(ws)
+    alive = {r['id'] for r in discover(ws)} | {e['recordingID'] for e in store.source_events() if e.get('recordingID')}
+    linked = {key: items[key]['recording_id'] for key in changes if items[key].get('recording_id') in alive}
+    if linked:
+        result = assign_recordings(ws, [{**changes[key], 'recordingID': recording} for key, recording in linked.items()])
+        if result['status'] == 'DEFERRED':
+            return result
+        notices += filter(None, [result.get('message')])
+        for key, recording in linked.items():
+            if recording in result['recordingIDs']:
+                changes[key]['lessonNumber'] = registry(store)['recordings'][recording]['lessonNumber']
+            else:
+                del changes[key]
+        items = {x['id']: x for x in scan(ws, persist=True)}
+    for key, change in changes.items():
+        item, code, number = items[key], change['courseCode'], change['lessonNumber']
         source = Path(item['path'])
         target = _move(source, folder(ws) / 'Trascrizioni' / code / source.name)
-        item.update(path=str(target), course_code=code, lecture_id=lecture, association_source='explicit',
-                    association_state=row.get('associationState', 'resolved'),
-                    association_reason=row.get('reason'), association_alternatives=row.get('alternatives', []))
+        item.update(path=str(target), course_code=code, lecture_id=f'{code}-L{number:02d}' if number is not None else None,
+                    association_source='explicit', association_state=change['associationState'],
+                    association_reason=change['reason'], association_alternatives=change['alternatives'])
         _references(ws, item)
-        if item.get('recording_id'):
-            from .capture import CaptureStore
-            from .capture_associations import registry
-            store = CaptureStore(ws)
+        if item.get('recording_id') and key not in linked:
             links = registry(store)
-            links['recordings'][item['recording_id']] = {'courseCode': code,
-                'lessonNumber': number if lecture else None, 'associationState': item['association_state'],
-                'reason': row.get('reason'), 'alternatives': row.get('alternatives', [])}
+            links['recordings'][item['recording_id']] = change
             atomic_json_write(store.directory / 'associations.json', links)
     atomic_json_write(directory(ws) / 'transcripts.json', items)
-    return {'status': 'ASSIGNED', 'transcriptIDs': [r['transcriptID'] for r in assignments]}
+    for key, change in changes.items():
+        if key not in linked:
+            rebind(ws, key, change['courseCode'], change['lessonNumber'], deleted=items[key].get('recording_id'))
+    shown = {x['id']: x for x in scan(ws)}
+    if any((shown[key]['course_code'], shown[key]['lecture_id']) != (items[key]['course_code'], items[key]['lecture_id']) for key in changes):
+        raise ValueError('L’associazione non è stata applicata. Apri la lezione e scegli corso e numero da «Modifica lezione».')
+    return {'status': 'CONFLICT' if notices else 'ASSIGNED', 'transcriptIDs': list(changes), **({'message': ' '.join(dict.fromkeys(notices))} if notices else {})}

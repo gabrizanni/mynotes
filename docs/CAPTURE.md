@@ -368,7 +368,8 @@ There is no recursive or paid automatic retry.
 `capture pending --json` includes external and manual recordings and ranked local
 course candidates. `capture assign --file PATH --json` accepts associationState
 (`resolved` by default, or `estimated`), a reason and alternative course codes.
-Estimates require a reason and cannot override resolved user choices. Conflicting
-lesson numbers are retained as proposals on the independent recording, without
-overwriting an occupied destination. Valid unassigned TXT exports are in
+Estimates require a reason and cannot override resolved user choices. An estimated
+number that is already taken is retained as a proposal on the independent recording,
+without overwriting an occupied destination, and the answer is `CONFLICT`. An explicit
+number that is already taken is refused and nothing is saved. Valid unassigned TXT exports are in
 `Trascrizioni/Dubbi`; originals still archive in `processate`.

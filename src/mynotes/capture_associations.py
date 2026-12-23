@@ -5,6 +5,7 @@ import copy
 from pathlib import Path
 
 from . import capture
+from .recording_library import locked
 from .utils import atomic_json_write, file_sha256
 
 
@@ -109,7 +110,7 @@ def pending(store):
 
 
 def assign(store, payload):
-    from . import transcription_queue as queue
+    """Save explicit or estimated associations. ASSIGNED means that the library now shows every course and number."""
     rows = payload.get("assignments") if isinstance(payload, dict) else None
     if not isinstance(rows, list) or not rows:
         raise capture.CaptureError("Supply a nonempty assignments array")
@@ -117,22 +118,36 @@ def assign(store, payload):
         if not all('transcriptID' in row for row in rows):
             raise capture.CaptureError('Invia le associazioni TXT separatamente da quelle audio/calendario')
         from .transcript_library import assign as assign_transcripts
-        with store.lock():
-            return assign_transcripts(store.workspace, rows)
+        return assign_transcripts(store.workspace, rows)
+    return assign_recordings(store.workspace, rows)
+
+
+def held(lessons, key, event_id):
+    """The lesson with this recording, otherwise the calendar lesson it will be recorded for."""
+    rows = [row for row in lessons if key in row['recording_ids']] or [row for row in lessons if event_id in row['event_ids']]
+    return min(rows, key=lambda row: row['hidden'], default=None)
+
+
+@locked  # Before the calendar lock, as in every lesson edit.
+def assign_recordings(ws, rows):
+    from . import lesson_registry, transcription_queue as queue
+    from .audio_sources import bind
+    store = capture.CaptureStore(ws)
     with store.lock():
         # Holding the queue transaction prevents a queued worker from starting mid-assignment.
-        with queue.database(store.workspace) as conn:
+        with queue.database(ws) as conn:
             conn.execute("BEGIN IMMEDIATE")
             events = store.source_events()
-            recordings = queue.library(store.workspace)
-            targets = {e.get('recordingID') or e['id']: e for e in events}
-            for item in recordings:
-                targets.setdefault(item['id'], {"recordingID": item['id'], "id": item.get('event_id'), "sourceID": item.get('source_id'), "title": item['title'], "courseCode": item.get('course_code'),
-                    "lessonNumber": int(item['lecture_id'].rsplit('-L',1)[1]) if item.get('lecture_id') else None})
+            recordings = {item['id']: item for item in queue.library(ws)}
+            calendar = {e.get('recordingID') or e['id']: e for e in events}
+            targets = {**{key: {"recordingID": key, "id": item.get('event_id'), "sourceID": item.get('source_id'), "title": item['title'], "courseCode": item.get('course_code'),
+                                "lessonNumber": int(item['lecture_id'].rsplit('-L',1)[1]) if item.get('lecture_id') else None} for key, item in recordings.items()}, **calendar}
+            lessons = list(lesson_registry.snapshot(ws)['lessons'].values())
+            saved = lesson_registry.load(ws)['lessons'].values()
             links = registry(store)
-            courses = {c['code'] for c in store.workspace.configuration_store().load()['courses']}
+            courses = {c['code'] for c in ws.configuration_store().load()['courses']}
             config = store.config()
-            updated, rules = [], []
+            changes, touched, rules, notices = {}, [], [], []
             state = capture.capture_status(store)
             active_events = {s.get('event',{}).get('id') for s in state['runtime'].get('sessions',[]) if s.get('status') in {'RECORDING','STARTED_LATE','EXPORTING'}}
             current = state['runtime'].get('currentSession') or {}
@@ -154,7 +169,7 @@ def assign(store, payload):
                 if event is None:
                     raise capture.CaptureError('Recording or event not found')
                 key = event.get('recordingID') or event['id']
-                asr_state = capture.read_json(queue.asr_directory(store.workspace, {'id':key, 'storage_recording_id':event.get('recordingID'), 'lecture_id':None})/'status.json', {})
+                asr_state = capture.read_json(queue.asr_directory(ws, {'id':key, 'storage_recording_id':event.get('recordingID'), 'lecture_id':None})/'status.json', {})
                 direct_running = asr_state.get('status') == 'RUNNING' and queue._alive(asr_state.get('pid'))
                 if event.get('id') in active_events or key in running_ids or direct_running:
                     return {'status':'DEFERRED','message':'Termina e salva la registrazione o trascrizione attiva prima di associarla.'}
@@ -162,7 +177,7 @@ def assign(store, payload):
                 number = row.get('lessonNumber',links['recordings'].get(key,event).get('lessonNumber'))
                 if number is None and 'lessonNumber' not in row:
                     from .capture_calendar import official_number
-                    detail = next((c for c in store.workspace.configuration_store().load()['courses'] if c['code'] == code),None)
+                    detail = next((c for c in ws.configuration_store().load()['courses'] if c['code'] == code),None)
                     number = official_number(event.get('title',''), detail)
                 if not isinstance(code, str) or code not in courses or (number is not None and (type(number) is not int or not 1<=number<=999)):
                     raise capture.CaptureError('Choose a configured course and an optional valid lesson number')
@@ -179,22 +194,38 @@ def assign(store, payload):
                 if not isinstance(alternatives, list) or any(not isinstance(x,str) or x not in courses for x in alternatives):
                     raise capture.CaptureError('Alternatives must identify configured courses')
                 previous = links['recordings'].get(key, {})
-                if previous and previous.get('associationState', 'resolved') == 'resolved' and association_state == 'estimated':
+                lesson, known = held(lessons, key, event['id']), held(saved, key, event['id'])
+                guess = previous.get('associationState') == 'estimated' and (previous.get('courseCode'), previous.get('lessonNumber'))
+                chosen = previous and not guess or known and known['course'] and (known['course'], known['number']) not in {guess, (code, None)}
+                if association_state == 'estimated' and chosen:
+                    if (lesson['course'], lesson['number']) != (code, number):
+                        notices.append('La scelta già salvata per questa lezione resta: una stima non la sostituisce.')
                     continue  # Explicit user choices always override estimates.
-                occupied = number is not None and (
-                    any(e.get('id') != event.get('id') and e.get('recordingID') != key and e.get('courseCode') == code and e.get('lessonNumber') == number
-                        for e in project_events(store, events)) or
-                    any(r['id'] != key and r.get('lecture_id') == f'{code}-L{number:02d}' for r in recordings))
-                link = {'courseCode':code,'lessonNumber':None if occupied else number,
+                if lesson['hidden']:
+                    raise capture.CaptureError('Questa lezione è stata rimossa dall’app. Ripristinala, poi scegli il corso.')
+                own = key in calendar and event['id'] in lesson['event_ids']
+                same = [x for x in lessons if x is not lesson and not x['hidden'] and number is not None and (x['course'], x['number']) == (code, number)]
+                # A free lesson of the calendar receives the audio; one with its own audio, or a second occurrence, does not.
+                free = same[0] if len(same) == 1 and not own and not same[0]['recording_ids'] and not same[0].get('cancelled') else None
+                conflict = f'La lezione {number} di {code} esiste già. Scegli un altro numero, oppure apri quella lezione per aggiungere questo audio o cambiarne il numero.' if same and not free else None
+                if conflict and association_state == 'resolved':
+                    raise capture.CaptureError(conflict)
+                if conflict:
+                    notices.append(conflict)
+                elif number is not None and (code, number) in {(c['courseCode'], c['lessonNumber']) for c in changes.values()}:
+                    raise capture.CaptureError('Another recording already identifies this course and lesson')
+                link = {'courseCode':code,'lessonNumber':None if conflict else number,
                         'associationState':association_state, 'reason':reason, 'alternatives':alternatives}
-                if occupied:
-                    link.update(proposedLessonNumber=number, conflict='La lezione ha già una sorgente: registrazione conservata separatamente.')
+                if conflict:
+                    link.update(proposedLessonNumber=number, conflict=conflict)
                 history = list(previous.get('history', []))
                 if previous:
                     history.append({k:v for k,v in previous.items() if k != 'history'})
                 link['history'] = history
                 links['recordings'][key] = link
-                updated.append(key)
+                changes[key] = {**link, 'own': event['id'] if own else None,
+                                'eventID': event['id'] if own else next(iter(free['event_ids']), None) if free else None}
+                touched += [lesson, *([free] if free else [])]
                 if row.get('rule'):
                     rule=row['rule']
                     if not isinstance(rule,dict) or set(rule)!={'match'} or not isinstance(rule['match'],str) or not rule['match'].strip():
@@ -203,26 +234,16 @@ def assign(store, payload):
                     if not source or source.get('importMode','mapped')!='all_timed':
                         raise capture.CaptureError('Rules require a complete calendar source')
                     rules.append((source,{'match':rule['match'].strip(),'courseCode':code}))
-            projected=[apply(e,links['recordings']) for e in events]
-            capture.validate_windows(projected,config)
-            claims={}
-            for event in projected:
-                if event.get('courseCode') and event.get('lessonNumber') is not None:
-                    claim=(event['courseCode'],event['lessonNumber'])
-                    if claim in claims and claims[claim]!=event['id']:
-                        raise capture.CaptureError('Another recording already identifies this course and lesson')
-                    claims[claim]=event['id']
-            for item in recordings:
-                link=links['recordings'].get(item['id'])
-                if not link or link.get('lessonNumber') is None:
-                    continue
-                claim=(link['courseCode'],link['lessonNumber'])
-                event=targets.get(item['id'],{})
-                owner=event.get('id',item['id'])
-                if claim in claims and claims[claim]!=owner:
-                    raise capture.CaptureError('Another recording already identifies this course and lesson')
-                claims[claim]=owner
+            # A queued transcription takes the new association before it starts.
+            lesson_registry._idle(ws, touched, allow_queued=True)
+            capture.validate_windows([apply(e,links['recordings']) for e in events],config)
             atomic_json_write(store.directory/'associations.json',links)
+            for key, change in changes.items():
+                code, number = change['courseCode'], change['lessonNumber']
+                if key in recordings:
+                    bind(ws, key, code, number, change['eventID'], association_state=change['associationState'], association_conflict=change.get('conflict'))
+                if change['own']:
+                    lesson_registry.rebind_event(ws, change['own'], code, number)
             for source,rule in rules:
                 source['mappings']=[m for m in source.get('mappings',[]) if m['match']!=rule['match']]+[rule]
             if rules:
@@ -233,13 +254,18 @@ def assign(store, payload):
                 atomic_json_write(path, metadata)
             store.save_schedule(events,config)
             store.save_config(config)
-            result = {'status':'ASSIGNED','recordingIDs':updated}
     # File export runs outside both control/queue transactions. Association never reruns ASR.
     from .recording_library import finish
-    for item in queue.library(store.workspace):
-        if item['id'] in updated and item.get('transcription_status') == 'COMPLETED' and item.get('transcript_json'):
-            finish(store.workspace, item, item['transcript_json'])
-    return result
+    for item in queue.library(ws):
+        change = changes.get(item['id'])
+        if not change:
+            continue
+        lecture = f"{change['courseCode']}-L{change['lessonNumber']:02d}" if change['lessonNumber'] else None
+        if (item.get('course_code'), item.get('lecture_id')) != (change['courseCode'], lecture):
+            raise capture.CaptureError('L’associazione non è stata applicata. Apri la lezione e scegli corso e numero da «Modifica lezione».')
+        if item.get('transcription_status') == 'COMPLETED' and item.get('transcript_json'):
+            finish(ws, item, item['transcript_json'])
+    return {'status': 'CONFLICT' if notices else 'ASSIGNED', 'recordingIDs': list(changes), **({'message': ' '.join(dict.fromkeys(notices))} if notices else {})}
 
 
 def linked_recording(workspace, lecture_id):

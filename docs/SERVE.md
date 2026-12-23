@@ -298,6 +298,16 @@ send the preview's `new_id` when saving.
 `delete` and `delete-file` delete nothing themselves: they mark the files, the
 app moves them to the Trash and then reports `trash-completed`.
 
+### `library.associate` and `capture.assign`
+
+`status: "ASSIGNED"` means that the next `library.list` shows the course and the
+number that were asked for, on the recording and on its lesson. Audio given to a
+calendar lesson that has none joins that lesson. When the number belongs to a
+lesson with its own audio, or the lesson was removed, the call gets `-32001` with
+the next step in the message, and nothing is saved. `capture.assign` with
+`associationState: "estimated"` answers `CONFLICT` with a `message` when the
+estimate was not applied in full: an estimate never replaces a choice.
+
 ### `library.inspectAudio {paths}`
 
 `paths` is a list of absolute paths (the server's working directory is not the

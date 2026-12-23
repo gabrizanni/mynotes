@@ -62,7 +62,8 @@ def project(ws, items):
     for item in items:
         binding = value.get('bindings', {}).get(item['id'])
         if binding is not None:
-            item.update(binding, association_source='explicit', association_state='resolved' if binding.get('course_code') else 'unresolved', association_conflict=None)
+            item.update({'association_source': 'explicit', 'association_state': 'resolved' if binding.get('course_code') else 'unresolved',
+                         'association_conflict': None, **binding})
         imported = value['imports'].get(item['id'], {})
         if imported:
             for key in ('duration', 'origin', 'original_name', 'imported_from', 'recorded_at'):
@@ -316,12 +317,19 @@ def associate(ws, identifier, *, event_id=None, course=None, lesson=None):
     lecture_id = f'{course}-L{lesson:02d}' if course and lesson is not None else None
     if not item.get('storage_recording_id') and item.get('lecture_id') != lecture_id:
         raise ValueError('Questa registrazione storica conserva la destinazione originale. Importa una nuova sorgente per un’altra lezione.')
-    related = {i['id'] for i in items if i['lesson_key'] == item['lesson_key'] or lecture_id and i.get('lecture_id') == lecture_id or event_id and i.get('event_id') == event_id}
-    _idle(ws, related)
-    value = policy(ws)
-    value.setdefault('bindings', {})[identifier] = {'event_id': event_id, 'course_code': course, 'lecture_id': lecture_id}
-    save_policy(ws, value)
-    from .lesson_registry import rebind_audio
-    rebind_audio(ws, identifier, course, lesson, event_id)
+    from .lesson_registry import _idle as idle_lessons, lecture_key, snapshot
+    idle_lessons(ws, [row for row in snapshot(ws)['lessons'].values() if identifier in row['recording_ids']
+                      or event_id and event_id in row['event_ids'] or lecture_id and lecture_key(row) == lecture_id])
+    bind(ws, identifier, course, lesson, event_id)
     sync(ws)
     return {'status': 'OK', 'message': 'Associazione salvata. Scegli la sorgente da trascrivere se la lezione ha più audio.'}
+
+
+def bind(ws, identifier, course, lesson, event_id=None, **details):
+    """Save an explicit association where the library and the lessons read it."""
+    from .lesson_registry import rebind
+    value = policy(ws)
+    lecture_id = f'{course}-L{lesson:02d}' if course and lesson is not None else None
+    value.setdefault('bindings', {})[identifier] = {'event_id': event_id, 'course_code': course, 'lecture_id': lecture_id, **details}
+    save_policy(ws, value)
+    rebind(ws, identifier, course, lesson, event_id)
