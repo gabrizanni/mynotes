@@ -13,9 +13,9 @@ New preview metadata is explicitly listed among allowed image inputs. Observed
 preview access is bound to sheet and member hashes, never recorded as full
 inspection. Textual/decorative covers may use preview-backed structural review;
 figures, visual data, uncertain pages and explicitly required images still need
-the complete source. False full-inspection claims are normalized only with an
-observed matching preview, with a warning. Unobserved or changed inputs remain
-blocking. Material-page metadata may drop its own S alias from speech evidence;
+the complete source. A full-inspection claim without observed access is corrected
+to `inspected: false`; an included figure then carries a point to review. A
+source changed before the request is sent remains blocking. Material-page metadata may drop its own S alias from speech evidence;
 no transcript citation is invented.
 
 Pure resource slides retain only their exact supplied video titles and URLs;
@@ -25,8 +25,10 @@ pass and are idempotent. Local projection changes create a versioned organizatio
 receipt while preserving the earlier receipt. Word publication verifies the
 joint stream's single SUCCESS rather than trying to parse its event journal as
 one JSON object. The native finish schema also accepts `heading` as a transport
-alias for a heading block's `text`, normalized locally; conflicting values remain
-errors. This prevents a full response rewrite for a field-name mismatch.
+alias for a heading block's `text`, normalized locally; when both are present and
+differ, `text` is used. This prevents a full response rewrite for a field name.
+What still stops a delivery is listed in
+[NOTES_FLOW.md](NOTES_FLOW.md#checks-and-severity).
 
 Selected transcripts occur once in the joint input. Each document can cite a
 clarification from another selected lesson through a derived source view that

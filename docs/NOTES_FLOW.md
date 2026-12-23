@@ -80,18 +80,41 @@ can be preserved exactly as a source resource. Without speech links, the program
 does not certify the writer's claim that the video was taught; it adds a warning
 and invents neither citations nor unseen video contents.
 
-Nonexistent sources, genuinely missing substantive material, absent required
-figures, an unusable provider response, document corruption and unresolved
-personal-content conflicts still block delivery. A warning is not permission
-to conceal missing content or fabricate evidence.
+### What stops a delivery, and what becomes a point to review
+
+New requests (`progressive_protocol=3`) stop only when a selected lesson has no
+usable text, when the DOCX cannot be opened, or when delivering would damage or
+overwrite existing work, such as personal edits. A source file that changes before
+the request is sent stops it; one that changes while the notes are being written
+becomes a point.
+
+Every other failed check goes through one mechanism, `review_points.degrade`.
+The defect is repaired locally when a repair is certain. Otherwise the text is
+kept as written and one short point is added: a Word comment beside the passage
+and one row in the `warnings` list shown at the end, with status
+`COMPLETED_WITH_WARNINGS`. Examples: a source ID that does not exist is removed
+and the passage is marked, a slide without a linked explanation is listed by
+page, a figure that was never opened is labelled as such, a formula Word cannot
+convert is written as text, an overflow names its page.
+
+`note_repair.tidy` gives a returned answer the shape the later steps rely on. It
+moves misplaced text and never discards or invents any. A repair the reader
+cannot see, such as deriving an empty register, adds no point. A point states
+what could not be verified: it is not permission to conceal missing content or
+fabricate evidence. Outside a collecting context the same checks still raise,
+so saved jobs of earlier contracts keep their original behavior.
 
 ## Recovery and limits
 
 - `notes --resume` reuses a certified successful response for local completion.
   It does not restart writing. Raw responses, configuration, hashes and earlier
   receipts remain retained.
-- Provider `ERROR` results are preserved for diagnosis and never published.
-  There is no automatic full-generation restart to make a failed run look good.
+- A provider `ERROR` that arrives after the complete answer does not discard the
+  answer: it is delivered with a point asking to check the last topics. A
+  truncated answer is preserved for diagnosis and never published. There is no
+  automatic full-generation restart to make a failed run look good.
+- `notes --resume` always restarts from the raw saved answer, so a run stopped by
+  an older local check is delivered without a new generation.
 - New requests default to `slide_scope=lecture`: stop at the actual selected
   lecture boundary, retaining pending source IDs and boundary evidence. The next
   lecture imports pending pages from the verified preceding publication, without
@@ -112,7 +135,8 @@ to conceal missing content or fabricate evidence.
 - Full-source inspection follows the reference selection rule: included figures and
   items that need verification from the previews. Excluded or pending figures
   do not require a full-source read. A full inspection
-  claim still requires observed access; explicit required figures stay blocking.
+  claim still requires observed access. An included figure that was not opened is
+  placed with `inspected: false` and a point asking to compare it with the slide.
 - `--regenerate` is an explicit new revision, incompatible with `--resume`.
   Historical jobs retain their original schema, checkpoints and correction
   allowances; reopening does not reset attempts.
@@ -120,7 +144,8 @@ to conceal missing content or fabricate evidence.
   topic-checkpoint requests retain their recorded boundaries and safety guard.
 - Verified context/output limits are enforced before invocation. If Agy does
   not expose them, the request reports `UNVERIFIED_MODEL_LIMITS`; it does not
-  invent a limit or silently split/repeat the deck.
+  invent a limit or silently split/repeat the deck. The notice is dropped once
+  the document exists, because it says nothing about the notes.
 - The 8-minute single-lesson and 16-minute two-lesson Medium targets are measured
   delivery goals, not a global timeout. Source size and provider latency vary;
   one successful test is not a guarantee for every lesson. Errors preserve work.
@@ -137,6 +162,7 @@ For Base/Standard in lecture scope, coverage follows the writer's source-bound
 editorial ledger. The application does not add a separate per-page
 semantic audit or require a full image read merely because an excluded chart
 is mentioned. Ledger coverage is a model declaration, not certification of
-every claim. Unknown references, missing required figures, invalid Word output
-and personal-edit conflicts remain blocking. Ownership/continuity and duplicate
-main-explanation checks prevent repeated material across shared-deck lessons.
+every claim. A slide declared covered but cited by no explanation is listed as a
+point. Ownership and continuity are settled locally from the answer and its
+citations, so a shared deck is not repeated; an open page stays pending for the
+next lesson.

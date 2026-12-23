@@ -373,7 +373,9 @@ The application never automatically retries a paid attempt, falls back to anothe
 model or changes effort. Agy may retry streaming internally within that one
 attempt; those retries remain included in elapsed time and reported usage. Full errors and
 usage remain in private attempt files; the coordinator receives a short error.
-An ERROR envelope can never become a ready candidate, even with recoverable JSON.
+For saved jobs of earlier contracts an ERROR envelope can never become a ready
+candidate, even with recoverable JSON. New requests deliver a complete answer
+that precedes the error, with a point to review (see [NOTES_FLOW.md](NOTES_FLOW.md)).
 Historical batch candidates referencing failed transports cannot be built or
 published to Word. Never edit the runtime or weaken coverage checks to bypass a
 failure. Keep content, transport success and actual Word completion distinct.
@@ -436,7 +438,8 @@ Ordinary batch resume checks compatible saved writing before invoking a model.
 
 A shared reference normalizer only resolves leading-zero differences in evidence
 fields when one canonical identifier exists in the same source context. Exact
-identifiers win; ambiguous or unknown references are rejected. Prose, numbers,
+identifiers win. Ambiguous or unknown references are rejected in earlier contracts;
+new requests remove them and mark the passage for review. Prose, numbers,
 raw provider responses and source packs are unchanged. Conversion reports retain
 the original reference, canonical reference and reason. Duplicate or contradictory
 coverage decisions still fail validation after normalization.
