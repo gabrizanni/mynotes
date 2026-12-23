@@ -373,6 +373,27 @@ This rule lives in `transcription_queue.launch_runner()` itself
 (`runner_active()` and `runner_needed()`), so the heartbeat of the macOS and
 Windows apps no longer starts a runner that would exit at once.
 
+## Signing in to an agent
+
+`provider.login {provider}` runs the agent's own sign-in as a job, then asks
+the agent for its real state with the same check as `provider.status`. The
+sign-in command's exit code is ignored: `agy` exits with 0 even when it could
+not start. The answer is `job.finished.result.data`:
+
+| `status` | Job `state` | Meaning |
+| --- | --- | --- |
+| `ready` | `COMPLETED` | The agent confirms it is signed in |
+| `login_required` | `FAILED` | The agent says it is not signed in |
+| `unverified` | `FAILED` | Not known: `agy` has no command that tells, or the agent's answer was not readable. Show it as "not verified", never as a success |
+| `incompatible`, `missing` | `FAILED` | Update or install the agent first |
+
+`message` says what to do in plain words. `reason: "terminal_required"` means
+the agent signs in only from a terminal window (`agy`), so it was not started:
+show the message, which has the command to type. What the agent prints, such as
+the address of its sign-in page, arrives as `job.output` while it runs. If the
+agent is not installed there is no `result`: `error` is `-32001` with the
+installation address.
+
 ## Assistant
 
 The assistant panel talks to the same chat agent as `mynotes chat`, with the
@@ -542,7 +563,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `preferences.get` | fast | — | `{exitCode, data}` of `mynotes preferences --show` | — | -32602, -32001 |
 | `preferences.saveModels` | slow | `models`: json<br>`expectedRevision`: string | `{exitCode, data}` of `mynotes preferences` | — | -32602, -32001 |
 | `profile.save` | slow | `background`?: string<br>`skip`?: boolean<br>exactly one of `background`, `skip` | `{exitCode, data}` of `mynotes profile` | — | -32602, -32001 |
-| `provider.login` | job | `provider`: string (codex \| agy \| claude) | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes provider-login` | `job.started`, `job.progress`, `job.output`, `job.finished`, `provider.authChanged` | -32602; the command's error in `job.finished.error` (-32001) |
+| `provider.login` | job | `provider`: string (codex \| agy \| claude) | `{jobId, job}`; then `job.finished.result` = `{exitCode, data: {provider, status, message, reason?}}` of `mynotes provider-login --json`; `COMPLETED` only when `status` is `ready` (see Signing in to an agent) | `job.started`, `job.progress`, `job.output`, `job.finished`, `provider.authChanged` | -32602; the command's error in `job.finished.error` (-32001) |
 | `provider.status` | slow | `provider`: string (codex \| agy \| claude) | `{exitCode: 0, data}`: the agent check that `mynotes doctor` runs | — | -32602 |
 | `queue.clear` | slow | — | `{exitCode, data}` of `mynotes transcription-queue clear` | — | -32602, -32001 |
 | `queue.configure` | slow | `parallel`: integer | `{exitCode, data}` of `mynotes transcription-queue configure` | — | -32602, -32001 |

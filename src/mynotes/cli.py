@@ -532,6 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("message", nargs="?", help="optional natural-language request")
     login = subparsers.add_parser("provider-login", help="open the selected agent's sign-in flow")
     login.add_argument("--provider", choices=("codex", "agy", "claude"), required=True)
+    login.add_argument("--json", action="store_true", help="print the resulting sign-in state for an app, without using a terminal")
     lesson = subparsers.add_parser("lesson", help="run one lesson from audio to updated notes")
     lesson_commands = lesson.add_subparsers(dest="lesson_command", required=True)
     lesson_process = lesson_commands.add_parser("process", help="check, transcribe only if needed, prepare and write notes")
@@ -1342,7 +1343,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             configuration = workspace.configuration_store().load()
             return launch_chat(workspace, configuration, arguments.provider, arguments.message)
         if arguments.command == "provider-login":
-            return login_provider(arguments.provider)
+            result = login_provider(arguments.provider, terminal=not arguments.json and sys.stdin.isatty())
+            print(json.dumps(result, ensure_ascii=False) if arguments.json else result["message"])
+            return 0 if result["status"] == "ready" else 1
         if arguments.command == "serve":
             from .serve import run_cli as run_serve
             return run_serve(arguments)

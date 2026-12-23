@@ -176,7 +176,8 @@ METHODS: tuple[Method, ...] = (
            params=(P("provider", required=True, server=True, choices=("codex", "agy", "claude")),),
            direct=lambda _workspace, params: _provider_status(params["provider"])),
     Method("provider.login", "job", ("provider-login",), (P("provider", "--provider", required=True, choices=("codex", "agy", "claude")),),
-           workspace=False, summary="Agent sign-in; the server polls provider.status every 3 s meanwhile."),
+           workspace=False, json_flag=True,
+           summary="Agent sign-in, then its real state; the server polls provider.status every 3 s meanwhile."),
     # Capture
     Method("capture.dashboard", "fast", ("capture", "dashboard"), direct=_direct_dashboard, summary="Capture dashboard."),
     Method("capture.status", "fast", ("capture", "status"), summary="Recorder process state."),

@@ -30,7 +30,7 @@ def test_login_runs_only_the_provider_auth_flow(provider, arguments, tmp_path, m
     executable = str(tmp_path / f"{provider}.exe")
     monkeypatch.setattr("mynotes.chat.provider_executable", lambda _: executable)
 
-    def run(selected, command, environment, directory):
+    def run(selected, command, environment, directory, **options):
         assert selected == provider
         assert command == [executable, *arguments]
         assert "MYNOTES_WORKSPACE" not in environment
@@ -39,6 +39,8 @@ def test_login_runs_only_the_provider_auth_flow(provider, arguments, tmp_path, m
         return 0
 
     monkeypatch.setattr("mynotes.chat._run_interactive", run)
+    monkeypatch.setattr("sys.stdin", type("Terminal", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr("mynotes.onboarding.provider_check", lambda name: {"status": "ready"})
     assert main(["provider-login", "--provider", provider]) == 0
 
 

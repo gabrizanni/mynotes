@@ -24,9 +24,15 @@ def fake_agent(tmp_path, seconds=60):
                       '  echo \'{"stage": "WAITING_FOR_BROWSER", "provider": "claude"}\' >&2\n'
                       '  echo "Open the sign-in page" >&2\n'
                       f"  sleep {seconds}\n"
+                      f'  touch "{tmp_path}/signed"\n'
                       "  exit 0\n"
                       "fi\n"
-                      "echo claude 0.0\n")
+                      'if [ "$1" = auth ]; then\n'
+                      f'  [ -e "{tmp_path}/signed" ] && echo \'{{"loggedIn": true}}\' || echo \'{{"loggedIn": false}}\'\n'
+                      "  exit 0\n"
+                      "fi\n"
+                      "echo claude 0.0 --print --output-format --permission-mode --no-session-persistence --json-schema "
+                      "--append-system-prompt-file --add-dir\n")
     script.chmod(0o755)
 
 
@@ -70,7 +76,7 @@ def test_progress_output_and_cancel(setup, tmp_path):
         output = client.notification("job.output", where=lambda p: p["jobId"] == job_id)
         assert output["text"] == "Open the sign-in page"
         auth = client.notification("provider.authChanged", where=lambda p: p["jobId"] == job_id)
-        assert auth["provider"] == "claude" and auth["status"]["status"] in {"incompatible", "unverified"}
+        assert auth["provider"] == "claude" and auth["status"]["status"] == "login_required"
         assert client.call("job.get", {"jobId": job_id})["state"] == "RUNNING"
         began = time.monotonic()
         assert client.call("job.cancel", {"jobId": job_id})["cancelRequested"] is True
@@ -118,7 +124,7 @@ def test_job_that_ended_while_no_server_watched_is_finalized(setup, tmp_path):
     try:
         job = second.call("job.get", {"jobId": job_id})
         assert job["state"] == "COMPLETED" and job["exitCode"] == 0
-        assert job["result"] == {"exitCode": 0, "data": None, "text": ""}
+        assert job["result"] == {"exitCode": 0, "data": {"provider": "claude", "status": "ready", "message": "Signed in to claude."}}
     finally:
         second.close()
 
