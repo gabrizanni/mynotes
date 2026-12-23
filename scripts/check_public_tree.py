@@ -79,6 +79,7 @@ PUBLIC_FILES = (
     "setup/Resources/MyNotesGuideLogo.png",
     "setup/Resources/MyNotes.icns",
     "setup/Sources/MyNotesSetup/App.swift",
+    "setup/Sources/MyNotesSetup/InstallerNotices.swift",
     "setup/Sources/MyNotesSetup/CourseChatRequest.swift",
     "setup/Sources/MyNotesSetup/NotesEngine.swift",
     "setup/Sources/MyNotesSetup/NotesGenerateView.swift",

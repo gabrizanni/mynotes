@@ -157,7 +157,7 @@ def test_the_update_goes_on_when_the_recorders_workspace_is_gone(tmp_path, fate)
     assert result.returncode == 0, result.stderr
     assert (workspace.root / "config/capture.json").exists() is (fate == "present")
     if fate in {"deleted", "leftovers"}:
-        assert result.stderr.splitlines() == [f"MyNotes Capture: its workspace is no longer in {workspace.root}. The update continues; "
+        assert result.stderr.splitlines() == [f"MyNotes notice [recorder-moved]: the workspace of MyNotes Capture is no longer in {workspace.root}. The update continues; "
                                               "enable Capture again from your current workspace."]
     else:
         assert result.stderr == ""

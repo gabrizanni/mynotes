@@ -358,7 +358,7 @@ private func command(_ executable: URL, _ arguments: [String], environment: [Str
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.readProgress() } }
         Task {
             do {
-                try await Task.detached {
+                let notices = try await Task.detached {
                     guard !Bundle.main.bundleURL.path.hasPrefix("/Volumes/") else { throw NSError(domain: "MyNotes", code: 1, userInfo: [NSLocalizedDescriptionKey: "Trascina prima MyNotes in Applicazioni, poi aprila da lì."]) }
                     guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 14 else { throw NSError(domain: "MyNotes", code: 1, userInfo: [NSLocalizedDescriptionKey: "Serve macOS 14 o successivo."]) }
                     let arch = try command(URL(fileURLWithPath: "/usr/bin/uname"), ["-m"])
@@ -383,12 +383,13 @@ private func command(_ executable: URL, _ arguments: [String], environment: [Str
                     _ = try command(uv, ["python", "install", "--no-bin", version], environment: env)
                     let found = try command(uv, ["python", "find", "--managed-python", version], environment: env)
                     guard let python = found.output.split(separator: "\n").last else { throw NSError(domain: "MyNotes", code: 2) }
-                    _ = try command(URL(fileURLWithPath: String(python)), [release.appendingPathComponent("scripts/setup_runtime.py").path, "--release-root", release.path, "--provider", selected, "--workspace", selectedWorkspace, "--progress-file", progressPath.path], environment: env)
+                    let setup = try command(URL(fileURLWithPath: String(python)), [release.appendingPathComponent("scripts/setup_runtime.py").path, "--release-root", release.path, "--provider", selected, "--workspace", selectedWorkspace, "--progress-file", progressPath.path], environment: env)
+                    return InstallerNotices.texts(in: setup.output)
                 }.value
                 prepared = receiptIsCurrent()
                 if allModelsValid { try savePreferences() }
                 loadSavedModelCatalog()
-                message = "Componenti preparati. Apri la chat: MyNotes si presenterà e ti chiederà brevemente il tuo background."
+                message = (["Componenti preparati. Apri la chat: MyNotes si presenterà e ti chiederà brevemente il tuo background."] + notices).joined(separator: "\n\n")
                 progress = 1
                 await refreshDiagnostics()
             } catch { self.error = error.localizedDescription; message = "Il setup conserva il progresso. Risolvi il problema e premi Riprova." }

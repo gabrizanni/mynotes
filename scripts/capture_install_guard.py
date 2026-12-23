@@ -25,6 +25,11 @@ def installed_workspace(plist: Path) -> str | None:
     return workspace if isinstance(workspace, str) and workspace else None
 
 
+def notice(code: str, message: str) -> None:
+    """Say something the update survived. The setup app shows these lines, translated by their code."""
+    print(f"MyNotes notice [{code}]: {message}", file=sys.stderr, flush=True)
+
+
 def own_recorder(active: Path, plist: Path) -> Path | None:
     """The workspace whose recorder this installation stops and restarts, if any.
 
@@ -36,8 +41,8 @@ def own_recorder(active: Path, plist: Path) -> Path | None:
     workspace = Path(json.loads(active.read_text())["workspace"])
     owner = installed_workspace(plist)
     if owner is None:
-        print(f"MyNotes Capture: cannot read whose recorder is installed ({plist}), so this installation will not stop "
-              "or restart it. Open MyNotes Capture afterwards and check its status.", file=sys.stderr)
+        notice("recorder-unreadable", f"cannot read whose recorder is installed ({plist}), so this installation will not stop "
+               "or restart it. Open MyNotes Capture afterwards and check its status.")
         return None
     try:
         same = os.path.samefile(owner, workspace)
@@ -45,8 +50,8 @@ def own_recorder(active: Path, plist: Path) -> Path | None:
         same = Path(owner) == workspace
     if same:
         return workspace
-    print(f"MyNotes Capture: the installed recorder belongs to another workspace: {owner}. "
-          "This installation will not stop or restart it.", file=sys.stderr)
+    notice("recorder-elsewhere", f"the installed recorder belongs to another workspace: {owner}. "
+           "This installation will not stop or restart it.")
     return None
 
 
@@ -146,9 +151,9 @@ def main() -> int:
                     try:
                         restarted = subprocess.run(["launchctl", "bootstrap", domain, str(plist)], capture_output=True, timeout=15)
                         if restarted.returncode:
-                            print("Capture restart was not confirmed. Open MyNotes Capture and check its status.", file=sys.stderr)
+                            notice("recorder-stopped", "Capture restart was not confirmed. Open MyNotes Capture and check its status.")
                     except (OSError, subprocess.TimeoutExpired):
-                        print("Capture could not restart automatically. Open MyNotes Capture and check its status.", file=sys.stderr)
+                        notice("recorder-stopped", "Capture could not restart automatically. Open MyNotes Capture and check its status.")
             finally:
                 for signum, previous in previous_handlers.items():
                     signal.signal(signum, previous)

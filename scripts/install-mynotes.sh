@@ -44,7 +44,7 @@ capture_install_guard() {
 }
 
 refresh_launch_entries() {
-  "$python_bin" "$release_root/scripts/cleanup_launch_services.py" --app-home "$app_home" || print -u2 "MyNotes launch-entry cleanup failed; run scripts/cleanup_launch_services.py to retry."
+  "$python_bin" "$release_root/scripts/cleanup_launch_services.py" --app-home "$app_home" || print -u2 "MyNotes notice [old-entries]: launch-entry cleanup failed; run scripts/cleanup_launch_services.py to retry."
 }
 
 refresh_capture_python() {
@@ -58,7 +58,7 @@ if active.is_file():
     if (Path(workspace) / "config/settings.json").is_file() and (Path(workspace) / "state/mynotes.sqlite3").is_file():
         subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace], check=True)
     else:  # Moved or deleted since: nothing to refresh, and no reason to undo the update.
-        print(f"MyNotes Capture: its workspace is no longer in {workspace}. The update continues; "
+        print(f"MyNotes notice [recorder-moved]: the workspace of MyNotes Capture is no longer in {workspace}. The update continues; "
               "enable Capture again from your current workspace.", file=sys.stderr)
 PY_CAPTURE
 }
