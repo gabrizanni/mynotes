@@ -56,6 +56,12 @@ def lecture_key(row):
 OVERRIDES = {'title_override': 'title', 'date_override': 'startsAt', 'end_override': 'endsAt', 'timezone_override': 'timezone'}
 
 
+def answers_for(rows):
+    """The lecture each lesson answers for: a removed one loses its number to the lesson that has it now."""
+    taken = {lecture_key(row) for row in rows if not row['hidden']}
+    return lambda row: None if row['hidden'] and lecture_key(row) in taken else lecture_key(row)
+
+
 def _event_rows(rows):
     """The lesson of each calendar occurrence; after a merge, the visible one."""
     return {key: row for row in sorted(rows, key=lambda row: not row['hidden']) for key in row['event_ids']}
@@ -178,6 +184,7 @@ def snapshot(ws, audio=None, transcripts=None):
 def project_audio(ws, audio):
     # Never call snapshot here: snapshot uses the legacy audio projection.
     rows = load(ws)['lessons'].values()
+    lecture_of = answers_for(rows)
     bindings = {key: row for row in rows for key in row['recording_ids']}
     aliases = {a: row for row in rows for a in row['aliases'] if a.startswith('lesson:')}
     for item in audio:
@@ -194,7 +201,7 @@ def project_audio(ws, audio):
         item['legacy_lesson_key'] = item['lesson_key']
         item['lesson_key'] = row['id']
         item['course_code'] = row['course']
-        item['lecture_id'] = lecture_key(row)
+        item['lecture_id'] = lecture_of(row)
         item['event_id'] = next(iter(row['event_ids']), None)
         if row['hidden'] or row['not_recorded'] or row.get('cancelled') or row.get('pending_trash'):
             item['can_transcribe'] = False
@@ -492,7 +499,9 @@ def source_revision(ws, lecture):
     rows = list(load(ws)['lessons'].values())
     matches = [row for row in rows if not row['hidden'] and lecture_key(row) == lecture]
     if len(matches) == 1:
-        return matches[0].get('sources_revision')
+        # Results made for a removed lesson are not this one's, even under the same number.
+        removed = sorted(row['id'] for row in rows if row['hidden'] and (lecture_key(row) == lecture or 'lesson:' + lecture in row['aliases']))
+        return matches[0].get('sources_revision') or (_token(removed) if removed else None)
     historical = [row for row in rows if 'lesson:' + lecture in row['aliases'] and row.get('sources_revision')]
     return _token([row['sources_revision'] for row in historical]) if historical else None
 
@@ -786,9 +795,14 @@ def import_items(ws, items):
 
 
 def assert_generation_allowed(ws, code, number):
-    for row in load(ws)['lessons'].values():
-        active = row['course'] == code and row['number'] == number
-        historical = row['revision_required'] and f'lesson:{code}-L{number:02d}' in row['aliases']
+    rows = load(ws)['lessons'].values()
+    lecture = f'{code}-L{number:02d}'
+    taken = any(not row['hidden'] and lecture_key(row) == lecture for row in rows)
+    for row in rows:
+        if row['hidden'] and taken:
+            continue  # Removed: its number belongs to another lesson now, which answers for itself.
+        active = lecture_key(row) == lecture
+        historical = row['revision_required'] and 'lesson:' + lecture in row['aliases']
         if active or historical:
             if row['hidden'] or row['revision_required']:
                 raise ValueError('Lezione rimossa o rinumerata con risultati esistenti: verifica i collegamenti del corso prima di generare.')

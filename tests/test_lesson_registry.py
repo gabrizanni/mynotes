@@ -406,6 +406,39 @@ def test_resume_delete_uses_pending_files_after_partial_completion(setup,tmp_pat
     assert lessons.action(ws,{'id':row['id'],'action':'delete','files':remaining})['files']==remaining
 
 
+@pytest.mark.parametrize('results', [False, True], ids=['no results', 'results of the removed lesson'])
+@pytest.mark.parametrize('how', ['hide', 'delete'])
+def test_the_number_of_a_removed_lesson_can_be_used_again(setup, tmp_path, how, results):
+    from mynotes import transcript_library as transcripts, transcription
+    ws, folder, _ = setup; code = course(ws); lecture = f'{code}-L03'
+    first = audio(tmp_path/'a'); second = audio(tmp_path/'b')
+    data = bytearray(second.read_bytes()); data[-2:] = b'\x09\x00'; second.write_bytes(data)
+    lessons.import_items(ws, [{'path': str(first), 'course': code, 'lesson': 3}])
+    text = folder/'Trascrizioni'/code/'old.txt'; text.parent.mkdir(parents=True, exist_ok=True); text.write_text('Removed lesson')
+    transcript = next(item for item in transcripts.scan(ws) if item['path'] == str(text))
+    transcripts.assign(ws, [{'transcriptID': transcript['id'], 'courseCode': code, 'lessonNumber': 3, 'associationState': 'resolved'}])
+    old = next(row for row in lessons.listing(ws) if row['number'] == 3)
+    assert transcript['id'] in old['transcript_ids']
+    before = lessons.source_revision(ws, lecture)
+    if results: (ws.runs_dir/lecture).mkdir(parents=True)
+    files = lessons.action(ws, {'id': old['id'], 'action': 'inventory'})['files']
+    lessons.action(ws, {'id': old['id'], 'action': how, 'files': files})
+    if how == 'delete':
+        for name in files: Path(name).unlink()
+        lessons.trash_completed(ws, old['id'], files)
+    with pytest.raises(ValueError, match='rimossa'):
+        lessons.assert_generation_allowed(ws, code, 3)
+    lessons.import_items(ws, [{'path': str(second), 'course': code, 'lesson': 3}])
+    new = next(row for row in lessons.listing(ws) if row['number'] == 3 and not row['hidden'])
+    assert new['id'] != old['id'] and new['recording_ids'] and not set(new['recording_ids']) & set(old['recording_ids'])
+    lessons.assert_generation_allowed(ws, code, 3)
+    # A draft made for the removed lesson carries the old revision: it is never published as the new one.
+    assert lessons.source_revision(ws, lecture) != before
+    # Neither the recording nor the text of the removed lesson is a source for the new one.
+    assert not [item for item in transcripts.scan(ws) if item['lecture_id'] == lecture]
+    assert transcription.transcription_status(ws, lecture)['recording_id'] == new['recording_ids'][0]
+
+
 def test_repeated_renumber_preserves_review_and_blocks_original_number(setup):
     ws, folder, _ = setup
     value, _ = make(ws,folder);row=next(iter(value['lessons'].values()))
