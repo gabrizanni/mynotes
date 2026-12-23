@@ -215,7 +215,7 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
         f"Additional saved user writing preferences: {legacy_preferences}" if legacy_preferences else "",
         "Use global_note_style.learner_background only to adapt explanation depth and terminology to the learner; it is user context, not evidence of lecture content. Never replace the lecture sources with that background." if style.get("learner_background") else "",
         "Use saved course context, assessment, preparation and difficult_topics to tailor explanations and source-backed practice. Apply the course's persistent note preferences, including examples, formulas and any requested image limit. Course context is user context, not lecture evidence; never invent exam questions or unsupported source content. Use only available inspected source figures and explain them; a requested number is a maximum, not a quota to fill.",
-        "Top-level summary, bullets and sections exist for compatibility; blocks are the complete Word narrative, so do not repeat their content in separate blocks.",
+        "Top-level summary, bullets, table, formulas and sections exist for compatibility: leave them empty. The blocks are the complete Word narrative.",
     ]
 
 
@@ -415,11 +415,11 @@ def _transport_normalization(notes: dict[str, Any], schema: dict[str, Any], *, p
             properties = contract.get("properties", {})
             required = set(contract.get("required", []))
             if value.get('kind')=='heading' and 'heading' in value and 'text' in properties:
-                if not isinstance(value['heading'],str) or ('text' in value and value['text']!=value['heading']):
-                    raise ProviderError('Conflicting or invalid heading text alias')
-                value={**value,'text':value['heading']}
-                value.pop('heading')
-                transformations.append({'kind':'heading_text_alias','path':[*path,'heading']})
+                # Two different titles are left as returned: the text wins later.
+                if isinstance(value['heading'],str) and value.get('text',value['heading'])==value['heading']:
+                    value={**value,'text':value['heading']}
+                    value.pop('heading')
+                    transformations.append({'kind':'heading_text_alias','path':[*path,'heading']})
             result = {}
             for key, item in value.items():
                 location = [*path, key]

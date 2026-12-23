@@ -20,19 +20,38 @@ class EvidenceReferenceError(ValueError):
         super().__init__('; '.join(f"{d['path']}: {d['reference']} ({d['code']})" for d in defects))
 
 
-def normalize_references(value, valid_ids):
+def reference_index(valid_ids):
+    """Source identifiers by exact text and by unique numeric identity."""
     valid = set(valid_ids)
     index = {}
     for identifier in valid:
         match = re.fullmatch(r'([A-Z]+)([0-9]+)', identifier)
         if match:
             index.setdefault((match[1], int(match[2])), []).append(identifier)
+    return valid, index
+
+
+def _candidates(text, index):
+    match = re.fullmatch(r'([A-Z]+)([0-9]+)', text)
+    return index.get((match[1], int(match[2])), []) if match else []
+
+
+def known_reference(value, reference):
+    """The one source this reference can mean, or None."""
+    valid, index = reference
+    if not isinstance(value, str) or value in valid:
+        return value if isinstance(value, str) else None
+    candidates = _candidates(value, index)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def normalize_references(value, valid_ids):
+    valid, index = reference_index(valid_ids)
     report, defects = [], []
     def resolve(text, path):
         if not isinstance(text, str) or text in valid:
             return text
-        match = re.fullmatch(r'([A-Z]+)([0-9]+)', text)
-        candidates = index.get((match[1], int(match[2])), []) if match else []
+        candidates = _candidates(text, index)
         if len(candidates) != 1:
             defects.append({'path': path, 'reference': text, 'code': 'AMBIGUOUS_REFERENCE' if candidates else 'UNKNOWN_REFERENCE',
                             'action': 'Review this reference against the original request inventory'})

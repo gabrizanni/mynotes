@@ -89,14 +89,16 @@ def test_renderer_rejects_invalid_matrix_without_inventing_cells(rows):
     "| A | B |\n| :--- | :--- |\n| 1 | 2",
     r"Summary | A | B |\n| :--- | :--- |\n| 1 | 2 |",
 ])
-def test_ambiguous_markdown_table_blocks_validation(tmp_path, monkeypatch, text):
+def test_ambiguous_markdown_table_is_delivered_with_a_point(tmp_path, monkeypatch, text):
     workspace, target = prepared(tmp_path)
     set_notes(workspace, [{"kind": "paragraph", "text": text}])
     monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
-    with pytest.raises(PublicationError, match="table|Markdown"):
-        build_word_candidate(workspace, "OPS7-L01")
-    assert not target.exists()
-    assert not list((workspace.runs_dir / "OPS7-L01" / "word").glob("*.validation.json"))
+    result = build_word_candidate(workspace, "OPS7-L01")
+    document = Document(result["candidate"])
+    written = " ".join([p.text for p in document.paragraphs] + [c.text for t in document.tables for r in t.rows for c in r.cells])
+    assert all(value in written.split() for value in ("A", "B", "1"))
+    assert {row["code"] for row in result["review_points"]} <= {"table_cells", "markup"} and result["review_points"]
+    assert len(list(document.comments)) >= 1 and not target.exists()
 
 
 @pytest.mark.parametrize("value", [

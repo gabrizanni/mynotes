@@ -27,7 +27,7 @@ def recap_language_defects(response, plan, lectures, maps):
             en = sum(w in english for w in words); it = sum(w in italian for w in words)
             if len(words) >= 60 and en >= 12 and en >= 4 * max(1, it):
                 defects.append({'lecture_id': lecture, 'path': f'blocks[{index}]',
-                    'evidence_id': block['evidence_ids'][0],
+                    'evidence_id': next(iter(block['evidence_ids']), None),
                     'reason': 'The long recap is strongly English while the saved recap language is Italian; translate only this recap, preserving its supported facts.'})
     return defects
 

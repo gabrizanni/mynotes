@@ -537,6 +537,8 @@ def _validate_integer_table_totals(rows: list[list[str]]) -> None:
             raise WorkflowError(f"Candidate table total disagrees with row values in column {column + 1}: {actual} != {expected}")
 
 
+# "4.2 Demand" and "3) Demand" are written numbering; "5 forces" and "3.5 million" are text.
+WRITTEN_NUMBER = re.compile(r"^\s*(?:\d+(?:\.\d+)*[.)]|\d+(?:\.\d+)+(?=\s+[^a-z]))\s+")
 _NUMBER_IN_TEXT_RE = re.compile(r"(?<![\w])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![\w])")
 
 
@@ -642,8 +644,12 @@ def ordinary_emphasis_diagnostics(notes: dict[str, Any], source_pack: dict[str, 
             "required": required, "missing": required and not spans}
 
 
-def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pack: dict[str, Any], *, source_root: Path | None = None, style: dict[str, Any] | None = None, final_phase: bool = True, normalization_report_path: Path | None = None, editorial_warnings: bool = False) -> dict[str, Any]:
-    """Reject a polished-looking draft unless it accounts for its actual evidence."""
+def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pack: dict[str, Any], *, source_root: Path | None = None, style: dict[str, Any] | None = None, final_phase: bool = True, normalization_report_path: Path | None = None) -> dict[str, Any]:
+    """Reject a polished-looking draft unless it accounts for its actual evidence.
+
+    Inside `review_points.collecting()` the wording checks become points to review.
+    """
+    from .review_points import UNOPENED_FIGURE, advise, degrade
     from .evidence_refs import normalize_references, EvidenceReferenceError
     try:
         original_notes = notes
@@ -792,9 +798,14 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
         if not isinstance(block, dict) or block.get("kind") not in {"overview", "heading", "paragraph", "bullets", "formula", "table", "visual", "qa", "recap"}:
             raise WorkflowError("Candidate has an invalid ordered block")
         identifiers = block.get("evidence_ids")
-        if not isinstance(identifiers, list) or not identifiers or any(item not in evidence_ids for item in identifiers):
-            raise WorkflowError("Each ordered block needs existing evidence ids")
         kind = block["kind"]
+        if not isinstance(identifiers, list) or any(item not in evidence_ids for item in identifiers):
+            raise WorkflowError("Each ordered block needs existing evidence ids")
+        if not identifiers:
+            # Titles, topic lists and recaps only repeat passages that have a source.
+            unsourced = ("Passaggio senza una fonte collegata: verificalo con la registrazione o le slide."
+                         if kind not in {"overview", "heading", "recap"} else None)
+            degrade(WorkflowError("Each ordered block needs existing evidence ids"), "no_source", unsourced, block=block)
         for field in ("text", "question", "answer", "label"):
             if isinstance(block.get(field), str):
                 count = _validate_inline_term_markers(block[field])
@@ -814,13 +825,13 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             raise WorkflowError(f"Candidate {kind} block needs text")
         if kind == "heading" and block.get("level") not in {3, 4}:
             raise WorkflowError("Candidate heading block needs level 3 or 4")
-        if style is not None and kind == "heading" and re.match(r"^\s*\d+(?:\.\d+)*[.)]?\s+", block["text"]):
+        if style is not None and kind == "heading" and WRITTEN_NUMBER.match(block["text"]):
             raise WorkflowError("Editorial headings must omit written section numbers")
         if kind == "formula" and not str(block.get("expression", "")).strip():
             raise WorkflowError("Candidate formula block needs an expression")
         if kind in {"overview", "bullets"} and (not isinstance(block.get("items"), list) or not block["items"] or any(not isinstance(item, str) or not item.strip() for item in block["items"])):
             raise WorkflowError("Candidate bullets block needs non-empty items")
-        if style is not None and kind == "overview" and any(re.match(r"^\s*\d+[.)]\s+", item) for item in block["items"]):
+        if style is not None and kind == "overview" and any(WRITTEN_NUMBER.match(item) for item in block["items"]):
             raise WorkflowError("Overview items must omit written numbers; Word numbers the list")
         if kind == "qa" and (not str(block.get("question", "")).strip() or not str(block.get("answer", "")).strip()):
             raise WorkflowError("Candidate qa block needs a question and answer")
@@ -833,12 +844,15 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             for row in block["rows"]:
                 for cell in row:
                     _validate_inline_term_markers(cell)
-            _validate_integer_table_totals(block["rows"])
-            _validate_numeric_table_support(block, evidence_by_id, source_pack=source_pack,
-                                            decisions=result["visual_decisions"], source_root=source_root)
+            advise(_validate_integer_table_totals, block["rows"], block=block, code="table_total",
+                   reason="In questa tabella un totale non torna: ricontrolla i numeri.")
+            advise(_validate_numeric_table_support, block, evidence_by_id, source_pack=source_pack,
+                   decisions=result["visual_decisions"], source_root=source_root, block=block, code="table_numbers",
+                   reason="I numeri di questa tabella non compaiono nelle fonti collegate: verificali.")
         for field in ("text", "question", "answer"):
             if isinstance(block.get(field), str):
-                _validate_explicit_ratio_percentages(block[field])
+                advise(_validate_explicit_ratio_percentages, block[field], block=block, code="percentage",
+                       reason="Qui una percentuale non corrisponde al rapporto indicato: ricontrolla il calcolo.")
         if kind == "formula":
             technical_structure = True
         if kind == "visual" and visual_decisions.get(str(block.get("visual_id"))) != "include":
@@ -850,41 +864,40 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
     # are not forced to add decorative orange text.
     narrative_words = sum(len(re.findall(r"\b[\w’-]+\b", text)) for text in narrative_text)
     if style is not None and technical_structure and narrative_words >= 500 and narrative_term_count == 0:
-        raise WorkflowError("Long technical candidate needs a [[term:...]] key term in its narrative")
+        degrade(WorkflowError("Long technical candidate needs a [[term:...]] key term in its narrative"))
     if style is not None and final_phase and ordinary_emphasis_diagnostics(result, source_pack)["missing"]:
-        if not editorial_warnings:
-            raise WorkflowError("Long technical candidate needs ordinary black **emphasis** in its narrative, distinct from orange terms")
-        from .note_assembly import attach_comments
-        from .progressive_review import digest
-        attach_comments(result,[{'block_sha256':digest(result['blocks'][0]),'issue_code':'minor_editorial',
-            'reason':'Manca l’enfasi ordinaria in grassetto nel testo; appunti conservati senza riscrittura automatica. I termini tecnici arancioni restano distinti.'}])
+        degrade(WorkflowError("Long technical candidate needs ordinary black **emphasis** in its narrative, distinct from orange terms"))
     # Saved candidates from earlier versions may contain only legacy blocks.
     # Once a draft opts into the explicit editorial structure, validate its
     # sequence rather than trusting a prompt alone to produce it consistently.
     kinds = [block["kind"] for block in blocks]
     if style is not None or "overview" in kinds or "qa" in kinds:
         if not kinds or kinds[0] != "overview" or kinds.count("overview") != 1:
-            raise WorkflowError("Editorial candidate must start with one overview block")
+            degrade(WorkflowError("Editorial candidate must start with one overview block"))
         count = sum(kind == "qa" for kind in kinds)
         maximum = (style or {}).get("question_count", 5)
         if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum not in range(1, 6):
             maximum = 5
         if not 1 <= count <= maximum:
-            raise WorkflowError(f"Editorial candidate needs between one and {maximum} qa blocks")
-        first_question = kinds.index("qa")
+            degrade(WorkflowError(f"Editorial candidate needs between one and {maximum} qa blocks"), "questions_missing",
+                    None if count else "Mancano le domande di ripasso.")
+        first_question = kinds.index("qa") if count else len(kinds)
         if any(kind not in {"qa", "recap"} for kind in kinds[first_question:]):
             raise WorkflowError("Question blocks must follow the main narrative")
         want_recap = (style or {}).get("recap", True)
         if want_recap and (kinds[-1] != "recap" or kinds.count("recap") != 1):
-            raise WorkflowError("Editorial candidate must end with one recap block")
+            degrade(WorkflowError("Editorial candidate must end with one recap block"), "recap_missing",
+                    "Manca il riepilogo finale: controlla che gli appunti arrivino alla fine della lezione.")
         if not want_recap and "recap" in kinds:
-            raise WorkflowError("Editorial candidate has a recap disabled by its style")
+            degrade(WorkflowError("Editorial candidate has a recap disabled by its style"))
+            blocks[:] = [block for block in blocks if block["kind"] != "recap"]
         if (style or {}).get("image_policy") == "none" and any(item.get("decision") == "include" for item in result["visual_decisions"]):
             raise WorkflowError("Editorial candidate includes an image despite image_policy=none")
     if blocks:
         included = {identifier for identifier, decision in visual_decisions.items() if decision == "include"}
         if any(item.get("decision") == "include" and item.get("inspected") is not True for item in result["visual_decisions"]):
-            raise WorkflowError("An included visual in ordered blocks must be confirmed as inspected")
+            degrade(WorkflowError("An included visual in ordered blocks must be confirmed as inspected"), "figure_not_inspected",
+                    UNOPENED_FIGURE)
         if included:
             visual_paths = {str(item.get("evidence_id")): item.get("image_path") for item in source_pack["visuals"]}
             # A path plus a provider assertion cannot prove visual understanding,

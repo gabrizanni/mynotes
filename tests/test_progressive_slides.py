@@ -103,7 +103,7 @@ def test_deferral_cannot_hide_pages_without_a_prepared_next_boundary(tmp_path, c
         plan_batch(ws,'OPS',[1,2],selection=selection)
 
 
-def test_resume_resolves_deferred_boundary_and_reuses_lesson_one(tmp_path):
+def test_resume_resolves_deferred_boundary_and_reuses_lesson_one(tmp_path, monkeypatch):
     # A provider receipt is necessary for verified old-content recovery. This
     # adapter writes realistic SUCCESS records, but never calls a real model.
     from mynotes.providers import _save_attempt, AttemptStart
@@ -129,9 +129,11 @@ def test_resume_resolves_deferred_boundary_and_reuses_lesson_one(tmp_path):
         candidate = json.loads(Path(entry['candidate']).read_text())
         assert candidate['related_lessons'] == ['OPS-L01','OPS-L02']
     from mynotes.course_update import build_course_revision
-    from mynotes.publication import PublicationError
-    with pytest.raises(PublicationError, match='same coordinated revision'):
-        build_course_revision(ws, ['OPS-L02'])
+    from test_publication import fake_render
+    monkeypatch.setattr('mynotes.publication._render_and_validate', fake_render)
+    # Updating one of two related lessons can repeat a page, never lose one.
+    point, = build_course_revision(ws, ['OPS-L02'])['review_points']
+    assert point['code'] == 'related_lessons' and 'OPS-L01' in point['reason']
 
 
 def test_batch_correction_can_run_more_than_ten_minutes_after_eight_minute_writing(tmp_path, monkeypatch):

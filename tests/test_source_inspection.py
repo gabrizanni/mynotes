@@ -24,10 +24,10 @@ def case(tmp_path):
 
 def test_preview_normalizes_false_full_claim_without_inventing_access(tmp_path):
     req,notes,sheet,access=case(tmp_path);before=deepcopy(access)
-    notices=validate(notes,req,access,[sheet])
+    validate(notes,req,access,[sheet])
     assert notes['lessons'][0]['notes']['visual_decisions'][0]['inspected'] is False
     assert notes['organization'][0]['evidence_ids']==[]
-    assert notices and access==before
+    assert access==before
     assert 'not a full-image inspection' in notes['organization'][0]['structural_review']['reason']
 
 
@@ -49,7 +49,8 @@ def test_full_image_observation_still_authorizes_included_diagram(tmp_path):
     req,notes,sheet,access=case(tmp_path)
     choice=notes['lessons'][0]['notes']['visual_decisions'][0];choice.update(decision='include',content_kind='diagram')
     access.append({'path':req.source_pack['visuals'][0]['image_path'],'sha256':file_sha256(Path(req.source_pack['visuals'][0]['image_path']))})
-    assert validate(notes,req,access,[sheet])==[]
+    validate(notes,req,access,[sheet])
+    assert choice['inspected'] is True
 
 
 def test_lecture_scope_uses_preview_selection_without_extra_chart_reads(tmp_path):
@@ -59,7 +60,7 @@ def test_lecture_scope_uses_preview_selection_without_extra_chart_reads(tmp_path
     notes['organization'][0].pop('structural_review')
     notes['organization'][0].update(status='taught',evidence_ids=['T001'])
     notes['lessons'][0]['notes']['blocks']=[{'kind':'paragraph','text':'Source-backed explanation.','evidence_ids':['S001','T001']}]
-    assert validate(notes,req,access,[sheet])==[]
+    validate(notes,req,access,[sheet])
     choice['decision']='include'
     with pytest.raises(ProviderError,match='full access'):validate(notes,req,access,[sheet])
 

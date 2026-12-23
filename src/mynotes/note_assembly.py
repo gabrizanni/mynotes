@@ -3,6 +3,7 @@ from copy import deepcopy
 
 from .providers import ProviderError
 from .progressive_review import digest
+from .review_points import UNOPENED_FIGURE, degrade
 
 NARRATIVE = {'paragraph','bullets','table','formula','visual'}
 
@@ -101,25 +102,32 @@ def compile_notes(request, notes, decisions):
         placed={b.get('visual_id') for b in note['blocks'] if b['kind']=='visual'}
         for identifier,decision in decisions.items():
             if identifier not in own or (decision.get('decision')!='include' and identifier not in required) or identifier in placed:continue
-            if decision.get('inspected') is not True or identifier not in visuals:
-                raise ProviderError('NEEDS_REVIEW: selected figure lacks source inspection')
             if request.style.get('image_policy')=='none' or request.style.get('image_limit')==0:
-                raise ProviderError('NEEDS_REVIEW: selected figure conflicts with frozen preferences')
+                degrade(ProviderError('NEEDS_REVIEW: selected figure conflicts with frozen preferences'))
+                continue
+            if identifier not in visuals:
+                degrade(ProviderError('NEEDS_REVIEW: selected figure has no source image'))
+                continue
+            if decision.get('inspected') is not True:
+                degrade(ProviderError('NEEDS_REVIEW: selected figure lacks source inspection'), 'figure_not_inspected',
+                        UNOPENED_FIGURE, evidence_id=identifier)
             source=sources[identifier]
             note['blocks'].append({'kind':'visual','visual_id':identifier,'evidence_ids':[identifier],
                 'coverage_role':'full','label':str(source.get('title') or ''),
                 'source_derivation':{'kind':'source_figure','source_evidence_id':identifier}})
             placed.add(identifier)
         if any(i in own and i not in placed for i in required):
-            raise ProviderError('NEEDS_REVIEW: explicitly required source figure is missing')
+            degrade(ProviderError('NEEDS_REVIEW: explicitly required source figure is missing'), 'required_figure_missing',
+                    'Manca una figura richiesta espressamente per questa lezione.', evidence_id=next(i for i in required if i in own and i not in placed))
         place_owned_blocks(note,request.source_pack['evidence'])
         choices={v['evidence_id']:v for v in note['visual_decisions']}
         coverage={v['evidence_id']:v for v in note['evidence_coverage']}
         for identifier in placed:
-            choices[identifier]={'evidence_id':identifier,'decision':'include','inspected':True,
-                'reason':decisions[identifier]['reason']}
+            decision=decisions.get(identifier,{})
+            choices[identifier]={'evidence_id':identifier,'decision':'include','inspected':decision.get('inspected') is True,
+                'reason':decision.get('reason') or 'Relevant course visual'}
             coverage[identifier]={'evidence_id':identifier,'disposition':'used',
-                'reason':'Inspected source figure retained in its owning lesson.'}
+                'reason':'Source figure retained in its owning lesson.'}
         note['visual_decisions']=list(choices.values());note['evidence_coverage']=list(coverage.values())
     return result
 
