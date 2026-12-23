@@ -257,3 +257,6 @@ and targets, not by a run on Windows.
 listed source suffixes are allowed, fonts and icons are pinned by SHA-256, `node_modules`,
 `target` and `dist` are skipped, and `package-lock.json` integrity hashes are stripped before
 the private-word scan.
+
+After changing a dependency, `uv run python scripts/build_desktop_notices.py` rewrites
+`THIRD_PARTY.md`, the packages inside the app and their licenses.

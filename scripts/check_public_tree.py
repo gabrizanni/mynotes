@@ -72,6 +72,7 @@ PUBLIC_FILES = (
     "scripts/build_setup.py",
     "scripts/build_dmg.py",
     "scripts/build_linux_payload.py",
+    "scripts/build_desktop_notices.py",
     "scripts/setup_runtime.py",
     "setup/Package.swift",
     "setup/components.lock.json",
