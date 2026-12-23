@@ -19,6 +19,7 @@ PUBLIC_FILES = (
     ".github/pull_request_template.md",
     "docs/GIT_WORKFLOW.md",
     "docs/LIBRARY_COURSE_MANAGEMENT.md",
+    "docs/PRINCIPLES.md",
     "docs/SOFT_PROGRESS_POLICY.md",
     ".github/workflows/ci.yml",
     ".agents/skills/mynotes/SKILL.md",
