@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import uuid
@@ -27,6 +28,23 @@ def policy(ws):
 
 def save_policy(ws, value):
     atomic_json_write(ws.state_dir / 'recording-library/audio-sources.json', value)
+
+
+def _copy_stem(name):
+    return Path(name).stem.strip('. ').encode('utf-8')[:140].decode('utf-8', errors='ignore') or 'Audio'
+
+
+def shown_title(title, recording_ids, imports):
+    """The original file name, when `title` is exactly the name an import gave to its copy.
+
+    Copies are called `<original>--<12 hex digits>` to avoid collisions; that code is not for the
+    user. For display and for new lessons only: saved titles are never rewritten.
+    """
+    for identifier in recording_ids:
+        name = imports.get(identifier, {}).get('original_name')
+        if name and re.fullmatch(re.escape(_copy_stem(name)) + '--[0-9a-f]{12}', title):
+            return Path(name).stem.strip() or title
+    return title
 
 
 def project(ws, items):
@@ -224,8 +242,7 @@ def import_audio(ws, paths, *, event_id=None, course=None, lesson=None):
                 results.append({'recording_id': item['id'], 'duplicate': True, 'name': source['name']})
                 # A duplicate never silently changes its existing association.
                 continue
-            stem = path.stem.strip('. ').encode('utf-8')[:140].decode('utf-8', errors='ignore') or 'Audio'
-            published = destination / (stem + '--' + uuid.uuid4().hex[:12] + path.suffix.casefold())
+            published = destination / (_copy_stem(source['name']) + '--' + uuid.uuid4().hex[:12] + path.suffix.casefold())
             # Exclusive publication: a concurrent name collision cannot overwrite audio.
             try:
                 os.link(temporary, published)

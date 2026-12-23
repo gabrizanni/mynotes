@@ -325,6 +325,12 @@ unsupported format, still in the cloud, still being copied, or unreadable.
   message}`. Originals are copied, never moved; a file already in the library is
   reported as `duplicate` and not copied.
 
+The copy in the MyNotes folder is called `<original name>--<12 hex digits>`, so
+it never replaces another file. That code is not part of the title: lessons,
+recordings, transcripts and queue jobs show the original name. Lessons saved
+with the code by earlier versions are shown without it and are not rewritten;
+a title the user typed is never changed.
+
 ## Watching instead of polling
 
 `watch.subscribe {topics}` returns the current snapshot of each topic, then

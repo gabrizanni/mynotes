@@ -303,10 +303,23 @@ def library(workspace, *, query=None, date=None, course=None):
     return sorted(values, key=lambda r: (r["created_at"], r["path"]))
 
 
+def show_titles(workspace, items, key="id"):
+    """Original names of imported audio, for display; a name the user gave (labels.json) stays.
+
+    Not in library(): its titles are compared with queued jobs and name the course of unassigned audio.
+    """
+    from .audio_sources import policy, shown_title
+    labels, imports = _read(root(workspace) / "labels.json", {}), policy(workspace)["imports"]
+    for item in items:
+        if item.get(key) not in labels:
+            item["title"] = shown_title(item["title"], [item.get(key)], imports)
+    return items
+
+
 def library_view(workspace, *, query=None, date=None, course=None):
     """The `transcription-queue library` answer, shared with mynotes serve."""
     from .recording_library import folder, options
-    return {"status": "OK", "recordings": library(workspace, query=query, date=date, course=course), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace) if options(workspace).get("folder") else []}
+    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id") if options(workspace).get("folder") else []}
 
 
 def queue_has_work(workspace):
@@ -408,8 +421,10 @@ def status(workspace):
                 for event in conn.execute("SELECT e.*,j.status AS current_status FROM queue_events e JOIN jobs j ON j.id=e.job_id WHERE e.action IN ('clear','remove') AND j.status!='CANCELLED' ORDER BY e.created DESC"):
                     payload = json.loads(event['detail']); recording = payload['recording']
                     history_events.append({'id':f"event-{event['id']}", 'recording_id':recording['id'],
-                        'title':recording['title'] + ' — rimozione precedente', 'course_code':recording.get('course_code'),
+                        'title':recording['title'], 'course_code':recording.get('course_code'),
                         'created_at':recording.get('created_at'), 'status':'CANCELLED', 'actions':[]})
+    for event in show_titles(workspace, history_events, 'recording_id'):
+        event['title'] += ' — rimozione precedente'
     lease = _read(root(workspace) / "ui.json", {})
     closed = (root(workspace) / "closed" / str(lease.get("session", "none"))).is_file()
     for position, job in enumerate((j for j in jobs if j['status'] == 'QUEUED'), 1):
@@ -421,7 +436,7 @@ def status(workspace):
     counts = {name: sum(j.get('activity') == name and j['status'] == 'RUNNING' for j in jobs)
               for name in ('processing', 'preparing', 'saving', 'stale')}
     counts['queued'] = sum(j['status'] == 'QUEUED' for j in jobs)
-    return {'status': 'OK', **current_settings, 'ui_open': ui_open, 'jobs': jobs, 'wait_reason': reason, 'activity_counts': counts, 'history_events': history_events}
+    return {'status': 'OK', **current_settings, 'ui_open': ui_open, 'jobs': show_titles(workspace, jobs, 'recording_id'), 'wait_reason': reason, 'activity_counts': counts, 'history_events': history_events}
 
 
 def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=None):
