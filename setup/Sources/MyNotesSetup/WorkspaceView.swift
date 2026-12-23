@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
     let capture = CaptureModel()
     let setup = SetupModel()
     let notes = NotesModel()
+    let notesHistory = NotesHistoryModel()
     @Published var route: WorkspaceRoute = .today
 }
 
@@ -33,7 +34,7 @@ private enum WorkspaceSheet: Identifiable {
 }
 
 private enum LibrarySection: String, Hashable {
-    case lessons, profile
+    case lessons, history, profile
 }
 
 struct MyNotesWorkspaceView: View {
@@ -324,6 +325,7 @@ struct MyNotesWorkspaceView: View {
                     Text(selectedCourse.code).font(.caption).foregroundStyle(.secondary)
                     Picker("Sezione del corso", selection: $librarySection) {
                         Text("Lezioni").tag(LibrarySection.lessons)
+                        Text("Cronologia appunti").tag(LibrarySection.history)
                         Text("Profilo del corso").tag(LibrarySection.profile)
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
@@ -331,6 +333,8 @@ struct MyNotesWorkspaceView: View {
             }
             if librarySection == .profile, let selectedCourse {
                 WorkspaceCourseProfileView(model: model, setup: setup, code: selectedCourse.code).id(selectedCourse.code)
+            } else if librarySection == .history, let selectedCourse {
+                NotesHistoryView(history: state.notesHistory, notes: state.notes, capture: model, course: selectedCourse.code)
             } else {
                 libraryLessons
             }

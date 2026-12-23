@@ -42,7 +42,7 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
             await checking?.value
             precondition(model.canStart && model.saved == nil && agentCalls() == 0, "The summary is free")
             precondition(model.sources["DEMO-L01"]?.transcript == ["lesson-1.txt"] && model.sources["DEMO-L01"]?.materials == [])
-            precondition(model.agent?.label == "Claude · claude-sonnet-5 · medium", model.agent?.label ?? "")
+            precondition(model.agent?.label == "Claude Code · claude-sonnet-5 · Medium", model.agent?.label ?? "")
             let first = model.start(.new)
             precondition(model.phase == .starting)
             precondition(model.start(.new) == nil && model.start(.regenerate) == nil, "A double click starts nothing")
@@ -181,6 +181,54 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
             await running?.value
             precondition(first.outcome?.kind == .delivered && agentCalls() == 1)
 
+        case "history":
+            func word() -> Data? { try? Data(contentsOf: URL(fileURLWithPath: root + "/course/handout/DEMO_NOTES.docx")) }
+            let history = NotesHistoryModel()
+            precondition(history.versions == nil && history.undo() == nil)
+            await history.load("DEMO")
+            precondition(history.versions == [] && history.error == nil, "An empty history is not an error")
+            await history.undo()?.value
+            precondition(history.error?.contains("resta com’è") == true && history.notice == nil && !history.busy)
+
+            await (await opened(1)).start(.new)?.value
+            let first = word()!
+            await (await opened(2)).start(.new)?.value
+            let second = word()!
+            precondition(first != second)
+            await history.load("DEMO")
+            let before = history.versions![0]
+            precondition(history.versions!.count == 1 && before.title == "Prima dell’aggiornamento: lezione 2" && before.contents == "Contiene: lezione 1")
+            precondition(abs(before.created!.timeIntervalSinceNow) < 120, "Engine times are UTC")
+
+            let undoing = history.undo()
+            precondition(history.busy && history.undo() == nil && history.restore(before) == nil, "One change at a time")
+            await undoing?.value
+            precondition(word() == first && history.notice?.hasPrefix("Ultimo aggiornamento annullato.") == true && history.word?.hasSuffix("DEMO_NOTES.docx") == true)
+            precondition(history.versions!.count == 2 && history.versions![0].title == "Prima di un annullamento")
+            await history.restore(history.versions![0])?.value
+            precondition(word() == second && history.versions!.count == 3 && history.versions![0].title == "Prima di un ripristino")
+
+            // The person's own edits are never overwritten without a copy.
+            let edited = try Data(contentsOf: URL(fileURLWithPath: before.path)) + Data([0])
+            try edited.write(to: URL(fileURLWithPath: root + "/course/handout/DEMO_NOTES.docx"))
+            await history.undo()?.value
+            precondition(word() == edited && history.error != nil && history.notice == nil && history.versions!.count == 3)
+            await history.restore(before)?.value
+            precondition(word() == first && history.error == nil && history.versions!.count == 4)
+            precondition(try! Data(contentsOf: URL(fileURLWithPath: history.versions![0].path)) == edited)
+
+            // Undoing the very first update removes the Word but keeps its copy.
+            await history.undo()?.value
+            precondition(word() == nil && history.word == nil && history.notice?.contains("non esiste più") == true)
+            await history.restore(history.versions![0])?.value
+            precondition(word() == first && agentCalls() == 2)
+
+            let copy = try NotesPreview.copy(before.path, named: "DEMO · 3/4: prova", in: URL(fileURLWithPath: root))
+            precondition(copy.lastPathComponent == "DEMO · 3-4- prova.docx" && !FileManager.default.isWritableFile(atPath: copy.path))
+            precondition(try! Data(contentsOf: copy) == first)
+            await history.load("NONE")
+            precondition(history.versions?.isEmpty != false && history.course == "NONE" && history.word == nil)
+
         case "broken":
             let model = NotesModel(retryDelay: 0.05)
             await model.check([lesson(1)])?.value
@@ -219,7 +267,7 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
 
 @pytest.fixture(scope='module')
 def driver(tmp_path_factory):
-    return compile_driver(tmp_path_factory.mktemp('notes-driver'), DRIVER, 'NotesEngine.swift', 'NotesModels.swift', 'NotesModel.swift')
+    return compile_driver(tmp_path_factory.mktemp('notes-driver'), DRIVER, 'NotesEngine.swift', 'NotesModels.swift', 'NotesModel.swift', 'NotesHistory.swift')
 
 
 def test_one_generation_is_delivered_and_a_double_click_starts_nothing(tmp_path, monkeypatch, driver):
@@ -281,6 +329,10 @@ def test_a_second_window_follows_the_running_job(tmp_path, monkeypatch, driver):
     sandbox = NotesSandbox(tmp_path, monkeypatch)
     sandbox.run(driver, 'elsewhere')
     assert len(sandbox.jobs()) == 1
+
+
+def test_word_versions_can_be_undone_and_restored(tmp_path, monkeypatch, driver):
+    NotesSandbox(tmp_path, monkeypatch).run(driver, 'history')
 
 
 def test_engine_problems_are_reported(tmp_path, monkeypatch, driver):

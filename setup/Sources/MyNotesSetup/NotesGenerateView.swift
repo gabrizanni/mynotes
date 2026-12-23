@@ -140,7 +140,7 @@ struct NotesGenerateView: View {
             }
             Spacer(minLength: 0)
             if saved.kind != .runningElsewhere { Button("Dettagli") { showsSaved = true }.accessibilityLabel("Dettagli del lavoro già salvato") }
-            if let document = saved.documents.first { Button(saved.kind == .awaitingApproval ? "Apri anteprima" : "Apri Word") { capture.openFile(document.path) } }
+            if let document = saved.documents.first { NotesOpenButton(document: document, preview: saved.kind == .awaitingApproval, capture: capture) }
         }
     }
 
@@ -228,7 +228,7 @@ struct NotesGenerateView: View {
         case .regenerate:
             return "Serve una nuova generazione completa con \(writer), che usa altra quota del tuo abbonamento. Gli appunti e i tentativi precedenti restano salvati."
         case .approve:
-            return "Le nuove lezioni entrano nel Word del corso. Prima viene salvata una copia della versione attuale."
+            return "Le nuove lezioni entrano nel Word del corso. Prima viene salvata una copia della versione attuale, che ritrovi nella Cronologia appunti del corso."
         case .interrupt:
             return "Ciò che è già salvato resta. Se l’agente sta ancora scrivendo, la sua risposta va persa e per finire può servire una nuova generazione."
         }
@@ -306,7 +306,7 @@ struct NotesOutcomeView: View {
                     if index == 0 { open(document).buttonStyle(.borderedProminent) } else { open(document).buttonStyle(.bordered) }
                     Text(document.title).font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Mostra nel Finder") { capture.revealFile(document.path) }.buttonStyle(.link)
+                    if outcome.kind != .awaitingApproval { Button("Mostra nel Finder") { capture.revealFile(document.path) }.buttonStyle(.link) }
                 }
             }
             if !outcome.points.isEmpty {
@@ -327,8 +327,7 @@ struct NotesOutcomeView: View {
         }
     }
     private func open(_ document: NotesDocument) -> some View {
-        Button(outcome.kind == .awaitingApproval ? "Apri anteprima" : "Apri Word") { capture.openFile(document.path) }
-            .accessibilityLabel((outcome.kind == .awaitingApproval ? "Apri " : "Apri Word: ") + document.title)
+        NotesOpenButton(document: document, preview: outcome.kind == .awaitingApproval, capture: capture)
     }
     private func list(_ points: ArraySlice<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -339,6 +338,18 @@ struct NotesOutcomeView: View {
                 }.font(.callout)
             }
         }
+    }
+}
+
+/// A preview opens as a read-only copy: the engine publishes exactly the file it checked.
+private struct NotesOpenButton: View {
+    let document: NotesDocument
+    let preview: Bool
+    let capture: CaptureModel
+    var body: some View {
+        Button(preview ? "Apri anteprima" : "Apri Word") {
+            capture.openFile(preview ? (try? NotesPreview.copy(document.path, named: document.title).path) ?? document.path : document.path)
+        }.accessibilityLabel((preview ? "Apri " : "Apri Word: ") + document.title)
     }
 }
 

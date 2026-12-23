@@ -12,10 +12,7 @@ struct NotesCommandReply<Value: Decodable & Sendable>: Decodable, Sendable { var
 
 struct NotesModelChoice: Decodable, Equatable, Sendable {
     var provider: String?; var model: String?; var effort: String?
-    var label: String {
-        let agent = provider.map { ["claude": "Claude", "codex": "Codex", "agy": "Antigravity", "gemini": "Gemini"][$0] ?? $0 }
-        return [agent, model, effort].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
+    var label: String { ModelRoleSelection(provider: provider ?? "", model: model ?? "", effort: effort ?? "").summary }
 }
 
 /// One warning or point to review, exactly as the engine words it.

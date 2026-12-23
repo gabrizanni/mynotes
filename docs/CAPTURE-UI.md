@@ -47,6 +47,18 @@ cartelle del corso.
   corso contiene testo modificato, resta com'è e i nuovi appunti sono in un Word
   separato.
 
+### Cronologia appunti
+
+Con un corso selezionato, **Cronologia appunti** elenca le copie del Word che il
+motore salva prima di ogni modifica, dalla più recente, con data, motivo e
+lezioni contenute. **Annulla l'ultimo aggiornamento…** e **Ripristina…** chiedono
+conferma e salvano prima la versione attuale, quindi anche un ripristino si può
+annullare. Se il Word è cambiato dopo l'ultimo aggiornamento, l'annullamento si
+ferma senza toccarlo. **Apri copia** apre un duplicato in sola lettura: le copie
+salvate restano intatte.
+
+### Collegamento al motore
+
 L'app usa `mynotes serve --stdio` ([SERVE.md](SERVE.md)) con un processo breve per
 richiesta: i lavori restano registrati nel workspace, quindi non serve tenere
 aperta una connessione. Solo la preparazione locale delle fonti usa

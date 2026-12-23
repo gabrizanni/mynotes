@@ -140,7 +140,7 @@ def compile_driver(folder: Path, driver: str, *sources: str) -> Path:
     path, binary = folder / 'Driver.swift', folder / 'driver'
     path.write_text(driver)
     built = subprocess.run(['swiftc', '-parse-as-library', '-swift-version', '5', '-target', 'arm64-apple-macosx14.0',
-                            '-module-cache-path', str(folder / 'cache'), *(str(SOURCES / name) for name in ('CaptureDashboard.swift', 'WorkspaceModels.swift', *sources)),
+                            '-module-cache-path', str(folder / 'cache'), *(str(SOURCES / name) for name in ('CaptureDashboard.swift', 'WorkspaceModels.swift', 'ModelChoices.swift', 'ModelRoles.swift', *sources)),
                             str(path), '-o', str(binary)], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
     assert 'warning:' not in built.stderr, built.stderr
