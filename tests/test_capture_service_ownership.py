@@ -223,7 +223,7 @@ def test_this_workspaces_own_recording_is_never_interrupted(store, mac, tmp_path
     (enabled_for if wanted else disabled_for)(mac, store)
 
 
-@pytest.mark.parametrize("moment", ["bootout", "bootstrap"])
+@pytest.mark.parametrize("moment", ["after the check", "bootout", "bootstrap"])
 def test_two_workspaces_enabled_together_from_different_homes_leave_one_recorder(store, mac, tmp_path, monkeypatch, moment):
     other = another(tmp_path)
     refused = []
@@ -236,6 +236,9 @@ def test_two_workspaces_enabled_together_from_different_homes_leave_one_recorder
             refused.append(str(error.value))
 
     mac.meanwhile[moment] = second
+    app = capture.app_path()
+    # Asked once the owner is checked and before the plist is written.
+    monkeypatch.setattr(capture, "app_path", lambda: mac.meanwhile.pop("after the check", lambda: None)() or app)
     enabled_for(mac, store)
     assert len(refused) == 1 and mac.actions == ["bootout", "bootstrap"]
     assert other.config()["enabled"] is False
