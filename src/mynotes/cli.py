@@ -84,14 +84,14 @@ def _load_json(path: str) -> dict[str, Any]:
     return payload
 
 
-def _write_directories(configuration: dict[str, Any]) -> None:
+def _write_directories(configuration: dict[str, Any], output=None) -> None:
     directories = list(configured_directories(configuration))
     if not directories:
-        print("No configured external directories to create.")
+        print("No configured external directories to create.", file=output)
         return
-    print("Creating configured directories:")
+    print("Creating configured directories:", file=output)
     for directory in directories:
-        print(f"- {directory}")
+        print(f"- {directory}", file=output)
         directory.mkdir(parents=True, exist_ok=True)
 
 
@@ -663,7 +663,7 @@ def _course(arguments: argparse.Namespace) -> int:
     # A course revision, checked under the settings lock, is more precise than the whole file.
     saved = store.update(edit, expected_configuration=configuration if revision is None else None)
     if arguments.create_missing_dirs:
-        _write_directories(saved)
+        _write_directories(saved, None if revision is None else sys.stderr)  # With a revision, stdout is one JSON object.
     if revision is not None:
         stored = saved["courses"][edited["position"]]
         print(json.dumps({"status": "SAVED", "code": stored["code"], "revision": fingerprint(stored)}, ensure_ascii=False))

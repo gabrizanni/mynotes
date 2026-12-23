@@ -4,7 +4,7 @@ import json
 import pytest
 
 from mynotes.cli import main
-from mynotes.configuration import course_template
+from mynotes.configuration import ConfigurationStore, course_template
 from mynotes.workspace import Workspace
 from serve_helpers import COURSE, Client, build_workspace, environment
 
@@ -109,3 +109,40 @@ def test_the_revisions_are_never_stored(workspace, tmp_path, capsys):
     exit_code, output = edit(workspace, tmp_path, capsys, "QNT9", {"code": "QNT10"}, "--expected-revision", revision)
     assert exit_code == 0 and json.loads(output)["code"] == "QNT10"
     assert "courseRevisions" not in json.loads(workspace.configuration_path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("other,revised,refused", [
+    ("QNT9", True, "COURSE_CONFLICT"), ("OPS7", True, None), ("OPS7", False, "CONFIGURATION_CONFLICT")],
+    ids=["same course", "another course", "no revision"])
+def test_a_save_that_lands_after_the_settings_were_read(workspace, tmp_path, capsys, monkeypatch, other, revised, refused):
+    """The other client saves between this command's read and its own save, so only a check under the lock sees it."""
+    revision = revisions(workspace, capsys)["QNT9"]
+    update, meanwhile = ConfigurationStore.update, []
+
+    def late(store, transform, **options):
+        if not meanwhile:
+            meanwhile.append(other)
+            update(store, lambda current: {**current, "courses": [
+                {**course, "assessment": "Saved meanwhile"} if course["code"] == other else course for course in current["courses"]]})
+        return update(store, transform, **options)
+
+    monkeypatch.setattr(ConfigurationStore, "update", late)
+    options = ("--expected-revision", revision) if revised else ()
+    exit_code, output = edit(workspace, tmp_path, capsys, "QNT9", {"name": "Methods"}, *options)
+    assert meanwhile == [other]
+    saved = {course["code"]: course for course in workspace.configuration_store().load()["courses"]}
+    assert saved[other]["assessment"] == "Saved meanwhile"
+    assert saved["QNT9"]["name"] == ("QNT9" if refused else "Methods")
+    assert (exit_code != 0 and refused in output) if refused else exit_code == 0
+
+
+def test_creating_folders_leaves_the_answer_readable(workspace, tmp_path, capsys):
+    folder = tmp_path / "course folder"
+    file = tmp_path / "patch.json"
+    file.write_text(json.dumps({"folders": {"materials": str(folder)}}), encoding="utf-8")
+    revision = revisions(workspace, capsys)["QNT9"]
+    assert main(["course", "edit", "QNT9", "--workspace", str(workspace.root), "--file", str(file),
+                 "--expected-revision", revision, "--create-missing-dirs"]) == 0
+    printed = capsys.readouterr()
+    assert json.loads(printed.out) == {"status": "SAVED", "code": "QNT9", "revision": revisions(workspace, capsys)["QNT9"]}
+    assert folder.is_dir() and str(folder) in printed.err
