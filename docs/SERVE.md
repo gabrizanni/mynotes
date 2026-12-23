@@ -77,6 +77,38 @@ passed as `--flag=value`, so a value that starts with `-` (a file named
 backup) and each key and value of an `object<string>` parameter
 (`--flag KEY VALUE`) cannot start with `-`: the call gets `-32602`.
 
+## Saving without losing another change
+
+Two windows, the CLI or the assistant can edit the same settings. Read, change
+and save with the revision you read; a stale save is refused and writes
+nothing.
+
+| Save | Revision to send as `expectedRevision` | Where to read it | Refused with |
+| --- | --- | --- | --- |
+| `course.edit` | optional | `config.get` (or the `config` topic): `data.courseRevisions[CODE]` | `COURSE_CONFLICT: ...` |
+| `memory.update`, `memory.reset` | required | `memory.show`: `data.revision` | `MEMORY_CONFLICT: ...` |
+| `preferences.saveModels` | required | `preferences.get`: `data.revision` | `CONFIGURATION_CONFLICT: ...` |
+
+A refusal is error `-32001` whose `message` starts with the word above. Keep
+what the user typed, read again, apply it again and save.
+
+`course.edit` merges: top-level fields of `course` replace the saved ones,
+objects such as `style` and `folders` are merged key by key, and new
+`persistent_instructions` are added to the saved ones. A client that sends back
+the whole record it read therefore also writes every field it did not change:
+without `expectedRevision` it silently undoes a change made since. Send
+`expectedRevision`, or only the changed fields. A course revision covers that
+course only, so an edit to another course or to the model choices does not
+refuse the save.
+
+- With `expectedRevision`: `{exitCode: 0, data: {status: "SAVED", code,
+  revision}}`; `revision` is the one to send with the next save.
+- Without it, as before: `{exitCode: 0, data: null, text}`.
+
+`courseRevisions` is computed on every read and is not part of the saved
+settings. The CLI has the same check: `mynotes config show --json`, then
+`mynotes course edit CODE --file course.json --expected-revision REVISION`.
+
 ## Errors
 
 | Code | Meaning | `data` |
@@ -356,10 +388,10 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.sync` | job | `ifDue`?: boolean<br>`source`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture sync` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
-| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show` | — | -32602, -32001 |
+| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
-| `course.edit` | slow | `code`: string<br>`course`: json | `{exitCode, data}` of `mynotes course edit` | — | -32602, -32001 |
+| `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
 | `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
