@@ -29,6 +29,34 @@
       ]
     },
     {
+      "id": "gemini-hydrogen-4-high",
+      "provider": "agy",
+      "label": "Gemini 4 Hydrogen High",
+      "model": "gemini-4-hydrogen-high",
+      "default_effort": "high",
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "id": "gemini-hydrogen-4-medium",
+      "provider": "agy",
+      "label": "Gemini 4 Hydrogen Medium",
+      "model": "gemini-4-hydrogen-medium",
+      "default_effort": "medium",
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
       "id": "gpt-terra-high",
       "provider": "codex",
       "label": "GPT-6.1 Terra High",

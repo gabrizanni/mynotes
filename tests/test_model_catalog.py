@@ -27,7 +27,7 @@ def report(entries=None):
 
 def test_presets_are_shortcuts_not_phantom_models(tmp_path, monkeypatch):
     monkeypatch.setattr(discovery,'discover',lambda *_:report())
-    for provider, labels in [('codex',['GPT-6.1 Terra High']),('agy',['Gemini Flash 3.8 High','Gemini Flash 3.8 Medium']),('claude',[])]:
+    for provider, labels in [('codex',['GPT-6.1 Terra High']),('agy',['Gemini Flash 3.8 High','Gemini Flash 3.8 Medium','Gemini 4 Hydrogen High','Gemini 4 Hydrogen Medium']),('claude',[])]:
         result=models.catalog(provider,refresh=True)
         assert [p['label'] for p in result['presets']]==labels
         assert all(c['provider']==provider for c in result['choices'])
