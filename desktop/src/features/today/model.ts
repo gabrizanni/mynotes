@@ -116,7 +116,7 @@ export interface TodayNotes {
   word: CourseWord;
 }
 
-export type SetupItemId = "profile" | "schedule" | "microphone" | "automatic";
+export type SetupItemId = "course" | "profile" | "schedule" | "microphone" | "automatic";
 
 export interface SetupItem {
   id: SetupItemId;
@@ -459,6 +459,8 @@ export function deriveToday(input: TodayInput): TodayModel {
   // Finish setup -------------------------------------------------------------------------------
   const completed = new Set(config?.onboarding.completed_groups ?? []);
   const setup: SetupItem[] = [
+    // Everything else belongs to a course: listed only until there is one.
+    ...(config?.courses?.length === 0 ? [{ id: "course" as const, done: false, target: { name: "new-course" as const, step: "course" as const } }] : []),
     { id: "profile", done: completed.has("personal"), target: { name: "settings", section: "profile" } },
     { id: "schedule", done: Boolean(dashboard?.configured && dashboard.sources.length > 0), target: { name: "settings", section: "calendars" } },
     { id: "microphone", done: runtime?.microphonePermission === "AUTHORIZED", target: { name: "settings", section: "recording" } },

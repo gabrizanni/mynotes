@@ -75,6 +75,7 @@ export const today: Messages["today"] = {
   finishSetup: {
     title: "Completa la configurazione",
     progress: (done: number, total: number) => `${done} di ${total} completati`,
+    course: "Aggiungi il tuo primo corso",
     profile: "Racconta a MyNotes cosa studi",
     schedule: "Aggiungi l'orario delle lezioni",
     microphone: "Prova il microfono",

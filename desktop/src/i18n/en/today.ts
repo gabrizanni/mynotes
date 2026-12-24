@@ -74,6 +74,7 @@ export const today = {
   finishSetup: {
     title: "Finish setup",
     progress: (done: number, total: number) => `${done} of ${total} done`,
+    course: "Add your first course",
     profile: "Tell MyNotes what you study",
     schedule: "Add your class schedule",
     microphone: "Test your microphone",

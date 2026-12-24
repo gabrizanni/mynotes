@@ -277,4 +277,14 @@ describe("Today view-model", () => {
     expect(model.needsYou.map((item) => item.target)).toEqual([{ name: "lesson", id: model.needsYou[0]?.lesson.lectureId }, { name: "lesson", id: "DIRCOM-L02" }]);
     expect(model.setup.filter((item) => !item.done).map((item) => item.id)).toEqual(["profile"]);
   });
+
+  it("proposes the first course, before everything else, only while there is none", async () => {
+    const { app } = mockApp("default", { now: new Date("2026-11-26T09:42:00Z") });
+    await loadAll(app);
+    const { config } = app.store.getState().config;
+    const setup = (courses: NonNullable<typeof config>["courses"]) =>
+      deriveToday({ dashboard: null, queue: null, library: null, config: config && { ...config, courses }, jobs: [], now: new Date() }).setup;
+    expect(setup([])[0]).toEqual({ id: "course", done: false, target: { name: "new-course", step: "course" } });
+    expect(setup(config?.courses ?? []).some((item) => item.id === "course")).toBe(false);
+  });
 });
