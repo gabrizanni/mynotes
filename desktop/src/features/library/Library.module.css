@@ -1,3 +1,7 @@
+.away {
+  margin-bottom: var(--space-4);
+}
+
 /* ---------- Filters ---------- */
 
 .filters {

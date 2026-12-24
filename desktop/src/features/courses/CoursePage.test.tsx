@@ -440,6 +440,15 @@ describe("Files tab", () => {
     expect(app.store.getState().ui.route).toMatchObject({ name: "library", unassigned: true });
   });
 
+  it("never says that a folder of files it cannot read is empty", async () => {
+    const recordings_found = { folder: "~/Audio", total: 0, by_course: {}, unknown: 0, unsupported: { ".dss": 2, ".dvf": 1 } };
+    const answers = { "course.link": () => ({ exitCode: 0, data: { status: "READY", saved: false, recordings_found, connections: { materials: MINE.materials, recordings: "~/Audio" } } }) };
+    const { user } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella delle registrazioni" }));
+    expect(await screen.findByText("MyNotes non legge 3 file audio di questa cartella (.dss, .dvf): convertili in M4A o MP3.")).toBeTruthy();
+    expect(screen.queryByText(/non ci sono ancora registrazioni/)).toBeNull();
+  });
+
   it("goes on in a Word the student has, and says where the lessons written so far stay", async () => {
     const { user, sent, toasts } = await renderWith(files, "course", "it");
     await user.click(await screen.findByRole("button", { name: "Cambia il Word del corso" }));

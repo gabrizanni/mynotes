@@ -11,7 +11,7 @@ import { useActions, useRpc } from "../../state";
 import { usePathDrop } from "../library/usePathDrop";
 import { useWhy } from "../useWhy";
 import { pickFiles, pickFolder, revealPath } from "../lesson/platform";
-import { linkedWord, linkedWordWords } from "./linkedWord";
+import { linkedWord, linkedWordWords, unreadWords } from "./linkedWord";
 import { RestoreWord } from "./RestoreWord";
 import { courseFiles, FILE_ROWS, fileName, lessonAttachments, linkPreview, PREVIEW_FILES, type CoursesInput, type FileRow, type LinkPreview } from "./model";
 import styles from "./Courses.module.css";
@@ -256,10 +256,11 @@ function ProposalFacts({ proposal: { row, result }, code, name, saved, named }: 
   if (folder && (row === "recordings" || folder !== saved.recordings)) {
     const mine = heard?.byCourse[code] ?? 0;
     const others = Object.values(heard?.byCourse ?? {}).reduce((sum, count) => sum + count, 0) - mine;
+    const unread = unreadWords(t, heard?.unsupported);
     facts.push({
       icon: Mic,
       text: f.recordingsIn(folder),
-      more: heard ? [f.heard(heard.total, mine, others, heard.unknown), heard.unknown > 0 && f.heardUnknown(name)].filter(Boolean).join(" ") : undefined,
+      more: heard ? [!(unread && heard.total === 0) && f.heard(heard.total, mine, others, heard.unknown), heard.unknown > 0 && f.heardUnknown(name), unread].filter(Boolean).join(" ") : undefined,
     });
   }
   if (notebook && (row === "notes_file" || notebook.path !== saved.notes_file)) {
