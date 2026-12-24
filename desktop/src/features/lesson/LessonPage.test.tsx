@@ -118,6 +118,8 @@ describe("a lesson whose number changed", () => {
       transcripts.push({ id: "tother", path: "/srv/txt/office hours.txt", title: "office hours.txt", status: "COMPLETED", course_code: "STAT", created_at: "2026-11-26T11:00:00Z" });
       Object.assign(lesson("STAT", 7), { revision_required: true, transcript_ids: ["tstat07", "tother"] });
     });
+    // The number is the one it always had: it is only the text that is not decided.
+    expect(screen.getByRole("region", { name: "Choose the transcript" }).textContent).toMatch(/more than one transcript.+the others are kept/);
     await user.click(screen.getByRole("radio", { name: /office hours/ }));
     await user.click(screen.getByRole("button", { name: "Confirm this transcript" }));
     await waitFor(() => expect(sent("library.editLesson")).toEqual([{ edit: { action: "review-sources", id: find("STAT", 7).id, transcript: "tother" } }]));

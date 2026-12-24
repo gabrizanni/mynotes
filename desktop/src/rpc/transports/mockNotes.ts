@@ -8,13 +8,16 @@
  *   `resume` continues a paused batch and `regenerate` starts a new one; both always complete.
  * - `job.cancel` stops a running job (`cancelled`, progress kept); `stop` says what going on costs.
  * - `transcription.run` transcribes for a while, then adds the transcript to the library.
- * - `notes.plan` and `library.transcript` answer for the lessons actually asked.
+ * - `notes.plan` and `library.transcript` answer for the lessons actually asked: the plan leaves out
+ *   those that the library says are in the Word, and names the agent of the saved preferences.
+ * - `course.restoreWord` is a job that puts back the Word of the lessons the library says it lost.
  * - `notes.publish` is a job, as on the server: `job.finished` carries `notes.publish.result.json`.
  *   It takes the candidate of a run that waits for approval, whole and once (course_update.py).
  */
-import { lectureIdOf } from "../lessons";
+import { isTranscribed, lectureIdOf, recordingsOf } from "../lessons";
+import type { Library, LibraryLesson } from "../schema";
 import type { Json } from "./fixtures";
-import type { JsonObject, MockJobs } from "./mockJobs";
+import type { JsonObject, MockJobs, QuickOutcome } from "./mockJobs";
 
 export interface NotesMockContext {
   state: Map<string, Json>;
@@ -174,6 +177,14 @@ export function createNotesMock(ctx: NotesMockContext) {
     return ref;
   };
 
+  /** cli._plan_preparation: what a run would stop at, or that the lesson's files are still to be read. */
+  const blockOf = (lectureId: string, lesson: LibraryLesson | undefined, library: Library | null): JsonObject => {
+    const number = lesson?.number ?? Number(lectureId.split("-L").pop());
+    if (lesson?.revision_required) return { lecture_id: lectureId, code: "AMBIGUOUS_TRANSCRIPT", reason: `La lezione ${number} ha più trascrizioni. Apri la lezione e scegli quale usare per gli appunti.` };
+    if (!lesson || !isTranscribed(lesson, recordingsOf(lesson, library))) return { lecture_id: lectureId, code: "MISSING_TRANSCRIPT", reason: `La lezione ${number} non ha ancora una trascrizione. Trascrivi il suo audio, oppure aggiungi il testo che hai già.` };
+    return { lecture_id: lectureId, code: "NOT_READ_YET", reason: `Le fonti della lezione ${number} saranno lette quando scrivi gli appunti.` };
+  };
+
   const plan = (params: unknown): Json => {
     const request = asParams(params);
     const course = str(request.course) ?? "";
@@ -181,12 +192,27 @@ export function createNotesMock(ctx: NotesMockContext) {
     const data = isObject(fixture) && isObject(fixture.data) ? fixture.data : {};
     const gathered = isObject(data.sources) ? data.sources : {};
     const lectures = (str(request.lessons) ?? "").split(",").filter(Boolean).map((n) => `${course}-L${n.padStart(2, "0")}`);
-    const common: JsonObject = { ...data, course_code: course, lectures };
+    const listed = ctx.state.get("library.list");
+    const library = isObject(listed) && isObject(listed.data) ? (listed.data as unknown as Library) : null;
+    const rowOf = (lectureId: string): LibraryLesson | undefined => library?.lessons?.find((row) => !row.hidden && lectureIdOf(row.course ?? null, row.number ?? null) === lectureId);
+    const done = request.regenerate === true || request.resume ? [] : lectures.filter((lectureId) => rowOf(lectureId)?.in_course_word);
+    const saved = ctx.state.get("preferences.get");
+    const effective = isObject(saved) && isObject(saved.data) && isObject(saved.data.effective) ? saved.data.effective : {};
+    const left = lectures.filter((lectureId) => !done.includes(lectureId));
+    const common: JsonObject = {
+      ...data,
+      course_code: course,
+      requested_lectures: lectures,
+      lectures: left.length > 0 ? left : lectures,
+      already_in_word: done,
+      rewritten: [],
+      requested_model: effective.notes ?? null,
+    };
     // One lesson whose files are not gathered yet holds back what the engine says of the others.
-    const pending = lectures.filter((lectureId) => !gathered[lectureId]);
-    if (pending.length === 0) return { exitCode: 0, data: { ...common, sources: Object.fromEntries(lectures.map((lectureId) => [lectureId, gathered[lectureId] ?? null])) } };
+    const pending = left.filter((lectureId) => !gathered[lectureId]);
+    if (pending.length === 0) return { exitCode: 0, data: { ...common, sources: Object.fromEntries(left.flatMap((lectureId) => (gathered[lectureId] ? [[lectureId, gathered[lectureId]]] : []))) } };
     delete common.sources;
-    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => ({ lecture_id: lectureId, reason: `Prepare ${lectureId} before batch generation` })) } };
+    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => blockOf(lectureId, rowOf(lectureId), library)) } };
   };
 
   // The server reads the file it has on record for the lesson; the fixture's file stands in for it.
@@ -220,9 +246,24 @@ export function createNotesMock(ctx: NotesMockContext) {
     });
   };
 
+  const restoreWord = (params: unknown): Json => {
+    const code = str(asParams(params).code) ?? "";
+    return ctx.jobs.quick("course.restoreWord", { code }, (): QuickOutcome => {
+      const listed = ctx.state.get("library.list");
+      const data = isObject(listed) && isObject(listed.data) ? listed.data : {};
+      const lost = (Array.isArray(data.lessons) ? data.lessons : []).filter((row): row is JsonObject => isObject(row) && row.course === code && row.can_restore_word === true);
+      if (lost.length === 0) return { exitCode: 2, data: { status: "NOTHING_TO_RESTORE", message: "MyNotes non ha una copia di questo Word.", output: null } };
+      const output = `~/Documents/MyNotes/${code}/${code}.docx`;
+      for (const row of lost) Object.assign(row, { course_word: output, can_restore_word: false });
+      ctx.emit("library.changed", data);
+      return { exitCode: 0, data: { status: "RESTORED", message: "Il Word è di nuovo al suo posto, dalla copia del 25 novembre.", output, copy_date: "2026-11-25T18:04:00Z", lectures: lost.map((row) => lectureIdOf(code, Number(row.number))), added: [], not_restored: [] } };
+    });
+  };
+
   return {
     handlers: {
       "notes.run": runNotes,
+      "course.restoreWord": restoreWord,
       "notes.plan": plan,
       "job.cancel": cancel,
       "transcription.run": transcribe,

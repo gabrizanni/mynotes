@@ -29,6 +29,8 @@ const JOB_TIMEOUT_MS: Readonly<Record<JobMethod, number>> = {
   "capture.sync": 120_000,
   "capture.enable": 60_000,
   "capture.disable": 60_000,
+  // It may build the Word of a whole course.
+  "course.restoreWord": 600_000,
   // A whole recording comes down from the cloud.
   "library.download": 1_800_000,
   "models.refresh": 60_000,

@@ -44,6 +44,10 @@ export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
       completedToast({ ...ctx, openWord: () => ctx.openWord({ path: ended.word ?? null, missing: false }) });
       return;
     }
+    if (outcome.kind === "unchanged") {
+      ctx.actions.ui.toast({ message: outcomeWords(ctx.t, ctx.lang, outcome, ctx).headline, tone: "neutral", action: { label: ctx.t.lesson.outcome.openInWord, run: () => ctx.openWord({ path: ended.word ?? null, missing: false }) } });
+      return;
+    }
     ctx.actions.ui.toast({
       message: outcomeWords(ctx.t, ctx.lang, outcome, ctx).headline,
       tone: outcome.tone === "danger" ? "danger" : "warning",

@@ -104,9 +104,16 @@ describe("the course Word", () => {
     const moved = row(3, { in_course_word: true, notes_updated_at: null, course_word: null });
     const none = row(4, { in_course_word: false, notes_updated_at: null, course_word: null });
     expect(courseWord("STAT", { library: library(old, current, moved, none), config, jobs: [] })).toEqual({ path: "/srv/new.docx", missing: false });
-    expect(courseWord("STAT", { library: library(moved, none), config, jobs: [] })).toEqual({ path: null, missing: true });
+    expect(courseWord("STAT", { library: library(moved, none), config, jobs: [] })).toEqual({ path: null, missing: true, restorable: false });
     for (const lessons of [[none], [row(5, {})]]) expect(courseWord("STAT", { library: library(...lessons), config, jobs: [] })).toEqual({ path: linked, missing: false });
     expect(courseWord("MICRO", { library: library(current), config, jobs: [] })).toEqual({ path: null, missing: false });
+  });
+
+  it("can be put back only when the engine kept what it takes, and only while it is gone", () => {
+    const gone = (number: number, can: boolean) => row(number, { in_course_word: true, notes_updated_at: null, course_word: null, can_restore_word: can });
+    expect(courseWord("STAT", { library: library(gone(3, false), gone(4, true)), config, jobs: [] })).toEqual({ path: null, missing: true, restorable: true });
+    const back = row(4, { in_course_word: true, notes_updated_at: null, course_word: "/srv/back.docx", can_restore_word: true });
+    expect(courseWord("STAT", { library: library(back), config, jobs: [] })).toEqual({ path: "/srv/back.docx", missing: false });
   });
 
   it("is where this app's newest job put the notes, for a lesson the library does not list", () => {

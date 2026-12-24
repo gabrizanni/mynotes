@@ -786,7 +786,7 @@ export function readySummary(record: OnboardingRecord, backend: BackendProgress,
     if (stepState(record, backend, step) !== "done") return { step, state: "later" };
     if (step !== "first-notes" || !firstNotes) return { step, state: "done" };
     const outcome = outcomeOf(firstNotes)?.kind;
-    return { step, state: !outcome ? "running" : outcome === "completed" || outcome === "warnings" ? "done" : "later" };
+    return { step, state: !outcome ? "running" : outcome === "completed" || outcome === "warnings" || outcome === "unchanged" ? "done" : "later" };
   });
 }
 

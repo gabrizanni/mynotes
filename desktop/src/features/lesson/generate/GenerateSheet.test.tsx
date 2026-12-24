@@ -207,3 +207,215 @@ describe("lessons that already have their notes", () => {
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "6", quality: "standard", regenerate: true }]));
   });
 });
+
+/** `notes.plan` as the engine answers it for these lessons, with `change`. */
+const planOf = (change: Record<string, unknown>) => (raw: unknown) => {
+  const { course, lessons } = raw as { course: string; lessons: string };
+  const requested = lessons.split(",").map((number) => `${course}-L${number.padStart(2, "0")}`);
+  return { exitCode: 0, data: { status: "PLANNED", course_code: course, lectures: requested, requested_lectures: requested, already_in_word: [], rewritten: [], requested_model: { provider: "codex", model: "gpt-x", effort: "high" }, ...change } };
+};
+/** A run that ended with `data`; a job without `stop`. */
+const endedJob = (data: Record<string, unknown>, params: Record<string, unknown> = asked, state = "COMPLETED") => ({ ...doneJob(), params, state, exitCode: state === "COMPLETED" ? 0 : 2, result: { exitCode: state === "COMPLETED" ? 0 : 2, data } });
+
+describe("what the engine leaves out, or has ready", () => {
+  it("believes the plan over what the library last said", async () => {
+    const { run, user } = await openSheet({ lessons: [6, 7], answers: { "notes.plan": planOf({ already_in_word: ["STAT-L06"], lectures: ["STAT-L07"] }) } });
+    expect(await screen.findByText("Lesson 6 already has its notes and stays as it is. MyNotes writes only Lesson 7.")).toBeTruthy();
+    await user.click(await button("Generate notes"));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", quality: "standard" }]));
+  });
+
+  it("says why a lesson in the Word is written again, and asks before paying for it", async () => {
+    const why = "I file di questa lezione sono cambiati da quando è nel Word: viene riscritta con quelli di adesso.";
+    const rewritten = [{ lecture_id: "STAT-L07", code: "sources_changed", reason: why }];
+    const { run, user } = await openSheet({ lang: "it", answers: { "notes.plan": planOf({ rewritten }) } });
+    expect(await screen.findByText(why)).toBeTruthy();
+    await user.click(await button("Genera da capo…"));
+    const dialog = within(await question());
+    expect(dialog.getByText(new RegExp(why))).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await within(await question()).findByRole("button", { name: "Genera da capo" }));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", quality: "standard" }]));
+  });
+
+  it("puts notes that are written already in the Word at once, for nothing and as they were asked for", async () => {
+    const { run, user } = await openSheet({ answers: { "notes.plan": planOf({ saved_work: [{ batch_id: "b3", lectures: ["STAT-L07"], answer_saved: true }] }) } });
+    expect(await screen.findByText("It costs nothing: the notes are already written.")).toBeTruthy();
+    await user.click(await button("Put in the Word"));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7" }]));
+  });
+
+  it("stops calling it free once other choices are made", async () => {
+    const { run, user } = await openSheet({ answers: { "notes.plan": planOf({ saved_work: [{ batch_id: "b3", lectures: ["STAT-L07"], answer_saved: true }] }) } });
+    await button("Put in the Word");
+    await user.click(screen.getByRole("radio", { name: /Thorough/ }));
+    expect(screen.queryByText("It costs nothing: the notes are already written.")).toBeNull();
+    await user.click(await button("Generate notes"));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", quality: "approfondito" }]));
+  });
+
+  it("does not claim to have written what was in the Word already", async () => {
+    const { run, user } = await openSheet({ jobs: [endedJob({ status: "COMPLETED", batch_id: "b7", reused: true, already_in_word: ["STAT-L07"], requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"] })], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findByText("Lesson 7 was already in the Word: nothing changed.")).toBeTruthy();
+    expect(screen.queryByText("Lesson 7 is in your course notes.")).toBeNull();
+    expect(await button("Open in Word")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo this update…" })).toBeNull();
+    await user.click(await button("Write from scratch…"));
+    await user.click(await within(await question()).findByRole("button", { name: "Write from scratch" }));
+    await waitFor(() => expect(started(run)).toEqual([{ ...asked, regenerate: true }]));
+  });
+
+  it("tells the lessons it wrote from the ones it left", async () => {
+    await openSheet({ lessons: [6, 7], jobs: [endedJob({ status: "COMPLETED", batch_id: "b7", already_in_word: ["STAT-L06"], requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L07"] }, { ...asked, lessons: "6,7" })], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findByText("Lesson 7 is in your course notes.")).toBeTruthy();
+    expect(screen.getByText("Lesson 6 was already in the Word and stays as it was.")).toBeTruthy();
+  });
+
+  it("offers the answer that is ready for nothing, and the new choices for a request", async () => {
+    const ready = stop("earlier_answer", "resume", "free");
+    const { run, user } = await openSheet({ jobs: [stoppedJob(ready)] });
+    await user.click(await button("Write from scratch…"));
+    await user.click(await within(await question()).findByRole("button", { name: "Cancel" }));
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await button("Use the one that's ready"));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
+  });
+
+  it("resumes a batch with the batch's own lessons, not with all that were asked", async () => {
+    const reason = { ...stop("word_failed", "resume", "free"), batch_id: "b3", lectures: ["STAT-L06"] };
+    const { run, user } = await openSheet({ lessons: [6, 7], jobs: [{ ...stoppedJob(reason), params: { ...asked, lessons: "6,7" } }] });
+    await user.click(await button("Resume"));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "6", resume: "b3" }]));
+  });
+});
+
+describe("who writes", () => {
+  const catalog = (params: unknown) => ({ exitCode: 0, data: { provider: (params as { provider: string }).provider, status: "stale", schema_version: 2, message: null, fetched_at: null, source: "codex", choices: [{ id: "gpt-x", model: "gpt-x", provider: "codex", label: "GPT X", default_effort: "high", supported_efforts: ["high"], availability: "listed", selectable: true }] } });
+
+  it("is the agent and model the engine would start now, not the ones this screen knew", async () => {
+    const { user } = await openSheet({ jobs: [stoppedJob(stop("offline", "resume", "one_request"))], answers: { "notes.plan": planOf({}), "models.catalog": catalog } });
+    await user.click(await button("Resume"));
+    expect(await within(await question()).findByText(/Resuming uses one request of your Codex subscription.+Codex writes them with GPT X \(Deep\)\./)).toBeTruthy();
+  });
+
+  it("is read again at each question, with the very request that would start", async () => {
+    const plan = vi.fn(planOf({}));
+    const { user } = await openSheet({ jobs: [stoppedJob(stop("interrupted", "regenerate", "one_request"))], answers: { "notes.plan": plan, "models.catalog": catalog } });
+    for (const times of [1, 2]) {
+      await user.click(await button("Write from scratch…"));
+      await within(await question()).findByText(/GPT X/);
+      expect(plan).toHaveBeenCalledTimes(times);
+      expect(plan).toHaveBeenLastCalledWith({ ...asked, regenerate: true });
+      await user.click(within(await question()).getByRole("button", { name: "Cancel" }));
+    }
+  });
+
+  it("is named where the notes start, too", async () => {
+    await openSheet({ answers: { "notes.plan": planOf({}), "models.catalog": catalog } });
+    expect(await screen.findByText("Sends the transcript and selected slides to Codex, model GPT X (Deep).")).toBeTruthy();
+  });
+
+  it("can still be confirmed when the engine does not answer", async () => {
+    const { run, user } = await openSheet({
+      jobs: [stoppedJob(stop("offline", "resume", "one_request"))],
+      answers: {
+        "notes.plan": () => {
+          throw new Error("busy");
+        },
+      },
+    });
+    await user.click(await button("Resume"));
+    await user.click(await within(await question()).findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("a lesson that cannot be written yet", () => {
+  const row = (number: number, code: string, reason: string) => ({ lecture_id: `STAT-L0${number}`, code, reason });
+
+  it("does not stop for files that are only still to be read", async () => {
+    await openSheet({ answers: { "notes.plan": planOf({ status: "NEEDS_PREPARATION", lessons_needing_preparation: [row(7, "NOT_READ_YET", "Le fonti della lezione 7 saranno lette quando scrivi gli appunti.")] }) } });
+    expect(await button("Generate notes")).toBeTruthy();
+  });
+
+  it("transcribes only the lessons that miss it", async () => {
+    const { app, user } = await openSheet({
+      lessons: [6, 7],
+      answers: { "notes.plan": planOf({ status: "NEEDS_PREPARATION", lessons_needing_preparation: [row(6, "NOT_READ_YET", "…"), row(7, "MISSING_TRANSCRIPT", "La lezione 7 non ha ancora una trascrizione.")] }) },
+    });
+    const call = vi.spyOn(app.rpc, "call");
+    await user.click(await button("Transcribe now"));
+    await waitFor(() => expect(call.mock.calls.filter(([method]) => method === "transcription.run").map(([, params]) => params)).toEqual([{ lectureId: "STAT-L07" }]));
+  });
+
+  it("asks for a file when there is no audio to transcribe", async () => {
+    const { app, user } = await openSheet({
+      edit: ({ lesson }) => Object.assign(lesson("STAT", 7), { recording_ids: [], transcript_ids: [] }),
+      answers: { "notes.plan": planOf({ status: "NEEDS_PREPARATION", lessons_needing_preparation: [row(7, "MISSING_TRANSCRIPT", "…")] }) },
+    });
+    expect(screen.queryByRole("button", { name: "Transcribe now" })).toBeNull();
+    await user.click(await button("Add audio or text"));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "lesson", id: "STAT-L07" });
+  });
+
+  it("sends the student to choose between two texts, never to transcribe a third", async () => {
+    const why = "La lezione 7 ha più trascrizioni: «A», «B». Apri la lezione e scegli quale usare per gli appunti.";
+    const { app, user } = await openSheet({
+      lang: "it",
+      jobs: [endedJob({ status: "NEEDS_TRANSCRIPT", message: why, lessons_needing_preparation: [{ lecture_id: "STAT-L07", reason: "AMBIGUOUS_TRANSCRIPT", message: why }] }, asked, "FAILED")],
+      edit: ({ lesson }) => Object.assign(lesson("STAT", 7), { revision_required: true }),
+    });
+    expect(await screen.findByText(why)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Trascrivi ora" })).toBeNull();
+    await user.click(await button("Scegli la trascrizione"));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "lesson", id: "STAT-L07" });
+  });
+
+  const taken = () => ({
+    id: "j7", method: "lesson.process", params: { lectureId: "STAT-L07", audio: "/srv/new.m4a" }, state: "FAILED", startedAt: 1795684320, finishedAt: 1795684897, exitCode: 2,
+    result: { exitCode: 2, data: { status: "FAILED", message: "La lezione 7 ha già un altro testo.", transcription: { status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT" } } },
+  });
+
+  it("never replaces the text of a lesson without a yes, nor calls it a breakdown", async () => {
+    const { app, user } = await openSheet({ lang: "it", jobs: [taken()] });
+    const process = vi.spyOn(app.actions.jobs, "processLesson");
+    expect(await screen.findByText("La lezione 7 ha già un altro testo.")).toBeTruthy();
+    await user.click(await button("Usa il file nuovo…"));
+    expect(within(await question()).getByText(/prende il posto del testo di questa lezione, che MyNotes conserva/)).toBeTruthy();
+    expect(process).not.toHaveBeenCalled();
+    await user.click(await within(await question()).findByRole("button", { name: "Genera da capo" }));
+    await waitFor(() => expect(process).toHaveBeenCalledWith({ lectureId: "STAT-L07", audio: "/srv/new.m4a", regenerate: true }));
+  });
+
+  it("can go on with the text the lesson has", async () => {
+    const { user } = await openSheet({ jobs: [taken()] });
+    await user.click(await button("Use the text it has"));
+    expect(await button("Generate notes")).toBeTruthy();
+  });
+});
+
+describe("a course Word that is gone", () => {
+  const missing = (can: boolean) => ({ ...stop("course_word_missing", "resume", "free", "Non trovo più il Word del corso."), can_restore: can });
+
+  it("can be put back when the engine kept a copy, and then has the notes", async () => {
+    let back = false;
+    const gone = { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: null, can_restore_word: true };
+    const { user } = await openSheet({
+      simulate: true,
+      jobs: [stoppedJob(missing(true))],
+      edit: ({ lesson }) => Object.assign(lesson("STAT", 7), gone),
+      answers: { "library.list": () => (back ? { exitCode: 0, ...(libraryWith("generate", ({ lesson }) => Object.assign(lesson("STAT", 7), gone, { course_word: "/srv/STAT.docx", can_restore_word: false }))["library.list@generate"] as object) } : undefined), "course.restoreWord": () => { back = true; return undefined; } },
+    });
+    await user.click(await button("Put the Word back…"));
+    await user.click(within(await question()).getByRole("button", { name: "Put the Word back" }));
+    expect(await screen.findByText("The Word is back in its place, from the last copy MyNotes kept.")).toBeTruthy();
+    await user.click(within(await question()).getAllByRole("button", { name: "Close" }).at(-1) ?? document.body);
+    expect(await screen.findByText("Lesson 7 is in your course notes.")).toBeTruthy();
+  });
+
+  it("only goes on when there is no copy", async () => {
+    await openSheet({ jobs: [stoppedJob(missing(false))] });
+    expect(await button("Resume")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Put the Word back…" })).toBeNull();
+  });
+});

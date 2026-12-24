@@ -3,10 +3,12 @@
  * Fed by `job.list` and the `job.started` / `job.progress` / `job.finished` notifications, each
  * turned into the app's Job by rpc/jobs.ts.
  */
-import type { Job, MethodParams, NotificationParams } from "../../rpc";
-import { finishedFields, isoTime, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
+import type { Job, MethodParams, NotificationParams, WordRestore } from "../../rpc";
+import { RpcCode, RpcError } from "../../rpc/errors";
+import { finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
+import { refusalOf } from "../../rpc/outcome";
 import { failed, idle, loading, ready, type Load } from "../load";
-import { attempt } from "../result";
+import { attempt, fail, succeed, type ActionResult } from "../result";
 import type { SliceContext } from "../types";
 
 export interface StageTiming {
@@ -89,6 +91,10 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
       const { jobId } = await ctx.rpc.call("notes.run", params);
       return jobId;
     },
+    processLesson: async (params: MethodParams<"lesson.process">): Promise<string> => {
+      const { jobId } = await ctx.rpc.call("lesson.process", params);
+      return jobId;
+    },
     cancel: async (jobId: string) => {
       await ctx.rpc.call("job.cancel", { jobId });
     },
@@ -98,6 +104,15 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         settle(course);
         return data;
       }),
+    /** The course Word is not where it was: what MyNotes kept of it goes back in its place. `error`: the engine's own words, or "". */
+    bringBackWord: async (course: string): Promise<ActionResult<WordRestore>> => {
+      try {
+        return succeed((await runJob(ctx.rpc, "course.restoreWord", { code: course })).data);
+      } catch (error) {
+        const said = refusalOf(error)?.message ?? (error instanceof RpcError && error.code === RpcCode.CliError ? error.message : "");
+        return fail(typeof said === "string" ? said : "");
+      }
+    },
     restoreWord: (course: string, backupId: string) =>
       attempt(async () => {
         const { data } = await ctx.rpc.call("notes.restore", { backupId });

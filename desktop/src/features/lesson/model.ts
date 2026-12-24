@@ -120,7 +120,7 @@ export interface LessonNotes {
   readonly word: CourseWord;
 }
 
-const ADDED = new Set(["completed", "warnings"]);
+const ADDED = new Set(["completed", "warnings", "unchanged"]);
 
 /**
  * One lesson's notes, from the engine's own record of the course Word and this app's jobs. The
@@ -135,12 +135,12 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const added = outcome !== null && ADDED.has(outcome.kind);
   const finishedAt = backendDate(latest?.finishedAt);
   const undone = latest && wasTakenOut(latest, lesson, input.now) ? latest : null;
-  // The transcript a run was missing has come since: its answer is old.
-  const answered = outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library));
+  // The transcript a run was missing has come since, or the one to use was chosen: its answer is old.
+  const answered = (outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
   const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
   const job = undone || answered || newerWord ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
-  const word = published?.inWord ? { path: published.word, missing: published.word === null } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
+  const word = published?.inWord ? { path: published.word, missing: published.word === null, restorable: published.word === null && lesson.can_restore_word === true } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
   const kept = inWord && job !== null && outcome !== null && !broughtNotes(outcome);
   return {
     chip: job && !kept ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },

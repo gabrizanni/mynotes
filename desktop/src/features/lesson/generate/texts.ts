@@ -17,29 +17,40 @@ export interface OutcomeSubject {
   points?: number;
   /** Some of the new notes are in a Word of their own. */
   separate?: boolean;
+  /** "Lesson 3": asked for with the others, and left as they were in the Word. */
+  leftOut?: { lessons: string; count: number } | null;
 }
 
 const isStop = (t: Messages, kind: OutcomeKind): kind is StopKind => kind in t.lesson.outcome.stops;
 
-export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assistant, lessons, count, points = 0, separate = false }: OutcomeSubject): OutcomeWords {
+export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assistant, lessons, count, points = 0, separate = false, leftOut = null }: OutcomeSubject): OutcomeWords {
   const o = t.lesson.outcome;
   const { kind, message, cost } = outcome;
+  const left = leftOut && o.leftOut(leftOut.lessons, leftOut.count);
+  const told = lang === "it" ? message : null;
   if (isStop(t, kind)) {
     // The engine writes for a student who reads Italian; any other language has the app's own words, by cause.
-    if (message && lang === "it") return { headline: message, detail: separate ? o.separateWord : null };
-    if (kind === "wordMissing") return { headline: o.stops.wordMissing(), detail: separate ? o.wordMissingBody : o.wordMissingResume };
+    if (told) return { headline: told, detail: separate ? o.separateWord : null };
+    if (kind === "wordMissing") return { headline: o.stops.wordMissing(), detail: outcome.fix === "restoreWord" ? o.wordMissingRestore : separate ? o.wordMissingBody : o.wordMissingResume };
+    if (kind === "earlierAnswer") return { headline: o.stops.earlierAnswer(), detail: o.earlierBody };
     const say: (assistant: string) => string = o.stops[kind];
     return { headline: (kind === "needsReview" && message) || say(assistant), detail: cost && o.cost[cost] };
   }
   switch (kind) {
     case "completed":
-      return { headline: o.completed(lessons, count), detail: null };
+      return { headline: o.completed(lessons, count), detail: left };
     case "warnings":
-      return { headline: o.warnings(points || 1), detail: null };
+      return { headline: o.warnings(points || 1), detail: left };
+    case "unchanged":
+      return { headline: o.unchanged(lessons, count), detail: null };
     case "undone":
       return { headline: o.undone(lessons, count), detail: o.undoneBody };
     case "needsTranscript":
-      return { headline: o.needsTranscript(lessons, count), detail: null };
+      return { headline: told ?? o.needsTranscript(lessons, count), detail: null };
+    case "twoTexts":
+      return { headline: told ?? o.twoTexts(lessons, count), detail: null };
+    case "occupied":
+      return { headline: told ?? o.occupied(lessons), detail: null };
     case "awaitingApproval":
       return { headline: o.awaitingApproval, detail: o.awaitingApprovalBody };
     case "partial":

@@ -10,6 +10,7 @@ import {
   ANSWER_STATUSES,
   flowView,
   jobDetails,
+  latestNotesJob,
   missingTranscripts,
   normalizeLessonList,
   mayCost,
@@ -18,6 +19,7 @@ import {
   rewriteParams,
   STOP_CODES,
   runParams,
+  runScope,
   lessonWords,
   sourceChecklist,
   stageTimeline,
@@ -175,6 +177,42 @@ describe("going on", () => {
   it("writes again with the choices of the run that first asked", () => {
     const resumed = ended("FAILED", { status: "FAILED", batch_id: "b1" }, { id: "j2", params: { course: "STAT", lessons: "6,7", resume: "b1" } });
     expect(rewriteParams(resumed, [resumed, first])).toEqual({ ...asked, regenerate: true });
+  });
+});
+
+describe("a run that stopped in the saved work of one of its lessons", () => {
+  const asked = { course: "STAT", lessons: "5,6,7", quality: "standard" };
+  const scope = { requested_lectures: ["STAT-L05", "STAT-L06", "STAT-L07"], already_in_word: ["STAT-L05"] };
+  const stop = { code: "word_failed", next: "resume", cost: "free", batch_id: "b3", lectures: ["STAT-L06"] };
+  const job = ended("FAILED", { status: "FAILED", batch_id: "b3", stop, ...scope }, { params: asked, stop });
+
+  it("speaks for that lesson only: resuming it would do nothing for the others", () => {
+    const older = { ...ended("FAILED", { status: "FAILED", batch_id: "b1" }, { params: { ...asked, lessons: "7" } }), jobId: "older" };
+    expect(latestNotesJob([job, older], "STAT-L06")?.jobId).toBe("j1");
+    expect(latestNotesJob([job, older], "STAT-L07")?.jobId).toBe("older");
+    expect(latestNotesJob([job], "STAT-L05")).toBeNull();
+  });
+
+  it("writes again what is left, never what the Word had already", () => {
+    expect(rewriteParams(job, [job])).toEqual({ ...asked, lessons: "6,7", regenerate: true });
+    const delivered = ended("FAILED", { status: "FAILED", batch_id: "b4", ...scope, saved_work: [{ batch_id: "b3", lectures: ["STAT-L06"] }] }, { params: asked, stop: { ...stop, batch_id: "b4", lectures: ["STAT-L07"] } });
+    expect(rewriteParams(delivered, [delivered])).toEqual({ ...asked, lessons: "7", regenerate: true });
+  });
+});
+
+describe("what a request would do", () => {
+  const library = { lessons: [6, 7].map((number) => ({ id: `l${number}`, course: "STAT", number, title: "", recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false, in_course_word: number === 6 })), recordings: [] } as unknown as Library;
+  const ids = ["STAT-L06", "STAT-L07"];
+
+  it("is the plan's to say; an older engine leaves it to the library", () => {
+    expect(runScope({ status: "PLANNED", already_in_word: [] }, library, ids)).toMatchObject({ done: [], todo: ids, paid: ids });
+    for (const plan of [null, { status: "PLANNED" }]) expect(runScope(plan, library, ids)).toMatchObject({ done: ["STAT-L06"], todo: ["STAT-L07"], paid: ["STAT-L07"] });
+  });
+
+  it("is free only for an answer that is saved, not for one still being written", () => {
+    const work = (answer_saved: boolean) => ({ status: "PLANNED", already_in_word: ["STAT-L06"], saved_work: [{ batch_id: "b", lectures: ["STAT-L07"], answer_saved }] });
+    expect(runScope(work(true), library, ids)).toMatchObject({ ready: ["STAT-L07"], paid: [] });
+    expect(runScope(work(false), library, ids)).toMatchObject({ ready: [], paid: ["STAT-L07"] });
   });
 });
 

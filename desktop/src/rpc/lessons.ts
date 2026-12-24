@@ -61,10 +61,17 @@ export function notesRecordStamp(library: Library | null): string {
   return (library?.lessons ?? []).map((lesson) => `${lesson.id}=${String(lesson.in_course_word)}@${lesson.notes_updated_at ?? ""}`).join();
 }
 
+/** The engine kept what it takes to put back the Word of this course, which is gone. */
+export function canRestoreWord(library: Library | null, code: string | null): boolean {
+  return (library?.lessons ?? []).some((lesson) => lesson.course === code && lesson.can_restore_word === true);
+}
+
 /** What "Open in Word" opens. `missing`: notes were put in a Word that is not where it was. */
 export interface CourseWord {
   readonly path: string | null;
   readonly missing: boolean;
+  /** It is missing, and MyNotes can put it back. */
+  readonly restorable?: boolean;
 }
 
 /**
@@ -79,7 +86,7 @@ export function courseWord(code: string | null, source: { readonly library: Libr
     .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
   if (written.length > 0) {
     const path = written.find((notes) => notes.word !== null)?.word ?? null;
-    return { path, missing: path === null };
+    return path === null ? { path, missing: true, restorable: canRestoreWord(source.library, code) } : { path, missing: false };
   }
   const own = keepsNotesRecord(source.library)
     ? undefined

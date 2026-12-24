@@ -9,7 +9,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { outcomeOf, type Outcome } from "../lesson/generate/model";
+import { outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
@@ -153,7 +153,7 @@ function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; ou
   const answered = NOTES_REASONS[outcome.status];
   if (answered) return answered;
   if (outcome.cost === null && outcome.fix === null) return null;
-  return outcome.kind === "completed" || outcome.kind === "cancelled" ? null : { reason: "notesStopped", severity: outcome.tone === "danger" ? 0 : 1, outcome };
+  return ["completed", "unchanged", "cancelled"].includes(outcome.kind) ? null : { reason: "notesStopped", severity: outcome.tone === "danger" ? 0 : 1, outcome };
 }
 
 /** Status a notes job shows on a chip: its live stage while running, its outcome after. */
@@ -183,7 +183,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   const notesJobs = input.jobs.filter((job) => job.kind === "notes" || job.kind === "lesson");
   const notesByLecture = new Map<string, Job>();
   for (const job of notesJobs) {
-    for (const id of job.lectureIds ?? []) if (!notesByLecture.has(id)) notesByLecture.set(id, job);
+    for (const id of job.lectureIds ?? []) if (!notesByLecture.has(id) && speaksFor(job, id)) notesByLecture.set(id, job);
   }
 
   const notesOf = new Map<LibraryLesson, LessonNotes>();

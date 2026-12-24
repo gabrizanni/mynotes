@@ -17,8 +17,8 @@ export interface ReviewSourcesProps {
 }
 
 /**
- * Why the engine writes no notes for this lesson, and the way out: after a new number the student
- * confirms which of its files is right (`review-sources`).
+ * Why the engine writes no notes for this lesson, and the way out: after a new number, or with two
+ * texts, the student says which of its files is right (`review-sources`).
  */
 export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesProps) {
   const { t, format } = useI18n();
@@ -58,8 +58,9 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
       if (result.ok) actions.ui.toast({ message: transcript ? r.confirmed : r.confirmedRecording, tone: "success" });
       else setFailed(true);
     };
-    title = r.title;
-    body = from !== null && from !== lesson.number && lesson.number !== null ? r.body(from, lesson.number) : r.bodyUnknown;
+    const two = from === null && transcripts.length > 1;
+    title = two ? r.twoTitle : r.title;
+    body = two ? r.twoBody : from !== null && from !== lesson.number && lesson.number !== null ? r.body(from, lesson.number) : r.bodyUnknown;
     content = (
       <>
         {transcripts.length > 1 ? (

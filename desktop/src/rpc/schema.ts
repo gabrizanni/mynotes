@@ -265,6 +265,8 @@ export const libraryLessonSchema = z.looseObject({
   notes_updated_at: optStr,
   /** The course Word that has them; null while the file is not where MyNotes left it. */
   course_word: optStr,
+  /** The Word is gone, and MyNotes has what it takes to put it back (`course.restoreWord`). */
+  can_restore_word: optBool,
 });
 
 export const librarySchema = z.looseObject({
@@ -352,10 +354,21 @@ export const batchStatusSchema = z.looseObject({
   warnings: z.array(z.unknown()).optional(),
 });
 
+const lectureIds = z.array(str).nullable().optional();
 /**
- * `notes --plan-only`: what is ready for these lessons, without writing anything. It does not say
- * whether a lesson has a transcript: the library does.
+ * What a request leaves out, the same in a plan and in the result of a run (docs/SERVE.md): what is in
+ * the Word already, what is there but is written again and why, and the answers that were already paid for.
  */
+const notesScope = {
+  requested_lectures: lectureIds,
+  already_in_word: lectureIds,
+  rewritten: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr })).nullable().optional(),
+  saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool })).nullable().optional(),
+};
+/** The part of a run's answer that says what it did with each lesson. `reused`: nothing was written. */
+export const notesRunScopeSchema = z.looseObject({ ...notesScope, lectures: lectureIds, reused: optBool });
+
+/** `notes --plan-only`: what is ready for these lessons, without writing anything. */
 export const notesPlanSchema = z.looseObject({
   /**
    * PLANNED; NEEDS_PREPARATION while the files of a lesson are not gathered yet, which is where
@@ -364,7 +377,11 @@ export const notesPlanSchema = z.looseObject({
   status: str,
   /** By lecture id, once gathered: `sources` maps each file's path (transcript included) to its hash. */
   sources: z.record(str, z.looseObject({ sources: z.record(str, str).optional() })).optional(),
-  lessons_needing_preparation: z.array(z.looseObject({ lecture_id: str, reason: optStr })).optional(),
+  /** `code` NOT_READ_YET means nothing to do; the others keep the notes from starting, and `reason` says why. */
+  lessons_needing_preparation: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr })).optional(),
+  ...notesScope,
+  /** What would write them: the saved settings, or those of the batch that is resumed. */
+  requested_model: z.looseObject({ provider: str, model: str, effort: optStr }).nullable().optional(),
 });
 
 /** `{exitCode, data}` of the command a job ran (`job.finished.result`, `Job.result`). */
@@ -401,7 +418,7 @@ export const jobListSchema = z.looseObject({ jobs: z.array(jobRecordSchema) });
  * Why a notes run stopped and what going on takes, in the engine's words (notes_outcome.py): `next` is
  * resume · regenerate · wait, `cost` is free · one_request. A code nobody knows keeps its `message`.
  */
-export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional() });
+export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional(), can_restore: optBool });
 
 /**
  * The app's view of a job, built from a record or the notifications by `toJob` (rpc/jobs.ts):
@@ -680,6 +697,9 @@ export const transcriptTextSchema = z.looseObject({
 // notes history (publication.py: `history`, `undo`, `restore`, `publish`)
 // ---------------------------------------------------------------------------------------------
 
+/** `course.restoreWord` (course_restore.py). `message` says it all, in Italian; `not_restored`: lessons that nothing was kept of. */
+export const wordRestoreSchema = z.looseObject({ status: str, message: optStr, output: optStr, copy_date: optStr, lectures: lectureIds, added: lectureIds, not_restored: lectureIds });
+
 /** One cumulative-Word backup (`mynotes history CODE`). `reason`: "before STAT-L06 publication". */
 export const notesBackupSchema = z.looseObject({
   backup_id: str,
@@ -901,6 +921,8 @@ export const methods = {
   },
   /** `course edit CODE --file`: the course record to save (merged into the saved one). */
   "course.edit": { params: z.object({ code: str, course: z.record(str, z.unknown()), expectedRevision: str.optional() }), result: courseEditResultSchema },
+  /** Puts back a course Word that is gone, from the copies and notes MyNotes kept: never over a file, never a request to the agent. */
+  "course.restoreWord": { params: z.object({ code: str }), result: jobRefSchema },
   "course.link": {
     params: z.object({
       code: str,
@@ -1054,6 +1076,7 @@ export const jobResults = {
   "capture.sync": cli(okSchema),
   "capture.enable": cli(okSchema),
   "capture.disable": cli(okSchema),
+  "course.restoreWord": cli(wordRestoreSchema),
   "library.download": cli(okSchema),
   "models.refresh": cli(modelCatalogSchema),
   "notes.publish": cli(notesPublishSchema),
@@ -1107,6 +1130,7 @@ export type QueueJobAction = z.output<typeof queueJobActionSchema>;
 export type Library = z.output<typeof librarySchema>;
 export type LibraryLesson = z.output<typeof libraryLessonSchema>;
 export type LibraryRecording = z.output<typeof libraryRecordingSchema>;
+export type WordRestore = z.output<typeof wordRestoreSchema>;
 export type TranscriptImport = z.output<typeof transcriptImportSchema>;
 export type LibraryTranscript = z.output<typeof libraryTranscriptSchema>;
 export type Config = z.output<typeof configSchema>;
