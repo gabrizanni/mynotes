@@ -41,6 +41,10 @@ mynotes serve --stdio --workspace "$WORKSPACE"
 - One UTF-8 JSON object per line (`\n`), at most 16 MiB. A longer line gets
   `-32600` with `id: null` and is skipped; the server continues.
 - JSON-RPC 2.0. Batches (arrays) are rejected with `-32600`.
+- `NaN`, `Infinity`, half of a surrogate pair (`\ud83d` alone) and endless nesting
+  are not JSON here: `-32700` with `id: null`. The server never writes them either:
+  a `NaN` in a command's output arrives as `null`. An answer over 16 MiB is replaced by
+  `-32603` with `data.code` `ANSWER_TOO_LARGE`.
 - A request's `id` is a string or an integer, unique among requests in flight
   (`-32600` otherwise). `params` is an object or absent.
 - Responses can arrive in any order: lanes run concurrently.
@@ -168,7 +172,7 @@ A command prints the same record as one line of JSON on stderr,
 An error that starts in the agent has a code of the table of stopped jobs (`offline`, `quota_exhausted`…).
 
 With a `SETTINGS_` or `WORKSPACE_` code every method that needs the workspace
-answers the same error and nothing is written. `doctor.get` still answers: the same `code` is in
+answers the same error and nothing is written. Every job needs it, for its record. `doctor.get` still answers: the same `code` is in
 `checks.installation`.
 
 `config.restore` answers `{status, saved_at, courses, damaged_file, message}`.
@@ -272,7 +276,11 @@ that died without an exit file `INTERRUPTED`. `INTERRUPTED` and `CANCELLED`
 jobs carry `resumeHint {method, params}`: `notes.run` with `resume` set to
 the saved batch for notes and lesson jobs, otherwise the same call again.
 Records are kept; nothing is deleted. A job killed while the server watched it
-is `INTERRUPTED` too, never `FAILED`: it left no exit file.
+is `INTERRUPTED` too, never `FAILED`: it left no exit file. A job that was asked to
+stop is `CANCELLED` even without one, in every window. A damaged record is skipped.
+When a record cannot be saved (full disk, no permission) the job is still followed,
+cancelled and finished as usual, and the log says so; a job whose first record cannot
+be saved is stopped at once and the call fails.
 
 **Two windows.** `job.list` and `job.get` take in the jobs that another server on
 the same workspace started since; from then on this server sends their
@@ -996,7 +1004,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
 | `job.cancel` | server | `jobId`?: string<br>`force`?: boolean | Job (`cancelRequested: true`) | `job.finished` (`CANCELLED`) | -32602, -32004 |
 | `job.get` | server | `jobId`?: string | Job | — | -32602, -32004 |
-| `job.list` | server | `limit`?: integer | `{jobs: [Job]}` | — | -32602 |
+| `job.list` | server | `limit`?: integer | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |
 | `job.wait` | server | `jobId`?: string<br>`timeoutSeconds`?: number | Job, when it ends or at the timeout | — | -32602, -32004 |
 | `lesson.process` | job | `lectureId`: string<br>`audio`?: string<br>`transcript`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>at most one of `audio`, `transcript`, `resume`; at most one of `resume`, `regenerate` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes lesson process`; `transcript` skips transcription and imports the file as `prepare --transcript` does; `resume` (a batch id) and `regenerate` are those of `notes`: after a failed paid writing attempt, which a rerun refuses to repeat, `regenerate` starts a new generation and keeps the old attempts | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `library.associate` | slow | `recordingId`: string<br>`course`: string<br>`lesson`?: integer | `{exitCode, data}` of `mynotes transcription-queue associate` | — | -32602, -32001 |
