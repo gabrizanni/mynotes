@@ -13,7 +13,7 @@ from .workspace import Workspace
 
 MATERIAL_TYPES = {'.pdf', '.ppt', '.pptx', '.xlsx'}
 NOTE_TYPES = {'.docx', '.txt', '.md', '.ipynb'}
-AUDIO_TYPES = {'.mp3', '.wav', '.m4a', '.aac', '.aiff', '.flac', '.ogg'}
+AUDIO_TYPES = {'.mp3', '.wav', '.m4a', '.caf', '.aac', '.aiff', '.flac', '.ogg'}
 ROLE_NAMES = {
     'transcripts': {'trascrizioni', 'trascrizione', 'transcripts', 'transcript', 'transcriptions'},
     'personal_notes': {'appunti', 'notes', 'note', 'personal notes', 'class notes', 'appunti personali'},
@@ -103,17 +103,14 @@ def inspect_course_folder(path: Path, *, max_entries: int = 1000, max_files_per_
             'entries_scanned': scanned, 'inventory_truncated': truncated, 'warnings': warnings}
 
 
-def recordings_found(folder: str | None, settings: dict[str, Any]) -> dict[str, Any] | None:
-    """Whose the recordings of a folder are, by their names: one folder may hold those of several courses."""
+def recordings_found(workspace: Workspace, folder: str | None, settings: dict[str, Any]) -> dict[str, Any] | None:
+    """Whose the recordings of a folder are, as the library will show them: one folder may hold those of several courses."""
     if not folder:
         return None
-    from .ingestion import recording_name_association
-    try:
-        names = [entry.name for entry in os.scandir(folder) if entry.is_file() and not entry.name.startswith('.') and Path(entry.name).suffix.casefold() in AUDIO_TYPES]
-    except OSError:
-        return None
-    codes = [recording_name_association(Path(name), settings)[0] for name in names]
-    return {'folder': str(folder), 'total': len(names), 'by_course': {code: codes.count(code) for code in sorted(filter(None, set(codes)))}, 'unknown': codes.count(None)}
+    from .recording_library import discover
+    codes = [item['course_code'] for item in discover(workspace, preview=folder)]
+    by_course = {code: codes.count(code) for code in sorted({course['code'] for course in settings['courses']} & set(codes))}
+    return {'folder': str(folder), 'total': len(codes), 'by_course': by_course, 'unknown': len(codes) - sum(by_course.values())}
 
 
 def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: bool = False,
@@ -160,12 +157,18 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         by_folder = {}
         for item in map(Path, inventory['files']['personal_notes']):
             by_folder.setdefault(str(item.parent), []).append(written_by_mynotes(item))
+        # A folder of recordings chosen outside the course folder stays until another one is chosen: an audio beside the slides does not replace it.
+        apart, before = course['folders']['recordings'], course['folders']['materials']
+        apart = apart if apart and not (before and Path(apart).is_relative_to(before)) else None
         for role, explicit in [('personal_notes', notes), ('recordings', recordings)]:
             candidates = inventory['role_candidates'][role]
             if role == 'personal_notes':
                 candidates = [folder for folder in candidates if not all(by_folder.get(folder, [False]))]
             if explicit is not None:
                 selected[role] = str(resolve_course_directory(explicit))
+                os.scandir(selected[role]).close()  # One that cannot be opened is said now, not found empty later.
+            elif role == 'recordings' and apart:
+                selected[role] = apart
             elif role == 'personal_notes' and (notes_file is not None or pinned):
                 selected[role] = str(Path(notes_file or pinned).expanduser().resolve().parent)
             elif len(candidates) == 1:
@@ -198,7 +201,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
     except (PathLinkError, OSError) as error:
         raise ConfigurationError(said(error)) from error
     planned_files = {'personal_notes': str(notebook), 'handout': str(final)}
-    heard = recordings_found(selected.get('recordings'), settings)
+    heard = recordings_found(workspace, selected.get('recordings'), settings)
     if ambiguity or incomplete or inventory['warnings']:
         return {'status': 'NEEDS_SELECTION', 'recordings_found': heard, 'course': code, 'saved': False, 'proposed_connections': selected,
                 'proposed_files': planned_files, 'course_word': course_word, 'ambiguities': ambiguity, 'inventory': inventory,
@@ -209,6 +212,9 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
 
     explanation = []
     created = []
+    left = []
+    from .recording_library import our_folders
+    ours = our_folders(workspace)
     def edit(settings):
         current = next((item for item in settings['courses'] if item['code'] == code), None)
         if current is None:
@@ -219,7 +225,12 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         current['folders']['materials'] = selected['materials']
         current['folders']['personal_notes'] = selected.get('personal_notes', str(notebook.parent))
         if 'recordings' in selected:
-            current['folders']['recordings'] = selected['recordings']
+            previous, current['folders']['recordings'] = current['folders']['recordings'], selected['recordings']
+            used = {Path(item['folders']['recordings']).resolve() for item in settings['courses'] if item['folders']['recordings']}
+            if previous and Path(previous).resolve() not in ours | used:
+                if Path(previous).resolve().parent not in used:  # Now the folder around it is linked: nothing leaves.
+                    left.append(previous)
+                settings['paths']['recording_dirs'] = [item for item in settings['paths']['recording_dirs'] if Path(item).resolve() != Path(previous).resolve()]
         current['files'] = planned_files
         if publication_mode:
             current['publication']['mode'] = publication_mode
@@ -235,7 +246,11 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         course_word_moved.follow(workspace, code, final)
     except (OSError, ValueError, RuntimeError):
         pass  # Something is being written: the next request settles the records.
-    return {'status': 'LINKED', 'recordings_found': heard, 'course': code, 'saved': True, 'connections': selected,
+    action = 'La cartella è collegata: le slide e gli appunti che contiene saranno usati per le lezioni di questo corso.'
+    if left:
+        action += (f' Le registrazioni in «{Path(left[0]).name}» non sono più nella Raccolta: i file sono rimasti dov’erano, e i testi già trascritti restano. '
+                   'Per rivederle ricollega quella cartella.')
+    return {'status': 'LINKED', 'recordings_found': heard, 'recordings_detached': left[0] if left else None, 'course': code, 'saved': True, 'connections': selected,
             'course_folders': course['folders'], 'note_files': course['files'], 'course_word': course_word, 'notebook_created': created[0],
             'publication_mode': course['publication']['mode'], 'guidance': explanation[0] if explanation else None,
-            'inventory': inventory, 'action': 'La cartella è collegata: le slide e gli appunti che contiene saranno usati per le lezioni di questo corso.'}
+            'inventory': inventory, 'action': action}
