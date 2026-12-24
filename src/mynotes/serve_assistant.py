@@ -44,7 +44,7 @@ from typing import Any
 
 from .providers import (ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
-                        PROVIDER_INSTALL_URLS, _quota_error, agy_denied, provider_environment, provider_executable,
+                        PROVIDER_INSTALL_URLS, _quota_error, agy_denied, agy_environment, provider_environment, provider_executable,
                         provider_override_flags)
 from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError
 
@@ -945,7 +945,7 @@ class Assistant:
             command = TurnCommand(codex_argv(executable, workspace.root, overrides, previous), prompt.encode("utf-8"))
         else:
             command = TurnCommand(agy_argv(executable, workspace.root, overrides, previous), agy_message(prompt), keep_stdin=True)
-        environment = provider_environment()
+        environment = agy_environment("mynotes") if provider == "agy" else provider_environment()
         environment.pop("MYNOTES_GENERATION_WORKER", None)
         environment.update(MYNOTES_WORKSPACE=str(workspace.root), MYNOTES_CHAT_ACTIVE="1")
         return command, environment, str(workspace.root)

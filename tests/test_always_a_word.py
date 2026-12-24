@@ -348,6 +348,29 @@ def test_layout_defects_are_points_with_the_page(tmp_path, monkeypatch, x, text,
     assert row['code'] == code and 'pagina 1' in row['reason']
 
 
+def test_the_same_lesson_is_converted_once_and_keeps_its_points(tmp_path, monkeypatch):
+    made = []
+    def convert(_soffice, docx, output_dir, **_):
+        output_dir.mkdir(parents=True, exist_ok=True); made.append(docx.name)
+        pdf_fixture(output_dir / f'{docx.stem}.pdf', x=540, text='Outside the margin'); return output_dir / f'{docx.stem}.pdf'
+    monkeypatch.setattr(publication, '_soffice', lambda: 'fixture-renderer')
+    monkeypatch.setattr(publication, 'convert_to_pdf', convert)
+    def lesson(name, words, title='Notes'):
+        document = publication._new_document({'code': 'OPS', 'name': 'Operations'}, {}); document.add_paragraph(words)
+        publication._new_numbered_list(document)  # Each list gets a random name, which nobody sees.
+        document.core_properties.title = title; document.save(tmp_path / f'{name}.docx'); return tmp_path / f'{name}.docx'
+    def codes(path):
+        with collecting():
+            result = publication._render_and_validate(path, tmp_path / path.stem)
+            assert Path(result['pdf']).is_file() and Path(result['pdf']).stem == path.stem and result['pages']
+            return [row['code'] for row in drain()]
+    assert codes(lesson('one', 'Same words.')) == codes(lesson('two', 'Same words.', 'Saved later')) == ['layout_margin']
+    assert made == ['one.docx']
+    assert codes(lesson('three', 'Other words.')) == ['layout_margin'] and made == ['one.docx', 'three.docx']
+    Path(tmp_path / 'three/three.pdf').unlink()  # A page count without its PDF proves nothing: convert again.
+    codes(lesson('four', 'Other words.')); assert made[-1] == 'four.docx'
+
+
 def test_missing_office_is_a_point_but_a_document_it_rejects_still_blocks(tmp_path, monkeypatch):
     monkeypatch.setattr(publication, '_soffice', lambda: None)
     with collecting():

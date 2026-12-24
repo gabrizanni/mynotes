@@ -846,20 +846,32 @@ def agy_writer_limits() -> list[str]:
     return agy_denied("mcp", "command", "write_file", "read_url", "execute_url")
 
 
-def agy_writer_environment() -> dict[str, str]:
-    """The writer runs no program, so it is not told where the user's programs are.
+USER_PATH = "MYNOTES_USER_PATH"
 
-    Agy starts every configured MCP server before the first word, even though the
-    writer cannot use them, and has no switch for it: one server that did not answer
-    held each lesson for over two minutes. Local servers start through launchers
-    such as npx; without their folder they are skipped at once.
+
+def agy_environment(*programs: str) -> dict[str, str]:
+    """An Agy session that is not told where the user's programs are, except `programs`.
+
+    Agy starts every configured MCP server before the first word, even though these
+    sessions cannot use them, and has no switch for it: one server that did not answer
+    held each lesson for over two minutes. Local servers start through launchers such
+    as npx; without their folder they are skipped at once. `mynotes`, when the session
+    may run it, finds the full PATH again in USER_PATH.
     """
-    environment = {**provider_environment(), "MYNOTES_GENERATION_WORKER": "1"}
+    environment = provider_environment()
     if os.name != "nt":
         # A wrapper around Agy looks for the real one here, so its folders stay.
-        environment["PATH"] = os.pathsep.join(folder for folder in environment["PATH"].split(os.pathsep) if folder and (
-            folder in {"/usr/bin", "/bin", "/usr/sbin", "/sbin"} or (Path(folder) / "agy").is_file()))
+        folders = [folder for folder in environment["PATH"].split(os.pathsep) if folder and (
+            folder in {"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+            or any((Path(folder) / name).is_file() for name in ("agy", *programs)))]
+        if programs:
+            environment[USER_PATH] = environment["PATH"]
+        environment["PATH"] = os.pathsep.join(folders)
     return environment
+
+
+def agy_writer_environment() -> dict[str, str]:
+    return {**agy_environment(), "MYNOTES_GENERATION_WORKER": "1"}
 
 
 def _stage_agy_writer(directory: Path) -> None:

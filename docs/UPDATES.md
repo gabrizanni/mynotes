@@ -34,9 +34,11 @@ Notes
   treated as already paid.
 - Codex and Claude write notes without the user's own configuration, plugins and
   MCP servers. Agy has no switch for its MCP servers: on Mac and Linux those that
-  start with a launcher such as `npx` are now skipped, so one that hangs no longer
-  holds a lesson for minutes. Whatever still starts cannot be used: while it writes
+  start with a launcher such as `npx` are now skipped, for lessons and for the
+  assistant panel, so one that hangs no longer holds them for minutes. Whatever
+  still starts cannot be used: while it writes
   notes, Agy can only read; servers, commands, file edits and web pages are denied.
+- A new lesson is converted to PDF once for its layout checks, not up to three times.
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
 

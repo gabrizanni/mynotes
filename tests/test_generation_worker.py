@@ -252,6 +252,19 @@ def test_the_agy_writer_does_not_wait_for_the_users_own_servers(tmp_path, monkey
     assert str(node) in providers.provider_environment()["PATH"]  # Everything else still finds the user's programs.
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the full PATH")
+def test_the_agy_assistant_still_finds_mynotes_and_mynotes_every_program(tmp_path, monkeypatch, capsys):
+    node, own = tmp_path / "node/bin", tmp_path / "mynotes/bin"
+    for folder, name in ((node, "npx"), (own, "mynotes")):
+        folder.mkdir(parents=True); (folder / name).write_text("#!/bin/sh\n")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(node), str(own), "/usr/bin"]))
+    environment = providers.agy_environment("mynotes"); folders = environment["PATH"].split(os.pathsep)
+    assert str(node) not in folders and str(own) in folders
+    monkeypatch.setenv("PATH", environment["PATH"]); monkeypatch.setenv(providers.USER_PATH, environment[providers.USER_PATH])
+    main(["inventory", str(tmp_path)])
+    assert str(node) in os.environ["PATH"].split(os.pathsep) and providers.USER_PATH not in os.environ
+
+
 def test_every_agy_writer_starts_with_the_reduced_path():
     import inspect
     from mynotes import agy_parts, agy_progressive, simple_notes

@@ -1413,8 +1413,35 @@ def _soffice() -> str | None:
     return find_soffice(managed_tool("soffice"))
 
 
+_LAST_RENDER: dict[str, Any] = {}
+
+
+def _word_content(path: Path, renderer: str) -> str | None:
+    """What a Word shows. The same lesson built twice differs in its saving date and in the random names of its lists."""
+    digest = hashlib.sha256(renderer.encode())
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for name in sorted(set(archive.namelist()) - {"docProps/core.xml"}):
+                part = archive.read(name)
+                if name == "word/numbering.xml":
+                    part = re.sub(rb'<w:(nsid|tmpl) w:val="[0-9A-Fa-f]*"/>', b"", part)
+                digest.update(json.dumps([name, hashlib.sha256(part).hexdigest()]).encode())
+    except (OSError, zipfile.BadZipFile):
+        return None  # Whether it can be opened is for the renderer to say.
+    return digest.hexdigest()
+
+
 def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float = 300) -> dict[str, Any]:
+    """Convert and measure a Word. One lesson is built up to three times with the same content: measured once."""
     soffice = _soffice()
+    content = _word_content(docx, soffice) if soffice else None
+    last = dict(_LAST_RENDER)
+    if content and last.get("content") == content and Path(last["pdf"]).is_file():
+        output_dir.mkdir(parents=True, exist_ok=True)
+        pdf = output_dir / f"{docx.stem}.pdf"
+        if pdf != Path(last["pdf"]):
+            shutil.copyfile(last["pdf"], pdf)
+        return _layout_report(pdf, *deepcopy(last["measures"]), soffice)
     try:
         if not soffice:
             raise OfficeUnavailable("LibreOffice/soffice is required to validate Word rendering before publication")
@@ -1465,6 +1492,12 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
         rendered.close()
     if not pages:
         raise PublicationError("Rendered Word has no pages")
+    _LAST_RENDER.clear()
+    _LAST_RENDER.update(content=content, pdf=str(pdf), measures=deepcopy((pages, clipped, empty)))
+    return _layout_report(pdf, pages, clipped, empty, soffice)
+
+
+def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str) -> dict[str, Any]:
     def numbers(values): return ', '.join(map(str, sorted(set(values))))
     if clipped:
         degrade(PublicationError(f'Rendered Word has {clipped[0][0]} outside the printable area at page {clipped[0][1]}'), 'layout_margin',
