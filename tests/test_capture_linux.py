@@ -310,6 +310,56 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
     worker.shutdown()
 
 
+@pytest.mark.parametrize("case", ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"])
+def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
+    clock = Clock()
+    event = standalone_event(clock.now)
+    if case.endswith("by hand"):
+        capture.request(store, "start", {"event": event}, wait_seconds=0)
+    else:
+        schedule = store.schedule()
+        schedule["events"] = [{**event, "sourceID": "calendar"}]
+        store.save(store.schedule_path, schedule)
+    launches = []
+
+    def recorder(folder):
+        launches.append(folder)
+        return fake_recorder(*(["200"] if case.startswith("between") else []))(folder)
+
+    worker = make_worker(store, clock, recorder=recorder)
+    worker.tick()
+    if case.startswith("between"):
+        lose_the_microphone(worker)
+    else:
+        time.sleep(0.4)
+    if case == "the export fails":
+        worker._start_export = lambda _id: capture_linux.BackgroundCommand([sys.executable, "-c", "raise SystemExit(1)"], worker._child_env())
+    stop = capture.request(store, "stop", wait_seconds=0)
+    if case == "the recorder restarts":
+        worker.tick()  # The export has begun; killed here, before the file is saved.
+        [(_session, job, _done)] = worker.exports.values()
+        job.wait()
+        worker.update_lease.close()
+        worker.instance.close()
+        worker = make_worker(store, clock, recorder=recorder)
+    settle(worker)
+    if case == "the export fails":
+        assert response(store, stop["requestID"])["status"] == "FAILED"
+        worker.shutdown()
+        worker = make_worker(store, clock, recorder=recorder)  # Remembered by a new recorder too.
+    elif case.startswith("between"):
+        assert response(store, stop["requestID"])["status"] == "PARTIAL"
+    for _ in range(3):
+        clock.advance(seconds=40)
+        worker.tick()
+    assert len(launches) == 1 and worker.current is None
+    clock.advance(hours=1)
+    settle(worker)
+    [record] = [json.loads(path.read_text()) for path in (store.directory / "sessions").glob("*.json")]
+    assert record["status"] == "PARTIAL" and Path(record["outputPath"]).is_file()
+    worker.shutdown()
+
+
 def test_a_recording_started_by_hand_does_not_go_on_after_a_suspend(store):
     """The lid closes at the end of the lesson and opens at home: nothing records there by itself."""
     clock = Clock()

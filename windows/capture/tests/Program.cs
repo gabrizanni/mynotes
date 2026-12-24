@@ -97,11 +97,19 @@ using (var lab = new Lab())
     await lab.Settle();
     Check(lab.Session.Status == "FAILED", "The export failed.");
     await lab.Tick(60);
+    lab.Restart();
     await lab.Tick(60);
-    Check(MicrophoneRecording.Attempts == 1, "A failed export does not restart a lesson that the student stopped.");
+    Check(MicrophoneRecording.Attempts == 1, "A failed export does not restart a lesson that the student stopped, nor does a new recorder.");
     File.Delete(lab.ExportFails);
+    lab.Request("start");
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "The student can start it again.");
+    MicrophoneRecording.Live!.Lose("again");
+    await lab.Tick(1);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is not null, "Started again, it is protected again.");
     await lab.FinishLesson();
-    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "Its audio is recovered when the lesson ends.");
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|again|", "Its audio is all there when the lesson ends.");
 }
 using (var lab = new Lab())
 {
@@ -109,28 +117,33 @@ using (var lab = new Lab())
     MicrophoneRecording.Live!.Write("stopped");
     MicrophoneRecording.Live!.StopError = new COMException("device lost");
     lab.Request("stop");
-    await lab.Tick(1);
+    await lab.Settle();
     await lab.Tick(60);
-    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "INTERRUPTED", "An error while stopping does not restart the lesson.");
-    lab.Request("start");
-    await lab.Tick(1);
-    Check(MicrophoneRecording.Live is not null, "The student can start it again.");
-    MicrophoneRecording.Live!.Lose("again");
-    await lab.Tick(1);
-    await lab.Tick(5);
-    Check(MicrophoneRecording.Live is not null, "Started again, it is protected again.");
+    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "An error while stopping saves the audio and does not restart.");
 }
-using (var lab = new Lab())
+foreach (var byHand in new[] { false, true })
 {
+    using var lab = new Lab(byHand: byHand);
     await lab.Tick();
     MicrophoneRecording.Live!.Lose("before");
     await lab.Tick(1);
     lab.Request("stop");
-    await lab.Tick(1);
+    await lab.Settle();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|", "A stop between two attempts saves what was recorded.");
     await lab.Tick(60);
     Check(MicrophoneRecording.Attempts == 1, "A stop between two attempts is a stop.");
-    await lab.FinishLesson();
-    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|", "What was recorded before the stop is saved.");
+}
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("stopped");
+    lab.Request("stop");
+    await lab.Tick();
+    Check(lab.Session.Status == "EXPORTING", "The file is not saved yet.");
+    lab.Restart();
+    await lab.Settle();
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "A recorder restarted before the file was saved finishes the job.");
 }
 
 // The recorder is killed: the segments on disk are found and the lesson goes on in the same attempt.

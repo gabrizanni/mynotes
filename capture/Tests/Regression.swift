@@ -288,6 +288,57 @@ struct Regression {
         lostEngine.shutdown()
         }
 
+        // The student stops: nothing starts again by itself, whatever happens to the file or to the recorder.
+        for scenario in ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"] {
+        let between = scenario.hasPrefix("between"), byHand = scenario.hasSuffix("by hand")
+        let stopRoot = root.appendingPathComponent("stopped \(scenario)")
+        let output = stopRoot.appendingPathComponent("recordings")
+        var stopConfig = config
+        stopConfig.outputDirectory = output.path
+        stopConfig.stageDirectory = stopRoot.appendingPathComponent("staging").path
+        try CaptureJSON.save(stopConfig, to: stopRoot.appendingPathComponent("config/capture.json"))
+        let begun = Date()
+        var lesson = event
+        if byHand { lesson.id = "manual:QNT9-L01"; lesson.sourceID = "manual" }
+        lesson.startsAt = begun; lesson.recordAt = begun
+        lesson.endsAt = begun.addingTimeInterval(3600); lesson.stopAt = begun.addingTimeInterval(3720)
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: byHand ? [] : [lesson]), to: stopRoot.appendingPathComponent("state/capture/schedule.json"))
+        ToneRecorder.made = []
+        func recorder() throws -> CaptureEngine {
+            try CaptureEngine(workspace: stopRoot, authorization: { true }, makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
+        }
+        var engine: CaptureEngine? = try recorder()
+        if byHand { try ask("start", event: lesson, in: stopRoot) }
+        engine!.evaluate(now: Date())
+        precondition(engine!.isRecording)
+        if between {
+            ToneRecorder.made[0].loseDevice()
+            await Task.yield()
+            precondition(!engine!.isRecording)
+        }
+        if scenario == "the export fails" { try Data().write(to: output) }  // A file where the folder should be.
+        try ask("stop", in: stopRoot)
+        engine!.evaluate(now: Date())
+        let file = stopRoot.appendingPathComponent("state/capture/sessions/\(engine!.sessions[0].id).json")
+        let beforeSaving = try Data(contentsOf: file)
+        for _ in 0..<100 where engine!.sessions[0].status == "EXPORTING" { try await Task.sleep(nanoseconds: 50_000_000) }
+        precondition(engine!.sessions[0].status == (scenario == "the export fails" ? "FAILED" : "PARTIAL"), "A stop saves what was recorded: \(scenario)")
+        engine!.evaluate(now: Date().addingTimeInterval(60))
+        precondition(ToneRecorder.made.count == 1, "A stop must be a stop: \(scenario)")
+        if !between {
+            engine!.shutdown(); engine = nil
+            try FileManager.default.removeItem(at: output)
+            if scenario == "the recorder restarts" { try beforeSaving.write(to: file) }  // Killed before the file was saved.
+            engine = try recorder()
+            engine!.evaluate(now: Date().addingTimeInterval(20))
+            precondition(ToneRecorder.made.count == 1, "A new recorder must remember the stop: \(scenario)")
+            if scenario == "the export fails" { engine!.evaluate(now: lesson.stopAt.addingTimeInterval(20)) }
+            for _ in 0..<100 where engine!.sessions[0].status != "PARTIAL" { try await Task.sleep(nanoseconds: 50_000_000) }
+            precondition(engine!.sessions[0].status == "PARTIAL", "The stopped audio must still be saved: \(scenario)")
+        }
+        engine!.shutdown()
+        }
+
         // A segment recorded just before a crash or on a full disk may be missing from the session file.
         let stageWithExtra = root.appendingPathComponent("unlisted")
         try FileManager.default.createDirectory(at: stageWithExtra, withIntermediateDirectories: true)

@@ -188,9 +188,10 @@ unplugged, device changed) or does not start is retried until the lesson ends an
 in the same attempt; a microphone permission that was refused is retried when it is granted.
 A recording started by hand does the same until its own end (three hours from the app), also while
 automatic recording is paused. After a sleep or a restart of the recorder only a lesson of the
-calendar goes on by itself: what was recorded by hand is saved when its time ends. On Windows a lesson that the student stopped does not start again by
-itself, not even when its export fails. Startup reconciles stale in-progress state.
-Closed, unambiguous interrupted attempts are recovered after their window ends.
+calendar goes on by itself: what was recorded by hand is saved when its time ends. What the
+student stops does not start again by itself: not when its export fails, not when the recorder
+restarts before the file is saved, not when it was waiting for a microphone.
+Startup reconciles stale in-progress state. Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
 Missing/corrupt segments fail the export of a recording reported as complete. In an
 attempt already marked partial they are left in staging and the readable audio is saved.

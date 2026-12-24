@@ -71,6 +71,12 @@ final class CaptureEngine: NSObject {
     var onChange: ((String, String, Bool) -> Void)?
     var onNotice: ((String, String) -> Void)?
     var isRecording: Bool { recorder?.isRecording == true }
+    /// The attempt that has lost its microphone and would be tried again.
+    var waitingSession: Session? {
+        sessions.filter { ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest && $0.stopped != true
+            && $0.event.isCurrent(Date()) && retryAt[$0.event.id] != nil }
+            .max { ($0.actualStop ?? .distantPast) < ($1.actualStop ?? .distantPast) }
+    }
     var outputDirectory: URL { URL(fileURLWithPath: config.outputDirectory) }
     var paused: Bool { config.paused }
     var nextLecture: Lecture? { lectures.first { $0.eligibility == "SCHEDULED" && $0.endsAt > Date() && !outputExists($0) } }
@@ -166,7 +172,7 @@ final class CaptureEngine: NSObject {
         if let event = waiting, !event.isCurrent(now) || outputExists(event) { waiting = nil }
         if current == nil && config.enabled && reloadError == nil {
             let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : lectures)
-            if let event = candidates.first(where: { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !isExporting($0)
+            if let event = candidates.first(where: { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !stoppedByStudent($0) && !isExporting($0)
                 && (retryAt[$0.id] ?? .distantPast) <= now }) {
                 do { try begin(event, now: now) }
                 catch {
@@ -247,6 +253,7 @@ final class CaptureEngine: NSObject {
             session.partial = true
             session.reason = "Resumed after interruption; audio contains a gap"
             session.status = "RECORDING"
+            session.stopped = nil
         } else {
             // A failed attempt without audio keeps its identity: retries must not pile up.
             let id = resumable.first { $0.segments.isEmpty }?.id ?? UUID().uuidString
@@ -309,8 +316,12 @@ final class CaptureEngine: NSObject {
         announce("Recording failed", error.localizedDescription, notice: notice)
     }
 
-    func finish(interrupted: Bool, reason: String, failed: Bool = false, requestID: String? = nil) {
-        guard var session = current else {
+    func stopByStudent(requestID: String? = nil) {
+        finish(interrupted: false, reason: "Stopped manually", requestID: requestID, byStudent: true)
+    }
+
+    private func finish(interrupted: Bool, reason: String, failed: Bool = false, requestID: String? = nil, byStudent: Bool = false) {
+        guard var session = current ?? (byStudent ? waitingSession : nil) else {
             if let requestID { respond(requestID, status: "REJECTED", message: "No active recording") }
             return
         }
@@ -318,6 +329,10 @@ final class CaptureEngine: NSObject {
         recorder = nil; current = nil
         if let powerActivity { ProcessInfo.processInfo.endActivity(powerActivity) }
         powerActivity = nil
+        if byStudent {
+            session.stopped = true
+            if !session.isTest { waiting = nil }
+        }
         session.actualStop = Date()
         session.partial = session.partial || interrupted || Date() < session.event.endsAt.addingTimeInterval(-5)
         session.reason = session.finalReason(reason)
@@ -372,7 +387,8 @@ final class CaptureEngine: NSObject {
 
     func recoverAutomatic(now: Date = Date()) {
         let eligible = RecoveryPolicy.candidates(sessions, now: now).filter {
-            $0.event.stopAt <= now && !outputExists($0.event) && !exporting.contains($0.id)
+            // What the student stopped does not wait for the end of the lesson, if the app restarted before saving it.
+            ($0.event.stopAt <= now || $0.stopped == true && $0.status == "INTERRUPTED") && !outputExists($0.event) && !exporting.contains($0.id)
                 && current?.event.id != $0.event.id
         }
         for var session in RecoveryPolicy.unambiguous(eligible) where !automaticRecoveryAttempted.contains(session.id) {
@@ -454,7 +470,7 @@ final class CaptureEngine: NSObject {
                     }
                     try begin(event, now: now, requestID: id)
                     respond(id, status: "RECORDING", message: "Microphone recording started", session: current)
-                case "stop": finish(interrupted: false, reason: "Stopped manually", requestID: id)
+                case "stop": stopByStudent(requestID: id)
                 case "test": testMicrophone(requestID: id)
                 case "recover": recover(sessionID: request.payload.sessionID, requestID: id)
                 default: throw CaptureFailure.message("Unknown capture action")
@@ -535,6 +551,9 @@ final class CaptureEngine: NSObject {
             guard session.event.id == event.id, let path = session.outputPath else { return false }
             return FileManager.default.fileExists(atPath: path)
         }
+    }
+    private func stoppedByStudent(_ event: Lecture) -> Bool {
+        sessions.filter { $0.event.id == event.id }.max { $0.actualStart < $1.actualStart }?.stopped == true
     }
     private func isExporting(_ event: Lecture) -> Bool { sessions.contains { $0.event.lectureID == event.lectureID && exporting.contains($0.id) } }
     private func loadSessions() {
@@ -666,11 +685,11 @@ final class CaptureApp: NSObject, NSApplicationDelegate {
         statusItem?.button?.image = recording ? nil : NSImage(systemSymbolName: "mic", accessibilityDescription: "MyNotes Capture")
         statusLine.title = "\(title)\n\(detail)"
         startItem?.isEnabled = !engine.isRecording && engine.nextLecture != nil
-        stopItem?.isEnabled = engine.isRecording
+        stopItem?.isEnabled = engine.isRecording || engine.waitingSession != nil
         pauseItem?.title = engine.paused ? "Resume automatic recording" : "Pause automatic recording"
     }
     @objc private func start() { engine.startSelected(); engine.evaluate(now: Date()) }
-    @objc private func stop() { engine.finish(interrupted: false, reason: "Stopped manually"); engine.evaluate(now: Date()) }
+    @objc private func stop() { engine.stopByStudent(); engine.evaluate(now: Date()) }
     @objc private func pause() { engine.togglePause() }
     @objc private func test() { engine.testMicrophone() }
     @objc private func sync() { engine.syncCalendar(force: true) }
