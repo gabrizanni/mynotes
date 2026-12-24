@@ -489,7 +489,11 @@ def main(argv: list[str] | None = None) -> int:
                 receipt = json.loads((version_dir / "installation.json").read_text())
             except (OSError, ValueError):
                 receipt = {}
-            if receipt.get("wheel_sha256") != digest(wheels[0]):
+            # The receipt is written last, before the version is selected: without it the folder is half made, and nobody uses it.
+            if not receipt:
+                emit("installation", "Removing an installation that was interrupted")
+                shutil.rmtree(version_dir)
+            elif receipt.get("wheel_sha256") != digest(wheels[0]):
                 raise SetupError("An existing installation uses a different artifact with this version. Use a newer release; keep the installed version.")
         tools = (install_linux_components if linux else install_components)(root, manifest, home, emit)
         emit("installation", "Installing MyNotes and Capture")
