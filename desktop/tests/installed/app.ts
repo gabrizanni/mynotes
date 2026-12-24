@@ -9,6 +9,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import { chromium, type Browser, type Page } from "@playwright/test";
 
@@ -67,6 +68,12 @@ const STATE = () => {
     .filter((element): element is HTMLElement => element instanceof HTMLElement && seen(element) && element.clientWidth > 1 && element.innerText.trim() !== "")
     .filter((element) => element.scrollWidth > element.clientWidth + 2 && getComputedStyle(element).overflowX !== "visible")
     .map((element) => `${getComputedStyle(element).textOverflow === "ellipsis" ? "… " : ""}${element.innerText.trim().slice(0, 80)}`);
+  const { scrollHeight, clientHeight } = document.documentElement;
+  const bars = scrollHeight > clientHeight ? [`around the window, ${scrollHeight} in ${clientHeight}`] : [];
+  for (const element of document.querySelectorAll("body *")) {
+    const more = element.scrollHeight - element.clientHeight;
+    if (more > 0 && more < 4 && seen(element) && /auto|scroll/.test(getComputedStyle(element).overflowY)) bars.push(`${element.tagName.toLowerCase()} for ${more} px`);
+  }
   const pictures = [...document.images].filter((image) => seen(image) && image.complete && image.naturalWidth === 0).length;
   const heading = [...document.querySelectorAll("[role=dialog] h1, [role=dialog] h2, dialog[open] h2, h1, h2")].find(seen);
   return {
@@ -75,6 +82,7 @@ const STATE = () => {
     route: location.hash,
     cut: [...new Set(cut)],
     wide: document.documentElement.scrollWidth > innerWidth + 1,
+    bars,
     crash: document.querySelector("[data-crash-screen]") !== null,
     pictures,
     fonts: [...document.fonts].filter((font) => font.status === "error").map((font) => font.family),
@@ -114,7 +122,7 @@ export class Walk {
       const page = await this.attach().catch(() => null);
       if (page) {
         this.page = page;
-        page.setDefaultTimeout(20_000);
+        page.setDefaultTimeout(10_000);
         page.on("pageerror", (error) => this.errors.push(error.message));
         page.on("console", (message) => {
           if (message.type() === "error") this.errors.push(message.text());
@@ -155,34 +163,42 @@ export class Walk {
   }
 
   /** Does one thing, keeps its picture and what the page said. A step that fails is told, and the walk goes on. */
-  async step(name: string, act: (page: Page) => Promise<unknown>): Promise<boolean> {
+  async step(name: string, act: (page: Page) => Promise<unknown>, languages = false): Promise<boolean> {
     const label = this.label(name);
     const from = Date.now();
     let problem: string | null = null;
     try {
       await act(this.page);
     } catch (error) {
-      problem = (error instanceof Error ? error.message : String(error)).split("\n").slice(0, 6).join(" ").slice(0, 500);
+      problem = stripVTControlCharacters(error instanceof Error ? error.message : String(error)).split("\n").slice(0, 6).join(" ").slice(0, 500);
     }
+    await this.page.mouse.move(0, 0).catch(() => undefined); // Nothing is under the pointer.
     await sleep(700); // The page has stopped moving.
     const state = await this.page.evaluate(STATE).catch(() => null);
     const line = `${problem ? "FAIL" : "ok  "} ${label} (${((Date.now() - from) / 1000).toFixed(1)} s) ${state?.route ?? ""} ${state?.heading ?? ""}`;
     console.warn(line);
     appendFileSync(join(this.folder, "walk.txt"), `${line}\n`);
     if (problem) this.wrong(`${label}: ${problem}`);
-    if (state) this.judge(label, state);
+    if (state) this.judge(label, state, languages);
     await this.pictures(label).catch((error: unknown) => this.wrong(`${label}: no picture: ${String(error)}`));
     return !problem;
   }
 
-  private judge(label: string, state: State): void {
+  /** A step without which the next ones make no sense: the walk stops there. */
+  async must(name: string, act: (page: Page) => Promise<unknown>, languages = false): Promise<void> {
+    if (!(await this.step(name, act, languages))) throw new Error(`The walk stops at "${name}": ${this.problems.at(-1) ?? ""}`);
+  }
+
+  /** `languages`: the page may speak both. */
+  private judge(label: string, state: State, languages: boolean): void {
     const lines = [...new Set(state.text.split("\n").map((line) => line.trim()))];
     if (state.crash) this.wrong(`${label}: the page crashed`);
     if (state.wide) this.wrong(`${label}: the page is wider than its window`);
     if (state.pictures > 0) this.wrong(`${label}: ${state.pictures} pictures are missing`);
     if (state.fonts.length > 0) this.wrong(`${label}: fonts are missing: ${state.fonts.join(", ")}`);
     for (const line of lines.filter((text) => STRANGE.test(text))) this.wrong(`${label}: strange words: ${line.slice(0, 200)}`);
-    for (const line of lines.filter((text) => this.foreign.includes(text))) this.wrong(`${label}: the other language: ${line.slice(0, 200)}`);
+    if (state.bars.length > 0) this.wrong(`${label}: scroll bars nobody needs: ${state.bars.join(", ")}`);
+    if (!languages) for (const line of lines.filter((text) => this.foreign.includes(text))) this.wrong(`${label}: the other language: ${line.slice(0, 200)}`);
     if (state.cut.length > 0) this.note(`cut: ${state.cut.join(" | ")}`);
     for (const error of this.errors.splice(0)) this.note(`console: ${error.slice(0, 300)}`);
     appendFileSync(join(this.folder, "text.txt"), `\n===== ${label} ${state.route}\n${state.text}\n`);

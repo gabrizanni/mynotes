@@ -10,7 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { en, type Messages } from "../../src/i18n/en";
 import { it as italian } from "../../src/i18n/it";
-import { desk, HOME, PYTHON, python, sleep, start, Walk, windowNow } from "./app";
+import { desk, HOME, LOCAL, PYTHON, python, sleep, start, Walk, windowNow } from "./app";
 
 /** Eleven seconds of a public speech in English. */
 const SPEECH = process.env.MYNOTES_SPEECH ?? "";
@@ -29,6 +29,8 @@ interface Answers {
   folder?: string;
   /** What to do on the page of the first notes; without it they wait. */
   recording?: string;
+  /** The speech model is not on this computer. */
+  noModel?: boolean;
   /** Stops here: nothing after this page is asked. */
   until?: "word";
 }
@@ -36,64 +38,65 @@ interface Answers {
 /** The first launch, page by page, until Today. */
 async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): Promise<void> {
   const o = t.onboarding;
-  await w.step("opens", (page) => expect(heading(page, en.onboarding.steps.language)).toBeVisible({ timeout: 90_000 }));
+  await w.must("opens", (page) => expect(heading(page, en.onboarding.steps.language)).toBeVisible({ timeout: 90_000 }), true);
   w.screen("opens");
-  if (answers.italian) await w.step("italian", async (page) => {
+  if (answers.italian) await w.must("italian", async (page) => {
     await page.getByText("Italiano", { exact: true }).click();
     await expect(heading(page, o.steps.language)).toBeVisible();
   });
-  await w.step("assistant", async (page) => {
+  await w.must("assistant", async (page) => {
     await press(page, o.getStarted);
     await expect(heading(page, o.steps.assistant)).toBeVisible();
     await press(page, o.assistant.which);
+    if (answers.noModel) await expect(page.getByText(o.assistant.modelLater)).toBeVisible({ timeout: 40_000 });
   });
-  await w.step("sign-in", async (page) => {
+  await w.must("sign-in", async (page) => {
     await radio(page, o.assistant.providers.claude.name);
     await press(page, t.common.continue);
     await expect(heading(page, o.signIn.title("Claude Code"))).toBeVisible();
     await expect(page.getByText(answers.agent ? o.signIn.ready("Claude Code") : o.signIn.missing("Claude Code"))).toBeVisible({ timeout: 60_000 });
   });
-  await w.step("privacy", async (page) => {
-    if (answers.agent) await press(page, t.common.continue).catch(() => undefined);
+  await w.must("privacy", async (page) => {
+    if (answers.agent) await page.getByRole("button", { name: t.common.continue, exact: true }).click({ timeout: 3_000 }).catch(() => undefined); // It goes on by itself too.
     else await press(page, o.signIn.later);
     await expect(heading(page, o.steps.privacy)).toBeVisible();
   });
-  await w.step("studies", async (page) => {
+  await w.must("studies", async (page) => {
     await press(page, o.privacy.accept);
     await expect(heading(page, o.steps.studies)).toBeVisible();
     await page.getByLabel(o.studies.label).fill(answers.italian ? "Economia, secondo anno. È difficile la statistica." : "Second-year economics.");
     await page.getByText(o.studies.goals.exam, { exact: true }).click();
   });
-  await w.step("course", async (page) => {
+  await w.must("course", async (page) => {
     await press(page, t.common.continue);
     await expect(heading(page, o.steps.course)).toBeVisible();
     await page.getByLabel(o.course.name).fill(answers.italian ? "Storia dell'università e società" : "Statistics");
     await press(page, o.course.details);
   });
-  await w.step("style", async (page) => {
+  await w.must("style", async (page) => {
     await press(page, t.common.continue);
     await expect(heading(page, o.steps.style)).toBeVisible();
     await page.getByText(o.style.layouts.lists, { exact: true }).click();
   });
-  await w.step("files", async (page) => {
+  await w.must("files", async (page) => {
     await press(page, o.style.use);
     await expect(heading(page, o.steps.files)).toBeVisible({ timeout: 180_000 });
   });
-  if (answers.folder) await w.step("files-chosen", async (page) => {
+  if (answers.folder) await w.must("files-chosen", async (page) => {
     await press(page, o.files.choose);
     w.note(`the window to choose a folder: ${desk("choose", answers.folder, w.path("choose-folder-screen"))}`);
     await expect(page.getByText(/2 slide|2 PDF|2 slides/)).toBeVisible({ timeout: 60_000 });
   });
-  await w.step("word", async (page) => {
+  await w.must("word", async (page) => {
     await press(page, t.common.continue);
     await expect(heading(page, o.steps.word)).toBeVisible({ timeout: 60_000 });
   });
   if (answers.until === "word") return;
-  await w.step("schedule", async (page) => {
+  await w.must("schedule", async (page) => {
     await press(page, t.common.continue);
     await expect(heading(page, o.steps.schedule)).toBeVisible({ timeout: 60_000 });
   });
-  await w.step("microphone", async (page) => {
+  await w.must("microphone", async (page) => {
     await press(page, o.window.skip);
     await expect(heading(page, o.steps.microphone)).toBeVisible();
   });
@@ -103,23 +106,24 @@ async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): Promise
     await expect(page.getByRole("alert").or(page.getByRole("timer")).first()).toBeVisible({ timeout: 100_000 });
     w.note(`the test of the microphone: ${(await page.getByRole("alert").allInnerTexts()).join(" / ") || "it records"}`);
   });
-  await w.step("automatic", async (page) => {
+  await w.must("automatic", async (page) => {
     await press(page, o.window.skip);
     await expect(heading(page, o.steps.automatic)).toBeVisible();
-    await page.keyboard.press("Alt+Shift+KeyR");
+    desk("front");
+    desk("keys", "alt+shift+r"); // The keys of the computer: Windows gives them to the app, not to its page.
     await expect(page.getByText(o.automatic.shortcutDone)).toBeVisible();
   });
-  await w.step("first-notes", async (page) => {
+  await w.must("first-notes", async (page) => {
     await press(page, o.automatic.notNow);
     await expect(heading(page, o.steps["first-notes"])).toBeVisible();
     await radio(page, o.firstNotes.have.title);
   });
-  if (answers.recording) await w.step("first-notes-chosen", async (page) => {
+  if (answers.recording) await w.must("first-notes-chosen", async (page) => {
     await press(page, t.common.chooseFiles);
     w.note(`the window to choose a file: ${desk("choose", answers.recording, w.path("choose-file-screen"))}`);
     await expect(page.getByText(o.firstNotes.chosen)).toBeVisible();
   });
-  await w.step("ready", async (page) => {
+  await w.must("ready", async (page) => {
     if (answers.recording) await press(page, o.firstNotes.generate);
     else {
       await radio(page, o.firstNotes.later.title);
@@ -127,7 +131,7 @@ async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): Promise
     }
     await expect(heading(page, o.steps.ready)).toBeVisible({ timeout: 60_000 });
   });
-  await w.step("today", async (page) => {
+  await w.must("today", async (page) => {
     await press(page, o.ready.open);
     await expect(heading(page, t.today.title)).toBeVisible();
   });
@@ -142,7 +146,7 @@ async function everyPage(w: Walk, t: Messages, course: string): Promise<void> {
   }
   for (const tab of ["lessons", "notes", "style", "profile", "files"]) await w.step(`course-${tab}`, async (page) => {
     await w.go(`#/courses/${course}/${tab}`);
-    await expect(page.getByRole("tab", { selected: true }).first()).toBeVisible();
+    await expect(page.locator('main nav a[aria-current="page"]')).toBeVisible();
     await sleep(500);
   });
   for (const [section, name] of Object.entries(t.settings.sections)) await w.step(`settings-${section}`, async (page) => {
@@ -192,7 +196,7 @@ test("a new student without an agent: every page, then a recording becomes text"
   desk("screen", "1920x1080");
   const w = new Walk("1-first-launch", en, italian);
   await w.open();
-  await firstLaunch(w, en);
+  await firstLaunch(w, en, { noModel: true });
   const code = courseCode();
   w.note(`folders: ${courseFolders()}`);
   await everyPage(w, en, code);
@@ -200,18 +204,18 @@ test("a new student without an agent: every page, then a recording becomes text"
   const audio = join(HOME, "Downloads", "Lecture 1.wav");
   mkdirSync(join(HOME, "Downloads"), { recursive: true });
   copyFileSync(SPEECH, audio);
-  await w.step("import", async (page) => {
+  await w.must("import", async (page) => {
     await w.go("#/library");
     await press(page, en.library.importAudio);
-    await press(page, en.common.chooseFiles);
     w.note(`the window to choose a file: ${desk("choose", audio, w.path("import-screen"))}`);
     await expect(page.getByRole("button", { name: en.library.import.submit(1) })).toBeVisible({ timeout: 60_000 });
   });
-  await w.step("imported", async (page) => {
+  await w.must("imported", async (page) => {
+    await page.getByLabel(en.library.import.goesTo("Lecture 1.wav")).selectOption({ label: en.library.import.targetCourse("Statistics") });
     await press(page, en.library.import.submit(1));
     await expect(page.getByText(en.library.import.done(1))).toBeVisible({ timeout: 60_000 });
   });
-  await w.step("lesson", (page) => openLesson(page, w, code));
+  await w.must("lesson", (page) => openLesson(page, w, code));
   // The installer has no speech model, and nobody has said so yet.
   await w.step("transcribe-without-model", async (page) => {
     await page.getByRole("button", { name: en.lesson.states.transcribeOnly }).or(page.getByRole("button", { name: en.lesson.states.transcribeNow })).first().click();
@@ -229,11 +233,11 @@ test("a new student without an agent: every page, then a recording becomes text"
     else await w.go("#/settings/transcription");
     await expect(page.getByRole("button", { name: en.settings.transcription.download })).toBeVisible();
   });
-  await w.step("model-downloading", async (page) => {
+  await w.must("model-downloading", async (page) => {
     await press(page, en.settings.transcription.download);
     await sleep(4_000);
   });
-  await w.step("model-downloaded", (page) => expect(page.getByText(en.settings.transcription.downloaded)).toBeVisible({ timeout: 600_000 }));
+  await w.must("model-downloaded", (page) => expect(page.getByText(en.settings.transcription.downloaded)).toBeVisible({ timeout: 600_000 }));
   await w.step("model-checked", async (page) => {
     await press(page, en.settings.transcription.verify);
     await expect(page.getByText(en.settings.transcription.verified)).toBeVisible({ timeout: 300_000 });
@@ -270,6 +274,7 @@ test("a new student without an agent: every page, then a recording becomes text"
 
 test("Italian, folders with spaces and accents: a lesson becomes a Word", async () => {
   desk("fresh", "", "speech-models,checks");
+  if (!existsSync(join(LOCAL, "MyNotes", "speech-models"))) python("import sys; from mynotes.cli import main; sys.exit(main(['install-speech-model']))");
   mkdirSync(join(FOLDER, "Registrazioni"), { recursive: true });
   const audio = join(FOLDER, "Registrazioni", "Lezione 1 – perché è così.wav");
   copyFileSync(SPEECH, audio);
@@ -292,6 +297,7 @@ mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI
   await w.open();
   await firstLaunch(w, t, { italian: true, agent: true, folder: FOLDER, recording: audio });
   const code = courseCode();
+  const words: string[] = [];
   w.note(`folders: ${courseFolders()}`);
   await w.step("today-writing", async () => sleep(4_000));
   await w.step("activity-writing", async (page) => {
@@ -300,9 +306,14 @@ mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI
   });
   await w.step("lesson-written", async (page) => {
     await openLesson(page, w, code);
-    await expect(page.getByRole("button", { name: t.lesson.rail.openInWord }).first()).toBeVisible({ timeout: 900_000 });
+    await expect(page.getByRole("button", { name: t.lesson.rail.openInWord }).first()).toBeVisible({ timeout: 600_000 });
   });
-  w.note(`Word files: ${docs(join(HOME, "Documents", "MyNotes")).concat(docs(FOLDER)).filter((name) => name.endsWith(".docx")).join(" | ")}`);
+  for (const file of [join(HOME, "Documents", "MyNotes"), FOLDER].flatMap((folder) => docs(folder).filter((name) => name.endsWith(".docx")).map((name) => join(folder, name)))) {
+    const said = python("import sys;from docx import Document;print(' / '.join(p.text for p in Document(sys.argv[1]).paragraphs if p.text.strip())[:900])", file);
+    w.note(`${file}: ${said}`);
+    words.push(said);
+  }
+  if (!words.some((said) => said.includes("che cosa può fare per il proprio Paese"))) w.wrong("the notes are in no Word");
   await w.step("word", async (page) => {
     await page.getByRole("button", { name: t.lesson.rail.openInWord }).first().click();
     await sleep(6_000);
@@ -333,39 +344,50 @@ test("the window closes to the icon near the clock, and comes back", async () =>
   const closed = windowNow();
   w.note(`closed: ${JSON.stringify(closed)}`);
   w.screen("closed");
-  expect.soft(closed.open, "the window is closed").toBe(false);
-  expect.soft(closed.running, "MyNotes goes on").toBeGreaterThan(0);
-  expect.soft(closed.engine, "its engine goes on").toBeGreaterThan(0);
-  desk("tray", w.path("menu-screen"));
-  await w.open();
-  await w.step("back", (page) => expect(heading(page, en.today.title)).toBeVisible({ timeout: 60_000 }));
-  w.screen("back");
-  expect.soft(windowNow().running, "one MyNotes").toBe(1);
+  if (closed.open) w.wrong("the window did not close");
+  if (closed.running === 0 || closed.engine === 0) w.wrong("closing the window ends MyNotes, with its icon near the clock");
 
-  // The shortcut the app teaches, from another program.
-  for (const keys of ["alt+shift+r", "ctrl+alt+shift+r"]) {
-    await w.leave();
-    desk("close");
-    await sleep(2_000);
-    desk("keys", keys);
-    await sleep(6_000);
-    const now = windowNow();
-    w.note(`${keys} from another program: ${now.open ? "MyNotes comes forward" : "nothing happens"}`);
-    if (keys === "alt+shift+r" && !now.open) w.wrong(`the app teaches Alt+Shift+R, and outside its window it does nothing`);
-    if (now.open) {
+  /** Asks for the window in one of the ways there are; true when it comes. */
+  const comesBack = async (name: string, ask: () => void): Promise<boolean> => {
+    try {
+      ask();
+      await sleep(4_000);
+      const now = windowNow();
+      if (!now.open) throw new Error(JSON.stringify(now));
       await w.open(null);
-      await w.step(`shortcut-${keys.replaceAll("+", "-")}`, () => sleep(1_000));
-      w.screen("shortcut");
-    } else start();
-    await sleep(3_000);
-  }
-  await w.leave();
+      await w.step(name, (page) => expect(heading(page, en.today.title)).toBeVisible({ timeout: 30_000 }));
+      w.screen(name);
+      if (windowNow().running !== 1) w.wrong(`${name}: there is not one MyNotes but ${windowNow().running}`);
+      await w.leave();
+      return true;
+    } catch (error) {
+      w.wrong(`${name}: the window does not come back: ${String(error).slice(0, 300)}`);
+      w.screen(name);
+      desk("quit");
+      await w.open();
+      await w.leave();
+      return false;
+    } finally {
+      await sleep(1_000);
+    }
+  };
+  const away = async () => {
+    desk("close");
+    await sleep(2_500);
+  };
+  await comesBack("icon-open", () => desk("tray", w.path("menu-screen"), "open"));
+  await away();
+  await comesBack("second-launch", () => start());
+  // From another program, with the keys the app teaches: there is no microphone here, so what does it say?
+  await away();
+  await comesBack("shortcut", () => desk("keys", "alt+shift+r"));
+  await away();
+  await comesBack("icon-record", () => desk("tray", "", "record"));
   desk("tray", "", "quit");
   await sleep(8_000);
   const quit = windowNow();
   w.note(`after Quit: ${JSON.stringify(quit)}`);
-  expect.soft(quit.running, "Quit ends MyNotes").toBe(0);
-  expect.soft(quit.engine, "and its engine").toBe(0);
+  if (quit.running > 0 || quit.engine > 0) w.wrong("Quit leaves something running");
   expect(w.problems).toEqual([]);
 });
 
@@ -396,7 +418,7 @@ test.describe("the screens of students", () => {
     const w = new Walk(`5-screen-${size}`, en, italian);
     try {
       await w.open();
-      await w.step("opens", (page) => expect(heading(page, en.onboarding.steps.language)).toBeVisible({ timeout: 90_000 }));
+      await w.step("opens", (page) => expect(heading(page, en.onboarding.steps.language)).toBeVisible({ timeout: 90_000 }), true);
       desk("front");
       w.screen("opens");
       const now = windowNow();

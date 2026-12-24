@@ -39,6 +39,10 @@ jobs:
       - name: Install Playwright, without its browsers
         working-directory: desktop
         run: npm ci --ignore-scripts
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: desktop/src-tauri
+          cache-on-failure: true
       - name: Download the installer
         shell: bash
         run: |
@@ -54,6 +58,22 @@ jobs:
           $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
           if ($result.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Installation failed: $($result.ExitCode)" }
           "MYNOTES_INSTALLED=$(Join-Path $env:LOCALAPPDATA 'Programs\MyNotes')" >> $env:GITHUB_ENV
+      - name: Put the fixes of this branch in the installed app
+        # Without them the walk tries the installer as it is. A new installer will hold both.
+        shell: bash
+        run: |
+          git fetch --quiet --depth 1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/$PACKAGES_OF" -q .sha)"
+          installed=$(cygpath "$MYNOTES_INSTALLED")
+          if ! git diff --quiet FETCH_HEAD HEAD -- src/mynotes; then
+            echo "engine: the one of this branch"
+            cp -R src/mynotes/. "$installed/runtime/Lib/site-packages/mynotes/"
+          fi
+          if ! git diff --quiet FETCH_HEAD HEAD -- desktop/src desktop/src-tauri; then
+            echo "app: the one of this branch"
+            rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
+            (cd desktop && npm run tauri build -- --no-bundle)
+            cp desktop/src-tauri/target/release/mynotes-desktop.exe "$installed/desktop/mynotes-desktop.exe"
+          fi
       - name: Open the page of the app to its driver
         shell: pwsh
         run: |
@@ -104,3 +124,12 @@ jobs:
           name: walk-windows
           path: ${{ runner.temp }}/walk
           retention-days: 7
+      - name: Try the layout of the pages in a browser too
+        # The scroll bars and the edges of every page, without the installed app.
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: desktop
+        run: |
+          npx playwright install chromium
+          npx playwright test --project e2e fits
+          (cd src-tauri && cargo fmt --check)

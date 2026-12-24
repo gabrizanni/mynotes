@@ -32,6 +32,9 @@ public static class Desk {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] public static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] public static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint item, out Rect rect);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, IntPtr extra);
     [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, IntPtr extra);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
@@ -135,9 +138,17 @@ switch ($Do) {
         $menu = Wait-For { [Desk]::Windows() | Where-Object { [Desk]::Class($_) -eq '#32768' -and [Desk]::IsWindowVisible($_) } | Select-Object -First 1 } 'menu of the icon'
         Start-Sleep -Milliseconds 400
         if ($Value) { Save-Screen $Value }
+        # MyNotes' menu, by position: what it is doing, a line, Open, Record, Stop, a line, Quit.
+        $handle = [Desk]::SendMessage($menu, 0x01E1, [IntPtr]::Zero, [IntPtr]::Zero)
         $rect = New-Object Desk+Rect
-        [Desk]::GetWindowRect($menu, [ref]$rect) | Out-Null
-        if ($Other -eq 'quit') { Invoke-Click ($rect.Left + 40) ($rect.Bottom - 14) } else { Invoke-Click ($rect.Left - 200) ($rect.Top - 60) }
+        $item = @{ open = 2; record = 3; stop = 4; quit = 6 }[$Other]
+        if ($null -ne $item) {
+            if ([Desk]::GetMenuItemCount($handle) -ne 7 -or ![Desk]::GetMenuItemRect([IntPtr]::Zero, $handle, $item, [ref]$rect)) { throw "The menu has no '$Other' where it was" }
+            Invoke-Click ([int](($rect.Left + $rect.Right) / 2)) ([int](($rect.Top + $rect.Bottom) / 2))
+        } else {
+            [Desk]::GetWindowRect($menu, [ref]$rect) | Out-Null
+            Invoke-Click ($rect.Left - 200) ($rect.Top - 60)
+        }
     }
     'documents' {
         New-Item -ItemType Directory -Force $Value | Out-Null
@@ -160,6 +171,7 @@ switch ($Do) {
         foreach ($folder in "$env:LOCALAPPDATA\$id", "$env:APPDATA\$id", (Join-Path $env:USERPROFILE 'Documents\MyNotes'), (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'MyNotes')) {
             if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
         }
+        Remove-Item (Join-Path $env:USERPROFILE '.local\bin\claude.exe'), (Join-Path $env:USERPROFILE '.local\bin\agent.py') -Force -ErrorAction SilentlyContinue
         Get-ChildItem "$env:LOCALAPPDATA\MyNotes" -ErrorAction SilentlyContinue | Where-Object { $Other.Split(',') -notcontains $_.Name } | Remove-Item -Recurse -Force
     }
 }
