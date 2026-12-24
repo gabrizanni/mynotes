@@ -253,6 +253,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
 | `no_lesson_in_answer` | The agent answered, but without a usable lesson |
+| `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
 | `word_failed` | The notes are written; the Word could not be built or updated |
 | `course_word_missing` | The course's Word is not where it was |
@@ -268,6 +269,38 @@ attempt may have been charged and is never repeated as if it had not.
 Every `job.progress` of a notes job carries `batch_id` and `lectures`.
 `notes.batchStatus` adds `lectures`, `stop` and `answer_saved` (`null` when the
 job did not stop).
+
+## What a notes request leaves out
+
+Without `regenerate`, `notes.run` never pays for a lesson that is in the course
+Word already, written from the files it has now, nor for one whose answer is
+saved in an unfinished job. `notes.plan` says so before, and the result of
+`notes.run` after, with the same fields:
+
+| Field | Meaning |
+| --- | --- |
+| `requested_lectures` | The lessons that were asked |
+| `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
+| `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+
+What a plan will ask the agent for is `lectures` without `already_in_word` and
+without the lessons of `saved_work`: none left means that running it is free.
+The answer of a job is delivered only for the instructions it was written with.
+`instructions` missing or empty means "those of the saved job", if there is one;
+with other ones the outcome is `EARLIER_ANSWER`, in the plan too.
+To write a finished lesson again, use `regenerate`. A saved job resumed after one
+of its lessons was written again leaves that lesson as it is.
+
+## Languages of a new course
+
+`course.add` takes `lessonLanguage` (spoken in class) and `notesLanguage` (of the
+notes), as codes such as `it` and `en`. Without `lessonLanguage` the lessons are
+taken to be in the language of the notes, and the speech engine detects the
+language by itself; with it, the engine is told that language. Without either,
+both are `en`. A course that already exists (`status: "EXISTS"`, or the same name
+again) keeps its languages.
 
 ## Transcript text
 
@@ -426,6 +459,61 @@ it never replaces another file. That code is not part of the title: lessons,
 recordings, transcripts and queue jobs show the original name. Lessons saved
 with the code by earlier versions are shown without it and are not rewritten;
 a title the user typed is never changed.
+
+### `library.importTranscript {path, course?, lesson?, replace?}`
+
+A transcript the student already has, from any folder: TXT (UTF-8, UTF-16 or old
+Windows text), MD, DOCX, PDF with text, SRT or VTT. MyNotes copies its text into
+the collection and links it to the lesson; the file stays where it is. It works
+before a collection folder is chosen, too: the copy waits in MyNotes' own folder
+and moves with `library.folder`.
+
+```json
+{"path": "/path/to/Lecture 4.docx", "course": "STAT", "lesson": 4}
+```
+
+- `{status: "OK", transcript, lecture_id, duplicate, message}`: `transcript` is a
+  row of `library.list`, `duplicate` means that this lesson already had this text.
+- `{status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", existing, in_course_word,
+  message}` with `exitCode: 0`: the lesson already has another text, or its notes.
+  Nothing was written. Show `message`, then send the same request with another
+  `lesson`, or with `replace: true` to write from this text; the other one is kept.
+- Without `course` the text waits among the files to assign, as in Trascrizioni/Dubbi.
+- A file that is empty, damaged, protected or without text is refused with
+  `-32001` and a sentence for the student.
+
+`lesson.process {transcript}` takes the same files and makes the same copy. When
+the lesson already has another text or its notes (also for `audio`), it stops before
+any request with `status: "FAILED"`, `message` and `transcription.code:
+"LESSON_HAS_TRANSCRIPT"`; `regenerate: true` is the student's choice to go on.
+
+A TXT put by hand in the chosen folder, in `Trascrizioni/Dubbi` or in
+`Trascrizioni/<CODE>` is in `library.list` as well; in the folder of the course a
+name such as `Lezione 4.txt` or `STAT_L04.txt` also gives the number.
+
+### Two texts for the same lesson
+
+A TXT and a recording, or two recordings, can end up with the same number. MyNotes
+never picks one in silence: the lesson has `revision_required: true` in
+`library.lessons`, `notes.plan` and `notes.run` answer `AMBIGUOUS_TRANSCRIPT`, and
+`library.editLesson` with `review-sources` or `prefer-transcript` and the chosen
+`transcript` settles it. A resumed job keeps the text it was written from.
+
+## What `notes.plan` says about lessons not read yet
+
+`NEEDS_PREPARATION` does not mean that something is missing: a run reads the
+sources by itself. Each row of `lessons_needing_preparation` has:
+
+| Field | Meaning |
+| --- | --- |
+| `code` | `NOT_READ_YET` (nothing to do), `MISSING_TRANSCRIPT`, `AMBIGUOUS_TRANSCRIPT` or `UNBOUND_CACHED_TRANSCRIPT` |
+| `reason` | The sentence for the student |
+| `paths` | The transcripts to choose from, with `AMBIGUOUS_TRANSCRIPT` |
+| `materials`, `personal_notes` | The slides and files, and the notebook, that a run would read for this lesson |
+| `problem` | Why the materials could not be listed, or absent |
+
+`notes.run` stops with `NEEDS_TRANSCRIPT` and the same rows, where `reason` is the
+code and `message` the sentence; the result has a `message` too.
 
 ## Watching instead of polling
 
@@ -632,7 +720,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
 | `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
-| `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
+| `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
 | `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
@@ -652,6 +740,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
 | `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
+| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see A transcript the student already has) | — | -32602, -32001 |
 | `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |

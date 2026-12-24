@@ -13,10 +13,12 @@ import time
 from docx import Document
 import pytest
 
-from mynotes import batch_documents, notes_run, publication
+from mynotes import batch, batch_documents, notes_run, publication
 from mynotes.batch_recovery import batch_status
+from mynotes.utils import file_sha256
 from test_autonomous_organization import prepared
 from serve_helpers import Client
+from test_paid_answer_survives import reword
 from test_publication import fake_render
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the stand-in agent is a POSIX script')
@@ -159,3 +161,110 @@ def test_the_app_knows_what_a_stopped_job_left(desk, app, when, how, state, offe
     final = app.call('job.wait', {'jobId': app.call('notes.run', again)['jobId'], 'timeoutSeconds': 60})
     assert final['state'] == 'COMPLETED', final
     assert 'OPS-L01' in desk.word(final['result']['data']) and desk.calls() == calls
+
+
+def stop_after_the_answer(desk, lessons, *, where='build_batch_documents', **options):
+    """`Interrompi` once the notes are written and paid for, before they reach the Word."""
+    module = batch if where == '_validate_group' else batch_documents
+    def pressed(*_, **__): raise KeyboardInterrupt
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, where, pressed)
+        with pytest.raises(KeyboardInterrupt) as stopped:
+            desk.notes(lessons, **options)
+    assert stopped.value.notes_stop['answer_saved'] and stopped.value.notes_stop['cost'] == 'free'
+    return stopped.value.notes_stop['batch_id']
+
+
+def another_recording(desk):
+    path = desk.ws.runs_dir / 'OPS-L01/source_pack.json'
+    pack = json.loads(path.read_text())
+    deck = Path(pack['sources'][0]['path'])
+    deck.write_bytes(deck.read_bytes() + b'% another file')
+    pack['sources'][0]['sha256'] = file_sha256(deck)
+    path.write_text(json.dumps(pack))
+    reword(desk.ws, 'OPS-L01', 'T')
+
+
+def move_word(desk):
+    output = Path(desk.notes([1])['publication']['output'])
+    output.rename(output.with_name('elsewhere.docx'))
+
+
+# what happened before; the request; its calls; in the Word already; written again, and why; from a saved answer; outcome
+OVERLAPS = [
+    ('nothing', lambda d: None, [1, 2], {}, 1, [], None, False, DONE),
+    ('1 is done', lambda d: d.notes([1]), [1, 2], {}, 1, [1], None, False, DONE),
+    ('1 is done, instructions for 2', lambda d: d.notes([1]), [1, 2], {'instructions': 'Brevi'}, 1, [1], None, False, DONE),
+    ('each is done by itself', lambda d: (d.notes([1]), d.notes([2])), [1, 2], {}, 0, [1, 2], None, False, DONE),
+    ('both are done together, 2 is asked', lambda d: d.notes([1, 2]), [2], {}, 0, [2], None, False, DONE),
+    ('1 is done and its files changed', lambda d: (d.notes([1]), another_recording(d)), [1, 2], {}, 1, [], 'sources_changed', False, DONE),
+    ('1 is done and new instructions are given', lambda d: d.notes([1]), [1], {'instructions': 'Brevi'}, 1, [], 'instructions_changed', False, DONE),
+    ('1 was undone', lambda d: (d.notes([1]), publication.undo_last_update(d.ws, 'OPS')), [1, 2], {}, 1, [], None, True, DONE),
+    ('the course Word was moved', lambda d: (d.notes([1]), d.notes([2]), move_word(d)), [1, 2], {}, 0, [1, 2], None, False, {'COURSE_WORD_MISSING'}),
+    ('1+2 was stopped after the answer, 2 is asked', lambda d: stop_after_the_answer(d, [1, 2]), [2], {}, 0, [], None, True, DONE),
+    ('the same, before the answer was accepted', lambda d: stop_after_the_answer(d, [1, 2], where='_validate_group'), [2], {}, 0, [], None, True, DONE),
+    ('1 was stopped after the answer', lambda d: stop_after_the_answer(d, [1]), [1, 2], {}, 1, [], None, True, DONE),
+    ('a second try of 1 was stopped after the answer', lambda d: (d.does('cut', 'write'), d.notes([1]), stop_after_the_answer(d, [1], regenerate=True)),
+     [1], {}, 0, [], None, True, DONE),
+    ('1+2 was stopped, then 1 was written again', lambda d: (stop_after_the_answer(d, [1, 2]), d.notes([1], regenerate=True, instructions='Riscritta.')),
+     [2], {}, 0, [], None, True, DONE),
+]
+
+
+@pytest.mark.parametrize('before,asked,options,calls,done,again,saved,outcome', [row[1:] for row in OVERLAPS], ids=[row[0] for row in OVERLAPS])
+def test_a_request_pays_only_for_what_is_missing(desk, before, asked, options, calls, done, again, saved, outcome):
+    before(desk)
+    paid = desk.calls()
+    plan = desk.notes(asked, plan_only=True, **options)
+    result = desk.notes(asked, **options)
+    assert result['status'] in outcome and desk.calls() - paid == calls, (result['status'], result.get('problem'), desk.calls() - paid)
+    for said in (plan, result):
+        assert said['already_in_word'] == [f'OPS-L{n:02d}' for n in done] and bool(said.get('saved_work')) == saved
+        assert {row['code'] for row in said['rewritten']} == ({again} if again else set())
+    if outcome == DONE:
+        text = desk.word(result)
+        assert all(f'how OPS-L{n:02d} settles' in text for n in asked)
+        assert ('Riscritta.' in text) == ('Riscritta' in str(before.__code__.co_consts))
+        assert desk.notes(asked, **options)['status'] in DONE and desk.calls() - paid == calls  # Asked twice, paid once.
+
+
+def quota_on_new_instructions(desk):
+    """The notes are done; the student asks for them again in another way and the quota is finished."""
+    desk.notes([1], instructions='Brevi.')
+    desk.does('quota', 'write')
+    paused = desk.notes([1], instructions='Riscritta.')
+    assert 'Nel Word restano gli appunti di prima.' in paused['stop']['message']
+    assert paused['status'] == 'PAUSED_QUOTA' and (paused['stop']['next'], paused['stop']['cost']) == ('resume', 'one_request')
+    return paused['batch_id']
+
+
+def stopped_with_instructions(desk):
+    return stop_after_the_answer(desk, [1], instructions='Brevi.')
+
+
+# what happened before; the request made then; its status, its calls, which instructions the Word follows
+INSTRUCTIONS = [
+    ('quota, then Riprendi', quota_on_new_instructions, lambda d, job: d.notes(resume=job), DONE, 1, 'Riscritta.'),
+    ('quota, then the same request', quota_on_new_instructions, lambda d, job: d.notes([1], instructions='Riscritta.'), DONE, 1, 'Riscritta.'),
+    ('quota, then a request without instructions', quota_on_new_instructions, lambda d, job: d.notes([1]), DONE, 0, 'Brevi.'),
+    ('stopped after the answer, then Riprendi', stopped_with_instructions, lambda d, job: d.notes(resume=job), DONE, 0, 'Brevi.'),
+    ('the same, then new instructions', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
+    ('the same, Riprendi with new instructions', stopped_with_instructions, lambda d, job: d.notes(resume=job, instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
+    ('the same, then another agent', stopped_with_instructions, lambda d, job: d.notes([1], provider='claude'), {'EARLIER_ANSWER'}, 0, None),
+    ('the same, then Genera da capo', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.', regenerate=True), DONE, 1, 'Riscritta.'),
+]
+
+
+@pytest.mark.parametrize('before,ask,status,calls,follows', [row[1:] for row in INSTRUCTIONS], ids=[row[0] for row in INSTRUCTIONS])
+def test_an_answer_is_never_passed_off_as_what_was_asked(desk, before, ask, status, calls, follows):
+    job = before(desk)
+    paid = desk.calls()
+    result = ask(desk, job)
+    assert result['status'] in status and desk.calls() - paid == calls, (result['status'], result.get('problem'))
+    if follows:
+        text = desk.word(result)
+        assert follows in text and not ({'Brevi.', 'Riscritta.'} - {follows}).pop() in text
+    else:
+        assert (result['stop']['code'], result['stop']['next'], result['stop']['cost']) == ('earlier_answer', 'resume', 'free')
+        final = desk.notes(resume=result['stop']['batch_id'])  # The choice is still there, and it is the free one.
+        assert final['status'] in DONE and desk.calls() - paid == 0 and 'Brevi.' in desk.word(final)

@@ -13,6 +13,7 @@ from . import batch
 from .providers import (ProviderAnswerError, ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderRequest,
                         ProviderSuspendedError, ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel)
 from .publication import PublicationError
+from .published_lessons import published_lessons
 from .workflow import NewGenerationNeeded, WorkflowError
 
 CAUSES = {
@@ -26,6 +27,7 @@ CAUSES = {
     'interrupted': 'Il lavoro è stato interrotto.',
     'no_answer': 'L’agente aveva iniziato a scrivere, ma non ha consegnato gli appunti.',
     'no_lesson_in_answer': 'L’agente ha risposto, ma senza una lezione da mettere nel Word.',
+    'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
     'course_word_missing': 'Non trovo più il Word del corso: rimetti il file dov’era.',
@@ -56,14 +58,13 @@ def cause(error: BaseException) -> str:
     return getattr(error, 'code', None) or next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
 
 
-def answer_saved(root: Path) -> bool:
-    """True when the notes of this job were already returned and paid for: finishing it asks the agent nothing."""
+def answer_saved(root: Path, style: dict) -> bool:
+    """True when the notes this job asked for were already returned and paid for: finishing it asks the agent nothing."""
     from .batch_recovery import saved_answer
     from .note_repair import has_text
-    checkpoints = root / 'generation-checkpoints'
-    if any(checkpoints.glob('*/returned-writing-*.json')) or any(checkpoints.glob('*/complete.json')):
-        return True
-    for directory in checkpoints.glob('*'):
+    for directory in batch._asked_with(root, style):
+        if (directory / 'complete.json').is_file() or any(directory.glob('returned-writing-*.json')):
+            return True
         for record in batch._attempts(directory, 'writing'):
             try:
                 request = ProviderRequest('', {}, {}, RequestedModel(**record['requested']))
@@ -77,13 +78,17 @@ def answer_saved(root: Path) -> bool:
 def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None) -> dict:
     """What an app needs to say about a stopped job and to offer the right button."""
     root = workspace.runs_dir / '_batches' / batch_id
-    lectures = lectures or batch.load_batch_manifest(workspace, batch_id)['lectures']
-    saved = code not in UNUSABLE and answer_saved(root)
-    again = not saved and (code in UNUSABLE or batch._spent(root, 'writing'))
+    job = batch.load_batch_manifest(workspace, batch_id) if (root / 'manifest.json').is_file() else {'lectures': lectures, 'style': {}}
+    saved = code not in UNUSABLE and answer_saved(root, job['style'])
+    again = not saved and (code in UNUSABLE or batch._spent(root, 'writing', job['style']))
     price = ('' if code == 'already_running' else
+             ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’agente.'
+             if code == 'earlier_answer' else
              ' Riprendere non costa nulla: la risposta è già salvata.' if saved else
              ' Per avere gli appunti serve «Genera da capo», che costa una richiesta all’agente.' if again else
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
-    return {'code': code, 'message': CAUSES[code] + price, 'batch_id': batch_id, 'lectures': lectures, 'answer_saved': saved,
+    if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
+        price += ' Nel Word restano gli appunti di prima.'
+    return {'code': code, 'message': CAUSES[code] + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
             'next': 'wait' if code == 'already_running' else 'regenerate' if again else 'resume',
             'cost': 'one_request' if not saved and code != 'already_running' else 'free'}

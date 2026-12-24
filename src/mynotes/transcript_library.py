@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from .utils import atomic_json_write
-from .recording_library import directory, folder, locked, records, save
+from .recording_library import assert_reachable, directory, folder, locked, records, save
 
 
 def index(ws):
@@ -19,12 +19,13 @@ def index(ws):
 
 
 def scan(ws, *, persist=False):
+    from .ingestion import parse_recording_name
+    from .recording_library import options
     base = folder(ws)
     # Do not prune private metadata when a volume/cloud directory is unavailable.
     if not base.exists():
-        from .recording_library import options
         if not options(ws).get('folder'): return []
-    list(base.iterdir())
+    assert_reachable(base)
     home = base / 'Trascrizioni'
     known = index(ws)
     paths = {v['path']: v for v in known.values()}
@@ -33,50 +34,55 @@ def scan(ws, *, persist=False):
     from .capture_associations import registry
     links = registry(CaptureStore(ws))['recordings']
     audio = {r.get('export_text'): r for r in records(ws).values() if r.get('export_text')}
-    courses = {c['code'] for c in ws.configuration_store().load()['courses']}
+    configuration = ws.configuration_store().load()
+    courses = {c['code'] for c in configuration['courses']}
     found = {}
-    if home.exists():
-        def walk(parent):
-            for p in parent.iterdir():
-                if p.is_symlink() or p.name.startswith('.'):
-                    continue
-                if p.is_dir():
-                    yield from walk(p)
-                elif p.is_file() and p.suffix.casefold() == '.txt':
-                    yield p
-        for p in sorted(walk(home)):
-            stat = p.stat()
-            old = paths.get(str(p)) or {}
-            moved = inodes.get((stat.st_dev, stat.st_ino))
-            if not old and moved and not Path(moved['path']).exists():
-                old = moved
-            recording = audio.get(str(p), {})
-            identifier = old.get('id') or hashlib.sha256(str(p).encode()).hexdigest()[:32]
-            first = p.relative_to(home).parts[0]
-            code = first if first in courses else None
-            item = {**old, 'id': identifier, 'path': str(p), 'title': p.stem,
-                    'course_code': code, 'status': 'COMPLETED',
-                    'file_identity': [stat.st_dev, stat.st_ino],
-                    'created_at': old.get('created_at') or datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
-                    'recording_id': old.get('recording_id') or recording.get('id'),
-                    'transcript_json': old.get('transcript_json') or recording.get('transcript_json'),
-                    'lecture_id': old.get('lecture_id') or recording.get('lecture_id'),
-                    'association_state': links.get(old.get('recording_id') or recording.get('id'), {}).get('associationState', old.get('association_state', recording.get('association_state', 'unresolved')))}
-            # Linked filename inference is refreshed from the current audio;
-            # standalone/explicit TXT assignments keep their own identity.
-            if recording and not links.get(recording['id']) and old.get('association_source') != 'explicit':
-                item['lecture_id'] = recording.get('lecture_id') if recording.get('course_code') == code else None
-                item['association_source'] = recording.get('association_source', 'filename')
-            link = links.get(item.get('recording_id'))
-            if link:
-                number = link.get('lessonNumber')
-                item['lecture_id'] = f"{code}-L{number:02d}" if code == link.get('courseCode') and type(number) is int and 1 <= number <= 999 else None
-                item['association_source'] = 'explicit'
-            if code is None:
-                item.update(lecture_id=None, association_state='unresolved')
-            elif old.get('course_code') and old['course_code'] != code:
-                item.update(lecture_id=None, association_state='resolved')
-            found[identifier] = item
+    def walk(parent, deep=True):
+        for p in parent.iterdir():
+            if p.is_symlink() or p.name.startswith('.'):
+                continue
+            if p.is_dir():
+                if deep: yield from walk(p)
+            elif p.is_file() and p.suffix.casefold() == '.txt':
+                yield p
+    # A TXT dropped in the chosen folder itself is one of its files too, still without a course.
+    texts = [*(walk(home) if home.exists() else ()), *(walk(base, deep=False) if options(ws).get('folder') else ())]
+    for p in sorted(texts):
+        stat = p.stat()
+        old = paths.get(str(p)) or {}
+        moved = inodes.get((stat.st_dev, stat.st_ino))
+        if not old and moved and not Path(moved['path']).exists():
+            old = moved
+        recording = audio.get(str(p), {})
+        identifier = old.get('id') or hashlib.sha256(str(p).encode()).hexdigest()[:32]
+        code = p.relative_to(home).parts[0] if p.is_relative_to(home) else None
+        code = code if code in courses else None
+        item = {**old, 'id': identifier, 'path': str(p), 'title': p.stem,
+                'course_code': code, 'status': 'COMPLETED',
+                'file_identity': [stat.st_dev, stat.st_ino],
+                'created_at': old.get('created_at') or datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
+                'recording_id': old.get('recording_id') or recording.get('id'),
+                'transcript_json': old.get('transcript_json') or recording.get('transcript_json'),
+                'lecture_id': old.get('lecture_id') or recording.get('lecture_id'),
+                'association_state': links.get(old.get('recording_id') or recording.get('id'), {}).get('associationState', old.get('association_state', recording.get('association_state', 'unresolved')))}
+        # Linked filename inference is refreshed from the current audio;
+        # standalone/explicit TXT assignments keep their own identity.
+        if recording and not links.get(recording['id']) and old.get('association_source') != 'explicit':
+            item['lecture_id'] = recording.get('lecture_id') if recording.get('course_code') == code else None
+            item['association_source'] = recording.get('association_source', 'filename')
+        elif code and not item['recording_id'] and item.get('association_source') != 'explicit':
+            named = parse_recording_name(p, configuration) or parse_recording_name(p.with_name(f'{code} {p.name}'), configuration)
+            item.update(lecture_id=f'{code}-L{named[1]:02d}' if named and named[0] == code else None, association_source='filename')
+        link = links.get(item.get('recording_id'))
+        if link:
+            number = link.get('lessonNumber')
+            item['lecture_id'] = f"{code}-L{number:02d}" if code == link.get('courseCode') and type(number) is int and 1 <= number <= 999 else None
+            item['association_source'] = 'explicit'
+        if code is None:
+            item.update(lecture_id=None, association_state='unresolved')
+        elif old.get('course_code') and old['course_code'] != code:
+            item.update(lecture_id=None, association_state='resolved')
+        found[identifier] = item
     from .lesson_registry import answers_for, load as lesson_registry
     lessons = lesson_registry(ws)['lessons'].values()
     owners = {key: row for row in lessons for key in row['transcript_ids']}
@@ -237,3 +243,112 @@ def assign(ws, assignments):
     if any((shown[key]['course_code'], shown[key]['lecture_id']) != (items[key]['course_code'], items[key]['lecture_id']) for key in changes):
         raise ValueError('L’associazione non è stata applicata. Apri la lezione e scegli corso e numero da «Modifica lezione».')
     return {'status': 'CONFLICT' if notices else 'ASSIGNED', 'transcriptIDs': list(changes), **({'message': ' '.join(dict.fromkeys(notices))} if notices else {})}
+
+
+def _is_utf8(content):
+    try:
+        return b'\0' not in content and not content.startswith(b'\xef\xbb\xbf') and bool(content.decode('utf-8'))
+    except UnicodeDecodeError:
+        return False
+
+
+def heard_from(transcript_json):
+    """The fingerprint of the audio this text was heard from, kept with the transcription: it outlives the audio."""
+    try:
+        return json.loads(Path(transcript_json).read_text()).get('audio_sha256') if transcript_json else None
+    except (OSError, ValueError):
+        return None
+
+
+def _of_lesson(ws, lecture):
+    from .lesson_registry import lecture_key, snapshot
+    row = next((row for row in snapshot(ws)['lessons'].values() if not row['hidden'] and lecture_key(row) == lecture), None)
+    return row, [item for item in scan(ws) if row and item['id'] in row['transcript_ids']]
+
+
+def from_audio(ws, lecture, digest):
+    """The text of this lesson that was heard from this very audio, and whether the student chose it."""
+    row, texts = _of_lesson(ws, lecture)
+    text = next((item for item in texts if heard_from(item.get('transcript_json')) == digest), None)
+    return text and {**text, 'lesson_id': row['id'], 'chosen': row.get('preferred_transcript') == text['id']}
+
+
+def occupied(ws, course, lesson, name, *, but=None):
+    """What a lesson already has, when something else is given to it: an answer for the student, or None.
+
+    `but` is the fingerprint of the audio that is given: its own text, and notes that come only from it, are not something else.
+    """
+    from .audio_sources import policy, shown_title
+    from .published_lessons import published_lessons
+    lecture = f'{course}-L{lesson:02d}'
+    known = _of_lesson(ws, lecture)[1]
+    texts = [item for item in known if not but or heard_from(item.get('transcript_json')) != but]
+    written = lecture in published_lessons(ws)
+    if not texts and (known or not written):
+        return None
+    what = 'ha già i suoi appunti nel Word del corso'
+    if texts:
+        what = f'ha già una trascrizione, «{shown_title(texts[0]["title"], [texts[0].get("recording_id")], policy(ws)["imports"])}»'
+    return {'status': 'CONFLICT', 'code': 'LESSON_HAS_TRANSCRIPT', 'lecture_id': lecture, 'existing': texts, 'in_course_word': written,
+            'message': f'La lezione {lesson} {what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «{name}» al suo posto. Quello che c’è resta conservato.'}
+
+
+def import_transcript(ws, path, *, course=None, lesson=None, replace=False, prefer=True, name=None):
+    """Copy the text of a file from anywhere into the collection, as the transcript of a lesson.
+
+    The original stays where it is. A lesson that already has another text, or notes, is never
+    changed in silence: the answer is CONFLICT, and `replace` is the student's choice of this one.
+    """
+    from .transcript_text import read_transcript
+    source = Path(path).expanduser()
+    text = read_transcript(source)
+    if course and course.upper() not in {row['code'] for row in ws.configuration_store().load()['courses']}:
+        raise ValueError('Questo corso non c’è più. Scegli un corso dall’elenco, oppure creane uno nuovo.')
+    if lesson is not None and (not course or type(lesson) is not int or not 1 <= lesson <= 999):
+        raise ValueError('Scegli il corso e un numero di lezione da 1 a 999.')
+    return _import_text(ws, name or source.name, source, text, course.upper() if course else None, lesson, replace, prefer)
+
+
+@locked
+def _import_text(ws, name, source, text, course, lesson, replace, prefer):
+    from .audio_sources import _copy_stem
+    from .lesson_registry import _classify, _idle, _transfer, lecture_key, save as save_lessons, snapshot
+    from .transcript_text import read_transcript
+    lecture = f'{course}-L{lesson:02d}' if lesson else None
+    target = next((row for row in snapshot(ws)['lessons'].values() if lecture and not row['hidden'] and lecture_key(row) == lecture), None)
+    same = next((item for item in scan(ws, persist=True) if target and item['id'] in target['transcript_ids']
+                 and read_transcript(Path(item['path'])) == text), None)
+    taken = occupied(ws, course, lesson, name) if lecture and same is None else None
+    if taken and not replace:
+        return taken
+    if target:
+        _idle(ws, [target], allow_queued=True)
+    if same is None:
+        copy = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (_copy_stem(name) + '.txt'))
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        content = source.read_bytes()
+        with copy.open('xb') as handle:
+            handle.write(content if source.suffix.casefold() == '.txt' and _is_utf8(content) else (text + '\n').encode())
+        identifier = next(item['id'] for item in scan(ws, persist=True) if item['path'] == str(copy))
+    else:
+        identifier = same['id']
+    value = snapshot(ws)
+    current = next(row for row in value['lessons'].values() if identifier in row['transcript_ids'])
+    if lecture:
+        target = value['lessons'].get(target['id']) if target else None
+        if target is None:
+            target = current
+            _classify(ws, target, course, lesson)
+        elif target is not current:
+            _transfer(ws, value, [current], target, set(), {identifier})
+        # The student has just said which text is the right one for this number.
+        if prefer and taken:
+            target['preferred_transcript'] = identifier
+        target.update(revision_required=False)
+        target.pop('review_original', None)
+        target.pop('review_course', None)
+    save_lessons(ws, value)
+    item = next(item for item in scan(ws, persist=True) if item['id'] == identifier)
+    where = f'nella lezione {lesson}' if lecture else 'nella raccolta, tra i file da associare a una lezione'
+    return {'status': 'OK', 'transcript': item, 'lecture_id': lecture, 'duplicate': same is not None,
+            'message': f'«{name}» era già {where}.' if same else f'«{name}» è {where}. L’originale resta dov’era.'}

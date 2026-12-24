@@ -146,6 +146,7 @@ def test_lesson_process_imports_a_transcript_through_the_job_lane(served):
     # No agent is configured in the test workspace: the notes step stops before any provider call.
     assert finished["state"] == "FAILED" and finished["error"]["code"] == -32001
     assert finished["error"]["message"].startswith("No provider is selected")
-    assert client.call("library.transcript", {"lectureId": f"{COURSE}-L04"})["data"]["path"] == str(text)
+    shown = client.call("library.transcript", {"lectureId": f"{COURSE}-L04"})["data"]
+    assert shown["text"] == text.read_text() and shown["path"].endswith(f"Trascrizioni/{COURSE}/lesson four.txt") and text.is_file()
     refused = client.request("lesson.process", {"lectureId": f"{COURSE}-L04", "transcript": str(text), "audio": "a.wav"})
     assert refused["error"]["code"] == -32602
