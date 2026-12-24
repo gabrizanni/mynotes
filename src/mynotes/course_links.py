@@ -104,15 +104,17 @@ def inspect_course_folder(path: Path, *, max_entries: int = 1000, max_files_per_
             'entries_scanned': scanned, 'inventory_truncated': truncated, 'warnings': warnings}
 
 
-def recordings_found(workspace: Workspace, folder: str | None, settings: dict[str, Any]) -> dict[str, Any] | None:
-    """Whose the recordings of a folder are, as the library will show them: one folder may hold those of several courses."""
-    from .ingestion import recording_files, recording_folders
+def recordings_found(workspace: Workspace, folder: str | None, settings: dict[str, Any], whole: str | None = None) -> dict[str, Any] | None:
+    """Whose the recordings of a folder are, as the library will show them: one folder may hold those of several courses,
+    or be all of `whole`, but for the files that clearly name another."""
+    from .ingestion import recording_files, recording_folders, recording_name_association
     from .recording_library import away, discover
     if not folder or away(workspace, [Path(folder)]):
         return None
-    codes = [item['course_code'] for item in discover(workspace, preview=folder)]
+    codes = [item['course_code'] or (whole if whole and recording_name_association(Path(item['path']), settings, home=(whole, True))[0] == whole else None)
+             for item in discover(workspace, preview=folder, whole=whole)]
     by_course = {code: codes.count(code) for code in sorted({course['code'] for course in settings['courses']} & set(codes))}
-    found = {'folder': str(folder), 'total': len(codes), 'by_course': by_course, 'unknown': len(codes) - sum(by_course.values())}
+    found = {'folder': str(folder), 'total': len(codes), 'by_course': by_course, 'unknown': len(codes) - sum(by_course.values()), **({'whole': True} if whole else {})}
     unread = [path.suffix.casefold() for place in recording_folders(Path(folder), True) for path in recording_files(place)
               if path.suffix.casefold() in OTHER_AUDIO.difference(settings['ingestion']['audio_extensions']) and not path.name.startswith('.') and os.path.isfile(path)]
     if unread:
@@ -126,8 +128,12 @@ def recordings_found(workspace: Workspace, folder: str | None, settings: dict[st
 def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: bool = False,
                        notes: Path | None = None, recordings: Path | None = None,
                        notes_file: Path | None = None, handout_file: Path | None = None,
-                       publication_mode: str | None = None) -> dict[str, Any]:
-    """Pin one notebook and handout; inspect existing source files by metadata only."""
+                       publication_mode: str | None = None, recordings_of: str | None = None) -> dict[str, Any]:
+    """Pin one notebook and handout; inspect existing source files by metadata only.
+
+    `recordings_of`: 'course' when the student says that all the recordings of the folder are of this course, 'names' when only
+    their names tell; left out, nothing changes for the same folder.
+    """
     from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
     code = code.upper()
     if not workspace.is_initialized():
@@ -219,7 +225,15 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
     except (PathLinkError, OSError) as error:
         raise ConfigurationError(said(error)) from error
     planned_files = {'personal_notes': str(notebook or ''), 'handout': str(final)}
-    heard = recordings_found(workspace, selected.get('recordings'), settings)
+    shared, own = False, recordings_of == 'course'
+    if 'recordings' in selected:
+        chosen_folder = Path(selected['recordings']).resolve()
+        shared = any(item['folders']['recordings'] and Path(item['folders']['recordings']).resolve() == chosen_folder for item in settings['courses'] if item['code'] != code)
+        if recordings_of is None:
+            own = bool(course['folders']['own_recordings']) and Path(course['folders']['own_recordings']).resolve() == chosen_folder
+    heard = recordings_found(workspace, selected.get('recordings'), settings, code if own and not shared else None)
+    if heard and shared:
+        heard['shared'] = True
     if ambiguity or not one_thing and (incomplete or inventory['warnings']):
         return {'status': 'NEEDS_SELECTION', 'recordings_found': heard, 'course': code, 'saved': False, 'proposed_connections': selected,
                 'proposed_files': planned_files, 'course_word': course_word, 'ambiguities': ambiguity, 'inventory': inventory,
@@ -245,6 +259,8 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
             current['folders']['personal_notes'] = selected.get('personal_notes', str(notebook.parent))
         if 'recordings' in selected:
             previous, current['folders']['recordings'] = current['folders']['recordings'], selected['recordings']
+            # Once declared, and then linked to another course too, it stays written: what was already of this course remains so.
+            current['folders']['own_recordings'] = selected['recordings'] if own and (not shared or recordings_of is None) else ''
             used = {Path(item['folders']['recordings']).resolve() for item in settings['courses'] if item['folders']['recordings']}
             if previous and Path(previous).resolve() not in ours | used:
                 # Nothing leaves when it moved with the course folder, or when the folder around it is linked now.
@@ -262,6 +278,9 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         return settings
     saved = store.update(edit)
     course = next(item for item in saved['courses'] if item['code'] == code)
+    if recordings_of == 'course' and heard and heard.get('whole'):
+        from .lesson_registry import give_course
+        give_course(workspace, code, Path(selected['recordings']))
     try:
         course_word_moved.follow(workspace, code, final)
     except (OSError, ValueError, RuntimeError):

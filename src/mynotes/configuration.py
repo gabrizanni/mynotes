@@ -111,6 +111,7 @@ def course_template() -> dict[str, Any]:
             "handout": "",
             "syllabus": "",
             "recordings": "",
+            "own_recordings": "",  # The same folder, when the student said that all of them are of this course.
             "transcripts": "",
         },
         # Exact per-lesson sources take precedence over filename discovery.

@@ -132,6 +132,15 @@ def _direct_library(workspace: str, params: dict) -> Any:
                         course=params.get("course"))
 
 
+def _direct_names(workspace: str, params: dict) -> Any:
+    """What the library reads in these file names, and the number to propose where it uses none."""
+    from .course_names import read
+    from .workspace import Workspace
+    configuration = Workspace.from_value(workspace).configuration_store().load()
+    said = [(name, read(Path(name).stem, configuration)) for name in params["names"]]
+    return {"names": [{"name": name, "course": one.course, "lesson": one.maybe, "sure": one.sure} for name, one in said]}
+
+
 def _direct_transcript(workspace: str, params: dict) -> Any:
     from .serve_transcript import transcript
     return transcript(workspace, params)
@@ -170,6 +179,7 @@ METHODS: tuple[Method, ...] = (
     Method("course.link", "slow", ("course", "link"), (P("code", required=True), P("path", required=True), P("notes", "--notes"),
            P("notesFile", "--notes-file"), P("handoutFile", "--handout-file"),
            P("publicationMode", "--publication-mode", choices=("automatic", "review")), P("recordings", "--recordings"),
+           P("recordingsOf", "--recordings-of", choices=("course", "names")),
            P("dryRun", "--dry-run", "bool")), json_flag=True, summary="Connect a course folder; exit 1 means NEEDS_SELECTION."),
     Method("course.restoreWord", "job", ("course", "restore-word"), (P("code", required=True),), json_flag=True,
            summary="Put back a deleted course Word from the kept copies, then add the lessons written meanwhile; never over a file."),
@@ -245,6 +255,8 @@ METHODS: tuple[Method, ...] = (
     Method("library.transcript", "fast", params=(P("recordingId", server=True), P("lectureId", server=True),
            P("maxBytes", kind="int", server=True)), one_of=("recordingId", "lectureId"), direct=_direct_transcript,
            summary="Text of one lesson's or recording's transcript; the path comes from the library."),
+    Method("library.readNames", "fast", params=(P("names", kind="list", required=True, server=True),), direct=_direct_names,
+           summary="The course and the lesson that file names say; `sure` false is only a proposal."),
     Method("library.lessons", "fast", (*QUEUE, "lessons"), summary="Lesson registry."),
     Method("library.courseProfile", "fast", (*QUEUE, "course-profile"), (P("course", "--course", required=True),),
            summary="One course's lesson profile."),

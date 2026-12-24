@@ -327,6 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     link.add_argument("--handout-file", help="custom final cumulative .docx path")
     link.add_argument("--publication-mode", choices=("automatic", "review"), help="save automatic updates or preview-first publication")
     link.add_argument("--recordings", help="explicit recordings folder if selection is ambiguous")
+    link.add_argument("--recordings-of", choices=("course", "names"), help="'course' only when the learner says that every recording of that folder is of this course; 'names' goes back to the file names")
     link.add_argument("--dry-run", action="store_true", help="inspect without changing configuration")
     link.add_argument("--json", action="store_true", help="return resolved paths and bounded inventory as JSON")
     restore_word = course_subparsers.add_parser("restore-word", help="put back a course Word that was deleted, from the copies MyNotes keeps")
@@ -638,7 +639,7 @@ def _course(arguments: argparse.Namespace) -> int:
             recordings=Path(arguments.recordings) if arguments.recordings else None,
             notes_file=Path(arguments.notes_file) if arguments.notes_file else None,
             handout_file=Path(arguments.handout_file) if arguments.handout_file else None,
-            publication_mode=arguments.publication_mode)
+            publication_mode=arguments.publication_mode, recordings_of=arguments.recordings_of)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0 if result["status"] != "NEEDS_SELECTION" else 1
     if arguments.course_command == "restore-word":
