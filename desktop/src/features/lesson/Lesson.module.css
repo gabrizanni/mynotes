@@ -391,13 +391,6 @@
   gap: var(--space-3);
 }
 
-.railHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
 .railBody {
   font: var(--text-body);
   color: var(--color-text-primary);
@@ -488,14 +481,14 @@
 }
 
 /* Narrow windows: the rail moves under the main column. */
-@media (max-width: 1080px) {
+@container page (max-width: 848px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .rail {
     position: static;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   }
 }
 

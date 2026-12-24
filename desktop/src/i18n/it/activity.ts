@@ -12,7 +12,12 @@ export const activity: Messages["activity"] = {
   resumeAll: "Riprendi tutto",
   atTheSameTime: "In contemporanea",
   atTheSameTimeHint: "Più lavori insieme sono più rapidi ma impegnano di più il computer.",
-  transcribeAll: "Trascrivi tutto",
+  transcribeAll: (n: number) => plural("it", n, { one: "Trascrivila", other: `Trascrivile tutte (${n})` }),
+  showAll: (n: number) => `Mostrale tutte (${n})`,
+  askAll: {
+    title: (n: number) => `Trascrivere ${n} registrazioni?`,
+    body: "MyNotes le trascrive su questo computer, un po' alla volta. Per ogni lezione serve qualche minuto, quindi tante lezioni possono richiedere ore. Puoi metterle in pausa quando vuoi. Se te ne servono solo alcune, usa «Trascrivi» accanto a ciascuna.",
+  },
   clearWaiting: "Svuota l'attesa",
   controls: "Coda di trascrizione",
   summary: ({ transcribing, writing, otherActive, waiting, toCheck }: { transcribing: number; writing: number; otherActive: number; waiting: number; toCheck: number }) => {
@@ -90,7 +95,7 @@ export const activity: Messages["activity"] = {
   historyRemoved: "Tolta dalla coda. L'audio resta salvato.",
   actions: {
     remove: "Rimuovi",
-    cancel: "Interrompi",
+    cancel: "Ferma",
     retry: "Riprova",
     restart: "Riprova da capo",
     recover: "Recupera",

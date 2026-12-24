@@ -1,6 +1,6 @@
 /**
  * Assistant panel scenes, saved as tests/shots/assistant-<state>-<lang>-<theme>.png.
- * The panel opens with Ctrl+J over Today; the saved conversation comes from the
+ * The panel opens with ⌘/Ctrl J over Today; the saved conversation comes from the
  * `assistant.get@assistant-<state>[-it].json` fixtures (frozen mock, no timers).
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -43,6 +43,13 @@ const SCENES: AssistantScene[] = [
     },
   },
   {
+    name: "files",
+    scenario: "assistant-codex",
+    ready: async (page, lang) => {
+      await expect(panel(page).getByRole("button", { name: lang === "it" ? "Slide L11 Campionamento" : "Slides L11 Sampling" })).toBeVisible();
+    },
+  },
+  {
     name: "error",
     scenario: "assistant-error",
     ready: async (page) => {
@@ -69,7 +76,7 @@ for (const { lang, locale } of LANGS) {
           const tools = scene.openTools ? `&assistantTools=${scene.openTools.join(",")}` : "";
           await page.goto(`/?lang=${lang}&scenario=${scenario}&simulate=0${tools}#/today`);
           await expect(page.locator("h1").first()).toBeVisible();
-          await page.keyboard.press("Control+j");
+          await page.keyboard.press("ControlOrMeta+j");
           await scene.ready(page, lang);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           await page.waitForTimeout(400);

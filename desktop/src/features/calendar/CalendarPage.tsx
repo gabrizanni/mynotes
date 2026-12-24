@@ -1,5 +1,5 @@
 import { CalendarPlus, ChevronLeft, ChevronRight, FileAudio, Plus, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
 import { AnchoredPopover, Banner, Button, EmptyState, IconButton, Menu, PageHeader, Segmented } from "../../components";
@@ -77,6 +77,20 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     [actions, zone],
   );
   const closePopover = useCallback(() => setOpen(null), []);
+
+  // Today sends here for one lesson: its panel opens as if the student had chosen it.
+  const asked = lessons.find((lesson) => lesson.eventId === route.event);
+  const askedId = asked?.eventId;
+  const latest = useRef(asked);
+  latest.current = asked;
+  useEffect(() => {
+    const element = [...document.querySelectorAll<HTMLElement>("[data-event]")].find((block) => block.dataset.event === askedId);
+    if (!askedId || !element) return undefined;
+    element.scrollIntoView({ block: "nearest" });
+    // Scrolling closes the panel: it opens once this one is over.
+    const frame = requestAnimationFrame(() => latest.current && setOpen({ lesson: latest.current, anchor: element }));
+    return () => cancelAnimationFrame(frame);
+  }, [askedId]);
 
   const refresh = async () => {
     setBusy("refresh");

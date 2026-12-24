@@ -46,7 +46,7 @@ export function Sidebar({ logoSrc, items, activeId, status, actions }: SidebarPr
         <ul className={styles.list} role="list">
           {items.map((item) => (
             <li key={item.id}>
-              <a className={styles.item} href={item.href} aria-current={item.id === activeId ? "page" : undefined}>
+              <a className={styles.item} href={item.href} title={item.label} aria-current={item.id === activeId ? "page" : undefined}>
                 <Icon icon={item.icon} size={20} className={styles.itemIcon} />
                 <span className={styles.itemLabel}>{item.label}</span>
                 {item.badge && item.badge.value > 0 ? (
@@ -79,7 +79,7 @@ export function Sidebar({ logoSrc, items, activeId, status, actions }: SidebarPr
       <div className={styles.footer}>
         {status}
         {actions.map((action) => (
-          <button key={action.label} type="button" className={styles.item} aria-pressed={action.pressed} onClick={action.onSelect}>
+          <button key={action.label} type="button" className={styles.item} title={action.label} aria-pressed={action.pressed} onClick={action.onSelect}>
             <Icon icon={action.icon} size={20} className={styles.itemIcon} />
             <span className={styles.itemLabel}>{action.label}</span>
             {action.shortcut && (

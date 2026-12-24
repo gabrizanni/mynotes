@@ -850,6 +850,8 @@ does not let MyNotes open it), `old_format` or `other_format` (Keynote, OpenDocu
 Google Slides…). With them the app says it in its own language;
 `reason` is in Italian. `same_lecture` (with `same_as`, the other lesson) means that
 two lessons have the same lecture, transcribed twice: the notes can still be asked.
+`other_language` means that MyNotes transcribed the lesson in the language of the course, but
+most of its words are of another: change the language of the lectures and transcribe it again.
 Show every warning of the plan that has a `reason`, also with a code that is new.
 
 ## What `notes.plan` says about lessons not read yet
@@ -963,7 +965,8 @@ same MyNotes skills. Each message is one non-interactive turn of the agent
 CLI, started in the workspace with `MYNOTES_WORKSPACE` and
 `MYNOTES_CHAT_ACTIVE=1` and `MYNOTES_ASSISTANT_PANEL=1` (with it `mynotes` refuses
 a new calendar address: `APP_ONLY`); the prompt goes to stdin. The first prompt adds the
-page the user is on (`context`, as data) and one paragraph about the panel:
+page the user is on (`context`, as data), the course of that page as the student described it (the first
+time in a conversation) and one paragraph about the panel:
 nobody can approve a permission request there, and HTML is not rendered.
 
 | Agent | First turn | Next turns |
@@ -1082,7 +1085,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.sync` | job | `ifDue`?: boolean<br>`source`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture sync` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
-| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
+| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` and `courseWordExists: {<code>: boolean}` (the linked Word, only a name until the first notes) | — | -32602, -32001 |
 | `config.restore` | slow | — | `{exitCode, data}` of `mynotes config restore`: `{status, saved_at, courses, damaged_file, message}` (see What the student reads) | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
@@ -1095,7 +1098,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `job.get` | server | `jobId`: string | Job | — | -32602, -32004 |
 | `job.list` | server | `limit`?: integer (1-500) | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |
 | `job.wait` | server | `jobId`: string<br>`timeoutSeconds`?: number (0-300) | Job, when it ends or at the timeout | — | -32602, -32004 |
-| `lesson.process` | job | `lectureId`: string<br>`audio`?: string<br>`transcript`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>at most one of `audio`, `transcript`, `resume`; at most one of `resume`, `regenerate` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes lesson process`; `transcript` skips transcription and imports the file as `prepare --transcript` does; `resume` (a batch id) and `regenerate` are those of `notes`: after a failed paid writing attempt, which a rerun refuses to repeat, `regenerate` starts a new generation and keeps the old attempts | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
+| `lesson.process` | job | `lectureId`: string<br>`audio`?: string<br>`transcript`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>at most one of `audio`, `transcript`, `resume`; at most one of `resume`, `regenerate` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes lesson process`; `transcript` skips transcription and imports the file as `prepare --transcript` does; `resume` (a batch id) and `regenerate` are those of `notes`, as are the choices about the writing: after a failed paid writing attempt, which a rerun refuses to repeat, `regenerate` starts a new generation and keeps the old attempts | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `library.associate` | slow | `recordingId`: string<br>`course`: string<br>`lesson`?: integer | `{exitCode, data}` of `mynotes transcription-queue associate` | — | -32602, -32001 |
 | `library.associateAudio` | slow | `recordingId`: string<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json | `{exitCode, data}` of `mynotes transcription-queue associate-audio` | — | -32602, -32001 |
 | `library.courseProfile` | fast | `course`: string | `{exitCode, data}` of `mynotes transcription-queue course-profile` | — | -32602, -32001 |

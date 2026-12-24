@@ -345,6 +345,8 @@ export const configSchema = z.looseObject({
     .optional(),
   /** By course code, computed on every read: what `course.edit` takes as `expectedRevision`. */
   courseRevisions: z.record(str, str).optional(),
+  /** By course code: false while the linked Word is only a name, before the first notes. */
+  courseWordExists: z.record(str, z.boolean()).optional(),
   ingestion: z.looseObject({ audio_extensions: z.array(str).optional() }).optional(),
 });
 
@@ -1160,6 +1162,9 @@ export const methods = {
         provider: providerIdSchema.optional(),
         quality: str.optional(),
         instructions: str.optional(),
+        imageLimit: z.number().int().optional(),
+        speakerFocus: z.enum(["lecture", "professor"]).optional(),
+        contextLessons: str.optional(),
       })
       .refine((value) => !(value.audio && value.transcript), { message: "Give an audio file or a transcript, not both" })
       .refine((value) => !(value.resume && (value.regenerate || value.audio || value.transcript)), { message: "Resume continues a saved notes job alone" }),

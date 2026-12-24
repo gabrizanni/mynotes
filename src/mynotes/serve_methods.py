@@ -93,12 +93,13 @@ LESSON, RECORDING = P("lectureId"), P("recordingId", "--recording")
 PROVIDER = P("provider", "--provider", choices=("codex", "agy", "claude"))
 MEMORY = (P("scope", "--scope", required=True, choices=("global", "course")),
           P("area", "--area", required=True, choices=("notes", "dialogue")), P("course", "--course"))
+IMAGES, FOCUS = P("imageLimit", "--image-limit", "int"), P("speakerFocus", "--speaker-focus", choices=("lecture", "professor"))
+CONTEXT = P("contextLessons", "--context-lessons")
 NOTES = (P("course", required=True), P("lessons", "--lessons"), P("resume", "--resume"),
          P("regenerate", "--regenerate", "bool"), PROVIDER, P("quality", "--quality"),
-         P("instructions", "--instructions"), P("imageLimit", "--image-limit", "int"),
-         P("selection", "--selection", "file"), P("budgets", "--budgets", "file"),
-         P("speakerFocus", "--speaker-focus", choices=("lecture", "professor")),
-         P("contextLessons", "--context-lessons"), P("contiguousTranscripts", "--contiguous-transcripts", "bool"))
+         P("instructions", "--instructions"), IMAGES,
+         P("selection", "--selection", "file"), P("budgets", "--budgets", "file"), FOCUS, CONTEXT,
+         P("contiguousTranscripts", "--contiguous-transcripts", "bool"))
 QUEUE = ("transcription-queue",)
 
 
@@ -294,7 +295,7 @@ METHODS: tuple[Method, ...] = (
            summary="Publish a validated Word candidate into the course handout (renders with LibreOffice)."),
     Method("lesson.process", "job", ("lesson", "process"), (P("lectureId", required=True), P("audio", "--audio"),
            P("transcript", "--transcript"), P("resume", "--resume"), P("regenerate", "--regenerate", "bool"), PROVIDER,
-           P("quality", "--quality"), P("instructions", "--instructions")),
+           P("quality", "--quality"), P("instructions", "--instructions"), IMAGES, FOCUS, CONTEXT),
            json_flag=True, exclusive=(("audio", "transcript", "resume"), ("resume", "regenerate")),
            summary="Check, transcribe only if needed (or import a transcript), prepare and write notes for one lesson."),
     Method("usage.get", "fast", ("usage",), (LESSON, P("batchId", "--batch")), json_flag=True,

@@ -7,7 +7,7 @@ import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import { liveRecording } from "../../rpc/recorder";
-import { useActions, useAppState } from "../../state";
+import { useActions, useAppState, useAppStore } from "../../state";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { UndoUpdate } from "../courses/UndoUpdate";
@@ -38,6 +38,7 @@ function iconFor(command: Command): LucideIcon {
 export function CommandPalette() {
   const { t, format } = useI18n();
   const actions = useActions();
+  const { store } = useAppStore();
   const why = useWhy();
   const courses = useCourseList();
   const stopRecording = useStopRecording();
@@ -133,7 +134,10 @@ export function CommandPalette() {
         const stamp = new Date();
         const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
         void actions.capture.start(request).then((result) => {
-          if (!result.ok) actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger" });
+          // Today says it next to its button, until the next try.
+          if (!result.ok && store.getState().ui.route.name !== "today") {
+            actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger", action: { label: t.nav.today, run: () => actions.ui.navigate({ name: "today" }) } });
+          }
         });
         return;
       }

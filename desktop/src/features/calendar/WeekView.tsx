@@ -73,6 +73,7 @@ function LessonBlock({ placement, fmt, open, onOpen }: BlockProps) {
         aria-haspopup="dialog"
         aria-expanded={open}
         title={shared ? lesson.courseName : undefined}
+        data-event={lesson.eventId}
         onClick={(event) => onOpen(lesson, event.currentTarget)}
       >
         <span className={styles.blockFull}>

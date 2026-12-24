@@ -24,6 +24,14 @@ export function revealPath(path: string): Promise<BridgeResult> {
   return invokeCommand("reveal_path", path);
 }
 
+/** Opens a web page named in a reply of the assistant in the browser. Rejects anything but http and https. */
+export async function openWebPage(url: string): Promise<BridgeResult> {
+  if (!isTauriRuntime()) return "preview";
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_web_link", { url });
+  return "done";
+}
+
 /** A folder chosen in the native dialog; `null` when cancelled or outside the app. */
 export async function pickFolder(title: string): Promise<string | null> {
   if (!isTauriRuntime()) return null;

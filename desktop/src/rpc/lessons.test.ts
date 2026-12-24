@@ -107,6 +107,11 @@ describe("the course Word", () => {
     expect(courseWord("STAT", { library: library(moved, none), config, jobs: [] })).toEqual({ path: null, missing: true, restorable: false });
     for (const lessons of [[none], [row(5, {})]]) expect(courseWord("STAT", { library: library(...lessons), config, jobs: [] })).toEqual({ path: linked, missing: false });
     expect(courseWord("MICRO", { library: library(current), config, jobs: [] })).toEqual({ path: null, missing: false });
+    // Linked, and not written yet: there is nothing to open. An engine of before does not say it.
+    const named = (exists: boolean) => ({ ...config, courseWordExists: { STAT: exists } });
+    expect(courseWord("STAT", { library: library(none), config: named(false), jobs: [] })).toEqual({ path: null, missing: false });
+    expect(courseWord("STAT", { library: library(none), config: named(true), jobs: [] })).toEqual({ path: linked, missing: false });
+    expect(courseWord("STAT", { library: library(current), config: named(false), jobs: [] }).path).toBe("/srv/new.docx");
   });
 
   it("can be put back only when the engine kept what it takes, and only while it is gone", () => {

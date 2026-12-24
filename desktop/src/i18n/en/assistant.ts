@@ -25,6 +25,7 @@ export const assistant = {
   stopped: "Stopped. What was written so far is kept.",
   restoring: "Opening your last conversation…",
   codeLabel: "Code",
+  linkFailed: "The page didn't open in the browser.",
   tool: {
     show: "Show command",
     hide: "Hide command",
@@ -36,6 +37,9 @@ export const assistant = {
     check: (running: boolean): string => (running ? "Checking MyNotes" : "Checked MyNotes"),
     undo: (running: boolean, course: string) => `${running ? "Undoing" : "Undid"} the last update of ${course}`,
     calendar: (running: boolean): string => (running ? "Syncing calendars" : "Synced calendars"),
+    materials: (running: boolean): string => (running ? "Searching the course materials" : "Searched the course materials"),
+    search: (running: boolean): string => (running ? "Searching the files" : "Searched the files"),
+    command: (running: boolean): string => (running ? "Running a command" : "Ran a command"),
     read: (running: boolean, file: string) => `${running ? "Reading" : "Read"} ${file}`,
   },
   duration: {
@@ -57,6 +61,9 @@ export const assistant = {
   answersOnly: (name: string) => `Here ${name} can only read and answer: it runs no commands and changes nothing.`,
   /** The agent's CLI does not keep it to MyNotes commands (`restrictedToMyNotes: false`). */
   unrestricted: (name: string) => `${name} works in your MyNotes folder. It can also run other commands there, such as changing or deleting files, without asking you first.`,
+  gotIt: "Got it",
+  /** Opens the same words again, once they have been read. */
+  whatItCanDo: "What it can do",
   footer: (assistantName: string, company: string) => `Messages go to ${assistantName} (${company}).`,
   /** Messages other screens prefill (the student reads them, then presses Send). `lessons`: "Lesson 3", "Lessons 3 and 4". */
   handoff: {

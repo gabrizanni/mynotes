@@ -11,7 +11,12 @@ export const activity = {
   resumeAll: "Resume all",
   atTheSameTime: "At the same time",
   atTheSameTimeHint: "More at once is faster but uses more of this computer.",
-  transcribeAll: "Transcribe all",
+  transcribeAll: (n: number) => plural("en", n, { one: "Transcribe it", other: `Transcribe all (${n})` }),
+  showAll: (n: number) => `Show all (${n})`,
+  askAll: {
+    title: (n: number) => `Transcribe ${n} recordings?`,
+    body: "MyNotes transcribes them on this computer, a few at a time. Each lesson takes a few minutes, so many lessons can take hours. You can pause them whenever you like. If you only need some, use “Transcribe” next to each one.",
+  },
   clearWaiting: "Clear waiting",
   controls: "Transcription queue",
   summary: ({ transcribing, writing, otherActive, waiting, toCheck }: { transcribing: number; writing: number; otherActive: number; waiting: number; toCheck: number }) => {
@@ -89,7 +94,7 @@ export const activity = {
   historyRemoved: "Removed from the queue. The audio is kept.",
   actions: {
     remove: "Remove",
-    cancel: "Interrupt",
+    cancel: "Stop",
     retry: "Retry",
     restart: "Retry from scratch",
     recover: "Recover",
