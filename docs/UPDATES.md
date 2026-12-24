@@ -67,6 +67,8 @@ Apps
 - Every app sees which lessons are already in the course Word, with the date and the
   file, even when the notes were written, undone or restored by the other app or from
   the terminal. "No notes yet" no longer invites you to write the same lesson twice.
+- The check of an agent also says when it last answered, for notes or in the assistant
+  panel. Antigravity cannot tell whether it is signed in: this is what MyNotes knows.
 - Undoing the first update of an existing Word keeps the lessons it already had, and an
   undo no longer gives today's date to the lessons it did not touch.
 - A course Word that was only opened and saved is no longer taken for one you edited.

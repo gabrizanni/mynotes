@@ -162,7 +162,8 @@ already skip non-main threads, and those paths are job methods anyway.
 `capture.start`, `.stop`, `.test` and `.recover` always pass
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted` when the recorder answers.
-`doctor.get` is cached for 60 s per provider; `refresh: true` probes again.
+`doctor.get` is cached for 60 s per provider; `refresh: true` probes again. Its
+`last_success_at` (see Signing in to an agent) is read again each time.
 
 ## Jobs
 
@@ -440,6 +441,12 @@ not start. The answer is `job.finished.result.data`:
 | `login_required` | `FAILED` | The agent says it is not signed in |
 | `unverified` | `FAILED` | Not known: `agy` has no command that tells, or the agent's answer was not readable. Show it as "not verified", never as a success |
 | `incompatible`, `missing` | `FAILED` | Update or install the agent first |
+
+`provider.status`, the `agent` check of `doctor` and `provider.authChanged` also
+carry `last_success_at`: when that agent last gave a usable answer, for notes or
+in the assistant panel, as `2030-03-01T08:09:10Z`, or `null` when MyNotes has no
+record of one. It does not change `status`: `agy` stays `unverified`, and the app
+can say when it last worked instead of only "not verified".
 
 `message` says what to do in plain words. `reason: "terminal_required"` means
 the agent signs in only from a terminal window (`agy`), so it was not started:

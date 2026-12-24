@@ -9,8 +9,9 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
-import re
 import sqlite3
+
+from .utils import iso_utc
 
 
 def index_path(workspace, code):
@@ -22,12 +23,6 @@ def baseline_index(workspace, code):
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
-def _iso(compact):
-    """`20261224T101112345678Z`, as the records write it, in ISO 8601."""
-    found = re.fullmatch(r'(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)\d*Z', str(compact))
-    return '{}-{}-{}T{}:{}:{}Z'.format(*found.groups()) if found else None
-
-
 def published_lessons(workspace):
     """{lecture id: (when its notes were written or None, its course Word or None when the file is not there)}."""
     try:
@@ -35,7 +30,7 @@ def published_lessons(workspace):
             rows = connection.execute("SELECT lecture_id,updated_at,output_path FROM lesson_runs WHERE status='PUBLISHED'").fetchall()
     except sqlite3.Error:  # No database or no table yet: nothing was published.
         rows = []
-    found = {lecture: (_iso(updated), output) for lecture, updated, output in rows}
+    found = {lecture: (iso_utc(updated), output) for lecture, updated, output in rows}
     # Lessons adopted from an existing Word have a baseline and no run, so no known date.
     for path in (workspace.state_dir / 'published-baselines').glob('*.json'):
         try:
