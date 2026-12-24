@@ -208,8 +208,8 @@ def _picked(ws, source):
         raise ValueError(f'File audio non trovato: {source}. ' + (
             'Controlla che non sia stato spostato o eliminato.' if path.is_absolute() else 'Indica il percorso completo del file.'))
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
-        raise ValueError(f'MyNotes non legge gli audio come «{path.name}»: convertilo in M4A, MP3 o WAV, poi aggiungi quello.')
-    if not local_audio(path): raise ValueError(f'«{path.name}» è ancora nel cloud, non su questo computer: scaricalo, poi aggiungilo di nuovo.')
+        raise ValueError(f'Formato audio non supportato: «{path.name}». Convertilo in M4A, MP3 o WAV, poi aggiungi quello.')
+    if not local_audio(path): raise ValueError(f'Scarica il file dal cloud, poi aggiungilo di nuovo: «{path.name}» non è ancora su questo computer.')
     return path
 
 

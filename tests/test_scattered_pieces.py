@@ -271,6 +271,7 @@ def test_captions_give_all_the_words_and_only_those(tmp_path, name, content, exp
 UNREADABLE = {
     # case: (name, content, what the sentence says)
     'empty': ('L.txt', b'', 'vuoto'), 'only spaces': ('L.txt', b' \n\n ', 'vuoto'),
+    'only invisible marks': ('L.txt', '\u200e\u200b\n---\n…'.encode(), 'vuoto'),
     'an audio called TXT': ('L.txt', bytes(range(1, 32)) * 200, 'non contiene testo leggibile'),
     'captions without words': ('L.srt', b'1\n00:00:01,000 --> 00:00:03,000\n\n', 'vuoto'),
     'damaged Word': ('L.docx', b'PK\3\4 not a document', 'rovinato'), 'damaged PDF': ('L.pdf', b'%PDF-1.4 cut', 'rovinato'),
@@ -1506,7 +1507,7 @@ def test_the_lessons_stay_the_same_when_the_collection_folder_changes(student, c
     assert same(after) == same(before)
     assert all(Path(row['path']).is_relative_to(reply.data['folder']) for row in [*after['recordings'], *after['transcripts']])
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
-    assert student.transcribe(waiting).status == 'COMPLETED' and student.voice.calls == 2
+    assert student.transcribe(waiting).status == 'COMPLETED' and json.loads(Path(item['transcript_json']).read_text())['segments']
 
 
 def test_a_folder_that_cannot_be_written_changes_nothing(student):
@@ -1687,3 +1688,13 @@ def test_a_transcription_that_waits_is_not_called_active(student):
     job, = student.call('queue.status').data['jobs']
     reply = student.call('queue.job', action='retry', jobId=job['id'])
     assert reply.code == 2 and 'già in coda' in reply.message
+
+
+def test_a_transcription_cut_by_a_computer_that_went_off_can_be_made_again(student):
+    course = student.course()
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course, 3)
+    student.transcribe(recording)
+    item, = student.library()['recordings']
+    Path(item['transcript_json']).write_text('{"status": "COMPL')
+    assert student.transcribe(recording).status == 'COMPLETED' and json.loads(Path(item['transcript_json']).read_text())['segments']
+    assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')

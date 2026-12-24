@@ -92,6 +92,6 @@ def read_transcript(path: Path) -> str:
     except Exception as error:  # python-docx and PDFium have their own classes for a damaged or locked file.
         raise ValueError(f'MyNotes non riesce a leggere {name}: è rovinato o protetto da password. '
                          'Aprilo con il suo programma, copia il testo in un file TXT e scegli quello.') from error
-    if not text.strip():
+    if not re.search(r'\w', text):  # Spaces, invisible marks or dashes are nothing to pay a request for.
         raise ValueError(f'{name} è vuoto: non c’è testo da cui scrivere gli appunti. Scegli un altro file.')
     return text.strip()
