@@ -139,7 +139,7 @@ def parse_asr_payload(payload: Any) -> list[dict[str, Any]]:
         if words and not text:
             text = " ".join(word["word"] for word in words)
         text = re.sub(r"\s+([,.;:!?])", r"\1", re.sub(r"\s+", " ", text)).strip()
-        if not text:
+        if not text or re.fullmatch(r"(?:\[ ?BLANK_AUDIO ?\] ?)+", text):  # What Whisper writes where nobody speaks.
             continue
         confidence = _number(item.get("confidence", item.get("score")), float("nan"))
         confidence_source = "engine"
@@ -232,15 +232,19 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     threads = [threading.Thread(target=drain, args=(name, getattr(process, name)), daemon=True) for name in paths]
     for thread in threads:
         thread.start()
-    started = time.monotonic()
+    if is_engine:  # A slow computer takes longer than the lesson lasts: that is not an engine that hangs.
+        timeout = max(timeout, 3 * (getattr(update, "state", {}).get("audio_duration_seconds") or 0))
+    waited = 0  # Not by the clock: on Windows it goes on while the computer sleeps.
     try:
         while True:
+            step = min(5, timeout - waited)
             try:
-                process.wait(timeout=min(5, max(0.01, timeout - (time.monotonic() - started))))
+                process.wait(timeout=step)
                 break
             except subprocess.TimeoutExpired:
+                waited += step
                 update("processing", logs={name: str(path) for name, path in paths.items()})
-                if time.monotonic() - started >= timeout:
+                if waited >= timeout:
                     raise ASRError(f"TIMEOUT: {Path(command[0]).name} exceeded {timeout} seconds")
     except BaseException:
         # Only terminate the dedicated group created by this invocation.
@@ -252,10 +256,10 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
             try:
                 os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=2)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
+            except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):  # macOS refuses for one that has just ended.
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
                 process.wait()
         raise
@@ -333,6 +337,17 @@ def _ready_model(model_dir, tokenizer_dir, model):
             except (OSError, ValueError):
                 continue
     return ready[0] if len(ready) == 1 else None
+
+
+def engine_ready(workspace, settings) -> bool:
+    """False when no recording could be transcribed now: the engine or its model is missing, or only half of it is there."""
+    engine = default_engines(workspace, settings).get(settings.get('primary_engine'))
+    if isinstance(engine, WhisperCppEngine):
+        return (engine.model_dir / f"ggml-{settings['primary_model']}.bin").is_file()
+    if isinstance(engine, ArgmaxEngine):
+        return (shutil.which(engine.executable) is not None and engine.model_dir.is_dir()
+                and _ready_model(engine.model_dir, engine.tokenizer_dir, settings['primary_model']) is not None)
+    return engine is not None
 
 
 @contextmanager
@@ -531,8 +546,8 @@ def _not_converted(error: Exception) -> ASRError:
 
 def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/bin/afconvert") -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if source.suffix.casefold() == ".wav" and os.name != "nt":
-        shutil.copy2(source, destination)
+    if source.suffix.casefold() == ".wav" and os.name != "nt" and audio_duration(source):
+        shutil.copy2(source, destination)  # Not one in 32-bit float, or whose recorder stopped before it wrote its length.
         return destination
     if os.name == "nt" or is_linux():
         try:
@@ -816,7 +831,10 @@ class WhisperCppEngine:
                         })
                         segments.pop()
         version = "sha256:" + file_sha256(Path(self.executable))
-        return EngineResult(self.name, model, version, parse_asr_payload(segments),
+        spoken = parse_asr_payload(segments)
+        if not spoken:
+            raise ASRError("Whisper.cpp produced no readable transcript segments")
+        return EngineResult(self.name, model, version, spoken,
                             timestamp_mode=self.timestamp_mode, language=detected)
 
 
@@ -1297,12 +1315,12 @@ def _drop_unused_audio(directory: Path, audio: Path) -> None:
                 or (attempt / "transcript.json").exists()):
             continue
         try:
-            for copy in attempt.glob("original.*"):
+            for copy in attempt.glob("original*"):
                 if copy.stat().st_size == audio.stat().st_size:
                     digest = digest or file_sha256(audio)
                     if file_sha256(copy) == digest:
                         copy.unlink()
-            if not any(attempt.glob("original.*")):
+            if not any(attempt.glob("original*")):
                 (attempt / "input.wav").unlink(missing_ok=True)
         except OSError:
             continue

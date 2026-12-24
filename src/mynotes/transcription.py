@@ -173,7 +173,7 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
             if queued and queued["status"] == "RUNNING" and queue._alive(queued["pid"], workspace):
                 raise ASRBusyError("BUSY: una trascrizione attiva possiede già questa registrazione", {"job": queued["id"], "status": "RUNNING"})
             if queued and (queued["status"] in {"QUEUED", "FAILED", "INTERRUPTED"} or queued["status"] == "RUNNING" and not queue._alive(queued["pid"], workspace)):
-                conn.execute("UPDATE jobs SET status='RUNNING',pid=?,updated=?,error=NULL WHERE id=?", (os.getpid(), time.time(), queued["id"]))
+                conn.execute("UPDATE jobs SET status='RUNNING',pid=?,updated=?,error=NULL,payload=json_remove(payload,'$.started_at','$.started_clock') WHERE id=?", (os.getpid(), time.time(), queued["id"]))
             else:
                 queued = None
     if queued:

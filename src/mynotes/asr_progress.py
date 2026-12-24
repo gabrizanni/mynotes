@@ -30,10 +30,15 @@ class AttemptProgress:
         now = continuous_time()
         self.state.update(updated_at=time.time(), updated_clock=now,
                           elapsed_seconds=round(max(0, now-self.started), 3))
-        atomic_json_write(self.attempt_dir / "status.json", self.state)
-        atomic_json_write(self.directory / "status.json", self.state)
-        # Compatibility only. Parallel dashboards read per-attempt state.
-        atomic_json_write(self.workspace.state_dir / "asr-active.json", self.state)
+        self._save()
+
+    def _save(self):
+        # The last is for compatibility only. Parallel dashboards read per-attempt state.
+        for path in (self.attempt_dir / "status.json", self.directory / "status.json", self.workspace.state_dir / "asr-active.json"):
+            try:
+                atomic_json_write(path, self.state)
+            except OSError:
+                pass  # A full disk, or a file open elsewhere: only what is shown, never a reason to lose an hour of work.
 
     def __call__(self, phase=None, **changes):
         with self.lock:
@@ -70,8 +75,6 @@ class AttemptProgress:
             self.state["finished_at"] = self.state["updated_at"]
             self.state["finished_clock"] = self.state["updated_clock"]
             # Freeze the final value; do not recalculate on later polls.
-            atomic_json_write(self.attempt_dir / "status.json", self.state)
-            atomic_json_write(self.directory / "status.json", self.state)
-            atomic_json_write(self.workspace.state_dir / "asr-active.json", self.state)
+            self._save()
         if self.thread.is_alive():
             self.thread.join(timeout=3)
