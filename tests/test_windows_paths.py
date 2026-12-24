@@ -83,3 +83,10 @@ def test_a_word_that_stays_open_is_refused_and_unchanged(tmp_path, monkeypatch, 
         utils.atomic_bytes_write(path, b"new")
     assert path.read_text() == "old" and [item.name for item in tmp_path.iterdir()] == ["Corso.docx"]
     assert len(tries) > 1 if windows else len(tries) == 1
+
+
+def test_a_course_never_has_the_name_of_a_windows_device():
+    """The folders of a course have its code, and `Documents\\MyNotes\\COM1` cannot be made."""
+    from mynotes.capture_courses import new_code
+    assert new_code({"courses": []}, "Com 1") == "COM12" and new_code({"courses": []}, "Aux") == "AUX2"
+    assert new_code({"courses": []}, "Comunicazione 1") == "COMUNICAZION" and new_code({"courses": []}, "Console") == "CONSOLE"

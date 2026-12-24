@@ -125,6 +125,10 @@ def checkpoint_folder(job: Path, fingerprint: str) -> Path:
     return earlier if earlier.is_dir() else earlier.with_name(fingerprint[:SHORT_HASH])
 
 
+NOT_IN_A_NAME = r'[<>:"/\\|?*\x00-\x1f]'  # Windows and OneDrive refuse these; after a ":" Windows even hides what is written.
+DEVICE = re.compile(r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9])(\..*)?", re.IGNORECASE)  # For Windows no file or folder has these names.
+
+
 def set_aside(path: Path) -> Path:
     """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
     kept = path.with_name(f"{path.name}.damaged-{now_compact_utc()}")

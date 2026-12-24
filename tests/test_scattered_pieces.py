@@ -532,6 +532,23 @@ def left_by_an_older_version(student):
         os.utime(path, (1_700_000_000, 1_700_000_000))
 
 
+def test_the_text_of_a_lesson_gets_a_name_that_every_system_takes(student):
+    """The audio is gone and only the title is left to name the text: Windows and OneDrive refuse some of its characters."""
+    from mynotes.audio_sources import policy, save_policy
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    student.edit_lesson(student.lesson(course, 3)['id'], title='Cap. 3: "dove" e perché?')
+    audio = Path(student.library()['recordings'][0]['path'])
+    left_by_an_older_version(student)
+    audio.unlink()
+    with queue.database(student.workspace) as connection:
+        connection.execute('DELETE FROM recordings')
+    save_policy(student.workspace, {**policy(student.workspace), 'imports': {}})
+    named = [Path(row['path']).name for row in student.library()['transcripts']]
+    assert named == ['Cap. 3- -dove- e perché-.txt']
+    assert 'VOICE4' in student.call('library.transcript', lectureId=f'{course}-L03').data['text']
+
+
 @also('verify', True, False, ids=lambda verify: 'files verified' if verify else '')
 @pytest.mark.parametrize('made_by', ['this version', 'an older version', 'an older version, audio already gone'])
 @also('folder', True, False, ids=lambda folder: 'folder' if folder else 'no folder')
