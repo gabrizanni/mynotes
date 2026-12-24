@@ -210,6 +210,7 @@ def instructions(request):
         *(['Each slide has one main explanation, in the lesson where the professor explains it. In another lesson write only what is new there.'] if several else []),
         'A slide in slides_explained_in_earlier_lessons is already in the notes: do not explain it again. If the professor returns to it, write only what is new, citing the slide and the speech.',
         *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place or whose data you use. '
+           'A diagram or chart the professor explains belongs in the notes: words do not replace it. '
            'A visual block next to the passage it clarifies has visual_id and, in text, a one-line caption that says what the figure shows. Nothing else is needed for the others.'] if figures else []),
         '',
         'HOW TO WRITE',

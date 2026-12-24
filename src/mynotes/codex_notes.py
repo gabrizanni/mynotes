@@ -20,14 +20,21 @@ def prepare(request):
 
 
 def source_access(events, request):
-    """Accept only successful native image-view completions for supplied images."""
+    """Accept only successful native image-view completions for supplied images.
+
+    Codex 0.179 reports that an image was opened but not which one: that row has no hash.
+    """
     allowed = {str(Path(v['image_path']).resolve()): v for v in request.source_pack.get('visuals', [])}
     rows = []
     for event in events:
         item = event.get('item', {})
-        if event.get('type') != 'item.completed' or item.get('type') != 'image_view':
+        unnamed = item.get('type') == 'tool_call' and item.get('tool') == 'view_image' and 'path' not in item
+        if event.get('type') != 'item.completed' or not (unnamed or item.get('type') == 'image_view'):
             continue
         if item.get('status') in {'failed', 'error'} or item.get('error'):
+            continue
+        if unnamed:
+            rows.append({'event': event, 'sha256': None})
             continue
         name = item.get('path')
         if not isinstance(name, str) or not Path(name).is_absolute():
@@ -66,8 +73,16 @@ def project(request, notes, *, access=None, preview_sheets=None):
     if access is not None:
         # Native --image attachments are opened by the transport; they certify
         # only the contact sheet. Full-image access still needs its own event.
-        access = list(access) + [{'sha256': s['sha256']} for s in sheets
-                                if Path(s['path']).is_file() and file_sha256(Path(s['path'])) == s['sha256']]
+        named = [row for row in access if row['sha256']]
+        placed = {block.get('visual_id') for row in notes['lessons'] for block in row['notes']['blocks'] if block['kind'] == 'visual'}
+        images = {file_sha256(Path(v['image_path'])) for v in request.source_pack.get('visuals', [])
+                  if v['evidence_id'] in placed and v.get('image_path') and Path(v['image_path']).is_file()}
+        unseen = images - {row['sha256'] for row in named}
+        # The writer opens the figures it places: as many unnamed openings as figures cover them all.
+        if len(access) - len(named) >= len(unseen):
+            named += [{'sha256': digest} for digest in unseen]
+        access = named + [{'sha256': s['sha256']} for s in sheets
+                          if Path(s['path']).is_file() and file_sha256(Path(s['path'])) == s['sha256']]
     return common_project(request, notes, access=access, preview_sheets=sheets, eligible_pages=eligible)
 
 
