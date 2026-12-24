@@ -93,6 +93,42 @@ def is_stable(path: Path, stable_seconds: int, *, now: float | None = None) -> b
     return stat.st_size > 0 and ((time.time() if now is None else now) - stat.st_mtime) >= stable_seconds
 
 
+SETTLE_SECONDS = 3.0  # Without a write, for a file the user picked.
+SETTLE_LIMIT = 10.0
+
+
+def file_state(path: Path) -> tuple[int, int, int, int]:
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns, stat.st_ino, stat.st_dev
+
+
+def settle(paths: list[Path], stable_seconds: int) -> dict[Path, tuple[int, int, int, int]]:
+    """Wait until nobody writes these files, picked by hand, and return what they were then.
+
+    A lesson that was just downloaded is ready in a few seconds; one still being
+    copied changes between two looks and is refused. All files wait together.
+    Watched folders keep `stable_seconds`: nobody said that those files are ready.
+    """
+    seen = {path: (file_state(path), time.monotonic()) for path in paths}
+    waiting = [path for path in seen if not is_stable(path, stable_seconds)]
+    deadline = time.monotonic() + SETTLE_LIMIT
+    while waiting:
+        time.sleep(0.5)
+        for path in list(waiting):
+            before, since = seen[path]
+            now = file_state(path)
+            if now != before:
+                seen[path] = now, time.monotonic()
+            # A clock that is wrong in the file does not matter: this wait counts too.
+            elif max(time.time() - now[1] / 1e9, time.monotonic() - since) >= SETTLE_SECONDS:
+                if not now[0]:
+                    raise ValueError(f"Il file è vuoto: {path.name}. Aspetta la fine del download, oppure scegli un’altra copia.")
+                waiting.remove(path)
+        if waiting and time.monotonic() >= deadline:
+            raise ValueError(f"Il file è ancora in copia: {waiting[0].name} sta cambiando. Aspetta che finisca e riprova.")
+    return {path: state for path, (state, _) in seen.items()}
+
+
 def hydrate(path: Path) -> None:
     """Force cloud-backed content to be readable before accepting its hash."""
     try:

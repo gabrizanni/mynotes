@@ -1663,7 +1663,7 @@ def _content_fingerprint(payload):
         if k not in {"published_to_word", "published_path", "published_hash"}}, sort_keys=True).encode()).hexdigest()
 
 
-def _publication_state(workspace, target):
+def _publication_state(workspace, target, code):
     from .workflow import WorkflowState
     bootstrap = WorkflowState(workspace.database_path)
     bootstrap.close()
@@ -1678,8 +1678,8 @@ def _publication_state(workspace, target):
             payload = json.loads(path.read_text())
             candidates[row['lecture_id']] = {"content_hash": _content_fingerprint(payload),
                 "publication": {k: payload[k] for k in ('published_to_word', 'published_path', 'published_hash') if k in payload}}
-    from .course_update import baseline_index
-    return {'lessons': rows, 'candidates': candidates, 'baseline_index': baseline_index(workspace, rows[0]['lecture_id'].split('-L')[0]) if rows else {}}
+    from .published_lessons import baseline_index
+    return {'lessons': rows, 'candidates': candidates, 'baseline_index': baseline_index(workspace, code)}
 
 
 def _restore_publication_state(workspace, target, snapshot):
@@ -1693,12 +1693,12 @@ def _restore_publication_state(workspace, target, snapshot):
         affected = {row[0] for row in connection.execute('SELECT lecture_id,output_path FROM lesson_runs')
                     if Path(row[1]).resolve() == target.resolve()}
         affected.update(row['lecture_id'] for row in snapshot['lessons'])
-        connection.execute("UPDATE lesson_runs SET status='ROLLED_BACK',updated_at=? WHERE output_path=?", (now_compact_utc(), str(target)))
+        connection.executemany("UPDATE lesson_runs SET status='ROLLED_BACK',updated_at=? WHERE lecture_id=?",
+                               [(now_compact_utc(), lecture) for lecture in affected])
         for row in snapshot['lessons']:
             row = dict(row)
             if row['status'] == 'PUBLISHED':
                 row['output_hash'] = digest
-            row['updated_at'] = now_compact_utc()
             columns = ['lecture_id','input_hash','status','provider','model','effort','quality','output_path','output_hash','sources_json','updated_at']
             connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', [row[k] for k in columns])
         for lecture in affected:
@@ -1724,12 +1724,12 @@ def _restore_publication_state(workspace, target, snapshot):
             atomic_json_write(path, payload)
             connection.execute('UPDATE candidate_runs SET status=?,candidate_hash=?,updated_at=? WHERE lecture_id=?',
                                ('PUBLISHED' if payload.get('published_to_word') else 'CANDIDATE_READY', file_sha256(path), now_compact_utc(), lecture))
-    from .course_update import _index_path
+    from .published_lessons import index_path
     code = next((row['lecture_id'].split('-L')[0] for row in snapshot['lessons']), None)
     if code is None:
         code = next((lecture.split('-L')[0] for lecture in affected), None)
     if code:
-        atomic_json_write(_index_path(workspace, code), snapshot.get('baseline_index', {}))
+        atomic_json_write(index_path(workspace, code), snapshot.get('baseline_index', {}))
     state = WorkflowState(workspace.database_path)
     try:
         _write_status_markdown(workspace, state.rows())
@@ -1746,7 +1746,7 @@ def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: st
     path = directory / f"{backup_id}.docx"; shutil.copy2(target, path)
     if file_sha256(path) != original_hash or file_sha256(target) != original_hash:
         raise PublicationError("Word changed while saving its safety backup; no update was made")
-    metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target)}
+    metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target, course_code)}
     atomic_json_write(directory / f"{backup_id}.json", metadata); return metadata
 
 
@@ -1805,7 +1805,7 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
             transaction["status"] = "NEEDS_REVIEW"; transaction["reason"] = "target_changed"; _journal(workspace, transaction)
             raise PublicationError("Cumulative Word changed after candidate creation; rebuild on the current file or explicitly accept it")
         transaction["content_hash"] = _content_fingerprint(payload)
-        transaction["publication_state"] = _publication_state(workspace, target)
+        transaction["publication_state"] = _publication_state(workspace, target, code)
         transaction["backup"] = _archive(workspace, target, code, reason=f"before {lecture_id} publication")
         transaction["status"] = "BACKED_UP"; _journal(workspace, transaction)
         descriptor, temporary_name = tempfile.mkstemp(suffix=".docx", dir=target.parent); os.close(descriptor)

@@ -162,7 +162,8 @@ already skip non-main threads, and those paths are job methods anyway.
 `capture.start`, `.stop`, `.test` and `.recover` always pass
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted` when the recorder answers.
-`doctor.get` is cached for 60 s per provider; `refresh: true` probes again.
+`doctor.get` is cached for 60 s per provider; `refresh: true` probes again. Its
+`last_success_at` (see Signing in to an agent) is read again each time.
 
 ## Jobs
 
@@ -242,6 +243,25 @@ transcripts linked to it. A normalized `.json` transcript is read through its
   `latin-1` for a file that is not valid UTF-8.
 - A lesson id that is not `COURSE-LNN` gets `-32602`; an unknown recording,
   or a lesson or recording without a transcript, gets `-32009`.
+
+## Which lessons already have notes
+
+Every row of `lessons` in `library.list`, `library.lessons` and the `library`
+topic says it, whoever wrote the notes: this app, another one or the terminal.
+An app reads it before it offers to write a lesson.
+
+| Field | Value |
+| --- | --- |
+| `in_course_word` | `true` when the engine's records say the lesson is in the course Word: its last update was published and not undone, or the lesson was adopted from an existing Word |
+| `notes_updated_at` | When its notes were written, `2030-03-01T08:09:10Z`; `null` when not known (adopted lessons) or not in the Word |
+| `course_word` | Absolute path of that Word if the file is there now, otherwise `null`. After the Word was moved and chosen again for the course, the new path |
+
+`in_course_word: true` with `course_word: null` means that the notes exist and
+the file is not where it was: say so, do not offer to write them again. After a
+renumber the notes stay with their lesson, under its old number, until its
+sources are reviewed (`revision_required`); two lessons never claim the same
+notes unless both have that number. A lesson without a number has none. Older
+engines do not send these fields.
 
 ## Editing a lesson and importing audio
 
@@ -323,7 +343,14 @@ app's). `data` is `{status: "OK", files: [{path, name, duration, recorded_at,
 size, duplicate, name_collision, ...}]}`; `duration` and `recorded_at` can be
 `null`. Nothing is copied. One unusable file refuses the whole call with
 `-32001`, and the message says why: not found, a symbolic link, a folder, an
-unsupported format, still in the cloud, still being copied, or unreadable.
+unsupported format, still in the cloud, empty, still being copied, or unreadable.
+
+A file saved less than 90 seconds ago is watched before it is read: it is ready
+after 3 seconds without a write, and refused only if it keeps changing for 10
+(`Il file è ancora in copia: <name> …`). All the files wait together, so a call
+may take a few seconds: show that it is working. `library.importAudio` does the
+same, and the copy it makes can be transcribed at once. The 90 seconds stay for
+audio that appears by itself in a watched folder.
 
 ### `library.importAudio {items}` or `{paths, eventId?, course?, lesson?}`
 
@@ -370,15 +397,19 @@ arrived; every 5 s after `session.setVisible {visible: false}`), the server
 compares the modification
 time, size and inode of each topic's files and folders. MyNotes writes JSON
 atomically (a temporary file, then a rename), so a folder's own signature
-changes on every write inside it. The queue database is compared by SQLite's
-`data_version`, which changes only when another connection commits data, and
-the window lease by its session; the lease renewal rewrites both every 5 s
+changes on every write inside it. The queue and notes databases are compared by
+SQLite's `data_version`, which changes only when another connection commits
+data, and the window lease by its session; the lease renewal rewrites both every 5 s
 without changing any answer. A topic is recomputed only when its
 signature changes, after its refresh interval for time-dependent fields
 (capture and queue 10 s, library 30 s, config never), or every 2 s while a
 queue job is running. `watch.snapshot {topic}` returns the cached snapshot
 under the same rule, or recomputes with `fresh: true`; one thread computes a
 topic at a time and the others reuse its result.
+
+`library.changed` also follows notes published, undone or restored by another
+app or by the terminal, within one check. A course Word moved or deleted by hand
+is noticed at the next 30 s refresh.
 
 ## Window session and the transcription queue
 
@@ -410,6 +441,12 @@ not start. The answer is `job.finished.result.data`:
 | `login_required` | `FAILED` | The agent says it is not signed in |
 | `unverified` | `FAILED` | Not known: `agy` has no command that tells, or the agent's answer was not readable. Show it as "not verified", never as a success |
 | `incompatible`, `missing` | `FAILED` | Update or install the agent first |
+
+`provider.status`, the `agent` check of `doctor` and `provider.authChanged` also
+carry `last_success_at`: when that agent last gave a usable answer, for notes or
+in the assistant panel, as `2030-03-01T08:09:10Z`, or `null` when MyNotes has no
+record of one. It does not change `status`: `agy` stays `unverified`, and the app
+can say when it last worked instead of only "not verified".
 
 `message` says what to do in plain words. `reason: "terminal_required"` means
 the agent signs in only from a terminal window (`agy`), so it was not started:

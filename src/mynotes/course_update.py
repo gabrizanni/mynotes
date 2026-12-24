@@ -18,6 +18,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from .publication import PublicationError
+from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_json_write, file_sha256, now_compact_utc
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
@@ -25,15 +26,6 @@ from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 class CourseWordMissing(PublicationError):
     """The course Word is not where it was: the lesson still has its own Word."""
-
-
-def _index_path(workspace, code):
-    return workspace.state_dir / 'published-baselines' / (code + '.json')
-
-
-def baseline_index(workspace, code):
-    path = _index_path(workspace, code)
-    return json.loads(path.read_text()) if path.is_file() else {}
 
 
 def _section(document, lecture):
@@ -403,7 +395,7 @@ def publish_course_revision(workspace, candidate_path):
             'target': str(target), 'candidate': str(candidate_path), 'candidate_hash': validation['candidate_hash'],
             'baseline_hash': validation['baseline_hash'], 'status': 'PREPARED', 'created_at': now_compact_utc(),
             'content_hashes': validation['content_hashes'], 'content_hash': validation['content_hashes'][lectures[0]],
-            'publication_state': pub._publication_state(workspace, target)}
+            'publication_state': pub._publication_state(workspace, target, code)}
         transaction['renderer_hash'] = validation.get('renderer_hash')
         originals_dir = candidate_path.parent / 'original-candidates'
         originals_dir.mkdir(exist_ok=True)

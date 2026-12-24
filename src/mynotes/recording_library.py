@@ -85,8 +85,8 @@ def roots(ws):
     return list(dict.fromkeys(p.resolve() for p in values))
 
 
-def collection(ws, path):
-    for base in roots(ws):
+def collection(ws, path, bases=None):
+    for base in bases or roots(ws):
         if path.is_relative_to(base / 'processate'):
             return 'processed'
         if path.is_relative_to(base / 'processed'):
@@ -94,9 +94,9 @@ def collection(ws, path):
     return 'inbox'
 
 
-def allowed(ws, path):
+def allowed(ws, path, bases=None):
     p = path.resolve()
-    return any(p.parent == base or p.is_relative_to(base / 'processate') or p.is_relative_to(base / 'processed') for base in roots(ws))
+    return any(p.parent == base or p.is_relative_to(base / 'processate') or p.is_relative_to(base / 'processed') for base in bases or roots(ws))
 
 
 def local_audio(path):
@@ -117,6 +117,8 @@ def discover(ws):
     from .capture import CaptureStore
     from .capture_associations import registry
     from .ingestion import recording_name_association, is_stable
+    from .audio_sources import policy, project, untouched_copy
+    imports = policy(ws)['imports']
     config = ws.configuration_store().load()
     store = CaptureStore(ws)
     known = records(ws)
@@ -131,8 +133,8 @@ def discover(ws):
         if x.get('file_identity'):
             by_inode.setdefault(tuple(x['file_identity']), []).append(x)
     paths, sessions, sessions_by_id = set(), {}, {}
-    sidecars = []
-    for base in roots(ws):
+    sidecars, bases = [], roots(ws)
+    for base in bases:
         if not base.is_dir():
             continue
         paths.update(base.iterdir())
@@ -147,7 +149,7 @@ def discover(ws):
         try:
             s = json.loads(p.read_text())
             audio = Path(s.get('outputPath') or str(p)[:-13]).resolve()
-            if s.get('isTest') or not allowed(ws, audio):
+            if s.get('isTest') or not allowed(ws, audio, bases):
                 continue
             if p in sidecars and p.parent.resolve() != audio.parent:
                 continue
@@ -165,7 +167,7 @@ def discover(ws):
     codes = {c['code'] for c in config['courses']}
     found = {}
     for p in sorted(paths):
-        if p.name.startswith('.') or p.is_symlink() or p.suffix.casefold() not in config['ingestion']['audio_extensions'] or not allowed(ws, p):
+        if p.name.startswith('.') or p.is_symlink() or p.suffix.casefold() not in config['ingestion']['audio_extensions'] or not allowed(ws, p, bases):
             continue
         if not p.is_file():
             continue
@@ -233,7 +235,7 @@ def discover(ws):
             'recorded_at': session.get('actualStart') or (old or {}).get('recorded_at'),
             'timezone': event.get('timezone', (old or {}).get('timezone', 'UTC')), 'partial': session.get('partial', (old or {}).get('partial', False)),
             'capture_status': session.get('status', (old or {}).get('capture_status')), 'capture_reason': session.get('reason', (old or {}).get('capture_reason', '')),
-            'collection': collection(ws, p), 'audio_available': bool(stat and local_audio(p)), 'stable': bool(stat and local_audio(p) and (not session or session.get('status') in {'COMPLETED', 'PARTIAL'}) and (session.get('_private_session') or is_stable(p, config['ingestion']['stable_seconds']))),
+            'collection': collection(ws, p, bases), 'audio_available': bool(stat and local_audio(p)), 'stable': bool(stat and local_audio(p) and (not session or session.get('status') in {'COMPLETED', 'PARTIAL'}) and (session.get('_private_session') or untouched_copy(imports, identifier, stat) or is_stable(p, config['ingestion']['stable_seconds']))),
             'unknown_course': code is not None and code not in codes,
             'association_source': association_source, 'association_filename': p.name,
             'association_state': (link or {}).get('associationState', 'resolved' if code in codes else 'unresolved'),
@@ -247,7 +249,6 @@ def discover(ws):
             item['file_identity'] = [stat.st_dev, stat.st_ino]
         if identifier not in found or item['audio_available'] or not found[identifier]['audio_available']:
             found[identifier] = item
-    from .audio_sources import project
     return project(ws, list(found.values()))
 
 
