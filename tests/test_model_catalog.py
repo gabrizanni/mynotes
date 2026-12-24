@@ -27,7 +27,7 @@ def report(entries=None):
 
 def test_presets_are_shortcuts_not_phantom_models(tmp_path, monkeypatch):
     monkeypatch.setattr(discovery,'discover',lambda *_:report())
-    for provider, labels in [('codex',['GPT-6.1 Terra High']),('agy',['Gemini 4 Hydrogen Medium','Gemini 4 Hydrogen High']),('claude',[])]:
+    for provider, labels in [('codex',['GPT-6.1 Terra High']),('agy',['Gemini 4 Hydrogen Medium','Gemini 4 Hydrogen High']),('claude',['Claude Sonnet Medium'])]:
         result=models.catalog(provider,refresh=True)
         assert [p['label'] for p in result['presets']]==labels
         assert all(c['provider']==provider for c in result['choices'])
@@ -142,11 +142,11 @@ def test_login_error_is_not_hidden_by_old_catalog(monkeypatch):
     assert result['status']=='login_required' and all(c['selectable'] for c in result['choices'])
 
 
-def test_non_installed_claude_does_not_invent_models(monkeypatch):
+def test_non_installed_claude_proposes_only_its_preset(monkeypatch):
     def missing(*_):raise discovery.DiscoveryError('not_installed','Install')
     monkeypatch.setattr(discovery,'discover',missing)
     result=models.catalog('claude',refresh=True,saved='sonnet')
-    assert result['status']=='not_installed' and not result['presets']
+    assert result['status']=='not_installed' and {c['model'] for c in result['choices']}=={'','sonnet'}
     assert all(c['selectable'] for c in result['choices'])
 
 
@@ -155,7 +155,7 @@ def test_defaults_and_explicit_preferences_remain_compatible():
     before=json.dumps(settings)
     assert models.resolve_provider_options(settings,'codex')==('gpt-6.1-terra','high')
     assert models.resolve_provider_options(settings,'agy')==('gemini-4-hydrogen-medium','medium')
-    assert models.resolve_provider_options(settings,'claude')==('','')
+    assert models.resolve_provider_options(settings,'claude')==('sonnet','medium')
     assert json.dumps(settings)==before
     settings['providers']['configured']['codex']={'model':'older-model'}
     assert models.resolve_provider_options(settings,'codex')==('older-model','')
