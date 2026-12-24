@@ -305,7 +305,7 @@ export const lesson = {
     missingTranscript: "No transcript yet",
     planError: "Sources couldn't be checked. Try again.",
     settleFirst: "This lesson changed after its last notes: open it and confirm which transcript to write from. The Word was left as it was.",
-    agentNotChosen: "You haven't chosen the agent that writes the notes yet: choose it in Settings, then try again.",
+    agentNotChosen: "You haven't chosen the AI assistant that writes the notes yet: choose it in Settings, then try again.",
     openLesson: "Open the lesson",
     checkingSources: "Checking sources…",
     quality: "Quality",
@@ -473,7 +473,7 @@ export const lesson = {
       MISSING_TRANSCRIPT: "This lesson has no transcript yet: transcribe its recording, or add a text.",
       MISSING_SOURCE_PACK: "The files of this lesson haven't been read yet: ask for its notes again.",
       PROFESSOR_NOT_ISOLATED: "The transcript doesn't tell all the voices apart: the notes may include words of the students.",
-      UNVERIFIED_MODEL_LIMITS: "The agent doesn't say how much text it can read: MyNotes tries with all the files. If it stops, the work done is saved.",
+      UNVERIFIED_MODEL_LIMITS: "The AI assistant doesn't say how much text it can read: MyNotes tries with all the files. If it stops, the work done is saved.",
     },
     /** The same, when the engine names the files or recordings (and, after the code, what is wrong with them). */
     pointsNamed: {
