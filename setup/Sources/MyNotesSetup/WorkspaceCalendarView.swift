@@ -19,7 +19,7 @@ struct WorkspaceCalendarView: View {
                 Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Periodo precedente")
                 Button("Oggi") { anchor = now }
                 Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Periodo successivo")
-                Text(clock.label(anchor, format: "MMMM yyyy").capitalized).font(.headline)
+                Text(clock.heading(anchor, format: "MMMM yyyy")).font(.headline)
                 Spacer(minLength: 4)
                 Picker("Corso", selection: $course) {
                     Text("Tutti i corsi").tag("all")

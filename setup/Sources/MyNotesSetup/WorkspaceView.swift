@@ -270,7 +270,7 @@ struct MyNotesWorkspaceView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(clock.label(now, format: "EEEE d MMMM").capitalized).font(.largeTitle.weight(.semibold))
+                    Text(clock.heading(now, format: "EEEE d MMMM")).font(.largeTitle.weight(.semibold))
                     Text("Il tuo spazio per lezioni, audio e trascrizioni.").foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 12) {

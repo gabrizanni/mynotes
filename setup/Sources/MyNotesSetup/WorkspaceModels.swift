@@ -299,6 +299,11 @@ struct WorkspaceCalendar {
     func label(_ date: Date, format pattern: String) -> String {
         CaptureDates.format(date, zone: calendar.timeZone, pattern: pattern)
     }
+    /// A label that opens a line: only its first letter is a capital, because Italian writes months and days in lower case.
+    func heading(_ date: Date, format pattern: String) -> String {
+        let text = label(date, format: pattern)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
 }
 
 // Horizontal space is shared only within a connected group of overlapping
