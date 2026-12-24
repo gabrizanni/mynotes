@@ -121,17 +121,17 @@ def _others(place, stopped, code, again, own):
     return ''.join(' ' + word for word in words)
 
 
-def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None) -> dict:
-    """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file."""
+def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None, record: dict | None = None) -> dict:
+    """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file, `record` the request it is of."""
     from .notes_chain import beside
-    place = beside(workspace, batch_id)
+    place = beside(workspace, batch_id, record)
     root = workspace.runs_dir / '_batches' / batch_id
     try:
         job = batch.load_batch_manifest(workspace, batch_id)
     except WorkflowError:  # It stopped before its request was saved, or that file was damaged: there is nothing to resume.
         job = {'lectures': lectures or [], 'style': None}
     known = job['style'] is not None
-    stopped = lectures or (place['mine'] if place else job['lectures'])
+    stopped = [lecture for lecture in lectures or place['mine'] if lecture not in place['away']] if place else lectures or job['lectures']
     saved = known and code not in UNUSABLE and answer_saved(root, job['style'])
     again = not saved and (code in UNUSABLE or (batch._spent(root, 'writing', job['style']) if known else not place))
     price = ('' if code == 'already_running' else
