@@ -113,6 +113,15 @@ describe("Calendar", () => {
   });
 });
 
+describe("a lesson without its course", () => {
+  it("leads to Courses, where the course is added", async () => {
+    const { user } = await setup("workspace", () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />);
+    await user.click(screen.getByRole("button", { name: /^Research methods seminar/ }));
+    const popover = screen.getByRole("dialog", { name: /^Research methods seminar/ });
+    expect(within(popover).getByRole("link", { name: "Open Courses" }).getAttribute("href")).toBe("#/courses");
+  });
+});
+
 describe("Library", () => {
   // Recorded from `mynotes serve` by the contract tests: `date` is a timestamp with microseconds.
   it.each(["en", "it"] as const)("shows what the engine really lists (%s)", async (lang) => {
