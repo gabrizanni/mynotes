@@ -73,7 +73,9 @@ export function FilesStep() {
     setHave(source === "have");
     set({ recordings: source === "record" ? "" : (found?.recordings[0]?.folder ?? places.shared) });
   };
-  const owners = recordings && check.data?.recordings_found ? recordingOwners(check.data, code) : null;
+  const counted = check.data?.recordings_found;
+  // While another folder is being read, the count of the one before is not said of it.
+  const owners = check.data && recordings && (!check.loading || counted?.folder === recordings) ? recordingOwners(check.data, code) : null;
   const heard = found?.recordings ?? [];
 
   const keeps = keepsNotes(draft, context);

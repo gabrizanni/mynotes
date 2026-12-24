@@ -127,6 +127,26 @@ describe("a new course", () => {
     await waitFor(() => expect(page.linked()).toEqual([{ code: "ECONO", path: PATH, recordings: `${PATH}/Audio`, notesFile: `${PATH}/f.docx`, handoutFile: `${PATH}/b.docx`, publicationMode: "automatic" }]));
   });
 
+  it("never says of a folder whose recordings are in the one before", async () => {
+    let answer = () => {};
+    const page = await open(NEW, {
+      folder: { path: "", reviewFirst: false, recordings: "/srv/All" },
+      answers: {
+        "course.link": (params) => {
+          const { recordings: folder } = params as { recordings: string };
+          const found = folderWith({}, { recordings_found: { folder, total: 2, by_course: { ECONO: folder === "/srv/All" ? 1 : 2 }, unknown: folder === "/srv/All" ? 1 : 0 } })(params);
+          return folder === "/srv/All" ? found : new Promise((resolve) => (answer = () => resolve(found)));
+        },
+      },
+    });
+    expect(await screen.findByText("1 to assign")).toBeTruthy();
+    const row = screen.getByText("srv/All").closest("div");
+    await page.user.click(within(row as HTMLElement).getByRole("button", { name: "Change folder" }));
+    await waitFor(() => expect(screen.queryByText("1 to assign")).toBeNull());
+    answer();
+    expect(await screen.findByText("2 of Econometrics")).toBeTruthy();
+  });
+
   it("proposes the only Word there is, and can go back to a new one", async () => {
     const page = await open(NEW, { folder: { path: PATH, reviewFirst: false }, answers: { "course.link": folderWith({ personal_notes: [`${PATH}/Old.docx`] }) } });
     await page.next();
