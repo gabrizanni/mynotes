@@ -13,7 +13,7 @@ def pytest_configure(config):
 
     A test that needs a home folder of its own still sets it.
     """
-    for key in [key for key in os.environ if key.startswith('MYNOTES_') and not key.startswith('MYNOTES_TEST_')]:
+    for key in [key for key in os.environ if key.startswith('MYNOTES_') and not key.startswith(('MYNOTES_TEST_', 'MYNOTES_EVERY_CASE'))]:
         del os.environ[key]
     config.stash[HOME] = home = tempfile.mkdtemp(prefix='mynotes-tests-home-')
     os.environ.update(HOME=home, USERPROFILE=home)
