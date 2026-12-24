@@ -316,6 +316,7 @@
 .stateIconWarning {
   display: grid;
   place-items: center;
+  flex: none; /* Beside a long text it would be squeezed into an oval. */
   width: 40px;
   height: 40px;
   border-radius: 50%;
