@@ -59,10 +59,10 @@ def spoken_words(text):
 
 
 def _pages(rows):
-    """The words of each page, in any order: a deck exported again, or with its pages moved, says the same."""
+    """The words of each page, in any order: a deck exported again, with its pages moved or a word broken by a hyphen elsewhere, says the same."""
     pages = {}
     for row in rows:
-        pages.setdefault(row.get('page'), []).extend(spoken_words(row['content']))
+        pages.setdefault(row.get('page'), []).extend(spoken_words(re.sub(r'(?<=\w)[-\u2010\u2011]\s*(?=\w)', '', row['content'])))
     return sorted(map(sorted, pages.values()))
 
 
