@@ -89,7 +89,7 @@ def test_cancel_request_stops_a_call_that_has_not_started(served, tmp_path):
     client, _, _ = served
     # Two slow probes occupy both slow-lane threads; the third call waits.
     probe = tmp_path / "bin" / "codex"
-    probe.write_text("#!/bin/sh\nsleep 2\necho codex 0.0\n")
+    probe.write_text(f"#!/bin/sh\nfor _ in $(seq 400); do [ -e '{tmp_path}/go' ] && break; sleep 0.05; done\necho codex 0.0\n")
     probe.chmod(0o755)
     (tmp_path / "bin" / "claude").write_text(probe.read_text())
     (tmp_path / "bin" / "claude").chmod(0o755)
@@ -97,6 +97,7 @@ def test_cancel_request_stops_a_call_that_has_not_started(served, tmp_path):
     waiting = client.send("queue.pause")
     client.write(json.dumps({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": waiting}}).encode() + b"\n")
     assert client.response(waiting)["error"]["code"] == -32800
+    (tmp_path / "go").touch()
     for identifier in busy:
         assert client.response(identifier)["result"]["data"]["checks"]["agent"]["status"] in {"incompatible", "unverified"}
     assert client.call("queue.status")["data"]["paused"] is False
