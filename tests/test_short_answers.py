@@ -216,7 +216,7 @@ def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):
     notes_run.run_notes(workspace, 'OPS', [1], provider='agy', provider_adapter=Reader())
     request = requests[0]; text = 'A sentence of the lecture. ' * 4000
     next(row for row in request.source_pack['evidence'] if row['id'] == 'T001').update(text=text, content=text)
-    assert 'has the name kind, never type' in instructions(request)  # Said to Agy: its tool refuses the whole answer otherwise.
+    assert all(f"{kind}: {', '.join(fields)}" in instructions(request) for kind, fields in KINDS.items())  # Agy's tool refuses the whole answer otherwise.
     prompt = staged_context(request, tmp_path)
     files = sorted((tmp_path / 'request-inputs').rglob('*.jsonl'))
     assert len(prompt.encode()) < 32000 and all(path.stat().st_size <= 20000 for path in files)
