@@ -1,4 +1,4 @@
-import { CalendarClock, CircleAlert, CircleSlash, Clock, Globe, History, Mic, PencilLine, Split, Tag, Trash2, X } from "lucide-react";
+import { CalendarClock, CircleAlert, CircleSlash, Clock, Globe, History, Mic, PencilLine, Plus, Split, Tag, Trash2, X } from "lucide-react";
 
 import { Button, Icon, IconButton, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
@@ -19,13 +19,14 @@ export interface LessonPopoverProps {
   onClose: () => void;
   onRestore: () => void;
   onEdit: () => void;
+  onAddCourse: () => void;
   onToggleRecording: (record: boolean) => void;
   /** For a lesson added here: `label` says whether it is deleted or only hidden. */
   removal?: { label: string; onSelect: () => void };
 }
 
 /** Lesson details from the calendar grid: what will happen, what clashes, and one fix each. */
-export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, removal }: LessonPopoverProps) {
+export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onAddCourse, onToggleRecording, removal }: LessonPopoverProps) {
   const { t, lang } = useI18n();
   const p = t.calendar.popover;
   const original = originalTimeLabel(lesson.start, lesson.timezone, zone, locale);
@@ -98,9 +99,9 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
 
       <div className={styles.popoverActions}>
         {lesson.needsCourse && (
-          <a className={styles.popoverLink} href={routeToHash({ name: "courses" })} onClick={onClose}>
-            {p.openCourses}
-          </a>
+          <Button size="sm" variant="soft" icon={Plus} disabled={busy} onClick={onAddCourse}>
+            {t.courses.addCourse}
+          </Button>
         )}
         {lesson.localChanges && (
           <Button size="sm" variant="soft" icon={History} loading={busy} onClick={onRestore}>

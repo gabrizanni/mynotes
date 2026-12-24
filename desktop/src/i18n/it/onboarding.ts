@@ -173,6 +173,22 @@ export const onboarding: Messages["onboarding"] = {
     skip: "Salta",
   },
 
+  newCourse: {
+    label: "Aggiungi un corso",
+    progress: "Pagine del corso nuovo",
+    steps: { course: "Il corso", style: "Lo stile", files: "I file", word: "Il Word" },
+    adding: (name: string) => `Aggiungo ${name}…`,
+    saving: "Salvo le modifiche…",
+    failed: "Il corso non è stato aggiunto e non è cambiato nulla. Quello che hai scritto è ancora qui: riprova.",
+    useExisting: "Usa quello",
+    finish: "Fine",
+    done: (name: string) => `${name} aggiunto.`,
+    later: "Finisci dopo",
+    laterDone: (name: string) => `${name} aggiunto. Cartelle e Word si scelgono quando vuoi dalla sua scheda File.`,
+    leave: { title: "Lasciare questo corso?", body: "Non è ancora stato aggiunto. Quello che hai scritto si perde.", stay: "Resta qui", confirm: "Lascia" },
+    leaveFiles: { title: "Finire dopo?", body: (name: string) => `${name} c'è già. Le scelte su file e Word invece non sono ancora collegate: potrai rifarle dalla sua scheda File.` },
+  },
+
   course: {
     lede: "Qui racconti il corso. Come vuoi gli appunti lo scegli nella pagina dopo.",
     name: "Nome del corso",

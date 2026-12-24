@@ -20,7 +20,7 @@ export function WordStep() {
   const why = useWhy();
   const rpc = useRpc();
   const actions = useActions();
-  const { complete } = useOnboarding();
+  const { flow, complete } = useOnboarding();
   const { draft, set, context, check } = useCourseFiles("word");
   const chosen = useLinkCheck(() => (draft.word ? linkParams(draft, context) : null), `${draft.path}\n${draft.word ?? ""}`);
   const w = t.onboarding.word;
@@ -85,7 +85,7 @@ export function WordStep() {
   };
 
   return (
-    <StepLayout title={t.onboarding.steps.word} lede={w.lede} primary={{ label: t.common.continue, onSelect: () => void connect(), loading: loading || connecting }} escapeBack={!connecting}>
+    <StepLayout title={t.onboarding.steps.word} lede={w.lede} primary={{ label: flow === "course" ? t.onboarding.newCourse.finish : t.common.continue, onSelect: () => void connect(), loading: loading || connecting }} escapeBack={!connecting}>
       <section className={styles.part} aria-label={w.where}>
         {!copies && (
           <ChoiceList

@@ -114,11 +114,12 @@ describe("Calendar", () => {
 });
 
 describe("a lesson without its course", () => {
-  it("leads to Courses, where the course is added", async () => {
-    const { user } = await setup("workspace", () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />);
+  it("leads to the pages where its course is added", async () => {
+    const { app, user } = await setup("workspace", () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />);
     await user.click(screen.getByRole("button", { name: /^Research methods seminar/ }));
     const popover = screen.getByRole("dialog", { name: /^Research methods seminar/ });
-    expect(within(popover).getByRole("link", { name: "Open Courses" }).getAttribute("href")).toBe("#/courses");
+    await user.click(within(popover).getByRole("button", { name: "Add course" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 });
 

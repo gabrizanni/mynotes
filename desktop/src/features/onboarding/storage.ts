@@ -22,6 +22,8 @@ import {
 } from "./model";
 
 export const STORAGE_KEY = "mynotes.onboarding.v1";
+/** The draft of a course added later: the one of the first setup is not touched. */
+export const NEW_COURSE_KEY = "mynotes.newCourse.v1";
 
 const lang = z.enum(["en", "it"]);
 const mark = z.enum(["done", "skipped"]);
@@ -91,19 +93,19 @@ export function parseRecord(raw: string | null): OnboardingRecord {
   }
 }
 
-export function loadRecord(storage: RecordStorage | null): OnboardingRecord {
+export function loadRecord(storage: RecordStorage | null, key = STORAGE_KEY): OnboardingRecord {
   if (!storage) return EMPTY_RECORD;
   try {
-    return parseRecord(storage.getItem(STORAGE_KEY));
+    return parseRecord(storage.getItem(key));
   } catch {
     return EMPTY_RECORD;
   }
 }
 
-export function saveRecord(storage: RecordStorage | null, record: OnboardingRecord): void {
+export function saveRecord(storage: RecordStorage | null, record: OnboardingRecord, key = STORAGE_KEY): void {
   if (!storage) return;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(record));
+    storage.setItem(key, JSON.stringify(record));
   } catch {
     // Storage full or blocked: the draft lasts for this session only.
   }

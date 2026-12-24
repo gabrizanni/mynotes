@@ -52,6 +52,7 @@ export const library = {
     assignBody: "MyNotes adds this recording to the course's lessons.",
     assignCourse: "Course",
     assignNumber: "Lesson number",
+    newCourse: "It's from a new course",
     assign: "Add to course",
     assigned: (course: string) => `Added to ${course}.`,
     assignedNoNumber: (course: string, n: number) => `Added to ${course} without a number: Lesson ${n} already exists there.`,

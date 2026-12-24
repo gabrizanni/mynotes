@@ -171,6 +171,22 @@ export const onboarding = {
     skip: "Skip",
   },
 
+  newCourse: {
+    label: "Add a course",
+    progress: "Pages of the new course",
+    steps: { course: "The course", style: "The style", files: "The files", word: "The Word" },
+    adding: (name: string) => `Adding ${name}…`,
+    saving: "Saving your changes…",
+    failed: "The course wasn't added, and nothing was changed. What you wrote is still here: try again.",
+    useExisting: "Use that one",
+    finish: "Done",
+    done: (name: string) => `${name} added.`,
+    later: "Finish later",
+    laterDone: (name: string) => `${name} added. Choose its folders and its Word any time from its Files tab.`,
+    leave: { title: "Leave this course?", body: "It hasn't been added yet. What you wrote will be lost.", stay: "Stay here", confirm: "Leave" },
+    leaveFiles: { title: "Finish later?", body: (name: string) => `${name} is already there. Your choices about files and Word aren't linked yet: you can make them again from its Files tab.` },
+  },
+
   course: {
     lede: "Here you describe the course. How you want the notes is on the next page.",
     name: "Course name",

@@ -10,7 +10,7 @@ import { RpcCode, RpcError } from "../rpc";
 import type { Lang } from "../i18n";
 import type { Route, WelcomeStep } from "../state/routes";
 import { DEFAULT_STYLE, defaultCourse, EMPTY_RECORD, type OnboardingRecord } from "./onboarding/model";
-import { browserStorage, loadRecord, saveRecord } from "./onboarding/storage";
+import { browserStorage, loadRecord, NEW_COURSE_KEY, saveRecord, STORAGE_KEY } from "./onboarding/storage";
 
 const NOW = new Date("2026-11-26T09:42:00Z");
 const WRITES = /^(course\.(add|edit|link)|preferences\.save|profile\.save|setup\.run|capture\.(pause|resume|enable|disable|configure|connect|unsubscribe|test))/;
@@ -47,17 +47,18 @@ interface Options {
   answers?: Answers;
   automatic?: boolean;
   courses?: unknown[];
+  scenario?: string;
 }
 
 /** The app as it opens on another day, on `route`. */
-async function reopen(route: Route, { record = FINISHED, lang = "en", answers = {}, automatic = true, courses }: Options = {}) {
+async function reopen(route: Route, { record = FINISHED, lang = "en", answers = {}, automatic = true, courses, scenario = "default" }: Options = {}) {
   saveRecord(browserStorage(), record);
   const saved = structuredClone(config) as { data: { personal: { background: string }; courses: unknown[]; providers: object } };
   // Changed in Settings since the setup.
   saved.data.personal.background = "Finance, second year";
   saved.data.providers = { ...saved.data.providers, default: "claude" };
   if (courses) saved.data.courses = courses;
-  const { app, rpc } = mockApp("default", { now: NOW, answers, fixtures: { "config.get": saved, ...dashboardWith((dashboard) => Object.assign(dashboard, { paused: !automatic })) } });
+  const { app, rpc } = mockApp(scenario, { now: NOW, answers, fixtures: { "config.get": saved, ...dashboardWith((dashboard) => Object.assign(dashboard, { paused: !automatic })) } });
   app.actions.ui.setLang(lang);
   app.actions.ui.navigate(route);
   await loadAll(app);
@@ -76,79 +77,190 @@ async function reopen(route: Route, { record = FINISHED, lang = "en", answers = 
   };
 }
 
+/** The pages of the first setup, one after the other, for a course added later. */
 describe("Add course", () => {
-  const openDialog = async (page: Awaited<ReturnType<typeof reopen>>) => {
-    await page.user.click(await screen.findByRole("button", { name: /^(Add course|Aggiungi corso)$/ }));
-    return screen.getByRole("dialog");
+  type Page = Awaited<ReturnType<typeof reopen>>;
+  const press = async (page: Page, name: string | RegExp) => {
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await page.user.click(button);
   };
+  const field = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("textbox", { name });
+  const start = async (page: Page, name = "Econometrics") => {
+    await press(page, /^(Add course|Aggiungi corso)$/);
+    await screen.findByRole("heading", { level: 1, name: /^(Add a course|Aggiungi un corso)$/ });
+    if (name) await page.user.type(field(/^(Course name|Nome del corso)/), name);
+  };
+  const draft = () => loadRecord(browserStorage(), NEW_COURSE_KEY);
+  const toasts = (page: Page) => page.app.store.getState().ui.toasts.map((toast) => toast.message);
 
-  it("adds the course after a finished setup, and changes no other", async () => {
+  it("asks what the first setup asks, adds the course once, and ends on its page", async () => {
     const page = await reopen({ name: "courses" });
-    const dialog = await openDialog(page);
-    await page.user.type(within(dialog).getByRole("textbox", { name: /^Course name/ }), "Econometrics");
-    await page.user.selectOptions(within(dialog).getByRole("combobox", { name: "Lecture language" }), "Italian");
-    await page.user.click(within(dialog).getByRole("button", { name: "Add course" }));
-    await waitFor(() => expect(page.route()).toMatchObject({ name: "course", tab: "lessons" }));
-    expect(page.writes()).toEqual([["course.add", { name: "Econometrics", notesLanguage: "en", settings: { languages: { lesson: "it", notes: "en" }, style: { recap_language: "same_as_notes" } } }]]);
-    const courses = await page.all();
-    expect(courses.slice(0, -1)).toEqual(page.before);
-    expect(courses.at(-1)).toMatchObject({ name: "Econometrics", code: (page.route() as { code: string }).code });
+    await start(page);
+    // It starts from the course added last, and says so.
+    const last = (page.before.at(-1) as { name: string }).name;
+    expect(screen.getByText(new RegExp(`${last}`))).toBeTruthy();
+    await page.user.type(field(/^What is the course like/), "Many proofs");
+    await press(page, "Continue");
+    await page.user.type(await screen.findByRole("textbox", { name: /^In your own words/ }), "Short sentences");
+    expect(page.writes()).toEqual([]);
+    await press(page, "Use this style");
+    expect(await screen.findByRole("heading", { level: 1, name: "Where are your course files?" })).toBeTruthy();
+    expect(page.writes()).toEqual([
+      ["course.add", expect.objectContaining({ name: "Econometrics", contextAnswer: "Many proofs", settings: expect.objectContaining({ preferences: { note_instructions: { "style-in-my-words": "Short sentences" } } }) as object })],
+    ]);
+
+    // Back and forth: nothing is added again, and only a real change is saved.
+    await press(page, "Back");
+    await press(page, "Back");
+    expect(field(/^Course name/).value).toBe("Econometrics");
+    await press(page, "Continue");
+    await press(page, "Use this style");
+    await press(page, "Continue");
+    await screen.findByRole("heading", { name: "Where do the notes go?" });
+    expect(page.writes()).toHaveLength(1);
+    await press(page, "Done");
+    const code = (await page.all()).at(-1)?.code;
+    await waitFor(() => expect(page.route()).toEqual({ name: "course", code, tab: "lessons" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Econometrics" })).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(toasts(page)).toEqual(["Econometrics added."]);
+    expect((await page.all()).slice(0, -1)).toEqual(page.before);
+    // The first setup is as it was, and the next course starts from an empty page.
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(FINISHED));
+    expect(draft()).toEqual(EMPTY_RECORD);
   });
 
-  it("starts from the language of the app, and takes the folder of the materials", async () => {
-    const page = await reopen({ name: "courses" }, { lang: "it" });
-    const dialog = await openDialog(page);
-    await page.user.type(within(dialog).getByRole("textbox", { name: /^Nome del corso/ }), "Econometria");
-    await page.user.click(within(dialog).getByRole("button", { name: "Scegli cartella" }));
-    await within(dialog).findByRole("button", { name: "Togli la cartella" });
-    await page.user.click(within(dialog).getByRole("button", { name: "Aggiungi corso" }));
-    await waitFor(() => expect(page.writes()).toEqual([["course.add", expect.objectContaining({ settings: { languages: { lesson: "it", notes: "it" } }, materials: "~/Documents/University/Statistics" })]]));
+  it("can be called off, after asking when something is written, and leaves nothing behind", async () => {
+    const page = await reopen({ name: "courses" });
+    await start(page, "");
+    await press(page, "Cancel");
+    expect(page.route()).toEqual({ name: "courses" });
+
+    await start(page);
+    await press(page, "Cancel");
+    const dialog = screen.getByRole("alertdialog", { name: "Leave this course?" });
+    await page.user.click(within(dialog).getByRole("button", { name: "Stay here" }));
+    expect(field(/^Course name/).value).toBe("Econometrics");
+    await press(page, "Cancel");
+    await press(page, "Leave");
+    expect([page.route(), page.writes()]).toEqual([{ name: "courses" }, []]);
+    await start(page, "");
+    expect(field(/^Course name/).value).toBe("");
+  });
+
+  it("goes on from what was half-written when the window was closed, and adds nothing until it is confirmed", async () => {
+    saveRecord(browserStorage(), { ...EMPTY_RECORD, course: { ...defaultCourse("en"), name: "Econometrics" }, style: DEFAULT_STYLE, marks: { course: "done", style: "done" } }, NEW_COURSE_KEY);
+    const page = await reopen({ name: "courses" });
+    await start(page, "");
+    expect(field(/^Course name/).value).toBe("Econometrics");
+    expect(page.writes()).toEqual([]);
+  });
+
+  it("does not take up again a course that was added: its files are on its own page", async () => {
+    const page = await reopen({ name: "courses" });
+    await start(page);
+    await press(page, "Continue");
+    await press(page, "Use this style");
+    await screen.findByRole("heading", { name: "Where are your course files?" });
+    // Closed there, without a word.
+    act(() => page.app.actions.ui.navigate({ name: "courses" }));
+    expect(draft().courseCode).toBe((await page.all()).at(-1)?.code);
+    await start(page, "");
+    expect(field(/^Course name/).value).toBe("");
+    expect(page.writes()).toHaveLength(1);
+  });
+
+  it("can put off the files, and says where they are chosen", async () => {
+    const page = await reopen({ name: "courses" });
+    await start(page);
+    await press(page, "Continue");
+    await press(page, "Use this style");
+    await screen.findByRole("heading", { name: "Where are your course files?" });
+    await press(page, "Finish later");
+    expect(page.route()).toMatchObject({ name: "course" });
+    expect(toasts(page)[0]).toMatch(/^Econometrics added\. .*Files tab/);
+  });
+
+  it("never writes over a course with the same name, and offers to use it", async () => {
+    const page = await reopen({ name: "courses" });
+    await start(page, " statistics ");
+    await press(page, "Continue");
+    expect(await screen.findByText("You already have a course with this name.")).toBeTruthy();
+    await press(page, "Use that one");
+    expect([page.route(), page.writes()]).toEqual([{ name: "course", code: "STAT", tab: "lessons" }, []]);
   });
 
   it("leads to a course added in the meantime with the same name, and never says it was added now", async () => {
-    const page = await reopen({ name: "courses" }, { answers: { "course.add": () => ({ exitCode: 0, data: { status: "EXISTS", created: false, code: "ECON", name: "Econometrics", course: { code: "ECON", name: "Econometrics" }, message: "Hai già il corso «Econometrics» (ECON)." } }) } });
-    const dialog = await openDialog(page);
-    await page.user.type(within(dialog).getByRole("textbox", { name: /^Course name/ }), "econometrics");
-    await page.user.click(within(dialog).getByRole("button", { name: "Add course" }));
-    await page.user.click(await within(dialog).findByRole("button", { name: "Open it" }));
-    expect(page.route()).toMatchObject({ name: "course", code: "ECON" });
-    expect(page.app.store.getState().ui.toasts).toEqual([]);
+    const page = await reopen({ name: "courses" }, { answers: { "course.add": () => ({ exitCode: 0, data: { status: "EXISTS", created: false, code: "ECON", name: "Econometrics", course: { code: "ECON", name: "Econometrics" } } }) } });
+    await start(page);
+    await press(page, "Continue");
+    await press(page, "Use this style");
+    await waitFor(() => expect(page.route()).toEqual({ name: "course", code: "ECON", tab: "lessons" }));
+    expect(toasts(page)).toEqual([expect.stringMatching(/^Econometrics was there already/)]);
   });
 
-  it("can be called off, and leaves nothing behind", async () => {
-    const page = await reopen({ name: "courses" });
-    const dialog = await openDialog(page);
-    await page.user.type(within(dialog).getByRole("textbox", { name: /^Course name/ }), "Econometrics");
-    await page.user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect([page.route(), page.writes()]).toEqual([{ name: "courses" }, []]);
-    expect(within(await openDialog(page)).getByRole<HTMLInputElement>("textbox", { name: /^Course name/ }).value).toBe("");
+  it("keeps what was typed when the engine refuses, and tries again", async () => {
+    let refuse = true;
+    const page = await reopen({ name: "courses" }, {
+      answers: {
+        "course.add": () => {
+          if (refuse) throw new RpcError("course.add", RpcCode.CliError, "No space left");
+          return undefined;
+        },
+      },
+    });
+    await start(page);
+    await press(page, "Continue");
+    await press(page, "Use this style");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/wasn't added, and nothing was changed/);
+    await press(page, "Back");
+    await press(page, "Back");
+    expect(field(/^Course name/).value).toBe("Econometrics");
+    await press(page, "Continue");
+    await press(page, "Use this style");
+    refuse = false;
+    await press(page, "Try again");
+    expect(await screen.findByText("Drop the course folder here")).toBeTruthy();
   });
 
-  it("never writes over a course with the same name, and offers to open it", async () => {
-    const page = await reopen({ name: "courses" });
-    const dialog = await openDialog(page);
-    await page.user.type(within(dialog).getByRole("textbox", { name: /^Course name/ }), " statistics ");
-    await page.user.click(within(dialog).getByRole("button", { name: "Add course" }));
-    expect(await within(dialog).findByText("You already have a course with this name.")).toBeTruthy();
-    expect(page.writes()).toEqual([]);
-    await page.user.click(within(dialog).getByRole("button", { name: "Open it" }));
-    expect(page.route()).toEqual({ name: "course", code: "STAT", tab: "lessons" });
-  });
+  it("goes back to the recording it was asked for, with the new course chosen", async () => {
+    const page = await reopen({ name: "library", course: null, q: "", unassigned: true }, { lang: "it", scenario: "workspace" });
+    const form = () => screen.findByRole("region", { name: "Scegli un corso" });
+    await page.user.type(within(await form()).getByRole("textbox", { name: /Numero lezione/ }), "7");
+    const title = screen.getByRole("article").querySelector("h2")?.textContent;
+    await press(page, "È di un corso nuovo");
+    await page.user.type(await screen.findByRole("textbox", { name: /^Nome del corso/ }), "Econometria");
+    await press(page, "Continua");
+    await press(page, "Usa questo stile");
+    await screen.findByRole("heading", { name: "Dove sono i file del corso?" });
+    await press(page, "Finisci dopo");
+    expect(page.route()).toMatchObject({ name: "library", unassigned: true });
+    const code = (await page.all()).at(-1)?.code;
+    const back = within(await form());
+    await waitFor(() => expect(back.getByRole<HTMLSelectElement>("combobox", { name: "Corso" }).value).toBe(code));
+    expect(back.getByRole<HTMLInputElement>("textbox", { name: /Numero lezione/ }).value).toBe("7");
+    expect(screen.getByRole("article").querySelector("h2")?.textContent).toBe(title);
 
-  it("keeps what was typed when the engine refuses", async () => {
-    const refuse = () => {
-      throw new RpcError("course.add", RpcCode.CliError, "No space left");
-    };
-    const page = await reopen({ name: "courses" }, { answers: { "course.add": refuse } });
-    const dialog = await openDialog(page);
-    const name = within(dialog).getByRole<HTMLInputElement>("textbox", { name: /^Course name/ });
-    await page.user.type(name, "Econometrics");
-    await page.user.click(within(dialog).getByRole("button", { name: "Add course" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/wasn't added, and nothing was changed/);
-    expect([name.value, page.route()]).toEqual(["Econometrics", { name: "courses" }]);
+    // Called off, all is as it was.
+    await press(page, "È di un corso nuovo");
+    await press(page, "Annulla");
+    expect(within(await form()).getByRole<HTMLSelectElement>("combobox", { name: "Corso" }).value).toBe(code);
+  });
+});
+
+describe("a lesson of the calendar without a course", () => {
+  it("proposes the name MyNotes recognises it by, and comes back to the calendar", async () => {
+    saveRecord(browserStorage(), { ...EMPTY_RECORD, course: { ...defaultCourse("en"), name: "Something else" } }, NEW_COURSE_KEY);
+    const page = await reopen({ name: "calendar", view: "week", date: null }, { scenario: "workspace" });
+    await page.user.click(await screen.findByRole("button", { name: /Needs a course/ }));
+    await page.user.click(await screen.findByRole("button", { name: "Add course" }));
+    const title = page.app.store.getState().capture.dashboard?.events.find((event) => event.courseCode === null)?.title;
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: /^Course name/ })).value).toBe(title);
+    await page.user.click(screen.getByRole("button", { name: "Continue" }));
+    await page.user.click(await screen.findByRole("button", { name: "Use this style" }));
+    await page.user.click(await screen.findByRole("button", { name: "Finish later" }));
+    expect(page.route()).toMatchObject({ name: "calendar", view: "week" });
+    expect(page.writes()).toEqual([["course.add", expect.objectContaining({ name: title })]]);
   });
 });
 

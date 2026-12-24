@@ -11,7 +11,7 @@
 import { isLang, type Lang } from "../../i18n/lang";
 import type { Config, Job } from "../../rpc";
 import { ownStyle, ownStylePreferences } from "../../rpc/courses";
-import { WELCOME_STEPS, type WelcomeStep } from "../../state/routes";
+import { NEW_COURSE_STEPS, WELCOME_STEPS, type NewCourseStep, type WelcomeStep } from "../../state/routes";
 import { outcomeOf } from "../lesson/generate/model";
 import type { FilesDraft } from "./files";
 
@@ -242,6 +242,38 @@ export function startCourse(record: OnboardingRecord, course: CourseDraft): Onbo
 export function continueWith(record: OnboardingRecord, code: string): OnboardingRecord {
   const other = record.courseCode !== null && record.courseCode !== code;
   return { ...(other ? startCourse(record, defaultCourse("en")) : record), course: null, style: null, courseCode: code };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A course added later: the same pages, by themselves
+// ---------------------------------------------------------------------------------------------
+
+export function isNewCourseStep(step: StepId): step is NewCourseStep {
+  return (NEW_COURSE_STEPS as readonly StepId[]).includes(step);
+}
+
+/**
+ * Opened again on what was left half-written, to be confirmed page by page. Once added, a course has
+ * its own page; and a lesson that waits for its course (`name`) does not get the draft of another.
+ */
+export function resumeNewCourse(record: OnboardingRecord, step: StepId, name = ""): OnboardingRecord {
+  if (step !== "course") return record;
+  const other = name !== "" && record.course !== null && record.course.name !== name;
+  return other || record.courseCode || record.saved.course ? EMPTY_RECORD : COURSE_STEPS.reduce(reopenStep, record);
+}
+
+/** Null shows the page. The course is added after "style": the files need it. */
+export function newCourseRedirect(step: StepId, record: OnboardingRecord): StepId | null {
+  if (step === "course") return null;
+  if (record.courseCode) return step === "style" && !record.course ? "files" : null;
+  if (!record.course || record.marks.course !== "done") return "course";
+  return step !== "style" && record.marks.style !== "done" ? "style" : null;
+}
+
+/** Whether leaving now would lose something the student chose. */
+export function hasDraft({ course, style, courseCode, folder }: OnboardingRecord): boolean {
+  if (!courseCode) return course !== null || style !== null;
+  return Boolean(folder && (folder.path || folder.recordings || folder.notes || folder.word || folder.reviewFirst));
 }
 
 // ---------------------------------------------------------------------------------------------

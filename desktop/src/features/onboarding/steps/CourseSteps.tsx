@@ -66,8 +66,8 @@ export function StudiesStep() {
 
 /** 6 · The course the next steps are about: one that is there already, or a new one. */
 export function CourseStep() {
-  const { record, otherCourses } = useOnboarding();
-  return !record.course && otherCourses.length > 0 ? <ExistingCourse /> : <NewCourse />;
+  const { flow, record, otherCourses } = useOnboarding();
+  return flow === "setup" && !record.course && otherCourses.length > 0 ? <ExistingCourse /> : <NewCourse />;
 }
 
 /** Courses added before are never asked for again, nor changed from here: they have their own page. */
@@ -92,11 +92,12 @@ function ExistingCourse() {
 /** What the course is like, in the student's words; hard topics and the exam only for who wants to add them. */
 function NewCourse() {
   const t = useT();
-  const { record, update, complete, otherCourses, starting } = useOnboarding();
+  const { flow, record, update, complete, close, otherCourses, starting } = useOnboarding();
   const c = t.onboarding.course;
   const course: CourseDraft = record.course ?? starting.course;
   const [touched, setTouched] = useState(false);
-  const errors = validateCourse(course, courseNamed({ courses: [...otherCourses] }, course.name) !== null);
+  const same = courseNamed({ courses: [...otherCourses] }, course.name);
+  const errors = validateCourse(course, same !== null);
   const set = (patch: Partial<CourseDraft>) => update((current) => ({ ...reopenStep(current, "course"), course: { ...course, ...patch } }));
   const nameError = touched && errors.name ? { required: c.nameRequired, tooLong: c.nameTooLong, taken: c.nameTaken }[errors.name] : undefined;
 
@@ -115,7 +116,7 @@ function NewCourse() {
       lede={c.lede}
       width="narrow"
       primary={{ label: t.common.continue, onSelect: onContinue }}
-      secondary={otherCourses.length > 0 ? [{ label: c.useExisting, onSelect: () => update((current) => ({ ...current, course: null, style: null })) }] : []}
+      secondary={flow === "setup" && otherCourses.length > 0 ? [{ label: c.useExisting, onSelect: () => update((current) => ({ ...current, course: null, style: null })) }] : []}
     >
       <TextField
         id="course-name"
@@ -130,27 +131,34 @@ function NewCourse() {
         onChange={(event) => set({ name: event.target.value })}
         onBlur={() => course.name && setTouched(true)}
       />
-      <div className={styles.row2}>
-        <Select
-          label={c.lectureLanguage}
-          options={LECTURE_LANGUAGES.map((lang) => ({ value: lang, label: c.languages[lang] }))}
-          value={course.lectureLanguage}
-          onChange={(event) => {
-            const value = LECTURE_LANGUAGES.find((lang) => lang === event.target.value);
-            if (value) set({ lectureLanguage: value });
-          }}
-        />
-        <Segmented<Lang>
-          label={c.notesLanguage}
-          options={[
-            { value: "en", label: c.languages.en },
-            { value: "it", label: c.languages.it },
-          ]}
-          value={course.notesLanguage}
-          onChange={(notesLanguage) => set({ notesLanguage })}
-        />
+      {flow === "course" && touched && same && (
+        <Banner tone="info" action={{ label: t.onboarding.newCourse.useExisting, onSelect: () => close(same.code) }}>
+          {same.name}
+        </Banner>
+      )}
+      <div className={styles.partHead}>
+        <div className={styles.row2}>
+          <Select
+            label={c.lectureLanguage}
+            options={LECTURE_LANGUAGES.map((lang) => ({ value: lang, label: c.languages[lang] }))}
+            value={course.lectureLanguage}
+            onChange={(event) => {
+              const value = LECTURE_LANGUAGES.find((lang) => lang === event.target.value);
+              if (value) set({ lectureLanguage: value });
+            }}
+          />
+          <Segmented<Lang>
+            label={c.notesLanguage}
+            options={[
+              { value: "en", label: c.languages.en },
+              { value: "it", label: c.languages.it },
+            ]}
+            value={course.notesLanguage}
+            onChange={(notesLanguage) => set({ notesLanguage })}
+          />
+        </div>
+        {starting.from && <p className={styles.note}>{c.startsFrom(starting.from)}</p>}
       </div>
-      {starting.from && <p className={styles.note}>{c.startsFrom(starting.from)}</p>}
       <Segmented
         label={c.kind}
         options={COURSE_KINDS.map((kind) => ({ value: kind, label: c.kinds[kind] }))}

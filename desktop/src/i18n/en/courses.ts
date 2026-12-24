@@ -3,18 +3,6 @@ import { plural } from "../plural";
 export const courses = {
   title: "Courses",
   addCourse: "Add course",
-  add: {
-    body: "Type of course, exam and note style can be set any time on its page.",
-    materials: "Slides and readings",
-    materialsHint: "The folder where you keep them, if you have one. MyNotes reads them there and moves nothing.",
-    chooseFolder: "Choose folder",
-    removeFolder: "Remove folder",
-    exists: "You already have a course with this name.",
-    openExisting: "Open it",
-    failed: "The course wasn't added, and nothing was changed. What you wrote is still here: try again.",
-    failedFolder: "The course wasn't added, and nothing was changed. Check that the folder is still there, or go on without it.",
-    done: (name: string) => `${name} added.`,
-  },
   tabs: { lessons: "Lessons", notes: "Notes", style: "Style", profile: "Profile", files: "Files" },
   notesUpdated: (relative: string, lesson: string) => `Notes updated ${relative} · ${lesson}`,
   nextLesson: (when: string) => `Next lesson ${when}`,

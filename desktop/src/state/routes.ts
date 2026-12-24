@@ -31,6 +31,10 @@ export const WELCOME_STEPS = [
 ] as const;
 export type WelcomeStep = (typeof WELCOME_STEPS)[number];
 
+/** The ones about a course: every course added later goes through them too. */
+export const NEW_COURSE_STEPS = ["course", "style", "files", "word"] as const satisfies readonly WelcomeStep[];
+export type NewCourseStep = (typeof NEW_COURSE_STEPS)[number];
+
 export type CalendarView = "week" | "month";
 
 export type Route =
@@ -38,6 +42,7 @@ export type Route =
   | { name: "calendar"; view: CalendarView; date: string | null }
   | { name: "courses" }
   | { name: "course"; code: string; tab: CourseTab }
+  | { name: "new-course"; step: NewCourseStep }
   | { name: "library"; course: string | null; q: string; unassigned: boolean }
   | { name: "activity" }
   | { name: "lesson"; id: string }
@@ -70,6 +75,8 @@ export function parseRoute(hash: string, pathname = "/"): Route {
     case "calendar":
       return { name: "calendar", view: params.get("view") === "month" ? "month" : "week", date: params.get("d") };
     case "courses":
+      // The codes of the courses are upper case.
+      if (second === "new") return { name: "new-course", step: oneOf(NEW_COURSE_STEPS, third, "course") };
       return second ? { name: "course", code: second, tab: oneOf(COURSE_TABS, third, "lessons") } : { name: "courses" };
     case "library":
       return { name: "library", course: params.get("course"), q: params.get("q") ?? "", unassigned: params.get("unassigned") === "1" };
@@ -105,6 +112,8 @@ export function routeToHash(route: Route): string {
       return "#/courses";
     case "course":
       return `#/courses/${encodeURIComponent(route.code)}/${route.tab}`;
+    case "new-course":
+      return `#/courses/new/${route.step}`;
     case "library":
       return `#${withQuery("/library", [["course", route.course], ["q", route.q || null], ["unassigned", route.unassigned && "1"]])}`;
     case "activity":
@@ -130,6 +139,7 @@ export function sectionOf(route: Route): Section | null {
     case "activity":
       return route.name;
     case "course":
+    case "new-course":
       return "courses";
     case "lesson":
       return "library";

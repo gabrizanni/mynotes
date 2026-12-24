@@ -48,7 +48,6 @@ export const calendar: Messages["calendar"] = {
     clashWith: (other: string, time: string) => `Si sovrappone ${to(other)}, ${time}.`,
     clashFix: "Si registra una lezione sola. Escludi l'altra.",
     needsCourse: "Questa lezione non ha un corso. Aggiungi il suo corso: MyNotes lo riconosce dal nome.",
-    openCourses: "Apri Corsi",
     originalTime: (label: string) => `Nel suo calendario: ${label}`,
     source: (label: string) => `Da ${label}`,
     addedHere: "Aggiunta in MyNotes",

@@ -25,6 +25,8 @@ export interface OnboardingScene {
   /** `<step>-<state>` */
   name: string;
   step: StepId;
+  /** In the window of a course added later (`#/courses/new/<step>`), with its own draft. */
+  later?: boolean;
   scenario: string;
   time: string;
   seed?: (lang: ShotLang) => OnboardingRecord;
@@ -216,6 +218,34 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     act: async (page, lang) => {
       await page.getByRole("radio", { name: new RegExp(strings[lang].onboarding.firstNotes.have.title) }).click();
       await page.locator("input[type=file]").setInputFiles({ name: "Statistics lesson 1.m4a", mimeType: "audio/mp4", buffer: Buffer.from("mock") });
+    },
+  },
+  { name: "new-course", step: "course", later: true, scenario: "workspace", time: TIME },
+  {
+    name: "new-course-leave",
+    step: "course",
+    later: true,
+    scenario: "workspace",
+    time: TIME,
+    act: async (page, lang) => {
+      await page.getByRole("textbox", { name: new RegExp(`^${strings[lang].onboarding.course.name}`) }).fill(lang === "it" ? "Econometria" : "Econometrics");
+      await page.getByRole("button", { name: strings[lang].common.cancel }).click();
+      await page.getByRole("alertdialog").waitFor();
+    },
+  },
+  {
+    name: "new-course-files",
+    step: "course",
+    later: true,
+    scenario: "workspace",
+    time: TIME,
+    act: async (page, lang) => {
+      const t = strings[lang];
+      await page.getByRole("textbox", { name: new RegExp(`^${t.onboarding.course.name}`) }).fill(lang === "it" ? "Econometria" : "Econometrics");
+      await page.getByRole("button", { name: t.common.continue, exact: true }).click();
+      await page.getByRole("button", { name: t.onboarding.style.use }).click();
+      await page.getByRole("button", { name: t.onboarding.newCourse.later }).waitFor();
+      await page.getByRole("radiogroup").first().waitFor();
     },
   },
   {

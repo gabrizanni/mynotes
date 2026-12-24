@@ -224,3 +224,37 @@ test("Back always works, even from the waiting screen", async ({ page }) => {
   await page.getByRole("button", { name: "Back" }).click();
   await expect(heading(page, "How should your notes read?")).toBeVisible();
 });
+
+test("another course goes through the same pages in its own window, and is added once", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=workspace#/courses");
+  await page.getByRole("button", { name: "Add course" }).click();
+  await expect(heading(page, "Add a course")).toBeVisible();
+  const steps = page.getByRole("navigation", { name: "Pages of the new course" });
+  await expect(steps.locator("[aria-current=step]")).toHaveText("The course");
+  await page.getByRole("textbox", { name: "Course name" }).fill("Econometrics");
+  await page.getByLabel("What is the course like?").fill("Exercises count more than proofs.");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Use this style" }).click();
+  // The page is there once the course is.
+  await expect(page.getByRole("button", { name: "Finish later" })).toBeVisible();
+
+  // Closed halfway: it goes on with the files of that course, and there is no way back to add it twice.
+  await page.reload();
+  await expect(heading(page, "Where are your course files?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+});
+
+test("adding another course by keyboard ends on its page", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=workspace#/courses/new");
+  await page.getByRole("textbox", { name: "Course name" }).fill("Econometrics");
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "How should your notes read?")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Where are your course files?")).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Your own notes from class" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Where do the notes go?")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Econometrics")).toBeVisible();
+  await expect(page.getByText("Econometrics added.")).toBeVisible();
+});
