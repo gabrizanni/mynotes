@@ -1085,10 +1085,12 @@ def run(workspace, *, tick=1):
 def change_job(workspace, identifier, action):
     """Serialize user transitions with runner claims; keep attempt files intact."""
     import signal
-    from .recording_library import resolve_path
+    from .recording_library import resolve_path, sync
     if action in {'retry', 'restart', 'recover'}:
         target = next((j for j in status(workspace)['jobs'] if j['id'] == identifier), None)
         if target:
+            if not target['source_present']:
+                sync(workspace)  # Renamed or moved since the page was read: found again, as when it is queued.
             source = next((i for i in library(workspace) if i['id'] == target['recording_id']), None)
             if source and not source.get('source_selected', True):
                 raise ValueError('Scegli questa sorgente audio prima di avviare un nuovo tentativo.')
@@ -1121,8 +1123,10 @@ def change_job(workspace, identifier, action):
             payload['recording'] = item
             item['path'] = str(resolve_path(workspace, item['path'], recording_id=item['id']))
             from .ingestion import is_stable
-            if not Path(item['path']).is_file() or not (listed['stable'] if listed else is_stable(Path(item['path']), workspace.configuration_store().load()['ingestion']['stable_seconds'])):
-                raise ValueError('Audio mancante o ancora in aggiornamento')
+            if not Path(item['path']).is_file():
+                raise FileNotFoundError(errno.ENOENT, 'No such file', item['path'])
+            if not (listed['stable'] if listed else is_stable(Path(item['path']), workspace.configuration_store().load()['ingestion']['stable_seconds'])):
+                raise ValueError(NOT_HERE)
             from .asr import cache_identity
             changed_association = item.get('association_source') == 'filename' and (item.get('course_code'), item.get('lecture_id')) != (previous.get('course_code'), previous.get('lecture_id'))
             course = deepcopy(profile(workspace, item) if changed_association else payload.get('course_profile') or profile(workspace, item))

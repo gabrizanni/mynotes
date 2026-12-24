@@ -325,6 +325,17 @@ def test_a_retry_when_the_same_audio_is_also_in_another_file(coda, second):
     assert all(Path(item['export_text']).read_text().strip() for item in queue.library(ws))
 
 
+def test_an_interrupted_recording_renamed_meanwhile_goes_on_at_the_first_press(coda):
+    ws, folder, engine, heard = coda
+    path = lesson(folder, 1); queue.enqueue(ws)
+    Worker.stops += [lambda *_: setattr(engine, 'transcribe', die)] * 2
+    queue.run(ws, tick=.001)
+    path = path.rename(path.with_name('Another name.wav'))
+    queue.change_job(ws, jobs(ws)[0]['id'], 'retry')
+    queue.run(ws, tick=.001)
+    assert states(ws) == ['COMPLETED'] and len(heard()) == 1
+
+
 @pytest.mark.parametrize('when', ['waiting', 'failed', 'library'])
 def test_the_file_is_deleted_and_its_copy_is_there(coda, when):
     ws, folder, _, heard = coda
