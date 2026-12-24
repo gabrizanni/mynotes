@@ -6,13 +6,14 @@ request can be held running for as long as the test needs.
 """
 from __future__ import annotations
 
+import io
 import json
 import threading
 import time
 
 import pytest
 
-from mynotes import serve
+from mynotes import cli_invoke, serve
 from mynotes.serve import Server
 
 HOLD_SECONDS = 30
@@ -176,4 +177,19 @@ def test_a_window_that_no_longer_reads_does_not_keep_the_queue_going(tmp_path, m
     output.write = closed
     request(server, 1, "system.ping")
     assert server.lease.session is None and server.lease.stop.is_set() and server.watcher.stopping.is_set()
+    server.close()
+
+
+def test_a_log_that_nobody_reads_does_not_stop_an_answer(tmp_path, monkeypatch):
+    class Closed(io.StringIO):
+        def write(self, _text):
+            raise BrokenPipeError
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("sys.stderr", cli_invoke._Output("stderr", Closed()))
+    output = Output()
+    server = Server(str(tmp_path / "workspace"), None, output)
+    server.dispatch = lambda *_call: 1 / 0  # Its traceback goes to the log first.
+    request(server, 1, "config.get")
+    assert output.answer(1, ANSWER_SECONDS)["error"]["data"]["code"] == "UNEXPECTED"
     server.close()
