@@ -114,6 +114,7 @@ export const onboarding = {
     whichBody: "Pick the account you already pay for. Each works the same way. Change it later in Settings.",
     startsSetup: "Continue starts the download, about 1 GB.",
     installed: "MyNotes is already installed: there is nothing to download.",
+    modelLater: "MyNotes is installed. To transcribe it also needs its speech model, 1.6 GB: after this setup, download it from Settings, under Transcription.",
     required: "Choose an AI assistant to continue.",
     startFailed: "Setup didn't start. Try again.",
   },

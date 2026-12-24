@@ -116,6 +116,7 @@ export const onboarding: Messages["onboarding"] = {
     whichBody: "Scegli l'account che paghi già. Funzionano tutti allo stesso modo. Puoi cambiarlo nelle Impostazioni.",
     startsSetup: "Continua avvia il download, circa 1 GB.",
     installed: "MyNotes è già installato: non c'è nulla da scaricare.",
+    modelLater: "MyNotes è installato. Per trascrivere gli serve anche il modello vocale, 1,6 GB: finita la configurazione, scaricalo dalle Impostazioni, alla voce Trascrizione.",
     required: "Scegli un assistente AI per continuare.",
     startFailed: "La configurazione non è partita. Riprova.",
   },
