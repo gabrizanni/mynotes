@@ -21,6 +21,7 @@ from mynotes.configuration import course_template, effective_style
 from mynotes.context import render_context, task_context
 from mynotes.course_links import recordings_found
 from mynotes.course_update import build_course_revision, publish_course_revision
+from mynotes.published_lessons import published_lessons
 from mynotes.providers import ProviderRequest, RequestedModel, _context, _prompt
 from mynotes.serve_methods import BY_NAME, build_argv, validate
 from mynotes.utils import atomic_json_write, file_sha256
@@ -210,6 +211,30 @@ def test_link_publish_rewrite_and_undo_preserve_the_students_word(course, studen
     assert texts.count("Spiegazione della seconda aggiunta.") == 1
     assert publication.undo_last_update(workspace, "OPS7")["status"] == "UNDONE"
     assert student_word.read_bytes() == both
+
+
+def test_a_course_that_goes_on_in_another_word_leaves_the_earlier_lessons_in_theirs(course, capsys):
+    workspace, folder = course
+    first, second = folder / "Primo.docx", folder / "Secondo.docx"
+    for word in (first, second):
+        document = Document()
+        document.add_paragraph(f"Miei appunti in {word.name}")
+        document.save(word)
+    def places():
+        return {lecture: Path(word).name for lecture, (_, word) in published_lessons(workspace).items()}
+    assert link(workspace, folder, first, capsys)[0] == 0
+    publish(workspace, save_lesson(workspace, 1, "Prima lezione."))
+    assert link(workspace, folder, second, capsys)[0] == 0
+    before = second.read_bytes()
+    publish(workspace, save_lesson(workspace, 2, "Seconda lezione."))
+    assert places() == {"OPS7-L01": "Primo.docx", "OPS7-L02": "Secondo.docx"}
+    assert publication.undo_last_update(workspace, "OPS7")["status"] == "UNDONE"
+    assert second.read_bytes() == before
+    assert places() == {"OPS7-L01": "Primo.docx"}
+    # Back in the first Word, its own last update can still be undone.
+    assert link(workspace, folder, first, capsys)[0] == 0
+    assert publication.undo_last_update(workspace, "OPS7")["output"] == str(first)
+    assert places() == {}
 
 
 def test_empty_word_does_not_become_a_guest(course):
