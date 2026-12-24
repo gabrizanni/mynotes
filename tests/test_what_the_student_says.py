@@ -175,17 +175,18 @@ QUESTION = {'kind': 'qa', 'question': 'Why do queues form?', 'answer': 'Demand v
 RECAP = {'kind': 'recap', 'text': 'Queues form when demand varies.'}
 
 
-@pytest.mark.parametrize('choice,blocks,kept', [
-    ({'recap': False}, [QUESTION, RECAP], ['qa', 'recap']),  # Asked for this lesson, against the usual choice.
-    ({'recap': True}, [QUESTION], ['qa']), ({'recap': True}, [RECAP], ['recap'])])
-def test_what_the_student_asked_for_is_neither_removed_nor_reported(workspace, choice, blocks, kept):
+@pytest.mark.parametrize('choice,blocks,kept,words', [
+    ({'recap': False}, [QUESTION, RECAP], ['qa', 'recap'], 'Questa volta aggiungi un riepilogo.'),  # Asked for this lesson, against the usual choice.
+    ({'recap': True}, [QUESTION], ['qa'], 'No summary at the end.'), ({'recap': True}, [RECAP], ['recap'], 'Niente domande.')])
+def test_what_the_student_asked_for_is_neither_removed_nor_reported(workspace, choice, blocks, kept, words):
     pack = {'evidence': [{'id': 'T001', 'text': 'Queues form when demand varies.'}], 'visuals': []}
     def checked(**words):
         with collecting() as points:
             result = workflow._validate_candidate_notes(notes(*blocks), 'OPS-L01', pack, style={**choice, **words})
         return [block['kind'] for block in result['blocks'] if block['kind'] in {'qa', 'recap'}], [point for point in points if point.get('reason')]
-    assert checked(lesson_instructions='The end of the notes as I say.') == (kept, [])
-    assert checked() != (kept, [])
+    assert checked(lesson_instructions=words) == checked(freeform_preferences=words) == (kept, [])
+    # A wish about something else hides nothing.
+    assert checked(freeform_preferences='Usa frasi corte.') == checked() != (kept, [])
 
 
 def test_the_chat_knows_the_course_as_the_writer_does(workspace):

@@ -637,6 +637,9 @@ def _validate_numeric_table_support(block: dict[str, Any], evidence: dict[str, d
     raise WorkflowError("Numeric candidate table lacks numeric values in its cited evidence or an inspected source slide image")
 
 
+# What a student writes about them, in the languages of a lecture: "use short sentences" says nothing of either.
+ABOUT_QUESTIONS = re.compile(r"(?i)\b(?:domand|question|quiz|q\s?&\s?a|pregunta|frage)")
+ABOUT_RECAP = re.compile(r"(?i)\b(?:riepilog|riassunt|ricapitol|recap|summar|sintesi|conclusion|resum|résum|synth[eè]s|zusammenfass)")
 _TERM_MARKER_RE = re.compile(r"\[\[term:([^\[\]\n]+)\]\]")
 
 
@@ -905,23 +908,24 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             degrade(WorkflowError("Editorial candidate must start with one overview block"))
         count = sum(kind == "qa" for kind in kinds)
         # Their own words win over the choices: "no questions this time" is not a defect to report, nor a recap they asked for one to remove.
-        own_words = bool((style or {}).get("freeform_preferences") or (style or {}).get("lesson_instructions"))
+        said = " ".join(str((style or {}).get(key) or "") for key in ("freeform_preferences", "lesson_instructions"))
+        about_questions, about_recap = ABOUT_QUESTIONS.search(said), ABOUT_RECAP.search(said)
         maximum = (style or {}).get("question_count", 5)
         if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum not in range(1, 6):
             maximum = 5
         if not 1 <= count <= maximum:
             degrade(WorkflowError(f"Editorial candidate needs between one and {maximum} qa blocks"), "questions_missing",
-                    None if count or incomplete or own_words else "Mancano le domande di ripasso.")
+                    None if count or incomplete or about_questions else "Mancano le domande di ripasso.")
         first_question = kinds.index("qa") if count else len(kinds)
         if any(kind not in {"qa", "recap"} for kind in kinds[first_question:]):
             raise WorkflowError("Question blocks must follow the main narrative")
         want_recap = (style or {}).get("recap", True)
         if want_recap and (kinds[-1] != "recap" or kinds.count("recap") != 1):
             degrade(WorkflowError("Editorial candidate must end with one recap block"), "recap_missing",
-                    None if incomplete or own_words else "Manca il riepilogo finale: controlla che gli appunti arrivino alla fine della lezione.")
+                    None if incomplete or about_recap else "Manca il riepilogo finale: controlla che gli appunti arrivino alla fine della lezione.")
         if incomplete:
             degrade(WorkflowError("Editorial candidate covers only a part of the lesson"), CODE, incomplete)
-        if not want_recap and "recap" in kinds and not own_words:
+        if not want_recap and "recap" in kinds and not about_recap:
             degrade(WorkflowError("Editorial candidate has a recap disabled by its style"))
             blocks[:] = [block for block in blocks if block["kind"] != "recap"]
         if (style or {}).get("image_policy") == "none" and any(item.get("decision") == "include" for item in result["visual_decisions"]):
