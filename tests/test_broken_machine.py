@@ -150,8 +150,10 @@ def test_a_lost_database_and_a_lost_word_do_not_start_a_new_word(written):
     assert restore_course_word(written.ws, 'OPS')['lectures'] == ['OPS-L01', 'OPS-L02'] and written.calls() == 2
 
 
-def test_a_busy_database_is_waited_for_and_never_set_aside(written):
+def test_a_busy_database_is_waited_for_and_never_set_aside(written, monkeypatch):
     from mynotes.workflow import settle_database
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, 'connect', lambda *args, **options: connect(*args, **{'timeout': .2, **options}))  # Not SQLite's own 5 seconds.
     with sqlite3.connect(written.ws.database_path) as busy:
         busy.execute('BEGIN EXCLUSIVE')
         settle_database(written.ws.database_path)
