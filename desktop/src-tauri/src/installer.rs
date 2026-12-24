@@ -349,6 +349,7 @@ impl Installer {
             return Err(SetupError::AlreadyRunning);
         }
         let mut process = Command::new(&command.program);
+        locate::outside_bundle(&mut process);
         process.args(&command.args).envs(command.env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null());
         process.stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
@@ -511,7 +512,9 @@ fn setup_python(path: Option<&std::ffi::OsStr>) -> Result<PathBuf, SetupError> {
         .iter()
         .filter_map(|name| locate::find_on_path(name, path))
         .find(|candidate| {
-            Command::new(candidate)
+            let mut python = Command::new(candidate);
+            locate::outside_bundle(&mut python);
+            python
                 .args(["-I", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

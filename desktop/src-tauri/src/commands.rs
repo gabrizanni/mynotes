@@ -246,7 +246,9 @@ pub fn open_system_settings(pane: String) -> Result<(), CommandError> {
         external::SettingsTarget::Url(url) => tauri_plugin_opener::open_url(url, None::<&str>)
             .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the settings: {error}"))),
         external::SettingsTarget::Program { program, args } => {
-            let mut child = std::process::Command::new(program)
+            let mut command = std::process::Command::new(program);
+            crate::backend::locate::outside_bundle(&mut command);
+            let mut child = command
                 .args(args)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
