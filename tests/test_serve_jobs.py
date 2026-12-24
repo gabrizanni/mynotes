@@ -180,13 +180,14 @@ def test_runner_probe_prevents_redundant_runners(setup):
 
 def test_open_session_renews_the_lease_without_spawning_when_idle(setup):
     workspace, env = setup
-    client = Client(workspace.root, env)
+    client = Client(workspace.root, env, first="from mynotes import serve_watch; serve_watch.LEASE_SECONDS = 0.3")
     try:
         session = client.call("session.open", {"visible": True})["sessionId"]
         wait_until(lambda: queue.status(workspace)["ui_open"], timeout=10)
-        lease = json.loads((queue.root(workspace) / "ui.json").read_text())
-        assert lease["session"] == session
-        time.sleep(6)  # More than one renewal interval.
+        for _ in range(3):  # Renewed again and again.
+            lease = json.loads((queue.root(workspace) / "ui.json").read_text())
+            assert lease["session"] == session
+            wait_until(lambda: json.loads((queue.root(workspace) / "ui.json").read_text())["expires_at"] > lease["expires_at"])
         assert client.call("system.stats")["spawns"] == 0
         client.call("session.close")
         assert not queue.status(workspace)["ui_open"]
