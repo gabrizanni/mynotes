@@ -408,6 +408,7 @@ def _output(course: dict[str, Any], workspace: Workspace) -> Path:
 
 @contextmanager
 def _publication_lock(target: Path) -> Iterator[None]:
+    target = target.resolve()  # As `publication._lock`.
     lock_path = target.with_suffix(target.suffix + ".mynotes.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+", encoding="utf-8") as handle:

@@ -151,10 +151,20 @@ def test_a_word_kept_elsewhere_is_updated_where_it_is(student, tmp_path):
     student.path.rename(shared); student.path.symlink_to(shared); shared.chmod(0o664)
     assert student.notes(student.code, 1, regenerate=True).status in DONE
     assert student.path.is_symlink() and 'versione 3' in words(shared)
-    assert shared.stat().st_mode & 0o777 == 0o664 and [path.name for path in shared.parent.iterdir()] == [shared.name]
+    assert shared.stat().st_mode & 0o777 == 0o664 and {path.name for path in shared.parent.iterdir()} == {shared.name, shared.name + '.mynotes.lock'}
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='links of Unix')
+@pytest.mark.skipif(os.name == 'nt', reason='links of Unix')
+def test_two_ways_to_the_same_word_wait_for_each_other(tmp_path):
+    word, link = tmp_path / 'Appunti.docx', tmp_path / 'corso' / 'Economia.docx'
+    word.write_bytes(b'')
+    link.parent.mkdir()
+    link.symlink_to(word)
+    with publication._lock(link), pytest.raises(publication.PublicationError, match='altra finestra'), publication._lock(word):
+        pass
+
+
 def test_a_word_kept_elsewhere_is_restored_and_undone_where_it_is(student, tmp_path, monkeypatch):
     """The link stays: what is put back, or taken away, is the shared file and not the link to it."""
     shared = tmp_path / 'disks' / 'Stick' / 'Economia' / 'Appunti.docx'

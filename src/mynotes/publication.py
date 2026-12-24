@@ -1784,6 +1784,7 @@ def _place_is_there(target: Path) -> None:
 @contextmanager
 def _lock(target: Path) -> Iterator[None]:
     _place_is_there(target)  # Before any folder is created.
+    target = target.resolve()  # One lock for one file, whatever link leads to it.
     lock = target.with_suffix(target.suffix + ".mynotes.lock"); lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+", encoding="utf-8") as handle:
         try:

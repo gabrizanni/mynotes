@@ -206,6 +206,7 @@ def scope(workspace, lectures, instructions=None, changed=None, asked=()):
                 again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
     if done == lectures and (instructions or '').strip():
         # Asking again for finished lessons with instructions none of them had can only mean that they must change.
+        # One that has them already: the same request may have been repeated, and that never costs.
         if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
             done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
     rows = [rewrite(workspace, lecture, code, changed.get(lecture, [])) for lecture, code in again]
