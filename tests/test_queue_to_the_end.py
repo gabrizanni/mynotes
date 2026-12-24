@@ -170,14 +170,14 @@ def test_waiting_for_another_transcription_costs_nothing(coda, monkeypatch):
     """The one that runs was started by somebody else, such as the notes of a lesson: the queue looks now and then, not without a pause."""
     ws, folder, _, _ = coda
     lesson(folder, 1); lesson(folder, 2); queue.enqueue(ws)
-    looks, look = [], queue.status
+    looks, look = [], queue.refresh_queued_association
     with subprocess.Popen(['/bin/sleep', '1']) as other:
         with queue.database(ws) as conn:
             conn.execute("UPDATE jobs SET status='RUNNING',pid=? WHERE id=?", (other.pid, jobs(ws)[0]['id']))
-        monkeypatch.setattr(queue, 'status', lambda ws: (looks.append(other.poll()), look(ws))[1])
+        monkeypatch.setattr(queue, 'refresh_queued_association', lambda ws, job: (looks.append(other.poll()), look(ws, job))[1])
         started = time.monotonic()
         queue.run(ws, tick=.2)
-    assert look(ws)['jobs'][1]['status'] == 'COMPLETED' and len(looks) <= (time.monotonic() - started) / .2 + 1
+    assert states(ws)[1] == 'COMPLETED' and 1 < len(looks) <= (time.monotonic() - started) / .2 + 1
 
 
 @pytest.mark.parametrize('code', ['ENGINE_MISSING', 'DISK_FULL'])

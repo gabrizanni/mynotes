@@ -179,6 +179,8 @@ export const queueStatusSchema = z.looseObject({
   ui_open: z.boolean(),
   jobs: z.array(queueJobSchema),
   wait_reason: optStr,
+  /** Why nothing starts: `PAUSED`, `WINDOW_CLOSED`, `BUSY`, `AUDIO_NOT_HERE`, `MEMORY`, `DISK_FULL`, `ENGINE_MISSING`. */
+  wait_code: optStr,
   activity_counts: z.record(str, z.number()).optional(),
   history_events: z.array(z.looseObject({ id: str })).optional(),
 });
