@@ -635,16 +635,22 @@ def _archive_transcribed(ws):
             continue  # The private text stays as it was, and the library says what is wrong with it.
 
 
+def older_texts(ws):
+    """The transcriptions beside a lesson, not beside a recording: made by asking for the lesson by its number."""
+    return ws.runs_dir.glob('[!_]*-L*/asr/transcript.json')
+
+
 def keep_texts(ws):
     """Texts heard by a version that left them only beside the recording get their TXT, once.
 
     Without it they were lost with the audio. The recording is not read: its transcription says which audio it is of.
     """
-    done, runs = directory(ws) / 'kept-texts.json', ws.runs_dir / '_recordings'
+    done = directory(ws) / 'kept-texts.json'
     settled = datetime.now().timestamp() - 60  # A transcription that ends now writes its own.
     try:
         kept = set(json.loads(done.read_text())) if done.exists() else set()
-        waiting = [path for path in runs.glob('*/asr/transcript.json') if path.parts[-3] not in kept and path.stat().st_mtime < settled] if runs.is_dir() else []
+        waiting = [path for path in (*ws.runs_dir.glob('_recordings/*/asr/transcript.json'), *older_texts(ws))
+                   if path.parts[-3] not in kept and path.stat().st_mtime < settled]
     except (OSError, ValueError):
         return
     if waiting:
@@ -657,18 +663,30 @@ def _keep_texts(ws, waiting, done, kept):
     from .audio_sources import policy, shown_title
     from .lesson_registry import load as lessons
     from .transcript_library import index, unique
+    from .transcription_queue import asr_directory
     known, copies, imports = records(ws), index(ws), policy(ws)['imports']
-    have = {row.get('recording_id') for row in copies.values()}
+    have = {row.get(key) for row in copies.values() for key in ('recording_id', 'lecture_id')} - {None}
     codes = {course['code'] for course in ws.configuration_store().load()['courses']}
-    owners = {key: row for row in lessons(ws)['lessons'].values() for key in row['recording_ids']}
+    rows = lessons(ws)['lessons'].values()
+    owners = {key: row for row in rows for key in row['recording_ids']}
+    named = {alias[7:]: row for row in sorted(rows, key=lambda row: not row['hidden']) for alias in row['aliases'] if alias.startswith('lesson:')}
+    heard = None  # The recordings of today: an older version may have saved nothing about these.
     for path in waiting:
-        identifier = path.parts[-3]
+        identifier, recording = path.parts[-3], path.parts[-3]
         item, lesson = known.get(identifier, {}), owners.get(identifier, {})
+        if path.parts[-4] != '_recordings':
+            code, number = identifier.rsplit('-L', 1)
+            if code not in codes or not number.isdigit():
+                continue
+            heard = discover(ws) if heard is None else heard
+            item = next((row for row in heard if asr_directory(ws, row) == path.parent), {})
+            recording = item.get('id')
+            lesson = owners.get(recording) or named.get(identifier) or {'course': code, 'number': int(number), 'title': f'{code} L{number}'}
         try:
             saved = json.loads(path.read_text())
             valid = (saved.get('status') == 'COMPLETED' and not validate_transcript(saved, saved.get('audio_duration_seconds'))
                      and saved.get('segments_sha256') == segments_digest(saved.get('segments')))
-            if not valid or item.get('export_text') or identifier in have or lesson.get('hidden') or not (item or lesson):
+            if not valid or item.get('export_text') or (recording or identifier) in have or lesson.get('hidden') or not (item or lesson):
                 kept.add(identifier)
                 continue
             course = lesson.get('course') or item.get('course_code')
@@ -681,11 +699,12 @@ def _keep_texts(ws, waiting, done, kept):
             continue  # The collection is away or cannot be written: another time.
         stat, key = target.stat(), hashlib.sha256(str(target).encode()).hexdigest()[:32]
         number = lesson.get('number')
-        copies[key] = {'id': key, 'path': str(target), 'recording_id': identifier, 'transcript_json': str(path), 'export_sha256': file_sha256(target),
+        copies[key] = {'id': key, 'path': str(target), 'recording_id': recording, 'transcript_json': str(path), 'export_sha256': file_sha256(target),
                        'file_identity': [stat.st_dev, stat.st_ino], 'course_code': course,
                        'lecture_id': f'{course}-L{number:02d}' if course and number else None,
                        'created_at': item.get('created_at') or datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
-                       'association_state': 'resolved' if course else 'unresolved'}
+                       'association_state': 'resolved' if course else 'unresolved', 
+                       **({} if recording else {'association_source': 'explicit' if 'aliases' in lesson else 'filename'})}
         if item:
             save(ws, {**item, 'transcript_json': str(path), 'export_text': str(target), 'transcript_name': target.name, 'transcript_id': key,
                       'export_sha256': file_sha256(target), 'export_attempt_id': saved.get('attempt_id')})

@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 from .utils import atomic_json_write, file_sha256
-from .recording_library import assert_reachable, directory, folder, keep_texts, locked, records, save, second_name
+from .recording_library import assert_reachable, directory, folder, keep_texts, locked, older_texts, records, save, second_name
 
 
 def index(ws):
@@ -25,7 +25,7 @@ def scan(ws, *, persist=False):
     base = folder(ws)
     # Do not prune private metadata when a volume/cloud directory is unavailable.
     if not base.exists() and not options(ws).get('folder'):
-        if not (ws.runs_dir / '_recordings').is_dir(): return []
+        if next(older_texts(ws), None) is None and not (ws.runs_dir / '_recordings').is_dir(): return []
         base.mkdir(parents=True, exist_ok=True)
     assert_reachable(base)
     keep_texts(ws)

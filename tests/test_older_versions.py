@@ -5,12 +5,15 @@ of the error.
 """
 import json
 import os
+import shutil
+from pathlib import Path
 
 import pytest
 
 from mynotes import batch, batch_documents, lesson_registry
 from mynotes.batch_recovery import batch_status
 from mynotes.publication import PublicationError
+from mynotes.recording_library import folder
 from student_helpers import Student
 from test_stops_and_resumes import DONE, desk  # noqa: F401 - the fixture
 
@@ -76,3 +79,29 @@ def test_a_lesson_renumbered_by_041_asks_for_a_review_only_when_it_has_notes(tmp
     assert not student.lesson(course, after)['revision_required']
     done = student.notes(course, after)
     assert done.word and len(student.writer.requests) == 1, done.data.get('problem')
+
+
+@pytest.mark.parametrize('audio', ['there', 'deleted'])
+def test_a_lesson_transcribed_by_its_number_in_041_keeps_its_text_without_the_audio(tmp_path, monkeypatch, audio):
+    """0.4.1 left that text only in the private folder: with the audio gone, the lesson was gone from the library too."""
+    student = Student(tmp_path, monkeypatch)
+    course = student.course()
+    store = student.workspace.configuration_store()
+    configuration = store.load()
+    configuration['paths']['recording_dirs'] = [str(student.downloads)]
+    store.save(configuration)
+    source = student.audio(f'{course} L01.wav', 30)
+    done = student.cli('transcribe', f'{course}-L01', '--json')
+    assert done.exit_code == 0, done.stderr
+    saved = student.workspace.runs_dir / f'{course}-L01/asr/transcript.json'
+    os.utime(saved, (1_700_000_000, 1_700_000_000))
+    # Written only by this version.
+    for kept in (folder(student.workspace) / 'Trascrizioni', *(student.workspace.state_dir / name for name in ('recording-library', 'transcription-queue', 'last-good'))):
+        shutil.rmtree(kept, ignore_errors=True)
+    if audio == 'deleted':
+        source.unlink()
+    for _ in range(2):  # Once: never a second copy.
+        lesson = student.lesson(course, 1)
+        assert len(lesson['transcript_ids']) == 1
+        texts = student.call('library.transcripts').data['transcripts']
+        assert [Path(row['path']).name for row in texts] == [f'{course} L01.txt'] and 'VOICE30' in Path(texts[0]['path']).read_text()
