@@ -6,7 +6,9 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
+import { audioTrouble, type AudioTrouble } from "../../rpc/lessons";
 import { notesStatusOf, parseLectureId } from "../today/model";
+import { lessonsOf } from "../lesson/generate/model";
 
 export type RowAction = QueueJobAction | "finish";
 
@@ -30,6 +32,8 @@ export interface QueueRow {
   elapsedSeconds: number | null;
   queuePosition: number | null;
   reason: CheckReason | null;
+  /** What the engine says of it, when it does. */
+  trouble: AudioTrouble | null;
   /** The one button of the row, and what goes in its menu. */
   primary: RowAction | null;
   more: RowAction[];
@@ -41,6 +45,10 @@ export interface QueueRow {
 export interface NotesRow {
   jobId: string;
   lessons: ActivityLesson[];
+  /** The lesson a run of several stopped at. */
+  stoppedAt: string | null;
+  /** The lesson being written, of the ones asked for together. */
+  chain: Job["chain"];
   status: string;
   running: boolean;
   startedAt: string;
@@ -91,6 +99,7 @@ const NOTES_NEED_YOU = new Set([
   "PAUSED_SLEEP",
   "PERSONAL_CONTENT_CONFLICT",
   "PARTIALLY_PUBLISHED",
+  "INCOMPLETE",
   "COURSE_WORD_MISSING",
   "NEEDS_REVIEW",
   "STOPPED",
@@ -154,6 +163,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       elapsedSeconds: job.elapsed_seconds ?? null,
       queuePosition: job.queue_position ?? null,
       reason: pending && !ACTIVE.has(job.status) ? "archive" : (PROBLEMS[job.status] ?? null),
+      trouble: PROBLEMS[job.status] ? audioTrouble(recording, job) : null,
       ...rowActions(job.status === "QUEUED" && !job.actions?.length ? ["remove"] : job.actions, pending, hasFolder),
       createdAt: job.created_at ?? null,
     };
@@ -180,6 +190,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       elapsedSeconds: null,
       queuePosition: null,
       createdAt: recording.recorded_at ?? recording.created_at,
+      trouble: PROBLEMS[status] ? audioTrouble(recording) : null,
     };
     // Without a job in the queue only `finish` takes a recording.
     const pending = recording.archive_status === "PENDING";
@@ -206,7 +217,9 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
     .filter((job) => job.kind === "notes" || job.kind === "lesson")
     .map((job) => ({
       jobId: job.jobId,
-      lessons: (job.lectureIds ?? []).map((id) => lessonOf(id, job.courseCode, id)),
+      lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
+      stoppedAt: job.stop?.lecture_id ?? null,
+      chain: job.state === "running" ? (job.chain ?? null) : null,
       status: notesStatusOf(job),
       running: job.state === "running",
       startedAt: job.startedAt,

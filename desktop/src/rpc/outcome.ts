@@ -58,7 +58,14 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "course.add": { done: ["ADDED", "EXISTS", null] },
   // Without `expectedRevision` it prints a sentence, so there is no `data` at all.
   "course.edit": { done: ["SAVED", null] },
+  // `ALREADY_THERE`: the file is back, and nothing was touched.
+  "course.restoreWord": { done: ["RESTORED", "REBUILT", "ALREADY_THERE"] },
+  "config.restore": { done: ["RESTORED", "RESET", "ALREADY_FINE"] },
+  "workspace.create": { done: [null] },
   "course.link": { done: ["LINKED"], asks: (params) => params.dryRun === true },
+
+  // Any other status is the list from before, with what kept it from being read again.
+  "models.refresh": { done: ["ready"] },
 
   // The recorder confirms later, with `capture.requestCompleted` and the dashboard.
   "capture.start": { done: ["PENDING"] },
@@ -91,6 +98,8 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   },
 
   "library.importAudio": { done: ["OK"] },
+  // `CONFLICT`: the lesson has another text or its notes, and the student chooses.
+  "library.importTranscript": { done: ["OK"] },
   "library.verify": { done: ["OK"] },
   "library.finish": { done: ["OK"] },
   "library.preferAudio": { done: ["OK"] },

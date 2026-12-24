@@ -119,6 +119,14 @@ describe("Add to course", () => {
   });
 });
 
+describe("an empty collection", () => {
+  it("says so whatever the filters, which are not to blame", async () => {
+    await open({ fixtures: libraryWith("workspace", (rows) => { rows.lessons.length = 0; rows.recordings.length = 0; rows.transcripts.length = 0; }) });
+    expect(screen.getByText("No recordings yet.")).toBeTruthy();
+    expect(screen.queryByText("Nothing matches.")).toBeNull();
+  });
+});
+
 describe("Open lesson", () => {
   it("leads to the lesson shown, even when another has its number", async () => {
     const fixtures = libraryWith("workspace", ({ lessons, lesson }) => {

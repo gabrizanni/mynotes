@@ -19,7 +19,18 @@
           "batch_id": "b-corpfin-03"
         }
       },
-      "cancelRequested": false
+      "cancelRequested": false,
+      "stop": {
+        "code": "quota_exhausted",
+        "message": "La quota dell’agente è finita. Riprendere costa una richiesta all’agente: la risposta non era arrivata.",
+        "batch_id": "b-corpfin-03",
+        "lectures": [
+          "CORPFIN-L03"
+        ],
+        "answer_saved": false,
+        "next": "resume",
+        "cost": "one_request"
+      }
     },
     {
       "id": "j-micro-04",
@@ -61,7 +72,18 @@
           "batch_id": "b-stat-06"
         }
       },
-      "cancelRequested": false
+      "cancelRequested": false,
+      "stop": {
+        "code": "stopped",
+        "message": "Il lavoro si è fermato per un errore imprevisto. Riprendere non costa nulla: la risposta è già salvata.",
+        "batch_id": "b-stat-06",
+        "lectures": [
+          "STAT-L06"
+        ],
+        "answer_saved": true,
+        "next": "resume",
+        "cost": "free"
+      }
     }
   ]
 }

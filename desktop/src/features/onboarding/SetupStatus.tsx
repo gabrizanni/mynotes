@@ -14,6 +14,11 @@ export function stageLabel(t: Messages, view: SetupView): string {
   return view.stageTitle ?? t.onboarding.setup.running;
 }
 
+/** What stopped setup and what to do, never the script's own text: that goes to the log. */
+export function setupStopped(t: Messages, reason: string | null): string {
+  return (reason && t.onboarding.setup.reasons[reason]) || t.onboarding.setup.failedGeneric;
+}
+
 export function triggerLabel(t: Messages, view: SetupView): string {
   switch (view.phase) {
     case "waiting":
@@ -38,7 +43,7 @@ export function SetupDetails() {
     <div className={styles.stack}>
       {setup.phase === "failed" && (
         <Banner tone="danger" action={provider ? { label: s.retry, onSelect: () => void startSetup(provider) } : undefined}>
-          {setup.error ? s.failedBody(setup.error) : s.failedGeneric}
+          {setupStopped(t, setup.reason)}
         </Banner>
       )}
       {setup.phase === "waiting" && <Banner tone="info">{s.waitingBody}</Banner>}

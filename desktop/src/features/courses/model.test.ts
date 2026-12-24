@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { loadAll, mockApp } from "../../../tests/unit/helpers";
-import type { Job } from "../../rpc";
+import { loadAll, mockApp, writtenFromText } from "../../../tests/unit/helpers";
+import type { Job, LibraryLesson } from "../../rpc";
 import {
   applyProfile,
   courseCards,
@@ -101,6 +101,39 @@ describe("notes history", () => {
   });
 });
 
+describe("what is in the course Word", () => {
+  const job = (kind: string, number: number, status: string | null, at: string): Job => ({
+    jobId: `${kind}-${number}`, kind, state: "succeeded", courseCode: "NEW", lectureIds: [`NEW-L0${number}`], startedAt: at, finishedAt: at, result: status === null ? null : { status },
+  });
+  const transcribed = [job("transcription", 2, null, "2026-11-26T09:00:00Z"), job("transcription", 3, "COMPLETED", "2026-11-26T09:05:00Z")];
+
+  it("is never a lesson that was only transcribed", () => {
+    const written = job("notes", 1, "COMPLETED", "2026-11-26T08:00:00Z");
+    expect(notesSummary("NEW", { library: null, config: null, backups: [], jobs: [...transcribed, written] })).toMatchObject({ lessons: [1], lessonNumber: 1 });
+    // The run ended, but nobody said that its notes were published.
+    expect(notesSummary("NEW", { library: null, config: null, backups: [], jobs: [...transcribed, job("notes", 1, null, "2026-11-26T08:00:00Z")] })).toMatchObject({ lessons: [], canUndo: false });
+  });
+
+  it("is what the engine says, for a course without a single lesson too", () => {
+    const library = { recordings: [], transcripts: [], lessons: [writtenFromText("STAT", 1)] };
+    const jobs = [{ ...job("notes", 1, "COMPLETED", "2026-11-26T08:00:00Z"), word: "/srv/NEW.docx" }];
+    expect(notesSummary("NEW", { library, config: null, backups: [], jobs })).toEqual({ lessons: [], lastUpdate: [], lessonNumber: null, updatedAt: null, canUndo: false, word: { path: null, missing: false } });
+  });
+
+  it("knows which lessons the last update added: what undoing it takes back", () => {
+    const old = "2026-11-20T09:00:00Z";
+    const lessons = [writtenFromText("STAT", 1, { notes_updated_at: old }), writtenFromText("STAT", 3), writtenFromText("STAT", 2), writtenFromText("MICRO", 9)];
+    expect(notesSummary("STAT", { library: { recordings: [], transcripts: [], lessons }, config: null, backups: [], jobs: [] })).toMatchObject({ lessons: [1, 2, 3], lastUpdate: [2, 3] });
+  });
+
+  it("can be taken back only if MyNotes put it there, and the Word is in its place", () => {
+    const of = (...lessons: LibraryLesson[]) => notesSummary("STAT", { library: { recordings: [], transcripts: [], lessons }, config: null, backups: [], jobs: [] }).canUndo;
+    expect(of(writtenFromText("STAT", 1))).toBe(true);
+    expect(of(writtenFromText("STAT", 1, { notes_updated_at: null }))).toBe(false);
+    expect(of(writtenFromText("STAT", 1, { course_word: null }))).toBe(false);
+  });
+});
+
 describe("profile and style forms", () => {
   it("round-trips the course record and keeps every backend field", async () => {
     const { config } = await inputFor("default");
@@ -151,8 +184,18 @@ describe("files", () => {
       transcripts: 0,
       notebook: { name: "Appunti personali.docx", isNew: true },
       handout: "STAT_COURSE_NOTES.docx",
+      word: null,
       choices: [],
     });
+  });
+
+  it("reads the files of a lesson as the engine saves them, by number", () => {
+    const course = { code: "STAT", lesson_sources: { "12": { materials: ["/srv/Slides/b.pdf"], personal_notes: "/srv/mine.docx" }, "7": { materials: ["/srv/Slides/a.pdf"], personal_notes: "" } } };
+    expect(lessonAttachments(course).map((item) => [item.lectureId, item.name])).toEqual([
+      ["STAT-L07", "a.pdf"],
+      ["STAT-L12", "b.pdf"],
+      ["STAT-L12", "mine.docx"],
+    ]);
   });
 
   it("lists per-lesson attachments by lesson", async () => {

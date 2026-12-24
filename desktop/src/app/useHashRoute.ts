@@ -6,6 +6,7 @@ import { useActions, useAppState } from "../state";
 /** Two-way binding between the URL hash and `ui.route` (back/forward work, links are plain hrefs). */
 export function useHashRoute(): void {
   const route = useAppState((state) => state.ui.route);
+  const leaveTo = useAppState((state) => state.ui.leaveTo);
   const { ui } = useActions();
 
   useEffect(() => {
@@ -18,5 +19,6 @@ export function useHashRoute(): void {
     if (window.location.pathname.replace(/\/+$/, "") === "/__gallery") return;
     const hash = routeToHash(route);
     if (window.location.hash !== hash) window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
-  }, [route]);
+    // A link followed from a page that holds the student back has changed the URL already.
+  }, [route, leaveTo]);
 }

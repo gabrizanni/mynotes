@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording } from "./schema";
+import type { CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, QueueJob } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -32,6 +32,26 @@ export function isTranscribed(lesson: Pick<LibraryLesson, "transcript_ids">, rec
   return lesson.transcript_ids.length > 0 || recordings.some((recording) => recording.transcription_status === "COMPLETED");
 }
 
+/** Why a recording has no transcript: `code` is stable, `words` are the engine's, in Italian. */
+export interface AudioTrouble {
+  readonly code: string | null;
+  readonly words: string | null;
+}
+
+/** Null when nothing went wrong, or when the engine tells it only in technical words. */
+export function audioTrouble(recording: LibraryRecording | null | undefined, job?: QueueJob | null): AudioTrouble | null {
+  if (job?.error && job.error_code !== undefined) return { code: job.error_code ?? null, words: job.error };
+  if (recording?.transcription_status === "COMPLETED") return null;
+  const failed = recording?.warnings?.find((warning) => warning.code === "TRANSCRIPTION_FAILED" && warning.cause !== undefined);
+  if (failed) return { code: failed.cause ?? null, words: failed.message ?? null };
+  // The words of ASR_RESULT_INVALID are those of the attempt, technical ones too.
+  const reason = recording?.can_transcribe === false ? recording.blocking_reasons?.find(({ code }) => code !== "ASR_RESULT_INVALID") : undefined;
+  return reason ? { code: reason.code ?? null, words: reason.message ?? null } : null;
+}
+
+/** Trying again is useless: the file has to be copied again. */
+export const needsAnotherFile = (trouble: AudioTrouble | null): boolean => trouble?.code === "AUDIO_EMPTY" || trouble?.code === "AUDIO_DAMAGED";
+
 /** A lesson's notes in the course Word, as the engine records them. */
 export interface PublishedNotes {
   readonly inWord: boolean;
@@ -39,24 +59,55 @@ export interface PublishedNotes {
   readonly updatedAt: Date | null;
   /** The Word that has them; null while the file is not where MyNotes left it. */
   readonly word: string | null;
+  /** The files of the lesson changed after they were written: `words` say which, in Italian. */
+  readonly outdated: { readonly words: string | null; readonly files: readonly string[] } | null;
+  /** A file changed, and nobody knows yet whether the notes are still good. */
+  readonly toCheck: boolean;
 }
 
 /** Null for an engine that does not say: then only this app's jobs and the saved copies can tell. */
-export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "notes_updated_at" | "course_word">): PublishedNotes | null {
+export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "notes_updated_at" | "course_word" | "notes_outdated" | "notes_to_check">): PublishedNotes | null {
   if (typeof lesson.in_course_word !== "boolean") return null;
   const inWord = lesson.in_course_word;
-  return { inWord, updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null, word: inWord ? (lesson.course_word ?? null) : null };
+  const old = inWord ? lesson.notes_outdated : null;
+  return {
+    inWord,
+    updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null,
+    word: inWord ? (lesson.course_word ?? null) : null,
+    outdated: old ? { words: old.reason ?? null, files: (old.files ?? []).map((file) => file.name) } : null,
+    toCheck: inWord && !old && lesson.notes_to_check === true,
+  };
+}
+
+/**
+ * The engine says which lessons are in a course Word, in every lesson it lists. Then nothing else is
+ * asked: not this app's jobs, which miss what other apps did and what was undone since.
+ */
+export function keepsNotesRecord(library: Library | null): boolean {
+  return (library?.lessons ?? []).some((lesson) => typeof lesson.in_course_word === "boolean");
+}
+
+/** Changes whenever the engine's record of the Words does: an update, an undo or a restore, made anywhere. */
+export function notesRecordStamp(library: Library | null): string {
+  return (library?.lessons ?? []).map((lesson) => `${lesson.id}=${String(lesson.in_course_word)}@${lesson.notes_updated_at ?? ""}`).join();
+}
+
+/** The engine kept what it takes to put back the Word of this course, which is gone. */
+export function canRestoreWord(library: Library | null, code: string | null): boolean {
+  return (library?.lessons ?? []).some((lesson) => lesson.course === code && lesson.can_restore_word === true);
 }
 
 /** What "Open in Word" opens. `missing`: notes were put in a Word that is not where it was. */
 export interface CourseWord {
   readonly path: string | null;
   readonly missing: boolean;
+  /** It is missing, and MyNotes can put it back. */
+  readonly restorable?: boolean;
 }
 
 /**
- * The course Word, the same for every screen: where the engine finds its newest notes, else where a
- * job of this app put them, else the file the course is linked to.
+ * The course Word, the same for every screen: where the engine finds its newest notes, else the file
+ * the course is linked to. An older engine leaves only the word of this app's jobs.
  */
 export function courseWord(code: string | null, source: { readonly library: Library | null; readonly config: Config | null; readonly jobs: readonly Job[] }): CourseWord {
   const written = (source.library?.lessons ?? [])
@@ -66,11 +117,11 @@ export function courseWord(code: string | null, source: { readonly library: Libr
     .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
   if (written.length > 0) {
     const path = written.find((notes) => notes.word !== null)?.word ?? null;
-    return { path, missing: path === null };
+    return path === null ? { path, missing: true, restorable: canRestoreWord(source.library, code) } : { path, missing: false };
   }
-  const own = source.jobs
-    .filter((job) => job.courseCode === code && job.word)
-    .sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
+  const own = keepsNotesRecord(source.library)
+    ? undefined
+    : source.jobs.filter((job) => job.courseCode === code && job.word).sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
   const files = source.config?.courses?.find((course) => course.code === code)?.files;
   return { path: own?.word ?? (files?.handout || null), missing: false };
 }

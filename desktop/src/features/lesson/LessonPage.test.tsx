@@ -1,11 +1,12 @@
 /** The lesson page and its menu, against the ids, dates and requests of the real engine. */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
-import type { LibraryLesson } from "../../rpc";
+import type { LibraryLesson, LibraryRecording } from "../../rpc";
+import { toJob } from "../../rpc/jobs";
 import { StoreProvider } from "../../state";
 import { LessonPage } from "./index";
 
@@ -118,6 +119,8 @@ describe("a lesson whose number changed", () => {
       transcripts.push({ id: "tother", path: "/srv/txt/office hours.txt", title: "office hours.txt", status: "COMPLETED", course_code: "STAT", created_at: "2026-11-26T11:00:00Z" });
       Object.assign(lesson("STAT", 7), { revision_required: true, transcript_ids: ["tstat07", "tother"] });
     });
+    // The number is the one it always had: it is only the text that is not decided.
+    expect(screen.getByRole("region", { name: "Choose the transcript" }).textContent).toMatch(/more than one transcript.+the others are kept/);
     await user.click(screen.getByRole("radio", { name: /office hours/ }));
     await user.click(screen.getByRole("button", { name: "Confirm this transcript" }));
     await waitFor(() => expect(sent("library.editLesson")).toEqual([{ edit: { action: "review-sources", id: find("STAT", 7).id, transcript: "tother" } }]));
@@ -212,7 +215,7 @@ describe("what the page shows for the files a lesson has", () => {
     await openEdited("STAT-L07", away(["relink"]));
     expect(screen.getByRole("region", { name: "The audio file is missing" }).textContent).toMatch(/STAT-L07\.m4a/);
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
-    expect(screen.getByText("Or add the recording again")).toBeTruthy();
+    expect(screen.getByText("Or add the recording again, or its text")).toBeTruthy();
   });
 });
 
@@ -283,6 +286,56 @@ describe("Edit lesson", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent("library.editLesson")).toHaveLength(2);
     expect(sent("library.editLesson")[1]).not.toHaveProperty("edit.rename_paths");
+  });
+
+  /** Opens Edit lesson, types the number and saves. */
+  const renumber = async ({ user, menu }: Awaited<ReturnType<typeof openLesson>>, number: string) => {
+    const dialog = await menu("Edit lesson");
+    const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Lesson number" });
+    await user.clear(field);
+    await user.type(field, number);
+    return { dialog, field, save: () => user.click(within(dialog).getByRole("button", { name: "Save" })) };
+  };
+
+  it("corrects a number given before, and follows the lesson to its new page", async () => {
+    const page = await openLesson("STAT-L07");
+    act(() => page.app.actions.ui.navigate({ name: "lesson", id: "STAT-L07" }));
+    const { id } = page.find("STAT", 7);
+    const { field, save } = await renumber(page, "12");
+    expect(field.value).toBe("12");
+    await save();
+    await waitFor(() => expect(page.app.store.getState().ui.route).toEqual({ name: "lesson", id: "STAT-L12" }));
+    expect(page.sent("library.editLesson")[0]).toEqual({ edit: { action: "update", id, patch: { number: 12 }, preview: true } });
+    expect(page.find("STAT", 12).id).toBe(id);
+  });
+
+  it("moves a lesson to another course", async () => {
+    const page = await openLesson("STAT-L07");
+    const { id } = page.find("STAT", 7);
+    const { dialog, save } = await renumber(page, "42");
+    await page.user.selectOptions(within(dialog).getByRole("combobox", { name: "Course" }), "MICRO");
+    await save();
+    await waitFor(() => expect(page.find("MICRO", 42).id).toBe(id));
+  });
+
+  it("names the lesson that has the number, and swaps the two only when told to", async () => {
+    const page = await openLesson("STAT-L07");
+    const [seven, six] = [page.find("STAT", 7).id, page.find("STAT", 6).id];
+    const { dialog, save } = await renumber(page, "6");
+    await save();
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/^This course already has a Lesson 6.*Nothing was changed/);
+    expect(page.find("STAT", 7).id).toBe(seven);
+    await page.user.click(within(dialog).getByRole("button", { name: "Swap the numbers" }));
+    await waitFor(() => expect([page.find("STAT", 6).id, page.find("STAT", 7).id]).toEqual([seven, six]));
+  });
+
+  it("says that notes in the Word keep the old number, and never swaps them", async () => {
+    const page = await openEdited("STAT-L07", ({ lesson }) => Object.assign(lesson("STAT", 7), { in_course_word: true, notes_updated_at: "2026-11-26T09:30:00Z", course_word: "/srv/Stat.docx" }));
+    const { dialog, save } = await renumber(page, "6");
+    expect(within(dialog).getByText(/^The notes already in your Word stay under Lesson 7\./)).toBeTruthy();
+    await save();
+    expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Swap the numbers" })).toBeNull();
   });
 
   it("sends nothing the student did not touch, even if it changed under the form", async () => {
@@ -363,7 +416,7 @@ describe("Remove and menu", () => {
   it("offers only what works: no TXT, and no edit for a lesson only the calendar knows", async () => {
     const { user } = await openLesson("STAT-L08", "default");
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Link recording"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Add audio or transcript"]);
   });
 });
 
@@ -431,6 +484,74 @@ describe("notes the course Word already has", () => {
   });
 });
 
+describe("what a run that ended leaves on the page", () => {
+  const ended = (data: Record<string, unknown>, lessons = "7") => ({
+    "job.list": { jobs: [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons }, state: "FAILED", startedAt: Date.parse("2026-11-26T09:20:00Z") / 1000, finishedAt: Date.parse("2026-11-26T09:25:00Z") / 1000, exitCode: 3, result: { exitCode: 3, data } }] },
+  });
+  const openAfter = (data: Record<string, unknown>, edit: (library: LibraryEdit) => void = () => {}, lessons?: string) =>
+    openLesson("STAT-L07", "generate", undefined, { fixtures: { ...libraryWith("generate", edit), ...ended(data, lessons) } });
+  const states = () => within(screen.getByRole("list", { name: "Lesson status" })).getAllByRole("listitem").map((item) => item.textContent);
+  const inWord = { in_course_word: true, notes_updated_at: "2026-11-26T09:10:12Z", course_word: "/srv/Words/Statistics.docx" };
+  const missing = { status: "NEEDS_TRANSCRIPT", lessons_needing_preparation: [{ lecture_id: "STAT-L07", code: "MISSING_TRANSCRIPT", reason: "…" }] };
+
+  it("is one state with the thing to do: a transcript that came since can be written", async () => {
+    await openAfter(missing);
+    expect(states()).toContain("Transcribed");
+    expect(document.body.textContent).not.toMatch(/needs? a transcript|Transcript missing|Unknown/i);
+    expect(screen.getByRole("button", { name: "Generate notes" })).toBeTruthy();
+  });
+
+  it.each([
+    ["a missing transcript", missing],
+    ["a failure", { status: "FAILED", error: "…" }],
+    ["a status this app has never seen", { status: "SOMETHING_NEW" }],
+  ])("keeps saying that the notes are in the Word after %s", async (_name, data) => {
+    const { user } = await openAfter(data, ({ lesson }) => Object.assign(lesson("STAT", 7), inWord));
+    expect(states()).toContain("Notes ready");
+    expect(document.body.textContent).not.toMatch(/Unknown/i);
+    expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Write from scratch…" }));
+    expect(await screen.findByRole("dialog", { name: /Lesson 7/ })).toBeTruthy();
+  });
+
+  it("never calls ready the notes that stop before the end, and says it of that lesson alone", async () => {
+    const half = (lecture: string, change = {}) => ({ status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], incomplete: [{ lecture_id: lecture, code: "lesson_incomplete", reason: "…", ...change }] });
+    const written = ({ lesson }: LibraryEdit) => Object.assign(lesson("STAT", 7), inWord);
+    await openAfter(half("STAT-L07"), written, "6,7");
+    expect(states()).toContain("Notes incomplete");
+    expect(screen.getByText("The notes of Lesson 7 are incomplete: the model stopped before the end.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
+    cleanup();
+    await openAfter(half("STAT-L06"), written, "6,7");
+    expect(states()).toContain("Notes ready");
+    cleanup();
+    // The Word kept the fuller notes of before: those are ready.
+    await openAfter(half("STAT-L07", { kept: true }), written, "6,7");
+    expect(states()).toContain("Notes ready");
+  });
+
+  it("says that the notes are older than the files, and offers to update them", async () => {
+    const old = { ...inWord, notes_outdated: { reason: "…", files: [{ name: "Lecture 7.pdf", change: "changed" }] } };
+    const done = { status: "COMPLETED", requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"] };
+    const { user } = await openAfter(done, ({ lesson }) => Object.assign(lesson("STAT", 7), old));
+    expect(states()).toContain("To update");
+    expect(screen.getByText("The notes in the Word were written before the files of this lesson changed (Lecture 7.pdf).")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Update the notes…" }));
+    expect(await screen.findByRole("dialog", { name: /Lesson 7/ })).toBeTruthy();
+  });
+
+  it("does not call outdated what nobody has compared yet", async () => {
+    await openAfter({ status: "COMPLETED" }, ({ lesson }) => Object.assign(lesson("STAT", 7), { ...inWord, notes_to_check: true }));
+    expect(states()).toContain("Notes ready");
+    expect(screen.getByText(/^A file of this lesson changed\./)).toBeTruthy();
+  });
+
+  it("offers the notes of a lesson the answer never got to", async () => {
+    await openAfter({ status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], unwritten: { "STAT-L07": "…" }, warnings: [{ code: "lesson_not_written", lecture_id: "STAT-L07", reason: "…" }] }, () => {}, "6,7");
+    expect(screen.getByRole("button", { name: "Generate notes" })).toBeTruthy();
+  });
+});
+
 describe("a lesson written from a text file", () => {
   const open = (change: Partial<LibraryLesson> = {}) => openEdited("STAT-L12", ({ lessons }) => lessons.push(writtenFromText("STAT", 12, change)));
 
@@ -438,7 +559,7 @@ describe("a lesson written from a text file", () => {
     const { app, user } = await open();
     expect(within(screen.getByRole("list", { name: "Lesson status" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Notes ready"]);
     expect(screen.getByText("The notes of this lesson are in the course Word.")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/Missed|Scheduled|No recording|Not transcribed|Add this lesson's recording/);
+    expect(document.body.textContent).not.toMatch(/Missed|Scheduled|No recording|Not transcribed|Add its recording/);
     expect(screen.queryByRole("button", { name: /Generate/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("STAT.docx")]));
@@ -447,7 +568,7 @@ describe("a lesson written from a text file", () => {
   it("can still be given its recording", async () => {
     const { user } = await open();
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
-    expect(screen.getByRole("menuitem", { name: "Link recording" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Add audio or transcript" })).toBeTruthy();
   });
 });
 
@@ -464,4 +585,53 @@ it("opens the Word of a lesson written from a TXT before the library lists it", 
   expect(screen.getByText("The notes of this lesson are in the course Word.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open in Word" }));
   await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("Marketing.docx")]));
+});
+
+describe("audio that has no transcript", () => {
+  const withAudio = (change: Partial<LibraryRecording>) =>
+    openEdited("STAT-L07", ({ lesson, recording }) => {
+      Object.assign(lesson("STAT", 7), { transcript_ids: [] });
+      Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true, audio_available: true }, change);
+    });
+
+  it("says why the attempt failed, and tries again", async () => {
+    const { user, sent } = await withAudio({ transcription_status: "FAILED", warnings: [{ code: "TRANSCRIPTION_FAILED", cause: "NO_SPEECH", message: "…" }] });
+    expect(screen.getByText(/^There are no words in this recording/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Transcribe again" }));
+    await waitFor(() => expect(sent("transcription.run")).toHaveLength(1));
+  });
+
+  it("asks for another file when this one is empty or damaged: waiting and trying again are useless", async () => {
+    await withAudio({ transcription_status: "WAITING", can_transcribe: false, blocking_reasons: [{ code: "AUDIO_EMPTY", message: "…" }] });
+    expect(screen.getByText(/^The audio file is empty: copy it again/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Transcribe/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+  });
+
+  it("waits for a file that is still being saved, and looks again when asked", async () => {
+    const { user, sent } = await withAudio({ transcription_status: "WAITING", can_transcribe: false, blocking_reasons: [{ code: "AUDIO_NOT_FINAL", message: "…" }] });
+    expect(screen.getByText(/^The audio is still being saved/)).toBeTruthy();
+    const before = sent("library.list").length;
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(sent("library.list").length).toBeGreaterThan(before));
+  });
+
+  it("says why the engine refused before it touched the audio, and where to look", async () => {
+    const { app, user, sent } = await withAudio({});
+    expect(screen.getByRole("button", { name: "Transcribe now" })).toBeTruthy();
+    const job = { method: "transcription.run", params: { lectureId: "STAT-L07" }, startedAt: 1795684320, finishedAt: 1795684321, exitCode: 2 };
+    const refused = toJob({ id: "t1", ...job, state: "FAILED", result: { exitCode: 2, data: { status: "FAILED", code: "ENGINE_MISSING", message: "…" } } });
+    act(() => app.store.setState((state) => ({ ...state, jobs: { ...state.jobs, byId: { ...state.jobs.byId, t1: refused }, order: ["t1", ...state.jobs.order] } })));
+    expect(screen.getByText(/^The transcription engine isn't complete on this computer/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Transcribe again" }));
+    await waitFor(() => expect(sent("transcription.run")).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "settings", section: "transcription" });
+  });
+
+  it("never shows the technical words of an engine that has no others", async () => {
+    await withAudio({ transcription_status: "FAILED", can_transcribe: false, warnings: [{ code: "TRANSCRIPTION_FAILED", message: "ENGINE_ERROR: whisper: Traceback" }], blocking_reasons: [{ code: "ASR_RESULT_INVALID", message: "Traceback" }] });
+    expect(document.body.textContent).not.toContain("Traceback");
+    expect(screen.getByRole("button", { name: "Transcribe again" })).toBeTruthy();
+  });
 });

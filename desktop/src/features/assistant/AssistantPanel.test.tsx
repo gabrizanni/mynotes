@@ -41,6 +41,12 @@ describe("AssistantPanel", () => {
     await act(() => app.actions.library.refresh());
     const lesson = app.store.getState().library.library?.lessons?.find((row) => row.course === "STAT" && row.number === 6);
     act(() => app.actions.ui.navigate({ name: "lesson", id: lesson?.id ?? "" }));
+    // By name: the code is the engine's.
+    await act(() => app.actions.config.refresh());
+    expect(await screen.findByText("Context: Statistics · Lesson 6")).toBeTruthy();
+    act(() => app.actions.ui.navigate({ name: "course", code: "STAT", tab: "lessons" }));
+    expect(screen.getByText("Context: Statistics")).toBeTruthy();
+    act(() => app.actions.ui.navigate({ name: "lesson", id: lesson?.id ?? "" }));
     const call = vi.spyOn(rpc, "call");
     await userEvent.setup().type(await screen.findByRole("textbox", { name: "Message" }), "Hello{Enter}");
     await waitFor(() => expect(call.mock.calls.find(([method]) => method === "assistant.start")?.[1]).toMatchObject({ context: { course: "STAT", lesson: 6, lectureId: "STAT-L06" } }));

@@ -5,9 +5,9 @@
  * Everything that turns one into the other lives here.
  */
 import type { RpcClient } from "./client";
-import { RpcCode, RpcError } from "./errors";
+import { refusalCode, RpcCode, RpcError } from "./errors";
 import { requireDone } from "./outcome";
-import { jobResults, type Job, type JobMethod, type JobRecord, type JobResult, type MethodParams, type NotificationParams } from "./schema";
+import { jobResults, notesStopSchema, type Job, type JobMethod, type JobRecord, type JobResult, type MethodParams, type NotesStop, type NotificationParams } from "./schema";
 
 export type JobFinished = NotificationParams<"job.finished">;
 export type JobStarted = NotificationParams<"job.started">;
@@ -29,8 +29,11 @@ const JOB_TIMEOUT_MS: Readonly<Record<JobMethod, number>> = {
   "capture.sync": 120_000,
   "capture.enable": 60_000,
   "capture.disable": 60_000,
+  // It may build the Word of a whole course.
+  "course.restoreWord": 600_000,
   // A whole recording comes down from the cloud.
   "library.download": 1_800_000,
+  "models.refresh": 60_000,
   "notes.publish": 300_000,
 };
 
@@ -64,6 +67,8 @@ export function isoTime(value: unknown): string | null {
   if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return new Date(Date.parse(value)).toISOString();
   return null;
 }
+
+const lectureList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
 
 /** Lessons a job covers: `lectureId`, or `course` + `lessons: "6,7"` (notes.run). */
 function lectureIdsOf(params: Bag): string[] {
@@ -118,12 +123,16 @@ const RUN_AFTER_PUBLISH: Readonly<Record<string, string>> = {
  */
 export function settleApprovals(byId: Readonly<Record<string, Job>>): Readonly<Record<string, Job>> {
   const jobs = Object.values(byId);
-  const settled = jobs.flatMap((run) => {
-    if (!run.candidate || run.result?.status !== "AWAITING_APPROVAL") return [];
+  const settled = jobs.flatMap((run): Job[] => {
+    if (!run.candidate || !run.result) return [];
+    // A run that stopped halfway has a candidate too, with the lessons it had written.
+    const halfway = run.stop && isBag(run.result.publication) && run.result.publication.status === "AWAITING_APPROVAL" ? run.result.publication : null;
+    if (run.result.status !== "AWAITING_APPROVAL" && !halfway) return [];
     const answers = jobs.filter((job) => job.kind === "publish" && job.candidate === run.candidate && job.state === "succeeded");
     const answer = answers.find((job) => RUN_AFTER_PUBLISH[job.result?.status ?? ""] !== undefined)?.result;
     const status = answer ? RUN_AFTER_PUBLISH[answer.status] : undefined;
     if (!answer || !status) return [];
+    if (halfway) return [{ ...run, result: { ...run.result, publication: { ...halfway, status: answer.status } } }];
     // Which lessons met the student's own edits: known only now.
     const publication = isBag(answer.conflicts) ? { publication: { ...(isBag(run.result.publication) ? run.result.publication : {}), conflicts: answer.conflicts } } : {};
     // As the engine ends a run that needs no approval (notes_run.py).
@@ -133,34 +142,66 @@ export function settleApprovals(byId: Readonly<Record<string, Job>>): Readonly<R
   return settled.length === 0 ? byId : { ...byId, ...Object.fromEntries(settled.map((run) => [run.jobId, run])) };
 }
 
-function batchIdOf(params: Bag, record: { lastProgress?: unknown; result?: unknown; resumeHint?: unknown }): string | null {
+/** Why a notes run stopped: the engine says it, for every one that did (docs/SERVE.md). Nothing here is worked out. */
+function notesStop(record: { stop?: unknown; result?: unknown }): NotesStop | null {
+  const said = notesStopSchema.safeParse(record.stop ?? runData(record.result)?.stop);
+  return said.success ? said.data : null;
+}
+
+/** Why a command did nothing: its error, or an answer that says it failed (`lesson.process` nests the one of the audio). */
+function refusalIn(record: { error?: unknown; result?: unknown }): Job["refusal"] {
+  const data = isBag(record.result) && isBag(record.result.data) ? record.result.data : null;
+  const told = refusalCode(record.error) !== null ? record.error : data?.status === "FAILED" || data?.status === "BUSY" ? (isBag(data.transcription) ? data.transcription : data) : null;
+  const code = refusalCode(told) ?? (isBag(told) ? (text(told.code) ?? (told.status === "BUSY" ? "BUSY" : null)) : null);
+  const message = isBag(told) ? text(told.message) : null;
+  return code && message ? { code, message } : null;
+}
+
+function batchIdOf(params: Bag, record: { lastProgress?: unknown; result?: unknown; resumeHint?: unknown; stop?: unknown }): string | null {
   const progress = isBag(record.lastProgress) ? text(record.lastProgress.batch_id) : null;
-  const data = text(runData(record.result)?.batch_id);
+  const data = text(runData(record.result)?.batch_id) ?? (isBag(record.stop) ? text(record.stop.batch_id) : null);
   const hint = isBag(record.resumeHint) && isBag(record.resumeHint.params) ? text(record.resumeHint.params.resume) : null;
   return progress ?? data ?? hint ?? text(params.resume);
+}
+
+/** Which of the lessons asked for together a progress line is about; null when there is only one. */
+export function chainOf(progress: unknown): Job["chain"] {
+  if (!isBag(progress)) return null;
+  const lectureId = text(progress.lecture_id);
+  const { position, total } = progress;
+  return lectureId && typeof position === "number" && typeof total === "number" && total > 1 ? { lectureId, position, total } : null;
 }
 
 /** A server job record as the app's Job. */
 export function toJob(record: JobRecord): Job {
   const params: Bag = isBag(record.params) ? record.params : {};
+  const kind = jobKind(record.method);
+  const batch = batchIdOf(params, record);
+  const asked = lectureIdsOf(params);
+  // Resumed by its batch alone, from the terminal: only the answer names the lessons.
+  const lectureIds = asked.length > 0 ? asked : lectureList(runData(record.result)?.lectures ?? (isBag(record.stop) ? record.stop.lectures : null));
   const progress = isBag(record.lastProgress) ? record.lastProgress : null;
   const startedAt = isoTime(record.startedAt) ?? new Date(0).toISOString();
   return {
     jobId: record.id,
-    kind: jobKind(record.method),
+    kind,
     state: jobState(record.state),
     stage: progress ? text(progress.stage) : null,
     detail: progress ? text(progress.detail) : null,
+    chain: chainOf(progress),
     startedAt,
     finishedAt: isoTime(record.finishedAt),
     stageStartedAt: (progress ? isoTime(progress.at) : null) ?? startedAt,
     courseCode: text(params.course) ?? text(params.lectureId)?.replace(/-L\d+$/, "") ?? null,
-    lectureIds: lectureIdsOf(params),
-    batchId: batchIdOf(params, record),
+    lectureIds,
+    batchId: batch,
     exitCode: record.exitCode ?? null,
     candidate: candidateOf(params, record.result),
     word: wordOf(record.result),
     result: jobOutcome(record.result),
+    stop: notesStop(record),
+    refusal: refusalIn(record),
+    request: { ...params },
   };
 }
 
@@ -170,7 +211,7 @@ export function startedJob(event: JobStarted, now: Date): Job {
 }
 
 /** The fields `job.finished` changes on a Job. */
-export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt"> & { batchId?: string; candidate?: string; word?: string } {
+export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt" | "stop" | "refusal"> & { batchId?: string; candidate?: string; word?: string } {
   const batch = batchIdOf({}, event);
   const candidate = candidateOf({}, event.result);
   const word = wordOf(event.result);
@@ -179,6 +220,8 @@ export function finishedFields(event: JobFinished, at: string): Pick<Job, "state
     exitCode: event.exitCode ?? null,
     result: jobOutcome(event.result),
     finishedAt: at,
+    stop: notesStop(event),
+    refusal: refusalIn(event),
     ...(batch ? { batchId: batch } : {}),
     ...(candidate ? { candidate } : {}),
     ...(word ? { word } : {}),

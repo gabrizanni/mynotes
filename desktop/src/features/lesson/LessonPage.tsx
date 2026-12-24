@@ -5,8 +5,11 @@ import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, ChoiceList, EmptyState, Icon, PageHeader, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job, LibraryRecording } from "../../rpc";
-import { backendDate } from "../../rpc/lessons";
+import { roleProvider } from "../../rpc/courses";
+import { backendDate, needsAnotherFile, notesRecordStamp } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
+import { troubleWords } from "../audioTrouble";
+import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
 import { AbsentAudio } from "./AbsentAudio";
@@ -17,6 +20,7 @@ import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
 import { deriveLesson, initialPlayer, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
@@ -44,6 +48,7 @@ const EMPTY: never[] = [];
 export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const now = useNow(1000);
   // The lesson itself changes with the clock only when it ends: no need to derive it every second.
@@ -51,7 +56,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const state = useAppState(selectInput, shallowEqual);
   const input = useMemo(() => ({ ...state, now: clock }), [state, clock]);
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
-  const history = useRpcData("notes.history", {}, "all");
+  const history = useRpcData("notes.history", {}, "all", useMemo(() => notesRecordStamp(state.library), [state.library]));
   const backups = history.status === "ready" ? history.data.data : EMPTY;
 
   const base = useMemo(() => deriveLesson(route.id, { ...input, jobs }), [route.id, input, jobs]);
@@ -112,8 +117,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
       if (recording) await rpc.call("library.preferAudio", { recordingId: recording.id });
       await rpc.call("transcription.run", source);
       actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: t.lesson.states.startError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
     }
   };
 
@@ -122,8 +127,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
       await rpc.call("library.preferAudio", { recordingId: recording.id });
       await actions.library.refresh();
       actions.ui.toast({ message: t.lesson.player.switched, tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: t.lesson.player.switchError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, t.lesson.player.switchError), tone: "danger" });
     }
   };
 
@@ -234,6 +239,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             position={player.position}
             onSeek={(to) => dispatch({ type: "seek", to })}
             onTranscribe={(recording) => void transcribe(recording)}
+            onRecheck={() => void actions.library.refresh()}
+            onEngine={() => actions.ui.navigate({ name: "settings", section: "transcription" })}
             onOpenFull={transcriptPath ? () => void openFile(transcriptPath) : null}
             onNumber={lesson.number === null && lesson.courseCode && lesson.registryId ? () => setNumbering(true) : null}
           />
@@ -244,6 +251,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             history={lesson.notes.job ? (input.stages[lesson.notes.job.jobId] ?? EMPTY) : EMPTY}
             materials={materials}
             now={now}
+            assistant={assistantName(roleProvider(input.config, "notes"))}
             onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
             onShowJob={showJob}
             onOpenWord={() => openWord(lesson.notes.word)}
@@ -275,13 +283,16 @@ interface MainStateProps {
   position: number;
   onSeek: (seconds: number) => void;
   onTranscribe: (recording?: LibraryRecording) => void;
+  /** Reads the library again: the audio could not be used yet. */
+  onRecheck: () => void;
+  onEngine: () => void;
   onOpenFull: (() => void) | null;
   /** Opens Edit lesson, for a lesson that still needs its number. */
   onNumber: (() => void) | null;
 }
 
-function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onOpenFull, onNumber }: MainStateProps) {
-  const { t, format } = useI18n();
+function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onRecheck, onEngine, onOpenFull, onNumber }: MainStateProps) {
+  const { t, format, lang } = useI18n();
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
   const s = t.lesson.states;
@@ -418,6 +429,11 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
     case "transcriptProblem":
     case "notTranscribed": {
       const problem = lesson.state === "transcriptProblem";
+      const why = troubleWords(t, lang, lesson.trouble);
+      // Trying again with the same file is useless: another one is.
+      if (needsAnotherFile(lesson.trouble)) return <LinkRecording lesson={lesson} title={s.problemTitle} body={why ?? s.noAudioBody} />;
+      // Not usable yet: the engine would refuse it.
+      const waiting = !problem && lesson.trouble !== null;
       return (
         <Card as="section" aria-label={problem ? s.problemTitle : s.notTranscribedTitle} className={styles.stateCard}>
           <span className={problem ? styles.stateIconWarning : styles.stateIcon} aria-hidden="true">
@@ -425,10 +441,15 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
           </span>
           <div className={styles.stateText}>
             <p className={styles.stateTitle}>{problem ? s.problemTitle : s.notTranscribedTitle}</p>
-            <p className={styles.muted}>{problem ? s.problemBody : s.notTranscribedBody}</p>
+            <p className={styles.muted}>{why ?? (problem ? s.problemBody : s.notTranscribedBody)}</p>
           </div>
-          <Button variant="primary" onClick={() => onTranscribe()}>
-            {problem ? s.transcribeAgain : s.transcribeNow}
+          {lesson.trouble?.code === "ENGINE_MISSING" && (
+            <Button variant="soft" onClick={onEngine}>
+              {t.lesson.outcome.settings}
+            </Button>
+          )}
+          <Button variant={waiting ? "soft" : "primary"} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
+            {waiting ? t.lesson.generate.checkFiles : problem ? s.transcribeAgain : s.transcribeNow}
           </Button>
         </Card>
       );

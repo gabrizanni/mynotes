@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { en } from "./en";
 import { it as italian } from "./it";
-import { detectLang, localeFor } from "./lang";
+import { detectLang, localeFor, readStoredLang, storeLang } from "./lang";
 import { plural } from "./plural";
 import { createFormatters } from "./format";
 
@@ -70,10 +70,21 @@ describe("i18n catalogs", () => {
 
 describe("formatters", () => {
   const format = createFormatters("en-GB");
+  it("remembers a language that is not the system's", () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value), removeItem: (key: string) => void data.delete(key) };
+    expect(readStoredLang(storage)).toBeNull();
+    storeLang(storage, "it", "en");
+    expect(readStoredLang(storage)).toBe("it");
+    storeLang(storage, "en", "en");
+    expect(readStoredLang(storage)).toBeNull();
+  });
+
   it("formats clocks without fake precision", () => {
     expect(format.clock(65)).toBe("01:05");
     expect(format.clock(3860)).toBe("1:04:20");
     expect(format.minutes(3900)).toBe("1 h 05 min");
+    expect([format.minutes(34.2), format.minutes(59.7), format.minutes(90)]).toEqual(["34 s", "1 min", "2 min"]);
   });
   it("formats relative times in minutes, hours and days", () => {
     const now = new Date("2026-11-26T09:42:00Z");

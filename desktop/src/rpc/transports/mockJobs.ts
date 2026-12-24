@@ -95,13 +95,14 @@ export function mockJobs(ctx: MockJobContext) {
     },
 
     /** Ends a job like serve_jobs._finish: COMPLETED on exit 0, else FAILED, CANCELLED or INTERRUPTED. */
-    finish(job: JsonObject, state: "COMPLETED" | "FAILED" | "CANCELLED" | "INTERRUPTED", exitCode: number, data: Json | null) {
+    finish(job: JsonObject, state: "COMPLETED" | "FAILED" | "CANCELLED" | "INTERRUPTED", exitCode: number, data: Json | null, stop?: JsonObject) {
       const id = typeof job.id === "string" ? job.id : "";
       job.state = state;
       job.finishedAt = seconds(ctx.now());
       job.exitCode = exitCode;
       job.result = data === null ? null : { exitCode, data };
       const event: JsonObject = { jobId: id, state, exitCode, result: job.result };
+      if (stop) job.stop = event.stop = stop;
       if (state === "CANCELLED" || state === "INTERRUPTED") {
         const params = isObject(job.params) ? job.params : {};
         const progress = isObject(job.lastProgress) ? job.lastProgress : {};

@@ -9,6 +9,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { doneInRun, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
@@ -59,14 +60,10 @@ export type NeedsReason =
   | "transcriptionToCheck"
   | "transcriptionWaiting"
   | "notesApproval"
-  | "notesPausedQuota"
-  | "notesPausedAuth"
-  | "notesPausedNetwork"
+  | "notesStopped"
   | "notesConflict"
   | "notesPartial"
-  | "notesWordMissing"
   | "notesWarnings"
-  | "notesNeedsReview"
   | "notesNeedsTranscript"
   | "recordingMissed"
   | "recordingFailed"
@@ -77,6 +74,8 @@ export interface NeedsItem {
   id: string;
   lesson: LessonRef;
   reason: NeedsReason;
+  /** Why the notes stopped, for `notesStopped`. */
+  outcome?: Outcome;
   chip: Chip;
   severity: 0 | 1;
   target: Route;
@@ -89,6 +88,8 @@ export interface TodayNotes {
   lesson: LessonRef;
   chip: Chip;
   running: boolean;
+  /** The lesson of the same request that is written before it. */
+  after?: LessonRef | null;
   /** When they were added; null while they are being written. */
   updatedAt: Date | null;
   word: CourseWord;
@@ -140,26 +141,28 @@ function sameLocalDay(a: Date, b: Date): boolean {
 
 const NOTES_REASONS: Record<string, { reason: NeedsReason; severity: 0 | 1 }> = {
   AWAITING_APPROVAL: { reason: "notesApproval", severity: 1 },
-  PAUSED_QUOTA: { reason: "notesPausedQuota", severity: 1 },
-  PAUSED_AUTH: { reason: "notesPausedAuth", severity: 1 },
-  PAUSED_NETWORK: { reason: "notesPausedNetwork", severity: 1 },
-  PAUSED_SLEEP: { reason: "notesPausedNetwork", severity: 1 },
   PERSONAL_CONTENT_CONFLICT: { reason: "notesConflict", severity: 0 },
   PARTIALLY_PUBLISHED: { reason: "notesPartial", severity: 1 },
-  COURSE_WORD_MISSING: { reason: "notesWordMissing", severity: 1 },
   COMPLETED_WITH_WARNINGS: { reason: "notesWarnings", severity: 1 },
-  NEEDS_REVIEW: { reason: "notesNeedsReview", severity: 0 },
-  STOPPED: { reason: "notesNeedsReview", severity: 0 },
   NEEDS_TRANSCRIPT: { reason: "notesNeedsTranscript", severity: 1 },
 };
 
 const TRANSCRIPTION_PROBLEMS = new Set(["FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"]);
 const NOTES_RUNNING_STAGES = new Set(["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"]);
 
+/** What a finished notes job asks of the student; null when there is nothing to do, or only to wait. */
+function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; outcome?: Outcome } | null {
+  if (outcome.short || outcome.kind === "partWritten") return { reason: "notesStopped", severity: 1, outcome };
+  const answered = NOTES_REASONS[outcome.status];
+  if (answered) return answered;
+  if (outcome.cost === null && outcome.fix === null) return null;
+  return ["completed", "unchanged", "cancelled"].includes(outcome.kind) ? null : { reason: "notesStopped", severity: outcome.tone === "danger" ? 0 : 1, outcome };
+}
+
 /** Status a notes job shows on a chip: its live stage while running, its outcome after. */
 export function notesStatusOf(job: Job): string {
   if (job.state === "running") return job.stage && NOTES_RUNNING_STAGES.has(job.stage) ? job.stage : "GENERATING";
-  return job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : "NEEDS_REVIEW");
+  return notesChipOf(job).status;
 }
 
 export function deriveToday(input: TodayInput): TodayModel {
@@ -183,7 +186,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   const notesJobs = input.jobs.filter((job) => job.kind === "notes" || job.kind === "lesson");
   const notesByLecture = new Map<string, Job>();
   for (const job of notesJobs) {
-    for (const id of job.lectureIds ?? []) if (!notesByLecture.has(id)) notesByLecture.set(id, job);
+    for (const id of job.lectureIds ?? []) if (!notesByLecture.has(id) && speaksFor(job, id)) notesByLecture.set(id, job);
   }
 
   const notesOf = new Map<LibraryLesson, LessonNotes>();
@@ -266,26 +269,30 @@ export function deriveToday(input: TodayInput): TodayModel {
     return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? notesOf.get(lesson)?.inWord : false);
   }
 
-  /** Every lesson of the job has moved on since, in this app or another: nothing is left to ask. */
+  /** Every lesson of the job has moved on since, in this app or another, or has its notes all the same: nothing is left to ask. */
   function settledElsewhere(job: Job): boolean {
-    const listed = (job.lectureIds ?? []).map((id) => lessonByLecture.get(id));
-    return listed.length > 0 && listed.every((lesson) => lesson !== undefined && notesOf.get(lesson)?.job !== job);
+    const listed = (job.lectureIds ?? []).map((id) => {
+      const lesson = lessonByLecture.get(id);
+      return lesson && notesOf.get(lesson);
+    });
+    return listed.length > 0 && listed.every((notes) => notes !== undefined && (notes.job !== job || notes.kept));
   }
 
   // Needs you ----------------------------------------------------------------------------------
   const needs: NeedsItem[] = [];
   const activity: Route = { name: "activity" };
   for (const job of notesJobs) {
-    if (job.state === "running") continue;
-    const status = notesStatusOf(job);
-    const mapped = NOTES_REASONS[status];
-    if (!mapped || settledElsewhere(job)) continue;
+    const ended = outcomeOf(job);
+    // The lessons an answer left out may have been written since.
+    const view = ended?.short ? flowView(job, library, now) : null;
+    const outcome = view?.view === "outcome" ? view.outcome : ended;
+    const need = outcome && notesNeed(outcome);
+    if (!need || settledElsewhere(job)) continue;
     needs.push({
+      ...need,
       id: `notes:${job.jobId}`,
-      lesson: refFromLecture(job.lectureIds?.[0], job.courseCode ?? ""),
-      reason: mapped.reason,
-      severity: mapped.severity,
-      chip: { kind: "notes", status },
+      lesson: refFromLecture(job.stop?.lecture_id ?? lessonsOf(job)[0], job.courseCode ?? ""),
+      chip: notesChipOf(job),
       target: activity,
     });
   }
@@ -354,7 +361,14 @@ export function deriveToday(input: TodayInput): TodayModel {
   // Notes being written or just added -----------------------------------------------------------
   const writing = notesJobs
     .filter((job) => job.state === "running")
-    .flatMap((job) => (job.lectureIds ?? []).map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: true, updatedAt: null, word: { path: null, missing: false } })));
+    .flatMap((job) =>
+      (job.lectureIds ?? [])
+        // Of several, the ones that are done are among those just added.
+        .filter((id) => {
+          const lesson = lessonByLecture.get(id);
+          return !lesson || !doneInRun(job, lesson);
+        })
+        .map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), after: job.chain && job.chain.lectureId !== id ? refFromLecture(job.chain.lectureId, "") : null, running: true, updatedAt: null, word: { path: null, missing: false } })));
   // Written from a TXT: older engines never list that lesson, the others at the next reading.
   const listed = new Set((library?.lessons ?? []).map(lectureIdOfLesson));
   const unlisted = [...notesByLecture].flatMap(([id, job]): TodayNotes[] => {

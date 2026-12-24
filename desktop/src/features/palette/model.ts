@@ -59,7 +59,7 @@ export function buildCommands({ t, courses, recording, resolvedTheme, shortcut, 
     recording
       ? { id: "stop", group: "actions", label: t.palette.stopRecording, keywords: "capture recorder", action: { kind: "stop" } }
       : { id: "record", group: "actions", label: t.palette.recordNow, keywords: "capture recorder microphone", shortcut: "Alt+Shift+R", action: { kind: "record" } },
-    { id: "import", group: "actions", label: t.palette.importAudio, keywords: "audio file library", action: { kind: "import" } },
+    { id: "import", group: "actions", label: t.palette.importAudio, keywords: "audio file library transcript text trascrizione", action: { kind: "import" } },
     { id: "undo", group: "actions", label: t.palette.undoLastUpdate, keywords: "word notes restore", action: { kind: "pickUndo" } },
     {
       id: "theme",

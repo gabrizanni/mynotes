@@ -103,8 +103,8 @@ def prepare_conversation(workspace: Workspace, provider: str | None = None) -> d
     return workspace.configuration_store().update(lambda settings: _prepare_defaults(settings, provider))
 
 
-def prepare_setup_preferences(workspace: Workspace, provider: str) -> dict:
-    """Change setup defaults and return a scoped, concurrent-safe undo receipt."""
+def prepare_setup_preferences(workspace: Workspace, provider: str | None) -> dict:
+    """Change setup defaults and return a scoped, concurrent-safe undo receipt. No provider: the saved one stays."""
     workspace.initialize()
     before = {}
     def edit(settings):

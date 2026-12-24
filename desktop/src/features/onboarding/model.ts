@@ -62,13 +62,15 @@ export function stepIndex(id: StepId): number {
   return WELCOME_STEPS.indexOf(id);
 }
 
-export function nextStepId(id: StepId): StepId | null {
-  return WELCOME_STEPS[stepIndex(id) + 1] ?? null;
+/** The style is asked for the course being added: one that was there already has its own. */
+const asked = (record: Pick<OnboardingRecord, "course">) => (id: StepId) => id !== "style" || record.course !== null;
+
+export function nextStepId(id: StepId, record: Pick<OnboardingRecord, "course">): StepId | null {
+  return WELCOME_STEPS.slice(stepIndex(id) + 1).find(asked(record)) ?? null;
 }
 
-export function prevStepId(id: StepId): StepId | null {
-  const index = stepIndex(id);
-  return index > 0 ? (WELCOME_STEPS[index - 1] ?? null) : null;
+export function prevStepId(id: StepId, record: Pick<OnboardingRecord, "course">): StepId | null {
+  return WELCOME_STEPS.slice(0, stepIndex(id)).findLast(asked(record)) ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -149,7 +151,11 @@ export const DEFAULT_STYLE: StyleDraft = {
 export type StepMark = "done" | "skipped";
 export type OpId = "language" | "profile" | "course";
 
-/** The app's own onboarding.json. Answers live here until the backend saves them. */
+/**
+ * The app's own onboarding.json. Answers live here until the backend saves them, and no longer than
+ * the window they were given in (`resumeRecord`): from then on the saved ones may have changed.
+ * So `course` next to `courseCode` is always the course this very window added, the only one it edits.
+ */
 export interface OnboardingRecord {
   version: 1;
   language: Lang | null;
@@ -160,12 +166,14 @@ export interface OnboardingRecord {
   marks: Partial<Record<StepId, StepMark>>;
   /** Fingerprint of the payload each operation last saved. */
   saved: Partial<Record<OpId, string>>;
-  /** Code the backend gave the first course (`course.add`). */
+  /** The course the next steps are about: the one just added, or one that was there already. */
   courseCode: string | null;
   /** Folder chosen on "Where are your course files?", kept so the preview survives a restart. */
   folder: { path: string; reviewFirst: boolean } | null;
   /** Calendar connected on "Add your class schedule" (`capture.connect` source id). */
   calendar: { url: string; sourceID: string } | null;
+  /** The lesson whose notes were asked for on "First notes". */
+  firstLecture: string | null;
   /** When the last microphone test was requested (epoch ms), to find its recording. */
   micTestAt: number | null;
   /** Set by "Open MyNotes" on the last step: launch no longer opens onboarding. */
@@ -184,6 +192,7 @@ export const EMPTY_RECORD: OnboardingRecord = {
   courseCode: null,
   folder: null,
   calendar: null,
+  firstLecture: null,
   micTestAt: null,
   finished: false,
 };
@@ -192,6 +201,40 @@ export function markStep(record: OnboardingRecord, step: StepId, mark: StepMark)
   if (mark === "skipped" && !stepSpec(step).skippable) return record;
   if (record.marks[step] === mark) return record;
   return { ...record, marks: { ...record.marks, [step]: mark } };
+}
+
+/** An answer being changed: it is saved again when Continue confirms it, not at every key. */
+export function reopenStep(record: OnboardingRecord, step: StepId): OnboardingRecord {
+  if (record.marks[step] === undefined) return record;
+  const { [step]: _open, ...marks } = record.marks;
+  return { ...record, marks };
+}
+
+/**
+ * The record when the window opens again, perhaps months later. What was saved is not kept as a
+ * draft: it belongs to the engine, and Courses and Settings may have changed it since.
+ */
+export function resumeRecord(record: OnboardingRecord): OnboardingRecord {
+  return {
+    ...record,
+    language: record.saved.language ? null : record.language,
+    studies: record.saved.profile ? null : record.studies,
+    ...(record.courseCode || record.saved.course ? { course: null, style: null, folder: record.marks.files === "done" ? null : record.folder } : {}),
+  };
+}
+
+const COURSE_STEPS: readonly StepId[] = ["course", "style", "files", "first-notes"];
+
+/** Another course: nothing chosen for the one before goes to it. */
+export function startCourse(record: OnboardingRecord, course: CourseDraft): OnboardingRecord {
+  const { course: _saved, ...saved } = record.saved;
+  return { ...COURSE_STEPS.reduce(reopenStep, record), saved, course, style: null, courseCode: null, folder: null, firstLecture: null };
+}
+
+/** Goes on with a course that was there already: nothing about it is written. */
+export function continueWith(record: OnboardingRecord, code: string): OnboardingRecord {
+  const other = record.courseCode !== null && record.courseCode !== code;
+  return { ...(other ? startCourse(record, defaultCourse("en")) : record), course: null, style: null, courseCode: code };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -224,6 +267,7 @@ export function stepState(record: OnboardingRecord, backend: BackendProgress, st
   if (mark) return mark;
   const group = GROUP_FOR_STEP[step];
   if (group && backend.completedGroups.includes(group)) return "done";
+  if (step === "style" && !record.course && stepState(record, backend, "course") === "done") return "done";
   if (step === "sign-in" && backend.agentReady) return "done";
   if (backend.complete && stepSpec(step).required) return "done";
   return "todo";
@@ -253,6 +297,7 @@ export function redirectFor(step: StepId, record: OnboardingRecord, backend: Bac
   const needsCourse: readonly StepId[] = ["style", "files", "schedule", "first-notes"];
   if (needsProvider.includes(step) && !record.provider && !backend.complete) return resumeStep(record, backend) ?? "assistant";
   if (needsCourse.includes(step) && !record.course && !hasCourse) return resumeStep(record, backend) ?? "course";
+  if (step === "style" && !record.course) return "files";
   return null;
 }
 
@@ -355,7 +400,8 @@ export function pendingOps(record: OnboardingRecord, labels: QueueLabels): SaveO
     if (record.saved.language !== fingerprint) ops.push({ id: "language", fingerprint, language: record.language });
   }
   const studiesMark = record.marks.studies;
-  if (studiesMark) {
+  // Done without a draft: the studies on record, left as they are.
+  if (studiesMark === "skipped" || (studiesMark && record.studies)) {
     const background = studiesMark === "done" && record.studies ? backgroundText(record.studies, labels.goalLabel, labels.goalsPrefix) : null;
     const fingerprint = `profile:${background === null ? "skip" : JSON.stringify(background)}`;
     if (record.saved.profile !== fingerprint) ops.push({ id: "profile", fingerprint, background: background || null });
@@ -370,7 +416,9 @@ export function pendingOps(record: OnboardingRecord, labels: QueueLabels): SaveO
   return ops;
 }
 
-export function applySaved(record: OnboardingRecord, op: SaveOp, courseCode?: string | null): OnboardingRecord {
+/** `existed`: a course with that name was there already, so nothing was written. */
+export function applySaved(record: OnboardingRecord, op: SaveOp, courseCode?: string | null, existed = false): OnboardingRecord {
+  if (existed && courseCode) return { ...continueWith(record, courseCode), saved: { ...record.saved, [op.id]: op.fingerprint } };
   return {
     ...record,
     saved: { ...record.saved, [op.id]: op.fingerprint },
@@ -409,7 +457,8 @@ export interface SetupDetail {
   bytesDone: number | null;
   bytesTotal: number | null;
   lastDataAt: string | null;
-  error: string | null;
+  /** Code of what stopped it; the words are in `onboarding.setup.reasons`. */
+  reason: string | null;
   overallDone: number | null;
   overallTotal: number | null;
   components: SetupComponent[];
@@ -429,7 +478,7 @@ export interface SetupView {
   overallDone: number | null;
   overallTotal: number | null;
   secondsSinceData: number | null;
-  error: string | null;
+  reason: string | null;
   components: SetupComponent[];
 }
 
@@ -447,7 +496,7 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
     overallDone: null,
     overallTotal: null,
     secondsSinceData: null,
-    error: null,
+    reason: null,
     components: [],
   };
   if (!status) return base;
@@ -463,7 +512,7 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
     overallDone: status.overallDone,
     overallTotal: status.overallTotal,
     secondsSinceData,
-    error: status.error,
+    reason: status.reason,
     components: status.components,
   };
   switch (status.state) {
@@ -526,13 +575,15 @@ export function signInPhase(status: string | null, loginStartedAt: number | null
 // ---------------------------------------------------------------------------------------------
 
 export interface CourseErrors {
-  name?: "required" | "tooLong";
+  name?: "required" | "tooLong" | "taken";
 }
 
-export function validateCourse(course: CourseDraft): CourseErrors {
+/** `sameName`: another course is called like this one already (rpc/courses.ts `courseNamed`). */
+export function validateCourse(course: Pick<CourseDraft, "name">, sameName = false): CourseErrors {
   const name = course.name.trim();
   if (!name) return { name: "required" };
   if (name.length > COURSE_NAME_MAX) return { name: "tooLong" };
+  if (sameName) return { name: "taken" };
   return {};
 }
 
@@ -665,7 +716,7 @@ export function folderPreview(result: LinkResultLike): FolderPreview {
   const planned = result.note_files ?? result.proposed_files ?? {};
   const notebookPath = planned.personal_notes ?? null;
   const existingNotes = files.personal_notes ?? [];
-  const roles: SelectionRole[] = ["notes_file", "personal_notes", "recordings"];
+  const roles: SelectionRole[] = ["handout_file", "notes_file", "personal_notes", "recordings"];
   const role = roles.find((candidate) => (result.ambiguities?.[candidate]?.length ?? 0) > 0) ?? null;
   return {
     status: result.status === "READY" || result.status === "LINKED" ? "ready" : result.status === "NEEDS_SELECTION" ? "selection" : "other",
@@ -719,19 +770,6 @@ export function isRecordShortcut(event: { altKey: boolean; shiftKey: boolean; ct
   return event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === "KeyR";
 }
 
-const AUDIO = /\.(m4a|mp3|wav|aac|flac|ogg|opus|webm|mp4|mov)$/i;
-const TRANSCRIPT = /\.(txt)$/i;
-
-export function classifyImport(name: string): "audio" | "transcript" | null {
-  if (AUDIO.test(name)) return "audio";
-  if (TRANSCRIPT.test(name)) return "transcript";
-  return null;
-}
-
-export function lectureIdFor(code: string, lesson = 1): string {
-  return `${code}-L${String(lesson).padStart(2, "0")}`;
-}
-
 // ---------------------------------------------------------------------------------------------
 // "You're ready" summary
 // ---------------------------------------------------------------------------------------------
@@ -749,7 +787,7 @@ export function readySummary(record: OnboardingRecord, backend: BackendProgress,
     if (stepState(record, backend, step) !== "done") return { step, state: "later" };
     if (step !== "first-notes" || !firstNotes) return { step, state: "done" };
     const outcome = outcomeOf(firstNotes)?.kind;
-    return { step, state: !outcome ? "running" : outcome === "completed" || outcome === "warnings" ? "done" : "later" };
+    return { step, state: !outcome ? "running" : outcome === "completed" || outcome === "warnings" || outcome === "unchanged" ? "done" : "later" };
   });
 }
 

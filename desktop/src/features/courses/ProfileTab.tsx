@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
+import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Select, TagInput, TextArea, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import { saveCourse } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
+import { useWhy } from "../useWhy";
 import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, rebaseProfile, takeFields, validateProfile, type ProfileDraft, type ProfileField, type ProfileForm } from "./model";
 import styles from "./Courses.module.css";
 
@@ -25,6 +27,7 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   const { t } = useI18n();
   const p = t.courses.profile;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const saved = useMemo(() => profileDraft(record), [record]);
   const [form, setForm] = useState<ProfileForm>({ base: saved, draft: saved, clashes: [] });
@@ -49,11 +52,10 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
     context: p.context,
   };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async (): Promise<boolean> => {
     if (error) {
       setShowError(true);
-      return;
+      return false;
     }
     setBusy(true);
     try {
@@ -63,11 +65,17 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
       if (result === "saved") setForm((current) => ({ ...current, base: draft, clashes: [] }));
       await actions.config.refresh();
       if (result === "saved") actions.ui.toast({ message: p.saved, tone: "success" });
-    } catch {
-      actions.ui.toast({ message: p.saveError, tone: "danger" });
+      return result === "saved";
+    } catch (error) {
+      actions.ui.toast({ message: why(error, p.saveError), tone: "danger" });
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void save();
   };
 
   const useOther = () => {
@@ -76,7 +84,8 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   };
 
   return (
-    <form className={styles.form} onSubmit={(event) => void submit(event)} noValidate aria-label={`${t.courses.tabs.profile} · ${code}`}>
+    <form className={styles.form} onSubmit={submit} noValidate aria-label={`${t.courses.tabs.profile} · ${code}`}>
+      <UnsavedChanges dirty={dirty} onSave={save} />
       <p className={styles.bodyText}>{p.intro}</p>
       <TextField label={p.name} required value={draft.name} error={showError && error === "nameRequired" ? p.nameError : undefined} onChange={(event) => set("name", event.target.value)} />
       <div className={styles.formRow}>

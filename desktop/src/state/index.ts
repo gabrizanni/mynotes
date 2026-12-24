@@ -1,5 +1,5 @@
 export { createAppStore, initialAppState, type AppActions, type AppStore } from "./app";
-export { StoreProvider, shallowEqual, useActions, useAppState, useRpc } from "./hooks";
+export { StoreProvider, shallowEqual, useActions, useAppState, useAppStore, useRpc } from "./hooks";
 export * from "./routes";
 export { startSync } from "./sync";
 export type { AppState } from "./types";

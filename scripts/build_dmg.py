@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,6 @@ import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
-from build_setup import build
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -57,6 +57,23 @@ def argmax_binary(pin: dict, cache: Path, offline: bool) -> tuple[Path, list[Pat
     run(args, env=environment)
     directory = Path(subprocess.check_output(args + ['--show-bin-path'], env=environment, text=True).strip())
     return directory / 'argmax-cli', list(directory.glob('*.bundle')), source
+
+
+def desktop_app(payload: Path, folder: Path) -> Path:
+    """MyNotes Desktop with the whole MyNotes release inside: what its first start installs."""
+    desktop = ROOT / 'desktop'
+    if not (desktop / 'node_modules').is_dir(): run(['npm', 'ci'], cwd=desktop)
+    run(['npm', 'run', 'tauri', 'build', '--', '--bundles', 'app'], cwd=desktop, env=dict(os.environ, APPLE_SIGNING_IDENTITY='-'))
+    target = Path(os.environ.get('CARGO_TARGET_DIR', desktop / 'src-tauri/target'))
+    name = json.loads((desktop / 'src-tauri/tauri.conf.json').read_text())['productName'] + '.app'
+    app = folder / name
+    run(['ditto', str(target / 'release/bundle/macos' / name), str(app)])
+    run(['ditto', str(payload), str(app / 'Contents/Resources/payload')])
+    # The payload changes the bundle: seal it again, or macOS calls the app damaged.
+    identifier = plistlib.loads((app / 'Contents/Info.plist').read_bytes())['CFBundleIdentifier']
+    run(['codesign', '--force', '--sign', '-', '--identifier', identifier, str(app)])
+    run(['codesign', '--verify', '--strict', str(app)])
+    return app
 
 
 def build_dmg(*, offline: bool = False, reuse_release: bool = False, cache: Path | None = None) -> Path:
@@ -108,9 +125,8 @@ def build_dmg(*, offline: bool = False, reuse_release: bool = False, cache: Path
         for path in payload.rglob('*'):
             if path.is_file() and path.name != 'release-manifest.json': manifest['files'][str(path.relative_to(payload))] = sha256(path)
         (payload / 'release-manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-        app = build(payload)
         staging = work / 'volume'; staging.mkdir()
-        run(['ditto', str(app), str(staging / 'MyNotes.app')])
+        desktop_app(payload, staging)
         (staging / 'Applications').symlink_to('/Applications')
         shutil.copytree(payload / 'docs', staging / 'docs')
         # The app's Guide button and the DMG readme share one offline manual.

@@ -50,11 +50,11 @@ function describe(target: EventTarget | null): Parameters<typeof keyIntent>[1] {
  */
 export function StepLayout({ title, lede, display = false, width = "narrow", primary, secondary = [], escapeBack = true, children }: StepLayoutProps) {
   const t = useT();
-  const { step, back } = useOnboarding();
+  const { step, record, back } = useOnboarding();
   const heading = useRef<HTMLHeadingElement>(null);
   const primaryRef = useRef(primary);
   primaryRef.current = primary;
-  const canGoBack = prevStepId(step) !== null;
+  const canGoBack = prevStepId(step, record) !== null;
 
   // New step: announce it by moving focus to its heading.
   useEffect(() => {

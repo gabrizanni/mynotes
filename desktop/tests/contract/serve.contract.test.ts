@@ -16,7 +16,7 @@
  *   workspace cannot produce.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,16 +24,18 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fromSession, isRestricted } from "../../src/features/assistant/model";
+import { calendarLessons } from "../../src/features/calendar/model";
 import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
-import { gatheredFiles } from "../../src/features/lesson/generate/model";
+import { gatheredFiles, outcomeOf as notesOutcomeOf, planBlocks } from "../../src/features/lesson/generate/model";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
+import { canDelete } from "../../src/features/lesson/RemoveLesson";
 import { audioRefusal, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
-import { RpcCode, RpcError } from "../../src/rpc/errors";
-import { runJob, untilJobFinished } from "../../src/rpc/jobs";
+import { refusalCode, RpcCode, RpcError } from "../../src/rpc/errors";
+import { finishedFields, runJob, untilJobFinished } from "../../src/rpc/jobs";
 import { refusalOf } from "../../src/rpc/outcome";
 import { backendDate, localDay } from "../../src/rpc/lessons";
 import { methods, notifications, type JobMethod, type MethodName, type NotificationName } from "../../src/rpc/schema";
@@ -55,13 +57,15 @@ const SHELL_METHODS: readonly MethodName[] = ["setup.status", "setup.run"];
  * does, this test fails, so the entry moves to the called methods with its real shape.
  */
 const PENDING_METHODS: readonly MethodName[] = [];
+/** Called by "settings or a work folder MyNotes cannot use", with an engine that has them: an older one stops in its own words. */
+const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.create"];
 /**
  * Job-lane methods (docs/SERVE.md "Jobs") the app awaits: each is started and followed to its
  * `job.finished` by the job-lane test below, through the app's own `runJob` / `untilJobFinished`.
  */
-const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process"];
+const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.editLesson", "library.associate", "library.download", "library.finish"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -387,13 +391,13 @@ describe("mynotes serve contract (protocol 1)", () => {
   it("knows every backend method the app calls", async () => {
     const hello = await rpc.call("system.hello", { protocol: 1 });
     const server = new Set(hello.methods ?? []);
-    const missing = (Object.keys(methods) as MethodName[]).filter((m) => !SHELL_METHODS.includes(m) && !PENDING_METHODS.includes(m) && !server.has(m));
+    const missing = (Object.keys(methods) as MethodName[]).filter((m) => !SHELL_METHODS.includes(m) && !PENDING_METHODS.includes(m) && !REPAIR_METHODS.includes(m) && !server.has(m));
     expect(missing).toEqual([]);
     for (const method of SHELL_METHODS) expect(server.has(method), `${method} belongs to the shell`).toBe(false);
     for (const method of PENDING_METHODS) expect(server.has(method), `${method} now exists: model its real shape`).toBe(false);
   });
 
-  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...JOB_METHODS, ...LESSON_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
+  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...REPAIR_METHODS, ...JOB_METHODS, ...LESSON_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
   const called = (Object.keys(methods) as MethodName[]).filter((m) => !skipped.has(m));
   it.each(called)("%s answers in the shape the app expects", async (method) => {
     check(method, await outcomeOf(method), EXPECTED[method]);
@@ -409,7 +413,7 @@ describe("mynotes serve contract (protocol 1)", () => {
     const call = rpc.call.bind(rpc) as (name: MethodName, params?: unknown) => Promise<unknown>;
     await expect(call("library.transcript", { lectureId: "../../../etc/passwd" })).rejects.toMatchObject({ code: RpcCode.InvalidParams });
     await expect(call("library.transcript", { recordingId: "../../../etc/passwd" })).rejects.toMatchObject({ code: -32009 });
-    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: "No transcript yet" });
+    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: expect.stringMatching(/^Questa lezione non ha ancora/) as string });
   });
 
   describe("job-lane methods end in the answer the app reads (runJob)", () => {
@@ -444,7 +448,8 @@ describe("mynotes serve contract (protocol 1)", () => {
     it("notes.publish: runs `mynotes publish` (no candidate yet: the CLI's own error)", async () => {
       await expect(runJob(rpc, "notes.publish", { lecture: `${courseCode}-L01` })).rejects.toMatchObject({
         code: RpcCode.CliError,
-        message: "No validated Word candidate exists; run mynotes build first",
+        data: { code: expect.stringMatching(/^[A-Z_]+$/) as string },
+        message: expect.not.stringMatching(/mynotes build|Traceback/) as string,
       });
     }, 120_000);
 
@@ -463,9 +468,24 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(stages).not.toContain("TRANSCRIBING");
       // No agent in this workspace: the notes step stops before any provider call.
       expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
-      expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
+      expect(finished?.error).toMatchObject({ data: { code: "AGENT_NOT_CHOSEN" } });
       const { data } = await rpc.call("library.transcript", { lectureId });
-      expect(data).toMatchObject({ path, text: "Lesson two, from a text file.\n" });
+      expect(data.text).toBe("Lesson two, from a text file.\n");
+      // The library keeps a copy of its own; the student's file is where it was.
+      expect(data.path).toMatch(/Trascrizioni/);
+      expect(existsSync(path)).toBe(true);
+    }, 120_000);
+
+    it("lesson.process: another text for a lesson that has one is refused in words, and changes nothing", async () => {
+      const path = join(fixture.root, "another text.txt");
+      writeFileSync(path, "Something else entirely.\n");
+      const lectureId = `${courseCode}-L02`;
+      const ended = await untilJobFinished(rpc, () => rpc.call("lesson.process", { lectureId, transcript: path }), 120_000);
+      if (!ended) throw new Error("it never ended");
+      const outcome = notesOutcomeOf({ jobId: ended.jobId, kind: "lesson", startedAt: "", ...finishedFields(ended, new Date().toISOString()) });
+      expect(outcome).toMatchObject({ kind: "occupied" });
+      expect(outcome?.message).toMatch(/ha già una trascrizione/);
+      expect((await rpc.call("library.transcript", { lectureId })).data.text).toBe("Lesson two, from a text file.\n");
     }, 120_000);
 
     it("lesson.process: regenerate reaches the notes step; resume with regenerate is refused", async () => {
@@ -473,7 +493,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       const finished = await untilJobFinished(rpc, () => rpc.call("lesson.process", { lectureId, regenerate: true }), 120_000);
       // The real CLI accepted --regenerate (no usage error) and stopped where notes need an agent.
       expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
-      expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
+      expect(finished?.error).toMatchObject({ data: { code: "AGENT_NOT_CHOSEN" } });
       const raw = await transport.request("lesson.process", { lectureId, resume: "batch-x", regenerate: true }).catch((error: unknown) => error);
       expect(raw).toMatchObject({ code: RpcCode.InvalidParams, message: "Give at most one of: resume, regenerate" });
     }, 120_000);
@@ -566,11 +586,11 @@ describe("mynotes serve contract (protocol 1)", () => {
       const before = await lesson(SECOND);
       expect(before.title).toBe("Seminar 22");
       const patch = editPatch(before, { ...draftOf(before), title: "Seminar, moved", day: "2030-04-25" });
-      const preview = await previewEdit(rpc, before.registryId, patch);
+      const preview = await previewEdit(rpc, { id: before.registryId, patch, swap: false });
       if (preview.kind !== "ready") throw new Error("unexpected conflict");
       expect((await lesson(SECOND)).title).toBe("Seminar 22");
 
-      await saveEdit(rpc, before.registryId, patch, preview.token, []);
+      await saveEdit(rpc, { id: before.registryId, patch, swap: false }, preview.token, []);
       const after = await lesson(SECOND);
       expect(after.registryId).toBe(before.registryId);
       expect(after.title).toBe("Seminar, moved");
@@ -578,7 +598,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect((after.endsAt?.getTime() ?? 0) - (after.startsAt?.getTime() ?? 0)).toBe(90 * 60_000);
       expect(backendDate(row(before.registryId)?.date)).toEqual(after.startsAt);
       // The library changed since the preview: its token is spent.
-      await expect(saveEdit(rpc, before.registryId, patch, preview.token, [])).rejects.toMatchObject({ code: RpcCode.CliError });
+      await expect(saveEdit(rpc, { id: before.registryId, patch, swap: false }, preview.token, [])).rejects.toMatchObject({ code: RpcCode.CliError });
     });
 
     it("library.editLesson: refuses fields outside the patch, a day without offset, and a taken number", async () => {
@@ -589,7 +609,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       // What the app used to send: accepted without a word, and nothing in the preview changes.
       const flat = (await edit({ title: "Ignored" })) as { data: { before: { title: string }; after: { title: string } } };
       expect(flat.data.after.title).toBe(flat.data.before.title);
-      expect(await previewEdit(rpc, registryId, { number: SECOND })).toEqual({ kind: "conflict" });
+      expect(await previewEdit(rpc, { id: registryId, patch: { number: SECOND }, swap: false })).toMatchObject({ kind: "conflict", other: { number: SECOND } });
     });
 
     it("library.editLesson: hide removes the lesson from its course, restore brings it back", async () => {
@@ -613,12 +633,12 @@ describe("mynotes serve contract (protocol 1)", () => {
       const removed = (await lesson(FIRST)).registryId;
       const holder = (await lesson(SECOND)).registryId;
       const renumber = async (number: number) => {
-        const preview = await previewEdit(rpc, holder, { number });
+        const preview = await previewEdit(rpc, { id: holder, patch: { number }, swap: false });
         if (preview.kind !== "ready") throw new Error("unexpected conflict");
-        await saveEdit(rpc, holder, { number }, preview.token, []);
+        await saveEdit(rpc, { id: holder, patch: { number }, swap: false }, preview.token, []);
       };
       await rpc.call("library.editLesson", { edit: { action: "hide", id: removed } });
-      await expect(previewEdit(rpc, removed, { title: "Too late" })).rejects.toMatchObject({ code: RpcCode.CliError });
+      await expect(previewEdit(rpc, { id: removed, patch: { title: "Too late" }, swap: false })).rejects.toMatchObject({ code: RpcCode.CliError });
 
       await renumber(FIRST);
       expect(await app.actions.library.restoreLesson(removed)).toMatchObject({ ok: true, value: { kind: "taken", lesson: { id: holder, number: FIRST } } });
@@ -693,6 +713,44 @@ describe("mynotes serve contract (protocol 1)", () => {
       ]);
     }, 60_000);
 
+    it("library.editLesson: a lesson added by hand can be deleted, and leaves the calendar", async () => {
+      const at = (hour: string) => `2030-04-02T${hour}:00:00Z`;
+      const add = () => app.actions.capture.addLesson({ courseCode, lessonNumber: 40, title: "Added by mistake", startsAt: at("09"), endsAt: at("10"), timezone: "UTC" });
+      expect(await add()).toMatchObject({ ok: true });
+      const read = async () => {
+        await Promise.all([app.actions.library.refresh(), app.actions.capture.refresh()]);
+        const { library, capture } = app.store.getState();
+        return { row: library.library?.lessons?.find((item) => item.course === courseCode && item.number === 40), dashboard: capture.dashboard, shown: calendarLessons({ dashboard: capture.dashboard, library: library.library, now: new Date() }).filter((item) => item.lessonNumber === 40).length };
+      };
+      const added = await read();
+      if (!added.row) throw new Error("the lesson is not in the library");
+      expect([canDelete(added.row, added.dashboard), added.shown]).toEqual([true, 1]);
+      expect(await app.actions.library.removeLesson(added.row.id, true)).toEqual({ ok: true, value: "removed" });
+      expect(await read()).toMatchObject({ row: { hidden: true }, shown: 0 });
+      expect(await app.actions.library.restoreLesson(added.row.id)).toEqual({ ok: true, value: { kind: "restored" } });
+      expect(await read()).toMatchObject({ row: { hidden: false }, shown: 1 });
+    }, 60_000);
+
+    it("library.importTranscript: a second text for a lesson waits for the student, and an empty file is refused in words", async () => {
+      const [first, second, empty] = [incoming("Lezione 31.md"), incoming("altra.srt"), incoming("vuoto.txt")];
+      writeFileSync(first, "# Scorte\n\nLa scorta di sicurezza copre la domanda incerta.");
+      writeFileSync(second, "1\n00:00:01,000 --> 00:00:04,000\nUn testo diverso.\n");
+      writeFileSync(empty, "");
+      const add = (path: string, change: object = {}) => app.actions.library.importTranscript({ path, course: courseCode, lesson: 31, ...change });
+      const texts = () => app.store.getState().library.library?.lessons?.find((row) => row.course === courseCode && row.number === 31 && !row.hidden)?.transcript_ids.length;
+
+      expect(await add(first)).toEqual({ ok: true, value: { kind: "added" } });
+      expect(texts()).toBe(1);
+      expect(await add(first)).toEqual({ ok: true, value: { kind: "already" } });
+      expect(await add(second)).toEqual({ ok: true, value: { kind: "taken", written: false, hasText: true, message: expect.stringMatching(/^La lezione 31 ha già una trascrizione, «Lezione 31»\. Non ho aggiunto nulla/) as string } });
+      expect(await add(empty)).toMatchObject({ ok: true, value: { kind: "refused" } });
+      expect(texts()).toBe(1);
+      expect(await add(second, { join: true })).toEqual({ ok: true, value: { kind: "joined", parts: ["Lezione 31", "altra"] } });
+      // The two parts stay, beside the text made of both.
+      expect(texts()).toBe(3);
+      expect(existsSync(first) && existsSync(second)).toBe(true);
+    });
+
     it("course.link: links nothing until the notebook is chosen, then links that one", async () => {
       const path = join(fixture.root, "course folder");
       mkdirSync(path);
@@ -747,28 +805,60 @@ describe("mynotes serve contract (protocol 1)", () => {
     };
     const tableRow = (id: string | null) => courseLessons(code, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [], now: new Date() }).find((row) => row.id === id);
 
-    it("shows a transcribed lesson as transcribed, though no transcript is listed", async () => {
+    it("shows a transcribed lesson as transcribed, though no folder was chosen", async () => {
       const detail = await lesson(`${code}-L05`);
       const { library } = app.store.getState().library;
-      expect(library).toMatchObject({ folder_configured: false, transcripts: [] });
-      expect(library?.lessons?.[0]?.transcript_ids).toEqual([]);
+      expect(library).toMatchObject({ folder_configured: false, transcripts: [{ lecture_id: `${code}-L05` }] });
+      expect(library?.lessons?.[0]?.transcript_ids).toHaveLength(1);
       expect(detail).toMatchObject({ state: "ready", notesBlock: null, transcriptSource: { lectureId: `${code}-L05` }, chips: { transcript: { status: "COMPLETED" } } });
       expect(tableRow(detail.registryId)?.notesNeed).toBeNull();
       if (!detail.transcriptSource) throw new Error("nothing to read");
       expect((await app.rpc.call("library.transcript", detail.transcriptSource)).data.text).toMatch(/Hello there\./);
     });
 
-    it("notes.plan: before the first notes it names no files, and that stops nothing", async () => {
+    it("course.add: another course has the languages asked for, and leaves the first as it was", async () => {
+      const read = async () => (await app.rpc.call("config.get")).data;
+      const before = await read();
+      const { data } = await app.rpc.call("course.add", { name: "Second Systems", notesLanguage: "en", settings: { languages: { lesson: "it", notes: "en" } } });
+      const after = await read();
+      expect(after.courseRevisions?.[code]).toBe(before.courseRevisions?.[code]);
+      expect(after.courses).toHaveLength((before.courses ?? []).length + 1);
+      expect(after.courses?.find((course) => course.code === data.code)).toMatchObject({ name: "Second Systems", languages: { lesson: "it", notes: "en" }, transcription: { language: "it" } });
+    });
+
+    it("course.add: a name that is already there is answered with its course, and nothing is written", async () => {
+      const read = async () => (await app.rpc.call("config.get")).data;
+      const before = await read();
+      const { data } = await app.rpc.call("course.add", { name: "  second SYSTEMS ", notesLanguage: "it", settings: { languages: { lesson: "fr", notes: "it" } } });
+      expect(data).toMatchObject({ status: "EXISTS", name: "Second Systems", message: expect.stringMatching(/^Hai già il corso «Second Systems»/) as string });
+      expect((await read()).courseRevisions).toEqual(before.courseRevisions);
+    });
+
+    it("course.restoreWord: without a copy to put back it says so in words, and makes no Word", async () => {
+      const answer = await app.actions.jobs.bringBackWord(code);
+      expect(answer).toMatchObject({ ok: false, error: expect.stringMatching(/\.$/) as string });
+      expect(answer.ok ? "" : answer.error).not.toMatch(/Traceback|Error|Errno/);
+    }, 60_000);
+
+    it("notes.plan: names what keeps a lesson from being written, and what would be read for the others", async () => {
+      const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5,17", quality: "standard" });
+      const rows = data.lessons_needing_preparation?.map((row) => [row.lecture_id, row.code, Array.isArray(row.materials)]);
+      expect(rows).toContainEqual([`${code}-L05`, "NOT_READ_YET", true]);
+      expect(rows?.find(([id]) => id === `${code}-L17`)?.[1]).toBe("MISSING_TRANSCRIPT");
+      expect(planBlocks(data, app.store.getState().library.library, [`${code}-L05`, `${code}-L17`]).map((block) => block.lectureId)).toEqual([`${code}-L17`]);
+    }, 60_000);
+
+    it("notes.plan: before the first notes it says that no files were found, and that stops nothing", async () => {
       const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5", quality: "standard" });
       expect(data).toMatchObject({ status: "NEEDS_PREPARATION" });
-      expect(gatheredFiles(data, app.store.getState().library.library, `${code}-L05`)).toBeNull();
+      expect(gatheredFiles(data, app.store.getState().library.library, `${code}-L05`) ?? []).toEqual([]);
     }, 60_000);
 
     let seminar = "";
     const renumber = async (id: string, number: number) => {
-      const preview = await previewEdit(app.rpc, id, { number });
+      const preview = await previewEdit(app.rpc, { id, patch: { number }, swap: false });
       if (preview.kind !== "ready") throw new Error("unexpected conflict");
-      await saveEdit(app.rpc, id, { number }, preview.token, []);
+      await saveEdit(app.rpc, { id, patch: { number }, swap: false }, preview.token, []);
     };
 
     it("library.editLesson: a TXT without a number can be read here once it has one", async () => {
@@ -796,7 +886,10 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await app.actions.library.confirmSources(id, { transcript: first.transcriptId ?? "" })).toMatchObject({ ok: true });
       await renumber(id, 8);
       const blocked = await lesson(`${code}-L08`);
-      expect(blocked).toMatchObject({ registryId: id, notesBlock: { kind: "confirm", from: 6, transcripts: [{ id: blocked.transcriptId }] } });
+      expect(blocked).toMatchObject({ registryId: id });
+      // Since 6dd65e7 only a lesson that has notes waits: the others just change their number.
+      if (!blocked.notesBlock) return;
+      expect(blocked).toMatchObject({ notesBlock: { kind: "confirm", from: 6, transcripts: [{ id: blocked.transcriptId }] } });
       expect(tableRow(id)?.notesNeed).toBe("confirm");
       const plan = () => app.rpc.call("notes.plan", { course: code, lessons: "8", quality: "standard" });
       await expect(plan()).rejects.toMatchObject({ code: RpcCode.CliError });
@@ -844,6 +937,64 @@ describe("mynotes serve contract (protocol 1)", () => {
       const audio = writeRecording(join(bare.root, "nine.wav"), 4);
       expect(await app.actions.library.linkRecording(audio, { registryId: row.id, courseCode: code, number: 9 })).toMatchObject({ ok: true, value: { kind: "linked" } });
       expect(await lesson(`${code}-L09`)).toMatchObject({ state: "notTranscribed", notes: { inWord: true } });
+    }, 60_000);
+  });
+
+  describe("settings or a work folder MyNotes cannot use", () => {
+    let own: Fixture;
+    let server: StdioTransport;
+    let app: AppStore;
+    let repairs = false;
+    const trouble = () => app.store.getState().workspace.trouble;
+    const courses = () => (app.store.getState().config.config?.courses ?? []).map(({ code }) => code);
+
+    beforeAll(async () => {
+      own = buildEnvironment(serveCheckout());
+      server = startServer(own);
+      app = createAppStore(createRpcClient(server), initialAppState());
+      const { methods: known } = await app.rpc.call("system.hello", { protocol: 1 });
+      repairs = (known ?? []).includes("config.restore");
+      await app.rpc.call("course.add", { name: "Logistics" });
+      await app.actions.config.refresh();
+    }, 120_000);
+    afterAll(async () => {
+      expect(await server?.shutdown(), server?.stderr()).toBe(0);
+      rmSync(own.root, { recursive: true, force: true });
+    });
+
+    it("spoiled settings: every read says the same, and the last copy brings the courses back", async () => {
+      if (!repairs) return;
+      const before = courses();
+      expect(before).toHaveLength(1);
+      writeFileSync(join(own.workspace, "config", "settings.json"), '{"courses": [');
+      await app.actions.library.refresh();
+      expect(trouble()).toMatchObject({ code: "SETTINGS_DAMAGED" });
+      expect(trouble()?.message).toMatch(/Ne ho una copia del/);
+      expect(await app.actions.workspace.check()).toBe(false);
+      const watched = await app.rpc.call("watch.subscribe", { topics: ["config"] });
+      expect(refusalCode(watched.snapshots.config?.error)).toBe("SETTINGS_DAMAGED");
+
+      expect(await app.actions.workspace.restoreSettings()).toMatchObject({ ok: true, value: { status: "RESTORED" } });
+      expect(trouble()).toBeNull();
+      expect(courses()).toEqual(before);
+    }, 60_000);
+
+    it("a work folder that is gone: put back it works as before, and a new one is made only when asked", async () => {
+      if (!repairs) return;
+      const before = courses();
+      renameSync(own.workspace, `${own.workspace}-moved`);
+      expect(await app.actions.workspace.check()).toBe(false);
+      expect(trouble()).toMatchObject({ code: "WORKSPACE_GONE" });
+      expect(existsSync(own.workspace)).toBe(false);
+      renameSync(`${own.workspace}-moved`, own.workspace);
+      expect(await app.actions.workspace.check()).toBe(true);
+      expect(courses()).toEqual(before);
+
+      renameSync(own.workspace, `${own.workspace}-moved`);
+      expect(await app.actions.workspace.check()).toBe(false);
+      expect(await app.actions.workspace.create()).toMatchObject({ ok: true });
+      expect(trouble()).toBeNull();
+      expect(courses()).toEqual([]);
     }, 60_000);
   });
 

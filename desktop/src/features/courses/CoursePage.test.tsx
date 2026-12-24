@@ -1,10 +1,11 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { RpcCode, RpcError } from "../../rpc/errors";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
 import { CoursePage } from "./CoursePage";
@@ -70,6 +71,9 @@ describe("course screens", () => {
     });
     const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", written("/srv/Words/Stat.docx", "2026-11-26T07:42:00Z"));
     expect(await screen.findByText(/^Updated .* · Lesson 2$/)).toBeTruthy();
+    // The course is linked to no Word: the engine knows the one it made.
+    expect(screen.queryByText(/has no notes file yet/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Show in folder" }).disabled).toBe(false);
     await user.click(screen.getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Stat.docx")]));
     cleanup();
@@ -93,10 +97,92 @@ describe("course screens", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Generate/ }).disabled).toBe(true);
   });
 
+  it("shows the copy of an update that came while the page was open", async () => {
+    const copy = { backup_id: "b1", course: "STAT", reason: "before STAT-L02 publication", created_at: "20261126T093000000000Z", path: "/srv/b1.docx", source: "/srv/Stat.docx", sha256: "0", publication_state: { lessons: [] } };
+    let copies: unknown[] = [];
+    const { app, user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", { answers: { "notes.history": () => ({ exitCode: 0, data: copies }) } });
+    await user.click(await screen.findByRole("button", { name: /History/ }));
+    expect(await screen.findByText(/^No saved copies yet/)).toBeTruthy();
+    copies = [copy];
+    const library = app.store.getState().library.library;
+    if (!library) throw new Error("no library");
+    act(() => app.actions.library.apply({ ...library, lessons: (library.lessons ?? []).map((lesson) => (lesson.course === "STAT" && lesson.number === 2 ? { ...lesson, in_course_word: true, notes_updated_at: "2026-11-26T09:30:00Z" } : lesson)) }));
+    await waitFor(() => expect(screen.queryByText(/^No saved copies yet/)).toBeNull());
+    expect(errors).toEqual([]);
+  });
+
+  it("leads to the saved copies when the student has edited the Word since", async () => {
+    const message = "Il Word del corso è cambiato dopo l’ultimo aggiornamento: non l’ho sostituito.";
+    const refuse = () => {
+      throw new RpcError("notes.undo", RpcCode.CliError, message, { exitCode: 2, code: "WORD_CHANGED" });
+    };
+    const { user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it", { answers: { "notes.undo": refuse } });
+    await user.click(await screen.findByRole("button", { name: /^Annulla l'ultimo aggiornamento/ }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Ripristina la versione precedente" }));
+    expect(await dialog.findByText(message)).toBeTruthy();
+    expect(screen.queryByText(/Chiudi il file in Word|è aperto, chiudilo/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Apri la Cronologia" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByRole("dialog", { name: /^Cronologia/ })).toBeTruthy();
+  });
+
   it("speaks Italian on the Notes tab", async () => {
     await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it");
     expect(await screen.findByRole("button", { name: "Apri in Word" })).toBeTruthy();
     expect(screen.getByText("Il tuo quaderno")).toBeTruthy();
+  });
+});
+
+describe("a course Word that is gone", () => {
+  const gone = (can: boolean) =>
+    libraryWith("course", ({ lessons, lesson }) => {
+      for (const row of lessons) if (row.course === "STAT") Object.assign(row, { in_course_word: false, course_word: null });
+      Object.assign(lesson("STAT", 6), { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: null, can_restore_word: can });
+    });
+  const notes = <CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />;
+
+  it("is put back after a yes, and says what the engine did", async () => {
+    const { user, sent } = await renderWith(notes, "course", "it", { simulate: true, fixtures: gone(true) });
+    expect(await screen.findByText(/se non c'è più, MyNotes può ripristinarlo/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Ripristina il Word…" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText(/Non costa nulla/)).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "Annulla" }));
+    expect(sent("course.restoreWord")).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Ripristina il Word…" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Ripristina il Word" }));
+    expect(await screen.findByText("Il Word è di nuovo al suo posto, dalla copia del 25 novembre.")).toBeTruthy();
+    expect(sent("course.restoreWord")).toEqual([{ code: "STAT" }]);
+  });
+
+  it("offers nothing to put back when there is no copy", async () => {
+    await renderWith(notes, "course", "en", { fixtures: gone(false) });
+    expect(await screen.findByText(/put the file back in its place/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Put the Word back…" })).toBeNull();
+  });
+
+  it.each([
+    ["the engine's reason", { exitCode: 2, data: { status: "NOTHING_TO_RESTORE", message: "Il Word di questo corso è in un’altra cartella." } }, "Il Word di questo corso è in un’altra cartella."],
+    ["no code when there is no reason", { exitCode: 2, data: { status: "NOTHING_TO_RESTORE" } }, "Il Word non è stato ripristinato. Puoi riprovare: un file che è già al suo posto non viene mai toccato."],
+  ])("shows %s when it cannot", async (_name, answer, words) => {
+    const { app, rpc } = mockApp("course", { now: new Date(NOW), fixtures: gone(true), answers: { "course.restoreWord": () => ({ jobId: "r1", job: { id: "r1", method: "course.restoreWord", params: { code: "STAT" }, state: "FAILED", startedAt: 1, exitCode: 2, result: answer } }) } });
+    await loadAll(app);
+    vi.spyOn(rpc, "on").mockImplementation((name, listener) => {
+      if (name === "job.finished") setTimeout(() => (listener as (event: unknown) => void)({ jobId: "r1", method: "course.restoreWord", state: "FAILED", exitCode: 2, result: answer }), 5);
+      return () => undefined;
+    });
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">{notes}</I18nProvider>
+      </StoreProvider>,
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await screen.findByRole("button", { name: "Ripristina il Word…" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Ripristina il Word" }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("NOTHING_TO_RESTORE");
   });
 });
 
@@ -179,6 +265,38 @@ describe("Files tab", () => {
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(toasts()).toEqual(["Folder connected."]));
     expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, notes: `${PATH}/Notes`, notesFile: notebook("Notes/b") });
+  });
+
+  it("lets the student say which copy of the course Word is the right one, and picks none", async () => {
+    const copies = [`${PATH}/Handouts/STAT.docx`, `${PATH}/Old/STAT.docx`];
+    const said = `Il Word del corso è in questa posizione: ${copies[1]}. MyNotes usa questo.`;
+    const answers = {
+      "course.link": (params: unknown) =>
+        (params as { handoutFile?: string }).handoutFile
+          ? { exitCode: 0, data: { status: "LINKED", saved: true, course_word: { status: "RELINKED", path: copies[1], edited_since: false, also_here: [], message: said } } }
+          : { exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: { handout_file: copies }, course_word: { status: "NEEDS_SELECTION", path: null, message: "In questa cartella ci sono più copie del Word del corso: scegli quale usare." } } },
+    };
+    const { user, sent, toasts } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Scegli la cartella" }));
+    expect(await screen.findByText("In questa cartella ci sono più copie del Word del corso: scegli quale usare.")).toBeTruthy();
+    const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Collega" });
+    expect(connect.disabled).toBe(true);
+    await user.click(screen.getByRole("radio", { name: /Old/ }));
+    await user.click(connect);
+    await waitFor(() => expect(toasts()).toEqual([`Cartella collegata. ${said}`]));
+    expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, handoutFile: copies[1] });
+  });
+
+  it("says that the course Word is not there, and offers to put it back", async () => {
+    const data = { saved: true, course_word: { status: "MISSING", path: `${PATH}/STAT.docx`, previous: "/old/STAT.docx", message: "In questa cartella non trovo il Word del corso." } };
+    const answers = { "course.link": (params: unknown) => ({ exitCode: 0, data: { ...data, status: (params as { dryRun?: boolean }).dryRun ? "READY" : "LINKED" } }) };
+    const fixtures = libraryWith("course", ({ lesson }) => Object.assign(lesson("STAT", 6), { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: null, can_restore_word: true }));
+    const { user } = await renderWith(files, "course", "en", { answers, fixtures });
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText("The course Word isn't in this folder.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: "Put the Word back…" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
   });
 
   it("offers no link when the engine has nothing to ask", async () => {

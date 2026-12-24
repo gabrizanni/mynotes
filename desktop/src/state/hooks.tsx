@@ -9,7 +9,8 @@ export function StoreProvider({ value, children }: { value: AppStore; children: 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
-function useAppStore(): AppStore {
+/** For what has to be read after an action, not while drawing: a screen uses `useAppState`. */
+export function useAppStore(): AppStore {
   const value = useContext(StoreContext);
   if (!value) throw new Error("useAppState must be used inside <StoreProvider>");
   return value;

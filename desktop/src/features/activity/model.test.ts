@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import type { Job } from "../../rpc";
+import { toJob } from "../../rpc/jobs";
 import { deriveActivity, type ActivityModel } from "./model";
 
 async function modelFor(scenario: string): Promise<ActivityModel> {
@@ -11,6 +12,14 @@ async function modelFor(scenario: string): Promise<ActivityModel> {
   const jobs = state.jobs.order.map((id) => state.jobs.byId[id]).filter((job): job is Job => job !== undefined);
   return deriveActivity({ queue: state.queue.status, library: state.library.library, jobs, courses: state.capture.dashboard?.courses ?? [] });
 }
+
+const modelOf = (job: Record<string, unknown>, folder = true) =>
+  deriveActivity({
+    queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "a", recording_id: "r1", title: "STAT-L01", status: "COMPLETED", actions: ["finish"], ...job }] },
+    library: { recordings: [], lessons: [], folder_configured: folder },
+    jobs: [],
+    courses: [],
+  });
 
 describe("Activity view-model", () => {
   it("splits the default queue into in progress and to check", async () => {
@@ -45,13 +54,6 @@ describe("Activity view-model", () => {
   });
 
   it("asks to finish saving only what is not saved yet, and hides a TXT copy it cannot write", () => {
-    const modelOf = (job: Record<string, unknown>, folder = true) =>
-      deriveActivity({
-        queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "a", recording_id: "r1", title: "STAT-L01", status: "COMPLETED", actions: ["finish"], ...job }] },
-        library: { recordings: [], lessons: [], folder_configured: folder },
-        jobs: [],
-        courses: [],
-      });
     // The engine offers `finish` for every completed transcript: saved, it only writes the copy again.
     const saved = modelOf({ archive_status: "COMPLETED" });
     expect(saved.toCheck).toEqual([]);
@@ -62,6 +64,14 @@ describe("Activity view-model", () => {
       expect(pending.history).toEqual([]);
       expect(pending.toCheck[0]).toMatchObject({ reason: "archive", primary: "finish", more: [], archivePending: true });
     }
+  });
+
+  it("carries why a transcription failed, only in words written for the student", () => {
+    const job = { status: "FAILED", error: "La registrazione è vuota.", error_code: "AUDIO_DAMAGED" };
+    expect(modelOf(job).toCheck[0]?.trouble).toEqual({ code: "AUDIO_DAMAGED", words: "La registrazione è vuota." });
+    expect(modelOf({ ...job, error_code: null }).toCheck[0]?.trouble).toEqual({ code: null, words: "La registrazione è vuota." });
+    // An older engine: technical words, and no code beside them.
+    expect(modelOf({ status: "FAILED", error: "ENGINE_ERROR: Traceback" }).toCheck[0]?.trouble).toBeNull();
   });
 
   it("drops unknown row actions and gives queued jobs a Remove", () => {
@@ -85,5 +95,13 @@ describe("Activity view-model", () => {
     expect(model.parallel).toBe(4);
     // Unknown statuses do not crash and do not land in a section.
     expect([...model.inProgress, ...model.toCheck, ...model.history].some((row) => row.jobId === "c")).toBe(false);
+  });
+
+  it("lists a run of several lessons that stopped by what it still has to write", () => {
+    const stop = { code: "offline", next: "resume", cost: "several_requests", requests: 2, batch_id: "b7", lecture_id: "STAT-L07", lectures: ["STAT-L07", "STAT-L08"], written: ["STAT-L06"] };
+    const notes = (record: Record<string, unknown>) =>
+      deriveActivity({ queue: null, library: null, courses: [], jobs: [toJob({ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "6,7,8" }, state: "RUNNING", startedAt: 1, ...record })] }).notes.map((row) => [row.lessons.map((lesson) => lesson.lessonNumber), row.stoppedAt, row.chain?.position ?? null]);
+    expect(notes({ state: "FAILED", finishedAt: 2, stop, result: null })).toEqual([[[7, 8], "STAT-L07", null]]);
+    expect(notes({ state: "RUNNING", lastProgress: { stage: "GENERATING", lecture_id: "STAT-L07", position: 2, total: 3 } })).toEqual([[[6, 7, 8], null, 2]]);
   });
 });

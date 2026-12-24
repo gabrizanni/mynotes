@@ -57,7 +57,7 @@ describe("TodayPage", () => {
     const fixture = structuredClone(config) as { data: { providers: Record<string, unknown> } };
     fixture.data.providers = { default: "agy" };
     await renderToday("default", "2026-11-26T09:42:00Z", "en", { fixtures: { "config.get": fixture } });
-    expect(screen.getByText("Antigravity's usage limit is reached. Progress is saved.")).toBeTruthy();
+    expect(screen.getByText("Antigravity's usage limit is reached.")).toBeTruthy();
   });
 
   it("opens the Word of notes another app has just written", async () => {
@@ -79,6 +79,8 @@ describe("TodayPage", () => {
     await renderToday("default", "2026-11-26T09:42:00Z", "it");
     expect(screen.getByRole("heading", { level: 1, name: "Oggi" })).toBeTruthy();
     expect(screen.getByText("In pausa")).toBeTruthy();
+    // Why the notes stopped, as the engine says it.
+    expect(screen.getByText(/^La quota dell’agente è finita\. Riprendere costa/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/PAUSED_QUOTA|NEEDS_REVIEW|AWAITING_APPROVAL/);
   });
 

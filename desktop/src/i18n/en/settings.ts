@@ -37,6 +37,7 @@ export const settings = {
     modelUnavailable: (model: string) => `${model} (no longer listed)`,
     refreshModels: "Refresh models",
     modelsStale: "Saved list. Refresh to see new models.",
+    modelsRead: (day: string, time: string) => `List read ${day} at ${time}.`,
     modelsFresh: "List read from your assistant.",
     modelsFailed: "Couldn't read the models. Check sign-in, then refresh.",
     depth: "Thinking depth",

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { Banner, ChoiceChips, Segmented, Select, Stepper, TagInput, TextArea, TextField, Toggle } from "../../../components";
+import { Banner, ChoiceCards, ChoiceChips, Segmented, Select, Stepper, TagInput, TextArea, TextField, Toggle } from "../../../components";
 import { catalogs, useT, type Lang } from "../../../i18n";
-import { useActions, useRpc } from "../../../state";
+import { courseNamed } from "../../../rpc/courses";
+import { useActions, useAppState, useRpc } from "../../../state";
 import { useOnboarding } from "../controller";
 import {
   COURSE_KINDS,
@@ -15,8 +16,11 @@ import {
   LECTURE_LANGUAGES,
   QUESTIONS,
   RECAP_LANGUAGES,
+  continueWith,
   defaultCourse,
   markStep,
+  reopenStep,
+  startCourse,
   validateCourse,
   type CourseDraft,
   type Goal,
@@ -31,8 +35,9 @@ export function StudiesStep() {
   const t = useT();
   const { record, update, complete, skip } = useOnboarding();
   const s = t.onboarding.studies;
-  const studies = record.studies ?? { background: "", goals: [] };
-  const set = (patch: Partial<typeof studies>) => update((current) => ({ ...current, studies: { ...studies, ...patch } }));
+  const saved = useAppState((state) => state.config.config?.personal?.background ?? "");
+  const studies = record.studies ?? { background: saved, goals: [] };
+  const set = (patch: Partial<typeof studies>) => update((current) => ({ ...reopenStep(current, "studies"), studies: { ...studies, ...patch } }));
   const empty = studies.background.trim() === "" && studies.goals.length === 0;
   return (
     <StepLayout
@@ -60,16 +65,43 @@ export function StudiesStep() {
   );
 }
 
-/** 6 · First course: name, languages, type, exam, hard topics, anything else. */
+/** 6 · The course the next steps are about: one that is there already, or a new one. */
 export function CourseStep() {
+  const { record, otherCourses } = useOnboarding();
+  return !record.course && otherCourses.length > 0 ? <ExistingCourse /> : <NewCourse />;
+}
+
+/** Courses added before are never asked for again, nor changed from here: they have their own page. */
+function ExistingCourse() {
   const t = useT();
-  const { record, update, complete } = useOnboarding();
+  const { update, complete, courseCode, otherCourses } = useOnboarding();
+  const lang = useAppState((state) => state.ui.lang);
   const c = t.onboarding.course;
-  const course: CourseDraft = record.course ?? defaultCourse(record.language ?? "en");
+  const [picked, setPicked] = useState<string | null>(null);
+  const code = picked ?? courseCode ?? otherCourses[0]?.code ?? "";
+  return (
+    <StepLayout
+      title={c.existingTitle}
+      lede={c.existingLede}
+      primary={{ label: t.common.continue, onSelect: () => complete("course", (current) => continueWith(current, code)) }}
+      secondary={[{ label: c.another, onSelect: () => update((current) => startCourse(current, defaultCourse(lang))) }]}
+    >
+      <ChoiceCards label={c.existingTitle} hideLabel columns={2} options={otherCourses.map((course) => ({ value: course.code, title: course.name }))} value={code} onChange={setPicked} />
+    </StepLayout>
+  );
+}
+
+/** Name, languages, type, exam, hard topics, anything else. */
+function NewCourse() {
+  const t = useT();
+  const { record, update, complete, otherCourses } = useOnboarding();
+  const lang = useAppState((state) => state.ui.lang);
+  const c = t.onboarding.course;
+  const course: CourseDraft = record.course ?? defaultCourse(lang);
   const [touched, setTouched] = useState(false);
-  const errors = validateCourse(course);
-  const set = (patch: Partial<CourseDraft>) => update((current) => ({ ...current, course: { ...course, ...patch } }));
-  const nameError = touched && errors.name ? (errors.name === "required" ? c.nameRequired : c.nameTooLong) : undefined;
+  const errors = validateCourse(course, courseNamed({ courses: [...otherCourses] }, course.name) !== null);
+  const set = (patch: Partial<CourseDraft>) => update((current) => ({ ...reopenStep(current, "course"), course: { ...course, ...patch } }));
+  const nameError = touched && errors.name ? { required: c.nameRequired, tooLong: c.nameTooLong, taken: c.nameTaken }[errors.name] : undefined;
 
   const onContinue = () => {
     setTouched(true);
@@ -81,7 +113,13 @@ export function CourseStep() {
   };
 
   return (
-    <StepLayout title={t.onboarding.steps.course} lede={c.lede} width="narrow" primary={{ label: t.common.continue, onSelect: onContinue }}>
+    <StepLayout
+      title={otherCourses.length > 0 ? c.newTitle : t.onboarding.steps.course}
+      lede={otherCourses.length > 0 ? undefined : c.lede}
+      width="narrow"
+      primary={{ label: t.common.continue, onSelect: onContinue }}
+      secondary={otherCourses.length > 0 ? [{ label: c.useExisting, onSelect: () => update((current) => ({ ...current, course: null, style: null })) }] : []}
+    >
       <TextField
         id="course-name"
         label={c.name}
@@ -225,7 +263,7 @@ export function StyleStep() {
   const s = t.onboarding.style;
   const style: StyleDraft = record.style ?? DEFAULT_STYLE;
   const notesLanguage = record.course?.notesLanguage ?? record.language ?? "en";
-  const set = (patch: Partial<StyleDraft>) => update((current) => ({ ...current, style: { ...style, ...patch } }));
+  const set = (patch: Partial<StyleDraft>) => update((current) => ({ ...reopenStep(current, "style"), style: { ...style, ...patch } }));
   const [wantSample, setWantSample] = useState(false);
   const [sampleError, setSampleError] = useState(false);
   const courseSaved = courseCode !== null && !pending.some((op) => op.id === "course");

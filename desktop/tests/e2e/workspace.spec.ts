@@ -27,17 +27,17 @@ test("library: import dropped audio with a destination per file", async ({ page 
   await page.clock.setFixedTime(NOW);
   await page.goto("/?lang=en&scenario=workspace&simulate=0#/library");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import audio" }).click();
+  await page.getByRole("button", { name: "Import audio or text" }).click();
   await (await chooser).setFiles([
     { name: "Statistics 17 Nov.m4a", mimeType: "audio/mp4", buffer: Buffer.from("demo") },
     { name: "Statistics review session.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("demo") },
   ]);
-  const dialog = page.getByRole("dialog", { name: "Import audio" });
+  const dialog = page.getByRole("dialog", { name: "Import audio or text" });
   await expect(dialog.getByRole("combobox", { name: "Destination for Statistics 17 Nov.m4a" })).toHaveValue("lesson:lesson-7245539bd9bf51de9856f2cd844db590");
   await expect(dialog).toContainText("Already in your library. Skipped.");
   await dialog.getByRole("combobox", { name: "Destination for Statistics review session.mp3" }).selectOption("course:STAT");
-  await dialog.getByRole("button", { name: "Import 2 recordings" }).click();
-  await expect(page.getByRole("status").getByText("2 recordings imported.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Import 2 files" }).click();
+  await expect(page.getByRole("status").getByText("2 files imported.")).toBeVisible();
 });
 
 test("activity: pause, change parallel jobs and resume", async ({ page }) => {

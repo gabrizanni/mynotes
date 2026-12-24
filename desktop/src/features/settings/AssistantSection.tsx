@@ -1,10 +1,13 @@
 import { KeyRound, RefreshCw, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Card, Segmented, Select, StatusChip, Toggle } from "../../components";
-import { useT } from "../../i18n";
+import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
+import { backendDate } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { chosenModel } from "../../state/slices/settings";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
 import styles from "./Settings.module.css";
@@ -93,9 +96,10 @@ function ChoiceFields({ value, onChange, catalog, idPrefix }: { value: Choice; o
 
 /** Settings › AI assistant: who writes the notes, with which model and how deeply. */
 export function AssistantSection() {
-  const t = useT();
+  const { t, format } = useI18n();
   const a = t.settings.assistant;
   const actions = useActions();
+  const why = useWhy();
   const preferences = useAppState((state) => state.settings.preferences);
   const catalogs = useAppState((state) => state.settings.catalogs);
   const providers = useAppState((state) => state.settings.providers);
@@ -148,26 +152,33 @@ export function AssistantSection() {
     setBusy("check");
     const result = await actions.settings.checkProvider(draft.main.provider);
     setBusy(null);
-    if (!result.ok) actions.ui.toast({ message: a.statusFailed, tone: "danger" });
+    if (!result.ok) actions.ui.toast({ message: why(result, a.statusFailed), tone: "danger" });
   };
   const signIn = async () => {
     setBusy("signin");
     const result = await actions.settings.signIn(draft.main.provider);
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: a.signingIn, tone: "neutral" } : { message: a.statusFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: a.signingIn, tone: "neutral" } : { message: why(result, a.statusFailed), tone: "danger" });
   };
   const save = async () => {
     setBusy("save");
     const result = await actions.settings.saveModels({ default: { ...draft.main }, notes: draft.separate ? { ...draft.notes } : null, language: lang });
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: t.settings.saveFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
+    return result.ok;
   };
 
-  const catalogNote =
-    mainCatalog?.load.status === "error" ? a.modelsFailed : mainCatalog?.value?.status === "ready" ? a.modelsFresh : mainCatalog?.value ? a.modelsStale : null;
+  const readAt = backendDate(mainCatalog?.value?.fetched_at);
+  const catalogNote = () => {
+    if (mainCatalog?.load.status === "error") return a.modelsFailed;
+    if (!mainCatalog?.value) return null;
+    if (mainCatalog.value.status === "ready") return a.modelsFresh;
+    return readAt ? a.modelsRead(format.dayShort(readAt), format.time(readAt)) : a.modelsStale;
+  };
 
   return (
     <div className={styles.stack}>
+      <UnsavedChanges dirty={dirty} onSave={save} />
       <Card>
         <div className={styles.cardStack}>
           <div className={styles.statusLine}>
@@ -189,7 +200,7 @@ export function AssistantSection() {
           {draft.main.provider === "agy" && status === "unverified" && !answeredAt && <p className={styles.muted}>{a.byHand("agy")}</p>}
           <ChoiceFields idPrefix="main" value={draft.main} catalog={mainCatalog?.value ?? null} onChange={(main) => setDraft({ ...draft, main })} />
           <div className={styles.inlineNote}>
-            {catalogNote && <span className={styles.muted}>{catalogNote}</span>}
+            {catalogNote() && <span className={styles.muted}>{catalogNote()}</span>}
             <Button
               size="sm"
               variant="ghost"

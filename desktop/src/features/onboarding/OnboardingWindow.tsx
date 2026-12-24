@@ -1,16 +1,16 @@
 import { Check, Circle, CircleCheck, LoaderCircle } from "lucide-react";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import logo from "../../assets/brand/mynotes-logo-256.png";
 import { useHashRoute } from "../../app/useHashRoute";
-import { Banner, Icon } from "../../components";
+import { Banner, Button, Icon } from "../../components";
 import { useT } from "../../i18n";
 import type { Route } from "../../state/routes";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import { OnboardingProvider, backendProgress, useOnboarding } from "./controller";
 import { draftChecklist, megabytes, mustWait, redirectFor, resumeStep, SEGMENTS, segmentStates, shouldOpenOnboarding, NO_BACKEND, type StepId } from "./model";
 import styles from "./Onboarding.module.css";
-import { SetupStatus } from "./SetupStatus";
+import { SetupStatus, setupStopped } from "./SetupStatus";
 import { StepLayout } from "./StepLayout";
 import { CourseStep, StudiesStep, StyleStep } from "./steps/CourseSteps";
 import { FilesStep } from "./steps/FilesStep";
@@ -72,7 +72,7 @@ function AlmostThere() {
     <StepLayout title={w.title} lede={w.lede} primary={null}>
       {setup.phase === "failed" && (
         <Banner tone="danger" action={{ label: t.onboarding.setup.retry, onSelect: () => void startSetup(provider ?? "claude") }}>
-          {setup.error ? t.onboarding.setup.failedBody(setup.error) : t.onboarding.setup.failedGeneric}
+          {setupStopped(t, setup.reason)}
         </Banner>
       )}
       {setup.phase === "waiting" && <Banner tone="info">{t.onboarding.setup.waitingBody}</Banner>}
@@ -152,6 +152,10 @@ function Body() {
 export function OnboardingWindow({ route }: { route: Extract<Route, { name: "welcome" }> }) {
   useHashRoute();
   const t = useT();
+  const actions = useActions();
+  const complete = useAppState((state) => state.config.config?.onboarding.status === "complete");
+  // Opened again after it was finished, to check one thing: nobody has to go through every step.
+  const [again] = useState(() => complete || loadRecord(browserStorage()).finished);
   return (
     <OnboardingProvider step={route.step}>
       <div className={styles.window}>
@@ -163,6 +167,11 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
           <Segments step={route.step} />
           <div className={styles.status}>
             <SetupStatus />
+            {again && (
+              <Button variant="ghost" size="sm" onClick={() => actions.ui.navigate({ name: "today" })}>
+                {t.onboarding.window.leave}
+              </Button>
+            )}
           </div>
         </header>
         <main aria-label={t.onboarding.window.label} className={styles.main}>
@@ -178,11 +187,15 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
  * incomplete step unless onboarding was finished here or the install is already complete.
  */
 export function useOnboardingLaunch(): void {
-  const { route, load, config } = useAppState((state) => ({ route: state.ui.route, load: state.config.load.status, config: state.config.config }), shallowEqual);
+  const { route, load, config, trouble } = useAppState(
+    (state) => ({ route: state.ui.route, load: state.config.load.status, config: state.config.config, trouble: state.workspace.trouble !== null }),
+    shallowEqual,
+  );
   const { ui } = useActions();
   const decided = useRef(false);
   useEffect(() => {
-    if (decided.current || (load !== "ready" && load !== "error")) return;
+    // Settings that cannot be read say nothing of what was set up (app/WorkspaceTrouble.tsx).
+    if (decided.current || trouble || (load !== "ready" && load !== "error")) return;
     decided.current = true;
     if (route.name === "welcome" || route.name === "gallery") return;
     const record = loadRecord(browserStorage());
@@ -190,5 +203,5 @@ export function useOnboardingLaunch(): void {
     if (!shouldOpenOnboarding(record, backend)) return;
     const step = resumeStep(record, backend);
     if (step) ui.navigate({ name: "welcome", step });
-  }, [load, config, route.name, ui]);
+  }, [load, config, trouble, route.name, ui]);
 }

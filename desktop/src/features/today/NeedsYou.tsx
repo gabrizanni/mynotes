@@ -2,14 +2,15 @@ import { ArrowRight, CircleCheck } from "lucide-react";
 import { useId } from "react";
 
 import { Card, Icon, List, ListRow, StatusChip } from "../../components";
-import { useT, type Messages } from "../../i18n";
+import { useI18n, type Lang, type Messages } from "../../i18n";
 import { routeToHash } from "../../state";
-import type { NeedsItem, NeedsReason } from "./model";
+import { outcomeWords } from "../lesson/generate/texts";
+import type { NeedsItem } from "./model";
 import { lessonLabel } from "./TodayHero";
 import styles from "./Today.module.css";
 
 /** `assistant`: the one that writes the notes, by name (UX-SPEC §5). */
-export function reasonText(t: Messages, reason: NeedsReason, assistant: string): string {
+export function reasonText(t: Messages, lang: Lang, { reason, outcome }: Pick<NeedsItem, "reason" | "outcome">, assistant: string): string {
   const n = t.today.needsYou;
   switch (reason) {
     case "transcriptionToCheck":
@@ -18,22 +19,14 @@ export function reasonText(t: Messages, reason: NeedsReason, assistant: string):
       return n.transcriptionWaiting;
     case "notesApproval":
       return n.notesApproval;
-    case "notesPausedQuota":
-      return n.notesPausedQuota(assistant);
-    case "notesPausedAuth":
-      return n.notesPausedAuth(assistant);
-    case "notesPausedNetwork":
-      return n.notesPausedNetwork;
+    case "notesStopped":
+      return outcome ? outcomeWords(t, lang, outcome, { assistant, lessons: "", count: 1 }).headline : t.lesson.outcome.lookCloser;
     case "notesConflict":
       return n.notesConflict;
     case "notesPartial":
       return n.notesPartial;
-    case "notesWordMissing":
-      return n.notesWordMissing;
     case "notesWarnings":
       return n.notesWarnings;
-    case "notesNeedsReview":
-      return n.notesNeedsReview;
     case "notesNeedsTranscript":
       return n.notesNeedsTranscript;
     case "recordingMissed":
@@ -48,7 +41,7 @@ export function reasonText(t: Messages, reason: NeedsReason, assistant: string):
 }
 
 export function NeedsYou({ items, total, assistant }: { items: readonly NeedsItem[]; total: number; assistant: string }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const titleId = useId();
   return (
     <section className={styles.section} aria-labelledby={titleId}>
@@ -78,7 +71,7 @@ export function NeedsYou({ items, total, assistant }: { items: readonly NeedsIte
               <li key={item.id}>
                 <ListRow
                   title={lessonLabel(t, item.lesson)}
-                  description={reasonText(t, item.reason, assistant)}
+                  description={reasonText(t, lang, item, assistant)}
                   meta={<StatusChip kind={item.chip.kind} status={item.chip.status} />}
                   href={routeToHash(item.target)}
                 />

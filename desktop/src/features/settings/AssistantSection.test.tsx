@@ -1,13 +1,16 @@
 /** Settings › AI assistant with one that nobody can check (Antigravity): what it did is the proof. */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import doctorFixture from "../../../tests/fixtures/rpc/doctor.get.json";
 import preferencesFixture from "../../../tests/fixtures/rpc/preferences.get.json";
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import { I18nProvider, type Lang } from "../../i18n";
+import { it as italian } from "../../i18n/it";
 import { StoreProvider } from "../../state";
 import type { SettingsSection } from "../../state/routes";
+import { RpcCode, RpcError } from "../../rpc";
 import { SettingsPage } from ".";
 
 // Local noon and morning, whatever the zone the tests run in.
@@ -78,6 +81,54 @@ describe("the assistant's state", () => {
   });
 });
 
+describe("a computer that is not ready", () => {
+  // `doctor` and `provider status` leave with 1 then: the answer is whole, and says what is missing.
+  const notReady = (data: unknown) => () => ({ exitCode: 1, data });
+
+  it("is read as the list of what is missing, not as a broken installation", async () => {
+    const { app } = mockApp("default", {
+      now: NOW,
+      answers: {
+        "doctor.get": notReady({ ready: false, status: "not_ready", checks: { agent: { provider: "agy", status: "login_required", message: "Accedi." }, word: { status: "ready", message: "" } } }),
+        "provider.status": notReady({ provider: "agy", status: "login_required" }),
+      },
+    });
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "diagnostics" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    expect(await screen.findByText(italian.settings.diagnostics.problemCount(1))).toBeTruthy();
+    expect(screen.queryByText(italian.settings.loadError)).toBeNull();
+    expect(await app.actions.settings.checkProvider("agy")).toMatchObject({ ok: true, value: { status: "login_required" } });
+  });
+
+  it("shows a check that failed only where it was asked for", async () => {
+    const broken = () => {
+      throw new RpcError("doctor.get", RpcCode.CliError, "Traceback (most recent call last)");
+    };
+    const { app } = mockApp("default", { now: NOW, answers: { "doctor.get": broken } });
+    await loadAll(app);
+    const page = (section: SettingsSection) => (
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section }} />
+        </I18nProvider>
+      </StoreProvider>
+    );
+    const { rerender } = render(page("diagnostics"));
+    expect(await screen.findByText(italian.settings.loadError)).toBeTruthy();
+    rerender(page("assistant"));
+    await screen.findByRole("button", { name: "Aggiorna i modelli" });
+    expect(screen.queryByText(italian.settings.loadError)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Traceback/);
+    expect(app.store.getState().ui.toasts).toEqual([]);
+  });
+});
+
 describe("thinking depth", () => {
   it("states the only level of a model, without a control that cannot change anything", async () => {
     await open("assistant", { status: "unverified" });
@@ -90,5 +141,37 @@ describe("thinking depth", () => {
     await open("assistant", { status: "unverified" }, ["low", "medium", "high"]);
     expect((await screen.findByRole("radio", { name: "Standard" })).getAttribute("aria-checked")).toBe("true");
     expect(screen.getAllByRole("radio")).toHaveLength(3);
+  });
+});
+
+describe("the list of models", () => {
+  async function openList(answers: Record<string, () => unknown> = {}) {
+    const { app } = mockApp("default", { now: NOW, answers });
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "assistant" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    expect(await screen.findByText(/^Elenco letto mer 25 nov alle \d\d:\d\d\.$/)).toBeTruthy();
+    await userEvent.setup({ delay: null }).click(screen.getByRole("button", { name: "Aggiorna i modelli" }));
+  }
+
+  it("is not called an old one right after a refresh", async () => {
+    await openList();
+    expect(await screen.findByText("Elenco letto dal tuo assistente.")).toBeTruthy();
+    expect(screen.queryByText(/Aggiorna per vedere/)).toBeNull();
+  });
+
+  it("says when a refresh read nothing new, and keeps the models it had", async () => {
+    await openList({
+      "models.refresh": () => {
+        throw new RpcError("models.refresh", RpcCode.CliError, "Impossibile leggere la CLI.");
+      },
+    });
+    expect(await screen.findByText("Impossibile leggere i modelli. Controlla l'accesso e aggiorna.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Modello" }).options.length).toBeGreaterThan(1));
   });
 });

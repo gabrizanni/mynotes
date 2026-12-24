@@ -15,25 +15,41 @@ export interface Toast {
 
 export interface UiState {
   readonly route: Route;
+  /** The page has changes with a Save button of their own (app/UnsavedChanges). */
+  readonly unsaved: boolean;
+  /** Where the student was going when those changes stopped them. */
+  readonly leaveTo: Route | null;
   readonly lang: Lang;
   readonly theme: ThemePreference;
   readonly assistantOpen: boolean;
   readonly toasts: readonly Toast[];
 }
 
-export const uiInitial: UiState = { route: DEFAULT_ROUTE, lang: "en", theme: "system", assistantOpen: false, toasts: [] };
+export const uiInitial: UiState = { route: DEFAULT_ROUTE, unsaved: false, leaveTo: null, lang: "en", theme: "system", assistantOpen: false, toasts: [] };
 
 let toastCounter = 0;
 
 export function uiActions(ctx: SliceContext<"ui">) {
+  const go = (route: Route) => {
+    const { route: here, unsaved } = ctx.get();
+    ctx.set(unsaved && routeToHash(route) !== routeToHash(here) ? { leaveTo: route } : { route });
+  };
   return {
     /** Update the route in state only; `app/useHashRoute` mirrors it into the URL. */
-    navigate: (route: Route) => {
-      ctx.set({ route });
-    },
+    navigate: go,
     /** For the end of a slow action: goes on only if the student is still where they started it. */
     navigateFrom: (from: Route, to: Route) => {
-      if (routeToHash(ctx.get().route) === routeToHash(from)) ctx.set({ route: to });
+      if (routeToHash(ctx.get().route) === routeToHash(from)) go(to);
+    },
+    /** While `unsaved`, every way out of the page asks first. */
+    holdRoute: (unsaved: boolean) => {
+      ctx.set({ unsaved, leaveTo: null });
+    },
+    stay: () => {
+      ctx.set({ leaveTo: null });
+    },
+    leave: (route: Route) => {
+      ctx.set({ unsaved: false, leaveTo: null, route });
     },
     setLang: (lang: Lang) => {
       ctx.set({ lang });

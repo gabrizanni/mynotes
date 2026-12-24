@@ -20,3 +20,24 @@ export function localeFor(lang: Lang, preferred: readonly string[] = []): string
   if (match) return match;
   return lang === "it" ? "it-IT" : "en-GB";
 }
+
+export const LANG_STORAGE_KEY = "mynotes.lang";
+
+/** The language chosen on this computer; without one the app follows the system. */
+export function readStoredLang(storage: Pick<Storage, "getItem"> | undefined): Lang | null {
+  try {
+    const value = storage?.getItem(LANG_STORAGE_KEY);
+    return isLang(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeLang(storage: Pick<Storage, "setItem" | "removeItem"> | undefined, lang: Lang, system: Lang): void {
+  try {
+    if (lang === system) storage?.removeItem(LANG_STORAGE_KEY);
+    else storage?.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    // Private mode or blocked storage: the choice simply lasts for this session.
+  }
+}

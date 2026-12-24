@@ -3,12 +3,15 @@ import { useEffect } from "react";
 import { applyTheme, storeTheme } from "../design/theme";
 import { GalleryPage } from "../features/gallery";
 import { OnboardingWindow, useOnboardingLaunch } from "../features/onboarding";
-import { I18nProvider } from "../i18n";
+import { detectLang, I18nProvider } from "../i18n";
+import { storeLang } from "../i18n/lang";
 import { StoreProvider, useAppState, type AppStore } from "../state";
 import { BackendFailure } from "./BackendFailure";
 import { shownFailure } from "./backendFailureModel";
+import { EngineUpdate } from "./EngineUpdate";
 import { Shell } from "./Shell";
 import { useBackendStatus } from "./useBackendStatus";
+import { WorkspaceTrouble } from "./WorkspaceTrouble";
 
 function Themed() {
   const theme = useAppState((state) => state.ui.theme);
@@ -28,11 +31,16 @@ function Themed() {
   }, [theme]);
   useEffect(() => {
     document.documentElement.lang = lang;
+    try {
+      storeLang(window.localStorage, lang, detectLang(navigator.languages));
+    } catch {
+      // Storage blocked (private window): the choice lasts for this session only.
+    }
   }, [lang]);
   // A supervisor that gave up (crash loop, protocol mismatch) replaces every page: no call works.
   const failure = shownFailure(backendStatus);
   const page = failure ? (
-    <BackendFailure status={failure} />
+    failure.code === "ENGINE_OUTDATED" ? <EngineUpdate /> : <BackendFailure status={failure} />
   ) : gallery ? (
     <GalleryPage />
   ) : route.name === "welcome" ? (
@@ -40,7 +48,12 @@ function Themed() {
   ) : (
     <Shell />
   );
-  return <I18nProvider lang={lang}>{page}</I18nProvider>;
+  return (
+    <I18nProvider lang={lang}>
+      {page}
+      {!failure && !gallery && <WorkspaceTrouble />}
+    </I18nProvider>
+  );
 }
 
 export function App({ app }: { app: AppStore }) {

@@ -94,7 +94,8 @@ describe("Verify files and the course notes", () => {
     const { user, toasts } = await open(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", { answers: { "notes.undo": refusal("NEEDS_REVIEW", 1) } });
     await user.click(await button("Undo last update"));
     await user.click(await button("Undo update"));
-    await waitFor(() => expect(toasts()).toEqual(["The update couldn't be undone. Close the file in Word and try again."]));
+    expect(await screen.findByText("The update couldn't be undone. If the Word is open, close it and try again.")).toBeTruthy();
+    expect(toasts()).toEqual([]);
   });
 });
 

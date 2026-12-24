@@ -13,6 +13,8 @@
  * - `queue.enqueue` counts the recordings ready to transcribe; those queued or done are left out.
  * - `library.importAudio` copies each file into its `target`, its `course` and `lesson`, or a new
  *   row. Files that `library.inspectAudio` marks as duplicates, or already imported, stay put.
+ * - `library.importTranscript` adds a text to the lesson asked for, or to a row of its own. A lesson with
+ *   another text or its notes answers `CONFLICT` until `replace`.
  */
 import { RpcCode, RpcError } from "../errors";
 import { lectureIdOf } from "../lessons";
@@ -85,12 +87,14 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       if (field !== undefined && !(typeof field === "string" && WITH_OFFSET.test(field))) throw refuse(method, "La data deve includere il fuso orario");
     }
     const conflicts = lessons().filter((other) => other !== row && !other.hidden && other.course === after.course && other.number === after.number);
-    if (conflicts.length > 0) return { exitCode: 0, data: { status: "CONFLICT", conflicts, message: "Numero occupato: confronta le lezioni." } };
-    const token = `mock-${JSON.stringify([row, patch])}`;
+    const other = edit.conflict === "swap" && row.course === after.course ? conflicts[0] : undefined;
+    if (conflicts.length > 0 && !other) return { exitCode: 0, data: { status: "CONFLICT", conflicts, message: "Numero occupato: confronta le lezioni." } };
+    const token = `mock-${JSON.stringify([row, patch, edit.conflict ?? null])}`;
     if (edit.preview === true) {
       return { exitCode: 0, data: { status: "OK", token, new_id: row.id ?? null, before: { ...row }, after, affected: [{ ...row }], renames: dataOf(method).renames ?? [] } };
     }
     if (edit.token !== token) throw refuse(method, "I collegamenti sono cambiati. Aggiorna l’anteprima.");
+    if (other) Object.assign(other, revision(other, { ...other, number: row.number ?? null }), { number: row.number ?? null });
     const { end, ...fields } = patch;
     Object.assign(row, revision(row, after), fields, end === undefined ? {} : { end_override: end });
     changed();
@@ -125,10 +129,13 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     }
     if (edit.action === "review-sources") return review(method, edit);
     const row = lessons().find((lesson) => lesson.id === edit.id);
-    if (!row || (edit.action !== "hide" && edit.action !== "restore")) throw refuse(method, "Lezione non disponibile");
+    if (!row || !["hide", "restore", "inventory", "delete"].includes(text(edit.action))) throw refuse(method, "Lezione non disponibile");
+    const files = [...ids(row.recording_ids), ...ids(row.transcript_ids)];
+    if (edit.action === "inventory") return { exitCode: 0, data: { status: "OK", files } };
+    if (edit.action === "delete" && JSON.stringify(edit.files) !== JSON.stringify(files)) throw refuse(method, "I file sono cambiati. Riapri il riepilogo prima di eliminare.");
     const taken = (other: JsonObject) => other !== row && !other.hidden && Boolean(row.number) && other.course === row.course && other.number === row.number;
     if (edit.action === "restore" && lessons().some(taken)) throw refuse(method, "Il numero della lezione è occupato; libera il numero prima di ripristinare");
-    row.hidden = edit.action === "hide";
+    row.hidden = edit.action !== "restore";
     changed();
     return { exitCode: 0, data: { status: "OK", files: [], message: "Stato della lezione aggiornato." } };
   };
@@ -168,6 +175,43 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     });
     changed();
     return { exitCode: 0, data: { status: "OK", imported, message: imported.length === 1 ? "1 audio riconosciuto nella raccolta." : `${imported.length} audio riconosciuti nella raccolta.` } };
+  };
+
+  const importTranscript = (params: unknown): Json => {
+    const request = isObject(params) ? params : {};
+    const library = dataOf("library.list");
+    const title = baseName(text(request.path));
+    const name = title.replace(/\.[^.]+$/, "");
+    const course = text(request.course) || null;
+    const number = typeof request.lesson === "number" ? request.lesson : null;
+    const lectureId = lectureIdOf(course, number);
+    const target = lectureId ? lessons().find((lesson) => !lesson.hidden && lesson.course === course && lesson.number === number) : undefined;
+    const existing = rows(library.transcripts).filter((transcript) => ids(target?.transcript_ids).includes(text(transcript.id)));
+    const done = (duplicate: boolean, transcript: JsonObject): Json => ({ exitCode: 0, data: { status: "OK", transcript, lecture_id: lectureId, duplicate, message: `«${title}» è nella raccolta. L’originale resta dov’era.` } });
+    const same = existing.find((transcript) => transcript.title === `${name}.txt`);
+    if (same) return done(true, same);
+    const written = target?.in_course_word === true;
+    if ((existing.length > 0 || written) && request.replace !== true && request.join !== true) {
+      const what = existing[0] ? `una trascrizione, «${text(existing[0].title)}»` : "i suoi appunti nel Word del corso";
+      return { exitCode: 0, data: { status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", lecture_id: lectureId, existing, in_course_word: written, message: `La lezione ${number} ha già ${what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «${title}» al suo posto. Quello che c’è resta conservato.` } };
+    }
+    counter += 1;
+    const id = `tmock${counter}`;
+    const created = ctx.now().toISOString();
+    const parts = request.join === true && existing[0] ? [text(existing[0].title), `${name}.txt`] : null;
+    const transcript: JsonObject = { id, path: `~/Documents/MyNotes/Trascrizioni/${course ?? "Dubbi"}/${name}.txt`, title: `${name}.txt`, status: "COMPLETED", course_code: course, recording_id: null, lecture_id: lectureId, created_at: created };
+    library.transcripts = [...rows(library.transcripts), transcript];
+    if (parts) library.transcripts = [...rows(library.transcripts), { ...transcript, id: `${id}-joined`, path: `~/Documents/MyNotes/Trascrizioni/${course ?? "Dubbi"}/Lezione ${number} unita.txt`, title: `Lezione ${number} unita.txt`, parts: { [text(existing[0]?.id)]: "", [id]: "" }, parts_titles: parts }];
+    if (target) Object.assign(target, { transcript_ids: [...(parts ? [`${id}-joined`] : []), id, ...ids(target.transcript_ids)], preferred_transcript: parts ? `${id}-joined` : id });
+    else {
+      library.lessons = [
+        ...lessons(),
+        { id: `lesson-mock${counter}`, aliases: [], course, number, title: name, date: created, recording_ids: [], transcript_ids: [id], event_ids: [], not_recorded: false, hidden: false, revision_required: false },
+      ];
+    }
+    changed();
+    if (parts) return { exitCode: 0, data: { status: "OK", transcript, lecture_id: lectureId, duplicate: false, parts, message: `Le trascrizioni della lezione ${number} sono unite in quest’ordine: ${parts.map((part) => `«${part}»`).join(", ")}.` } };
+    return done(false, transcript);
   };
 
   const recordingOf = (method: string, id: string): JsonObject => {
@@ -215,5 +259,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.associate": associate, "library.download": download, "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "queue.enqueue": enqueue };
 }

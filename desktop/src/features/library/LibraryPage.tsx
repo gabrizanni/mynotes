@@ -7,12 +7,15 @@ import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
+import { courseList } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
 import { deriveLibrary, followItem, type LibraryItem } from "./model";
+import { TRANSCRIPT_EXTENSIONS } from "./transcripts";
 import { useAudioExtensions } from "./useAudioExtensions";
 import { usePathDrop } from "./usePathDrop";
 import styles from "./Library.module.css";
@@ -24,7 +27,6 @@ const select = (state: AppState) => ({
   config: state.config.config,
   jobsById: state.jobs.byId,
   jobOrder: state.jobs.order,
-  courses: state.capture.dashboard?.courses ?? state.config.config?.courses ?? null,
 });
 
 /** The split view needs room for both columns (UX-SPEC §1: split at ≥ 1100 px). */
@@ -50,13 +52,14 @@ function rowChip(item: LibraryItem) {
   return <StatusChip kind="transcription" status={item.transcription} />;
 }
 
-/** Library (UX-SPEC §3): search, filters, list and details, drag audio anywhere to import. */
+/** Library (UX-SPEC §3): search, filters, list and details, drag files anywhere to import. */
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
-  const { library, load, dashboard, config, jobsById, jobOrder, courses: rawCourses } = useAppState(select, shallowEqual);
+  const why = useWhy();
+  const { library, load, dashboard, config, jobsById, jobOrder } = useAppState(select, shallowEqual);
   const jobs = useMemo(() => jobOrder.flatMap((id) => jobsById[id] ?? []), [jobOrder, jobsById]);
-  const courses = useMemo(() => rawCourses ?? [], [rawCourses]);
+  const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
   const wide = useWide();
   const now = useNow();
 
@@ -89,7 +92,8 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const kept = selectedId !== null || wide ? followItem(model.items, shown.current) : null;
   const selected: LibraryItem | null = model.items.find((item) => item.id === selectedId) ?? kept ?? (wide ? (model.items[0] ?? null) : null);
   shown.current = selected;
-  const filtered = q.trim() !== "" || course !== null || unassigned || hidden;
+  // With nothing in it at all, no filter is to blame.
+  const filtered = model.total + model.counts.hidden > 0 && (q.trim() !== "" || course !== null || unassigned || hidden);
 
   // The backend needs real paths: the app asks its native dialog, the browser mock takes names.
   const choose = async () => {
@@ -98,7 +102,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
       return;
     }
     try {
-      startImport(await pickFiles({ title: t.library.importAudio, multiple: true, extensions }));
+      startImport(await pickFiles({ title: t.library.importAudio, multiple: true, extensions: [...extensions, ...TRANSCRIPT_EXTENSIONS] }));
     } catch {
       actions.ui.toast({ message: t.common.chooseError, tone: "danger" });
     }
@@ -108,7 +112,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     setVerifying(true);
     const result = await actions.library.verifyFiles();
     setVerifying(false);
-    actions.ui.toast(result.ok ? { message: t.library.verified, tone: "success" } : { message: t.library.verifyFailed, tone: "danger", action: { label: t.common.retry, run: () => void verify() } });
+    actions.ui.toast(result.ok ? { message: t.library.verified, tone: "success" } : { message: why(result, t.library.verifyFailed), tone: "danger", action: { label: t.common.retry, run: () => void verify() } });
   };
 
   const clearFilters = () => {
@@ -133,7 +137,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
           <input
             ref={fileInput}
             type="file"
-            accept="audio/*"
+            accept={["audio/*", ...TRANSCRIPT_EXTENSIONS.map((extension) => `.${extension}`)].join(",")}
             multiple
             hidden
             data-testid="library-file-input"

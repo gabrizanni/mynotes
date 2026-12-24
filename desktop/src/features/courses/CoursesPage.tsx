@@ -1,9 +1,10 @@
 import { CalendarDays, FilePen, FolderOpen, Hand, Plus } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { Banner, Button, EmptyState, Icon, PageHeader } from "../../components";
 import { useI18n } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
+import { AddCourseDialog } from "./AddCourseDialog";
 import { courseCards, type CourseCard } from "./model";
 import { useCoursesInput } from "./useCourses";
 import styles from "./Courses.module.css";
@@ -14,14 +15,16 @@ export function CoursesPage() {
   const actions = useActions();
   const { input, ready, failed } = useCoursesInput();
   const cards = useMemo(() => courseCards(input), [input]);
+  const [adding, setAdding] = useState(false);
   const addCourse = (
-    <Button variant="soft" icon={Plus} onClick={() => actions.ui.navigate({ name: "welcome", step: "course" })}>
+    <Button variant="soft" icon={Plus} onClick={() => setAdding(true)}>
       {t.courses.addCourse}
     </Button>
   );
 
   return (
     <>
+      {adding && <AddCourseDialog onClose={() => setAdding(false)} />}
       <PageHeader title={t.courses.title} subtitle={ready ? t.courses.list.subtitle(cards.length) : undefined} actions={cards.length > 0 ? addCourse : undefined} />
       {failed ? (
         <Banner tone="danger" action={{ label: t.common.retry, onSelect: () => void actions.config.refresh() }}>
@@ -62,7 +65,7 @@ function CourseCardView({ card, now }: { card: CourseCard; now: Date }) {
         ? l.hasNotes(notes.lessons.length)
         : l.noNotes;
   return (
-    <a className={styles.card} href={routeToHash({ name: "course", code: card.code, tab: "lessons" })}>
+    <a className={styles.card} href={routeToHash({ name: "course", code: card.code, tab: notes.word.missing ? "notes" : "lessons" })}>
       <span className={styles.cardHead}>
         <span className={styles.cardTitle}>{card.name}</span>
         <span className={styles.cardCount}>{l.lessons(card.lessonCount)}</span>

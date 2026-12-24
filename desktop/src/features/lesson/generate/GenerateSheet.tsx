@@ -1,40 +1,69 @@
-import { Check, CircleAlert, CircleCheck, CircleStop, FileText, Send, TriangleAlert, Undo2, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, CircleCheck, CircleStop, FileText, RefreshCw, Send, TriangleAlert, Undo2, type LucideIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useNow } from "../../../app/useNow";
-import { Banner, Button, ChoiceList, Disclosure, Icon, Sheet, StageStepper, Stepper, TextArea, TextField, Toggle, type Stage } from "../../../components";
+import { Banner, Button, Icon, Sheet, StageStepper, type Stage } from "../../../components";
 import { cx } from "../../../design/cx";
 import { useI18n } from "../../../i18n";
-import { refusalOf, type Job } from "../../../rpc";
+import { refusalOf, type Job, type MethodParams } from "../../../rpc";
 import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
-import { courseWord } from "../../../rpc/lessons";
-import { useActions, useAppState, useRpc } from "../../../state";
+import { backendDate, courseWord, publishedNotes } from "../../../rpc/lessons";
+import { shallowEqual, useActions, useAppState, useAppStore, useRpc } from "../../../state";
+import { useWhy } from "../../useWhy";
 import type { StageTiming } from "../../../state/slices/jobs";
-import { courseRecord, reviewFirst, withPublicationMode } from "../../courses/model";
+import { courseRecord, notesSummary, reviewFirst, withPublicationMode } from "../../courses/model";
+import { RestoreWord } from "../../courses/RestoreWord";
+import { UndoUpdate } from "../../courses/UndoUpdate";
 import { useOpenAssistant } from "../../assistant";
 import { assistantName, copyText } from "../platform";
 import { useOpenFile } from "../useOpenFile";
+import { refusalCode } from "../../../rpc/errors";
+import { lessonToOpen } from "../model";
 import { useRpcData } from "../useRpcData";
+import { ConfirmRun } from "./ConfirmRun";
 import {
+  alreadyWritten,
+  askedLessons,
+  blocked,
+  blocksOf,
   DEFAULT_OPTIONS,
   DONE_STAGE,
   flowView,
   jobDetails,
-  lessonNumberOf,
+  jobLessonNumbers,
+  leftOut,
   lessonWords,
-  missingTranscripts,
+  mayCost,
   normalizeLessonList,
   NOTES_STAGES,
+  notComparedBy,
+  othersParams,
+  planBlocks,
+  replaceTextParams,
+  resumeParams,
+  rewriteParams,
+  runAnswer,
   runParams,
+  runScope,
   sourceChecklist,
+  sourcesStamp,
   stageTimeline,
   warningsOf,
+  knowBefore,
+  putBackParams,
+  lessonsOf,
+  writtenBy,
   type GenerateOptions,
   type Outcome,
-  type SourceRow,
+  type OutcomeAction,
 } from "./model";
-import { afterTranscriptions, completedToast, undoLastUpdate, watchNotesJob } from "./watch";
+import { SetupView, type SetupNote, type WayOut } from "./SetupView";
+import { StopNotes } from "./StopNotes";
+import { halvesWords, notComparedWords, outcomeWords, placeWords, pointLines, rewrittenWords, type OutcomeWords } from "./texts";
+import { useRunModel } from "./useRunModel";
+import { useTranscribe, type Transcribe } from "./useTranscribe";
+import { completedToast, watchNotesJob } from "./watch";
 import styles from "./Generate.module.css";
 
 export interface GenerateSheetProps {
@@ -48,6 +77,22 @@ export interface GenerateSheetProps {
 }
 
 const NO_TIMINGS: readonly StageTiming[] = [];
+const numbersOf = (lectureIds: readonly string[]): number[] => jobLessonNumbers({ lectureIds: [...lectureIds] });
+
+type NotesParams = MethodParams<"notes.run">;
+
+/** A request that waits for a yes. */
+interface Question {
+  kind: "rewrite" | "resume" | "write" | "keep";
+  params: NotesParams;
+  /** For `keep`: the lesson that stays as it is. */
+  kept?: number | null;
+  /** Until the engine counts them. */
+  requests?: number | null;
+  reason?: string | null;
+  /** When it is not `notes.run` that starts it. */
+  process?: MethodParams<"lesson.process">;
+}
 
 /**
  * "Notes for Lesson 7 · Statistics" (UX-SPEC §3 Generate notes flow): sources and options,
@@ -55,17 +100,17 @@ const NO_TIMINGS: readonly StageTiming[] = [];
  * the job keeps going and its toast finds the student wherever they are.
  */
 export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJobId }: GenerateSheetProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const g = t.lesson.generate;
   const actions = useActions();
+  const { store } = useAppStore();
+  const why = useWhy();
   const rpc = useRpc();
   const now = useNow(1000);
   const config = useAppState((state) => state.config.config);
   const course = useMemo(() => courseRecord(config, courseCode), [config, courseCode]);
   const courseName = typeof course?.name === "string" ? course.name : courseCode;
   const assistant = assistantName(roleProvider(config, "notes"));
-  const numbers = useMemo(() => lectureIds.map(lessonNumberOf).filter((n): n is number => n !== null).sort((a, b) => a - b), [lectureIds]);
-  const lessons = t.lesson.lessonsLabel(numbers);
   const lectureKey = lectureIds.join(",");
 
   const [jobId, setJobId] = useState<string | null>(initialJobId);
@@ -74,6 +119,11 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const [review, setReview] = useState(() => reviewFirst(course));
   const [savingReview, setSavingReview] = useState(false);
   const [contextError, setContextError] = useState(false);
+  /** What waits for a yes: a new writing, which is paid again, or stopping one that is under way. */
+  const [asking, setAsking] = useState<Question | { kind: "stop" } | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const { openWord } = useOpenFile();
   const shown = useRef({ open, jobId });
   shown.current = { open, jobId };
 
@@ -82,57 +132,152 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     setJobId(initialJobId);
     setOptions(DEFAULT_OPTIONS);
     setContextError(false);
+    setAsking(null);
+    setUndoing(false);
+    setRestoring(false);
     // Each opening starts from the lesson's current job; edits made while open stay.
   }, [open, initialJobId, lectureKey]);
   useEffect(() => setReview(reviewFirst(course)), [course]);
 
   const job = useAppState((state) => (jobId ? (state.jobs.byId[jobId] ?? null) : null));
   const history = useAppState((state) => (jobId ? (state.jobs.stages[jobId] ?? NO_TIMINGS) : NO_TIMINGS));
-  const starting = jobId !== null && job === null;
-  const view = starting ? ({ view: "running" } as const) : flowView(job);
-
-  const plan = useRpcData("notes.plan", open && view.view === "setup" ? { course: courseCode, lessons: numbers.join(",") } : null, `${courseCode}:${lectureKey}:${open}`);
   const library = useAppState((state) => state.library.library);
-  const rows = useMemo(() => sourceChecklist(plan.status === "ready" ? plan.data.data : null, library, lectureIds), [plan, library, lectureIds]);
-  const missing = plan.status === "ready" ? missingTranscripts(rows) : [];
+  const starting = jobId !== null && job === null;
+  const view = starting ? ({ view: "running" } as const) : flowView(job, library, now);
+
+  // Of all the lessons asked for: the engine says which are done, which are written again and why, and what is paid for.
+  const settingUp = open && view.view === "setup";
+  const plan = useRpcData("notes.plan", settingUp ? { course: courseCode, lessons: numbersOf(lectureIds).join(",") } : null, `${courseCode}:${lectureKey}:${open}`, sourcesStamp(library, lectureKey.split(",")));
+  const { reload } = plan;
+  // Files are added in another window: on the way back the list is read again.
+  useEffect(() => {
+    if (!settingUp) return undefined;
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [settingUp, reload]);
+  const planned = plan.status === "ready" ? plan.data.data : null;
+  const scope = useMemo(() => runScope(planned, library, lectureKey.split(",")), [planned, library, lectureKey]);
+  // A lesson that has its notes keeps them: it is written again only when it is the one asked for.
+  const again = scope.todo.length === 0;
+  const blocks = useMemo(() => planBlocks(planned, library, again ? lectureKey.split(",") : scope.todo), [planned, library, again, lectureKey, scope]);
+  // The lessons that are ready do not wait for the others.
+  const writable = (again ? lectureIds : scope.todo).filter((id) => !blocks.some((block) => block.lectureId === id));
+  const askedKey = (job?.lectureIds?.length ? lessonsOf(job) : writable.length > 0 ? writable : blocks.map((block) => block.lectureId)).join(",") || lectureKey;
+  const numbers = useMemo(() => numbersOf(askedKey.split(",")), [askedKey]);
+  const lessons = t.lesson.lessonsLabel(numbers);
+  const rows = useMemo(() => sourceChecklist(planned, library, askedKey.split(",")), [planned, library, askedKey]);
+  /** As it opens: any other choice asks for another writing. */
+  const plain = Object.entries(DEFAULT_OPTIONS).every(([key, value]) => options[key as keyof GenerateOptions] === value);
+  const free = plain && !again && !scope.paid.some((id) => writable.includes(id));
+  const rewritten = scope.rewritten.filter((row) => writable.includes(row.lectureId));
+  const transcribe = useTranscribe(open);
+  const writer = useRunModel(planned?.requested_model, assistant);
 
   const watchContext = useCallback(
     (lectureId: string) => ({
       rpc,
       actions,
       t,
+      lang,
       course: courseCode,
       lessons,
       count: numbers.length,
       lectureId,
       assistant,
+      openWord,
       isShown: () => false,
     }),
-    [rpc, actions, t, courseCode, lessons, numbers.length, assistant],
+    [rpc, actions, t, lang, courseCode, lessons, numbers.length, assistant, openWord],
+  );
+
+  /** Where the student settles what was refused, when trying again is useless. Null for any other refusal. */
+  const wayOut = useCallback(
+    (error: unknown): WayOut | null => {
+      if (refusalCode(error) === "AGENT_NOT_CHOSEN") {
+        const run = () => {
+          actions.ui.navigate({ name: "settings", section: "assistant" });
+          onClose();
+        };
+        return { ours: g.agentNotChosen, label: t.lesson.outcome.settings, run };
+      }
+      if (lessonToOpen(error, null, lectureIds) === null) return null;
+      // The lesson changed under this window: its page, read again, says what to confirm.
+      const run = async () => {
+        await actions.library.refresh();
+        actions.ui.navigate({ name: "lesson", id: lessonToOpen(error, store.getState().library.library, lectureIds) ?? "" });
+        onClose();
+      };
+      return { ours: g.settleFirst, label: g.openLesson, run: () => void run() };
+    },
+    [actions, store, lectureIds, onClose, g, t],
   );
 
   const start = useCallback(
-    async (params: Parameters<typeof actions.jobs.runNotes>[0]) => {
+    async (params: NotesParams, process?: MethodParams<"lesson.process">) => {
+      setAsking(null);
       setBusy(true);
       try {
-        const id = await actions.jobs.runNotes(params);
+        const id = await (process ? actions.jobs.processLesson(process) : actions.jobs.runNotes(params));
         watchNotesJob(id, { ...watchContext(lectureIds[0] ?? ""), isShown: () => shown.current.open && shown.current.jobId === id });
         setJobId(id);
-      } catch {
-        actions.ui.toast({ message: g.startError, tone: "danger" });
+      } catch (error) {
+        const out = wayOut(error);
+        actions.ui.toast({ message: why(error, out?.ours ?? g.startError), tone: "danger", ...(out ? { action: { label: out.label, run: out.run } } : {}) });
       } finally {
         setBusy(false);
       }
     },
-    [actions, watchContext, lectureIds, g.startError],
+    [actions, watchContext, lectureIds, g, why, wayOut],
   );
+
+  const planOut = plan.status === "error" ? wayOut(plan.error) : undefined;
+  const named = (lectureId: string, words: string) => (lectureIds.length > 1 ? `${t.lesson.lessonsLabel(numbersOf([lectureId]))}: ${words}` : words);
+  const rewriteReasons = rewritten.map((row) => named(row.lectureId, rewrittenWords(t, lang, row)));
+  // The same sentence may come with the row of the lesson it is about.
+  const saidByRows = new Set([...scope.before, ...scope.notCompared, ...scope.rewritten, ...scope.halves].map((row) => row.words));
+  const toKnow = pointLines(t, lang, knowBefore(planned).filter((point) => !saidByRows.has(point.text)), lectureIds.length > 1).map((text): SetupNote => ({ text, tone: "warning" }));
+  const rewriteOnly = (lectureId: string): SetupNote["action"] =>
+    again && lectureIds.length === 1 ? undefined : { label: t.lesson.outcome.rewrite, onSelect: () => setAsking({ kind: "rewrite", params: { ...runParams(courseCode, numbersOf([lectureId]), options), regenerate: true } }) };
+  const doubts = scope.notCompared.map((row): SetupNote => ({ text: named(row.lectureId, notComparedWords(t, lang, row)), action: rewriteOnly(row.lectureId) }));
+  // Written, but not to the end: said here too when the run that wrote them is long gone.
+  const halves = again && scope.halves.length === numbers.length ? [] : scope.halves.map((half): SetupNote => ({ text: sentencesOf(halvesWords(t, lang, [half], lectureIds.length)), action: rewriteOnly(half.lectureId) }));
+  const readiness = (): SetupNote[] => {
+    if (blocks.length === 0) return [];
+    const list = (two: boolean) => numbersOf(blocks.filter((block) => (block.code === "AMBIGUOUS_TRANSCRIPT") === two).map((block) => block.lectureId));
+    const [without, two] = [list(false), list(true)];
+    const parts = [g.lessonsReady(writable.length), without.length > 0 && g.withoutTranscript(without.length, without.join(", ")), two.length > 0 && g.withTwoTexts(two.length, two.join(", "))];
+    return [{ text: `${parts.filter(Boolean).join(", ")}.`, tone: "warning" }];
+  };
+  const ready = scope.ready.filter((id) => !scope.before.some((row) => row.lectureId === id));
+  const setupNotes: SetupNote[] = [
+    ...readiness(),
+    ...(again
+      ? [{ text: scope.halves.length > 0 && scope.halves.length === numbers.length ? sentencesOf(halvesWords(t, lang, scope.halves, numbers.length)) : g.writtenAll(lessons, numbers.length) }]
+      : [
+          ...(scope.done.length > 0 ? [{ text: g.written(t.lesson.lessonsLabel(numbersOf(scope.done)), scope.done.length, lessons) }] : []),
+          ...rewriteReasons.map((text) => ({ text })),
+          ...(ready.length > 0 ? [{ text: g.ready(t.lesson.lessonsLabel(numbersOf(ready))) }] : []),
+          ...scope.before.map((row) => ({ text: lang === "it" && row.words ? (lectureIds.includes(row.lectureId) ? named(row.lectureId, row.words) : `${t.lesson.lessonsLabel(numbersOf([row.lectureId]))}: ${row.words}`) : g.readyBefore(t.lesson.lessonsLabel(numbersOf([row.lectureId])), row.files.join(", ")) })),
+        ]),
+    ...toKnow,
+    ...halves,
+    ...doubts,
+  ];
+
+  // Once for each lesson. The plan counts them for the choices the sheet opens with; an older engine writes them all in one.
+  const requests = planned?.requests === undefined || planned.requests === null ? 1 : plain && !again ? planned.requests : writable.length;
 
   const onGenerate = () => {
     if (options.contextLessons.trim() && normalizeLessonList(options.contextLessons) === null) {
       setContextError(true);
       return;
     }
-    void start(runParams(courseCode, numbers, options));
+    const { quality, ...params } = runParams(courseCode, numbers, options);
+    // Without a quality, saved notes go in the Word as they were asked for.
+    const run = plain && scope.ready.length > 0 ? params : { ...params, quality };
+    if (again) setAsking({ kind: "rewrite", params: { ...run, regenerate: true } });
+    else if (rewritten.length > 0) setAsking({ kind: "rewrite", params: run, reason: rewriteReasons.join(" ") });
+    else void start(run);
   };
 
   const onReviewChange = async (next: boolean) => {
@@ -146,9 +291,9 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         actions.ui.toast({ message: g.reviewFirstChanged, tone: "warning" });
       }
       await actions.config.refresh(); // The toggle follows the course as it is now.
-    } catch {
+    } catch (error) {
       setReview(!next);
-      actions.ui.toast({ message: g.reviewFirstError, tone: "danger" });
+      actions.ui.toast({ message: why(error, g.reviewFirstError), tone: "danger" });
     } finally {
       setSavingReview(false);
     }
@@ -160,34 +305,40 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   };
 
   const stop = async () => {
+    setAsking(null);
     if (!jobId) return;
     try {
       await actions.jobs.cancel(jobId);
-    } catch {
-      actions.ui.toast({ message: g.stopError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, g.stopError), tone: "danger" });
     }
   };
 
   const title = g.title(lessons, courseName);
 
-  const needsTranscript: Outcome = { kind: "needsTranscript", status: "NEEDS_TRANSCRIPT", tone: "warning", fix: "transcribe", secondary: null, resumable: false, retry: false };
   const outcomeArgs: OutcomeArgs | null =
-    view.view === "outcome" || (view.view === "setup" && missing.length > 0)
+    view.view === "outcome" || (view.view === "setup" && blocks.length > 0 && writable.length === 0)
       ? {
-          outcome: view.view === "outcome" ? view.outcome : needsTranscript,
+          outcome: view.view === "outcome" ? view.outcome : blocked(blocks),
           job: view.view === "outcome" ? view.job : null,
           history,
           courseCode,
           courseName,
           lessons,
           count: numbers.length,
-          missingLectures: view.view === "outcome" ? (view.job.lectureIds ?? []) : missing.map((row) => row.lectureId),
+          numbers,
+          blockedLectures: view.view === "setup" ? blocks.map((block) => block.lectureId) : null,
           assistant,
           now,
-          numbers,
-          options,
+          starting: busy,
+          firstRun: runParams(courseCode, numbers, options),
           onClose: close,
           onRun: start,
+          onAsk: setAsking,
+          onUndo: () => setUndoing(true),
+          onRestore: () => setRestoring(true),
+          onSetup: () => setJobId(null),
+          transcribe,
         }
       : null;
   const outcomeParts = useOutcomeParts(outcomeArgs);
@@ -199,10 +350,10 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     footer = outcomeParts.footer;
   } else if (view.view === "running") {
     const timeline = job ? stageTimeline(job, history, now) : { current: NOTES_STAGES[0], timings: {}, totalSeconds: 0 };
-    body = <RunningView current={timeline.current} timings={timeline.timings} totalSeconds={timeline.totalSeconds} now={now} />;
+    body = <RunningView chain={job?.chain ?? null} current={timeline.current} timings={timeline.timings} totalSeconds={timeline.totalSeconds} now={now} />;
     footer = (
       <>
-        <Button variant="ghost" icon={CircleStop} disabled={starting} onClick={() => void stop()}>
+        <Button variant="ghost" icon={CircleStop} disabled={starting} onClick={() => (timeline.current === "GENERATING" ? setAsking({ kind: "stop" }) : void stop())}>
           {g.stop}
         </Button>
         <Button variant="primary" onClick={close}>
@@ -215,7 +366,8 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       <SetupView
         rows={rows}
         planStatus={plan.status}
-        onRetryPlan={plan.reload}
+        planError={planOut === undefined || plan.status !== "error" ? null : { words: why(plan.error, planOut?.ours ?? g.planError), way: planOut }}
+        onReloadPlan={reload}
         options={options}
         setOptions={(next) => {
           setOptions(next);
@@ -226,139 +378,67 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         onReviewChange={(next) => void onReviewChange(next)}
         reviewDisabled={!course || savingReview}
         courseCode={courseCode}
+        course={course}
+        notes={setupNotes}
+        notReady={blocks}
+        fixOf={(block) => (block.code === "AMBIGUOUS_TRANSCRIPT" ? "choose" : transcribe.hearing(block.lectureId) ? "transcribing" : transcribe.silent(block.lectureId) ? "add" : "transcribe")}
+        onFix={(block) => {
+          if (block.code !== "AMBIGUOUS_TRANSCRIPT" && !transcribe.silent(block.lectureId)) void transcribe.start([block.lectureId]);
+          else {
+            actions.ui.navigate({ name: "lesson", id: block.lectureId });
+            onClose();
+          }
+        }}
       />
     );
     footer = (
       <>
         <p className={styles.disclosureLine}>
           <Icon icon={Send} size={16} />
-          <span>{g.provider(assistant)}</span>
+          <span>{free ? g.free : g.provider(writer.assistant, writer.model, requests)}</span>
         </p>
         <Button variant="ghost" onClick={close}>
           {t.common.cancel}
         </Button>
         <Button variant="primary" loading={busy} disabled={plan.status !== "ready"} onClick={onGenerate}>
-          {g.start}
+          {again || rewritten.length === writable.length ? t.lesson.outcome.rewrite : free ? g.putInWord : blocks.length > 0 ? g.startReady(writable.length) : g.start}
         </Button>
       </>
     );
   }
 
   return (
-    <Sheet open={open} onClose={close} title={title} footer={footer}>
-      {body}
-    </Sheet>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-
-interface SetupViewProps {
-  rows: readonly SourceRow[];
-  planStatus: "loading" | "ready" | "error";
-  onRetryPlan: () => void;
-  options: GenerateOptions;
-  setOptions: (options: GenerateOptions) => void;
-  contextError: boolean;
-  review: boolean;
-  onReviewChange: (review: boolean) => void;
-  reviewDisabled: boolean;
-  courseCode: string;
-}
-
-function SetupView({ rows, planStatus, onRetryPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode }: SetupViewProps) {
-  const { t } = useI18n();
-  const g = t.lesson.generate;
-  const actions = useActions();
-  const sourcesId = useId();
-  const many = rows.length > 1;
-  const addFiles = () => actions.ui.navigate({ name: "course", code: courseCode, tab: "files" });
-
-  return (
-    <div className={styles.stack}>
-      <section className={styles.group} aria-labelledby={sourcesId} aria-busy={planStatus === "loading" || undefined}>
-        <h3 id={sourcesId} className={styles.groupTitle}>
-          {g.sources}
-        </h3>
-        {planStatus === "error" ? (
-          <Banner tone="danger" action={{ label: t.common.retry, onSelect: onRetryPlan }}>
-            {g.planError}
-          </Banner>
-        ) : planStatus === "loading" ? (
-          <p className={styles.muted}>{g.checkingSources}</p>
-        ) : (
-          rows.map((row) => (
-            <div key={row.lectureId} className={styles.sourceBlock}>
-              {many && row.lessonNumber !== null && <p className={styles.sourceLesson}>{t.common.lesson(row.lessonNumber)}</p>}
-              <ul role="list" className={styles.sources}>
-                <SourceItem ok={row.transcript} label={g.transcript} value={row.transcript ? null : g.missingTranscript} />
-                <SourceItem
-                  ok={row.files !== null && row.files.length > 0}
-                  label={g.files}
-                  value={row.files === null ? g.filesLater : row.files.length > 0 ? row.files.join(", ") : g.noneFound}
-                  action={row.files?.length === 0 ? { label: g.addFiles, onSelect: addFiles } : undefined}
-                  optional={row.files === null}
-                />
-              </ul>
-            </div>
-          ))
-        )}
-      </section>
-
-      <ChoiceList
-        label={g.quality}
-        value={options.quality}
-        onChange={(quality) => setOptions({ ...options, quality })}
-        choices={[
-          { value: "standard", label: g.standard, description: g.standardHint },
-          { value: "approfondito", label: g.thorough, description: g.thoroughHint },
-          { value: "revisione", label: g.fullReview, description: g.fullReviewHint },
-        ]}
-      />
-
-      <Toggle label={g.reviewFirst} description={g.reviewFirstHint} checked={review} disabled={reviewDisabled} onChange={onReviewChange} />
-
-      <Disclosure label={g.more} summary={g.moreSummary}>
-        <TextArea label={g.instructions} hint={g.instructionsHint} optional rows={3} value={options.instructions} onChange={(event) => setOptions({ ...options, instructions: event.target.value })} />
-        <Stepper
-          label={g.imageLimit}
-          value={options.imageLimit ?? 4}
-          min={0}
-          max={12}
-          onChange={(imageLimit) => setOptions({ ...options, imageLimit })}
-          valueText={g.imageLimitText}
+    <>
+      <Sheet open={open} onClose={close} title={title} footer={footer}>
+        {body}
+      </Sheet>
+      {open && asking && asking.kind !== "stop" && (
+        <ConfirmRun
+          kind={asking.kind}
+          params={asking.params}
+          assistant={assistant}
+          reason={asking.reason}
+          kept={asking.kept ?? null}
+          requests={asking.requests ?? askedLessons(asking.params, askedKey.split(",")).length}
+          beforeSaid={view.view === "setup"}
+          inWord={alreadyWritten(library, askedLessons(asking.params, askedKey.split(","))).length > 0}
+          onClose={() => setAsking(null)}
+          onConfirm={() => void start(asking.params, asking.process)}
         />
-        <Toggle label={g.focusLecturer} description={g.focusLecturerHint} checked={options.focusLecturer} onChange={(focusLecturer) => setOptions({ ...options, focusLecturer })} />
-        <TextField
-          label={g.contextLessons}
-          hint={g.contextLessonsHint}
-          optional
-          inputMode="numeric"
-          value={options.contextLessons}
-          error={contextError ? g.contextLessonsError : undefined}
-          onChange={(event) => setOptions({ ...options, contextLessons: event.target.value })}
-        />
-      </Disclosure>
-    </div>
-  );
-}
-
-function SourceItem({ ok, label, value, action, optional = false }: { ok: boolean; label: string; value: string | null; action?: { label: string; onSelect: () => void }; optional?: boolean }) {
-  return (
-    <li className={styles.source}>
-      <span className={cx(styles.sourceMark, ok ? styles.sourceOk : optional ? styles.sourceNone : styles.sourceMissing)} aria-hidden="true">
-        {ok ? <Icon icon={Check} size={14} /> : optional ? null : <Icon icon={CircleAlert} size={14} />}
-      </span>
-      <span className={styles.sourceText}>
-        <span className={styles.sourceLabel}>{label}</span>
-        {value && <span className={styles.sourceValue}>{value}</span>}
-      </span>
-      {action && (
-        <Button variant="ghost" size="sm" onClick={action.onSelect}>
-          {action.label}
-        </Button>
       )}
-    </li>
+      {/* Nothing is left to stop once the writing is over. */}
+      <StopNotes open={open && asking?.kind === "stop" && view.view === "running"} assistant={assistant} onClose={() => setAsking(null)} onStop={() => void stop()} />
+      <UndoUpdate
+        open={open && undoing}
+        onClose={() => setUndoing(false)}
+        code={courseCode}
+        onHistory={() => {
+          actions.ui.navigate({ name: "course", code: courseCode, tab: "notes" });
+          onClose();
+        }}
+      />
+      <RestoreWord open={open && restoring} onClose={() => setRestoring(false)} code={courseCode} />
+    </>
   );
 }
 
@@ -370,21 +450,23 @@ function useStages(): Stage[] {
   return [...NOTES_STAGES.map((id) => ({ id, label: labels[id] })), { id: DONE_STAGE, label: labels.DONE }];
 }
 
-function RunningView({ current, timings, totalSeconds, now }: { current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
+function RunningView({ chain, current, timings, totalSeconds, now }: { chain: Job["chain"]; current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
   const { t, format } = useI18n();
   const g = t.lesson.generate;
   const stages = useStages();
+  const lesson = chain ? g.chain(t.lesson.lessonsLabel(numbersOf([chain.lectureId])), chain.position, chain.total) : null;
   return (
     <div className={styles.stack}>
       <div className={styles.runHead}>
         <p className={styles.elapsed} role="timer" aria-live="off">
           {g.elapsed(format.clock(totalSeconds))}
         </p>
+        {lesson && <p>{lesson}</p>}
         <p className={styles.muted}>{g.runningBody}</p>
       </div>
       {/* The stage label is announced politely when it changes; the clock is not. */}
       <p className="visually-hidden" aria-live="polite">
-        {stages.find((stage) => stage.id === current)?.label ?? ""}
+        {[lesson, stages.find((stage) => stage.id === current)?.label].filter(Boolean).join(" ")}
       </p>
       <StageStepper label={g.stagesLabel} stages={stages} current={current} timings={timings} now={now} />
     </div>
@@ -401,50 +483,79 @@ interface OutcomeArgs {
   courseName: string;
   lessons: string;
   count: number;
-  missingLectures: readonly string[];
+  numbers: readonly number[];
+  /** What keeps these lessons from starting, when it is the plan that says so. */
+  blockedLectures: readonly string[] | null;
   assistant: string;
   now: Date;
-  numbers: readonly number[];
-  options: GenerateOptions;
+  /** A run is being asked for: a second click must not ask for another. */
+  starting: boolean;
+  /** The first writing of these lessons, when no job says what was asked. */
+  firstRun: NotesParams;
   onClose: () => void;
-  onRun: (params: ReturnType<typeof runParams> & { resume?: string; regenerate?: boolean }) => Promise<void>;
+  onRun: (params: NotesParams) => Promise<void>;
+  /** Asks before a request the agent may charge for. */
+  onAsk: (question: Question) => void;
+  onUndo: () => void;
+  onRestore: () => void;
+  /** Leaves this job behind, and shows what the notes would start from. */
+  onSetup: () => void;
+  transcribe: Transcribe;
+}
+
+/** These lessons are what the last update of the course added, so undoing it takes back just them. */
+function canUndo(summary: ReturnType<typeof notesSummary>, numbers: readonly number[], job: Job | null): boolean {
+  const { updatedAt, lastUpdate } = summary;
+  if (!summary.canUndo || lastUpdate.length === 0 || !lastUpdate.every((number) => numbers.includes(number))) return false;
+  // Several lessons are as many updates, and the last one is of this run if it was made while it ran.
+  const [from, to] = [backendDate(job?.startedAt), backendDate(job?.finishedAt)];
+  return lastUpdate.length === numbers.length || Boolean(job?.chain && updatedAt && from && to && updatedAt >= from && updatedAt <= to);
 }
 
 const toneIcon: Record<Outcome["tone"], LucideIcon> = { success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
 
+const sentencesOf = ({ headline, detail }: OutcomeWords): string => [headline, detail].filter(Boolean).join(" ");
+
 /** Body and footer of the outcome face; a hook so the Sheet stays mounted across faces. */
 function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: ReactNode } | null {
-  const { t, format } = useI18n();
+  const { t, format, lang } = useI18n();
   const o = t.lesson.outcome;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const openAssistant = useOpenAssistant();
   const config = useAppState((state) => state.config.config);
   const library = useAppState((state) => state.library.library);
+  const jobs = useAppState((state) => state.jobs.order.flatMap((id) => state.jobs.byId[id] ?? []), shallowEqual);
   const { openFile, openWord } = useOpenFile();
   const stages = useStages();
   const [listOpen, setListOpen] = useState(false);
   const [previewed, setPreviewed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [whenReady, setWhenReady] = useState(true);
-  const [transcribing, setTranscribing] = useState(false);
   const resetKey = args ? `${args.job?.jobId ?? "plan"}:${args.outcome.kind}` : "";
   useEffect(() => {
     setListOpen(false);
     setPreviewed(false);
-    setTranscribing(false);
   }, [resetKey]);
   if (!args) return null;
-  const { outcome, job, history, courseCode, courseName, lessons, count, missingLectures, assistant, now, numbers, options, onClose, onRun } = args;
+  const { outcome, job, history, courseCode, courseName, lessons, count, numbers, blockedLectures, assistant, now, starting, firstRun, onClose, onRun, onAsk, onUndo, onRestore, onSetup, transcribe } = args;
   // The code lets the assistant find the course; the name is what the student recognises.
   const courseLabel = courseName === courseCode ? courseCode : `${courseName} (${courseCode})`;
-  const answer = job?.result ?? null;
+  const answer = job ? runAnswer(job) : null;
   // Which lesson a point is about matters only when there are more.
-  const warnings = warningsOf(answer).map((point) => {
-    const line = point.text ?? o.needsReview;
-    return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
-  });
-  const separate = outcome.kind === "partial" || outcome.kind === "conflict" || outcome.kind === "wordMissing" ? lessonWords(answer) : [];
+  const saidAlready = outcome.halves?.map((half) => half.words) ?? [];
+  const warnings = pointLines(t, lang, warningsOf(answer).filter((point) => !saidAlready.includes(point.text)), count > 1);
+  const apart = ["partial", "conflict", "wordMissing", "wordUnreadable", "wordLocked", "partOnly"].includes(outcome.kind) || outcome.halves?.some((half) => half.kept);
+  const separate = apart ? lessonWords(answer) : [];
+
+  const inTheWay = blockedLectures ?? blocksOf(job?.result).map((block) => block.lectureId);
+  const waiting = inTheWay.length > 0 ? inTheWay : (job?.lectureIds ?? []);
+  const silent = waiting.filter(transcribe.silent);
+  const transcribing = outcome.kind === "needsTranscript" && waiting.length > 0 && waiting.every(transcribe.hearing);
+  // The run stopped at a few of its lessons: the others can go now.
+  const readyNow = inTheWay.length > 0 && outcome.kind !== "warnings" ? (job?.lectureIds ?? []).filter((id) => !inTheWay.includes(id)) : [];
+  // Without audio there is nothing to transcribe: a file has to be added, on the lesson's page.
+  const fix = outcome.fix === "transcribe" && silent.length > 0 ? "openLesson" : outcome.fix;
 
   /** The course Word with the new pages, waiting for approval: one for all the lessons of the run. */
   const candidate = async (): Promise<string | null> => {
@@ -467,24 +578,66 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     onClose();
   };
 
-  const run = async (fix: Outcome["fix"] | "approve" | "copyDetails" | "resume" | "undo" | "tryAgain") => {
-    switch (fix) {
+  const run = async (action: OutcomeAction) => {
+    switch (action) {
       case "undo":
-        undoLastUpdate({ rpc, actions, t, course: courseCode });
+        onUndo();
         return;
-      case "openWord":
-        openWord(courseWord(courseCode, { library, config, jobs: job ? [job] : [] }));
+      case "openWord": {
+        const word = courseWord(courseCode, { library, config, jobs: job ? [job] : [] });
+        if (word.restorable) onRestore();
+        else openWord(word);
         return;
+      }
       case "viewWarnings":
         setListOpen((value) => !value);
         return;
-      case "resume":
-        if (job?.batchId) await onRun({ ...runParams(courseCode, numbers, options), resume: job.batchId });
+      case "resume": {
+        const params = job && (outcome.takenOut ? putBackParams(job, outcome.takenOut, jobs) : resumeParams(job));
+        // Without the saved work by name only the plan can say that it is free.
+        if (params && outcome.takenOut && !params.resume) {
+          onAsk({ kind: "resume", params, requests: 0 });
+          return;
+        }
+        // Resuming after a lesson that came out short keeps it, and writes the others.
+        if (params && outcome.kind === "partOnly") onAsk({ kind: "keep", params, kept: outcome.place?.at, requests: numbers.length - 1 });
+        else if (params && mayCost(outcome)) onAsk({ kind: "resume", params, requests: outcome.place?.requests });
+        else if (params) await onRun(params);
         return;
-      case "tryAgain":
-        // A new generation; the server keeps the earlier attempts (`notes --regenerate`).
-        await onRun({ ...runParams(courseCode, numbers, options), regenerate: true });
+      }
+      case "rewrite": {
+        const params = job && rewriteParams(job, jobs);
+        if (params) onAsk({ kind: "rewrite", params, requests: outcome.cost === "rewrite" ? outcome.place?.requests : null });
         return;
+      }
+      case "restoreWord":
+        onRestore();
+        return;
+      case "findWord":
+        // Choosing the folder again finds the Word that was moved.
+        actions.ui.navigate({ name: "course", code: courseCode, tab: "files" });
+        onClose();
+        return;
+      case "setup":
+        onSetup();
+        return;
+      case "writeOthers": {
+        const params = job && outcome.short && othersParams(job, outcome.short.missing, jobs);
+        if (params) onAsk({ kind: "write", params });
+        return;
+      }
+      case "replaceText": {
+        const process = job && replaceTextParams(job);
+        if (process) onAsk({ kind: "rewrite", params: { ...firstRun, regenerate: true }, reason: o.replaceReason, process });
+        return;
+      }
+      case "openLesson": {
+        const lectureId = (outcome.kind === "needsTranscript" ? silent[0] : undefined) ?? waiting[0];
+        if (lectureId) actions.ui.navigate({ name: "lesson", id: lectureId });
+        onClose();
+        return;
+      }
+      case "settings":
       case "signIn":
         actions.ui.navigate({ name: "settings", section: "assistant" });
         onClose();
@@ -503,7 +656,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         setBusy(true);
         try {
           const path = await candidate();
-          const lecture = job?.lectureIds?.[0];
+          const lecture = job && (writtenBy(job)[0] ?? job.lectureIds?.[0]);
           if (!path || !lecture) {
             noPreview();
             return;
@@ -511,12 +664,13 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           // Once, whatever the number of lessons: this Word has them all, and publishing changes
           // the file it was compared with, so the engine refuses it a second time.
           await runJob(rpc, "notes.publish", { lecture, candidate: path });
-          completedToast({ rpc, actions, t, course: courseCode, lessons, count });
+          const approved = outcome.place ? outcome.place.written : numbers;
+          completedToast({ actions, t, lessons: t.lesson.lessonsLabel(approved), count: approved.length, openWord: () => openWord(courseWord(courseCode, { library, config, jobs })) });
         } catch (error) {
           const refused = refusalOf(error)?.status;
           // The new pages meet the student's own edits: closing Word and trying again won't help,
           // and the run now shows why (settleApprovals).
-          if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: o.approveError, tone: "danger" });
+          if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: why(error, o.approveError), tone: "danger" });
         } finally {
           setBusy(false);
         }
@@ -532,118 +686,67 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
       }
       case "transcribe": {
         setBusy(true);
-        try {
-          const ids: string[] = [];
-          for (const lectureId of missingLectures) {
-            const { jobId } = await rpc.call("transcription.run", { lectureId });
-            ids.push(jobId);
-          }
-          setTranscribing(true);
-          actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
-          if (whenReady) {
-            afterTranscriptions(rpc, ids, () => void onRun(runParams(courseCode, numbers, options)), () => actions.ui.toast({ message: t.lesson.states.startError, tone: "danger" }));
-          }
-        } catch {
-          actions.ui.toast({ message: t.lesson.states.startError, tone: "danger" });
-        } finally {
-          setBusy(false);
-        }
+        // From here on it is what the plan says: this job's answer is already old.
+        if (job) onSetup();
+        await transcribe.start(waiting.filter((id) => !transcribe.hearing(id)));
+        setBusy(false);
         return;
       }
     }
   };
 
-  let headline: string;
-  let detail: string | null = null;
-  switch (outcome.kind) {
-    case "completed":
-      headline = o.completed(lessons, count);
-      break;
-    case "warnings":
-      headline = o.warnings(warnings.length || 1);
-      break;
-    case "needsTranscript":
-      headline = o.needsTranscript(lessons, count);
-      break;
-    case "pausedQuota":
-      headline = o.pausedQuota(assistant);
-      detail = o.resumeHint;
-      break;
-    case "pausedAuth":
-      headline = o.pausedAuth(assistant);
-      detail = o.pausedAuthBody;
-      break;
-    case "pausedNetwork":
-      headline = o.pausedNetwork;
-      detail = o.resumeHint;
-      break;
-    case "pausedSleep":
-      headline = o.pausedSleep;
-      detail = o.resumeHint;
-      break;
-    case "awaitingApproval":
-      headline = o.awaitingApproval;
-      detail = o.awaitingApprovalBody;
-      break;
-    case "partial":
-      headline = o.partial;
-      detail = o.separateWord;
-      break;
-    case "conflict":
-      headline = o.conflict(lessons, count);
-      detail = separate.length > 0 ? o.separateWord : null;
-      break;
-    case "wordMissing":
-      headline = o.wordMissing;
-      detail = o.wordMissingBody;
-      break;
-    case "needsReview":
-      headline = o.needsReview;
-      break;
-    case "cancelled":
-      headline = o.cancelled;
-      detail = outcome.resumable ? o.resumeHint : null;
-      break;
-  }
+  const kept = job ? numbersOf(leftOut(job)) : [];
+  const again = (lectureId: string) => {
+    const params = job && rewriteParams(job, jobs);
+    if (params) onAsk({ kind: "rewrite", params: { ...params, lessons: numbersOf([lectureId]).join(",") } });
+  };
+  const words = outcomeWords(t, lang, outcome, { assistant, lessons: outcome.takenOut ? t.lesson.lessonsLabel(numbersOf(outcome.takenOut)) : lessons, count: outcome.takenOut?.length ?? count, points: warnings.length, separate: separate.length > 0, leftOut: kept.length > 0 ? { lessons: t.lesson.lessonsLabel(kept), count: kept.length } : null });
+  const place = placeWords(t, outcome, job ? numbersOf(lessonsOf(job)) : [], (number) => (library?.lessons ?? []).some((lesson) => lesson.course === courseCode && lesson.number === number && publishedNotes(lesson)?.inWord));
+  // Only the last update of the course can be undone: offered here, it must be the one on screen.
+  const undoable = outcome.others.includes("undo") && canUndo(notesSummary(courseCode, { library, config, backups: [], jobs }), numbers, job);
 
-  const fixLabel: Record<Outcome["fix"], string> = {
+  const label: Record<OutcomeAction, string> = {
     openWord: o.openInWord,
     viewWarnings: listOpen ? o.hideList : o.viewList,
+    undo: o.undo,
     transcribe: o.transcribeNow,
-    resume: o.resume,
+    resume: outcome.kind === "undone" ? o.putBack : outcome.kind === "earlierAnswer" ? o.useReady : outcome.kind === "notStarted" ? o.resumeAgain : outcome.kind === "partOnly" ? o.keepAndGoOn : o.resume,
+    rewrite: outcome.kind === "partOnly" && outcome.others.includes("resume") ? o.rewriteAndGoOn : o.rewrite,
+    openLesson: outcome.kind === "twoTexts" ? o.chooseText : outcome.kind === "notStarted" || outcome.kind === "warnings" ? t.lesson.generate.openLesson : o.addSource,
+    replaceText: o.replaceText,
+    setup: outcome.kind === "occupied" ? o.keepText : t.lesson.generate.startReady(readyNow.length),
+    writeOthers: o.writeOthers(outcome.short?.missing.length ?? 0),
+    restoreWord: o.restoreWord,
+    findWord: o.findWord,
     signIn: o.signIn,
-    openPreview: previewed ? o.approve : o.openPreview,
+    settings: o.settings,
+    openPreview: previewed ? o.openPreviewAgain : o.openPreview,
+    approve: o.approve,
     askAssistant: outcome.kind === "conflict" || outcome.kind === "partial" ? o.askToMerge : o.askAssistant,
+    copyDetails: o.copyDetails,
   };
   // After the preview, approving becomes the one primary action and the preview steps back.
-  const primary: Outcome["fix"] | "approve" = outcome.fix === "openPreview" && previewed ? "approve" : outcome.fix;
-  const secondary = outcome.fix === "openPreview" ? (previewed ? "openPreview" : null) : outcome.secondary;
-  const secondaryLabel =
-    secondary === "openPreview" ? o.openPreviewAgain : secondary === "copyDetails" ? o.copyDetails : secondary === "resume" ? o.resume : secondary === "approve" ? o.approve : secondary === "undo" ? o.undo : secondary === "openWord" ? o.openInWord : null;
-  const canResume = outcome.fix !== "resume" || outcome.resumable;
+  const approving = outcome.fix === "openPreview" && previewed;
+  const primary = approving ? "approve" : fix;
+  const others = approving ? (["openPreview"] as const) : [...outcome.others.filter((action) => action !== "undo" || undoable).flatMap((action): OutcomeAction[] => (action === "openPreview" && previewed ? ["openPreview", "approve"] : [action])), ...(readyNow.length > 0 && !outcome.others.includes("setup") ? (["setup"] as const) : [])];
   const timeline = job && (outcome.kind === "completed" || outcome.kind === "warnings") ? stageTimeline(job, history, now) : null;
 
   const footer = (
     <>
       {/* The header's close button is always there; a footer Close only when space allows. */}
-      {!(secondary && secondaryLabel) && (
+      {others.length === 0 && (
         <Button variant="ghost" onClick={onClose}>
           {t.common.close}
         </Button>
       )}
-      {secondary && secondaryLabel && (secondary !== "resume" || outcome.resumable) && (
-        <Button variant="soft" icon={secondary === "undo" ? Undo2 : undefined} onClick={() => void run(secondary)}>
-          {secondaryLabel}
+      {others.map((action) => (
+        <Button key={action} variant="soft" icon={action === "undo" ? Undo2 : action === "rewrite" ? RefreshCw : undefined} disabled={starting} onClick={() => void run(action)}>
+          {label[action]}
         </Button>
-      )}
-      {outcome.retry && (
-        <Button variant="soft" disabled={busy} onClick={() => void run("tryAgain")}>
-          {o.tryAgain}
-        </Button>
-      )}
-      {canResume && !(outcome.kind === "needsTranscript" && transcribing) && (
-        <Button variant="primary" loading={busy} onClick={() => void run(primary)}>
-          {primary === "approve" ? o.approve : fixLabel[outcome.fix]}
+      ))}
+      {primary && !(outcome.kind === "needsTranscript" && transcribing) && (
+        <Button variant="primary" loading={busy || starting} onClick={() => void run(primary)}>
+          {label[primary]}
         </Button>
       )}
     </>
@@ -656,11 +759,17 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           <Icon icon={toneIcon[outcome.tone]} size={20} />
         </span>
         <div className={styles.outcomeText}>
-          <p className={styles.outcomeHeadline}>{headline}</p>
-          {detail && <p className={styles.outcomeDetail}>{detail}</p>}
+          <p className={styles.outcomeHeadline}>{words.headline}</p>
+          {words.detail && <p className={styles.outcomeDetail}>{words.detail}</p>}
+          {place && <p className={styles.outcomeDetail}>{place}</p>}
           {outcome.kind === "needsTranscript" && transcribing && <p className={styles.outcomeDetail}>{o.transcribing}</p>}
         </div>
       </div>
+      {(job ? notComparedBy(job) : []).map((row) => (
+        <Banner key={row.lectureId} tone="info" action={{ label: o.rewrite, onSelect: () => again(row.lectureId) }}>
+          {count > 1 || kept.length > 0 ? `${t.lesson.lessonsLabel(numbersOf([row.lectureId]))}: ${notComparedWords(t, lang, row)}` : notComparedWords(t, lang, row)}
+        </Banner>
+      ))}
       {separate.length > 0 && (
         <div className={styles.separate}>
           {separate.map((word) => (
@@ -670,20 +779,18 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           ))}
         </div>
       )}
-      {((outcome.kind === "warnings" && listOpen) || (outcome.kind === "partial" && warnings.length > 0)) && (
+      {((outcome.kind === "warnings" && listOpen) || (["partial", "incomplete", "partWritten"].includes(outcome.kind) && warnings.length > 0)) && (
         <ul className={styles.warnings}>
-          {(warnings.length ? warnings : [o.needsReview]).map((warning) => (
+          {(warnings.length ? warnings : [o.lookCloser]).map((warning) => (
             <li key={warning}>{warning}</li>
           ))}
         </ul>
       )}
-      {outcome.kind === "needsTranscript" && !transcribing && (
-        <Toggle label={o.generateWhenReady} description={o.generateWhenReadyHint} checked={whenReady} onChange={setWhenReady} />
-      )}
       {timeline && (
         <div className={styles.doneSteps}>
           <p className={styles.muted}>{t.lesson.generate.took(format.clock(timeline.totalSeconds))}</p>
-          <StageStepper label={t.lesson.generate.stagesLabel} stages={stages} current="done" timings={timeline.timings} now={now} />
+          {/* The times of the stages are those of the last lesson only. */}
+          {!job?.chain && <StageStepper label={t.lesson.generate.stagesLabel} stages={stages} current="done" timings={timeline.timings} now={now} />}
         </div>
       )}
     </div>

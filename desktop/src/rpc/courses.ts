@@ -1,12 +1,13 @@
 /** Saving a course, and which agent a course's work goes to. */
 import type { RpcClient } from "./client";
-import { RpcCode, RpcError } from "./errors";
+import { refusalCode } from "./errors";
 import type { Config, MethodParams } from "./schema";
 
 /** What `course.link` can ask about: `ambiguities` lists each role's candidates. */
-export type SelectionRole = "notes_file" | "personal_notes" | "recordings";
+export type SelectionRole = "handout_file" | "notes_file" | "personal_notes" | "recordings";
 
-const SELECTION_PARAM: Readonly<Record<SelectionRole, "notesFile" | "notes" | "recordings">> = {
+const SELECTION_PARAM: Readonly<Record<SelectionRole, "handoutFile" | "notesFile" | "notes" | "recordings">> = {
+  handout_file: "handoutFile",
   notes_file: "notesFile",
   personal_notes: "notes",
   recordings: "recordings",
@@ -20,7 +21,7 @@ export function isSelectionRole(role: string): role is SelectionRole {
  * Every choice made so far, as `course.link` takes them: it remembers none between two calls, and
  * asks again (NEEDS_SELECTION) for one that is left out.
  */
-export function selectionParams(choices: Readonly<Partial<Record<SelectionRole, string>>>): Pick<MethodParams<"course.link">, "notesFile" | "notes" | "recordings"> {
+export function selectionParams(choices: Readonly<Partial<Record<SelectionRole, string>>>): Pick<MethodParams<"course.link">, "handoutFile" | "notesFile" | "notes" | "recordings"> {
   return Object.fromEntries(Object.entries(choices).flatMap(([role, value]) => (isSelectionRole(role) && value ? [[SELECTION_PARAM[role], value]] : [])));
 }
 
@@ -35,13 +36,23 @@ export function courseRevision(config: Config | null, code: string): string | un
   return config?.courseRevisions?.[code];
 }
 
+const sameName = (name: string) => name.normalize("NFKC").toLowerCase().trim().split(/\s+/).join(" ");
+
+/**
+ * The course that has this name already. An engine from before `EXISTS` writes the settings of
+ * `course.add` over such a course instead of adding one, so every caller asks here first.
+ */
+export function courseNamed(config: Pick<Config, "courses"> | null, name: string): { code: string; name: string } | null {
+  return config?.courses?.find((course) => sameName(course.name) === sameName(name)) ?? null;
+}
+
 /** The one way the app edits a course: always against the revision the edit started from. */
 export async function saveCourse(rpc: RpcClient, code: string, course: Record<string, unknown>, revision: string | undefined): Promise<CourseSave> {
   try {
     await rpc.call("course.edit", { code, course, expectedRevision: revision });
     return "saved";
   } catch (error) {
-    if (error instanceof RpcError && error.code === RpcCode.CliError && error.message.startsWith("COURSE_CONFLICT:")) return "changed";
+    if (refusalCode(error) === "COURSE_CONFLICT") return "changed";
     throw error;
   }
 }

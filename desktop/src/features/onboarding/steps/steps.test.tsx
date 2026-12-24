@@ -66,8 +66,8 @@ describe("the assistant step", () => {
 });
 
 describe("the last step", () => {
-  const written = (["language", "assistant", "sign-in", "privacy", "first-notes"] as StepId[]).reduce<OnboardingRecord>((record, step) => markStep(record, step, "done"), { ...EMPTY_RECORD, courseCode: "STAT" });
-  const job = (change: object) => ({ id: "job-1", method: "lesson.process", params: { lectureId: "STAT-L01" }, state: "RUNNING", startedAt: NOW.getTime() / 1000, ...change });
+  const written = (["language", "assistant", "sign-in", "privacy", "first-notes"] as StepId[]).reduce<OnboardingRecord>((record, step) => markStep(record, step, "done"), { ...EMPTY_RECORD, courseCode: "STAT", firstLecture: "STAT-L04" });
+  const job = (change: object) => ({ id: "job-1", method: "lesson.process", params: { lectureId: "STAT-L04" }, state: "RUNNING", startedAt: NOW.getTime() / 1000, ...change });
 
   it("says the first notes are in progress while they are written, and where to find them", async () => {
     await open("ready", { record: written, jobs: [job({ lastProgress: { stage: "GENERATING" } })] });

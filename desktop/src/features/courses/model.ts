@@ -7,10 +7,12 @@
  * - `linkPreview`: `course.link --dry-run` in one sentence of counts.
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
+import { refusalCode } from "../../rpc/errors";
 import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
-import { backendDate, courseWord, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
-import { lessonNumberOf } from "../lesson/generate/model";
+import { backendDate, courseWord, keepsNotesRecord, lectureIdOf, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
+import { isNotesJob, lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type LessonChips, type LessonState } from "../lesson/model";
+import { linkedWord, type LinkedWord } from "./linkedWord";
 
 // ---------------------------------------------------------------------------------------------
 // Notes history
@@ -70,6 +72,8 @@ export interface NotesSummary {
   updatedAt: Date | null;
   /** The lesson that update added. */
   lessonNumber: number | null;
+  /** Every lesson the last update added: what undoing it takes back. */
+  lastUpdate: number[];
   /** Lessons known to be in the course notes. */
   lessons: number[];
   word: CourseWord;
@@ -81,21 +85,23 @@ type NotesSources = Pick<CoursesInput, "library" | "config" | "backups" | "jobs"
 const PUBLISHED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS", "PARTIALLY_PUBLISHED"]);
 
 /**
- * Course notes status: the engine's record of what is in the Word, whoever put it there. Without
- * that record, what the saved copies and this app's jobs can tell.
+ * Course notes status: the engine's record of what is in the Word, whoever put it there. Only an
+ * engine without that record leaves it to what the saved copies and this app's jobs can tell.
  */
 export function notesSummary(code: string, sources: NotesSources): NotesSummary {
   const word = courseWord(code, sources);
-  const guessed = summaryWithoutRecord(code, sources.backups, sources.jobs);
-  const recorded = (sources.library?.lessons ?? []).flatMap((lesson) => {
-    const notes = lesson.course === code ? publishedNotes(lesson) : null;
-    return notes ? [{ ...notes, number: lesson.number ?? null }] : [];
-  });
-  if (recorded.length === 0) return { ...guessed, word };
-  const written = recorded.filter((notes) => notes.inWord).sort((a, b) => newestFirst(a.updatedAt, b.updatedAt) || (b.number ?? 0) - (a.number ?? 0));
+  if (!keepsNotesRecord(sources.library)) return { ...summaryWithoutRecord(code, sources.backups, sources.jobs), word };
+  const written = (sources.library?.lessons ?? [])
+    .flatMap((lesson) => {
+      const notes = lesson.course === code ? publishedNotes(lesson) : null;
+      return notes?.inWord ? [{ ...notes, number: lesson.number ?? null }] : [];
+    })
+    .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt) || (b.number ?? 0) - (a.number ?? 0));
   const newest = written.find((notes) => notes.updatedAt !== null);
   const lessons = [...new Set(written.flatMap((notes) => notes.number ?? []))].sort((a, b) => a - b);
-  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lessons, word, canUndo: guessed.canUndo && written.length > 0 };
+  const lastUpdate = newest ? [...new Set(written.flatMap((notes) => (notes.updatedAt?.getTime() === newest.updatedAt?.getTime() ? (notes.number ?? []) : [])))].sort((a, b) => a - b) : [];
+  // Notes without a date came with the student's own Word: MyNotes never added them, so it cannot take them back.
+  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lastUpdate, lessons, word, canUndo: newest !== undefined && !word.missing };
 }
 
 /**
@@ -106,11 +112,13 @@ function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], job
   const lessons = new Set<number>();
   let updatedAt: Date | null = null;
   let lessonNumber: number | null = null;
+  let lastUpdate: number[] = [];
   const consider = (at: Date | null, numbers: readonly number[]) => {
     for (const n of numbers) lessons.add(n);
     if (at && (!updatedAt || at > updatedAt)) {
       updatedAt = at;
       lessonNumber = numbers.length ? Math.max(...numbers) : lessonNumber;
+      lastUpdate = [...numbers].sort((a, b) => a - b);
     }
   };
   let undoable = false;
@@ -127,12 +135,22 @@ function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], job
     }
   }
   for (const job of jobs) {
-    if (job.courseCode !== code || job.state !== "succeeded" || !PUBLISHED.has(job.result?.status ?? "COMPLETED")) continue;
+    // Only writing notes puts them in the Word: a transcription that succeeded does not.
+    if (job.courseCode !== code || !isNotesJob(job) || job.state !== "succeeded" || !PUBLISHED.has(job.result?.status ?? "")) continue;
     const numbers = (job.lectureIds ?? []).map(lessonNumberOf).filter((n): n is number => n !== null);
     undoable = true;
     consider(parseStamp(job.finishedAt), numbers);
   }
-  return { updatedAt, lessonNumber, lessons: [...lessons].sort((a, b) => a - b), canUndo: undoable };
+  return { updatedAt, lessonNumber, lastUpdate, lessons: [...lessons].sort((a, b) => a - b), canUndo: undoable };
+}
+
+/** Why the engine would not put an earlier Word back, for the reasons with a way out of their own; null for any other. */
+export type WordRefusal = "changed" | "nothing" | "copyGone";
+
+const WORD_REFUSALS: Readonly<Record<string, WordRefusal>> = { WORD_CHANGED: "changed", NOTHING_TO_UNDO: "nothing", BACKUP_GONE: "copyGone" };
+
+export function wordRefusal(error: unknown): WordRefusal | null {
+  return WORD_REFUSALS[refusalCode(error) ?? ""] ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -159,7 +177,10 @@ export interface CoursesInput {
   now: Date;
 }
 
-const ATTENTION = new Set(["AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "PAUSED_NETWORK", "PAUSED_SLEEP", "PERSONAL_CONTENT_CONFLICT", "PARTIALLY_PUBLISHED", "COURSE_WORD_MISSING", "NEEDS_REVIEW", "STOPPED", "COMPLETED_WITH_WARNINGS", "NEEDS_TRANSCRIPT", "CANCELLED"]);
+const ATTENTION = new Set(["AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "PAUSED_NETWORK", "PAUSED_SLEEP", "PERSONAL_CONTENT_CONFLICT", "PARTIALLY_PUBLISHED", "INCOMPLETE", "OUTDATED", "COURSE_WORD_MISSING", "NEEDS_REVIEW", "STOPPED", "COMPLETED_WITH_WARNINGS", "NEEDS_TRANSCRIPT", "CANCELLED"]);
+
+/** In the browser preview there is no folder dialog; the mock answers for this sample path. */
+export const PREVIEW_FOLDER = "~/Documents/University/Statistics";
 
 export function courseList(input: Pick<CoursesInput, "config" | "dashboard">): Array<{ code: string; name: string }> {
   const seen = new Map<string, string>();
@@ -408,6 +429,8 @@ export interface LinkPreview {
   transcripts: number;
   notebook: { name: string; isNew: boolean } | null;
   handout: string | null;
+  /** What becomes of the course Word; null with an engine that does not say. */
+  word: LinkedWord | null;
   /** Roles with more than one candidate (one radio question each). */
   choices: Array<{ role: SelectionRole; options: string[] }>;
 }
@@ -434,6 +457,7 @@ export function linkPreview(result: CourseLink): LinkPreview {
     transcripts: counts.transcripts ?? 0,
     notebook: notebookPath ? { name: fileName(notebookPath) ?? notebookPath, isNew: !existingNotes.includes(notebookPath) } : null,
     handout: fileName(files?.handout),
+    word: linkedWord(result),
     choices: Object.entries(result.ambiguities ?? {}).flatMap(([role, options]) => (isSelectionRole(role) && options.length > 0 ? [{ role, options }] : [])),
   };
 }
@@ -463,8 +487,12 @@ export interface Attachment {
 export function lessonAttachments(course: CourseRecord | null): Attachment[] {
   const sources = record(course?.lesson_sources);
   return Object.entries(sources)
-    .flatMap(([lectureId, value]) => {
-      const list = Array.isArray(value) ? value : [];
+    .flatMap(([key, value]) => {
+      const number = /^l?(\d+)$/i.exec(key)?.[1];
+      const lectureId = (number && lectureIdOf(text(course?.code), Number(number))) || key;
+      // The engine saves {materials, personal_notes} under the lesson's number.
+      const saved = record(value);
+      const list = Array.isArray(value) ? value : [...(Array.isArray(saved.materials) ? (saved.materials as unknown[]) : []), saved.personal_notes];
       return list.flatMap((item) => {
         const path = typeof item === "string" ? item : text(record(item).path);
         return path ? [{ lectureId, lessonNumber: lessonNumberOf(lectureId), name: fileName(path) ?? path, path }] : [];

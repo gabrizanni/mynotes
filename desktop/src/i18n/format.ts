@@ -13,7 +13,7 @@ export interface Formatters {
   relative(target: Date, now: Date): string;
   /** "47:30" under an hour, "1:04:20" above. */
   clock(seconds: number): string;
-  /** "12 min", "1 h 05 min". */
+  /** "34 s", "12 min", "1 h 05 min". */
   minutes(seconds: number): string;
 }
 
@@ -53,7 +53,8 @@ export function createFormatters(locale: string): Formatters {
       return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
     },
     minutes(seconds) {
-      const total = Math.max(0, Math.round(seconds / 60));
+      if (seconds < 59.5) return `${Math.max(0, Math.round(seconds))} s`;
+      const total = Math.round(seconds / 60);
       const h = Math.floor(total / 60);
       const m = total % 60;
       return h > 0 ? `${h} h ${pad(m)} min` : `${m} min`;

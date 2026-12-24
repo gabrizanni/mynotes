@@ -16,6 +16,7 @@ import {
   LECTURE_LANGUAGES,
   PROVIDERS,
   RECAP_LANGUAGES,
+  resumeRecord,
   type OnboardingRecord,
 } from "./model";
 
@@ -57,6 +58,7 @@ const recordSchema = z.object({
   courseCode: z.string().nullable(),
   folder: z.object({ path: z.string(), reviewFirst: z.boolean() }).nullable().default(null),
   calendar: z.object({ url: z.string(), sourceID: z.string() }).nullable().default(null),
+  firstLecture: z.string().nullable().default(null),
   micTestAt: z.number().nullable().default(null),
   finished: z.boolean(),
 });
@@ -70,7 +72,7 @@ export function parseRecord(raw: string | null): OnboardingRecord {
   if (!raw) return EMPTY_RECORD;
   try {
     const parsed = recordSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : EMPTY_RECORD;
+    return parsed.success ? resumeRecord(parsed.data) : EMPTY_RECORD;
   } catch {
     return EMPTY_RECORD;
   }

@@ -1,5 +1,5 @@
 /** Lessons, recordings and transcripts (`library.list`, pushed by `library.changed`). */
-import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson } from "../../rpc";
+import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson, type MethodParams } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
@@ -28,6 +28,19 @@ export type RestoreOutcome = { readonly kind: "restored" } | { readonly kind: "t
  * `later`: the engine is still busy with the recording; neither put it in the course.
  */
 export type AssignOutcome = { readonly kind: "assigned"; readonly number: number | null } | { readonly kind: "taken" | "later" };
+
+/**
+ * `taken`: the lesson has another text, or its notes (`written`), and nothing was added; asking again
+ * with `replace` is the student's choice of this one. `refused`: the engine cannot read the file.
+ * Both `message`s are the engine's, in Italian.
+ */
+export type TranscriptOutcome =
+  | { readonly kind: "added" | "already" }
+  /** One text now, from these parts in this order. */
+  | { readonly kind: "joined"; readonly parts: readonly string[] }
+  /** `hasText`: there is a text this one can follow, not only notes. */
+  | { readonly kind: "taken"; readonly written: boolean; readonly hasText: boolean; readonly message: string | null }
+  | { readonly kind: "refused"; readonly message: string };
 
 /** `refused`: the files the engine cannot take, each with its own words for why. */
 export interface InspectedAudio {
@@ -81,6 +94,20 @@ export function libraryActions(ctx: SliceContext<"library">) {
       }),
     /** Take a recording from the lesson that has it; its transcript follows. */
     moveRecording: (recordingId: string, registryId: string) => attempt(() => move(recordingId, registryId)),
+    /**
+     * Take a lesson out of the lists; `restoreLesson` brings it back. `forGood`: one that has
+     * nothing. The engine is asked first, and with files of its own nothing changes: `hasFiles`.
+     */
+    removeLesson: (registryId: string, forGood: boolean) =>
+      attempt(async (): Promise<"removed" | "hasFiles"> => {
+        if (forGood) {
+          const files = (await ctx.rpc.call("library.editLesson", { edit: { action: "inventory", id: registryId } })).data.files ?? [];
+          if (files.length > 0) return "hasFiles";
+        }
+        await ctx.rpc.call("library.editLesson", { edit: forGood ? { action: "delete", id: registryId, files: [] } : { action: "hide", id: registryId } });
+        await refresh();
+        return "removed";
+      }),
     /** Bring back a removed lesson. */
     restoreLesson: (registryId: string) =>
       attempt(async (): Promise<RestoreOutcome> => {
@@ -139,6 +166,21 @@ export function libraryActions(ctx: SliceContext<"library">) {
         return { files, refused };
       }),
     importAudio: (items: readonly AudioImportItem[]) => attempt(async () => (await ctx.rpc.call("library.importAudio", { items: [...items] })).data),
+    /** Copy the text of a transcript the student has into a lesson; the file stays where it is. */
+    importTranscript: (request: MethodParams<"library.importTranscript">) =>
+      attempt(async (): Promise<TranscriptOutcome> => {
+        try {
+          const { data } = await ctx.rpc.call("library.importTranscript", request);
+          await refresh();
+          if (data.parts && data.parts.length > 1) return { kind: "joined", parts: data.parts };
+          return { kind: data.duplicate ? "already" : "added" };
+        } catch (error) {
+          const refusal = refusalOf(error);
+          if (error instanceof RpcError && error.code === RpcCode.CliError) return { kind: "refused", message: error.message };
+          if (refusal?.status !== "CONFLICT") throw error;
+          return { kind: "taken", written: refusal.in_course_word === true, hasText: Array.isArray(refusal.existing) && refusal.existing.length > 0, message: typeof refusal.message === "string" ? refusal.message : null };
+        }
+      }),
     verifyFiles: () => attempt(async () => (await ctx.rpc.call("library.verify")).data),
     /** `assigned` is what the library then shows, whatever the engine said. */
     assignCourse: (recordingId: string, course: string, lesson?: number) =>

@@ -5,9 +5,16 @@ import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, EmptyState, Icon, List, ListRow, Menu, PageHeader, Segmented, StatusChip } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import type { Job } from "../../rpc";
+import { roleProvider } from "../../rpc/courses";
 import { routeToHash, shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { troubleWords } from "../audioTrouble";
+import { useWhy } from "../useWhy";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
+import { useCourseList } from "../courses/useCourseList";
+import { jobLessonNumbers } from "../lesson/generate/model";
+import { StopNotes } from "../lesson/generate/StopNotes";
+import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
 import { deriveActivity, type ActivityLesson, type NotesRow, type QueueRow, type RowAction } from "./model";
 import styles from "./Activity.module.css";
@@ -18,7 +25,6 @@ const select = (state: AppState) => ({
   library: state.library.library,
   jobsById: state.jobs.byId,
   jobOrder: state.jobs.order,
-  courses: state.capture.dashboard?.courses ?? state.config.config?.courses ?? null,
 });
 
 const PARALLEL = ["1", "2", "3", "4"] as const;
@@ -52,24 +58,25 @@ function Section({ title, count, icon, children }: { title: string; count: numbe
 
 /** Activity (UX-SPEC §3): the transcription queue by section, plus notes jobs. */
 export function ActivityPage() {
-  const { t, format } = useI18n();
+  const { t, format, lang } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const now = useNow(30_000);
   const input = useAppState(select, shallowEqual);
   const [busy, setBusy] = useState<string | null>(null);
+  const [stopping, setStopping] = useState<string | null>(null);
+  const assistant = useAppState((state) => assistantName(roleProvider(state.config.config, "notes")));
 
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
-  const model = useMemo(
-    () => deriveActivity({ queue: input.queue, library: input.library, jobs, courses: input.courses ?? [] }),
-    [input.queue, input.library, jobs, input.courses],
-  );
+  const courses = useCourseList();
+  const model = useMemo(() => deriveActivity({ queue: input.queue, library: input.library, jobs, courses }), [input.queue, input.library, jobs, courses]);
 
   const run = async <T,>(key: string, task: () => Promise<ActionResult<T>>, success: string | ((value: T) => string)) => {
     setBusy(key);
     const result = await task();
     setBusy(null);
     if (result.ok) actions.ui.toast({ message: typeof success === "string" ? success : success(result.value), tone: "neutral" });
-    else actions.ui.toast({ message: t.activity.failed, tone: "danger" });
+    else actions.ui.toast({ message: why(result, t.activity.failed), tone: "danger" });
   };
   const enqueued = ({ added, skipped }: Enqueued) => t.activity.done.enqueued(added, skipped);
 
@@ -100,7 +107,7 @@ export function ActivityPage() {
     if (row.chip.status === "RUNNING") description = row.elapsedSeconds !== null ? t.activity.elapsed(format.minutes(row.elapsedSeconds)) : t.status.transcription.running;
     else if (row.chip.status === "QUEUED") description = row.queuePosition ? t.activity.position(row.queuePosition) : t.activity.queued;
     else if (row.chip.status === "CANCELLING") description = t.activity.stopping;
-    else if (row.reason) description = t.activity.reasons[row.reason];
+    else if (row.reason) description = (row.reason !== "archive" && troubleWords(t, lang, row.trouble)) || t.activity.reasons[row.reason];
     else if (row.chip.status === "COMPLETED") description = row.elapsedSeconds ? t.activity.historyDone(format.minutes(row.elapsedSeconds)) : undefined; // The chip says it.
     else if (row.chip.status === "CANCELLED") description = t.activity.historyRemoved;
     else description = row.lesson.courseCode ? t.activity.readyBody : `${t.activity.noCourse} · ${t.activity.readyBody}`;
@@ -142,10 +149,12 @@ export function ActivityPage() {
     );
   };
 
+  const stopNotes = (jobId: string) => void run(jobId, () => attempt(() => actions.jobs.cancel(jobId)), t.activity.notes.stopped);
   const notesRow = (row: NotesRow) => {
     const label = row.lessons.length > 0 ? row.lessons.map((lesson) => activityLessonLabel(t, lesson)).join(", ") : t.activity.notesJobs;
-    const when = row.running ? t.activity.notes.started(format.relative(new Date(row.startedAt), now)) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
-    const lectureId = row.lessons[0]?.lectureId ?? null;
+    const started = t.activity.notes.started(format.relative(new Date(row.startedAt), now));
+    const when = row.running ? (row.chain ? `${t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [row.chain.lectureId] }))}: ${row.chain.position}/${row.chain.total} · ${started}` : started) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
+    const lectureId = row.stoppedAt ?? row.lessons[0]?.lectureId ?? null;
     return (
       <li key={row.jobId}>
         <ListRow
@@ -155,7 +164,7 @@ export function ActivityPage() {
             <>
               <StatusChip kind="notes" status={row.status} />
               {row.running ? (
-                <Button size="sm" variant="ghost" loading={busy === row.jobId} onClick={() => void run(row.jobId, () => attempt(() => actions.jobs.cancel(row.jobId)), t.activity.notes.stopped)}>
+                <Button size="sm" variant="ghost" loading={busy === row.jobId} onClick={() => (row.status === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
                   {t.activity.notes.stop}
                 </Button>
               ) : (
@@ -273,6 +282,15 @@ export function ActivityPage() {
           </Section>
         )}
       </div>
+      <StopNotes
+        open={stopping !== null && model.notes.some((row) => row.jobId === stopping && row.running)}
+        assistant={assistant}
+        onClose={() => setStopping(null)}
+        onStop={() => {
+          if (stopping) stopNotes(stopping);
+          setStopping(null);
+        }}
+      />
     </>
   );
 }

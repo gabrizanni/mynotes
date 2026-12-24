@@ -17,8 +17,8 @@ export const calendar: Messages["calendar"] = {
   add: "Aggiungi",
   scheduleLesson: "Programma una lezione",
   scheduleLessonBody: "Registra una lezione che il calendario non ha.",
-  importAudio: "Importa audio",
-  importAudioBody: "Aggiungi una registrazione da questo computer.",
+  importAudio: "Importa audio o testi",
+  importAudioBody: "Aggiungi una registrazione o una trascrizione da questo computer.",
   refresh: "Aggiorna",
   refreshed: "Il calendario è aggiornato.",
   refreshFailed: "Impossibile aggiornare il calendario. Controlla la connessione e riprova.",
@@ -88,5 +88,7 @@ export const calendar: Messages["calendar"] = {
     added: "Lezione programmata.",
     saved: "Orario salvato.",
     failed: "Impossibile salvare la lezione. Controlla corso e numero.",
+    numberTaken: (n: number) => `Questo corso ha già la Lezione ${n}. Scegli un altro numero.`,
+    numberRemoved: (n: number) => `La Lezione ${n} di questo corso è tra quelle rimosse. Ripristinala dalla Raccolta, tra le nascoste, poi cambiane l'orario.`,
   },
 };

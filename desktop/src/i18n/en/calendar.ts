@@ -15,8 +15,8 @@ export const calendar = {
   add: "Add",
   scheduleLesson: "Schedule lesson",
   scheduleLessonBody: "Record a lesson your calendar doesn't have.",
-  importAudio: "Import audio",
-  importAudioBody: "Add a recording from this computer.",
+  importAudio: "Import audio or text",
+  importAudioBody: "Add a recording or a transcript from this computer.",
   refresh: "Refresh",
   refreshed: "Your calendar is up to date.",
   refreshFailed: "Couldn't refresh your calendar. Check your connection, then try again.",
@@ -86,5 +86,7 @@ export const calendar = {
     added: "Lesson scheduled.",
     saved: "Lesson time saved.",
     failed: "Couldn't save this lesson. Check the course and lesson number.",
+    numberTaken: (n: number) => `This course already has Lesson ${n}. Choose another number.`,
+    numberRemoved: (n: number) => `Lesson ${n} of this course is among the removed ones. Restore it from Library, under Hidden, then change its time.`,
   },
 };

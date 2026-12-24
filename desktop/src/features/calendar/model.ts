@@ -410,7 +410,14 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
   }
   const recorderOff = !dashboard.enabled || dashboard.running === false;
 
-  return dashboard.events.map((event) => {
+  // A lesson added here and then deleted is gone; one of a calendar stays there, not recorded.
+  const lessons = library?.lessons ?? [];
+  const deleted = (eventId: string) => {
+    const rows = lessons.filter((lesson) => lesson.event_ids.includes(eventId));
+    return rows.length > 0 && rows.every((lesson) => lesson.hidden);
+  };
+
+  return dashboard.events.filter((event) => !(event.special && deleted(event.id))).map((event) => {
     const start = new Date(event.startsAt);
     const end = new Date(event.endsAt);
     const lectureId = lectureIdOf(event.courseCode, event.lessonNumber);

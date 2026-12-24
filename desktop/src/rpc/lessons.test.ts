@@ -104,9 +104,16 @@ describe("the course Word", () => {
     const moved = row(3, { in_course_word: true, notes_updated_at: null, course_word: null });
     const none = row(4, { in_course_word: false, notes_updated_at: null, course_word: null });
     expect(courseWord("STAT", { library: library(old, current, moved, none), config, jobs: [] })).toEqual({ path: "/srv/new.docx", missing: false });
-    expect(courseWord("STAT", { library: library(moved, none), config, jobs: [] })).toEqual({ path: null, missing: true });
+    expect(courseWord("STAT", { library: library(moved, none), config, jobs: [] })).toEqual({ path: null, missing: true, restorable: false });
     for (const lessons of [[none], [row(5, {})]]) expect(courseWord("STAT", { library: library(...lessons), config, jobs: [] })).toEqual({ path: linked, missing: false });
     expect(courseWord("MICRO", { library: library(current), config, jobs: [] })).toEqual({ path: null, missing: false });
+  });
+
+  it("can be put back only when the engine kept what it takes, and only while it is gone", () => {
+    const gone = (number: number, can: boolean) => row(number, { in_course_word: true, notes_updated_at: null, course_word: null, can_restore_word: can });
+    expect(courseWord("STAT", { library: library(gone(3, false), gone(4, true)), config, jobs: [] })).toEqual({ path: null, missing: true, restorable: true });
+    const back = row(4, { in_course_word: true, notes_updated_at: null, course_word: "/srv/back.docx", can_restore_word: true });
+    expect(courseWord("STAT", { library: library(back), config, jobs: [] })).toEqual({ path: "/srv/back.docx", missing: false });
   });
 
   it("is where this app's newest job put the notes, for a lesson the library does not list", () => {
@@ -120,7 +127,14 @@ describe("the course Word", () => {
 
   it("says nothing for an engine that does not say", () => {
     expect(publishedNotes({})).toBeNull();
-    expect(publishedNotes({ in_course_word: false })).toEqual({ inWord: false, updatedAt: null, word: null });
+    expect(publishedNotes({ in_course_word: false })).toEqual({ inWord: false, updatedAt: null, word: null, outdated: null, toCheck: false });
+  });
+
+  it("are outdated only when the engine compared the files, and only while they are in the Word", () => {
+    const notes_outdated = { reason: "La slide è cambiata.", files: [{ name: "L4.pdf", change: "changed" }] };
+    expect(publishedNotes({ in_course_word: true, notes_outdated })).toMatchObject({ outdated: { words: "La slide è cambiata.", files: ["L4.pdf"] }, toCheck: false });
+    expect(publishedNotes({ in_course_word: true, notes_outdated: null, notes_to_check: true })).toMatchObject({ outdated: null, toCheck: true });
+    expect(publishedNotes({ in_course_word: false, notes_outdated })).toMatchObject({ outdated: null, toCheck: false });
   });
 });
 

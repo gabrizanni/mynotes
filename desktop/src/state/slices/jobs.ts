@@ -3,10 +3,12 @@
  * Fed by `job.list` and the `job.started` / `job.progress` / `job.finished` notifications, each
  * turned into the app's Job by rpc/jobs.ts.
  */
-import type { Job, MethodParams, NotificationParams } from "../../rpc";
-import { finishedFields, isoTime, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
+import type { Job, MethodParams, NotificationParams, WordRestore } from "../../rpc";
+import { RpcCode, RpcError } from "../../rpc/errors";
+import { chainOf, finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
+import { refusalOf } from "../../rpc/outcome";
 import { failed, idle, loading, ready, type Load } from "../load";
-import { attempt } from "../result";
+import { attempt, fail, succeed, type ActionResult } from "../result";
 import type { SliceContext } from "../types";
 
 export interface StageTiming {
@@ -40,6 +42,10 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         : { ...state.stages, [job.jobId]: job.stage ? [{ stage: job.stage, startedAt: job.stageStartedAt ?? job.startedAt, finishedAt: null }] : [] },
     }));
 
+  /** An earlier Word is back: what the finished runs of the course say of it no longer holds. */
+  const settle = (course: string) =>
+    ctx.set((state) => ({ byId: Object.fromEntries(Object.entries(state.byId).map(([id, job]) => [id, job.courseCode === course && job.state !== "running" ? { ...job, settled: true } : job])) }));
+
   return {
     refresh: async () => {
       ctx.set({ load: ctx.get().order.length ? ctx.get().load : loading });
@@ -61,11 +67,13 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         const job = state.byId[event.jobId];
         if (!job) return {};
         const at = isoTime(event.at) ?? new Date().toISOString();
-        const history = state.stages[event.jobId] ?? [];
+        const chain = chainOf(event) ?? job.chain ?? null;
+        // Each lesson goes through the same stages: those of the one before are over.
+        const history = chain && job.chain && chain.lectureId !== job.chain.lectureId ? [] : (state.stages[event.jobId] ?? []);
         const last = history[history.length - 1];
         const timings = last?.stage === event.stage ? history : [...closeLast(history, at), { stage: event.stage, startedAt: at, finishedAt: null }];
         return {
-          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at } },
+          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at, chain, ...(event.batch_id ? { batchId: event.batch_id } : {}) } },
           stages: { ...state.stages, [job.jobId]: timings },
         };
       });
@@ -85,9 +93,33 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
       const { jobId } = await ctx.rpc.call("notes.run", params);
       return jobId;
     },
+    processLesson: async (params: MethodParams<"lesson.process">): Promise<string> => {
+      const { jobId } = await ctx.rpc.call("lesson.process", params);
+      return jobId;
+    },
     cancel: async (jobId: string) => {
       await ctx.rpc.call("job.cancel", { jobId });
     },
-    undoLastUpdate: (course: string) => attempt(async () => (await ctx.rpc.call("notes.undo", { course })).data),
+    undoLastUpdate: (course: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("notes.undo", { course });
+        settle(course);
+        return data;
+      }),
+    /** The course Word is not where it was: what MyNotes kept of it goes back in its place. `error`: the engine's own words, or "". */
+    bringBackWord: async (course: string): Promise<ActionResult<WordRestore>> => {
+      try {
+        return succeed((await runJob(ctx.rpc, "course.restoreWord", { code: course })).data);
+      } catch (error) {
+        const said = refusalOf(error)?.message ?? (error instanceof RpcError && error.code === RpcCode.CliError ? error.message : "");
+        return fail(typeof said === "string" ? said : "");
+      }
+    },
+    restoreWord: (course: string, backupId: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("notes.restore", { backupId });
+        settle(course);
+        return data;
+      }),
   };
 }

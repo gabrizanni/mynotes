@@ -2,8 +2,10 @@ import { AudioLines, FileCheck, FileText, FolderOpen, LoaderCircle, NotebookPen 
 import { useCallback, useEffect, useState } from "react";
 
 import { Banner, Button, Card, ChoiceCards, Icon, List, ListRow, Toggle } from "../../../components";
-import { useT } from "../../../i18n";
+import { useI18n } from "../../../i18n";
 import { useRpc } from "../../../state";
+import { linkedWord, linkedWordWords, type LinkedWord } from "../../courses/linkedWord";
+import { useWhy } from "../../useWhy";
 import { PathDropZone } from "../../library/PathDropZone";
 import { useOnboarding } from "../controller";
 import { selectionParams, type SelectionRole } from "../../../rpc/courses";
@@ -12,11 +14,12 @@ import styles from "../Onboarding.module.css";
 import { pickFolder } from "../platform";
 import { StepLayout } from "../StepLayout";
 
-type PreviewState = { kind: "idle" } | { kind: "loading" } | { kind: "ready"; preview: FolderPreview } | { kind: "error" };
+type PreviewState = { kind: "idle" } | { kind: "loading" } | { kind: "ready"; preview: FolderPreview; word: LinkedWord | null } | { kind: "error"; why: string };
 
 /** 8 · Course folder: drop or choose → dry-run preview → one question if needed → Connect. */
 export function FilesStep() {
-  const t = useT();
+  const { t, lang } = useI18n();
+  const why = useWhy();
   const rpc = useRpc();
   const { record, update, complete, courseCode, courseName } = useOnboarding();
   const f = t.onboarding.files;
@@ -24,7 +27,7 @@ export function FilesStep() {
   const [preview, setPreview] = useState<PreviewState>({ kind: "idle" });
   const [choices, setChoices] = useState<Partial<Record<SelectionRole, string>>>({});
   const [connecting, setConnecting] = useState(false);
-  const [linkError, setLinkError] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const run = useCallback(
     async (path: string, chosen: Partial<Record<SelectionRole, string>>) => {
@@ -32,12 +35,12 @@ export function FilesStep() {
       setPreview({ kind: "loading" });
       try {
         const { data } = await rpc.call("course.link", { code: courseCode, path, dryRun: true, ...selectionParams(chosen) });
-        setPreview({ kind: "ready", preview: folderPreview(data) });
-      } catch {
-        setPreview({ kind: "error" });
+        setPreview({ kind: "ready", preview: folderPreview(data), word: linkedWord(data) });
+      } catch (error) {
+        setPreview({ kind: "error", why: why(error, f.problem) });
       }
     },
-    [rpc, courseCode],
+    [rpc, courseCode, why, f.problem],
   );
 
   // A folder kept in the draft (resume, Back) gets its preview again.
@@ -47,7 +50,7 @@ export function FilesStep() {
 
   const setFolder = (path: string) => {
     setChoices({});
-    setLinkError(false);
+    setLinkError(null);
     update((current) => ({ ...current, folder: { path, reviewFirst: current.folder?.reviewFirst ?? false } }));
   };
   const choose = async () => {
@@ -56,13 +59,14 @@ export function FilesStep() {
   };
 
   const current = preview.kind === "ready" ? preview.preview : null;
+  const word = preview.kind === "ready" ? preview.word : null;
   const question = current?.status === "selection" ? current.question : null;
   const connectable = current?.status === "ready";
 
   const connect = async () => {
     if (!folder || !courseCode) return;
     if (!connectable) {
-      setLinkError(true);
+      setLinkError(question ? (question.role === "handout_file" ? f.needsWord : f.needsChoice) : f.linkFailed);
       return;
     }
     setConnecting(true);
@@ -74,8 +78,8 @@ export function FilesStep() {
         ...selectionParams(choices),
       });
       complete("files");
-    } catch {
-      setLinkError(true);
+    } catch (error) {
+      setLinkError(why(error, f.linkFailed));
     } finally {
       setConnecting(false);
     }
@@ -112,25 +116,25 @@ export function FilesStep() {
 
       {preview.kind === "error" && (
         <Banner tone="danger" action={{ label: f.choose, onSelect: () => void choose() }}>
-          {f.problem}
+          {preview.why}
         </Banner>
       )}
 
       {question && folder && (
         <div className={styles.stack}>
           <ChoiceCards
-            label={f.question}
+            label={question.role === "handout_file" ? f.questionWord : f.question}
             columns={1}
             options={question.options.map((option) => ({ value: option, title: baseName(option), description: option }))}
             value={choices[question.role] ?? null}
             onChange={(value) => {
               const next = { ...choices, [question.role]: value };
               setChoices(next);
-              setLinkError(false);
+              setLinkError(null);
               void run(folder.path, next);
             }}
           />
-          <p className={styles.note}>{f.questionHint}</p>
+          <p className={styles.note}>{question.role === "handout_file" ? f.questionWordHint : f.questionHint}</p>
         </div>
       )}
 
@@ -153,9 +157,9 @@ export function FilesStep() {
                 />
               </li>
             )}
-            {current.courseNotes && (
+            {current.courseNotes && question?.role !== "handout_file" && (
               <li>
-                <ListRow leading={<Icon icon={FileCheck} size={20} />} title={current.courseNotes} description={f.courseNotes} />
+                <ListRow leading={<Icon icon={FileCheck} size={20} />} title={current.courseNotes} description={word && word.status !== "NOT_YET" ? linkedWordWords(t, lang, word) : f.courseNotes} />
               </li>
             )}
           </List>
@@ -171,7 +175,7 @@ export function FilesStep() {
         />
       )}
 
-      {linkError && <Banner tone="danger">{question ? f.needsChoice : f.linkFailed}</Banner>}
+      {linkError && <Banner tone="danger">{linkError}</Banner>}
     </StepLayout>
   );
 }

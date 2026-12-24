@@ -7,11 +7,12 @@ import { App } from "./app/App";
 import { installCrashGuard } from "./app/crashGuard";
 import { isThemePreference, readStoredTheme } from "./design/theme";
 import { detectLang, isLang } from "./i18n";
+import { readStoredLang } from "./i18n/lang";
 import { connect } from "./rpc";
 import { createAppStore, initialAppState, parseRoute, startSync } from "./state";
 
 /**
- * Boot: language from ?lang, else the OS; theme from ?theme, else the saved choice, else the OS.
+ * Boot: language from ?lang, else the saved choice, else the OS; theme from ?theme, else the saved choice, else the OS.
  * The transport is Tauri inside the app and the fixture mock in a browser (see rpc/index.ts).
  */
 // First, before anything can fail: no error may leave a blank window (see app/crashGuard.ts).
@@ -28,7 +29,7 @@ async function boot() {
       return undefined;
     }
   })();
-  const lang = isLang(langParam) ? langParam : detectLang(navigator.languages);
+  const lang = isLang(langParam) ? langParam : (readStoredLang(storage) ?? detectLang(navigator.languages));
   const theme = isThemePreference(themeParam) ? themeParam : readStoredTheme(storage);
 
   const rpc = await connect();

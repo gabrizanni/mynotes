@@ -46,12 +46,18 @@
 | 12 | **Make your first notes** / **Crea i tuoi primi appunti** | "I have a recording or transcript": drop it → `transcription-queue import-audio`, or `prepare --transcript`, then Generate (runs in the background). "After my next lesson": finish. | Generate / Finish | Yes |
 | 13 | **You're ready.** / **Tutto pronto.** A summary, with skipped steps listed as "Finish later". | none | Open MyNotes | n/a |
 
+**After the first setup**
+- The steps on another day write nothing about a course by themselves: they ask which course to go on with, or lead to "Add course".
+- **A first transcript:** the number read from the file name ("Lezione 4 scorte.txt") is proposed and can be corrected.
+
 **Errors**
 - **Sign-in states:** `missing` → "Claude Code isn't installed. [Open install guide] then [Check again]". `incompatible` → "Update Claude Code to continue. [Open update guide]". `unverified` (Antigravity has no status check) → "Finish sign-in in Antigravity, then [I've signed in]". `ready` → a check mark and auto-advance after 800 ms.
 - **Calendar codes** from `capture_links` map one-to-one. For example, `GOOGLE_FEED_UNAVAILABLE` → "Google won't share this calendar publicly. [Paste your private iCal address]".
 - **Mic denied:** "Microphone is off for MyNotes Capture. [Open Privacy settings]".
 
 ## 3. Main screens
+
+**When MyNotes cannot work.** With settings it cannot use, or without its work folder, every engine method answers the same refusal (`error.data.code`, docs/SERVE.md). One dialog over the whole window, which cannot be dismissed, says why in the engine's words and offers the way out: put the settings back, start with new ones, try again, or make a new work folder after a second question. It goes away by itself when the disk or the folder is back; the page under it stays as it was. No page shows its own version of this.
 
 **Shell**
 - Sidebar is 232 px wide on `bg.sunken`. The window opens at 1200×800, minimum 960×640.
@@ -64,22 +70,26 @@
 - **Empty state:** "No lessons today. [Import a recording]".
 
 **Courses**
+- **Add course:** a small dialog on the page: name, lecture language, notes language (the app's, unless changed) and the folder of the materials. A name that is there already, also when the engine answers `EXISTS`, opens that course; nothing is written over it.
 - **List:** cards showing name, next lesson and "Notes updated 2 days ago · Lesson 6".
 - **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons"; lessons without a number or with files still to confirm are left out, and the page says so. Each row opens its own lesson by registry id, so two lessons with one number stay apart.
 - **Notes tab, course notes card:** Open in Word, Show in folder, History, Undo last update.
   - History is a drawer listing `history CODE`; Restore runs `restore ID` after a confirmation.
-  - Undo asks "Undo last update? Your current Word is saved as a safety copy first." and runs `undo CODE`.
+  - Undo ("Undo this update…", never just "Cancel") asks first: the Word goes back to how it was, today's Word stays in History, putting the notes back costs nothing, and a Word that held nothing else leaves the folder. It runs `undo CODE`. Afterwards every page says so, with "Put back in the Word".
+  - A Word that was deleted or moved: when the engine can (`can_restore_word`), "Put the Word back…" (`course.restoreWord`) wherever the Word would open. Writing the notes again is never offered for this.
 - **Notes tab, notebook card:** Open notebook, plus a NOTA AI tip.
-- **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`).
+- **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`). Leaving with changes not saved asks: save, leave without saving, or stay.
 - **Profile tab:** the step-6 form, saved via `course edit CODE --file`.
 - **A course changed elsewhere:** every `course.edit` sends the revision it read (`expectedRevision`). A refused save keeps what was typed, shows the new answers in the other fields and asks to save again; an answer changed in both places is named, with "Use the other version".
-- **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`). When the folder has more than one notebook or notes folder the preview asks which, and Connect sends the answer; "Folder connected" appears only for `LINKED`.
+- **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`: by lesson number, `materials` and `personal_notes`). When the folder has more than one notebook or notes folder the preview asks which, and Connect sends the answer; "Folder connected" appears only for `LINKED`.
 
 **Lesson detail**
-- **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Link recording, Link TXT, Manage/remove).
+- **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Add audio or transcript, Remove or Delete). Edit changes the title, the day, the course and the number, also after they were given.
 - **Main column, audio player:** play, ±15 s, speed 1×/1.5×/2×, and keys Space/←/→. Alternative recordings are listed with "Use for transcription".
 - **Main column, transcript:** ⌘F search with match count and ↑/↓, timestamps that seek the audio, and "Open full TXT".
-- **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (the slides and files gathered for the lesson), and recording metadata.
+- **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (the slides and files gathered for the lesson), and recording metadata. With notes in the Word it always offers Open in Word and "Write from scratch…".
+- **One state:** what the engine says is in the Word stays said, whatever a later attempt did. An attempt whose reason is over (the transcript came since) is not shown.
+- **Delete:** only a lesson added by hand with no files and no notes (`inventory`, then `delete`). Any other is removed, that is hidden.
 - **Removed:** "Remove lesson" offers Undo in its notice. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
 - **File names:** saving asks which files to rename only when the title or the number changed.
 - **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe". Audio only in the cloud → "Download" in place of the player (`library.download`). Audio file missing → its name, and a drop zone to add it again. A TXT the engine can't name (no lesson number, or a shared one) → "Open full TXT" and "Add the number".
@@ -89,7 +99,7 @@
 - Week view by default, with a now-line. Month view is also available.
 - Blocks use neutral course tints. Conflicts show a striped border, an icon and a label.
 - Toolbar: Today, ‹ ›, view switch, Add ▾ (Schedule lesson, Import audio), Refresh.
-- Local edits come with "Restore from calendar".
+- Local edits come with "Restore from calendar". A lesson added here can be deleted, or hidden when it has files or notes; one of the university's calendar can only be left out of the recordings.
 
 **Library**
 - Search and filters (course, Needs a course, Hidden). Hidden lists removed lessons, each with "Restore lesson".
@@ -118,25 +128,36 @@
 
 1. **Sheet "Notes for Lesson 3 · Statistics":** a source checklist:
    - Transcript: ✓, from the lesson registry. `notes --plan-only` does not say whether there is one.
-   - Slides and other files: the names in `sources` of `notes CODE --lessons 3 --plan-only --json`, or "None found [Add files]". Before the first notes of a lesson the plan answers `NEEDS_PREPARATION`: the run gathers the files, so this row says MyNotes looks in the course folder when it starts, and Generate works.
+   - Slides and other files: the names in `sources` of `notes CODE --lessons 3 --plan-only --json`, or in `materials` of a lesson not read yet, or "None found". "Add files" selects the course's folder in the Finder and says how to name the file; the list is read again when the window comes back.
+   - What the plan says of each lesson, never what the app remembers: one that is in the Word already is left out and named; one that is written again says why, with the files that changed; one whose slides could not be compared (`not_compared`) says so as information, with "Write from scratch".
+   - Lessons without a transcript, or with two, do not hold back the others: "12 lessons ready, 3 without a transcript: 4, 11, 12", "Write the 12 that are ready", and for each of the others the way to complete it (Transcribe, Add audio or text, Choose the transcript).
+   - Nothing starts by itself. A transcription asked for from here ends in a notice that says the notes can be created.
 2. **Options:**
    - **Quality:** Standard (default) / Thorough (`approfondito`) / Full review (`revisione`), each with a one-line explanation. "Standard usually takes under 10 min."
    - **Review before updating Word:** a course-level toggle.
    - **"More":** extra instructions (`--instructions`), max images (`--image-limit`), focus on lecturer (`--speaker-focus professor`), other lessons for context.
-   - **Footer:** "Sends the transcript and selected slides to Claude Code."
+   - **Footer:** "Sends the transcript and selected slides to Claude Code, model X. It uses one request of your subscription.", or that nothing is sent when the notes are saved already.
+   - **Every further request asks first**, and names the assistant and the model that will really be used: the saved settings, read again at that moment.
 3. **Run:** `notes CODE --lessons 3 --quality X --json`, reading stage lines from stderr. A stepper shows **Checking sources → Writing notes (GENERATING) → Formatting Word (BUILDING_WORD) → Updating course notes (UPDATING_WORD) → Done**, with elapsed time per stage and no fake percentage. The sheet can be minimized; the job lives on in Activity and the Today hero. Stop kills the process; Resume runs `--resume BATCH`.
-4. **Outcomes (problem + one fix):**
+4. **Outcomes (problem + one fix):** a run that stopped says why in `stop`: its `message` is shown as it is in Italian, its `code` picks the words in English, `next` is the button and `cost` decides whether to ask first. The app deduces none of these.
 
 | Status | Copy | Fix |
 |---|---|---|
 | COMPLETED | "Lesson 3 is in your course notes." | Open in Word (Undo appears in the toast) |
 | COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list |
-| NEEDS_TRANSCRIPT | "Lesson 3 has no transcript yet." | Transcribe now (`transcribe STAT-L03`), with "Generate when ready" |
+| the same, with `lesson_not_written` | "5 of 13 lessons written." and which are missing | Write the other 8… (asks first) |
+| `incomplete` (notes that stop before the end) | the engine's reason; never "ready": the lesson's chip says "Notes incomplete" | Write from scratch… (those lessons only, asks first) · Open in Word |
+| `stop: lesson_incomplete` | the course Word keeps the fuller notes of before, the part is in the lesson's own Word | Write from scratch… · Open the new notes |
+| `reused`, nothing written | "Lesson 3 was already in the Word: nothing changed." | Open in Word · Write from scratch… |
+| NEEDS_TRANSCRIPT | "Lesson 3 has no transcript yet." | Transcribe now (`transcribe STAT-L03`), or Add audio or text |
+| `LESSON_HAS_TRANSCRIPT` | the engine's words: nothing was changed | Use the new file… (asks first) · Use the text it has |
+| `AMBIGUOUS_TRANSCRIPT` | "Lesson 3 has more than one transcript." | Choose the transcript |
 | PAUSED_QUOTA | "Claude Code's usage limit is reached. Progress is saved." | Resume |
 | PAUSED_AUTH | "You're signed out of Codex." | Sign in (resumes after) |
 | PAUSED_NETWORK / PAUSED_SLEEP | "Connection lost / computer slept. Progress is saved." | Resume |
 | AWAITING_APPROVAL | "Review the new pages before they join your course notes." | Open preview → **Approve & update Word** (`publish CODE-L03 --candidate PATH`, once for all the lessons of the run: PATH is `publication.candidate`, one Word with every new page). The run's record keeps this status; a finished `notes.publish` of the same candidate in `job.list` ends it |
-| COURSE_WORD_MISSING | "The course notes file is no longer where it was." The new notes are in a separate Word file | Open the new notes · Resume (after putting the file back) |
+| COURSE_WORD_MISSING | "The course notes file is no longer where it was." The new notes are in a separate Word file | Put the Word back… · Resume (after putting the file back) · I moved it… (the course's Files tab, which finds it) · Open the new notes |
+| `stop: course_word_unreadable` / `course_word_not_writable` | the Word does not open / is open in Word or read-only | Put the Word back… · Resume |
 | PERSONAL_CONTENT_CONFLICT | "Your edits overlap the new Lesson 3. Nothing was changed." | Ask the assistant to merge (opens the Assistant with this prefilled) |
 | NEEDS_REVIEW / STOPPED | "This needs a closer look. Your work is saved." | Ask the assistant · Copy details |
 

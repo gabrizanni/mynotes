@@ -8,8 +8,9 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
-import { backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { latestNotesJob } from "./generate/model";
+import { refusalCode } from "../../rpc/errors";
+import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
+import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -61,6 +62,8 @@ export interface LessonDetail {
   /** From a local edit or the calendar event; null when neither says. */
   endsAt: Date | null;
   recordings: LibraryRecording[];
+  /** Why it has no transcript, when something is in the way. */
+  trouble: AudioTrouble | null;
   /** The recording the player and transcription use. */
   recording: LibraryRecording | null;
   transcriptId: string | null;
@@ -102,24 +105,31 @@ export function notesChipOf(job: Job): Chip {
   // `lesson.process` hears the audio first: nothing is being written yet.
   if (job.state === "running" && job.stage === "TRANSCRIBING") return { kind: "transcription", status: "RUNNING" };
   if (job.state === "running") return { kind: "notes", status: job.stage && NOTES_RUNNING.has(job.stage) ? job.stage : "CHECKING" };
-  if (job.state === "cancelled" && (!job.result?.status || job.result.status === "STOPPED")) return { kind: "notes", status: "CANCELLED" };
-  return { kind: "notes", status: job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : "NEEDS_REVIEW") };
+  return { kind: "notes", status: outcomeOf(job)?.status ?? "NEEDS_REVIEW" };
 }
 
 /** What became of a lesson's notes, as every screen says it. */
 export interface LessonNotes {
   readonly chip: Chip;
-  /** The notes job the chip speaks of; null when the course Word itself, or nothing, is the answer. */
+  /** The last notes job, while it says something the course Word does not; null otherwise. */
   readonly job: Job | null;
+  /** `job` left the notes of before in the Word: the chip speaks of them. */
+  readonly kept: boolean;
+  /** `job` wrote only the beginning of this lesson. */
+  readonly half: Half | null;
+  /** The run whose update was undone: its notes are saved, and can go back in the Word for nothing. */
+  readonly undone: Job | null;
+  /** In the Word, but written before the files of the lesson changed. */
+  readonly outdated: PublishedNotes["outdated"];
+  /** A file changed, and nobody knows yet whether they are still good. */
+  readonly toCheck: boolean;
   /** They are in the course Word: nothing to write, whoever wrote them. */
   readonly inWord: boolean;
   readonly updatedAt: Date | null;
   readonly word: CourseWord;
 }
 
-/** The library is read again within seconds of a new Word; until then a job that just ended knows better. */
-const LIBRARY_LAG_MS = 15_000;
-const ADDED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS"]);
+const ADDED = new Set(["completed", "warnings", "incomplete", "partWritten", "unchanged"]);
 
 /**
  * One lesson's notes, from the engine's own record of the course Word and this app's jobs. The
@@ -130,20 +140,31 @@ const ADDED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS"]);
 export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "library" | "config" | "jobs" | "now">, inCourseNotes = false): LessonNotes {
   const published = publishedNotes(lesson);
   const latest = latestNotesJob(input.jobs, lectureIdOfLesson(lesson) ?? lesson.id);
-  const status = latest ? notesChipOf(latest).status : null;
-  const added = status !== null && ADDED.has(status);
+  const outcome = latest ? outcomeOf(latest) : null;
+  const added = outcome !== null && ADDED.has(outcome.kind);
   const finishedAt = backendDate(latest?.finishedAt);
-  let job = latest;
-  if (latest && latest.state !== "running" && published) {
-    const newerWord = published.updatedAt !== null && finishedAt !== null && published.updatedAt > finishedAt;
-    const undone = added && !published.inWord && (finishedAt === null || input.now.getTime() - finishedAt.getTime() > LIBRARY_LAG_MS);
-    if (newerWord || undone) job = null;
-  }
+  const undone = latest && wasTakenOut(latest, lesson, input.now) ? latest : null;
+  // The transcript a run was missing has come since, or the one to use was chosen: its answer is old.
+  const answered = (outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
+  const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
+  const job = undone || answered || newerWord || (latest && doneInRun(latest, lesson)) ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
-  const word = published?.inWord ? { path: published.word, missing: published.word === null } : courseWord(lesson.course ?? null, input);
+  const word = published?.inWord ? { path: published.word, missing: published.word === null, restorable: published.word === null && lesson.can_restore_word === true } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
+  // One run, several lessons: how far the notes go is said of each.
+  const half = (job && outcome?.kind === "partWritten" && outcome.halves?.find(({ lectureId }) => lectureId === (lectureIdOfLesson(lesson) ?? lesson.id))) || null;
+  const whole = outcome?.kind === "partWritten" && !half;
+  const kept = inWord && job !== null && outcome !== null && (!broughtNotes(outcome) || half?.kept === true);
+  // A run that ended now knows better than a library read before it.
+  const settled = job === null || (job.state !== "running" && (kept || (added && !justEnded(job, input.now))));
+  const outdated = (settled && published?.outdated) || null;
   return {
-    chip: job ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
+    chip: outdated && !word.missing && !half ? { kind: "notes", status: "OUTDATED" } : job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
     job,
+    kept,
+    half,
+    undone,
+    outdated,
+    toCheck: settled && published?.toCheck === true,
     inWord,
     updatedAt: published?.updatedAt ?? (added && job ? finishedAt : null),
     word,
@@ -249,6 +270,28 @@ export function notesBlockOf(lesson: LibraryLesson, library: Library | null): No
   return other ? { kind: "elsewhere", lesson: other } : null;
 }
 
+/** The lesson where the student settles what the engine refused to write (`LESSON_…`); null for any other refusal. */
+export function lessonToOpen(error: unknown, library: Library | null, lectureIds: readonly string[]): string | null {
+  const code = refusalCode(error);
+  if (code !== "LESSON_NEEDS_REVIEW" && code !== "LESSON_RENUMBERED" && code !== "LESSON_REMOVED") return null;
+  for (const id of lectureIds) {
+    const lesson = registryLesson(id, library);
+    const block = lesson && notesBlockOf(lesson, library);
+    // The files are confirmed under the number the lesson has now.
+    if (block?.kind === "elsewhere") return lectureIdOfLesson(block.lesson) ?? block.lesson.id;
+    if (block || lesson?.hidden) return id;
+  }
+  return lectureIds[0] ?? null;
+}
+
+/** The lectures whose audio is being transcribed now, by a job of this app or by the queue. */
+export function transcribingLectures(jobs: readonly Job[], queue: QueueStatus | null, library: Library | null): string[] {
+  const running = jobs.filter((job) => job.kind === "transcription" && job.state === "running").flatMap((job) => job.lectureIds ?? []);
+  const recordings = new Set((queue?.jobs ?? []).filter((job) => TRANSCRIPTION_ACTIVE.has(job.status)).map((job) => job.recording_id));
+  const queued = (library?.lessons ?? []).filter((lesson) => !lesson.hidden && lesson.recording_ids.some((id) => recordings.has(id))).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []);
+  return [...new Set([...running, ...queued])];
+}
+
 /** The file is on this computer: it can be played and transcribed. */
 export function isLocal(recording: Pick<LibraryRecording, "audio_available">): boolean {
   return recording.audio_available !== false;
@@ -287,7 +330,11 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const transcriptSource: LessonSource | null = !transcribed ? null : lectureId && !sharedNumber ? { lectureId } : heard ? { recordingId: heard } : null;
   const notes = lessonNotes(lesson, input, inCourseNotes);
   const hasAudio = recordings.some(isLocal);
-  const transcriptionJob = input.jobs.find((job) => job.kind === "transcription" && job.state === "running" && (job.lectureIds ?? []).includes(id)) ?? null;
+  // Newest first; a lesson without a number is transcribed by its recording.
+  const lastTranscription = input.jobs.find((job) => job.kind === "transcription" && ((job.lectureIds ?? []).includes(id) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
+  const transcriptionJob = lastTranscription?.state === "running" ? lastTranscription : null;
+  // Refused before it touched the audio: the recording has nothing to say about it.
+  const refused = lastTranscription?.state === "failed" ? (lastTranscription.refusal ?? null) : null;
 
   let state: LessonState;
   if (lesson.hidden) state = "removed";
@@ -297,9 +344,12 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
   else if (recordings.filter(isLocal).length > 1) state = "chooseSource";
-  else state = "notTranscribed";
+  // The queue was cleared, or the attempt was made elsewhere.
+  else if (TRANSCRIPTION_PROBLEM.has(preferred?.transcription_status ?? "")) state = "transcriptProblem";
+  else state = refused ? "transcriptProblem" : "notTranscribed";
 
   const courseCode = lesson.course ?? null;
+  const trouble = state === "transcriptProblem" || state === "notTranscribed" ? (audioTrouble(preferred, transcription) ?? (refused && { code: refused.code, words: refused.message })) : null;
   const chips = lessonChips({ lesson, recordings, transcription, notes, input });
   return {
     id,
@@ -311,6 +361,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     number: lesson.number ?? null,
     ...lessonTimes(lesson, eventOf(lesson, input.dashboard)),
     recordings,
+    trouble,
     recording: preferred,
     transcriptId,
     transcriptPath: transcript?.path ?? null,

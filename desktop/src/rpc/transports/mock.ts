@@ -126,6 +126,9 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       return { exitCode: 0, data: saved ? configView(saved) : null };
     },
 
+    "config.restore": () => ({ exitCode: 0, data: { status: "ALREADY_FINE", message: "Le impostazioni sono a posto: non ho cambiato nulla." } }),
+    "workspace.create": () => ({ exitCode: 0, data: null, text: "" }),
+
     "capture.start": () => {
       const dashboard = envelopeData("capture.dashboard");
       const requestID = `mock-${Date.now().toString(16)}`;
@@ -166,14 +169,14 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       return { exitCode: 0, data: { status: "PENDING", requestID, message: null } };
     },
 
-    // A short job; the cached catalog fixture stays what `models.catalog` answers afterwards.
+    // A short job. Only its answer is `ready`: `models.catalog` always calls its list a saved one.
     "models.refresh": (params) => {
       jobCounter += 1;
       const ref = jobs.start(`mock-models-${jobCounter}`, "models.refresh", (params ?? {}) as JsonObject, (run) => run());
       const timer = setTimeout(() => {
         timers.delete(timer);
         const job = jobs.find(ref.jobId);
-        if (job) jobs.finish(job, "COMPLETED", 0, envelopeData("models.catalog"));
+        if (job) jobs.finish(job, "COMPLETED", 0, { ...envelopeData("models.catalog"), status: "ready" });
       }, options.latencyMs);
       timers.add(timer);
       return ref;

@@ -15,7 +15,9 @@ import { CoursePage } from "./courses/CoursePage";
 import { LessonPage } from "./lesson";
 import { LibraryPage } from "./library";
 import { OnboardingProvider } from "./onboarding/controller";
+import { EMPTY_RECORD, type OnboardingRecord } from "./onboarding/model";
 import { FirstNotesStep } from "./onboarding/steps/RecordingSteps";
+import { browserStorage, loadRecord, saveRecord } from "./onboarding/storage";
 
 type DropEvent = { payload: { type: "enter" | "over" | "leave" } | { type: "drop"; paths: string[] } };
 
@@ -34,6 +36,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 
 const NOW = "2026-11-26T09:42:00Z";
 const AUDIO = ["m4a", "mp3", "wav", "caf"];
+const TEXT = ["txt", "md", "docx", "pdf", "srt", "vtt"];
 
 beforeEach(() => {
   vi.stubGlobal("__TAURI_INTERNALS__", {});
@@ -83,18 +86,18 @@ describe("Import audio", () => {
   it("inspects and imports the paths chosen in the native dialog", async () => {
     open.mockResolvedValue(picked);
     const { user, sent } = await setup(library);
-    await user.click(screen.getByRole("button", { name: "Import audio" }));
-    await screen.findByRole("dialog", { name: "Import audio" });
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ directory: false, multiple: true, filters: [{ name: "M4A, MP3, WAV, CAF", extensions: AUDIO }] }));
+    await user.click(screen.getByRole("button", { name: "Import audio or text" }));
+    await screen.findByRole("dialog", { name: "Import audio or text" });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ directory: false, multiple: true, filters: [{ name: "M4A, MP3, WAV, CAF, TXT, MD, DOCX, PDF, SRT, VTT", extensions: [...AUDIO, ...TEXT] }] }));
     await waitFor(() => expect(sent("library.inspectAudio")).toEqual([{ paths: picked }]));
   });
 
   it("does nothing when the dialog is cancelled, and says so when it cannot open", async () => {
     open.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("no dialog"));
     const { app, user, sent } = await setup(library);
-    await user.click(screen.getByRole("button", { name: "Import audio" }));
+    await user.click(screen.getByRole("button", { name: "Import audio or text" }));
     expect(app.store.getState().ui.toasts).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Import audio" }));
+    await user.click(screen.getByRole("button", { name: "Import audio or text" }));
     await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringMatching(/couldn't open/)]));
     expect(sent("library.inspectAudio")).toEqual([]);
   });
@@ -119,7 +122,7 @@ describe("Import audio", () => {
 
   it("names each file it cannot take and why, and imports the others", async () => {
     const bad = {
-      "/srv/in/broken.m4a": "Il file audio non è leggibile o è incompleto",
+      "/srv/in/broken.m4a": "broken.m4a: Il file audio è incompleto o rovinato: copialo di nuovo dal registratore o dal telefono.",
       "/srv/in/cloud.m4a": "Scarica il file dal cloud prima di importarlo",
       "/srv/in/odd.m4a": "Un motivo nuovo",
     };
@@ -131,7 +134,7 @@ describe("Import audio", () => {
       "cloud.m4aIt's still in the cloud. Download it, then try again.",
       "odd.m4aUn motivo nuovo",
     ]);
-    await user.click(screen.getByRole("button", { name: "Import 1 recording" }));
+    await user.click(screen.getByRole("button", { name: "Import 1 file" }));
     await waitFor(() => expect(sent("library.importAudio")).toEqual([{ items: [{ path: good }] }]));
   });
 
@@ -162,7 +165,7 @@ describe("Import audio", () => {
       });
       const page = await setup(library, "workspace", { answers: { ...inspecting({}), "library.importAudio": () => copied.then(answer) } });
       await drop(good);
-      await page.user.click(await screen.findByRole("button", { name: "Import 1 recording" }));
+      await page.user.click(await screen.findByRole("button", { name: "Import 1 file" }));
       const dialog = screen.getByRole("dialog");
       expect(within(dialog).queryByRole("button", { name: "Cancel" })).toBeNull();
       expect(dialog.textContent).toMatch(/You can close this window: the copy goes on/);
@@ -176,28 +179,109 @@ describe("Import audio", () => {
 
     it("offers no cancel it cannot keep, and tells how it ended", async () => {
       const { toasts } = await leave(imported(false));
-      await waitFor(() => expect(toasts()).toEqual(["1 recording imported."]));
+      await waitFor(() => expect(toasts()).toEqual(["1 file imported."]));
     });
 
     it("tells when it failed", async () => {
       const { toasts } = await leave(() => {
         throw new RpcError("library.importAudio", RpcCode.CliError, "disco pieno");
       });
-      await waitFor(() => expect(toasts()).toEqual(["Couldn't import the recordings. Your originals are untouched. Try again."]));
+      await waitFor(() => expect(toasts()).toEqual(["Couldn't import the files. Your originals are untouched. Try again."]));
     });
 
     it("counts nothing as imported when the engine already had it", async () => {
       const { toasts } = await leave(imported(true));
-      await waitFor(() => expect(toasts()).toEqual(["These recordings are already in your library."]));
+      await waitFor(() => expect(toasts()).toEqual(["These files are already in your library."]));
     });
   });
 });
 
-describe("Link recording", () => {
+describe("Import transcripts", () => {
+  const library = <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />;
+  const row = (name: string) => within(screen.getByText(name).closest("li") ?? document.body);
+
+  it("reads the course and the lesson from the name, and lets the student correct both", async () => {
+    const { user, sent, lesson, toasts } = await setup(library);
+    await drop("/srv/in/Statistics lezione 9.docx", "/srv/in/scorte.txt");
+    expect(row("Statistics lezione 9.docx").getByRole<HTMLSelectElement>("combobox", { name: "Course" }).value).toBe("STAT");
+    expect(row("Statistics lezione 9.docx").getByRole<HTMLInputElement>("textbox", { name: "Lesson" }).value).toBe("9");
+    // Nothing in this one says where it goes: it waits in the library unless the student says.
+    expect(row("scorte.txt").getByRole<HTMLSelectElement>("combobox", { name: "Course" }).value).toBe("");
+    await user.selectOptions(row("scorte.txt").getByRole("combobox", { name: "Course" }), "MICRO");
+    await user.type(row("scorte.txt").getByRole("textbox", { name: "Lesson" }), "0");
+    await user.click(screen.getByRole("button", { name: "Import 2 files" }));
+    expect(row("scorte.txt").getByText("Use a whole number from 1 to 999.")).toBeTruthy();
+    expect(sent("library.importTranscript")).toEqual([]);
+    await user.clear(row("scorte.txt").getByRole("textbox", { name: "Lesson" }));
+    await user.type(row("scorte.txt").getByRole("textbox", { name: "Lesson" }), "12");
+    await user.click(screen.getByRole("button", { name: "Import 2 files" }));
+    await waitFor(() => expect(toasts()).toEqual(["2 files imported."]));
+    expect(sent("library.importTranscript")).toEqual([
+      { path: "/srv/in/Statistics lezione 9.docx", course: "STAT", lesson: 9 },
+      { path: "/srv/in/scorte.txt", course: "MICRO", lesson: 12 },
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(lesson("STAT", 9).transcript_ids).toHaveLength(1);
+  });
+
+  it("brings in the audio and the texts of one drop together", async () => {
+    const { user, sent, toasts } = await setup(library, "workspace", {
+      answers: { "library.inspectAudio": () => ({ exitCode: 0, data: { status: "OK", files: [{ path: "/srv/in/five.m4a", name: "five.m4a", duration: 60, recorded_at: null, size: 1, duplicate: false }] } }) },
+    });
+    await drop("/srv/in/five.m4a", "/srv/in/STAT_L09.txt", "/srv/in/photo.png");
+    expect(sent("library.inspectAudio")).toEqual([{ paths: ["/srv/in/five.m4a"] }]);
+    await user.click(await screen.findByRole("button", { name: "Import 2 files" }));
+    await waitFor(() => expect(toasts()).toEqual(["2 files imported."]));
+    expect([sent("library.importAudio").length, sent("library.importTranscript").length]).toEqual([1, 1]);
+  });
+
+  it("asks before a text takes the place of another, and leaves the other files alone", async () => {
+    const { user, sent, toasts } = await setup(library);
+    await drop("/srv/in/STAT_L06 bis.txt", "/srv/in/STAT_L09.txt", "/srv/in/MICRO_L04 bis.txt");
+    await user.click(screen.getByRole("button", { name: "Import 3 files" }));
+    expect((await row("STAT_L06 bis.txt").findByRole("alert")).textContent).toMatch(/^Lesson 6 already has a transcript\. Nothing was added/);
+    expect(row("MICRO_L04 bis.txt").getByRole("alert").textContent).toMatch(/^Lesson 4 already has a transcript/);
+    expect(toasts()).toEqual(["1 file imported."]);
+    expect(screen.queryByText("STAT_L09.txt")).toBeNull();
+    const before = sent("library.importTranscript").length;
+    await user.click(row("STAT_L06 bis.txt").getByRole("button", { name: "Use this text" }));
+    await waitFor(() => expect(screen.queryByText("STAT_L06 bis.txt")).toBeNull());
+    expect(sent("library.importTranscript").slice(before)).toEqual([{ path: "/srv/in/STAT_L06 bis.txt", course: "STAT", lesson: 6, replace: true }]);
+    expect(screen.getByText("MICRO_L04 bis.txt")).toBeTruthy();
+  });
+
+  it("says which file has no text to read, and keeps the others", async () => {
+    const answers = {
+      "library.importTranscript": (params: unknown) => {
+        if ((params as { path: string }).path.endsWith(".pdf")) throw new RpcError("library.importTranscript", RpcCode.CliError, "Questo PDF contiene solo immagini.");
+        return { exitCode: 0, data: { status: "OK", duplicate: false } };
+      },
+    };
+    const { user, toasts } = await setup(library, "workspace", { answers });
+    await drop("/srv/in/scan.pdf", "/srv/in/STAT_L09.txt");
+    await user.click(screen.getByRole("button", { name: "Import 2 files" }));
+    expect((await screen.findByRole("region", { name: "1 file can't be imported" })).textContent).toMatch(/scan\.pdf.*couldn't read the text of this file/);
+    expect(toasts()).toEqual(["1 file imported."]);
+  });
+
+  it("tells what was left out when the window was closed in the meantime", async () => {
+    let end = () => {};
+    const copied = new Promise<void>((resolve) => (end = resolve));
+    const taken = { exitCode: 0, data: { status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", lecture_id: "STAT-L06", existing: [], in_course_word: true, message: "La lezione 6 ha già i suoi appunti." } };
+    const { user, toasts } = await setup(library, "workspace", { answers: { "library.importTranscript": () => copied.then(() => taken) } });
+    await drop("/srv/in/STAT_L06.txt");
+    await user.click(screen.getByRole("button", { name: "Import 1 file" }));
+    await user.click(screen.getByRole("button", { name: "Keep working" }));
+    end();
+    await waitFor(() => expect(toasts()).toEqual([expect.stringMatching(/^1 text wasn't added/)]));
+  });
+});
+
+describe("Add audio or a transcript", () => {
   const page = (id: string) => <LessonPage route={{ name: "lesson", id }} />;
   const start = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
-    await user.click(screen.getByRole("menuitem", { name: "Link recording" }));
+    await user.click(screen.getByRole("menuitem", { name: "Add audio or transcript" }));
     return screen.getByRole("dialog");
   };
 
@@ -233,7 +317,7 @@ describe("Link recording", () => {
     const { user } = await setup(page("STAT-L05"), "workspace", { answers });
     const dialog = await start(user);
     await drop("/srv/in/five.wav");
-    expect((await within(dialog).findByRole("status")).textContent).toBe("Copying five.wav…A file saved a moment ago can take a few seconds.");
+    expect((await within(dialog).findByRole("status")).textContent).toBe("Copying five.wav…A file saved a moment ago can take a few seconds. You can close this: the copy goes on, and a notice tells you how it went.");
     refuse();
     expect((await within(dialog).findByRole("alert")).textContent).toBe("five.wav wasn't linked. It's still being copied. Wait for it to finish, then try again.");
   });
@@ -263,11 +347,57 @@ describe("Link recording", () => {
     await waitFor(() => expect(lesson("STAT", 5).recording_ids).toEqual([recording]));
   });
 
-  it("refuses a file that is not audio before calling the engine", async () => {
+  it("adds a text to a lesson that has none, and shows it", async () => {
+    const fixtures = libraryWith("course", ({ lesson }) => Object.assign(lesson("MICRO", 3), { in_course_word: false }));
+    const { sent, lesson, toasts } = await setup(page("MICRO-L03"), "course", { fixtures });
+    await drop("/srv/in/sbobina.docx");
+    await waitFor(() => expect(lesson("MICRO", 3).transcript_ids).toHaveLength(1));
+    expect(sent("library.importTranscript")).toEqual([{ path: "/srv/in/sbobina.docx", course: "MICRO", lesson: 3 }]);
+    expect(toasts()).toEqual(["sbobina.docx is now this lesson's transcript."]);
+  });
+
+  it("asks before a text takes the place of the one the lesson has", async () => {
+    const { user, sent, lesson, toasts } = await setup(page("STAT-L06"));
+    const before = lesson("STAT", 6).transcript_ids;
+    const dialog = await start(user);
+    await drop("/srv/in/sbobina.txt");
+    expect(await within(dialog).findByText(/^Lesson 6 already has a transcript\. Nothing was added/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect([lesson("STAT", 6).transcript_ids, toasts()]).toEqual([before, []]);
+    await drop("/srv/in/sbobina.txt");
+    await user.click(await within(dialog).findByRole("button", { name: "Use this text" }));
+    await waitFor(() => expect(toasts()).toEqual(["sbobina.txt is now this lesson's transcript."]));
+    expect(sent("library.importTranscript").at(-1)).toEqual({ path: "/srv/in/sbobina.txt", course: "STAT", lesson: 6, replace: true });
+    expect(lesson("STAT", 6).transcript_ids).toHaveLength(before.length + 1);
+  });
+
+  it("says how the copy went even when the window was closed before the end", async () => {
+    let end = () => {};
+    const copied = new Promise<void>((resolve) => (end = resolve));
+    const refuse = () => copied.then(() => Promise.reject(new RpcError("library.importTranscript", RpcCode.CliError, "Il file è vuoto.")));
+    const { user, toasts } = await setup(page("STAT-L06"), "workspace", { answers: { "library.importTranscript": refuse } });
+    const dialog = await start(user);
+    await drop("/srv/in/vuoto.txt");
+    expect(await within(dialog).findByText(/You can close this: the copy goes on/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    end();
+    await waitFor(() => expect(toasts()).toEqual([expect.stringMatching(/^vuoto\.txt/)]));
+  });
+
+  it("adds a text as the next part of the lesson, and says in which order", async () => {
+    const { user, sent, toasts } = await setup(page("STAT-L06"));
+    const dialog = await start(user);
+    await drop("/srv/in/seconda parte.txt");
+    await user.click(await within(dialog).findByRole("button", { name: "It's the next part: join them" }));
+    await waitFor(() => expect(toasts()[0]).toMatch(/^The texts are joined in this order: “.+”, “seconda parte\.txt”\. The originals stay in Library\.$/));
+    expect(sent("library.importTranscript").at(-1)).toEqual({ path: "/srv/in/seconda parte.txt", course: "STAT", lesson: 6, join: true });
+  });
+
+  it("refuses a file that is neither audio nor text before calling the engine", async () => {
     const { user, sent } = await setup(page("STAT-L05"));
     const dialog = await start(user);
-    await drop("/srv/in/transcript.txt");
-    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/can't read that file as audio/);
+    await drop("/srv/in/photo.png");
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/can't read that file/);
     expect(sent("library.importAudio")).toEqual([]);
   });
 
@@ -286,22 +416,82 @@ describe("Folders and first notes", () => {
     await waitFor(() => expect(sent("course.link")).toEqual([{ code: "STAT", path: "/srv/courses/Statistics", dryRun: true }]));
   });
 
-  it.each([
-    ["audio", "/srv/in/first lecture.m4a"],
-    ["transcript", "/srv/in/first lecture.txt"],
-  ])("processes the real %s path in the last onboarding step", async (kind, path) => {
+  const lastStep = async (path: string, options?: MockAppOptions, record: Partial<OnboardingRecord> = {}) => {
+    saveRecord(browserStorage(), { ...EMPTY_RECORD, courseCode: "STAT", ...record });
     open.mockResolvedValue(path);
-    const { user, sent } = await setup(
+    const page = await setup(
       <OnboardingProvider step="first-notes">
         <FirstNotesStep />
       </OnboardingProvider>,
       "default",
+      options,
     );
-    await user.click(screen.getByRole("radio", { name: /I have a recording/ }));
-    await user.click(screen.getByRole("button", { name: "Choose files" }));
-    expect(await screen.findByText(path.split("/").pop() ?? "")).toBeTruthy();
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: "M4A, MP3, WAV, CAF, TXT", extensions: [...AUDIO, "txt"] }] }));
-    await user.click(screen.getByRole("button", { name: /Generate/ }));
-    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L01", [kind]: path }]));
+    await page.user.click(screen.getByRole("radio", { name: /I have a recording/ }));
+    await page.user.click(screen.getByRole("button", { name: "Choose files" }));
+    const number = await screen.findByRole<HTMLInputElement>("textbox", { name: "Lesson number" });
+    const generate = () => page.user.click(screen.getByRole("button", { name: "Generate" }));
+    return { ...page, number, generate };
+  };
+  const emptyCourse = { fixtures: { "library.list": { exitCode: 0, data: { lessons: [], recordings: [], transcripts: [] } } } };
+
+  it.each([
+    ["Lezione 4 scorte.txt", "4"],
+    ["STAT_L12.docx", "12"],
+    ["Lesson 3.m4a", "3"],
+  ])("gives %s the number its name says", async (name, expected) => {
+    const { number, generate, sent } = await lastStep(`/srv/in/${name}`, emptyCourse);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: "M4A, MP3, WAV, CAF, TXT, MD, DOCX, PDF, SRT, VTT", extensions: [...AUDIO, ...TEXT] }] }));
+    expect(number.value).toBe(expected);
+    expect(screen.getByText(/^Read from the file name/)).toBeTruthy();
+    await generate();
+    await waitFor(() => expect(sent("lesson.process")).toHaveLength(1));
+    expect(sent("lesson.process")[0]).toMatchObject({ lectureId: `STAT-L${expected.padStart(2, "0")}` });
+    expect(loadRecord(browserStorage()).firstLecture).toBe(`STAT-L${expected.padStart(2, "0")}`);
+  });
+
+  it("proposes the first lesson of a new course, and takes the student's number", async () => {
+    const { user, number, generate, sent } = await lastStep("/srv/in/first lecture.m4a", emptyCourse);
+    expect(number.value).toBe("1");
+    await user.clear(number);
+    await generate();
+    expect(screen.getByText("Use a whole number from 1 to 999.")).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
+    await user.type(number, "6");
+    await generate();
+    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L06", audio: "/srv/in/first lecture.m4a" }]));
+  });
+
+  it("adds the transcript to its lesson, then writes its notes", async () => {
+    const { generate, sent } = await lastStep("/srv/in/Lezione 4 scorte.txt", emptyCourse);
+    await generate();
+    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L04" }]));
+    expect(sent("library.importTranscript")).toEqual([{ path: "/srv/in/Lezione 4 scorte.txt", course: "STAT", lesson: 4 }]);
+  });
+
+  it("asks before it uses a text in place of the one the lesson has", async () => {
+    const { user, number, generate, sent } = await lastStep("/srv/in/Lesson 6.txt");
+    await generate();
+    expect(await screen.findByText(/^Lesson 6 already has a transcript\. Nothing was added/)).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
+    // Another number is one way out: what was said of the first one goes away.
+    await user.clear(number);
+    await user.type(number, "7");
+    expect(screen.queryByText(/already has/)).toBeNull();
+    await user.clear(number);
+    await user.type(number, "6");
+    await generate();
+    await user.click(await screen.findByRole("button", { name: "Use this text" }));
+    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L06" }]));
+    expect(sent("library.importTranscript").at(-1)).toEqual({ path: "/srv/in/Lesson 6.txt", course: "STAT", lesson: 6, replace: true });
+  });
+
+  it("says that a file has no text to read, and starts nothing", async () => {
+    const refuse = () => {
+      throw new RpcError("library.importTranscript", RpcCode.CliError, "Il file è vuoto.");
+    };
+    const { generate, sent } = await lastStep("/srv/in/Lesson 6.pdf", { answers: { "library.importTranscript": refuse } });
+    await generate();
+    expect(await screen.findByText(/^MyNotes couldn't read the text of this file/)).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
   });
 });

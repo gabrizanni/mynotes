@@ -142,10 +142,9 @@ describe("onboarding answers", () => {
       ...EMPTY_RECORD,
       language: "en",
       provider: "claude",
-      course: { name: "Statistics", lectureLanguage: "en", notesLanguage: "en", kind: "quantitative", examFormat: "Oral exam", examUnknown: false, hardTopics: [], anythingElse: "" },
+      course: { name: "Econometrics", lectureLanguage: "en", notesLanguage: "en", kind: "quantitative", examFormat: "", examUnknown: false, hardTopics: [], anythingElse: "" },
       style: DEFAULT_STYLE,
       marks: { course: "done", style: "done" },
-      courseCode: "STAT",
     };
     saveRecord(window.localStorage, record);
     const { app, rpc } = mockApp("generate", { now: new Date(NOW) });
@@ -157,23 +156,30 @@ describe("onboarding answers", () => {
       const call = real as (name: string, ...params: unknown[]) => Promise<unknown>;
       if (method === "course.edit" && !interfered) {
         interfered = true;
-        await call("course.edit", { code: "STAT", course: { context: "Bring a calculator." } });
+        await call("course.edit", { code: (rest[0] as { code: string }).code, course: { context: "Bring a calculator." } });
       }
       return call(method, ...rest);
     }));
-    const stored = async () => (await real("config.get")).data.courses?.find((course) => course.code === "STAT");
-    app.actions.ui.navigate({ name: "welcome", step: "files" });
-    render(
+    const stored = async () => (await real("config.get")).data.courses?.find((course) => course.name === "Econometrics");
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const page = (step: "course" | "files") => (
       <StoreProvider value={app}>
         <I18nProvider lang="en">
-          <OnboardingWindow route={{ name: "welcome", step: "files" }} />
+          <OnboardingWindow route={{ name: "welcome", step }} />
         </I18nProvider>
-      </StoreProvider>,
+      </StoreProvider>
     );
+    // The course is added here; then the student goes back to it, in the same window.
+    const { rerender } = render(page("files"));
+    await waitFor(async () => expect(await stored()).toBeTruthy());
+    rerender(page("course"));
+    await user.type(await screen.findByRole("textbox", { name: /^Exam format/ }), "Oral exam");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    rerender(page("files"));
     const notice = await screen.findByRole("alert");
     expect(notice.textContent).toMatch(/^Your course changed somewhere else, so your answers didn't save yet\. They're still here/);
     expect((await stored())?.assessment).not.toBe("Oral exam");
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(notice).getByRole("button"));
+    await user.click(within(notice).getByRole("button"));
     await waitFor(async () => expect(await stored()).toMatchObject({ assessment: "Oral exam", context: "Bring a calculator." }));
   });
 });

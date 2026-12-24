@@ -5,6 +5,7 @@ import { Banner, Button, Card, Icon } from "../../../components";
 import { useI18n } from "../../../i18n";
 import { runJob } from "../../../rpc/jobs";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { useWhy } from "../../useWhy";
 import { useOnboarding } from "../controller";
 import { MIC_TEST_SECONDS, micPhase, type CaptureSessionLike } from "../model";
 import styles from "../Onboarding.module.css";
@@ -74,9 +75,11 @@ export function MicrophoneStep() {
   const { t, format } = useI18n();
   const rpc = useRpc();
   const { ui, capture } = useActions();
+  const why = useWhy();
   const { record, update, complete, skip, now } = useOnboarding();
   const m = t.onboarding.microphone;
   const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null, shallowEqual);
+  const automatic = useAppState((state) => state.capture.dashboard?.enabled === true && !state.capture.dashboard.paused);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -97,12 +100,15 @@ export function MicrophoneStep() {
     setStarting(true);
     try {
       // Recorder on with the schedule paused, then a fixed 60 s test (UX-SPEC §2 step 10).
-      await runJob(rpc, "capture.enable", undefined);
-      await rpc.call("capture.pause");
+      // Lessons that already record by themselves go on doing so: a test never turns that off.
+      if (!automatic) {
+        await runJob(rpc, "capture.enable", undefined);
+        await rpc.call("capture.pause");
+      }
       await rpc.call("capture.test");
       update((current) => ({ ...current, micTestAt: Date.now() }));
-    } catch {
-      setError(m.failed);
+    } catch (error) {
+      setError(why(error, m.failed));
     } finally {
       setStarting(false);
       void capture.refresh();
@@ -119,8 +125,8 @@ export function MicrophoneStep() {
     try {
       await rpc.call("capture.confirmTest", { audio, audibleConfirmed: true });
       complete("microphone");
-    } catch {
-      setError(m.confirmFailed);
+    } catch (error) {
+      setError(why(error, m.confirmFailed));
     } finally {
       setConfirming(false);
     }

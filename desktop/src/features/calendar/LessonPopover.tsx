@@ -1,4 +1,4 @@
-import { CalendarClock, CircleSlash, Clock, Globe, History, Mic, PencilLine, Split, Tag, X } from "lucide-react";
+import { CalendarClock, CircleSlash, Clock, Globe, History, Mic, PencilLine, Split, Tag, Trash2, X } from "lucide-react";
 
 import { Button, Icon, IconButton, StatusChip } from "../../components";
 import { useT } from "../../i18n";
@@ -19,10 +19,12 @@ export interface LessonPopoverProps {
   onRestore: () => void;
   onEdit: () => void;
   onToggleRecording: (record: boolean) => void;
+  /** For a lesson added here: `label` says whether it is deleted or only hidden. */
+  removal?: { label: string; onSelect: () => void };
 }
 
 /** Lesson details from the calendar grid: what will happen, what clashes, and one fix each. */
-export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording }: LessonPopoverProps) {
+export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, removal }: LessonPopoverProps) {
   const t = useT();
   const p = t.calendar.popover;
   const original = originalTimeLabel(lesson.start, lesson.timezone, zone, locale);
@@ -106,6 +108,11 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
         {canToggle && (
           <Button size="sm" variant="ghost" icon={lesson.recordingEnabled ? CircleSlash : Mic} disabled={busy} onClick={() => onToggleRecording(!lesson.recordingEnabled)}>
             {lesson.recordingEnabled ? p.skip : p.record}
+          </Button>
+        )}
+        {removal && (
+          <Button size="sm" variant="ghost" icon={Trash2} disabled={busy} onClick={removal.onSelect}>
+            {removal.label}
           </Button>
         )}
         {lesson.lectureId && !future && (

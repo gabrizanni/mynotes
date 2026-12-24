@@ -13,7 +13,7 @@ import {
   applySaved,
   backgroundText,
   calendarProblem,
-  classifyImport,
+  continueWith,
   coursePayload,
   defaultCourse,
   defaultPeriod,
@@ -21,7 +21,6 @@ import {
   folderPreview,
   isRecordShortcut,
   keyIntent,
-  lectureIdFor,
   markStep,
   megabytes,
   micPhase,
@@ -31,12 +30,14 @@ import {
   prevStepId,
   readySummary,
   redirectFor,
+  resumeRecord,
   resumeStep,
   schedulePreview,
   segmentStates,
   setupView,
   shouldOpenOnboarding,
   signInPhase,
+  startCourse,
   stepState,
   validateCalendarUrl,
   validateCourse,
@@ -50,7 +51,7 @@ const labels = { goalLabel: (goal: string) => goal, goalsPrefix: "Goals:" };
 const statistics = { ...defaultCourse("en"), name: "Statistics" };
 
 function through(step: StepId, base: OnboardingRecord = EMPTY_RECORD): OnboardingRecord {
-  let record: OnboardingRecord = { ...base, language: "en", provider: "claude", course: statistics, style: DEFAULT_STYLE };
+  let record: OnboardingRecord = { ...base, language: "en", provider: "claude", studies: { background: "Economics", goals: [] }, course: statistics, style: DEFAULT_STYLE };
   for (const id of WELCOME_STEPS) {
     if (id === step) break;
     record = markStep(record, id, "done");
@@ -65,7 +66,7 @@ const status = (patch: Partial<SetupDetail>): SetupDetail => ({
   bytesDone: 212_000_000,
   bytesTotal: 300_000_000,
   lastDataAt: "2026-11-26T09:41:56Z",
-  error: null,
+  reason: null,
   overallDone: 624_000_000,
   overallTotal: 1_006_000_000,
   components: [],
@@ -81,8 +82,8 @@ describe("step machine", () => {
 
   it("moves forward and back through every step", () => {
     WELCOME_STEPS.forEach((id, index) => {
-      expect(nextStepId(id)).toBe(WELCOME_STEPS[index + 1] ?? null);
-      expect(prevStepId(id)).toBe(index === 0 ? null : WELCOME_STEPS[index - 1]);
+      expect(nextStepId(id, { course: statistics })).toBe(WELCOME_STEPS[index + 1] ?? null);
+      expect(prevStepId(id, { course: statistics })).toBe(index === 0 ? null : WELCOME_STEPS[index - 1]);
     });
   });
 
@@ -158,6 +159,7 @@ describe("resume", () => {
   it("redirects deep links that miss their prerequisites", () => {
     expect(redirectFor("sign-in", EMPTY_RECORD, NO_BACKEND, false)).toBe("language");
     expect(redirectFor("style", through("course"), NO_BACKEND, false)).toBeNull();
+    expect(redirectFor("style", EMPTY_RECORD, NO_BACKEND, true)).toBe("files");
     expect(redirectFor("files", { ...EMPTY_RECORD, provider: "claude" }, NO_BACKEND, false)).toBe("language");
     expect(redirectFor("files", EMPTY_RECORD, NO_BACKEND, true)).toBeNull();
     expect(redirectFor("language", EMPTY_RECORD, NO_BACKEND, false)).toBeNull();
@@ -201,6 +203,32 @@ describe("draft queue", () => {
     record = applySaved(record, course!, "STAT");
     record = { ...record, style: { ...DEFAULT_STYLE, detail: "detailed" } };
     expect(pendingOps(record, labels).find((op) => op.id === "course")).toMatchObject({ mode: "edit", code: "STAT" });
+  });
+
+  it("lets go of what was saved when the window opens again, and keeps what was not", () => {
+    const answers: OnboardingRecord = { ...through("files"), folder: { path: "/srv/Stat", reviewFirst: true } };
+    expect(resumeRecord(answers)).toEqual(answers);
+    const saved = pendingOps(answers, labels).reduce<OnboardingRecord>((record, op) => applySaved(record, op, "STAT"), answers);
+    const reopened = resumeRecord(saved);
+    expect(reopened).toMatchObject({ language: null, studies: null, course: null, style: null, courseCode: "STAT", folder: answers.folder, marks: saved.marks });
+    expect(pendingOps(reopened, labels)).toEqual([]);
+    expect(resumeStep(reopened, NO_BACKEND)).toBe("files");
+  });
+
+  it("goes on with a course that was there without saving anything, and starts another from nothing", () => {
+    const added = applySaved(through("ready"), pendingOps(through("ready"), labels).at(-1)!, "STAT");
+    const other = continueWith({ ...added, folder: { path: "/srv/Stat", reviewFirst: false } }, "MICRO");
+    expect(other).toMatchObject({ courseCode: "MICRO", course: null, style: null, folder: null });
+    expect(other.marks.files).toBeUndefined();
+    expect(pendingOps(other, labels).map((op) => op.id)).not.toContain("course");
+    const another = markStep(markStep({ ...startCourse(added, { ...statistics, name: "Law" }), style: DEFAULT_STYLE }, "course", "done"), "style", "done");
+    expect(pendingOps(another, labels).at(-1)).toMatchObject({ id: "course", mode: "add", code: null });
+  });
+
+  it("does not take a course that was there already for one it added", () => {
+    const record = through("files");
+    const existed = applySaved(record, pendingOps(record, labels).at(-1)!, "STAT", true);
+    expect(existed).toMatchObject({ courseCode: "STAT", course: null, style: null });
   });
 
   it("maps the style to backend fields", () => {
@@ -252,7 +280,7 @@ describe("setup progress", () => {
   });
 
   it("maps failed, paused, complete and idle", () => {
-    expect(setupView(status({ state: "failed", error: "Download interrupted" }), NOW)).toMatchObject({ phase: "failed", error: "Download interrupted" });
+    expect(setupView(status({ state: "failed", reason: "OFFLINE" }), NOW)).toMatchObject({ phase: "failed", reason: "OFFLINE" });
     expect(setupView(status({ state: "paused" }), NOW).phase).toBe("failed");
     expect(setupView(status({ state: "complete" }), NOW)).toMatchObject({ phase: "complete", percent: 100 });
     expect(setupView(status({ state: "idle" }), NOW).phase).toBe("idle");
@@ -383,14 +411,6 @@ describe("microphone, shortcut and first notes", () => {
     expect(isRecordShortcut({ altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, code: "KeyR" })).toBe(true);
     expect(isRecordShortcut({ altKey: true, shiftKey: false, ctrlKey: false, metaKey: false, code: "KeyR" })).toBe(false);
     expect(isRecordShortcut({ altKey: true, shiftKey: true, ctrlKey: true, metaKey: false, code: "KeyR" })).toBe(false);
-  });
-
-  it("classifies imports and builds lesson ids", () => {
-    expect(classifyImport("Lesson 1.m4a")).toBe("audio");
-    expect(classifyImport("lesson.TXT")).toBe("transcript");
-    expect(classifyImport("slides.pdf")).toBeNull();
-    expect(lectureIdFor("STAT")).toBe("STAT-L01");
-    expect(lectureIdFor("STAT", 12)).toBe("STAT-L12");
   });
 
   it("summarizes done and finish-later steps", () => {

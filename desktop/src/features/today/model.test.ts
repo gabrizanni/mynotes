@@ -96,8 +96,28 @@ describe("notes written anywhere", () => {
 
   it("close what an earlier attempt in this app left open", async () => {
     const reasons = (model: TodayModel) => model.needsYou.map((need) => need.reason);
-    expect(reasons(await withStat7({ in_course_word: false }, { fixtures: paused }))).toContain("notesPausedQuota");
-    expect(reasons(await withStat7(inWord, { fixtures: paused }))).not.toContain("notesPausedQuota");
+    expect(reasons(await withStat7({ in_course_word: false }, { fixtures: paused }))).toContain("notesStopped");
+    expect(reasons(await withStat7(inWord, { fixtures: paused }))).not.toContain("notesStopped");
+  });
+
+  it("say when an answer ended before the last lessons, until those are in the Word", async () => {
+    const short = run("COMPLETED", { finishedAt: Date.parse("2026-11-26T09:25:00Z") / 1000, exitCode: 0, params: { course: "STAT", lessons: "6,7" }, result: { exitCode: 0, data: { status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], unwritten: { "STAT-L07": "…" }, warnings: [{ code: "lesson_not_written", lecture_id: "STAT-L07", reason: "…" }] } } });
+    const need = (await withStat7({ in_course_word: false }, { fixtures: short })).needsYou.find(({ reason }) => reason === "notesStopped");
+    expect(need?.outcome?.short).toEqual({ written: 1, asked: 2, missing: [7] });
+    expect((await withStat7(inWord, { fixtures: short })).needsYou.map(({ reason }) => reason)).not.toContain("notesStopped");
+  });
+
+  it("of several lessons asked for together show the ones done, the one being written and the one that waits", async () => {
+    const library = libraryWith("generate", ({ lessons }) =>
+      lessons.splice(0, lessons.length, ...[6, 7, 8].map((number) => writtenFromText("STAT", number, number === 6 ? {} : { in_course_word: false, notes_updated_at: null, course_word: null }))),
+    );
+    const together = (more: Record<string, unknown>) => modelFor("generate", NOW, { fixtures: { ...library, "job.list": { jobs: [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "6,7,8" }, startedAt: Date.parse("2026-11-26T09:20:00Z") / 1000, ...more }] } } });
+    const running = await together({ state: "RUNNING", lastProgress: { stage: "GENERATING", lecture_id: "STAT-L07", position: 2, total: 3 } });
+    expect(running.notes.map((item) => [item.id, item.running, item.after?.lessonNumber ?? null])).toEqual([["STAT-L07", true, null], ["STAT-L08", true, 7], ["STAT-L06", false, null]]);
+    const stop = { code: "offline", next: "resume", cost: "several_requests", requests: 2, batch_id: "b7", lecture_id: "STAT-L07", lectures: ["STAT-L07", "STAT-L08"], written: ["STAT-L06"] };
+    const stopped = await together({ state: "FAILED", finishedAt: Date.parse("2026-11-26T09:35:00Z") / 1000, exitCode: 2, stop, result: { exitCode: 2, data: { status: "FAILED", stop } } });
+    expect(stopped.needsYou.filter(({ reason }) => reason === "notesStopped").map((need) => need.lesson.lessonNumber)).toEqual([7]);
+    expect(stopped.notes.map((item) => [item.id, item.chip.status])).toEqual([["STAT-L06", "COMPLETED"]]);
   });
 
   it("show while they are being written, transcript first", async () => {
@@ -174,7 +194,7 @@ describe("Today view-model", () => {
 
   it("lists what needs the student, most severe first, capped at five", async () => {
     const model = await modelFor("default", "2026-11-26T09:42:00Z");
-    expect(model.needsYou.map((item) => item.reason)).toEqual(["notesPausedQuota", "transcriptionToCheck"]);
+    expect(model.needsYou.map((item) => item.reason)).toEqual(["notesStopped", "transcriptionToCheck"]);
     expect(model.needsYouTotal).toBe(2);
     expect(model.setup.filter((item) => !item.done).map((item) => item.id)).toEqual(["profile"]);
   });

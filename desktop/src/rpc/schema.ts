@@ -160,7 +160,9 @@ export const queueJobSchema = z.looseObject({
   source_present: optBool,
   /** QUEUED · RUNNING · CANCELLING · COMPLETED · FAILED · INTERRUPTED · NEEDS_REVIEW · OUTDATED · WAITING */
   status: str,
+  /** Italian, ready to show, with an engine that gives `error_code` too (null when the sentence says it all); technical otherwise. */
   error: optStr,
+  error_code: optStr,
   phase: optStr,
   elapsed_seconds: optNum,
   actions: z.array(str).optional(),
@@ -180,6 +182,9 @@ export const queueStatusSchema = z.looseObject({
   activity_counts: z.record(str, z.number()).optional(),
   history_events: z.array(z.looseObject({ id: str })).optional(),
 });
+
+/** `message` is Italian, ready to show; `cause` is the stable code of a transcription that failed. */
+const recordingNotes = z.array(z.looseObject({ code: optStr, message: optStr, cause: optStr })).nullable().optional();
 
 export const libraryRecordingSchema = z.looseObject({
   id: str,
@@ -201,6 +206,9 @@ export const libraryRecordingSchema = z.looseObject({
   archive_status: optStr,
   /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
   actions: z.array(str).optional(),
+  warnings: recordingNotes,
+  /** Why it cannot be used yet. */
+  blocking_reasons: recordingNotes,
 });
 
 export const libraryTranscriptSchema = z.looseObject({
@@ -213,6 +221,24 @@ export const libraryTranscriptSchema = z.looseObject({
   lecture_id: optStr,
   created_at: str,
 });
+
+/**
+ * `library.importTranscript`: the text of the student's own file, copied into a lesson. `CONFLICT`: the
+ * lesson has another text (`existing`) or its notes (`in_course_word`), and nothing was written.
+ */
+export const transcriptImportSchema = z.looseObject({
+  status: str,
+  lecture_id: optStr,
+  duplicate: optBool,
+  existing: z.array(libraryTranscriptSchema).optional(),
+  in_course_word: optBool,
+  /** With `join`: the titles, in the order of the joined text. */
+  parts: z.array(str).optional(),
+  message: optStr,
+});
+
+/** `change`: new · changed · gone; `role: "transcript"` marks the text of the lesson. */
+const changedFiles = z.array(z.looseObject({ name: str, change: str, role: optStr })).nullable().optional();
 
 /** One row of the lesson registry (lesson_registry.snapshot). Dates and ids: rpc/lessons.ts. */
 export const libraryLessonSchema = z.looseObject({
@@ -252,6 +278,12 @@ export const libraryLessonSchema = z.looseObject({
   notes_updated_at: optStr,
   /** The course Word that has them; null while the file is not where MyNotes left it. */
   course_word: optStr,
+  /** The Word is gone, and MyNotes has what it takes to put it back (`course.restoreWord`). */
+  can_restore_word: optBool,
+  /** They were written before the files of the lesson changed: the same judgement as `rewritten` in a plan. */
+  notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
+  /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
+  notes_to_check: optBool,
 });
 
 export const librarySchema = z.looseObject({
@@ -313,7 +345,14 @@ export const setupStatusSchema = z.looseObject({
   bytesDone: optNum,
   bytesTotal: optNum,
   lastDataAt: optStr,
+  /** For the log: the screen says `reason` in the student's words. */
   error: optStr,
+  /** Why it is `idle` or `failed`: a refusal of `setup_run` or a code of `setup_runtime.py`. */
+  reason: optStr,
+  /** An update (`ENGINE_OUTDATED`): MyNotes on this computer, and the version this app needs. */
+  installed: optStr,
+  needed: optStr,
+  platform: optStr,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -339,10 +378,35 @@ export const batchStatusSchema = z.looseObject({
   warnings: z.array(z.unknown()).optional(),
 });
 
+const lectureIds = z.array(str).nullable().optional();
 /**
- * `notes --plan-only`: what is ready for these lessons, without writing anything. It does not say
- * whether a lesson has a transcript: the library does.
+ * What a request leaves out, the same in a plan and in the result of a run (docs/SERVE.md): what is in
+ * the Word already, what is there but is written again and why, and the answers that were already paid for.
  */
+const notesScope = {
+  requested_lectures: lectureIds,
+  already_in_word: lectureIds,
+  /** `reason` names the files in Italian; `files[].change`: new · changed · gone. */
+  rewritten: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, was: optStr, files: changedFiles })).nullable().optional(),
+  /** For the student to know before starting: `reason` in Italian. */
+  warnings: z.array(z.unknown()).nullable().optional(),
+  /** Left out too, though a file of theirs may say something else. `change`: unsure (no text to compare) · unreadable. */
+  not_compared: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional(),
+  /** `outdated`: written before the files of the lesson changed; paid for, so they go in the Word as they are. */
+  saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool, outdated: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional() })).nullable().optional(),
+  /** Lessons whose notes stop before the end of the lesson. `kept`: the course Word still has the fuller version of before. */
+  incomplete: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, next: optStr, cost: optStr, kept: optBool })).nullable().optional(),
+};
+/** The part of a run's answer that says what it did with each lesson. `reused`: nothing was written. */
+export const notesRunScopeSchema = z.looseObject({
+  ...notesScope,
+  lectures: lectureIds,
+  reused: optBool,
+  /** Lessons of the run that got no notes from it, with the reason: the agent left them out, or a newer run wrote them. */
+  unwritten: z.record(str, z.unknown()).nullable().optional(),
+});
+
+/** `notes --plan-only`: what is ready for these lessons, without writing anything. */
 export const notesPlanSchema = z.looseObject({
   /**
    * PLANNED; NEEDS_PREPARATION while the files of a lesson are not gathered yet, which is where
@@ -351,7 +415,15 @@ export const notesPlanSchema = z.looseObject({
   status: str,
   /** By lecture id, once gathered: `sources` maps each file's path (transcript included) to its hash. */
   sources: z.record(str, z.looseObject({ sources: z.record(str, str).optional() })).optional(),
-  lessons_needing_preparation: z.array(z.looseObject({ lecture_id: str, reason: optStr })).optional(),
+  /** `code` NOT_READ_YET means nothing to do; the others keep the notes from starting, and `reason` says why. */
+  lessons_needing_preparation: z
+    .array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, materials: z.array(str).nullable().optional(), personal_notes: optStr }))
+    .optional(),
+  ...notesScope,
+  /** What would write them: the saved settings, or those of the batch that is resumed. */
+  requested_model: z.looseObject({ provider: str, model: str, effort: optStr }).nullable().optional(),
+  /** How many times the run would call the agent: once for each lesson. An older engine does not say. */
+  requests: optNum,
 });
 
 /** `{exitCode, data}` of the command a job ran (`job.finished.result`, `Job.result`). */
@@ -376,12 +448,21 @@ export const jobRecordSchema = z.looseObject({
   lastProgress: z.looseObject({ stage: str }).nullable().optional(),
   cancelRequested: optBool,
   resumeHint: z.looseObject({ method: str, params: z.record(str, z.unknown()).optional() }).nullable().optional(),
+  stop: z.unknown().optional(),
 });
 
 /** What a job method answers at once: `{jobId, job}`. */
 export const jobRefSchema = z.looseObject({ jobId: str, job: jobRecordSchema.optional() });
 
 export const jobListSchema = z.looseObject({ jobs: z.array(jobRecordSchema) });
+
+/**
+ * Why a notes run stopped and what going on takes, in the engine's words (notes_outcome.py): `next` is
+ * resume · regenerate · wait, `cost` is free · one_request. A code nobody knows keeps its `message`.
+ */
+export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional(), can_restore: optBool, retry_at: optStr,
+  /** Of a request for several lessons: where it stopped, what it had already written, and what `next` costs for all of `lectures`. */
+  lecture_id: optStr, written: z.array(str).nullable().optional(), requests: optNum });
 
 /**
  * The app's view of a job, built from a record or the notifications by `toJob` (rpc/jobs.ts):
@@ -399,6 +480,8 @@ export const jobSchema = z.looseObject({
   startedAt: str,
   finishedAt: optStr,
   stageStartedAt: optStr,
+  /** The lesson being written now, of the ones asked for together. */
+  chain: z.object({ lectureId: str, position: z.number(), total: z.number() }).nullable().optional(),
   courseCode: optStr,
   lectureIds: z.array(str).optional(),
   batchId: optStr,
@@ -408,6 +491,14 @@ export const jobSchema = z.looseObject({
   /** The course Word the run put its notes in; none while they wait for approval. */
   word: optStr,
   result: z.looseObject({ status: str }).nullable().optional(),
+  /** Set by the engine for every notes run that did not finish. */
+  stop: notesStopSchema.nullable().optional(),
+  /** The command refused, before or instead of an answer: the engine's code and its sentence, in Italian. */
+  refusal: z.object({ code: str, message: str }).nullable().optional(),
+  /** What the method was asked, to ask it again. */
+  request: z.record(str, z.unknown()).optional(),
+  /** The Words changed on request since it ended (an undo, a restore): only the library tells what they have. */
+  settled: z.boolean().optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -463,7 +554,8 @@ export const modelCatalogSchema = z.looseObject({
 export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr, last_success_at: optStr });
 export const doctorReportSchema = z.looseObject({ ready: optBool, status: optStr, checks: z.record(str, doctorCheckSchema) });
 
-export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, course: z.looseObject({ code: str }).nullable().optional() });
+/** `EXISTS`: a course has this name already, and nothing was written; `code` and `name` are its own. */
+export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, name: optStr, course: z.looseObject({ code: str, name: optStr }).nullable().optional() });
 
 /** `course edit` prints a sentence, not JSON: the server answers `{exitCode: 0, data: null, text}`. */
 /** `data` is null, with the CLI's `text`, only for a save sent without `expectedRevision`. */
@@ -474,6 +566,9 @@ export const courseEditResultSchema = z.object({
 });
 
 /** `course link CODE PATH [--dry-run] --json` (course_links.link_course_folder): READY · LINKED · NEEDS_SELECTION. */
+/** Which Word the course uses once this folder is linked: RELINKED · IN_USE · NEEDS_SELECTION · MISSING · NOT_YET. `message` is ready to show, in Italian. */
+export const linkedWordSchema = z.looseObject({ status: str, path: optStr, previous: optStr, edited_since: optBool, also_here: z.array(str).nullable().optional(), message: optStr });
+
 export const courseLinkSchema = z.looseObject({
   status: str,
   course: optStr,
@@ -482,6 +577,7 @@ export const courseLinkSchema = z.looseObject({
   proposed_connections: z.record(str, str).nullable().optional(),
   note_files: notePair.nullable().optional(),
   proposed_files: notePair.nullable().optional(),
+  course_word: linkedWordSchema.nullable().optional(),
   ambiguities: z.record(str, z.array(str)).nullable().optional(),
   inventory: z
     .looseObject({ resolved_folder: optStr, file_counts: z.record(str, z.number()).optional(), files: z.record(str, z.array(str)).optional() })
@@ -604,16 +700,19 @@ export const audioImportSchema = z.looseObject({
 });
 
 /** The fields `update` changes (lesson_registry.update_lesson); dates carry their offset. */
-export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), date: str.optional(), end: str.optional(), number: z.number().int().optional() });
+export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), date: str.optional(), end: str.optional(), course: str.optional(), number: z.number().int().optional() });
 
 /**
  * `transcription-queue lesson-edit` request; every `id` and `target` is a registry id.
  * `update` is asked twice with the same `patch`: `preview: true` answers with the consequences and
- * a `token`, then the token saves. `rename_paths` picks files from the preview's `renames`.
+ * a `token`, then the token saves. `rename_paths` picks files from the preview's `renames`; a number
+ * another lesson has is a CONFLICT, unless `conflict: "swap"` gives that lesson the old one.
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), rename_paths: z.array(str).optional() }),
-  z.strictObject({ action: z.enum(["hide", "restore"]), id: str }),
+  z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
+  z.strictObject({ action: z.enum(["hide", "restore", "inventory"]), id: str }),
+  /** `files`: exactly what `inventory` lists. The app only deletes a lesson that has none. */
+  z.strictObject({ action: z.literal("delete"), id: str, files: z.array(str) }),
   z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),
   /** Confirms the lesson's files after a new number (`revision_required`), by one of its own. */
   z
@@ -632,6 +731,7 @@ export const lessonEditResultSchema = z.looseObject({
   /** The lessons the edit touches, as they are now: only the edited one, unless it swaps or merges. */
   affected: z.array(libraryLessonSchema).optional(),
   renames: z.array(lessonRenameSchema).optional(),
+  files: z.array(str).optional(),
   conflicts: z.array(libraryLessonSchema).optional(),
 });
 
@@ -653,6 +753,12 @@ export const transcriptTextSchema = z.looseObject({
 // notes history (publication.py: `history`, `undo`, `restore`, `publish`)
 // ---------------------------------------------------------------------------------------------
 
+/** `course.restoreWord` (course_restore.py). `message` says it all, in Italian; `not_restored`: lessons that nothing was kept of. */
+/** `config restore`: `RESTORED` from the last copy, `RESET` to new settings, `ALREADY_FINE`. */
+export const settingsRestoreSchema = z.looseObject({ status: str, message: optStr, saved_at: optStr, damaged_file: optStr });
+
+export const wordRestoreSchema = z.looseObject({ status: str, message: optStr, output: optStr, copy_date: optStr, lectures: lectureIds, added: lectureIds, not_restored: lectureIds });
+
 /** One cumulative-Word backup (`mynotes history CODE`). `reason`: "before STAT-L06 publication". */
 export const notesBackupSchema = z.looseObject({
   backup_id: str,
@@ -670,6 +776,8 @@ export const notesUndoSchema = z.looseObject({
   course: optStr,
   lecture_id: optStr,
   output: optStr,
+  /** False when the Word was made by the update that was undone: the file is gone with it. */
+  output_exists: optBool,
   message: optStr,
   pre_restore_backup: z.unknown().optional(),
 });
@@ -835,11 +943,14 @@ export const methods = {
   // setup (desktop installer), doctor, providers, configuration
   "setup.status": { params: none, result: setupStatusSchema },
   /** The shell's `setup_run` (src/rpc/setup.ts): answers the first status, then `setup://progress`. */
-  "setup.run": { params: z.object({ provider: providerIdSchema, workspace: str.min(1).optional() }), result: setupStatusSchema },
+  "setup.run": { params: z.object({ provider: providerIdSchema.optional(), workspace: str.min(1).optional() }), result: setupStatusSchema },
   "doctor.get": { params: z.object({ provider: providerIdSchema.optional(), refresh: z.boolean().optional() }).optional(), result: cli(doctorSchema) },
   "provider.status": { params: z.object({ provider: str }), result: cli(providerStatusSchema) },
   "provider.login": { params: z.object({ provider: providerIdSchema }), result: jobRefSchema },
   "config.get": { params: none, result: cli(configSchema) },
+  "config.restore": { params: none, result: cli(settingsRestoreSchema) },
+  /** Only in place of a work folder that is gone: one that is there is not changed. */
+  "workspace.create": { params: none, result: cli(z.looseObject({}).nullable()) },
   "profile.save": { params: z.union([z.object({ background: str }), z.object({ skip: z.literal(true) })]), result: cli(anyObject) },
   "preferences.get": { params: none, result: cli(modelPreferencesSchema) },
   "preferences.saveModels": {
@@ -854,7 +965,7 @@ export const methods = {
     result: cli(modelPreferencesSchema),
   },
   "models.catalog": { params: z.object({ provider: str, saved: str.optional(), savedEffort: str.optional() }), result: cli(modelCatalogSchema) },
-  /** `models --refresh`: a job; read the refreshed list with `models.catalog` once it ends. */
+  /** `models --refresh`: a job that answers with the list just read; a later `models.catalog` calls it saved. */
   "models.refresh": { params: z.object({ provider: str, saved: str.optional(), savedEffort: str.optional() }), result: jobRefSchema },
 
   // courses and style
@@ -872,6 +983,8 @@ export const methods = {
   },
   /** `course edit CODE --file`: the course record to save (merged into the saved one). */
   "course.edit": { params: z.object({ code: str, course: z.record(str, z.unknown()), expectedRevision: str.optional() }), result: courseEditResultSchema },
+  /** Puts back a course Word that is gone, from the copies and notes MyNotes kept: never over a file, never a request to the agent. */
+  "course.restoreWord": { params: z.object({ code: str }), result: jobRefSchema },
   "course.link": {
     params: z.object({
       code: str,
@@ -944,6 +1057,14 @@ export const methods = {
   "library.list": { params: libraryQuery, result: cli(librarySchema) },
   "library.inspectAudio": { params: z.object({ paths: z.array(str).min(1).max(100) }), result: cli(z.looseObject({ status: str, files: z.array(audioInspectionSchema) })) },
   "library.importAudio": { params: z.object({ items: z.array(audioImportItemSchema).min(1).max(100) }), result: cli(audioImportSchema) },
+  /** Without a course the text waits in the library; `replace`: the student wants this one instead of what is there; `join`: it is the next part of the same lesson. */
+  "library.importTranscript": {
+    params: z
+      .object({ path: str, course: str.optional(), lesson: z.number().int().min(1).max(999).optional(), replace: z.boolean().optional(), join: z.boolean().optional() })
+      .refine((value) => value.lesson === undefined || value.course !== undefined, { message: "A lesson number needs its course" })
+      .refine((value) => !(value.join && value.replace), { message: "Join the texts or replace the old one" }),
+    result: cli(transcriptImportSchema),
+  },
   "library.verify": { params: none, result: cli(okSchema) },
   "library.associate": { params: z.object({ recordingId: str, course: str, lesson: z.number().int().optional() }), result: cli(okSchema) },
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
@@ -1018,7 +1139,9 @@ export const jobResults = {
   "capture.sync": cli(okSchema),
   "capture.enable": cli(okSchema),
   "capture.disable": cli(okSchema),
+  "course.restoreWord": cli(wordRestoreSchema),
   "library.download": cli(okSchema),
+  "models.refresh": cli(modelCatalogSchema),
   "notes.publish": cli(notesPublishSchema),
 } as const;
 
@@ -1041,7 +1164,7 @@ export const notifications = {
   "provider.authChanged": z.looseObject({ provider: str, jobId: optStr, status: providerStatusSchema }),
   "job.started": z.looseObject({ jobId: str, method: str, params: z.record(str, z.unknown()).nullable().optional(), pid: optNum }),
   /** One stderr JSON line with a `stage` (notes, lesson process), or the ASR status for transcription. */
-  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr }),
+  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr, batch_id: optStr, lecture_id: optStr, position: optNum, total: optNum }),
   "job.output": z.looseObject({ jobId: str, stream: str, text: str }),
   "job.finished": z.looseObject({
     jobId: str,
@@ -1051,6 +1174,7 @@ export const notifications = {
     result: jobResultSchema.nullable().optional(),
     error: z.unknown().optional(),
     resumeHint: z.looseObject({ method: str, params: z.record(str, z.unknown()).optional() }).nullable().optional(),
+    stop: z.unknown().optional(),
   }),
   ...assistantNotifications,
 } as const;
@@ -1069,10 +1193,14 @@ export type QueueJobAction = z.output<typeof queueJobActionSchema>;
 export type Library = z.output<typeof librarySchema>;
 export type LibraryLesson = z.output<typeof libraryLessonSchema>;
 export type LibraryRecording = z.output<typeof libraryRecordingSchema>;
+export type SettingsRestore = z.output<typeof settingsRestoreSchema>;
+export type WordRestore = z.output<typeof wordRestoreSchema>;
+export type TranscriptImport = z.output<typeof transcriptImportSchema>;
 export type LibraryTranscript = z.output<typeof libraryTranscriptSchema>;
 export type Config = z.output<typeof configSchema>;
 export type Job = z.output<typeof jobSchema>;
 export type JobRecord = z.output<typeof jobRecordSchema>;
+export type NotesStop = z.output<typeof notesStopSchema>;
 export type SetupStatus = z.output<typeof setupStatusSchema>;
 export type NotesQuality = z.output<typeof qualitySchema>;
 export type LessonPatch = z.input<typeof lessonPatchSchema>;

@@ -72,11 +72,13 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("capture.test", Lane::Slow),
     ("capture.unsubscribe", Lane::Slow),
     ("config.get", Lane::Fast),
+    ("config.restore", Lane::Slow),
     ("course.add", Lane::Slow),
     ("course.deferContext", Lane::Slow),
     ("course.edit", Lane::Slow),
     ("course.link", Lane::Slow),
     ("course.pending", Lane::Fast),
+    ("course.restoreWord", Lane::Job),
     ("doctor.get", Lane::Slow),
     ("job.cancel", Lane::Server),
     ("job.get", Lane::Server),
@@ -92,6 +94,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("library.finish", Lane::Slow),
     ("library.folder", Lane::Slow),
     ("library.importAudio", Lane::Slow),
+    ("library.importTranscript", Lane::Slow),
     ("library.inspectAudio", Lane::Slow),
     ("library.lessons", Lane::Fast),
     ("library.list", Lane::Fast),
@@ -149,6 +152,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("watch.subscribe", Lane::Server),
     ("watch.unsubscribe", Lane::Server),
     ("word.verifyRenderer", Lane::Job),
+    ("workspace.create", Lane::Slow),
 ];
 
 /// Lane of a protocol-1 method, `None` when the server does not know it.

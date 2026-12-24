@@ -4,11 +4,13 @@
  *
  * - `watch.subscribe` answers `{topics, snapshots: {<topic>: {topic, hash, data}}}` and every
  *   `<topic>.changed` is such a snapshot; `data` is null (with `error`) when the server could
- *   not compute it, which leaves the store as it was.
+ *   not compute it, which leaves the store as it was. When that is because MyNotes cannot work,
+ *   the app says so; the first topic that answers again takes it back (slices/workspace.ts).
  * - When the shell reports `backend://status` → `ready` with a new generation (first start, or
  *   a restart of `mynotes serve`), the store reads every snapshot and the job list again: the
  *   server lost nothing on disk, but notifications sent while it was down never arrived.
  */
+import type { Job } from "../rpc";
 import { onBackendStatus, type BackendStatus } from "../rpc/native";
 import { isTauriRuntime } from "../rpc/transports/tauri";
 import type { AppStore } from "./app";
@@ -20,15 +22,29 @@ export interface SyncOptions {
 
 const TOPICS = ["capture", "queue", "library", "config"] as const;
 
-export function startSync({ rpc, actions }: AppStore, options: SyncOptions = {}): () => void {
+const wroteToWord = (job: Job | undefined): boolean => job !== undefined && ["notes", "lesson", "publish"].includes(job.kind);
+
+export function startSync({ store, rpc, actions }: AppStore, options: SyncOptions = {}): () => void {
+  const take = <T>(snapshot: { data: T | null; error?: unknown } | undefined, apply: (data: T) => void) => {
+    if (snapshot?.data) {
+      apply(snapshot.data);
+      // Perhaps read just before the trouble: MyNotes is asked again.
+      if (store.getState().workspace.trouble) void actions.workspace.check();
+    } else if (snapshot?.error) actions.workspace.report(snapshot.error);
+  };
   const unsubscribers = [
-    rpc.on("capture.changed", ({ data }) => data && actions.capture.apply(data)),
-    rpc.on("queue.changed", ({ data }) => data && actions.queue.apply(data)),
-    rpc.on("library.changed", ({ data }) => data && actions.library.apply(data)),
-    rpc.on("config.changed", ({ data }) => data && actions.config.apply(data)),
+    rpc.on("capture.changed", (snapshot) => take(snapshot, actions.capture.apply)),
+    rpc.on("queue.changed", (snapshot) => take(snapshot, actions.queue.apply)),
+    rpc.on("library.changed", (snapshot) => take(snapshot, actions.library.apply)),
+    rpc.on("config.changed", (snapshot) => take(snapshot, actions.config.apply)),
     rpc.on("job.started", (event) => actions.jobs.started(event)),
     rpc.on("job.progress", (event) => actions.jobs.progress(event)),
-    rpc.on("job.finished", (event) => actions.jobs.finished(event)),
+    rpc.on("job.finished", (event) => {
+      actions.jobs.finished(event);
+      actions.workspace.report(event.error);
+      // The Word may have changed: every screen says what is in it now, without waiting for `library.changed`.
+      if (wroteToWord(store.getState().jobs.byId[event.jobId])) void actions.library.refresh();
+    }),
   ];
 
   const subscribe = async () => {
@@ -39,10 +55,10 @@ export function startSync({ rpc, actions }: AppStore, options: SyncOptions = {})
     }
     try {
       const { snapshots } = await rpc.call("watch.subscribe", { topics: [...TOPICS] });
-      if (snapshots.capture?.data) actions.capture.apply(snapshots.capture.data);
-      if (snapshots.queue?.data) actions.queue.apply(snapshots.queue.data);
-      if (snapshots.library?.data) actions.library.apply(snapshots.library.data);
-      if (snapshots.config?.data) actions.config.apply(snapshots.config.data);
+      take(snapshots.capture, actions.capture.apply);
+      take(snapshots.queue, actions.queue.apply);
+      take(snapshots.library, actions.library.apply);
+      take(snapshots.config, actions.config.apply);
     } catch {
       await Promise.all([actions.capture.refresh(), actions.queue.refresh(), actions.library.refresh(), actions.config.refresh()]);
     }
