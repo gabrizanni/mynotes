@@ -12,6 +12,7 @@ import time
 
 import pytest
 
+from mynotes import serve
 from mynotes.serve import Server
 
 HOLD_SECONDS = 30
@@ -146,3 +147,33 @@ def test_close_answers_a_waiting_job_wait(tmp_path, monkeypatch):
     server.close()
     assert time.monotonic() - begun < ANSWER_SECONDS
     assert output.answer(1, 0)["result"]["state"] == "RUNNING"
+
+
+def test_an_answer_is_always_a_line_that_the_client_can_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    output = Output()
+    server = Server(str(tmp_path / "workspace"), None, output)
+    lines = []
+    output.write = lambda data: lines.append(data)
+    server.send({"jsonrpc": "2.0", "id": 1, "result": {"duration": float("nan"), "name": "L\udce9zione"}})
+    assert json.loads(lines[0], parse_constant=pytest.fail)["result"] == {"duration": None, "name": "L?zione"}
+    server.send({"jsonrpc": "2.0", "id": 2, "result": "x" * serve.MAX_MESSAGE_BYTES})
+    refused = json.loads(lines[1])  # The app drops a longer line, and its call would wait for the timeout.
+    assert refused["id"] == 2 and refused["error"]["data"]["code"] == "ANSWER_TOO_LARGE"
+    server.close()
+
+
+def test_a_window_that_no_longer_reads_does_not_keep_the_queue_going(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    output = Output()
+    server = Server(str(tmp_path / "workspace"), None, output)
+    server.lease.open()
+    server.watcher.subscribe(["config"])
+
+    def closed(_data):
+        raise BrokenPipeError
+
+    output.write = closed
+    request(server, 1, "system.ping")
+    assert server.lease.session is None and server.lease.stop.is_set() and server.watcher.stopping.is_set()
+    server.close()

@@ -44,11 +44,33 @@ SERVER_METHODS: dict[str, dict] = {
     "watch.subscribe": {"params": {"topics": "string[]"}, "summary": "Current snapshots, then <topic>.changed notifications."},
     "watch.unsubscribe": {"params": {"topics": "string[]"}, "summary": "Stop notifications for topics."},
     "watch.snapshot": {"params": {"topic": "string", "fresh": "boolean"}, "summary": "Cached snapshot of one topic."},
-    "job.list": {"params": {"limit": "integer"}, "summary": "Jobs of this workspace, newest first."},
+    "job.list": {"params": {"limit": "integer"}, "summary": "Jobs of this workspace, the running ones first, then the newest."},
     "job.get": {"params": {"jobId": "string"}, "summary": "One job's state and result."},
     "job.wait": {"params": {"jobId": "string", "timeoutSeconds": "number"}, "summary": "Return when the job ends or the timeout passes."},
     "job.cancel": {"params": {"jobId": "string", "force": "boolean"}, "summary": "Interrupt, terminate, then kill the job."},
 }
+
+
+def _refuse_constant(name: str) -> None:
+    raise ValueError(f"{name} is not JSON")
+
+
+def read_message(line: bytes) -> Any:
+    """One line of the client. ValueError or RecursionError: it is not JSON that an answer could repeat."""
+    message = json.loads(line.decode("utf-8"), parse_constant=_refuse_constant)
+    if b"\\u" in line:  # Half of an emoji (`\\ud83d` alone) cannot be written to a file, a command or the answer.
+        json.dumps(message, ensure_ascii=False).encode("utf-8")
+    return message
+
+
+def write_message(message: dict) -> bytes:
+    """One line for the client. A NaN that a command printed becomes null: no JSON parser would read the line."""
+    try:
+        text = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except ValueError:
+        clean = json.loads(json.dumps(message), parse_constant=lambda _name: None)
+        text = json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+    return (text + "\n").encode("utf-8", errors="replace")
 
 
 def method_table() -> list[dict]:
@@ -83,13 +105,23 @@ class Server:
 
     # Output --------------------------------------------------------------
     def send(self, message: dict) -> None:
-        data = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        with self.send_lock:
-            try:
+        data = write_message(message)
+        if len(data) > MAX_MESSAGE_BYTES + 1 and "id" in message:  # The client would drop the line and wait for its timeout.
+            data = write_message({"jsonrpc": "2.0", "id": message["id"], "error": RpcError(
+                INTERNAL_ERROR, "La risposta è troppo grande per essere mostrata. Non è andato perso nulla.",
+                {"exitCode": 2, "code": "ANSWER_TOO_LARGE"}).payload()})
+        try:
+            with self.send_lock:
                 self.rpc_out.write(data)
                 self.rpc_out.flush()
-            except (BrokenPipeError, OSError, ValueError):
-                self.shutting_down.set()
+        except (OSError, ValueError):
+            self._output_lost()
+
+    def _output_lost(self) -> None:
+        """Nobody reads the answers: the window is gone. The reading thread may wait long for the end of stdin."""
+        self.shutting_down.set()
+        self.lease.close(release=False)  # Otherwise the queue would go on for a window that is not there.
+        self.watcher.stop()
 
     def notify(self, method: str, params: dict) -> None:
         with self.counter_lock:
@@ -129,21 +161,22 @@ class Server:
 
     def handle(self, line: bytes) -> None:
         try:
-            message = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+            message = read_message(line)
+        except (ValueError, RecursionError):
             self._error(None, RpcError(PARSE_ERROR, "Invalid JSON"))
             return
         if isinstance(message, list):
             self._error(None, RpcError(INVALID_REQUEST, "Batch requests are not supported"))
             return
-        identifier = message.get("id") if isinstance(message, dict) else None
+        given = message.get("id") if isinstance(message, dict) else None
+        identifier = given if isinstance(given, (str, int)) and not isinstance(given, bool) else None
         if (not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str)
-                or not isinstance(identifier, (str, int, type(None))) or isinstance(identifier, bool)):
-            self._error(identifier if isinstance(identifier, (str, int)) else None, RpcError(INVALID_REQUEST, "Invalid request"))
+                or identifier is None and given is not None):
+            self._error(identifier, RpcError(INVALID_REQUEST, "Invalid request"))
             return
         method, params = message["method"], message.get("params", {})
         if "id" not in message:
-            if method == "$/cancelRequest" and isinstance(params, dict):
+            if method == "$/cancelRequest" and isinstance(params, dict) and isinstance(params.get("id"), (str, int)):
                 self._cancel(params.get("id"))
             return  # Other client notifications are ignored.
         if identifier is None:
@@ -151,6 +184,9 @@ class Server:
             return
         with self.counter_lock:
             self.counters["requests"] += 1
+        if params is not None and not isinstance(params, dict):
+            self._error(identifier, RpcError(INVALID_PARAMS, "Parameters must be a JSON object"))
+            return
         if not method.startswith("system."):
             self.watcher.activity()  # A user action usually changes files soon.
         if method == "system.shutdown":
@@ -186,8 +222,6 @@ class Server:
         spec = BY_NAME.get(method)
         if spec is None:
             raise RpcError(METHOD_NOT_FOUND, f"Unknown method: {method}")
-        if not isinstance(params, dict) and params is not None:
-            raise RpcError(INVALID_PARAMS, "Parameters must be a JSON object")
         return lane(spec, params or {})
 
     def _cancel(self, identifier: Any) -> None:
@@ -221,12 +255,9 @@ class Server:
     # Dispatch ------------------------------------------------------------
     def dispatch(self, method: str, params: Any) -> Any:
         if method in SERVER_METHODS:
-            params = params or {}
-            if not isinstance(params, dict):
-                raise RpcError(INVALID_PARAMS, "Parameters must be a JSON object")
-            return getattr(self, "m_" + method.replace(".", "_"))(params)
+            return getattr(self, "m_" + method.replace(".", "_"))(params or {})
         spec = BY_NAME.get(method)
-        if (spec is None or spec.workspace) and method not in {"doctor.get", "workspace.create"}:
+        if (spec is None or spec.workspace or spec.lane == "job") and method not in {"doctor.get", "workspace.create"}:
             self._require_workspace()  # Before a request file, a job or a reply creates the folder again.
         if method in ASSISTANT_METHODS:
             return self.assistant.dispatch(method, params)
@@ -386,7 +417,7 @@ class Server:
 
     def m_watch_snapshot(self, params: dict) -> dict:
         topic = params.get("topic")
-        if topic not in self.watcher.topics:
+        if not isinstance(topic, str) or topic not in self.watcher.topics:
             raise RpcError(INVALID_PARAMS, "Unknown topic", {"topics": sorted(self.watcher.topics)})
         return self.watcher.snapshot(topic, force=params.get("fresh") is True)
 
