@@ -55,7 +55,8 @@ export const lesson: Messages["lesson"] = {
     move: "Sposta qui",
     moveError: "La registrazione non è stata spostata: è ancora dov'era. Se è in corso la trascrizione, attendi che finisca e riprova.",
     notAudio: "MyNotes non può leggere quel file come audio. Scegli un file M4A, MP3, WAV o CAF.",
-    error: "La registrazione non è stata collegata. Il tuo file è intatto. Controlla che sia scaricato; se l'hai appena salvato, attendi due minuti e riprova.",
+    error: "La registrazione non è stata collegata. Il tuo file è intatto. Riprova.",
+    refused: (name: string, why: string) => `${name} non è stato collegato. ${why}`,
   },
   remove: {
     title: "Rimuovere questa lezione?",

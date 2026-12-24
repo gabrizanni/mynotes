@@ -69,6 +69,7 @@ export const library: Messages["library"] = {
     dropBody: "M4A, MP3, WAV o CAF.",
     checking: (n: number) => plural("it", n, { one: "Verifica di 1 file…", other: `Verifica di ${n} file…` }),
     reviewBody: "Scegli dove va ogni registrazione. Puoi cambiarlo dopo.",
+    justSaved: "Per un file appena salvato può volerci qualche secondo.",
     importingBody: "Copia nella cartella MyNotes in corso. Puoi chiudere questa finestra: la copia continua e un avviso ti dice quando è finita.",
     keepWorking: "Continua a lavorare",
     refusedTitle: (n: number) => plural("it", n, { one: "1 file non si può importare", other: `${n} file non si possono importare` }),

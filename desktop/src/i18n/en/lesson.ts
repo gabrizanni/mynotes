@@ -53,7 +53,8 @@ export const lesson = {
     move: "Move here",
     moveError: "The recording couldn't be moved. It is still where it was. If it is being transcribed, wait for that to finish, then try again.",
     notAudio: "MyNotes can't read that file as audio. Choose an M4A, MP3, WAV or CAF file.",
-    error: "The recording couldn't be linked. Your file is untouched. Check that it's fully downloaded; if you just saved it, wait two minutes, then try again.",
+    error: "The recording couldn't be linked. Your file is untouched. Try again.",
+    refused: (name: string, why: string) => `${name} wasn't linked. ${why}`,
   },
   remove: {
     title: "Remove this lesson?",

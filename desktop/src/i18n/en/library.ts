@@ -67,6 +67,7 @@ export const library = {
     dropBody: "M4A, MP3, WAV or CAF.",
     checking: (n: number) => plural("en", n, { one: "Checking 1 file…", other: `Checking ${n} files…` }),
     reviewBody: "Choose where each recording goes. You can change it later.",
+    justSaved: "A file saved a moment ago can take a few seconds.",
     importingBody: "Copying into your MyNotes folder. You can close this window: the copy goes on, and a notice tells you when it's done.",
     keepWorking: "Keep working",
     refusedTitle: (n: number) => plural("en", n, { one: "1 file can't be imported", other: `${n} files can't be imported` }),

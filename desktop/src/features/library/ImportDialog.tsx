@@ -135,9 +135,10 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
         <PathDropZone title={l.dropTitle} body={l.dropBody} multiple extensions={extensions} onPaths={(paths) => void inspect(paths)} />
       )}
       {step.kind === "checking" && (
-        <p className={styles.checking} role="status" aria-busy="true">
-          {l.checking(step.count)}
-        </p>
+        <div className={styles.checking} role="status" aria-busy="true">
+          <p>{l.checking(step.count)}</p>
+          <p>{l.justSaved}</p>
+        </div>
       )}
       {rows.length > 0 && (
         <ul className={styles.importList} role="list">
