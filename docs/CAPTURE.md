@@ -212,11 +212,15 @@ original into `processate`. Normalized audio, JSON, caches and logs remain priva
 Export/archive failures can be retried without running speech recognition again.
 
 Sleep/termination closes the current segment and preserves the attempt. A wake
-within the window can resume the same unambiguous interrupted attempt; the result
-is marked partial because of its gap. Startup reconciles stale in-progress state.
+within the window resumes the latest interrupted attempt with the same times; the result
+is marked partial because of its gap. A recorder that stops mid-lesson (headphones
+unplugged, device changed) or does not start is retried, on macOS and Linux, until the
+lesson ends and continues in the same attempt; a microphone permission that was refused is retried when it is
+granted. Startup reconciles stale in-progress state.
 Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
-Missing/corrupt segments fail export, with staged audio retained for inspection.
+Missing/corrupt segments fail the export of a recording reported as complete. In an
+attempt already marked partial they are left in staging and the readable audio is saved.
 Staged data is not automatically deleted in this version.
 
 The Mac must be awake at the recording time; lid closure and power-off prevent
