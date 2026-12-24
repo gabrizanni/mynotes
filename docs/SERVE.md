@@ -403,6 +403,8 @@ for a lesson (a new computer, a Word that was there already), `reason` in
 goes in the lesson's own Word. This row is there with `regenerate` too. The
 result then has the warning `personal_edits_kept`. To have the new version in the
 course Word, the student deletes the old lesson from it and asks again, for free.
+The same holds when the hidden marks of a lesson are repeated or missing, for example
+after copying the lesson twice (`publication.conflicts` then has the code `marks`).
 
 An agent can end as if it had finished after the first topic. MyNotes sees it from
 the structure of the notes, never from the length: neither questions nor recap,
