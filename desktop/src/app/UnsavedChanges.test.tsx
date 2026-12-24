@@ -57,10 +57,19 @@ describe("leaving with changes not saved", () => {
     dialog = await screen.findByRole("alertdialog");
     await page.user.click(within(dialog).getByRole("button", { name: "Save and leave" }));
     await waitFor(() => expect(page.route()).toMatchObject({ tab: "files" }));
-    expect(page.sent("style.edit")).toEqual([{ course: "STAT", style: { writing_style: "concise" } }]);
+    expect(page.sent("course.edit")).toEqual([{ code: "STAT", course: { style: { writing_style: "concise" } }, expectedRevision: expect.any(String) as string }]);
     // Nothing holds the next page.
     follow("Lessons");
     expect(page.route()).toMatchObject({ tab: "lessons" });
+  });
+
+  it("counts the student's own words about the style", async () => {
+    const page = await open(STYLE);
+    await page.user.type(await screen.findByLabelText(/^In your own words/), "- few lists");
+    follow("Files");
+    await page.user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save and leave" }));
+    await waitFor(() => expect(page.route()).toMatchObject({ tab: "files" }));
+    expect(page.sent("course.edit")).toHaveLength(1);
   });
 
   it("leaves without saving only when told to", async () => {
@@ -70,12 +79,12 @@ describe("leaving with changes not saved", () => {
     expect(page.route()).toEqual(STYLE);
     await page.user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Leave without saving" }));
     expect(page.route()).toEqual({ name: "courses" });
-    expect(page.sent("style.edit")).toEqual([]);
+    expect(page.sent("course.edit")).toEqual([]);
   });
 
   it("stays when the save fails, with the reason in sight", async () => {
     const page = await open(STYLE, {
-      "style.edit": () => {
+      "course.edit": () => {
         throw new Error("disk full");
       },
     });
@@ -90,7 +99,7 @@ describe("leaving with changes not saved", () => {
 
   it("does the same for the profile of the course and for Settings", async () => {
     const page = await open({ name: "course", code: "STAT", tab: "profile" });
-    await page.user.type(await screen.findByLabelText(/^Anything else/), " And tables.");
+    await page.user.type(await screen.findByLabelText(/^What is the course like/), " And tables.");
     act(() => page.app.actions.ui.navigate({ name: "settings", section: "profile" }));
     await page.user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save and leave" }));
     await waitFor(() => expect(page.route()).toEqual({ name: "settings", section: "profile" }));
