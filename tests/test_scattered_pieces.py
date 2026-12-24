@@ -5,6 +5,7 @@ One case is one row. Everything goes through the methods of `mynotes serve` (see
 import json
 import os
 import shutil
+import sqlite3
 import textwrap
 from pathlib import Path
 
@@ -1145,6 +1146,57 @@ def test_two_copies_of_a_text_are_one_text(student, same):
     assert student.lesson(course, 2)['revision_required'] != same
     done = student.notes(course, 2)
     assert (done.code == 0) == same and len(student.writer.requests) == int(same)
+
+
+# --- Slides that say nothing, or that two lessons share ------------------------------------------
+
+def pictures(folder):
+    """A slide with words, one with only a picture and an empty one."""
+    from io import BytesIO
+    from PIL import Image
+    from pptx import Presentation
+    deck, image = Presentation(), BytesIO()
+    first = deck.slides.add_slide(deck.slide_layouts[1])
+    first.shapes.title.text, first.placeholders[1].text = 'Scorta di sicurezza', 'SLIDEONE'
+    Image.new('RGB', (60, 40), 'red').save(image, 'PNG')
+    deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_picture(image, 0, 0, 4000000)
+    deck.slides.add_slide(deck.slide_layouts[6])
+    deck.save(folder / 'Lezione 3.pptx')
+
+
+def with_blank_page(folder):
+    path = folder / 'Lezione 3.pdf'
+    write_pdf(path, 'La scorta di sicurezza SLIDEONE', 'QQQQ', 'Il lotto economico SLIDETWO')
+    path.write_bytes(path.read_bytes().replace(b'(QQQQ) Tj', b'(    ) Tj'))
+
+
+@pytest.mark.parametrize('write,unseen', [(pictures, True), (with_blank_page, False)], ids=['a picture and an empty slide', 'an empty page'])
+def test_a_slide_without_words_never_stops_the_lesson(student, monkeypatch, write, unseen):
+    from mynotes import extraction
+    def no_office(*_): raise extraction.ExtractionError('LibreOffice is not installed')
+    monkeypatch.setattr(extraction, '_render_pptx_as_pdf', no_office)
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    write(student.folder(course, 'materials'))
+    done = student.notes(course, 3)
+    text = section(done.word, f'{course}-L03')
+    assert done.code == 0 and 'TEXTONE' in text and 'SLIDEONE' in text
+    said = [row['reason'] for row in done.data['warnings'] if row['code'] == 'slide_not_seen']
+    assert len(said) == unseen and all(plain(row) and 'Lezione 3.pptx p. 2' in row and 'LibreOffice' in row for row in said)
+
+
+def test_two_lessons_with_the_same_slides_are_both_written(student):
+    course = two_texts(student)
+    folder = student.folder(course, 'materials')
+    deck(ONE)(folder)
+    student.notes(course, 3)
+    shutil.copy(folder / 'Lezione 3.pptx', folder / 'Lezione 4.pptx')
+    with sqlite3.connect(student.workspace.database_path) as db:  # Lesson 3 was prepared again and not written since.
+        db.execute("UPDATE candidate_runs SET status='CANDIDATE_READY'")
+    done = student.notes(course, 4)
+    assert done.code == 0 and 'TEXT4X' in section(done.word, f'{course}-L04')
+    said, = [row['reason'] for row in done.data['warnings'] if row['code'] == 'earlier_lesson_unread']
+    assert plain(said) and 'lezione 3' in said and f'{course}-L03' not in said
 
 
 def test_writing_again_on_request_reads_the_files_of_today(student):

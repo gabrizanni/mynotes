@@ -137,6 +137,8 @@ Any pieces, in any order
   were written from a text that you then moved to another lesson. They used to look fine.
 - Correcting a word of the transcript while the agent writes no longer throws the answer
   away: the notes go in the Word, and the lesson says that they come before the correction.
+- An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
+  the notes: the lesson is written, and it says which pictures could not be seen.
 - A lesson recorded or saved in two parts can be joined: both recordings can be
   transcribed, and the lesson offers one text with the parts in order, for one request.
   Notes that use only one of the parts say which one is left out, before they start.
