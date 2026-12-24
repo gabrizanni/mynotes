@@ -373,6 +373,29 @@ as "Lezione N", with no recordings and no transcripts: show it as a lesson that 
 its notes, never as one that is missing its audio. Older engines do not send these
 fields and do not list these lessons.
 
+## A transcription that failed
+
+A recording that could not be transcribed has one warning in `library.list`,
+`{code: "TRANSCRIPTION_FAILED", cause, message}`, and its job in the queue has
+`error_code` and `error`. `message` and `error` are plain Italian, ready to show; the
+technical detail is only in the logs of the attempt. `cause` and `error_code` are
+the same code, or `null` when the sentence says it all. Codes that are not in this
+table may appear: show the sentence.
+
+| Code | What happened |
+| --- | --- |
+| `AUDIO_DAMAGED` | The file is incomplete or spoiled: it has to be copied again. An import refuses it with the same sentence |
+| `AUDIO_NOT_CONVERTED` | No converter reads this file |
+| `AUDIO_CHANGED` | The file changed during the transcription |
+| `NO_SPEECH` | The engine found no words |
+| `INTERRUPTED` | It was stopped before the end. `retry` uses what the engine had already written |
+| `ENGINE_TIMEOUT`, `ENGINE_FAILED` | The local engine did not answer, or stopped |
+| `DISK_FULL` | No space left |
+| `BUSY` | Waiting for a free place |
+
+A recording that cannot be used yet has a row in `blocking_reasons`. `AUDIO_NOT_FINAL`
+means wait; `AUDIO_EMPTY` means that the file has no content and waiting is useless.
+
 ## Connecting a course folder again
 
 `course.link` finds the course Word in the folder that was chosen when it is no

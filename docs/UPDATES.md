@@ -50,6 +50,19 @@ Notes
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
 
+Recordings
+- An import that was interrupted no longer leaves a hidden copy of the recording, up to
+  hundreds of MB: it goes away at the next import, or when the app opens. The same for
+  a stopped transcription, a stopped reading of the slides and a Word being saved.
+- A recording that is incomplete or damaged is recognised when you choose it, and an
+  empty one says that waiting is useless. When a transcription fails you read one
+  sentence that says what to do, no longer the message of the engine.
+- After a power cut a transcription is shown as interrupted and tries again from
+  what the engine had written. It no longer stays "in progress" because another
+  program has taken its process number, and "Interrompi" never touches that program.
+- When MyNotes stops, the speech engine stops too.
+- A recordings folder on a disk without hard links, such as a USB stick, works.
+
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited
   from the lesson are now kept. The recorder follows the edited time.
