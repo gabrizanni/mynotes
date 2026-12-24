@@ -27,6 +27,7 @@ SOFT_PROGRESS_MESSAGE = (
     "This is a progress reminder, not permission for extra tools or retries; keep the required response schema."
 )
 LOCAL_CHECK_SECONDS = 120
+LESSON_SECONDS = 20 * 60  # The longest an agent may take to write one lesson. Sleep does not count.
 CLI_PHASE_TIMEOUT = "0"  # Agy: wait until completion; no fixed model deadline.
 
 
@@ -115,11 +116,12 @@ def receipt_consumption(directories, *, paths=()):
 
 
 class PhaseRecord:
-    """How long each phase of one joint answer took. It has no allowance, so nothing here can stop a job."""
+    """How long each phase of one answer took. Each writing has its whole allowance: what an earlier one used does not count."""
     model_block_reasons = ()
 
     def __init__(self, path: Path, lessons):
         self.path = Path(path); self.lessons = list(lessons); self.used = {}; self.active_phase = None
+        self.limit = LESSON_SECONDS * len(self.lessons)
         try:
             saved = json.loads(self.path.read_text())["phases"]
             self.used = {phase: _seconds(value, "saved phase duration") for phase, value in saved.items()}
@@ -127,8 +129,8 @@ class PhaseRecord:
             pass
 
     def snapshot(self):
-        return {"schema_version": 2, "lessons": self.lessons, "phases": dict(self.used), "phase_limit_seconds": None,
-                "model_timeout_policy": "soft_progress", "active_phase": self.active_phase, "used_seconds": sum(self.used.values())}
+        return {"schema_version": 2, "lessons": self.lessons, "phases": dict(self.used), "phase_limit_seconds": self.limit,
+                "active_phase": self.active_phase, "used_seconds": sum(self.used.values())}
 
     def save(self):
         atomic_json_write(self.path, self.snapshot())
@@ -139,7 +141,7 @@ class PhaseRecord:
         self.save()
         started = time.monotonic()
         try:
-            yield phase_limit(phase)
+            yield LOCAL_CHECK_SECONDS if phase == 'local_checks' else self.limit
         finally:
             self.used[phase] = self.used.get(phase, 0.) + max(0., time.monotonic() - started)
             self.active_phase = None
