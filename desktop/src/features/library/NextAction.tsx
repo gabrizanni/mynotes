@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 import { useNow } from "../../app/useNow";
 import { Button, Dialog } from "../../components";
+import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { shallowEqual, useActions, useAppState, routeToHash, type AppState } from "../../state";
 import { RestoreWordButton } from "../courses/RestoreWord";
@@ -106,7 +107,7 @@ export function NextAction({ item }: { item: LibraryItem }) {
           {/* Mounted either way: its window says how it went after the Word is there again. */}
           <RestoreWordButton code={item.courseCode} show={step.kind === "restoreWord"} variant="primary" />
           {link && (
-            <a className={styles.link} href={routeToHash({ name: "lesson", id: pageId })}>
+            <a className={cx(styles.link, !action && step.kind !== "restoreWord" && styles.alone)} href={routeToHash({ name: "lesson", id: pageId })}>
               {t.library.detail.openLesson}
             </a>
           )}

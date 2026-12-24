@@ -197,13 +197,17 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     );
   }
 
+  const schedule = () => {
+    setDialogError(null);
+    setDialog({ editing: null });
+  };
   const noCalendar = dashboard.sources.length === 0 && lessons.length === 0;
 
   return (
     <>
       {header}
-      <div className={styles.toolbar}>
-        {!noCalendar && (
+      {!noCalendar && (
+        <div className={styles.toolbar}>
           <div className={styles.toolbarNav}>
             <Button variant="outline" size="sm" onClick={() => go(route.view, null)}>
               {t.calendar.goToToday}
@@ -226,9 +230,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               {period}
             </h2>
           </div>
-        )}
-        <div className={styles.toolbarActions}>
-          {!noCalendar && (
+          <div className={styles.toolbarActions}>
             <Segmented
               label={t.calendar.view}
               hideLabel
@@ -239,21 +241,13 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
                 { value: "month", label: t.calendar.month },
               ]}
             />
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            icon={CalendarPlus}
-            onClick={() => {
-              setDialogError(null);
-              setDialog({ editing: null });
-            }}
-          >
-            {t.calendar.scheduleLesson}
-          </Button>
-          {dashboard.sources.length > 0 && <IconButton label={t.calendar.refresh} icon={RefreshCw} size="sm" variant="outline" disabled={busy === "refresh"} onClick={() => void refresh()} />}
+            <Button size="sm" variant="outline" icon={CalendarPlus} onClick={schedule}>
+              {t.calendar.scheduleLesson}
+            </Button>
+            {dashboard.sources.length > 0 && <IconButton label={t.calendar.refresh} icon={RefreshCw} size="sm" variant="outline" disabled={busy === "refresh"} onClick={() => void refresh()} />}
+          </div>
         </div>
-      </div>
+      )}
 
       {(recorder ?? trouble) && (
         <div className={styles.banners}>
@@ -286,9 +280,14 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
             body={t.calendar.emptyBody}
             align="start"
             action={
-              <Button variant="soft" onClick={() => actions.ui.navigate({ name: "settings", section: "calendars" })}>
-                {t.calendar.connectCalendar}
-              </Button>
+              <div className={styles.toolbarActions}>
+                <Button variant="primary" onClick={() => actions.ui.navigate({ name: "settings", section: "calendars" })}>
+                  {t.calendar.connectCalendar}
+                </Button>
+                <Button variant="ghost" icon={CalendarPlus} onClick={schedule}>
+                  {t.calendar.scheduleLesson}
+                </Button>
+              </div>
             }
           />
         </div>
