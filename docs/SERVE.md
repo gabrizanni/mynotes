@@ -572,6 +572,10 @@ The whole lesson is one request to the agent. When the notes use only some of th
 reason, recordings}`: show `reason` before the student starts. `library.excludeAudio` is
 how the student says that a recording is not a part. `part_corrected` means that a part
 was corrected after the texts were joined: join them again to use the correction.
+Two more codes are about the files of the lesson, and the notes are written without them:
+`file_missing` (a folder or file that the course remembers is not there, for example on
+a disk that is away) and `file_unreadable` (damaged, empty, locked by a password, or an
+old `.ppt` without LibreOffice).
 
 ## What `notes.plan` says about lessons not read yet
 

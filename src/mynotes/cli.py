@@ -916,12 +916,13 @@ def _lesson_numbers(value: str) -> list[int]:
     """Parse explicit numeric selections before opening any source or provider."""
     numbers: set[int] = set()
     for part in value.split(","):
-        match = re.fullmatch(r"\s*(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s*", part)
+        match = re.fullmatch(r"\s*(\d{1,4})(?:\s*-\s*(\d{1,4}))?\s*", part)
         if not match:
-            raise WorkflowError("Use lesson numbers such as 1-6 or 1,3-5")
+            raise WorkflowError("Scrivi i numeri delle lezioni come 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
-        if not 1 <= start <= end <= 99:
-            raise WorkflowError("Lesson ranges must be increasing and within 1-99")
+        if not 1 <= start <= end <= 99:  # The same limit as batch.plan_batch.
+            raise WorkflowError("MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: "
+                                "trascrizione e file restano dove sono.")
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 

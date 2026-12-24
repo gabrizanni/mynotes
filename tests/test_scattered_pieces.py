@@ -1148,6 +1148,66 @@ def test_two_copies_of_a_text_are_one_text(student, same):
     assert (done.code == 0) == same and len(student.writer.requests) == int(same)
 
 
+# --- Files that do not open, or that are not there ----------------------------------------------
+
+BROKEN = {'damaged slides': ('Lezione 3.pptx', b'broken'), 'damaged PDF': ('Lezione 3.pdf', b'%PDF broken'), 'empty PDF': ('Lezione 3.pdf', b''),
+          'damaged Word': ('Lezione 3.docx', b'broken'), 'old PowerPoint without LibreOffice': ('Lezione 3.ppt', b'x' * 600)}
+
+
+def reasons(done, code):
+    return [row['reason'] for row in done.data['warnings'] if row['code'] == code]
+
+
+@pytest.mark.parametrize('name,data', BROKEN.values(), ids=BROKEN)
+def test_a_file_that_does_not_open_never_keeps_a_lesson_from_being_written(student, name, data):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    (student.folder(course, 'materials') / name).write_bytes(data)
+    done = student.notes(course, 3)
+    said, = reasons(done, 'file_unreadable')
+    assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and name in said and plain(said)
+
+
+def test_a_file_that_breaks_after_the_notes_costs_nothing_and_a_good_one_is_used(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    student.notes(course, 3)
+    deck = student.folder(course, 'materials') / 'Lezione 3.pdf'
+    for write, paid in ((lambda: deck.write_bytes(b'%PDF broken'), 1), (lambda: write_pdf(deck, 'La scorta SLIDEONE'), 2), (lambda: deck.write_bytes(b'%PDF broken again'), 2)):
+        write()
+        plan = student.call('notes.plan', course=course, lessons='3').data
+        done = student.notes(course, 3)
+        assert len(student.writer.requests) == paid and done.code == 0
+        if deck.read_bytes().startswith(b'%PDF broken'):
+            assert not plan['rewritten'] and 'non si apre' in plan['not_compared'][0]['reason'] and not student.lesson(course, 3)['notes_outdated']
+    assert 'SLIDEONE' in section(done.word, f'{course}-L03')
+
+
+@pytest.mark.parametrize('encoding', ['utf-16', 'latin-1', 'utf-8-sig'])
+def test_text_materials_of_any_encoding_are_read(student, encoding):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    (student.folder(course, 'materials') / 'Lezione 3.txt').write_bytes('Perché SLIDEONE'.encode(encoding))
+    assert 'SLIDEONE' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+def test_a_folder_that_is_away_is_said_and_used_when_it_comes_back(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder, away = student.folder(course, 'materials'), student.root / 'Disco'
+    student.slides('Lezione 3.pptx', 'SLIDEONE', folder)
+    folder.rename(away)
+    done = student.notes(course, 3)
+    said, = reasons(done, 'file_missing')
+    assert 'TEXTONE' in section(done.word, f'{course}-L03') and folder.name in said and plain(said)
+    away.rename(folder)
+    done = student.notes(course, 3)
+    assert 'SLIDEONE' in section(done.word, f'{course}-L03') and not reasons(done, 'file_missing')
+    folder.rename(away)  # The notes have these slides already: nothing to say, nothing to pay.
+    done = student.notes(course, 3)
+    assert not reasons(done, 'file_missing') and len(student.writer.requests) == 2 and 'SLIDEONE' in section(done.word, f'{course}-L03')
+
+
 def test_a_course_keeps_its_code_and_a_name_of_its_own(student):
     course, other = student.course('Gestione operativa'), student.course('Diritto privato')
     student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=1)
@@ -1166,6 +1226,15 @@ def test_a_transcript_changed_to_another_encoding_is_shown_as_it_is(student):
     copy, = (student.root / 'Raccolta').rglob('*.txt')
     copy.write_bytes('Perché 🎓 costa 5 €'.encode('utf-16'))
     assert student.call('library.transcript', lectureId=f'{course}-L01').data['text'] == 'Perché 🎓 costa 5 €'
+
+
+def test_a_number_that_notes_cannot_have_says_what_to_do(student):
+    course = student.course()
+    assert student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=120).status == 'OK'
+    refused = student.notes(course, 120)
+    assert plain(refused.error) and 'da 1 a 99' in refused.error
+    assert not student.edit_lesson(student.lesson(course, 120)['id'], number=12).error
+    assert 'TEXTONE' in section(student.notes(course, 12).word, f'{course}-L12')
 
 
 # --- The student goes on while an audio is being transcribed ------------------------------------

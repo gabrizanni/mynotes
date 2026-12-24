@@ -141,6 +141,12 @@ Any pieces, in any order
   transcribed: the text finds the right lesson when it is ready. Only moving, renaming
   or removing that audio waits, and the message says why.
 - A time zone or a date typed wrong is explained, and nothing changes.
+- A slide deck, PDF or notebook that is damaged, empty or locked by a password no longer
+  stops the lesson: the notes are written without it and name it. The same for a folder on
+  a disk that is away. A file that breaks after the notes never makes a lesson paid again.
+- Text materials and transcripts in UTF-16 or in an old Windows encoding are read, also
+  in the transcript view.
+- A notebook that comes back to the same lesson further on gives all its parts.
 - Renaming a course to the name of another one, or changing the code of a course that has
   lessons, is refused.
 - An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
