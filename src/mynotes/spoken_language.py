@@ -83,6 +83,11 @@ def in_another(language):
             'correggi «Lingua delle lezioni» nel profilo del corso.')
 
 
+def told_in(text):
+    """The language that sentence names, at the head of a transcript (`asr.write_transcript_text`), or None."""
+    return next((language for language in CALLED if in_another(language) in text[:1000]), None)
+
+
 def listen(engine, audio, attempt, *, model, configured, duration):
     """The `language_check` of a transcription that is about to start, or None when there is nothing to check.
 

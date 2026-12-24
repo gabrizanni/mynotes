@@ -238,6 +238,8 @@ export const lesson = {
     truncated: "This is the first part of a long transcript. Open the full text to read it all.",
   },
   states: {
+    otherLanguage: (language: string) => `This lecture is in ${language}, and MyNotes transcribed it in ${language}. If the others are too, correct the lecture language in the course profile.`,
+    otherLanguageAction: "Correct the course",
     onlyNotesBody: "There is no audio or transcript here, and none is needed. If you have the recording, you can add it from the lesson's menu.",
     recordingTitle: "Recording now",
     recordingBody: "When it ends, you can transcribe it and create the notes from here.",

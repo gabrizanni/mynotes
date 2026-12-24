@@ -510,6 +510,8 @@ transcripts linked to it. A normalized `.json` transcript is read through its
 - At most `maxBytes` bytes are read: 2 MiB by default, from 1 byte to 8 MiB.
   `truncated` says whether the file is longer, `size` is its length in bytes,
   and a truncated read never ends inside a character.
+- `other_language: {language, message}` is there when MyNotes heard another language than the one of the course and
+  transcribed in that ([a lecture in another language](#a-lecture-in-another-language)); `message` is also a line of `text`.
 - `encoding` is `utf-8`, `utf-8-sig`, `utf-16` or `utf-32` (the byte-order mark is
   removed), `utf-16-le` or `utf-16-be` when only the content tells, or `latin-1` for
   any other file.

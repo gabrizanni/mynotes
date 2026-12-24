@@ -14,7 +14,7 @@ import { troubleWords } from "../audioTrouble";
 import { LiveJob } from "../live";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
-import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
+import { courseRecord, lessonAttachments, notesSummary, profileDraft } from "../courses/model";
 import { AbsentAudio, FailedRecording, LostAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
@@ -292,6 +292,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             onEngine={() => actions.ui.navigate({ name: "settings", section: "transcription" })}
             onOpenFull={transcriptPath ? () => void openFile(transcriptPath) : null}
             onNumber={lesson.number === null && lesson.courseCode && lesson.registryId ? () => setNumbering(true) : null}
+            onCourseLanguage={() => lesson.courseCode && actions.ui.navigate({ name: "course", code: lesson.courseCode, tab: "profile" })}
           />
         </div>
         {!removed && (
@@ -351,12 +352,17 @@ interface MainStateProps {
   onOpenFull: (() => void) | null;
   /** Opens Edit lesson, for a lesson that still needs its number. */
   onNumber: (() => void) | null;
+  /** Opens the profile of the course, where the language of the lectures is. */
+  onCourseLanguage: () => void;
 }
 
-function MainState({ lesson, transcriptRef, transcript, position, onSeek, starting, queue, history, assistant, onTranscribe, onProcess, onChoose, onRecheck, onParts, onTakeBack, onEngine, onOpenFull, onNumber }: MainStateProps) {
+function MainState({ lesson, transcriptRef, transcript, position, onSeek, starting, queue, history, assistant, onTranscribe, onProcess, onChoose, onRecheck, onParts, onTakeBack, onEngine, onOpenFull, onNumber, onCourseLanguage }: MainStateProps) {
   const { t, format, lang } = useI18n();
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
-  const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
+  const other = transcript.status === "ready" ? transcript.data.data.other_language : undefined;
+  // Said once: over the transcript, not in it too.
+  const segments = useMemo(() => (text === null ? [] : parseTranscript(text).filter((segment) => segment.text !== other?.message)), [text, other?.message]);
+  const course = useAppState((state) => courseRecord(state.config.config, lesson.courseCode ?? ""), shallowEqual);
   const s = t.lesson.states;
   const [choice, setChoice] = useState(lesson.recording?.id ?? "");
   useEffect(() => setChoice(lesson.recording?.id ?? ""), [lesson.recording?.id]);
@@ -406,16 +412,23 @@ function MainState({ lesson, transcriptRef, transcript, position, onSeek, starti
         );
       }
       return (
-        <TranscriptPanel
-          ref={transcriptRef}
-          status={transcript.status}
-          segments={segments}
-          truncated={transcript.status === "ready" && transcript.data.data.truncated}
-          position={position}
-          onSeek={onSeek}
-          onRetry={transcript.reload}
-          onOpenFull={onOpenFull}
-        />
+        <>
+          {other && course && profileDraft(course).lectureLanguage !== other.language && (
+            <Banner tone="info" action={{ label: s.otherLanguageAction, onSelect: onCourseLanguage }}>
+              {lang === "it" ? other.message : s.otherLanguage(new Intl.DisplayNames([lang], { type: "language" }).of(other.language) ?? other.language)}
+            </Banner>
+          )}
+          <TranscriptPanel
+            ref={transcriptRef}
+            status={transcript.status}
+            segments={segments}
+            truncated={transcript.status === "ready" && transcript.data.data.truncated}
+            position={position}
+            onSeek={onSeek}
+            onRetry={transcript.reload}
+            onOpenFull={onOpenFull}
+          />
+        </>
       );
     case "onlyNotes":
       return (

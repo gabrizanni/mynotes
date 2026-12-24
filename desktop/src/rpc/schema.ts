@@ -800,6 +800,8 @@ export const transcriptTextSchema = z.looseObject({
   truncated: z.boolean(),
   encoding: str,
   size: optNum,
+  /** Heard in another language than the one of the course, and transcribed in that. `message` is also a line of `text`. */
+  other_language: z.looseObject({ language: str, message: str }).optional(),
 });
 
 // ---------------------------------------------------------------------------------------------

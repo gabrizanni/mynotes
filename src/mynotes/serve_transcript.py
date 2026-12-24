@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .serve_methods import INVALID_PARAMS, NOT_FOUND, RpcError, refused
+from .spoken_language import in_another, told_in
 
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
 LIMIT_MAX_BYTES = 8 * 1024 * 1024
@@ -140,7 +141,9 @@ def read_text(path: Path, max_bytes: int) -> dict[str, Any]:
         truncated = bool(handle.read(1))
         size = path.stat().st_size
     text, encoding = decode(raw, truncated=truncated)
-    return {"path": str(path), "text": text, "truncated": truncated, "encoding": encoding, "size": size}
+    other = told_in(text)
+    return {"path": str(path), "text": text, "truncated": truncated, "encoding": encoding, "size": size,
+            **({"other_language": {"language": other, "message": in_another(other)}} if other else {})}
 
 
 def _max_bytes(value: Any) -> int:

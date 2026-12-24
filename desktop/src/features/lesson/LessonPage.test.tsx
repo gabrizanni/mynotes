@@ -75,6 +75,27 @@ const openEdited = (pageId: Parameters<typeof openLesson>[0], edit: (library: Li
 
 const registryIdOf = (course: string, number: number) => (lessons: LibraryLesson[]) => lessons.find((row) => row.course === course && row.number === number)?.id ?? "";
 
+describe("a lecture in another language than the course", () => {
+  const message = "Questa lezione è in italiano: l’ho trascritta in italiano.";
+  const heard = (language: string) => ({
+    answers: { "library.transcript": () => ({ exitCode: 0, data: { path: "~/STAT-L07.txt", text: `${message}\n[00:00:01–00:00:05] UNKNOWN: Buongiorno.`, truncated: false, encoding: "utf-8", size: 90, other_language: { language, message } } }) },
+  });
+
+  it("is said once, over the transcript, with the way to the course profile", async () => {
+    const { app, user } = await openLesson("STAT-L07", "generate", undefined, heard("it"));
+    expect(await screen.findByText(/^This lecture is in Italian, and MyNotes transcribed it in Italian\./)).toBeTruthy();
+    expect(screen.queryByText(message)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Correct the course" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "course", code: "STAT", tab: "profile" });
+  });
+
+  it("is not said when the course has that language by now", async () => {
+    await openLesson("STAT-L07", "generate", undefined, heard("en"));
+    expect(await screen.findByText("Buongiorno.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Correct the course" })).toBeNull();
+  });
+});
+
 describe("lesson identity", () => {
   it.each([
     ["the lecture id", "STAT-L07"],

@@ -240,6 +240,8 @@ export const lesson: Messages["lesson"] = {
     truncated: "Questa è la prima parte di una trascrizione lunga. Apri il testo completo per leggerla tutta.",
   },
   states: {
+    otherLanguage: (language: string) => `Questa lezione è in ${language}: MyNotes l'ha trascritta in ${language}. Se lo sono anche le altre, correggi la lingua delle lezioni nel profilo del corso.`,
+    otherLanguageAction: "Correggi il corso",
     onlyNotesBody: "Qui non ci sono audio né trascrizione, e non servono. Se hai la registrazione, puoi aggiungerla dal menu della lezione.",
     recordingTitle: "Registrazione in corso",
     recordingBody: "Quando finisce, da qui la trascrivi e crei gli appunti.",
