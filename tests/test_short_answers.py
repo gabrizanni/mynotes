@@ -10,7 +10,7 @@ import pytest
 from mynotes import agy_parts, batch_documents, notes_run, providers, publication
 from mynotes.evidence_refs import spread
 from mynotes.providers import ProviderResponse, _codex_schema
-from mynotes.writing_request import FIELDS, KINDS, _rows, answer_schema, ranges, staged_context
+from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, ranges, staged_context
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
 
@@ -175,6 +175,37 @@ def test_an_imported_transcript_is_one_source_on_several_rows(workspace):
     first = json.loads(json.dumps(FIRST)); first['lessons'][0]['notes']['blocks'][2]['evidence_ids'] = ['S001', 'T031-T032']
     assert not {'unknown_reference', 'no_source'} & set(write(workspace, first))
     assert next(iter(candidate(workspace, 'OPS-L01')['slide_ownership'].values()))['status'] == 'taught'
+
+
+def test_a_saved_transcript_costs_its_words_not_its_timestamps(tmp_path):
+    from mynotes.asr import timestamp, write_transcript_text
+    said = [('UNKNOWN', 'so the rate is 0.05', None), ('UNKNOWN', 'and K is 10: remember it', ['x']), ('Professor', '[laughs] right?', None),
+            ('Professor', 'yes.', None), ('UNKNOWN', 'thank you', None)] * 40
+    path = tmp_path / 'lesson.txt'
+    write_transcript_text(path, {'segments': [{'start': timestamp(4 * n), 'end': timestamp(4 * n + 4), 'speaker': speaker, 'text': text, 'uncertainty_codes': codes}
+                                              for n, (speaker, text, codes) in enumerate(said)]})
+    whole = path.read_text(); sent = ''.join(row[2] for row in _rows({'id': 'T001', 'text': whole}))
+    lines = sent.splitlines()
+    assert len(sent) < 0.5 * len(whole) and len(lines) == len(said)
+    assert all(line.endswith(text) and ('[passaggio incerto] ' in line) == bool(codes) for line, (_, text, codes) in zip(lines, said))
+    assert lines[:6] == ['[min 0] UNKNOWN: so the rate is 0.05', '[passaggio incerto] and K is 10: remember it', 'Professor: [laughs] right?', 'yes.',
+                         'UNKNOWN: thank you', 'so the rate is 0.05']
+    assert lines[15].startswith('[min 1] ') and sent.count('[min ') == 14
+    other = '[00:00:01] The professor explains.\n12:30 lunch: soup'  # Written by another program: as it is.
+    assert _rows({'id': 'T001', 'text': other})[0][2] == other
+
+
+def test_short_turns_share_a_row_without_losing_words_or_doubts():
+    turns = [{'id': f'T{n:03d}', 'text': f'word {n}', 'start_seconds': 4 * n} for n in range(1, 101)]
+    turns[9].update(uncertainty_codes=['engine_disagreement'])
+    turns[59].update(speaker='Professor', speaker_role='PROFESSOR'); turns[60].update(speaker='Professor', speaker_role='PROFESSOR')
+    turns.append({'id': 'S001', 'text': 'A slide', 'page': 1}); turns.append({'id': 'S002', 'text': 'Another', 'page': 2})
+    rows = _joined([row for turn in turns for row in _rows(turn)], {'T001', 'T081'})  # T081 opens a second lesson.
+    assert ' '.join(row[2] for row in rows) == ' '.join(turn['text'] for turn in turns)
+    assert [i for row in rows for i in spread(row[0])] == [turn['id'] for turn in turns] and len(rows) < 15
+    named = {row[0]: row for row in rows}
+    assert named['T010'][3]['uncertainty_codes'] and named['T011-T059'][1] == 44 and named['S001'][2] == 'A slide'
+    assert named['T060-T061'][3]['speaker'] == 'Professor' and any(row[0].startswith('T081') for row in rows)
 
 
 def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):

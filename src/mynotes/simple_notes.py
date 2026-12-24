@@ -153,7 +153,11 @@ def project(request, notes, *, access=None, preview_sheets=None, eligible_pages=
 def previews(request):
     """Bounded contact sheets for selection; never certify a full inspection."""
     from PIL import Image,ImageOps,ImageDraw
-    visuals=request.source_pack.get('visuals',[]);sheets=[]
+    from .writing_request import explained_before
+    batch=request.batch_context or {};sheets=[]
+    # A slide explained in an earlier lesson has its figure there; its own image can still be opened.
+    done={i for pages in explained_before(batch).values() for i in pages}-set(batch.get('required_visual_ids') or []) if batch.get('lessons') else set()
+    visuals=[v for v in request.source_pack.get('visuals',[]) if v['evidence_id'] not in done]
     for offset in range(0,len(visuals),12):
         members=visuals[offset:offset+12]
         sheet=Image.new('RGB',(1200,900),'white');draw=ImageDraw.Draw(sheet)
