@@ -28,8 +28,8 @@ export function activityLessonLabel(t: Messages, lesson: ActivityLesson): string
   return lesson.courseName ?? lesson.title;
 }
 
-function actionLabel(t: Messages, action: RowAction): string {
-  return t.activity.actions[action];
+function actionLabel(t: Messages, action: RowAction, row: QueueRow): string {
+  return action === "finish" && !row.archivePending ? t.activity.actions.recreateText : t.activity.actions[action];
 }
 
 function Section({ title, count, icon, children }: { title: string; count: number; icon: LucideIcon; children: ReactNode }) {
@@ -104,9 +104,9 @@ export function ActivityPage() {
     else if (row.chip.status === "COMPLETED") description = row.elapsedSeconds ? t.activity.historyDone(format.minutes(row.elapsedSeconds)) : t.activity.historyDoneShort;
     else if (row.chip.status === "CANCELLED") description = t.activity.historyRemoved;
     else description = row.lesson.courseCode ? t.activity.readyBody : `${t.activity.noCourse} · ${t.activity.readyBody}`;
-    const [first, ...rest] = row.actions;
+    const { primary, more } = row;
     const act = (action: RowAction) => {
-      if (action === "finish") return void run(row.id, () => actions.queue.finishSaving(row.recordingId), t.activity.done.action);
+      if (action === "finish") return void run(row.id, () => actions.queue.finishSaving(row.recordingId), row.archivePending ? t.activity.done.saved : t.activity.done.textRecreated);
       if (row.jobId) {
         const jobId = row.jobId;
         void run(row.id, () => actions.queue.jobAction(jobId, action), t.activity.done.action);
@@ -121,18 +121,18 @@ export function ActivityPage() {
             <>
               <StatusChip kind={row.chip.kind} status={row.chip.status} />
               {extra}
-              {first && (
-                <Button size="sm" variant={first === "remove" || first === "cancel" ? "ghost" : "outline"} loading={busy === row.id} onClick={() => act(first)}>
-                  {actionLabel(t, first)}
+              {primary && (
+                <Button size="sm" variant={primary === "remove" || primary === "cancel" ? "ghost" : "outline"} loading={busy === row.id} onClick={() => act(primary)}>
+                  {actionLabel(t, primary, row)}
                 </Button>
               )}
-              {rest.length > 0 && (
+              {more.length > 0 && (
                 <Menu
                   trigger="icon"
                   size="sm"
                   align="end"
                   label={t.activity.actions.more(label)}
-                  items={rest.map((action) => ({ id: action, label: actionLabel(t, action), tone: action === "remove" ? "danger" : undefined, onSelect: () => act(action) }))}
+                  items={more.map((action) => ({ id: action, label: actionLabel(t, action, row), tone: action === "remove" ? "danger" : undefined, onSelect: () => act(action) }))}
                 />
               )}
             </>

@@ -164,6 +164,8 @@ export const queueJobSchema = z.looseObject({
   phase: optStr,
   elapsed_seconds: optNum,
   actions: z.array(str).optional(),
+  /** `PENDING`: transcribed, but the TXT or the audio is not in the library folder yet. */
+  archive_status: optStr,
   queue_position: optNum,
   review_summary: optStr,
 });
@@ -194,6 +196,7 @@ export const libraryRecordingSchema = z.looseObject({
   audio_available: optBool,
   association_state: optStr,
   origin: optStr,
+  archive_status: optStr,
   /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
   actions: z.array(str).optional(),
 });

@@ -30,7 +30,11 @@ export interface QueueRow {
   elapsedSeconds: number | null;
   queuePosition: number | null;
   reason: CheckReason | null;
-  actions: RowAction[];
+  /** The one button of the row, and what goes in its menu. */
+  primary: RowAction | null;
+  more: RowAction[];
+  /** Transcribed, but not saved in the library folder yet: `finish` completes that. */
+  archivePending: boolean;
   createdAt: string | null;
 }
 
@@ -76,7 +80,9 @@ const PROBLEMS: Record<string, CheckReason> = {
   WAITING: "waiting",
 };
 const DONE = new Set(["COMPLETED", "CANCELLED"]);
-const KNOWN_ACTIONS: ReadonlySet<string> = new Set<RowAction>(["retry", "restart", "recover", "remove", "cancel", "finish"]);
+/** The first of these on offer is the row's button (Swift `FlowActions`). */
+const PRIMARY: readonly RowAction[] = ["cancel", "recover", "retry", "restart", "remove"];
+const KNOWN_ACTIONS: ReadonlySet<string> = new Set<RowAction>([...PRIMARY, "finish"]);
 const NOTES_NEED_YOU = new Set([
   "AWAITING_APPROVAL",
   "PAUSED_QUOTA",
@@ -94,6 +100,16 @@ const NOTES_NEED_YOU = new Set([
 
 function isRowAction(value: string): value is RowAction {
   return KNOWN_ACTIONS.has(value);
+}
+
+/**
+ * The engine offers `finish` for every completed transcript. It is the thing to do only while the
+ * saving is unfinished; otherwise it writes the TXT copy again, which needs a library folder.
+ */
+function rowActions(offered: readonly string[] | undefined, archivePending: boolean, hasFolder: boolean): Pick<QueueRow, "primary" | "more" | "archivePending"> {
+  const actions = (offered ?? []).filter(isRowAction).filter((action) => action !== "finish" || archivePending || hasFolder);
+  const primary = PRIMARY.find((action) => actions.includes(action)) ?? (archivePending && actions.includes("finish") ? "finish" : null);
+  return { primary, more: actions.filter((action) => action !== primary), archivePending };
 }
 
 function oldestFirst(a: QueueRow, b: QueueRow): number {
@@ -120,6 +136,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   const lessonForRecording = (recording: LibraryRecording | undefined, job?: QueueJob): ActivityLesson =>
     lessonOf(recording?.lecture_id ?? null, recording?.course_code ?? job?.course_code ?? null, recording?.title ?? job?.title ?? "");
 
+  const hasFolder = library?.folder_configured !== false;
   const inProgress: QueueRow[] = [];
   const toCheck: QueueRow[] = [];
   const history: QueueRow[] = [];
@@ -127,7 +144,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
 
   for (const job of queue?.jobs ?? []) {
     const recording = recordings.get(job.recording_id);
-    const actions = (job.actions ?? []).filter(isRowAction);
+    const pending = job.archive_status === "PENDING";
     const row: QueueRow = {
       id: `job:${job.id}`,
       jobId: job.id,
@@ -136,8 +153,8 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       chip: { kind: "transcription", status: job.status },
       elapsedSeconds: job.elapsed_seconds ?? null,
       queuePosition: job.queue_position ?? null,
-      reason: PROBLEMS[job.status] ?? null,
-      actions: job.status === "QUEUED" && actions.length === 0 ? ["remove"] : actions,
+      reason: pending && !ACTIVE.has(job.status) ? "archive" : (PROBLEMS[job.status] ?? null),
+      ...rowActions(job.status === "QUEUED" && !job.actions?.length ? ["remove"] : job.actions, pending, hasFolder),
       createdAt: job.created_at ?? null,
     };
     if (ACTIVE.has(job.status)) {
@@ -164,10 +181,13 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       queuePosition: null,
       createdAt: recording.recorded_at ?? recording.created_at,
     };
-    if (PROBLEMS[status]) {
-      toCheck.push({ ...base, chip: { kind: "transcription", status }, reason: PROBLEMS[status] ?? null, actions: [] });
+    // Without a job in the queue only `finish` takes a recording.
+    const pending = recording.archive_status === "PENDING";
+    const offered = recording.actions?.filter((action) => action === "finish" && pending);
+    if (pending || PROBLEMS[status]) {
+      toCheck.push({ ...base, chip: { kind: "transcription", status }, reason: pending ? "archive" : (PROBLEMS[status] ?? null), ...rowActions(offered, pending, hasFolder) });
     } else if (status === "NOT_STARTED" && recording.can_transcribe === true && recording.audio_available !== false) {
-      readyToTranscribe.push({ ...base, chip: { kind: "transcription", status: "NOT_STARTED" }, reason: null, actions: [] });
+      readyToTranscribe.push({ ...base, chip: { kind: "transcription", status: "NOT_STARTED" }, reason: null, ...rowActions([], false, hasFolder) });
     }
   }
 
