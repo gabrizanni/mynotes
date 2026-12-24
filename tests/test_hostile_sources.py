@@ -47,3 +47,28 @@ def test_an_office_file_that_expands_a_thousand_times_is_refused_before_it_is_op
     monkeypatch.setattr(extraction, "Document", lambda *_: pytest.fail("the file was opened"))
     with pytest.raises(UnreadableSource, match="crafted.docx"):
         extract_material(crafted)
+
+
+def test_libreoffice_opens_a_source_without_macros_or_outside_links(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+    from urllib.request import url2pathname
+    from xml.etree import ElementTree
+
+    from mynotes import office
+    source = tmp_path / "slides.pptx"
+    source.write_bytes(b"slides")
+    seen = {}
+
+    def run(command, **_):
+        profile = next(part for part in command if part.startswith("-env:UserInstallation=")).split("=", 1)[1]
+        settings = ElementTree.parse(url2pathname(profile.removeprefix("file://")) + "/user/registrymodifications.xcu")
+        name = "{http://openoffice.org/2001/registry}name"
+        seen.update({prop.get(name): prop.findtext("value") for prop in settings.iter("prop")})
+        folder = command[command.index("--outdir") + 1]
+        open(f"{folder}/slides.pdf", "wb").write(b"%PDF")
+        return CompletedProcess(command, 0, "", "")
+    monkeypatch.setattr(office, "macos_launch_restriction", lambda: None)
+    monkeypatch.setattr(office, "run_leashed", run)
+    monkeypatch.setattr(office, "run_windows_job", run)
+    assert office.convert_to_pdf("soffice", source, tmp_path / "out", timeout=5).read_bytes() == b"%PDF"
+    assert seen == {"BlockUntrustedRefererLinks": "true", "DisableMacrosExecution": "true", "MacroSecurityLevel": "3"}
