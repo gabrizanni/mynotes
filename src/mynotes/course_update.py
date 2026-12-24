@@ -604,6 +604,7 @@ def update_course(workspace, lectures, *, timeout_seconds=None, before_publish=N
         assert_generation_allowed(workspace, course_code, number)
     code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code); target = pub._target(course, workspace)
+    recover_interrupted(workspace, code)  # Also what the first try of this same update left halfway.
     transactions = pub._transactions(workspace, target)
     state = WorkflowState(workspace.database_path)
     try:

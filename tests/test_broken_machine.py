@@ -122,6 +122,18 @@ def test_a_busy_database_is_waited_for_and_never_set_aside(written):
     assert written.ws.database_path.is_file() and not list(written.ws.state_dir.glob('*.damaged-*'))
 
 
+def test_the_disk_is_full_for_an_instant_after_the_word_was_replaced(written, monkeypatch):
+    """MyNotes tries again by itself, and does not take its own lines for the student's."""
+    real, failed = publication._journal, []
+    def journal(workspace, transaction):
+        if transaction['status'] == 'PUBLISHED' and not failed:
+            failed.append(1)
+            raise OSError(28, 'No space left on device', 'journal')
+        return real(workspace, transaction)
+    monkeypatch.setattr(publication, '_journal', journal)
+    assert written.notes([2])['status'] in DONE and failed and inside(written) == ALL and written.calls() == 2
+
+
 def test_a_command_never_shows_an_errno(written, monkeypatch, capsys):
     def full(*_, **__): raise OSError(28, 'No space left on device', str(written.ws.root / 'x'))
     monkeypatch.setattr('mynotes.notes_run.run_notes', full)
