@@ -5,8 +5,8 @@ import { useRpcData } from "../useRpcData";
 import { useRunModel } from "./useRunModel";
 
 export interface ConfirmRunProps {
-  /** `rewrite`: a new writing. `resume`: the same one, which had not come yet. */
-  kind: "rewrite" | "resume";
+  /** `rewrite`: a new writing. `resume`: the same one, which had not come yet. `write`: lessons without notes. */
+  kind: "rewrite" | "resume" | "write";
   /** What would be asked: the engine names the agent and the model it would start now. */
   params: MethodParams<"notes.run">;
   /** The agent of the saved settings, until the engine answers. */
@@ -25,21 +25,26 @@ export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, onC
   const o = t.lesson.outcome;
   const plan = useRpcData("notes.plan", params, JSON.stringify(params));
   const { assistant, model, loading } = useRunModel(plan.status === "ready" ? plan.data.data.requested_model : null, saved);
-  const resuming = kind === "resume";
+  const numbers = (params.lessons ?? "").split(",").map(Number).filter(Boolean);
+  const words = {
+    rewrite: { title: o.rewriteTitle, body: o.rewriteBody(assistant), confirm: o.rewriteConfirm },
+    resume: { title: o.resumeTitle, body: o.resumeBody(assistant), confirm: o.resume },
+    write: { title: o.writeTitle(t.lesson.lessonsLabel(numbers)), body: o.writeBody(assistant), confirm: t.lesson.generate.start },
+  }[kind];
   return (
     <Dialog
       open
       role="alertdialog"
       onClose={onClose}
-      title={resuming ? o.resumeTitle : o.rewriteTitle}
-      description={[reason, resuming ? o.resumeBody(assistant) : o.rewriteBody(assistant), model && o.runsWith(assistant, model), inWord && o.rewriteKeeps].filter(Boolean).join(" ")}
+      title={words.title}
+      description={[reason, words.body, model && o.runsWith(assistant, model), inWord && o.rewriteKeeps].filter(Boolean).join(" ")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
             {t.common.cancel}
           </Button>
           <Button variant="primary" loading={plan.status === "loading" || loading} onClick={onConfirm}>
-            {resuming ? o.resume : o.rewriteConfirm}
+            {words.confirm}
           </Button>
         </>
       }

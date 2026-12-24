@@ -29,6 +29,8 @@ export type OutcomeKind =
   | "warnings"
   // Everything it was asked was in the Word already: nothing was written.
   | "unchanged"
+  // The agent stopped before the last lessons: the others are in the Word.
+  | "incomplete"
   | "undone"
   | "needsTranscript"
   // Two texts for one lesson, or another text for one that has its own: the student chooses.
@@ -62,7 +64,7 @@ export type StopKind =
   | "needsReview";
 
 /** `resume` finishes the same writing. `rewrite` is a new one: it is paid again, so it always asks first. */
-export type OutcomeAction = "openWord" | "viewWarnings" | "undo" | "transcribe" | "openLesson" | "replaceText" | "keepText" | "restoreWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
+export type OutcomeAction = "openWord" | "viewWarnings" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
 
 export interface Outcome {
   kind: OutcomeKind;
@@ -77,6 +79,8 @@ export interface Outcome {
   cost: "free" | "request" | "rewrite" | "unsaid" | null;
   /** The engine's own words: what happened and what going on costs, in Italian. */
   message: string | null;
+  /** For `incomplete`: how many lessons got their notes, of how many, and which did not. */
+  short?: { written: number; asked: number; missing: readonly number[] };
 }
 
 type OutcomeSpec = Pick<Outcome, "kind" | "tone" | "fix"> & { others?: readonly OutcomeAction[] };
@@ -191,12 +195,26 @@ function scopeOf(job: Pick<Job, "result">): Scope | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** The lessons a run asked for that it did not leave out: those the Word has because of it, or will have. */
-export function writtenBy(job: Pick<Job, "result" | "lectureIds">): string[] {
+/** The answer of the run that wrote, also when it is a part of `lesson.process`. */
+export const runAnswer = (job: Pick<Job, "result">): unknown => job.result?.notes ?? job.result ?? {};
+
+/** The lessons a run set out to write: not those it left out. */
+function attempted(job: Pick<Job, "result" | "lectureIds">): string[] {
   const scope = scopeOf(job);
   const asked = scope?.requested_lectures?.length ? scope.requested_lectures : (job.lectureIds ?? []);
   const left = leftOut(job);
   return asked.filter((id) => !left.includes(id));
+}
+
+/** The lessons a finished run has no notes for: the agent stopped before them, or a newer run wrote them. */
+function skippedBy(job: Pick<Job, "result" | "stop">): string[] {
+  return job.stop ? [] : Object.keys(scopeOf(job)?.unwritten ?? {});
+}
+
+/** The lessons the Word has because of this run, or will have. */
+export function writtenBy(job: Pick<Job, "result" | "lectureIds" | "stop">): string[] {
+  const skipped = skippedBy(job);
+  return attempted(job).filter((id) => !skipped.includes(id));
 }
 
 /** The lessons a run left as they were, because the Word has them already. */
@@ -211,7 +229,33 @@ function unfinished(job: Job): string[] {
   const stopped = job.stop?.lectures ?? [];
   if (!scope?.requested_lectures) return stopped.length > 0 ? stopped : (job.lectureIds ?? []);
   const delivered = (scope.saved_work ?? []).flatMap((work) => work.lectures).filter((id) => !stopped.includes(id));
-  return writtenBy(job).filter((id) => !delivered.includes(id));
+  return attempted(job).filter((id) => !delivered.includes(id));
+}
+
+/** The files the engine could not compare with those of the notes, for the student to look at: nothing to worry about, nothing paid. */
+export interface NotCompared {
+  lectureId: string;
+  /** In Italian. */
+  words: string | null;
+  files: ReadonlyArray<{ name: string; change: string }>;
+}
+
+function notComparedIn(scope: Pick<Scope, "not_compared"> | null): NotCompared[] {
+  return (scope?.not_compared ?? []).map((row) => ({ lectureId: row.lecture_id, words: row.reason ?? null, files: row.files ?? [] }));
+}
+
+export const notComparedBy = (job: Pick<Job, "result">): NotCompared[] => notComparedIn(scopeOf(job));
+
+/** What the engine says of a lesson the agent never got to (batch.py). */
+const NOT_WRITTEN = "lesson_not_written";
+
+/** An answer that ended before the last lessons: the ones it has are in the Word, the others were never written. */
+function incomplete(job: Job): Outcome | null {
+  const rows = z.looseObject({ warnings: z.array(warningSchema.catch({ message: null, reason: null, lecture_id: null, code: null })) }).safeParse(runAnswer(job));
+  const missing = numbersOf([...new Set((rows.success ? rows.data.warnings : []).flatMap((row) => (row.code === NOT_WRITTEN && row.lecture_id ? [row.lecture_id] : [])))]);
+  if (missing.length === 0) return null;
+  const written = writtenBy(job).length;
+  return { kind: "incomplete", status: "COMPLETED_WITH_WARNINGS", tone: "warning", fix: "writeOthers", others: ["openWord"], cost: null, message: null, short: { written, asked: written + missing.length, missing } };
 }
 
 /** Outcome of a finished notes job; `null` while it runs. Why it stopped is the engine's to say (`job.stop`). */
@@ -220,13 +264,17 @@ export function outcomeOf(job: Job): Outcome | null {
   // The student stopped it: that is no error, and nothing waits for them.
   const cancelled = job.state === "cancelled" ? ({ kind: "cancelled", status: "CANCELLED", tone: "warning" } as const) : {};
   if (job.stop) return job.stop.code === "interrupted" ? { ...stopped(job.stop), ...cancelled } : stopped(job.stop);
-  if (textTaken(job)) return { kind: "occupied", status: "STOPPED", tone: "warning", fix: "replaceText", others: ["keepText"], cost: null, message: sentence(job.result?.message) };
+  if (textTaken(job)) return { kind: "occupied", status: "STOPPED", tone: "warning", fix: "replaceText", others: ["setup"], cost: null, message: sentence(job.result?.message) };
   if (scopeOf(job)?.reused && (job.result?.status === "COMPLETED" || job.result?.status === "COMPLETED_WITH_WARNINGS")) return { kind: "unchanged", status: "COMPLETED", tone: "success", fix: "openWord", others: ["rewrite"], cost: null, message: null };
   const blocks = blocksOf(job.result);
   if (blocks.length > 0) return blocked(blocks);
   // `lesson.process` ended before the notes: it is the audio that needs the student.
   const status = job.result?.stage === "TRANSCRIBING" ? "NEEDS_TRANSCRIPT" : (job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : ""));
   const spec = ANSWERS[status];
+  if (spec && (spec.kind === "completed" || spec.kind === "warnings")) {
+    const short = incomplete(job);
+    if (short) return short;
+  }
   if (spec) return { others: [], ...spec, status, cost: null, message: null };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   return job.state === "failed" && !job.batchId ? NOT_STARTED : { ...stopped({ code: "", next: "resume", message: sentence(job.result?.message) }), ...cancelled };
@@ -240,7 +288,7 @@ const UNDONE: Outcome = { kind: "undone", status: "NONE", tone: "warning", fix: 
 
 /** The run left something to look at. Any other end left the course Word, and the notes in it, as they were. */
 export function broughtNotes(outcome: Outcome): boolean {
-  return ["completed", "warnings", "awaitingApproval", "partial", "conflict"].includes(outcome.kind);
+  return ["completed", "warnings", "incomplete", "awaitingApproval", "partial", "conflict"].includes(outcome.kind);
 }
 
 /** The library is read again within seconds of a new Word; until then a job that just ended knows better. */
@@ -249,7 +297,7 @@ const LIBRARY_LAG_MS = 15_000;
 /** This run put the lesson in the course Word, and the engine says it is not there any more. */
 export function wasTakenOut(job: Job, lesson: LibraryLesson, now: Date): boolean {
   const kind = outcomeOf(job)?.kind;
-  if ((kind !== "completed" && kind !== "warnings" && kind !== "unchanged") || publishedNotes(lesson)?.inWord !== false) return false;
+  if (!kind || !["completed", "warnings", "incomplete", "unchanged"].includes(kind) || publishedNotes(lesson)?.inWord !== false) return false;
   const finishedAt = backendDate(job.finishedAt);
   return job.settled === true || finishedAt === null || now.getTime() - finishedAt.getTime() > LIBRARY_LAG_MS;
 }
@@ -262,7 +310,8 @@ function choicesOf(job: Job): Partial<MethodParams<"notes.run">> {
   return asked.success ? asked.data : {};
 }
 
-const numbersIn = (lectureIds: readonly string[]): string => jobLessonNumbers({ lectureIds: [...lectureIds] }).join(",");
+const numbersOf = (lectureIds: readonly string[]): number[] => jobLessonNumbers({ lectureIds: [...lectureIds] });
+const numbersIn = (lectureIds: readonly string[]): string => numbersOf(lectureIds).join(",");
 
 /** What continues a run: its batch, with the very lessons it has. Its own choices are saved with it. */
 export function resumeParams(job: Job): MethodParams<"notes.run"> | null {
@@ -284,17 +333,33 @@ export function rewriteParams(job: Job, jobs: readonly Job[]): MethodParams<"not
   return { ...first, course, lessons, regenerate: true };
 }
 
+/** The lessons an answer never got to, asked for with the same choices. The student has agreed. */
+export function othersParams(job: Job, missing: readonly number[], jobs: readonly Job[]): MethodParams<"notes.run"> | null {
+  const again = rewriteParams(job, jobs);
+  return again && { ...again, lessons: missing.join(","), regenerate: undefined };
+}
+
 export type FlowView = { view: "setup" } | { view: "running"; job: Job } | { view: "outcome"; job: Job; outcome: Outcome };
 
 /** Which face the sheet shows for the lesson's latest notes job. */
 export function flowView(job: Job | null | undefined, library: Library | null = null, now = new Date()): FlowView {
   if (!job) return { view: "setup" };
-  const lessons = (library?.lessons ?? []).filter((lesson) => !lesson.hidden && (job.lectureIds ?? []).includes(lectureIdOfLesson(lesson) ?? ""));
+  const mine = writtenBy(job);
+  const listed = (library?.lessons ?? []).filter((lesson) => !lesson.hidden);
+  const lessons = listed.filter((lesson) => mine.includes(lectureIdOfLesson(lesson) ?? ""));
   const told = outcomeOf(job);
   const every = (test: (lesson: LibraryLesson) => boolean) => lessons.length > 0 && lessons.every(test);
   // The Word was put back after the run missed it, with the notes in it: there is nothing to go on with.
+  const added = (kind: "COMPLETED" | "COMPLETED_WITH_WARNINGS", others: readonly OutcomeAction[] = []): Outcome => ({ others, ...ANSWERS[kind], status: kind, cost: null, message: null }) as Outcome;
   const back = told?.kind === "wordMissing" && every((lesson) => Boolean(publishedNotes(lesson)?.word));
-  const outcome = every((lesson) => wasTakenOut(job, lesson, now)) ? UNDONE : back ? ({ ...ANSWERS.COMPLETED, status: "COMPLETED", others: [], cost: null, message: null } as Outcome) : told;
+  // The others may have been written since, one at a time.
+  const stillShort = (outcome: Outcome): Outcome => {
+    const done = listed.flatMap((lesson) => (lesson.course === courseOf(job) && publishedNotes(lesson)?.inWord ? [lesson.number] : []));
+    const missing = (outcome.short?.missing ?? []).filter((number) => !done.includes(number));
+    if (missing.length === 0 || !outcome.short) return added(warningsOf(runAnswer(job)).length > 0 ? "COMPLETED_WITH_WARNINGS" : "COMPLETED");
+    return { ...outcome, short: { ...outcome.short, missing } };
+  };
+  const outcome = every((lesson) => wasTakenOut(job, lesson, now)) ? UNDONE : back ? { ...added("COMPLETED"), others: [] } : told?.short ? stillShort(told) : told;
   return outcome ? { view: "outcome", job, outcome } : { view: "running", job };
 }
 
@@ -355,7 +420,11 @@ const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 /** The slides and files gathered for a lesson, without its transcript and audio; `null` before that. */
 export function gatheredFiles(plan: Plan | null, library: Library | null, lectureId: string): string[] | null {
   const gathered = plan?.sources?.[lectureId]?.sources;
-  if (!gathered) return null;
+  if (!gathered) {
+    // Not read yet: what a run would find, when the engine looked.
+    const row = plan?.lessons_needing_preparation?.find((lesson) => lesson.lecture_id === lectureId);
+    return row?.materials ? [...row.materials, ...(row.personal_notes ? [row.personal_notes] : [])].map(baseName) : null;
+  }
   // `asr/transcript.json` is the transcript MyNotes wrote for a recording.
   const heard = new Set(["transcript.json", ...[...(library?.transcripts ?? []), ...(library?.recordings ?? [])].map((file) => baseName(file.path))]);
   return Object.keys(gathered).map(baseName).filter((name) => !heard.has(name));
@@ -370,7 +439,7 @@ export function sourceChecklist(plan: Plan | null, library: Library | null, lect
       lectureId,
       lessonNumber: lessonNumberOf(lectureId),
       // Files are gathered around a transcript: a lesson that has them has one too.
-      transcript: files !== null || (lesson !== undefined && isTranscribed(lesson, recordingsOf(lesson, library))),
+      transcript: plan?.sources?.[lectureId]?.sources !== undefined || (lesson !== undefined && isTranscribed(lesson, recordingsOf(lesson, library))),
       files,
     };
   });
@@ -381,13 +450,24 @@ export function alreadyWritten(library: Library | null, lectureIds: readonly str
   return lectureIds.filter((lectureId) => library?.lessons?.some((lesson) => !lesson.hidden && lectureIdOfLesson(lesson) === lectureId && publishedNotes(lesson)?.inWord));
 }
 
+/** Changes whenever the texts of these lessons do: what the plan said of them is old then. */
+export function sourcesStamp(library: Library | null, lectureIds: readonly string[]): string {
+  return JSON.stringify(
+    (library?.lessons ?? [])
+      .filter((lesson) => !lesson.hidden && lectureIds.includes(lectureIdOfLesson(lesson) ?? ""))
+      .map((lesson) => [lesson.transcript_ids, lesson.revision_required, lesson.in_course_word, recordingsOf(lesson, library).map((recording) => recording.transcription_status)]),
+  );
+}
+
 export interface RunScope {
   /** What is left to do, `rewritten` and `ready` included. */
   todo: string[];
   /** In the Word already, and left as they are. */
   done: string[];
   /** In the Word, and written again: `words` say why, in Italian. */
-  rewritten: Array<{ lectureId: string; code: string | null; words: string | null }>;
+  rewritten: Array<{ lectureId: string; code: string | null; words: string | null; files: ReadonlyArray<{ name: string; change: string }> }>;
+  /** Among `done`: the engine could not tell whether a file of theirs changed. */
+  notCompared: NotCompared[];
   /** Their notes are written and paid for: they only have to go in the Word. */
   ready: string[];
   /** What the agent is asked to write. None: the run is free. */
@@ -403,7 +483,8 @@ export function runScope(plan: Plan | null, library: Library | null, lectureIds:
   return {
     todo,
     done,
-    rewritten: (plan?.rewritten ?? []).map((row) => ({ lectureId: row.lecture_id, code: row.code ?? null, words: row.reason ?? null })),
+    rewritten: (plan?.rewritten ?? []).map((row) => ({ lectureId: row.lecture_id, code: row.code ?? null, words: row.reason ?? null, files: row.files ?? [] })),
+    notCompared: notComparedIn(plan),
     ready,
     paid: todo.filter((id) => !ready.includes(id)),
   };
@@ -428,8 +509,8 @@ export function missingTranscripts(rows: readonly SourceRow[]): SourceRow[] {
 // ---------------------------------------------------------------------------------------------
 
 const warningSchema = z.union([
-  z.string().transform((message) => ({ message, reason: null, lecture_id: null })),
-  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText }),
+  z.string().transform((message) => ({ message, reason: null, lecture_id: null, code: null })),
+  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText, code: optionalText }),
 ]);
 const resultWarningsSchema = z.looseObject({ warnings: z.array(z.unknown()).optional() });
 
@@ -446,7 +527,8 @@ export function warningsOf(source: unknown): ReviewPoint[] {
   const points: ReviewPoint[] = [];
   for (const raw of parsed.success ? (parsed.data.warnings ?? []) : []) {
     const warning = warningSchema.safeParse(raw);
-    if (!warning.success) continue;
+    // A lesson that was not written is no point to check in the notes: the outcome says it.
+    if (!warning.success || warning.data.code === NOT_WRITTEN) continue;
     const written = [warning.data.message, warning.data.reason].map((value) => value?.trim() ?? "").find((value) => value !== "") ?? "";
     const point = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? "") };
     if (!points.some((other) => other.text === point.text && other.lessonNumber === point.lessonNumber)) points.push(point);
@@ -508,7 +590,7 @@ export function isNotesJob(job: Pick<Job, "kind">): boolean {
 
 /** The run has something to say of this lesson: one that stopped speaks only for the lessons it stopped at. */
 export function speaksFor(job: Job, lectureId: string): boolean {
-  if (!isNotesJob(job) || !(job.lectureIds ?? []).includes(lectureId)) return false;
+  if (!isNotesJob(job) || !(job.lectureIds ?? []).includes(lectureId) || skippedBy(job).includes(lectureId)) return false;
   return !job.stop?.lectures?.length || job.stop.lectures.includes(lectureId);
 }
 

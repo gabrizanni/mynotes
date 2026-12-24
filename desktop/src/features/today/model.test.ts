@@ -100,6 +100,13 @@ describe("notes written anywhere", () => {
     expect(reasons(await withStat7(inWord, { fixtures: paused }))).not.toContain("notesStopped");
   });
 
+  it("say when an answer ended before the last lessons, until those are in the Word", async () => {
+    const short = run("COMPLETED", { finishedAt: Date.parse("2026-11-26T09:25:00Z") / 1000, exitCode: 0, params: { course: "STAT", lessons: "6,7" }, result: { exitCode: 0, data: { status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], unwritten: { "STAT-L07": "…" }, warnings: [{ code: "lesson_not_written", lecture_id: "STAT-L07", reason: "…" }] } } });
+    const need = (await withStat7({ in_course_word: false }, { fixtures: short })).needsYou.find(({ reason }) => reason === "notesStopped");
+    expect(need?.outcome?.short).toEqual({ written: 1, asked: 2, missing: [7] });
+    expect((await withStat7(inWord, { fixtures: short })).needsYou.map(({ reason }) => reason)).not.toContain("notesStopped");
+  });
+
   it("show while they are being written, transcript first", async () => {
     const live = async (stage: string) => (await withStat7({ in_course_word: false }, { fixtures: run("RUNNING", { lastProgress: { stage } }) })).notes;
     expect(await live("GENERATING")).toMatchObject([{ id: "STAT-L07", running: true, chip: { kind: "notes", status: "GENERATING" }, updatedAt: null }]);

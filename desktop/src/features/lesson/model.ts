@@ -120,7 +120,7 @@ export interface LessonNotes {
   readonly word: CourseWord;
 }
 
-const ADDED = new Set(["completed", "warnings", "unchanged"]);
+const ADDED = new Set(["completed", "warnings", "incomplete", "unchanged"]);
 
 /**
  * One lesson's notes, from the engine's own record of the course Word and this app's jobs. The
@@ -250,6 +250,14 @@ export function notesBlockOf(lesson: LibraryLesson, library: Library | null): No
   const lectureId = lectureIdOfLesson(lesson);
   const other = lectureId ? library?.lessons?.find((row) => row.id !== lesson.id && row.revision_required && row.aliases?.includes(`lesson:${lectureId}`)) : undefined;
   return other ? { kind: "elsewhere", lesson: other } : null;
+}
+
+/** The lectures whose audio is being transcribed now, by a job of this app or by the queue. */
+export function transcribingLectures(jobs: readonly Job[], queue: QueueStatus | null, library: Library | null): string[] {
+  const running = jobs.filter((job) => job.kind === "transcription" && job.state === "running").flatMap((job) => job.lectureIds ?? []);
+  const recordings = new Set((queue?.jobs ?? []).filter((job) => TRANSCRIPTION_ACTIVE.has(job.status)).map((job) => job.recording_id));
+  const queued = (library?.lessons ?? []).filter((lesson) => !lesson.hidden && lesson.recording_ids.some((id) => recordings.has(id))).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []);
+  return [...new Set([...running, ...queued])];
 }
 
 /** The file is on this computer: it can be played and transcribed. */

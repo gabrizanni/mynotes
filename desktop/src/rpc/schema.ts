@@ -359,14 +359,24 @@ const lectureIds = z.array(str).nullable().optional();
  * What a request leaves out, the same in a plan and in the result of a run (docs/SERVE.md): what is in
  * the Word already, what is there but is written again and why, and the answers that were already paid for.
  */
+const changedFiles = z.array(z.looseObject({ name: str, change: str })).nullable().optional();
 const notesScope = {
   requested_lectures: lectureIds,
   already_in_word: lectureIds,
-  rewritten: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr })).nullable().optional(),
+  /** `reason` names the files in Italian; `files[].change`: new · changed · gone. */
+  rewritten: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, files: changedFiles })).nullable().optional(),
+  /** Left out too, though a file of theirs may say something else. `change`: unsure (no text to compare) · unreadable. */
+  not_compared: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional(),
   saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool })).nullable().optional(),
 };
 /** The part of a run's answer that says what it did with each lesson. `reused`: nothing was written. */
-export const notesRunScopeSchema = z.looseObject({ ...notesScope, lectures: lectureIds, reused: optBool });
+export const notesRunScopeSchema = z.looseObject({
+  ...notesScope,
+  lectures: lectureIds,
+  reused: optBool,
+  /** Lessons of the run that got no notes from it, with the reason: the agent left them out, or a newer run wrote them. */
+  unwritten: z.record(str, z.unknown()).nullable().optional(),
+});
 
 /** `notes --plan-only`: what is ready for these lessons, without writing anything. */
 export const notesPlanSchema = z.looseObject({
@@ -378,7 +388,9 @@ export const notesPlanSchema = z.looseObject({
   /** By lecture id, once gathered: `sources` maps each file's path (transcript included) to its hash. */
   sources: z.record(str, z.looseObject({ sources: z.record(str, str).optional() })).optional(),
   /** `code` NOT_READ_YET means nothing to do; the others keep the notes from starting, and `reason` says why. */
-  lessons_needing_preparation: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr })).optional(),
+  lessons_needing_preparation: z
+    .array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, materials: z.array(str).nullable().optional(), personal_notes: optStr }))
+    .optional(),
   ...notesScope,
   /** What would write them: the saved settings, or those of the batch that is resumed. */
   requested_model: z.looseObject({ provider: str, model: str, effort: optStr }).nullable().optional(),

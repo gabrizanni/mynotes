@@ -172,7 +172,7 @@ export const lesson = {
     noNotes: "No notes for this lesson yet.",
     notesReady: "This lesson is in your course notes.",
     confirmFirst: "Notes can start once you confirm the lesson's files.",
-    afterTranscript: "Notes can start once the transcript is ready.",
+    afterTranscript: "You can create the notes when the transcript is ready.",
     running: (stage: string, time: string) => `${stage} · ${time}`,
     showProgress: "Show progress",
     seeDetails: "See details",
@@ -226,10 +226,23 @@ export const lesson = {
     contextLessonsHint: "Lesson numbers, for example 4, 5.",
     contextLessonsError: "Use lesson numbers, like 4, 5.",
     /** `model`: null while nobody knows it. */
-    provider: (assistant: string, model: string | null) => `Sends the transcript and selected slides to ${assistant}${model ? `, model ${model}` : ""}.`,
+    provider: (assistant: string, model: string | null) => `Sends the transcript and selected slides to ${assistant}${model ? `, model ${model}` : ""}. It uses one request of your subscription.`,
     free: "It costs nothing: the notes are already written.",
     ready: (lessons: string) => `The notes of ${lessons} are already written: MyNotes puts them in the Word without a new request.`,
     putInWord: "Put in the Word",
+    lessonsReady: (n: number) => plural("en", n, { one: "1 lesson ready", other: `${n} lessons ready` }),
+    withoutTranscript: (n: number, list: string) => `${n} without a transcript: ${list}`,
+    withTwoTexts: (n: number, list: string) => `${n} with more than one transcript: ${list}`,
+    startReady: (n: number) => plural("en", n, { one: "Write the one that's ready", other: `Write the ${n} that are ready` }),
+    notReady: "To complete",
+    twoTexts: "More than one transcript",
+    transcribe: "Transcribe",
+    transcribing: "Transcribing",
+    /** Slides that the engine could not compare; Italian has the engine's own words. */
+    notCompared: (files: string) => `${files}: MyNotes can't compare this file with the one it had. The notes in the Word stay as they were.`,
+    filesHint: (folder: string, lesson: string) => `Put the files in the folder “${folder}”, now selected for you, with the lesson's number in their name: for example “${lesson} - slides.pdf”. The list updates by itself when you come back.`,
+    checkFiles: "Check again",
+    noFilesFolder: "This course has no folder for slides and materials yet: choose it here.",
     /** Why a lesson that is in the Word is written again, by the engine's code. */
     rewritten: {
       sources_changed: "This lesson's files changed since it went in the Word: it is written again with the ones it has now.",
@@ -278,9 +291,15 @@ export const lesson = {
     addSource: "Add audio or text",
     needsTranscript: (lessons: string, count: number) => (count > 1 ? `${lessons} have no transcript yet.` : `${lessons} has no transcript yet.`),
     transcribeNow: "Transcribe now",
-    generateWhenReady: "Generate when ready",
-    generateWhenReadyHint: "Notes start when the transcript is done.",
-    transcribing: "Transcribing. Notes start when it's done.",
+    transcribing: "Transcribing. When it's done you can create the notes.",
+    transcriptReady: (lessons: string, count: number) => `${lessons}: ${count > 1 ? "the transcripts are" : "the transcript is"} ready. You can create the notes now.`,
+    transcriptFailed: (lessons: string) => `${lessons}: the transcription didn't work. Activity says why.`,
+    /** The agent stopped before the last lessons. */
+    incomplete: (written: number, asked: number) => `${written} of ${asked} lessons written.`,
+    incompleteBody: (lessons: string, count: number) => `${lessons} ${count > 1 ? "have" : "has"} no notes yet: the model stopped before ${count > 1 ? "them" : "it"}. The rest is in your course notes.`,
+    writeOthers: (n: number) => plural("en", n, { one: "Write the one that's missing…", other: `Write the other ${n}…` }),
+    writeTitle: (lessons: string) => `Write the notes of ${lessons}?`,
+    writeBody: (assistant: string) => `It's one request of your ${assistant} subscription.`,
     /** Why the notes stopped: one sentence for each cause the engine tells. */
     stops: {
       quota: (assistant: string) => `${assistant}'s usage limit is reached.`,

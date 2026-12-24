@@ -312,7 +312,7 @@ describe("who writes", () => {
 
   it("is named where the notes start, too", async () => {
     await openSheet({ answers: { "notes.plan": planOf({}), "models.catalog": catalog } });
-    expect(await screen.findByText("Sends the transcript and selected slides to Codex, model GPT X (Deep).")).toBeTruthy();
+    expect(await screen.findByText("Sends the transcript and selected slides to Codex, model GPT X (Deep). It uses one request of your subscription.")).toBeTruthy();
   });
 
   it("can still be confirmed when the engine does not answer", async () => {
@@ -338,14 +338,32 @@ describe("a lesson that cannot be written yet", () => {
     expect(await button("Generate notes")).toBeTruthy();
   });
 
-  it("transcribes only the lessons that miss it", async () => {
-    const { app, user } = await openSheet({
-      lessons: [6, 7],
-      answers: { "notes.plan": planOf({ status: "NEEDS_PREPARATION", lessons_needing_preparation: [row(6, "NOT_READ_YET", "…"), row(7, "MISSING_TRANSCRIPT", "La lezione 7 non ha ancora una trascrizione.")] }) },
-    });
+  const partly = (...rows: Array<ReturnType<typeof row>>) => ({ "notes.plan": planOf({ status: "NEEDS_PREPARATION", lessons_needing_preparation: rows }) });
+
+  it("does not hold back the ones that are ready, and says which are missing", async () => {
+    const { run, user } = await openSheet({ lang: "it", lessons: [4, 5, 6, 7], answers: partly(row(6, "NOT_READ_YET", "…"), row(4, "MISSING_TRANSCRIPT", "…"), row(7, "MISSING_TRANSCRIPT", "…"), row(5, "NOT_READ_YET", "…")) });
+    expect(await screen.findByText("2 lezioni pronte, 2 senza trascrizione: 4, 7.")).toBeTruthy();
+    expect(screen.getByText(/Usa una richiesta del tuo abbonamento/)).toBeTruthy();
+    await user.click(await button("Scrivi le 2 pronte"));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "5,6", quality: "standard" }]));
+  });
+
+  it("transcribes a lesson that misses it from there, and only that one", async () => {
+    const { app, user } = await openSheet({ simulate: true, lessons: [6, 7], answers: partly(row(6, "NOT_READ_YET", "…"), row(7, "MISSING_TRANSCRIPT", "…")) });
     const call = vi.spyOn(app.rpc, "call");
-    await user.click(await button("Transcribe now"));
+    await user.click(await button("Transcribe · Lesson 7"));
     await waitFor(() => expect(call.mock.calls.filter(([method]) => method === "transcription.run").map(([, params]) => params)).toEqual([{ lectureId: "STAT-L07" }]));
+    expect(await screen.findByText("Transcribing")).toBeTruthy();
+  });
+
+  it("never starts the notes by itself when the transcript comes: it says they can be created", async () => {
+    let heard = false;
+    const { run, user } = await openSheet({ simulate: true, answers: { "notes.plan": (raw) => planOf(heard ? {} : { status: "NEEDS_PREPARATION", lessons_needing_preparation: [row(7, "MISSING_TRANSCRIPT", "…")] })(raw), "transcription.run": () => { heard = true; return undefined; } }, edit: ({ lesson }) => Object.assign(lesson("STAT", 7), { transcript_ids: [] }) });
+    await user.click(await button("Transcribe now"));
+    expect(await screen.findByText("Transcribing. When it's done you can create the notes.")).toBeTruthy();
+    // The library has the transcript now: the plan is read again, and only then can they start.
+    expect(await button("Generate notes")).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("asks for a file when there is no audio to transcribe", async () => {
@@ -417,5 +435,68 @@ describe("a course Word that is gone", () => {
     await openSheet({ jobs: [stoppedJob(missing(false))] });
     expect(await button("Resume")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Put the Word back…" })).toBeNull();
+  });
+});
+
+describe("an answer that ended before the last lessons", () => {
+  const left = (number: number) => ({ lecture_id: `STAT-L0${number}`, code: "lesson_not_written", reason: "Il modello non ha scritto questa lezione." });
+  const short = { status: "COMPLETED_WITH_WARNINGS", batch_id: "b7", requested_lectures: ["STAT-L06", "STAT-L07", "STAT-L08"], lectures: ["STAT-L06", "STAT-L07", "STAT-L08"], unwritten: { "STAT-L07": "…", "STAT-L08": "…" }, warnings: [left(7), left(8)] };
+  const written = ({ lesson }: LibraryEdit) => Object.assign(lesson("STAT", 6), inWord(6));
+
+  it("says how many are written of how many, and writes the others after a yes that names the price", async () => {
+    const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [endedJob(short, { ...asked, lessons: "6,7,8" })], edit: written });
+    expect(await screen.findByText("Scritta 1 lezione su 3.")).toBeTruthy();
+    expect(screen.getByText(/Mancano Lezioni 7 e 8: il modello si è fermato prima/)).toBeTruthy();
+    await user.click(await button("Scrivi le altre 2…"));
+    expect(within(await question()).getByText(/È una richiesta al tuo abbonamento/)).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await within(await question()).findByRole("button", { name: "Crea gli appunti" }));
+    await waitFor(() => expect(started(run)).toEqual([{ ...asked, lessons: "7,8" }]));
+  });
+
+  it("counts only what is still missing", async () => {
+    await openSheet({
+      lessons: [6, 7, 8],
+      jobs: [endedJob(short, { ...asked, lessons: "6,7,8" })],
+      edit: (library) => {
+        written(library);
+        Object.assign(library.lesson("STAT", 7), inWord(7));
+      },
+    });
+    expect(await button("Write the one that's missing…")).toBeTruthy();
+  });
+});
+
+describe("slides", () => {
+  it("that changed, or that cannot be compared, are told apart: only the first are written again", async () => {
+    const words = "«scansione.pdf»: il file è diverso, ma ha pagine senza testo.";
+    const { run, user } = await openSheet({
+      lang: "it",
+      lessons: [6, 7],
+      answers: { "notes.plan": planOf({ already_in_word: ["STAT-L06"], lectures: ["STAT-L07"], not_compared: [{ lecture_id: "STAT-L06", reason: words, files: [{ name: "scansione.pdf", change: "unsure" }] }] }) },
+    });
+    expect(await screen.findByText(`Lezione 6: ${words}`)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(await button("Genera da capo…"));
+    await user.click(await within(await question()).findByRole("button", { name: "Genera da capo" }));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "6", quality: "standard", regenerate: true }]));
+  });
+
+  it("are named in any language when they are why the lesson is written again", async () => {
+    await openSheet({ answers: { "notes.plan": planOf({ rewritten: [{ lecture_id: "STAT-L07", code: "sources_changed", reason: "…", files: [{ name: "Lezione 7.pdf", change: "new" }] }] }) } });
+    expect(await screen.findByText(/it is written again with the ones it has now\. \(Lezione 7\.pdf\)/)).toBeTruthy();
+  });
+
+  it("are added in the course's folder, and the list is read again on the way back", async () => {
+    const materials: string[] = [];
+    const plan = vi.fn((raw: unknown) => planOf({ status: "NEEDS_PREPARATION", lessons_needing_preparation: [{ lecture_id: "STAT-L07", code: "NOT_READ_YET", reason: "…", materials: [...materials], personal_notes: null }] })(raw));
+    const { app, user } = await openSheet({ lang: "it", answers: { "notes.plan": plan } });
+    expect(await screen.findByText("Nessuno trovato")).toBeTruthy();
+    await user.click(await button("Aggiungi file"));
+    expect(await screen.findByText(/nella cartella «Slides».+«Lezione 7 - slide\.pdf»/)).toBeTruthy();
+    expect(app.store.getState().ui.route.name).not.toBe("course");
+    materials.push("/srv/STAT/Slides/Lezione 7 - scorte.pdf");
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByText("Lezione 7 - scorte.pdf")).toBeTruthy();
   });
 });

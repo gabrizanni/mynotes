@@ -1,6 +1,6 @@
 /** What each end of a notes run says: the same words in the sheet, on the lesson's page and in the toast. */
 import type { Lang, Messages } from "../../../i18n";
-import type { Outcome, OutcomeKind, StopKind } from "./model";
+import type { NotCompared, Outcome, OutcomeKind, StopKind } from "./model";
 
 export interface OutcomeWords {
   headline: string;
@@ -19,6 +19,11 @@ export interface OutcomeSubject {
   separate?: boolean;
   /** "Lesson 3": asked for with the others, and left as they were in the Word. */
   leftOut?: { lessons: string; count: number } | null;
+}
+
+/** Why the engine left a lesson as it is although a file of it changed. */
+export function notComparedWords(t: Messages, lang: Lang, { words, files }: NotCompared): string {
+  return (lang === "it" && words) || t.lesson.generate.notCompared(files.map((file) => file.name).join(", "));
 }
 
 const isStop = (t: Messages, kind: OutcomeKind): kind is StopKind => kind in t.lesson.outcome.stops;
@@ -43,6 +48,10 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
       return { headline: o.warnings(points || 1), detail: left };
     case "unchanged":
       return { headline: o.unchanged(lessons, count), detail: null };
+    case "incomplete": {
+      const { written, asked, missing } = outcome.short ?? { written: count, asked: count, missing: [] };
+      return { headline: o.incomplete(written, asked), detail: [missing.length > 0 && o.incompleteBody(t.lesson.lessonsLabel(missing), missing.length), left].filter(Boolean).join(" ") || null };
+    }
     case "undone":
       return { headline: o.undone(lessons, count), detail: o.undoneBody };
     case "needsTranscript":

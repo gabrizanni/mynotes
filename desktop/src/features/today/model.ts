@@ -9,7 +9,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
+import { flowView, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
@@ -150,6 +150,7 @@ const NOTES_RUNNING_STAGES = new Set(["CHECKING", "GENERATING", "BUILDING_WORD",
 
 /** What a finished notes job asks of the student; null when there is nothing to do, or only to wait. */
 function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; outcome?: Outcome } | null {
+  if (outcome.short) return { reason: "notesStopped", severity: 1, outcome };
   const answered = NOTES_REASONS[outcome.status];
   if (answered) return answered;
   if (outcome.cost === null && outcome.fix === null) return null;
@@ -279,7 +280,10 @@ export function deriveToday(input: TodayInput): TodayModel {
   const needs: NeedsItem[] = [];
   const activity: Route = { name: "activity" };
   for (const job of notesJobs) {
-    const outcome = outcomeOf(job);
+    const ended = outcomeOf(job);
+    // The lessons an answer left out may have been written since.
+    const view = ended?.short ? flowView(job, library, now) : null;
+    const outcome = view?.view === "outcome" ? view.outcome : ended;
     const need = outcome && notesNeed(outcome);
     if (!need || settledElsewhere(job)) continue;
     needs.push({
