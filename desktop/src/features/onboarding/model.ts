@@ -172,6 +172,8 @@ export interface OnboardingRecord {
   folder: { path: string; reviewFirst: boolean } | null;
   /** Calendar connected on "Add your class schedule" (`capture.connect` source id). */
   calendar: { url: string; sourceID: string } | null;
+  /** The lesson whose notes were asked for on "First notes". */
+  firstLecture: string | null;
   /** When the last microphone test was requested (epoch ms), to find its recording. */
   micTestAt: number | null;
   /** Set by "Open MyNotes" on the last step: launch no longer opens onboarding. */
@@ -190,6 +192,7 @@ export const EMPTY_RECORD: OnboardingRecord = {
   courseCode: null,
   folder: null,
   calendar: null,
+  firstLecture: null,
   micTestAt: null,
   finished: false,
 };
@@ -225,7 +228,7 @@ const COURSE_STEPS: readonly StepId[] = ["course", "style", "files", "first-note
 /** Another course: nothing chosen for the one before goes to it. */
 export function startCourse(record: OnboardingRecord, course: CourseDraft): OnboardingRecord {
   const { course: _saved, ...saved } = record.saved;
-  return { ...COURSE_STEPS.reduce(reopenStep, record), saved, course, style: null, courseCode: null, folder: null };
+  return { ...COURSE_STEPS.reduce(reopenStep, record), saved, course, style: null, courseCode: null, folder: null, firstLecture: null };
 }
 
 /** Goes on with a course that was there already: nothing about it is written. */
@@ -764,19 +767,6 @@ export function micPhase(input: {
 /** ⌥⇧R / Alt+Shift+R, matched on the physical key so layouts with dead keys still work. */
 export function isRecordShortcut(event: { altKey: boolean; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; code: string }): boolean {
   return event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === "KeyR";
-}
-
-const AUDIO = /\.(m4a|mp3|wav|aac|flac|ogg|opus|webm|mp4|mov)$/i;
-const TRANSCRIPT = /\.(txt)$/i;
-
-export function classifyImport(name: string): "audio" | "transcript" | null {
-  if (AUDIO.test(name)) return "audio";
-  if (TRANSCRIPT.test(name)) return "transcript";
-  return null;
-}
-
-export function lectureIdFor(code: string, lesson = 1): string {
-  return `${code}-L${String(lesson).padStart(2, "0")}`;
 }
 
 // ---------------------------------------------------------------------------------------------

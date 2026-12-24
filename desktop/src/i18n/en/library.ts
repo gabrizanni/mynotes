@@ -61,6 +61,11 @@ export const library = {
     created: (date: string) => `Saved ${date}`,
     close: "Close details",
   },
+  transcript: {
+    taken: (lesson: number, written: boolean) => `Lesson ${lesson} already has ${written ? "its notes in the course Word" : "a transcript"}. Nothing was added: choose another number, or use this text instead. What's there is kept.`,
+    useThis: "Use this text",
+    unreadable: "MyNotes couldn't read the text of this file: it may be empty, protected or damaged. Choose another one.",
+  },
   import: {
     title: "Import audio",
     chooseBody: "Pick recordings from this computer. They're copied into your MyNotes folder.",

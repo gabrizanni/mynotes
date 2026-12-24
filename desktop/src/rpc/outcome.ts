@@ -94,6 +94,8 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   },
 
   "library.importAudio": { done: ["OK"] },
+  // `CONFLICT`: the lesson has another text or its notes, and the student chooses.
+  "library.importTranscript": { done: ["OK"] },
   "library.verify": { done: ["OK"] },
   "library.finish": { done: ["OK"] },
   "library.preferAudio": { done: ["OK"] },

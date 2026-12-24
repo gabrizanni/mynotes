@@ -58,6 +58,7 @@ const recordSchema = z.object({
   courseCode: z.string().nullable(),
   folder: z.object({ path: z.string(), reviewFirst: z.boolean() }).nullable().default(null),
   calendar: z.object({ url: z.string(), sourceID: z.string() }).nullable().default(null),
+  firstLecture: z.string().nullable().default(null),
   micTestAt: z.number().nullable().default(null),
   finished: z.boolean(),
 });

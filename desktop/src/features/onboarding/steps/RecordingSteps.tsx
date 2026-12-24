@@ -1,17 +1,20 @@
 import { CalendarClock, CircleCheck, Clock, FileAudio, FileText, Info, Keyboard, LoaderCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Banner, Card, ChoiceCards, Icon, IconButton, List, ListRow } from "../../../components";
-import { useT } from "../../../i18n";
+import { Banner, Card, ChoiceCards, Icon, IconButton, List, ListRow, TextField } from "../../../components";
+import { useI18n, useT } from "../../../i18n";
 import type { Job } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
-import { useAppState, useRpc } from "../../../state";
+import { lectureIdOf } from "../../../rpc/lessons";
+import { useActions, useAppState, useRpc } from "../../../state";
 import { isMac } from "../../../app/platform";
 import { fileName } from "../../courses/model";
+import { validNumber } from "../../lesson/edit";
 import { PathDropZone } from "../../library/PathDropZone";
+import { lessonFileKind, lessonNumberInName, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
 import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
-import { classifyImport, isRecordShortcut, lectureIdFor, readySummary, TODAY_SETUP, type StepId } from "../model";
+import { isRecordShortcut, readySummary, TODAY_SETUP, type StepId } from "../model";
 import styles from "../Onboarding.module.css";
 import { StepLayout } from "../StepLayout";
 
@@ -118,43 +121,75 @@ export function AutomaticStep() {
 
 type Choice = "have" | "later";
 
-/** 12 · First notes: drop a recording or transcript and generate, or finish and wait for class. */
+/** 12 · First notes: drop a recording or transcript, say which lesson it is and generate; or finish and wait for class. */
 export function FirstNotesStep() {
-  const t = useT();
+  const { t, lang } = useI18n();
   const rpc = useRpc();
-  const { complete, skip, courseCode, providerName } = useOnboarding();
+  const actions = useActions();
+  const { complete, skip, courseCode, courseName, providerName } = useOnboarding();
+  const library = useAppState((state) => state.library.library);
   const f = t.onboarding.firstNotes;
   const [choice, setChoice] = useState<Choice | null>(null);
-  const [file, setFile] = useState<{ name: string; path: string; kind: "audio" | "transcript" } | null>(null);
+  const [file, setFile] = useState<{ name: string; path: string; kind: LessonFileKind; numbered: boolean } | null>(null);
+  const [number, setNumber] = useState("");
+  const [numberError, setNumberError] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The lesson has another text or its notes, in words: nothing was added, and the student chooses. */
+  const [taken, setTaken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const extensions = useAudioExtensions();
 
   const onPaths = ([path]: string[]) => {
-    if (!path) return;
+    if (!path || !courseCode) return;
     const name = fileName(path) ?? path;
-    // `lesson.process` takes an audio file (`audio`) or a TXT transcript (`transcript`, no speech recognition).
-    const kind = classifyImport(name);
+    const kind = lessonFileKind(path, extensions);
     if (!kind) {
       setProblem(f.unsupported);
       return;
     }
+    const said = lessonNumberInName(name, { code: courseCode, name: courseName });
     setProblem(null);
-    setFile({ name, path, kind });
+    setNumber(String(said ?? nextLessonNumber(library, courseCode)));
+    setNumberError(false);
+    setFile({ name, path, kind, numbered: said !== null });
   };
 
-  const generate = async () => {
+  const remove = () => {
+    setFile(null);
+    setTaken(null);
+    setProblem(null);
+  };
+
+  const generate = async (replace = false) => {
     if (!file) {
       setProblem(f.pickFile);
       return;
     }
-    if (!courseCode) return;
+    const lectureId = validNumber(number) ? lectureIdOf(courseCode, Number(number)) : null;
+    if (!courseCode || !lectureId) {
+      setNumberError(true);
+      return;
+    }
     setBusy(true);
+    setProblem(null);
+    setTaken(null);
     try {
-      const lectureId = lectureIdFor(courseCode);
-      await rpc.call("lesson.process", file.kind === "transcript" ? { lectureId, transcript: file.path } : { lectureId, audio: file.path });
-      complete("first-notes");
+      if (file.kind === "transcript") {
+        // The text comes in first, at once: whether the lesson already had one is asked here, not of a job that ends later.
+        const added = await actions.library.importTranscript({ path: file.path, course: courseCode, lesson: Number(number), ...(replace ? { replace } : {}) });
+        if (!added.ok) throw new Error(added.error);
+        if (added.value.kind === "refused") {
+          setProblem(lang === "it" ? added.value.message : t.library.transcript.unreadable);
+          return;
+        }
+        if (added.value.kind === "taken") {
+          setTaken(takenWords(t, lang, added.value, Number(number)));
+          return;
+        }
+      }
+      await rpc.call("lesson.process", file.kind === "transcript" ? { lectureId } : { lectureId, audio: file.path });
+      complete("first-notes", (record) => ({ ...record, firstLecture: lectureId }));
     } catch {
       setProblem(f.failed);
     } finally {
@@ -177,19 +212,39 @@ export function FirstNotesStep() {
         value={choice}
         onChange={setChoice}
       />
-      {choice === "have" && !file && <PathDropZone title={f.dropTitle} body={f.dropBody} extensions={[...extensions, "txt"]} onPaths={onPaths} />}
+      {choice === "have" && !file && <PathDropZone title={f.dropTitle} body={f.dropBody} extensions={[...extensions, ...TRANSCRIPT_EXTENSIONS]} onPaths={onPaths} />}
       {choice === "have" && file && (
-        <div className={styles.folderRow}>
-          <Icon icon={file.kind === "transcript" ? FileText : FileAudio} size={20} />
-          <span className={styles.folderPath}>{file.name}</span>
-          <span className={`${styles.tag} ${styles.tagSuccess}`}>
-            <Icon icon={CircleCheck} size={14} />
-            {f.chosen}
-          </span>
-          <IconButton label={f.remove} icon={X} size="sm" onClick={() => setFile(null)} />
-        </div>
+        <>
+          <div className={styles.folderRow}>
+            <Icon icon={file.kind === "transcript" ? FileText : FileAudio} size={20} />
+            <span className={styles.folderPath}>{file.name}</span>
+            <span className={`${styles.tag} ${styles.tagSuccess}`}>
+              <Icon icon={CircleCheck} size={14} />
+              {f.chosen}
+            </span>
+            <IconButton label={f.remove} icon={X} size="sm" onClick={remove} />
+          </div>
+          <TextField
+            label={f.number}
+            hint={file.numbered ? f.numberFromName : f.numberProposed(courseName)}
+            error={numberError ? t.calendar.dialog.invalidNumber : undefined}
+            inputMode="numeric"
+            value={number}
+            disabled={busy}
+            onChange={(event) => {
+              setNumber(event.target.value);
+              setNumberError(false);
+              setTaken(null);
+            }}
+          />
+        </>
       )}
       {choice === "have" && <p className={styles.note}>{f.sends(providerName)}</p>}
+      {taken && (
+        <Banner tone="warning" action={{ label: t.library.transcript.useThis, onSelect: () => void generate(true) }}>
+          {taken}
+        </Banner>
+      )}
       {problem && <Banner tone="danger">{problem}</Banner>}
     </StepLayout>
   );
@@ -198,9 +253,9 @@ export function FirstNotesStep() {
 /** 13 · You're ready: what's done, what's left for later (Today's Finish setup card). */
 export function ReadyStep() {
   const t = useT();
-  const { record, backend, courseCode, finish } = useOnboarding();
+  const { record, backend, finish } = useOnboarding();
   const r = t.onboarding.ready;
-  const lectureId = courseCode ? lectureIdFor(courseCode) : null;
+  const lectureId = record.firstLecture;
   const firstNotes = useAppState(
     (state) => state.jobs.order.map((id) => state.jobs.byId[id]).find((job): job is Job => (job?.kind === "lesson" || job?.kind === "notes") && lectureId !== null && (job.lectureIds ?? []).includes(lectureId)) ?? null,
   );

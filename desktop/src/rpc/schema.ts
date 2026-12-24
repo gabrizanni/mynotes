@@ -214,6 +214,19 @@ export const libraryTranscriptSchema = z.looseObject({
   created_at: str,
 });
 
+/**
+ * `library.importTranscript`: the text of the student's own file, copied into a lesson. `CONFLICT`: the
+ * lesson has another text (`existing`) or its notes (`in_course_word`), and nothing was written.
+ */
+export const transcriptImportSchema = z.looseObject({
+  status: str,
+  lecture_id: optStr,
+  duplicate: optBool,
+  existing: z.array(libraryTranscriptSchema).optional(),
+  in_course_word: optBool,
+  message: optStr,
+});
+
 /** One row of the lesson registry (lesson_registry.snapshot). Dates and ids: rpc/lessons.ts. */
 export const libraryLessonSchema = z.looseObject({
   /** `lesson-<hex>`, never `COURSE-LNN`. */
@@ -960,6 +973,13 @@ export const methods = {
   "library.list": { params: libraryQuery, result: cli(librarySchema) },
   "library.inspectAudio": { params: z.object({ paths: z.array(str).min(1).max(100) }), result: cli(z.looseObject({ status: str, files: z.array(audioInspectionSchema) })) },
   "library.importAudio": { params: z.object({ items: z.array(audioImportItemSchema).min(1).max(100) }), result: cli(audioImportSchema) },
+  /** Without a course the text waits in the library; `replace`: the student wants this one instead of what is there. */
+  "library.importTranscript": {
+    params: z
+      .object({ path: str, course: str.optional(), lesson: z.number().int().min(1).max(999).optional(), replace: z.boolean().optional() })
+      .refine((value) => value.lesson === undefined || value.course !== undefined, { message: "A lesson number needs its course" }),
+    result: cli(transcriptImportSchema),
+  },
   "library.verify": { params: none, result: cli(okSchema) },
   "library.associate": { params: z.object({ recordingId: str, course: str, lesson: z.number().int().optional() }), result: cli(okSchema) },
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
@@ -1087,6 +1107,7 @@ export type QueueJobAction = z.output<typeof queueJobActionSchema>;
 export type Library = z.output<typeof librarySchema>;
 export type LibraryLesson = z.output<typeof libraryLessonSchema>;
 export type LibraryRecording = z.output<typeof libraryRecordingSchema>;
+export type TranscriptImport = z.output<typeof transcriptImportSchema>;
 export type LibraryTranscript = z.output<typeof libraryTranscriptSchema>;
 export type Config = z.output<typeof configSchema>;
 export type Job = z.output<typeof jobSchema>;

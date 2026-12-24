@@ -13,6 +13,8 @@
  * - `queue.enqueue` counts the recordings ready to transcribe; those queued or done are left out.
  * - `library.importAudio` copies each file into its `target`, its `course` and `lesson`, or a new
  *   row. Files that `library.inspectAudio` marks as duplicates, or already imported, stay put.
+ * - `library.importTranscript` adds a text to the lesson asked for, or to a row of its own. A lesson with
+ *   another text or its notes answers `CONFLICT` until `replace`.
  */
 import { RpcCode, RpcError } from "../errors";
 import { lectureIdOf } from "../lessons";
@@ -172,6 +174,40 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "OK", imported, message: `${imported.length} audio riconosciuti; i duplicati non sono stati copiati.` } };
   };
 
+  const importTranscript = (params: unknown): Json => {
+    const request = isObject(params) ? params : {};
+    const library = dataOf("library.list");
+    const title = baseName(text(request.path));
+    const name = title.replace(/\.[^.]+$/, "");
+    const course = text(request.course) || null;
+    const number = typeof request.lesson === "number" ? request.lesson : null;
+    const lectureId = lectureIdOf(course, number);
+    const target = lectureId ? lessons().find((lesson) => !lesson.hidden && lesson.course === course && lesson.number === number) : undefined;
+    const existing = rows(library.transcripts).filter((transcript) => ids(target?.transcript_ids).includes(text(transcript.id)));
+    const done = (duplicate: boolean, transcript: JsonObject): Json => ({ exitCode: 0, data: { status: "OK", transcript, lecture_id: lectureId, duplicate, message: `«${title}» è nella raccolta. L’originale resta dov’era.` } });
+    const same = existing.find((transcript) => transcript.title === `${name}.txt`);
+    if (same) return done(true, same);
+    const written = target?.in_course_word === true;
+    if ((existing.length > 0 || written) && request.replace !== true) {
+      const what = existing[0] ? `una trascrizione, «${text(existing[0].title)}»` : "i suoi appunti nel Word del corso";
+      return { exitCode: 0, data: { status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", lecture_id: lectureId, existing, in_course_word: written, message: `La lezione ${number} ha già ${what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «${title}» al suo posto. Quello che c’è resta conservato.` } };
+    }
+    counter += 1;
+    const id = `tmock${counter}`;
+    const created = ctx.now().toISOString();
+    const transcript: JsonObject = { id, path: `~/Documents/MyNotes/Trascrizioni/${course ?? "Dubbi"}/${name}.txt`, title: `${name}.txt`, status: "COMPLETED", course_code: course, recording_id: null, lecture_id: lectureId, created_at: created };
+    library.transcripts = [...rows(library.transcripts), transcript];
+    if (target) Object.assign(target, { transcript_ids: [id, ...ids(target.transcript_ids)], preferred_transcript: id });
+    else {
+      library.lessons = [
+        ...lessons(),
+        { id: `lesson-mock${counter}`, aliases: [], course, number, title: name, date: created, recording_ids: [], transcript_ids: [id], event_ids: [], not_recorded: false, hidden: false, revision_required: false },
+      ];
+    }
+    changed();
+    return done(false, transcript);
+  };
+
   const recordingOf = (method: string, id: string): JsonObject => {
     const recording = rows(dataOf("library.list").recordings).find((row) => row.id === id);
     if (!recording) throw refuse(method, "Recording or event not found");
@@ -217,5 +253,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.associate": associate, "library.download": download, "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "queue.enqueue": enqueue };
 }

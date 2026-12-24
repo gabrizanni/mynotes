@@ -63,6 +63,11 @@ export const library: Messages["library"] = {
     created: (date: string) => `Salvata ${date}`,
     close: "Chiudi i dettagli",
   },
+  transcript: {
+    taken: (lesson: number, written: boolean) => `La lezione ${lesson} ha già ${written ? "i suoi appunti nel Word del corso" : "una trascrizione"}. Non è stato aggiunto nulla: scegli un altro numero, oppure usa questo testo al suo posto. Quello che c'è resta conservato.`,
+    useThis: "Usa questo testo",
+    unreadable: "MyNotes non è riuscita a leggere il testo di questo file: può essere vuoto, protetto o danneggiato. Scegline un altro.",
+  },
   import: {
     title: "Importa audio",
     chooseBody: "Scegli le registrazioni da questo computer. Vengono copiate nella cartella MyNotes.",

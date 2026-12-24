@@ -13,7 +13,6 @@ import {
   applySaved,
   backgroundText,
   calendarProblem,
-  classifyImport,
   continueWith,
   coursePayload,
   defaultCourse,
@@ -22,7 +21,6 @@ import {
   folderPreview,
   isRecordShortcut,
   keyIntent,
-  lectureIdFor,
   markStep,
   megabytes,
   micPhase,
@@ -413,14 +411,6 @@ describe("microphone, shortcut and first notes", () => {
     expect(isRecordShortcut({ altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, code: "KeyR" })).toBe(true);
     expect(isRecordShortcut({ altKey: true, shiftKey: false, ctrlKey: false, metaKey: false, code: "KeyR" })).toBe(false);
     expect(isRecordShortcut({ altKey: true, shiftKey: true, ctrlKey: true, metaKey: false, code: "KeyR" })).toBe(false);
-  });
-
-  it("classifies imports and builds lesson ids", () => {
-    expect(classifyImport("Lesson 1.m4a")).toBe("audio");
-    expect(classifyImport("lesson.TXT")).toBe("transcript");
-    expect(classifyImport("slides.pdf")).toBeNull();
-    expect(lectureIdFor("STAT")).toBe("STAT-L01");
-    expect(lectureIdFor("STAT", 12)).toBe("STAT-L12");
   });
 
   it("summarizes done and finish-later steps", () => {

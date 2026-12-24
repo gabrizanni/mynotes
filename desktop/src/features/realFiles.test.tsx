@@ -15,7 +15,9 @@ import { CoursePage } from "./courses/CoursePage";
 import { LessonPage } from "./lesson";
 import { LibraryPage } from "./library";
 import { OnboardingProvider } from "./onboarding/controller";
+import { EMPTY_RECORD, type OnboardingRecord } from "./onboarding/model";
 import { FirstNotesStep } from "./onboarding/steps/RecordingSteps";
+import { browserStorage, loadRecord, saveRecord } from "./onboarding/storage";
 
 type DropEvent = { payload: { type: "enter" | "over" | "leave" } | { type: "drop"; paths: string[] } };
 
@@ -286,22 +288,82 @@ describe("Folders and first notes", () => {
     await waitFor(() => expect(sent("course.link")).toEqual([{ code: "STAT", path: "/srv/courses/Statistics", dryRun: true }]));
   });
 
-  it.each([
-    ["audio", "/srv/in/first lecture.m4a"],
-    ["transcript", "/srv/in/first lecture.txt"],
-  ])("processes the real %s path in the last onboarding step", async (kind, path) => {
+  const lastStep = async (path: string, options?: MockAppOptions, record: Partial<OnboardingRecord> = {}) => {
+    saveRecord(browserStorage(), { ...EMPTY_RECORD, courseCode: "STAT", ...record });
     open.mockResolvedValue(path);
-    const { user, sent } = await setup(
+    const page = await setup(
       <OnboardingProvider step="first-notes">
         <FirstNotesStep />
       </OnboardingProvider>,
       "default",
+      options,
     );
-    await user.click(screen.getByRole("radio", { name: /I have a recording/ }));
-    await user.click(screen.getByRole("button", { name: "Choose files" }));
-    expect(await screen.findByText(path.split("/").pop() ?? "")).toBeTruthy();
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: "M4A, MP3, WAV, CAF, TXT", extensions: [...AUDIO, "txt"] }] }));
-    await user.click(screen.getByRole("button", { name: /Generate/ }));
-    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L01", [kind]: path }]));
+    await page.user.click(screen.getByRole("radio", { name: /I have a recording/ }));
+    await page.user.click(screen.getByRole("button", { name: "Choose files" }));
+    const number = await screen.findByRole<HTMLInputElement>("textbox", { name: "Lesson number" });
+    const generate = () => page.user.click(screen.getByRole("button", { name: "Generate" }));
+    return { ...page, number, generate };
+  };
+  const emptyCourse = { fixtures: { "library.list": { exitCode: 0, data: { lessons: [], recordings: [], transcripts: [] } } } };
+
+  it.each([
+    ["Lezione 4 scorte.txt", "4"],
+    ["STAT_L12.docx", "12"],
+    ["Lesson 3.m4a", "3"],
+  ])("gives %s the number its name says", async (name, expected) => {
+    const { number, generate, sent } = await lastStep(`/srv/in/${name}`, emptyCourse);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: "M4A, MP3, WAV, CAF, TXT, MD, DOCX, PDF, SRT, VTT", extensions: [...AUDIO, "txt", "md", "docx", "pdf", "srt", "vtt"] }] }));
+    expect(number.value).toBe(expected);
+    expect(screen.getByText(/^Read from the file name/)).toBeTruthy();
+    await generate();
+    await waitFor(() => expect(sent("lesson.process")).toHaveLength(1));
+    expect(sent("lesson.process")[0]).toMatchObject({ lectureId: `STAT-L${expected.padStart(2, "0")}` });
+    expect(loadRecord(browserStorage()).firstLecture).toBe(`STAT-L${expected.padStart(2, "0")}`);
+  });
+
+  it("proposes the first lesson of a new course, and takes the student's number", async () => {
+    const { user, number, generate, sent } = await lastStep("/srv/in/first lecture.m4a", emptyCourse);
+    expect(number.value).toBe("1");
+    await user.clear(number);
+    await generate();
+    expect(screen.getByText("Use a whole number from 1 to 999.")).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
+    await user.type(number, "6");
+    await generate();
+    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L06", audio: "/srv/in/first lecture.m4a" }]));
+  });
+
+  it("adds the transcript to its lesson, then writes its notes", async () => {
+    const { generate, sent } = await lastStep("/srv/in/Lezione 4 scorte.txt", emptyCourse);
+    await generate();
+    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L04" }]));
+    expect(sent("library.importTranscript")).toEqual([{ path: "/srv/in/Lezione 4 scorte.txt", course: "STAT", lesson: 4 }]);
+  });
+
+  it("asks before it uses a text in place of the one the lesson has", async () => {
+    const { user, number, generate, sent } = await lastStep("/srv/in/Lesson 6.txt");
+    await generate();
+    expect(await screen.findByText(/^Lesson 6 already has a transcript\. Nothing was added/)).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
+    // Another number is one way out: what was said of the first one goes away.
+    await user.clear(number);
+    await user.type(number, "7");
+    expect(screen.queryByText(/already has/)).toBeNull();
+    await user.clear(number);
+    await user.type(number, "6");
+    await generate();
+    await user.click(await screen.findByRole("button", { name: "Use this text" }));
+    await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L06" }]));
+    expect(sent("library.importTranscript").at(-1)).toEqual({ path: "/srv/in/Lesson 6.txt", course: "STAT", lesson: 6, replace: true });
+  });
+
+  it("says that a file has no text to read, and starts nothing", async () => {
+    const refuse = () => {
+      throw new RpcError("library.importTranscript", RpcCode.CliError, "Il file è vuoto.");
+    };
+    const { generate, sent } = await lastStep("/srv/in/Lesson 6.pdf", { answers: { "library.importTranscript": refuse } });
+    await generate();
+    expect(await screen.findByText(/^MyNotes couldn't read the text of this file/)).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
   });
 });

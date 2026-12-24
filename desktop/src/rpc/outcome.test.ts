@@ -51,6 +51,7 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "queue.job": { action: "retry", jobId: "q1" },
   "queue.enqueue": { allUntranscribed: true },
   "library.importAudio": { items: [{ path: "/srv/a.m4a" }] },
+  "library.importTranscript": { path: "/srv/a.txt", course: "STAT", lesson: 4 },
   "library.finish": { recordingId: "r1" },
   "library.preferAudio": { recordingId: "r1" },
   "library.associate": { recordingId: "r1", course: "STAT" },
