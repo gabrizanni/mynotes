@@ -130,6 +130,9 @@ Any pieces, in any order
   writing from scratch, and the lesson was called ready although nothing had changed.
 - A finished lesson is not written, and paid for, again because a slide file was renamed
   or deleted, or because the course notebook has a new page about another lesson.
+- Underlining the slides, or a cloud folder saving them again, does not write the lesson
+  again either: MyNotes compares the words of each page. If it cannot tell, as with a scan,
+  it keeps your notes, says so and leaves the choice to you.
 - The list of sources before writing names the slides even if the transcript is missing.
 - Adding a course with a name you already have changes nothing and says so. From the first
   setup and the terminal it used to overwrite the language, style and folders of the

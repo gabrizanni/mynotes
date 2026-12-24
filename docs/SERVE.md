@@ -283,13 +283,17 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 | `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
 | `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
 | `rewritten` | In the Word, and written again: `[{lecture_id, code, reason, files?}]`, `reason` in plain Italian. `files`, with `sources_changed`: `[{path, name, change}]`, `change` is `new`, `changed` or `gone`. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `not_compared` | Left out as well, but the student should know: `[{lecture_id, reason, files}]`, `reason` in plain Italian. A slide file is different and its pages have no text to compare (`change: "unsure"`: a scan), or it cannot be opened (`"unreadable"`). The notes stay as they are; `regenerate` writes them again. `[]` if none |
 | `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
 
 **One rule for plan and run.** A lesson that is asked for is written again when its
 own files are not those of its notes: a new or changed slide file, a corrected or
 replaced transcript, the pages about this lesson in the notebook. The plan says it
-first, in `rewritten` with the names, so the app can show the cost. These do not
-count: a file that was renamed or moved, a file that was only deleted (its text was
+first, in `rewritten` with the names, so the app can show the cost. Slides count for
+the words of their pages, not for their bytes: a deck saved again, exported again,
+underlined, drawn on or with its pages in another order is the same deck, and so is a
+marked copy beside the original. In doubt nothing is paid: see `not_compared`. These do
+not count either: a file that was renamed or moved, a file that was only deleted (its text was
 already read), the pages of the notebook about other lessons, the course programme.
 A lesson that is not asked for is never written again. `regenerate` reads every file
 of today, whatever changed.

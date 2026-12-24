@@ -5,6 +5,7 @@ One case is one row. Everything goes through the methods of `mynotes serve` (see
 import json
 import os
 import shutil
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -184,14 +185,24 @@ def write_docx(path):
     document.save(path)
 
 
-def write_pdf(path, text=SAID.encode('ascii', 'ignore').decode()):
-    """One page; without text it is what a scanner makes."""
-    stream = f'BT /F1 12 Tf 20 100 Td ({text}) Tj ET'.encode() if text else b''
-    objects = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Kids[3 0 R]/Count 1>>',
-               b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
-               b'<</Length %d>>stream\n%s\nendstream' % (len(stream), stream), b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
-    body = b'%PDF-1.4\n' + b''.join(b'%d 0 obj%s endobj\n' % (number, value) for number, value in enumerate(objects, 1))
-    path.write_bytes(body + b'trailer<</Root 1 0 R/Size 6>>')
+SCAN = 'q 500 0 0 150 20 20 cm BI /W 2 /H 1 /CS /G /BPC 8 ID AZ EI Q'
+
+
+def write_pdf(path, *pages, line=60, marks=''):
+    """A page for each text; without words it is what a scanner makes. `marks` adds the student's highlights and margin notes."""
+    pages, objects = pages or (SAID.encode('ascii', 'ignore').decode(),), []
+    note = '/Annots[<</Type/Annot/Subtype/Highlight/Rect[20 90 90 120]/QuadPoints[20 120 90 120 20 90 90 90]/C[1 1 0]>>' \
+           f'<</Type/Annot/Subtype/Text/Rect[500 90 520 120]/Contents({marks})>>]' if marks else ''
+    for text in pages:
+        rows = textwrap.wrap(text, line)
+        stream = 'BT /F1 12 Tf 20 150 Td ' + ' 0 -14 Td '.join(f'({row}) Tj' for row in rows) + ' ET' if text else SCAN
+        number = 4 + len(objects)
+        objects += [f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 200]/Contents {number + 1} 0 R{note}/Resources<</Font<</F1 3 0 R>>>>>>',
+                    f'<</Length {len(stream)}>>stream\n{stream}\nendstream']
+    kids = ' '.join(f'{4 + 2 * index} 0 R' for index in range(len(pages)))
+    objects = ['<</Type/Catalog/Pages 2 0 R>>', f'<</Type/Pages/Kids[{kids}]/Count {len(pages)}>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', *objects]
+    body = '%PDF-1.4\n' + ''.join(f'{number} 0 obj{value} endobj\n' for number, value in enumerate(objects, 1))
+    path.write_bytes((body + f'trailer<</Root 1 0 R/Size {len(objects) + 1}>>').encode())
 
 
 READABLE = {
@@ -536,6 +547,90 @@ def test_the_plan_says_what_the_run_does_with_a_lesson_that_has_notes(student, h
         assert {row['name']: row['change'] for item in reply.data['rewritten'] for row in item['files']} == again, step
         assert all(plain(item['reason']) and all(f'«{name}»' in item['reason'] for name in again) for item in reply.data['rewritten'])
         assert len(student.writer.requests) - paid == (step == 'run' and bool(files)), step
+
+
+def deck(*pages, name='Lezione 3.pptx', marked=False, author='Docente'):
+    def write(folder):
+        from pptx import Presentation
+        slides = Presentation()
+        slides.core_properties.author = author
+        for text in pages:
+            page = slides.slides.add_slide(slides.slide_layouts[1])
+            page.shapes.title.text, page.placeholders[1].text = 'Scorta di sicurezza', text
+            if marked: page.shapes.add_shape(1, 0, 0, 90000, 90000)
+        slides.save(folder / name)
+    return write
+
+
+def pdf(*pages, name='Lezione 3.pdf', **options):
+    return lambda folder: write_pdf(folder / name, *pages, **options)
+
+
+def damaged(name, content):
+    return lambda folder: (folder / name).write_bytes(content)
+
+
+def instead(write):
+    def swap(folder):
+        for path in folder.iterdir(): path.unlink()
+        write(folder)
+    return swap
+
+
+ONE, TWO = 'Il lotto economico bilancia ordini e giacenza SLIDEONE', 'Il livello di servizio decide la scorta SLIDETWO'
+SAME_FILE = {
+    # case: (the slides of the notes, the slides now, what happens: nothing, a doubt that is said, or written again)
+    'pptx saved again': (deck(ONE, TWO), deck(ONE, TWO, author='OneDrive'), 'same'),
+    'pptx with shapes drawn on it': (deck(ONE, TWO), deck(ONE, TWO, marked=True), 'same'),
+    'pptx with its pages moved': (deck(ONE, TWO), deck(TWO, ONE), 'same'),
+    'pptx with a page more': (deck(ONE), deck(ONE, TWO), 'changed'),
+    'pptx with other words': (deck(ONE), deck(TWO), 'changed'),
+    'pdf with highlights and margin notes': (pdf(ONE, TWO), pdf(ONE, TWO, marks='chiedere al docente'), 'same'),
+    'pdf exported again': (pdf(ONE, TWO), pdf(ONE, TWO, line=20), 'same'),
+    'pdf with its pages moved': (pdf(ONE, TWO), pdf(TWO, ONE), 'same'),
+    'pdf with other words': (pdf(ONE), pdf(TWO), 'changed'),
+    'the pptx exported as pdf': (deck(ONE), instead(pdf('Scorta di sicurezza ' + ONE)), 'same'),
+    'marked and renamed': (pdf(ONE), instead(pdf(ONE, marks='bene', name='L03 con note.pdf')), 'same'),
+    'a marked copy beside the original': (pdf(ONE), pdf(ONE, marks='bene', name='Lezione 3 annotata.pdf'), 'same'),
+    'a scan with marks': (pdf('', ''), pdf('', '', marks='bene'), 'doubt'),
+    'a marked copy of a scan': (pdf(''), pdf('', marks='bene', name='Lezione 3 annotata.pdf'), 'doubt'),
+    'a scan with a page more': (pdf(''), pdf('', ''), 'changed'),
+    'still being copied': (pdf(ONE), damaged('Lezione 3.pdf', b''), 'doubt'),
+    'a damaged pptx': (deck(ONE), damaged('Lezione 3.pptx', b'PK broken'), 'doubt'),
+}
+
+
+@pytest.mark.parametrize('before,after,result', SAME_FILE.values(), ids=SAME_FILE)
+def test_slides_that_say_the_same_never_cost_a_second_request(student, monkeypatch, before, after, result):
+    from mynotes import notes_sources
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder = student.folder(course, 'materials')
+    before(folder)
+    word = section(student.notes(course, 3).word, f'{course}-L03')
+    after(folder)
+    looked, real = [], notes_sources._same_slides
+    monkeypatch.setattr(notes_sources, '_same_slides', lambda *args: looked.append(1) or real(*args))
+    for _ in range(3):
+        plan = student.call('notes.plan', course=course, lessons='3').data
+        assert plan['already_in_word'] == ([] if result == 'changed' else [f'{course}-L03'])
+        assert [plain(row['reason']) and 'Genera da capo' in row['reason'] for row in plan['not_compared']] == [True] * (result == 'doubt')
+    assert len(looked) == 1 or result == 'doubt', 'A plan reads the slides once for each version of them'
+    done = student.notes(course, 3)
+    assert done.code == 0 and done.data['not_compared'] == plan['not_compared']
+    assert len(student.writer.requests) == (2 if result == 'changed' else 1)
+    assert result == 'changed' or section(done.word, f'{course}-L03') == word
+
+
+def test_slides_saved_again_do_not_write_a_finished_lesson_with_the_missing_one(student):
+    course = student.course()
+    for number in (3, 4):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{"ONE" if number == 3 else "TWO"}')), course=course, lesson=number)
+    deck(ONE)(student.folder(course, 'materials'))
+    student.notes(course, 3)
+    deck(ONE, marked=True)(student.folder(course, 'materials'))
+    student.notes(course, 3, 4)
+    assert [request.batch_context['lessons'] for request in student.writer.requests] == [[f'{course}-L03'], [f'{course}-L04']]
 
 
 def test_writing_again_on_request_reads_the_files_of_today(student):

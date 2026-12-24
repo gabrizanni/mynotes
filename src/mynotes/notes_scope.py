@@ -58,6 +58,16 @@ def _again(lecture, code, files):
             **({'files': files} if files else {})}
 
 
+def not_compared(lecture, files):
+    """A lesson that stays as it is although a file of it may say something else: only the student can tell."""
+    names = lambda change: ', '.join(f'«{row["name"]}»' for row in files if row['change'] == change)
+    unsure, unreadable = names('unsure'), names('unreadable')
+    return {'lecture_id': lecture, 'files': files, 'reason': ' '.join(filter(None, (
+        unsure and f'{unsure}: il file è diverso, ma ha pagine senza testo che MyNotes non può confrontare con quelle di prima.',
+        unreadable and f'{unreadable}: il file è cambiato e non si riesce ad aprirlo.',
+        'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
+
+
 def scope(workspace, lectures, instructions=None, changed=None):
     """The requested lessons that are done, and those that are done but will be written again, with the reason.
 

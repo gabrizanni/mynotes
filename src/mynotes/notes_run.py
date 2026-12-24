@@ -184,7 +184,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         changed = scope['changed'] if scope else {}
         done, again = (scope['done'], scope['again']) if scope else notes_scope.scope(workspace, lectures, instructions)
         done, again = [l for l in done if l in lectures], [row for row in again if row['lecture_id'] in lectures]
-        known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again}
+        known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again,
+                 'not_compared': scope.get('not_compared', []) if scope else []}
         if done == lectures:
             if not plan_only and not notes_scope.delivered(workspace, _current_batch(workspace, done)):
                 return {**notes_scope.all_done(workspace, code, done), **known}

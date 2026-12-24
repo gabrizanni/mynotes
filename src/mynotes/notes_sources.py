@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
+import unicodedata
 
-from .utils import file_sha256
+from .utils import atomic_json_write, file_sha256
 
 STOPS = {
     'MISSING_TRANSCRIPT': 'La lezione {number} non ha ancora una trascrizione. Trascrivi il suo audio, oppure aggiungi il testo che hai già.',
@@ -40,13 +42,43 @@ def _same_notes(workspace, path, lecture, prior):
     """True when the notebook says about this lesson what it said then."""
     from .extraction import split_directives
     from .sourcepack import _extract_prepared_source
-    try:
-        chunks, _, _ = _extract_prepared_source(workspace, path, lesson_number=int(lecture.rsplit('-L', 1)[1]))
-    except (OSError, ValueError, RuntimeError):
-        return True  # Reading the lesson again says what is wrong.
+    chunks, _, _ = _extract_prepared_source(workspace, path, lesson_number=int(lecture.rsplit('-L', 1)[1]))
     notes, directives = split_directives(chunks)
     return ([chunk['content'] for chunk in notes], directives) == (
         [row['content'] for row in prior['evidence'] if row.get('kind') == 'personal_note'], prior.get('directives', []))
+
+
+def _pages(rows):
+    """The words of each page, in any order: a deck exported again, or with its pages moved, says the same."""
+    pages = {}
+    for row in rows:
+        text = unicodedata.normalize('NFKC', row['content']).casefold().translate({0xAD: None, 0xFFFE: None})
+        pages.setdefault(row.get('page'), []).extend(re.findall(r'\w+|[^\w\s]', text))
+    return sorted(map(sorted, pages.values()))
+
+
+def _same_slides(workspace, path, before, prior):
+    """'same', 'changed', or 'unsure' for pages without words: what is in a picture cannot be compared."""
+    from .sourcepack import _extract_prepared_source
+    then = _pages(row for row in prior['evidence'] if row.get('source_file') == str(before))
+    now = _pages(_extract_prepared_source(workspace, path)[0])
+    return 'changed' if now != then else 'unsure' if [] in now else 'same'
+
+
+def _compared(workspace, lecture, then, now, look):
+    """What `look` finds between two versions of a file, kept for these two: a plan never reads the same slides twice."""
+    path = workspace.runs_dir / lecture / 'compared.json'
+    try:
+        known = json.loads(path.read_text())
+    except (OSError, ValueError):
+        known = {}
+    if f'{then}-{now}' not in known:
+        try:
+            known[f'{then}-{now}'] = look()
+        except Exception:  # Damaged, protected or still being copied: any reader has its own error.
+            return 'unreadable'
+        atomic_json_write(path, known)
+    return known[f'{then}-{now}']
 
 
 def _change(path, change, name=None):
@@ -54,9 +86,10 @@ def _change(path, change, name=None):
 
 
 def _files(workspace, lecture, prior):
-    """(materials, notebook, what is new, changed or gone) for a lesson that was read already.
+    """(materials, notebook, what is new, changed or gone, what cannot be compared) for a lesson that was read already.
 
-    A renamed file is the same file. The programme, and the pages of a notebook about other lessons, change nothing here.
+    A file that was renamed, saved again or marked by the student is the same file: its words count. The programme, and
+    the pages of a notebook about other lessons, change nothing here. A doubt is not a change: nobody pays for a doubt.
     """
     from .sourcepack import SourcePackError
     try:
@@ -67,19 +100,33 @@ def _files(workspace, lecture, prior):
     hashes = {sha for path, sha, _ in before if path.is_file()}
     fresh = {file_sha256(path): path for path in found if path not in {row[0] for row in before}}
     fresh = {sha: path for sha, path in fresh.items() if sha not in hashes}
-    materials, files, lost, mine = [], [], [], None
+    materials, files, lost, doubts, mine = [], [], [], [], None
+    def verdict(path, sha, then, digest):
+        return _compared(workspace, lecture, digest, sha, lambda: _same_slides(workspace, path, then, prior))
     for path, sha, role in before:
         if role in {'lecture_material', 'syllabus'}:
             if path.is_file():
                 materials.append(path)
-                if role == 'lecture_material' and file_sha256(path) != sha:
-                    files.append(_change(path, 'changed'))
+                if role == 'lecture_material' and (now := file_sha256(path)) != sha:
+                    found_out = verdict(path, now, path, sha)
+                    if found_out == 'changed': files.append(_change(path, 'changed'))
+                    elif found_out != 'same': doubts.append(_change(path, found_out))
             elif sha in fresh:
                 materials.append(fresh.pop(sha))
             else:
-                lost.append(_change(path, 'gone'))
+                lost.append((path, sha))
         elif role == 'personal_notes':
             mine = path
+    for now, path in list(fresh.items()):  # Saved with another name, or a copy with the student's marks beside the original.
+        for then, sha in [*lost, *((p, h) for p, h, role in before if role == 'lecture_material' and p.is_file())]:
+            found_out = verdict(path, now, then, sha)
+            if found_out in {'same', 'unsure'}:
+                del fresh[now]
+                if found_out == 'unsure': doubts.append(_change(path, 'unsure'))
+                if found_out == 'unsure' or (then, sha) in lost: materials.append(path)
+                lost = [row for row in lost if row != (then, sha)]
+                break
+    lost = [_change(path, 'gone') for path, _ in lost]
     syllabus = {path for path in found if notebook != path and _is_syllabus(workspace, lecture, path)}
     for path in fresh.values():
         materials.append(path)
@@ -87,11 +134,14 @@ def _files(workspace, lecture, prior):
             files.append(_change(path, 'new'))
     kept = mine if mine and mine.is_file() else notebook
     if kept:
-        if not (mine == kept and file_sha256(kept) in {row[1] for row in before}) and not _same_notes(workspace, kept, lecture, prior):
-            files.append(_change(kept, 'changed' if mine == kept else 'new'))
+        then, now = next((sha for path, sha, _ in before if path == mine), ''), file_sha256(kept)
+        if now != then:
+            same = _compared(workspace, lecture, then, now, lambda: _same_notes(workspace, kept, lecture, prior))
+            if same is False: files.append(_change(kept, 'changed' if mine == kept else 'new'))
+            elif same == 'unreadable': doubts.append(_change(kept, same))
     elif mine:
         lost.append(_change(mine, 'gone'))
-    return materials, kept, files, lost
+    return materials, kept, files, lost, doubts
 
 
 def _is_syllabus(workspace, lecture, path):
@@ -100,11 +150,11 @@ def _is_syllabus(workspace, lecture, path):
     return bool(value) and Path(value) == path
 
 
-def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=False, again=False):
+def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=False, again=False, unsure=None):
     """Prepare from existing text only. A notes request never implicitly starts ASR.
 
-    Answers the lessons at which the request stops, and {lesson: its new, changed or gone files} for those read before.
-    With `inspect` nothing is written. A job that is resumed already has its text: another one that arrived later
+    Answers the lessons at which the request stops, and {lesson: its new, changed or gone files} for those read before;
+    `unsure` receives {lesson: files that may have changed}. With `inspect` no lesson is written. A job that is resumed already has its text: another one that arrived later
     does not change it. `again` reads every file once more, as `regenerate` asks.
     """
     from .audio_sources import policy, shown_title
@@ -113,7 +163,6 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     from .recording_library import folder, records
     from .sourcepack import build_source_pack
     from .transcript_library import heard_from, import_transcript, scan
-    from .utils import atomic_json_write
     configuration, choices = workspace.configuration_store().load(), policy(workspace)
     rows = {lecture_key(row): row for row in lesson_registry(workspace)['lessons'].values() if not row['hidden']}
     recordings, home, away = records(workspace), folder(workspace) / 'Trascrizioni', None
@@ -164,17 +213,20 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
                 import_transcript(workspace, text, course=code, lesson=int(number), replace=True, prefer=False, name=name)
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches, [Path(name).stem])
             continue
-        materials, notebook, files, lost = _files(workspace, lecture, prior) if prior and not resuming else ([], None, [], [])
+        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior) if prior and not resuming else ([], None, [], [], [])
         if replaced:
             text = Path(matches[0]['path'])
             files.insert(0, _change(text, 'changed' if corrected else 'new', shown_title(text.stem, [matches[0].get('recording_id')], choices['imports']) + text.suffix))
-        intact = all(Path(s['path']).is_file() and file_sha256(Path(s['path'])) == s['sha256'] for s in sources)
+        # A doubt about a lesson without notes is settled by reading it again, which costs nothing.
+        intact = not doubts and all(Path(s['path']).is_file() and (file_sha256(Path(s['path'])) == s['sha256'] or Path(s['path']) in materials) for s in sources)
         if used and used.is_file() and not replaced and any(Path(s['path']) == used and file_sha256(used) != s['sha256'] for s in sources):
             files.insert(0, _change(used, 'changed'))
         # Recordings or transcripts moved between lessons since: found now, not after paying for the notes.
         relinked = bool(prior) and (replaced or prior.get('lesson_sources_revision') != source_revision(workspace, lecture))
         if files:
             changed[lecture] = files + lost
+        elif doubts and unsure is not None:
+            unsure[lecture] = doubts
         if prior and not (relinked or files or again) and (intact or lost):
             continue
         if prior and lost and not (relinked or files):
@@ -225,13 +277,14 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     """
     from . import notes_scope
     lectures = [f'{course.upper()}-L{number:02d}' for number in numbers]
-    scope, stops, changed = None, [], {}
+    scope, stops, changed, unsure = None, [], {}, {}
     if plan_only or not (resume or regenerate):
-        stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume))
+        stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume), unsure=unsure)
     if not resume and not regenerate and selection is None:
         stopped = {row['lecture_id'] for row in stops}
         done, again = notes_scope.scope(workspace, [lecture for lecture in lectures if lecture not in stopped], instructions, changed)
-        scope = {'done': done, 'again': again, 'changed': {**dict.fromkeys(stopped, []), **changed}}
+        scope = {'done': done, 'again': again, 'changed': {**dict.fromkeys(stopped, []), **changed},
+                 'not_compared': [notes_scope.not_compared(lecture, unsure[lecture]) for lecture in done if lecture in unsure]}
         lectures = [lecture for lecture in lectures if lecture not in done]
     if not plan_only:
         stops, _ = prepare(workspace, lectures, contiguous=contiguous, resuming=bool(resume), again=regenerate)
