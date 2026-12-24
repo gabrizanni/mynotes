@@ -144,7 +144,7 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
         };
         dashboard.runtime = { ...dashboard.runtime, recording: true, exporting: false, currentSession: session };
         emit("capture.changed", dashboard);
-        emit("capture.requestCompleted", { requestID, status: "STARTED", message: null });
+        emit("capture.requestCompleted", { requestId: requestID, response: { requestID, status: "STARTED", message: null }, expired: false });
       });
       return { exitCode: 0, data: { status: "PENDING", requestID, message: null } };
     },
@@ -163,7 +163,7 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
           const saved = isObject(current) ? [...sessions, { ...current, status: "COMPLETED" }] : sessions;
           dashboard.runtime = { ...dashboard.runtime, exporting: false, currentSession: null, sessions: saved };
           emit("capture.changed", dashboard);
-          emit("capture.requestCompleted", { requestID, status: "STOPPED", message: null });
+          emit("capture.requestCompleted", { requestId: requestID, response: { requestID, status: "STOPPED", message: null }, expired: false });
         });
       });
       return { exitCode: 0, data: { status: "PENDING", requestID, message: null } };

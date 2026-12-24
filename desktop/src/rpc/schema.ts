@@ -1159,7 +1159,8 @@ export const notifications = {
   "queue.changed": snapshot(queueStatusSchema),
   "library.changed": snapshot(librarySchema),
   "config.changed": snapshot(configSchema),
-  "capture.requestCompleted": z.looseObject({ requestID: str, status: str, message: optStr }),
+  /** The recorder's answer to `capture.start|stop|test|recover`; null, with `expired`, when it gave none. */
+  "capture.requestCompleted": z.looseObject({ requestId: str, response: z.looseObject({ requestID: optStr, status: optStr, message: optStr }).nullable(), expired: z.boolean() }),
   /** serve._watch_login: `status` is the whole provider check (`provider.status` data). */
   "provider.authChanged": z.looseObject({ provider: str, jobId: optStr, status: providerStatusSchema }),
   "job.started": z.looseObject({ jobId: str, method: str, params: z.record(str, z.unknown()).nullable().optional(), pid: optNum }),

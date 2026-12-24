@@ -18,6 +18,8 @@ export const RpcCode = {
   UnknownAssistantSession: -32007,
   /** A reply is still running in this conversation, or three already run. */
   AssistantBusy: -32008,
+  /** `library.transcript`: an unknown recording, or no transcript yet. */
+  NoTranscript: -32009,
   /** Cancelled before it started (`$/cancelRequest`, or the server stopping). */
   RequestCancelled: -32800,
   BackendRestarted: -32010,

@@ -51,7 +51,8 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
       ctx.set({ load: ctx.get().order.length ? ctx.get().load : loading });
       try {
         const { jobs } = await ctx.rpc.call("job.list");
-        for (const record of jobs) upsert(toJob(record));
+        // The newest comes first in the list, and `upsert` puts each job before the others.
+        for (const record of [...jobs].reverse()) upsert(toJob(record));
         ctx.set({ load: ready });
       } catch (error) {
         ctx.set({ load: failed(error) });
