@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -71,6 +71,50 @@ describe("TodayPage", () => {
     expect(notes.getByRole("link", { name: /Statistics · Lesson 7/ }).getAttribute("href")).toBe("#/lessons/STAT-L07");
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(notes.getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("Statistics.docx")]));
+  });
+
+  describe("says what works now", () => {
+    const NOW = "2026-11-26T09:42:00Z";
+    const job = (stage: string, method = "lesson.process") => ({ "job.list": { jobs: [{ id: "j1", method, params: { lectureId: "STAT-L07" }, state: "RUNNING", startedAt: Date.parse(NOW) / 1000 - 492, lastProgress: { stage } }] } });
+    it("in the words of Activity, with the way to the lesson, and the hero does not contradict it", async () => {
+      await renderToday("to-transcribe", NOW, "it", { fixtures: { "job.list@to-transcribe": job("TRANSCRIBING")["job.list"] } });
+      const now = within(screen.getByRole("region", { name: "In corso" }));
+      expect(now.getByRole("status").textContent).toBe("Il modello sta trascrivendo l'audio su questo computer");
+      expect(now.getByText("da 8 min 12 s")).toBeTruthy();
+      expect(now.getByRole("listitem", { current: "step" }).textContent).toBe("Trascrizione");
+      expect(now.getByRole("link", { name: "Statistics · Lezione 7" }).getAttribute("href")).toBe("#/lessons/STAT-L07");
+      expect(now.getByRole("link", { name: "Apri Attività" }).getAttribute("href")).toBe("#/activity");
+      expect(screen.getByText(/^Si registra da sola\./)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/[Nn]ulla in attesa/);
+    });
+
+    it("names who writes the notes", async () => {
+      await renderToday("generate", NOW, "it", { fixtures: job("GENERATING") });
+      expect(within(screen.getByRole("region", { name: "In corso" })).getByRole("status").textContent).toMatch(/sta scrivendo gli appunti$/);
+    });
+
+    it("says that a paused queue waits for the student, and nothing when nothing works", async () => {
+      await renderToday("paused", NOW, "it");
+      expect(screen.getByText("Trascrizione in pausa: 3 registrazioni aspettano. Riprendi da Attività.")).toBeTruthy();
+      cleanup();
+      await renderToday("generate", NOW, "it");
+      expect(screen.queryByRole("region", { name: "In corso" })).toBeNull();
+    });
+
+    it("opens the sheet of the notes here, without another page with the same button", async () => {
+      const app = await renderToday("generate", NOW, "it");
+      // The hero asks for something: "all in order" would contradict it.
+      expect(screen.queryByText("Tutto in ordine.")).toBeNull();
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Crea gli appunti" }));
+      expect(await screen.findByRole("dialog", { name: /Lezione 7 · Statistics/ })).toBeTruthy();
+      expect(app.store.getState().ui.route.name).toBe("today");
+    });
+  });
+
+  it("opens the lessons of the day from their row", async () => {
+    await renderToday("default", "2026-11-26T09:42:00Z");
+    const day = within(screen.getByRole("region", { name: "Today's lessons" }));
+    expect(day.getByRole("link", { name: "Statistics" }).getAttribute("href")).toBe("#/lessons/STAT-L07");
   });
 
   it("shows the empty day with an import action", async () => {

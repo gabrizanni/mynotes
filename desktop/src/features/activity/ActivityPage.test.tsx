@@ -45,13 +45,13 @@ describe("Activity live jobs", () => {
     const live = screen.getByText(TRANSCRIBING);
     const row = within(live.closest("li")!);
     expect(live.getAttribute("role")).toBe("status");
-    expect(row.getByText("· da 8 min 12 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 12 s")).toBeTruthy();
     expect(row.getByText(/Un'ora di lezione/)).toBeTruthy();
     expect(row.getByRole("listitem", { current: "step" }).textContent).toBe("Trascrizione");
     expect(screen.getByText("1 in trascrizione")).toBeTruthy();
 
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(row.getByText("· da 8 min 13 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 13 s")).toBeTruthy();
     expect(row.getByText(TRANSCRIBING)).toBe(live);
     expect(live.textContent).toBe(TRANSCRIBING);
 
@@ -80,9 +80,9 @@ describe("Activity live jobs", () => {
     await openActivity([{ id: "q", recording_id: "r", title: "STAT-L08", status: "RUNNING", ...timing }]);
     expect(screen.getByText("1 in trascrizione")).toBeTruthy();
     const row = within(screen.getByText(TRANSCRIBING).closest("li")!);
-    expect(row.getByText("· da 8 min 12 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 12 s")).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(row.getByText("· da 8 min 13 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 13 s")).toBeTruthy();
     expect(row.queryByRole("list")).toBeNull();
   });
 });

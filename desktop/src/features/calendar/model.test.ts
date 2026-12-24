@@ -355,6 +355,19 @@ describe("which lessons are recorded by themselves", () => {
     expect(clash && rivals(clash, lessons).map((row) => row.id)).toEqual(["special:corpfin-guest"]);
   });
 
+  it("asks no course for a lesson that has one in the library, as Today does", async () => {
+    const { app } = mockApp("workspace", { now: NOW });
+    await loadAll(app);
+    const { dashboard } = app.store.getState().capture;
+    const { library } = app.store.getState().library;
+    const event = dashboard?.events.find((row) => row.courseCode === null);
+    const [row] = library?.lessons ?? [];
+    if (!event || !library || !row) throw new Error("no lesson to give a course to");
+    const asked = (course: string | null) =>
+      calendarLessons({ dashboard, library: { ...library, lessons: [{ ...row, hidden: false, course, event_ids: [event.id] }] }, now: NOW }).find((lesson) => lesson.id === event.id)?.needsCourse;
+    expect([asked(null), asked("STAT")]).toEqual([true, false]);
+  });
+
   it("finds the lessons with one name and the calendars left behind", async () => {
     const { app } = mockApp("workspace", { now: NOW });
     await loadAll(app);

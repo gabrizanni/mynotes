@@ -1178,6 +1178,9 @@ export const methods = {
         provider: providerIdSchema.optional(),
         quality: str.optional(),
         instructions: str.optional(),
+        imageLimit: z.number().int().optional(),
+        speakerFocus: z.enum(["lecture", "professor"]).optional(),
+        contextLessons: str.optional(),
       })
       .refine((value) => !(value.audio && value.transcript), { message: "Give an audio file or a transcript, not both" })
       .refine((value) => !(value.resume && (value.regenerate || value.audio || value.transcript)), { message: "Resume continues a saved notes job alone" }),

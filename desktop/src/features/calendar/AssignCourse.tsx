@@ -28,9 +28,8 @@ export function AssignCourse({ lesson, same, makesRule, courses, waiting, onDone
   const actions = useActions();
   const why = useWhy();
   const route = useAppState((state) => state.ui.route);
-  const left = waiting?.event === lesson.eventId ? waiting : null;
-  const [code, setCode] = useState(left?.course ?? "");
-  const [all, setAll] = useState(left?.all ?? true);
+  const [code, setCode] = useState(waiting?.course ?? "");
+  const [all, setAll] = useState(waiting?.all ?? true);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   // One alone, with no rule for the next ones: there is nothing else to give the course to.
@@ -51,7 +50,10 @@ export function AssignCourse({ lesson, same, makesRule, courses, waiting, onDone
   };
 
   // A new course is most often called as the lesson is.
-  const addCourse = () => askNewCourse(actions.ui, route, { name: lesson.title, waiting: { kind: "lesson", event: lesson.eventId, all, course: code || null } });
+  const addCourse = () => {
+    const back = route.name === "calendar" ? { ...route, event: lesson.eventId } : route;
+    askNewCourse(actions.ui, back, { name: lesson.title, waiting: { kind: "lesson", all, course: code || null } });
+  };
 
   return (
     <form

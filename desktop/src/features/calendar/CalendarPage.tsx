@@ -1,5 +1,5 @@
 import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
 import { AnchoredPopover, Banner, Button, EmptyState, IconButton, PageHeader, Segmented } from "../../components";
@@ -69,22 +69,9 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   // The recorder knows a course only after its next look at the configuration.
   const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
 
-  // Back from adding the course of a lesson: its details open again, as they were left.
-  const [reopen, setReopen] = useState(() => consumeWaiting("lesson"));
-  const [opened, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement; waiting?: typeof reopen } | null>(null);
-  useEffect(() => {
-    const lesson = reopen && lessons.find((row) => row.eventId === reopen.event);
-    const block = lesson && [...document.querySelectorAll<HTMLElement>("[data-lesson]")].find((element) => element.dataset.lesson === lesson.id);
-    if (!block) return undefined;
-    // The grid has just moved to its first hour, and moves again to show the lesson: the panel, which a
-    // scroll closes, opens after that.
-    block.scrollIntoView?.({ block: "nearest" });
-    const frame = requestAnimationFrame(() => {
-      setReopen(null);
-      setOpen({ lesson, anchor: block, waiting: reopen });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [reopen, lessons]);
+  // Back from adding the course of a lesson: what was chosen in its details before.
+  const [waiting] = useState(() => consumeWaiting("lesson"));
+  const [opened, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement; waiting?: typeof waiting } | null>(null);
   // As it is now: the recorder and the calendar go on while the panel is open.
   const current = opened && lessons.find((lesson) => lesson.id === opened.lesson.id);
   const open = opened && current ? { ...opened, lesson: current } : null;
@@ -98,12 +85,25 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const go = useCallback(
     (view: CalendarView, date: Date | null) => {
       setOpen(null);
-      setReopen(null);
       actions.ui.navigate({ name: "calendar", view, date: date ? dayKey(date, zone) : null });
     },
     [actions, zone],
   );
   const closePopover = useCallback(() => setOpen(null), []);
+
+  // Today, and the pages of a new course, send here for one lesson: its panel opens as if the student had chosen it.
+  const asked = lessons.find((lesson) => lesson.eventId === route.event);
+  const askedId = asked?.eventId;
+  const latest = useRef(asked);
+  latest.current = asked;
+  useEffect(() => {
+    const element = [...document.querySelectorAll<HTMLElement>("[data-event]")].find((block) => block.dataset.event === askedId);
+    if (!askedId || !element) return undefined;
+    element.scrollIntoView?.({ block: "nearest" });
+    // Scrolling closes the panel: it opens once this one is over.
+    const frame = requestAnimationFrame(() => latest.current && setOpen({ lesson: latest.current, anchor: element, waiting }));
+    return () => cancelAnimationFrame(frame);
+  }, [askedId, waiting]);
 
   const refresh = async () => {
     setBusy("refresh");

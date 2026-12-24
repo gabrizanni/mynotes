@@ -12,8 +12,8 @@ export type Waiting =
   | { readonly kind: "recording"; readonly item: string; readonly number: string | null; readonly course: string | null }
   /** Many of them, in "Sort into courses". */
   | { readonly kind: "sort"; readonly ticks: ReadonlyMap<string, boolean>; readonly numbers: ReadonlyMap<string, string>; readonly transcribe: boolean; readonly course: string | null }
-  /** A lesson in Calendar, by its event. `all`: with every lesson of its name. */
-  | { readonly kind: "lesson"; readonly event: string; readonly all: boolean; readonly course: string | null };
+  /** A lesson in Calendar: which one is in the address to go back to. `all`: with every lesson of its name. */
+  | { readonly kind: "lesson"; readonly all: boolean; readonly course: string | null };
 
 type Kind = Waiting["kind"];
 

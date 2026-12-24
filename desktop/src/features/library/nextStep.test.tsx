@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
-import { StoreProvider } from "../../state";
+import { startSync, StoreProvider } from "../../state";
 import { LibraryPage } from "./index";
 
 const NOW = "2026-11-26T09:42:00Z";
@@ -24,6 +24,7 @@ async function openRow(row: RegExp, edit: (library: LibraryEdit) => void = () =>
   const fixtures = { ...libraryWith("workspace", edit), "job.list": { jobs: [] } };
   const { app, rpc } = mockApp("workspace", { now: new Date(NOW), ...options, fixtures });
   await loadAll(app);
+  startSync(app);
   const call = vi.spyOn(rpc, "call");
   render(
     <StoreProvider value={app}>
@@ -41,12 +42,34 @@ const details = () => within(screen.getByRole("article"));
 const primary = () => screen.getAllByRole("button").filter((button) => button.className.includes("primary")).map((button) => button.textContent);
 
 describe("one button for what comes next", () => {
-  it("transcribes a recording that waits", async () => {
-    const { user, sent } = await openRow(/Microeconomics · Lesson 3/);
-    expect(primary()).toEqual(["Transcribe"]);
-    await user.click(details().getByRole("button", { name: "Transcribe" }));
-    await waitFor(() => expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["rmicro03c41d"] }]));
+  it("goes from the recording to the notes in one job, with the sheet of the lesson's page", async () => {
+    const { user, sent } = await openRow(/Microeconomics · Lesson 3/, undefined, { simulate: true, stageMs: 60_000 });
+    expect(primary()).toEqual(["Transcribe and create the notes"]);
     expect(details().getByRole("link", { name: "Open lesson" })).toBeTruthy();
+    await user.click(details().getByRole("button", { name: "Transcribe and create the notes" }));
+    const sheet = within(await screen.findByRole("dialog", { name: /Lesson 3.*Microeconomics/ }));
+    // What it sends and what it costs, before anything starts.
+    expect(await sheet.findByText(/^The audio is transcribed first, and stays on this computer\./)).toBeTruthy();
+    expect(sent("lesson.process")).toEqual([]);
+    await user.click(sheet.getByRole("button", { name: "Transcribe and create the notes" }));
+    await waitFor(() => expect(sent("lesson.process")).toEqual([expect.objectContaining({ lectureId: "MICRO-L03" })]));
+    await user.click(sheet.getByRole("button", { name: "Keep working" }));
+    expect(primary()).toEqual([]);
+    expect(details().getByRole("button", { name: "Show progress" })).toBeTruthy();
+  });
+
+  it("only transcribes it, when that is what the student wants", async () => {
+    const { user, sent } = await openRow(/Microeconomics · Lesson 3/, undefined, { simulate: true, stageMs: 60_000 });
+    await user.click(details().getByRole("button", { name: "Transcribe only" }));
+    await waitFor(() => expect(sent("transcription.run")).toEqual([{ lectureId: "MICRO-L03" }]));
+    expect(sent("lesson.process")).toEqual([]);
+    expect(await details().findByText("MyNotes is transcribing it: then you can create the notes.")).toBeTruthy();
+  });
+
+  it("offers the same after an attempt that was only stopped", async () => {
+    await openRow(/Microeconomics · Lesson 3/, ({ recording }) => Object.assign(recording("rmicro03c41d"), { transcription_status: "INTERRUPTED" }));
+    expect(primary()).toEqual(["Transcribe and create the notes"]);
+    expect(details().getByRole("button", { name: "Transcribe again" })).toBeTruthy();
   });
 
   it("creates the notes of a lesson with its transcript, right here", async () => {

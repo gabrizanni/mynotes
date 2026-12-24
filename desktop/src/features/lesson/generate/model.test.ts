@@ -61,7 +61,7 @@ const stoppedBy = (code: string, next: string, cost: string, message = "…"): J
 describe("outcome mapping", () => {
   it.each([
     ["COMPLETED", "completed", "openWord", "success"],
-    ["COMPLETED_WITH_WARNINGS", "warnings", "viewWarnings", "warning"],
+    ["COMPLETED_WITH_WARNINGS", "warnings", "openWord", "warning"],
     ["NEEDS_TRANSCRIPT", "needsTranscript", "transcribe", "warning"],
     ["AWAITING_APPROVAL", "awaitingApproval", "openPreview", "warning"],
     ["PARTIALLY_PUBLISHED", "partial", "askAssistant", "warning"],

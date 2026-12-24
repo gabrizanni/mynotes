@@ -4,7 +4,7 @@
  */
 import type { Job } from "../../rpc";
 import { flowView } from "../lesson/generate/model";
-import type { LessonDetail } from "../lesson/model";
+import { canProcess, type LessonDetail } from "../lesson/model";
 import type { LibraryItem } from "./model";
 
 /** Why only the lesson's own page can settle it. */
@@ -12,7 +12,10 @@ export type LessonReason = "inCloud" | "lostAudio" | "chooseSource" | "problem" 
 
 export type NextStep =
   | { readonly kind: "restore" | "course" | "number" | "addAudio" | "word" | "restoreWord" }
-  | { readonly kind: "transcribe"; readonly recordingId: string }
+  /** From its audio to the notes in one job, or only its transcript. `again`: an attempt was stopped. */
+  | { readonly kind: "process"; readonly again: boolean }
+  /** `recordingId`: a file that is not a lesson yet. */
+  | { readonly kind: "transcribe"; readonly recordingId?: string }
   /** `update`: its notes are in the Word, but the files changed since. */
   | { readonly kind: "write"; readonly update: boolean }
   /** A run of the notes to look at: under way, waiting for the student's yes, or stopped. */
@@ -53,6 +56,7 @@ export function nextStep(item: LibraryItem, lesson: LessonDetail | null): NextSt
     return ready ? { kind: "transcribe", recordingId: ready.id } : NONE;
   }
   if (lesson.notesBlock) return onPage("confirmFiles");
+  if (canProcess(lesson)) return { kind: "process", again: lesson.state === "transcriptProblem" };
   switch (lesson.state) {
     case "removed":
       return NONE;
@@ -60,10 +64,13 @@ export function nextStep(item: LibraryItem, lesson: LessonDetail | null): NextSt
     case "onlyNotes":
       return notesStep(lesson);
     case "transcribing":
-      return { kind: "none", busy: true };
+      // Heard by the job that writes the notes too: its window says how far it is.
+      return lesson.transcriptionJob?.kind === "lesson" ? { kind: "notes", job: lesson.transcriptionJob, view: "progress" } : { kind: "none", busy: true };
+    case "recording":
+      return NONE;
     case "notTranscribed":
       if (lesson.setAside || lesson.leftOut) return onPage("other");
-      return lesson.trouble || lesson.recording?.can_transcribe !== true ? onPage("problem") : { kind: "transcribe", recordingId: lesson.recording.id };
+      return lesson.trouble ? onPage("problem") : { kind: "transcribe" };
     case "transcriptProblem":
       return onPage("problem");
     case "noAudio":

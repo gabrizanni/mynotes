@@ -33,8 +33,22 @@ test("Generate notes walks the stages, then offers Word and Undo", async ({ page
   await expect(dialog.getByRole("button", { name: "Undo" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   // The sheet has said it: the page shows it too, and no notice repeats it.
-  await expect(page.getByText("This lesson is in the course Word.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Notes" }).getByText(/^Added to the course Word /)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Notes" }).getByRole("button", { name: "Open in Word" })).toBeVisible();
   await expect(page.getByText("Lesson 7 is in the course Word.")).toHaveCount(0);
+});
+
+test("a lesson that is only recorded is transcribed and written in one job", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=to-transcribe&stage=1#/lessons/STAT-L07");
+  await page.getByRole("button", { name: "Transcribe and create the notes" }).click();
+  const dialog = sheet(page);
+  await expect(dialog.getByText(/^The audio is transcribed first, and stays on this computer\. .* It uses one request of your subscription\.$/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Transcribe and create the notes" }).click();
+  const steps = dialog.getByRole("list", { name: "Notes progress" });
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Transcribing the audio/, { timeout: 5_000 });
+  await dialog.getByRole("button", { name: "Keep working" }).click();
+  await expect(page.getByRole("region", { name: "Notes" }).getByText(/^Added to the course Word /)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Transcribe only" })).toHaveCount(0);
 });
 
 test("Approve & update Word publishes through a job, then confirms", async ({ page }) => {

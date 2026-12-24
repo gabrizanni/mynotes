@@ -69,7 +69,7 @@ for (const { lang, locale } of LANGS) {
           const tools = scene.openTools ? `&assistantTools=${scene.openTools.join(",")}` : "";
           await page.goto(`/?lang=${lang}&scenario=${scenario}&simulate=0${tools}#/today`);
           await expect(page.locator("h1").first()).toBeVisible();
-          await page.keyboard.press("Control+j");
+          await page.keyboard.press("ControlOrMeta+j");
           await scene.ready(page, lang);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           await page.waitForTimeout(400);

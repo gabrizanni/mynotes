@@ -19,7 +19,7 @@ import { useOpenAssistant } from "../../assistant";
 import { assistantName, copyText } from "../platform";
 import { useOpenFile } from "../useOpenFile";
 import { refusalCode } from "../../../rpc/errors";
-import { lessonToOpen } from "../model";
+import { canProcess, deriveLesson, lessonToOpen } from "../model";
 import { useRpcData } from "../useRpcData";
 import { ConfirmRun } from "./ConfirmRun";
 import {
@@ -41,6 +41,7 @@ import {
   outcomeOf,
   othersParams,
   planBlocks,
+  processParams,
   replaceTextParams,
   resumeParams,
   rewriteParams,
@@ -49,6 +50,7 @@ import {
   runScope,
   sourceChecklist,
   sourcesStamp,
+  stagesOf,
   stageTimeline,
   warningsOf,
   knowBefore,
@@ -116,6 +118,8 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
 
   const [jobId, setJobId] = useState<string | null>(initialJobId);
   const [options, setOptions] = useState<GenerateOptions>(DEFAULT_OPTIONS);
+  /** What was asked for last, until its job is known. */
+  const [asked, setAsked] = useState<Pick<Job, "kind" | "request"> | null>(null);
   const [busy, setBusy] = useState(false);
   const [contextError, setContextError] = useState(false);
   /** What waits for a yes: a new writing, which is paid again, or stopping one that is under way. */
@@ -148,6 +152,19 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const history = useAppState((state) => (jobId ? (state.jobs.stages[jobId] ?? NO_TIMINGS) : NO_TIMINGS));
   const library = useAppState((state) => state.library.library);
   const starting = jobId !== null && job === null;
+  // One lesson that lacks only its transcript: the same job can hear the audio first.
+  const hearable = useAppState((state) => {
+    if (!open || lectureIds.length !== 1) return false;
+    const detail = deriveLesson(lectureIds[0] ?? "", {
+      library: state.library.library,
+      queue: state.queue.status,
+      dashboard: state.capture.dashboard,
+      config: state.config.config,
+      jobs: state.jobs.order.flatMap((id) => state.jobs.byId[id] ?? []),
+      now: new Date(),
+    });
+    return detail !== null && canProcess(detail);
+  });
   const view = starting ? ({ view: "running" } as const) : flowView(job, library, now);
 
   // Of all the lessons asked for: the engine says which are done, which are written again and why, and what is paid for.
@@ -165,6 +182,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   // A lesson that has its notes keeps them: it is written again only when it is the one asked for.
   const again = scope.todo.length === 0;
   const blocks = useMemo(() => planBlocks(planned, library, again ? lectureKey.split(",") : scope.todo), [planned, library, again, lectureKey, scope]);
+  const fromAudio = hearable && !again && blocks.length === 1 && blocks[0]?.code === "MISSING_TRANSCRIPT";
   // The lessons that are ready do not wait for the others.
   const writable = (again ? lectureIds : scope.todo).filter((id) => !blocks.some((block) => block.lectureId === id));
   const askedKey = (job?.lectureIds?.length ? lessonsOf(job) : writable.length > 0 ? writable : blocks.map((block) => block.lectureId)).join(",") || lectureKey;
@@ -173,7 +191,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const rows = useMemo(() => sourceChecklist(planned, library, askedKey.split(",")), [planned, library, askedKey]);
   /** As it opens: any other choice asks for another writing. */
   const plain = Object.entries(DEFAULT_OPTIONS).every(([key, value]) => options[key as keyof GenerateOptions] === value);
-  const free = plain && !again && !scope.paid.some((id) => writable.includes(id));
+  const free = plain && !again && !fromAudio && !scope.paid.some((id) => writable.includes(id));
   const rewritten = scope.rewritten.filter((row) => writable.includes(row.lectureId));
   const transcribe = useTranscribe(open);
   const writer = useRunModel(planned?.requested_model, assistant);
@@ -222,6 +240,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       setAsking(null);
       setBusy(true);
       try {
+        setAsked(process ? { kind: "lesson", request: process } : null);
         const id = await (process ? actions.jobs.processLesson(process) : actions.jobs.runNotes(params));
         watchNotesJob(id, { ...watchContext(lectureIds[0] ?? ""), isShown: () => shown.current.open && shown.current.jobId === id });
         setJobId(id);
@@ -247,7 +266,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   // Written, but not to the end: said here too when the run that wrote them is long gone.
   const halves = again && scope.halves.length === numbers.length ? [] : scope.halves.map((half): SetupNote => ({ text: sentencesOf(halvesWords(t, lang, [half], lectureIds.length)), action: rewriteOnly(half.lectureId) }));
   const readiness = (): SetupNote[] => {
-    if (blocks.length === 0) return [];
+    if (blocks.length === 0 || fromAudio) return [];
     const list = (two: boolean) => numbersOf(blocks.filter((block) => (block.code === "AMBIGUOUS_TRANSCRIPT") === two).map((block) => block.lectureId));
     const [without, two] = [list(false), list(true)];
     const parts = [g.lessonsReady(writable.length), without.length > 0 && g.withoutTranscript(without.length, without.join(", ")), two.length > 0 && g.withTwoTexts(two.length, two.join(", "))];
@@ -270,11 +289,15 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   ];
 
   // Once for each lesson. The plan counts them for the choices the sheet opens with; an older engine writes them all in one.
-  const requests = planned?.requests === undefined || planned.requests === null ? 1 : plain && !again ? planned.requests : writable.length;
+  const requests = fromAudio ? 1 : planned?.requests === undefined || planned.requests === null ? 1 : plain && !again ? planned.requests : writable.length;
 
   const onGenerate = () => {
     if (options.contextLessons.trim() && normalizeLessonList(options.contextLessons) === null) {
       setContextError(true);
+      return;
+    }
+    if (fromAudio) {
+      void start(runParams(courseCode, numbers, options), processParams(askedKey, options));
       return;
     }
     const { quality, ...params } = runParams(courseCode, numbers, options);
@@ -303,7 +326,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const title = g.title(lessons, courseName);
 
   const outcomeArgs: OutcomeArgs | null =
-    view.view === "outcome" || (view.view === "setup" && blocks.length > 0 && writable.length === 0)
+    view.view === "outcome" || (view.view === "setup" && blocks.length > 0 && writable.length === 0 && !fromAudio)
       ? {
           outcome: view.view === "outcome" ? view.outcome : blocked(blocks),
           job: view.view === "outcome" ? view.job : null,
@@ -326,6 +349,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           onRestore: () => setRestoring(true),
           onSetup: () => setJobId(null),
           transcribe,
+          hearable,
         }
       : null;
   const outcomeParts = useOutcomeParts(outcomeArgs);
@@ -337,7 +361,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     footer = outcomeParts.footer;
   } else if (view.view === "running") {
     const timeline = job ? stageTimeline(job, history, now) : { current: NOTES_STAGES[0], timings: {}, totalSeconds: 0 };
-    body = <RunningView chain={job?.chain ?? null} current={timeline.current} timings={timeline.timings} totalSeconds={timeline.totalSeconds} now={now} />;
+    body = <RunningView job={job ?? asked} chain={job?.chain ?? null} current={timeline.current} timings={timeline.timings} totalSeconds={timeline.totalSeconds} now={now} />;
     footer = (
       <>
         <Button variant="ghost" icon={CircleStop} disabled={starting} onClick={() => (timeline.current === "GENERATING" ? setAsking({ kind: "stop" }) : void stop())}>
@@ -364,7 +388,8 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         courseCode={courseCode}
         course={course}
         notes={setupNotes}
-        notReady={blocks}
+        notReady={fromAudio ? [] : blocks}
+        fromAudio={fromAudio}
         fixOf={(block) => (block.code === "AMBIGUOUS_TRANSCRIPT" ? "choose" : transcribe.hearing(block.lectureId) ? "transcribing" : transcribe.silent(block.lectureId) ? "add" : "transcribe")}
         onFix={(block) => {
           if (block.code !== "AMBIGUOUS_TRANSCRIPT" && !transcribe.silent(block.lectureId)) void transcribe.start([block.lectureId]);
@@ -379,13 +404,13 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       <>
         <p className={styles.disclosureLine}>
           <Icon icon={Send} size={16} />
-          <span>{free ? g.free : g.provider(writer.assistant, writer.model, requests)}</span>
+          <span>{free ? g.free : `${fromAudio ? `${g.hearsFirst} ` : ""}${g.provider(writer.assistant, writer.model, requests)}`}</span>
         </p>
         <Button variant="ghost" onClick={close}>
           {t.common.cancel}
         </Button>
         <Button variant="primary" loading={busy} disabled={plan.status !== "ready"} onClick={onGenerate}>
-          {again || rewritten.length === writable.length ? t.lesson.outcome.rewrite : free ? g.putInWord : blocks.length > 0 ? g.startReady(writable.length) : g.start}
+          {fromAudio ? t.lesson.transcribeAndNotes : again || rewritten.length === writable.length ? t.lesson.outcome.rewrite : free ? g.putInWord : blocks.length > 0 ? g.startReady(writable.length) : g.start}
         </Button>
       </>
     );
@@ -428,16 +453,16 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
 
 // ---------------------------------------------------------------------------------------------
 
-function useStages(): Stage[] {
+function useStages(job: Pick<Job, "kind" | "request"> | null): Stage[] {
   const { t } = useI18n();
   const labels = t.lesson.generate.stages;
-  return [...NOTES_STAGES.map((id) => ({ id, label: labels[id] })), { id: DONE_STAGE, label: labels.DONE }];
+  return [...stagesOf(job).map((id) => ({ id, label: labels[id] })), { id: DONE_STAGE, label: labels.DONE }];
 }
 
-function RunningView({ chain, current, timings, totalSeconds, now }: { chain: Job["chain"]; current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
+function RunningView({ job, chain, current, timings, totalSeconds, now }: { job: Pick<Job, "kind" | "request"> | null; chain: Job["chain"]; current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
   const { t, format } = useI18n();
   const g = t.lesson.generate;
-  const stages = useStages();
+  const stages = useStages(job);
   const lesson = chain ? g.chain(t.lesson.lessonsLabel(numbersOf([chain.lectureId])), chain.position, chain.total) : null;
   return (
     <div className={styles.stack}>
@@ -487,6 +512,8 @@ interface OutcomeArgs {
   /** Leaves this job behind, and shows what the notes would start from. */
   onSetup: () => void;
   transcribe: Transcribe;
+  /** The lesson can go from its audio to the Word in one job. */
+  hearable: boolean;
 }
 
 /** These lessons are what the last update of the course added, so undoing it takes back just them. */
@@ -515,17 +542,15 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const library = useAppState((state) => state.library.library);
   const jobs = useAppState((state) => state.jobs.order.flatMap((id) => state.jobs.byId[id] ?? []), shallowEqual);
   const { openFile, openWord } = useOpenFile();
-  const stages = useStages();
-  const [listOpen, setListOpen] = useState(false);
+  const stages = useStages(args?.job ?? null);
   const [previewed, setPreviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const resetKey = args ? `${args.job?.jobId ?? "plan"}:${args.outcome.kind}` : "";
   useEffect(() => {
-    setListOpen(false);
     setPreviewed(false);
   }, [resetKey]);
   if (!args) return null;
-  const { outcome, job, history, courseCode, courseName, lessons, count, numbers, blockedLectures, assistant, now, starting, isShown, firstRun, onClose, onRun, onAsk, onUndo, onRestore, onSetup, transcribe } = args;
+  const { outcome, job, history, courseCode, courseName, lessons, count, numbers, blockedLectures, assistant, now, starting, isShown, firstRun, onClose, onRun, onAsk, onUndo, onRestore, onSetup, transcribe, hearable } = args;
   // The code lets the assistant find the course; the name is what the student recognises.
   const courseLabel = courseName === courseCode ? courseCode : `${courseName} (${courseCode})`;
   const answer = job ? runAnswer(job) : null;
@@ -576,9 +601,6 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         else openWord(word);
         return;
       }
-      case "viewWarnings":
-        setListOpen((value) => !value);
-        return;
       case "resume": {
         const params = job && (outcome.takenOut ? putBackParams(job, outcome.takenOut, jobs) : resumeParams(job));
         // Without the saved work by name only the plan can say that it is free.
@@ -675,6 +697,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         return;
       }
       case "transcribe": {
+        // The sheet says first what it sends and what it costs.
+        if (hearable) return onSetup();
         setBusy(true);
         // From here on it is what the plan says: this job's answer is already old.
         if (job) onSetup();
@@ -697,9 +721,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
 
   const label: Record<OutcomeAction, string> = {
     openWord: o.openInWord,
-    viewWarnings: listOpen ? o.hideList : o.viewList,
     undo: o.undo,
-    transcribe: o.transcribeNow,
+    transcribe: hearable ? t.lesson.transcribeAndNotes : o.transcribeNow,
     resume: outcome.kind === "undone" ? o.putBack : outcome.kind === "earlierAnswer" ? o.useReady : outcome.kind === "notStarted" ? o.resumeAgain : outcome.kind === "partOnly" ? o.keepAndGoOn : o.resume,
     rewrite: outcome.kind === "partOnly" && outcome.others.includes("resume") ? o.rewriteAndGoOn : o.rewrite,
     openLesson: outcome.kind === "twoTexts" ? o.chooseText : outcome.kind === "notStarted" || outcome.kind === "warnings" ? t.lesson.generate.openLesson : o.addSource,
@@ -769,7 +792,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           ))}
         </div>
       )}
-      {((outcome.kind === "warnings" && listOpen) || (["partial", "incomplete", "partWritten"].includes(outcome.kind) && warnings.length > 0)) && (
+      {(outcome.kind === "warnings" || (["partial", "incomplete", "partWritten"].includes(outcome.kind) && warnings.length > 0)) && (
         <ul className={styles.warnings}>
           {(warnings.length ? warnings : [o.lookCloser]).map((warning) => (
             <li key={warning}>{warning}</li>

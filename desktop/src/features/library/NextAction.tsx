@@ -1,5 +1,5 @@
 import { AudioLines, FileAudio, FilePen, FileSearch, FileText, Hash } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
 import { Button, Dialog } from "../../components";
@@ -7,7 +7,9 @@ import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { shallowEqual, useActions, useAppState, routeToHash, type AppState } from "../../state";
 import { RestoreWordButton } from "../courses/RestoreWord";
+import { troubleWords } from "../audioTrouble";
 import { GenerateSheet } from "../lesson";
+import { useTranscribeOnly } from "../lesson/generate/useTranscribe";
 import { EditDialog } from "../lesson/LessonActions";
 import { LinkRecording } from "../lesson/LinkRecording";
 import { deriveLesson } from "../lesson/model";
@@ -29,7 +31,7 @@ const select = (state: AppState) => ({
 
 /** What to do now with the lesson, with one primary button, and the way to its page. */
 export function NextAction({ item }: { item: LibraryItem }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const n = t.library.detail.next;
   const actions = useActions();
   const why = useWhy();
@@ -49,8 +51,21 @@ export function NextAction({ item }: { item: LibraryItem }) {
   }, [pageId, state, now]);
   const step = nextStep(item, lesson);
 
-  const transcribe = async (recordingId: string) => {
+  const transcribeOnly = useTranscribeOnly();
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  const transcribe = async (recordingId?: string) => {
     setBusy(true);
+    if (!recordingId) {
+      if (lesson) await transcribeOnly(lesson, () => shown.current);
+      return setBusy(false);
+    }
     const result = await actions.queue.enqueue([recordingId]);
     setBusy(false);
     actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: why(result, t.library.detail.transcribeFailed), tone: "danger" });
@@ -68,6 +83,15 @@ export function NextAction({ item }: { item: LibraryItem }) {
       break;
     case "addAudio":
       action = <Button variant="primary" icon={FileAudio} onClick={() => setDialog("audio")}>{n.addAudio}</Button>;
+      break;
+    case "process":
+      words = troubleWords(t, lang, lesson?.trouble ?? null) ?? (step.again ? t.lesson.states.problemBody : t.lesson.states.processBody);
+      action = (
+        <>
+          <Button variant="primary" icon={FilePen} disabled={busy} onClick={() => setSheet({ jobId: null })}>{t.lesson.transcribeAndNotes}</Button>
+          <Button variant="ghost" loading={busy} onClick={() => void transcribe()}>{step.again ? t.lesson.states.transcribeAgain : t.lesson.states.transcribeOnly}</Button>
+        </>
+      );
       break;
     case "transcribe":
       action = <Button variant="primary" icon={AudioLines} loading={busy} onClick={() => void transcribe(step.recordingId)}>{t.library.detail.transcribe}</Button>;

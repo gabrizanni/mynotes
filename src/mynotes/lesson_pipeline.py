@@ -168,6 +168,7 @@ def _use_for_notes(workspace: Workspace, text: dict) -> None:
 
 def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None = None, transcript: Path | None = None,
                    provider: str | None = None, quality: str | None = None, instructions: str | None = None,
+                   image_limit: int | None = None, speaker_focus: str | None = None, context_lessons: list[str] | None = None,
                    resume: str | None = None, regenerate: bool = False,
                    progress: Progress | None = None, provider_adapter=None) -> tuple[int, dict[str, Any]]:
     """Run the four stages for one lesson; returns (exit code, result)."""
@@ -186,6 +187,8 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
     if number > 99:  # Said before the audio is heard: the notes would not come.
         raise WorkflowError(TOO_HIGH)
     result: dict[str, Any] = {"lecture_id": lecture, "provider_invoked": False}
+    options = dict(provider=provider, quality=quality, instructions=instructions, image_limit=image_limit,
+                   speaker_focus=speaker_focus, context_lessons=context_lessons)
     if transcript is not None:
         code, imported = _import_transcript(workspace, lecture, transcript, emit, replace=regenerate)
         result["transcription"] = imported
@@ -195,8 +198,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         if pending:
             return 2, {**result, "status": "NEEDS_TRANSCRIPT", "stage": "PREPARING",
                        "lessons_needing_preparation": pending, "asr_started": False}
-        return _write_notes(workspace, course, number, result, provider=provider, quality=quality,
-                            instructions=instructions, resume=resume, regenerate=regenerate, emit=emit,
+        return _write_notes(workspace, course, number, result, options, resume=resume, regenerate=regenerate, emit=emit,
                             provider_adapter=provider_adapter)
     taken, given = None, Path(audio).expanduser() if audio is not None else None
     if given is not None:
@@ -226,15 +228,14 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
     if pending:
         return 2, {**result, "status": "NEEDS_TRANSCRIPT", "stage": "PREPARING", "lessons_needing_preparation": pending,
                    "asr_started": bool(transcribed)}
-    return _write_notes(workspace, course, number, result, provider=provider, quality=quality,
-                        instructions=instructions, resume=resume, regenerate=regenerate, emit=emit,
+    return _write_notes(workspace, course, number, result, options, resume=resume, regenerate=regenerate, emit=emit,
                         provider_adapter=provider_adapter, scope=scope)
 
 
-def _write_notes(workspace: Workspace, course: str, number: int, result: dict[str, Any], *, provider, quality,
-                 instructions, resume, regenerate, emit: Progress, provider_adapter, scope=None) -> tuple[int, dict[str, Any]]:
+def _write_notes(workspace: Workspace, course: str, number: int, result: dict[str, Any], options: dict[str, Any], *,
+                 resume, regenerate, emit: Progress, provider_adapter, scope=None) -> tuple[int, dict[str, Any]]:
     from .notes_chain import run
-    notes = run(workspace, course, [number], provider=provider, quality=quality, instructions=instructions, resume=resume,
-                regenerate=regenerate, progress=emit, prepared=True, scope=scope, provider_adapter=provider_adapter)
+    notes = run(workspace, course, [number], resume=resume, regenerate=regenerate, progress=emit, prepared=True, scope=scope,
+                provider_adapter=provider_adapter, **options)
     result.update(status=notes["status"], notes=notes, provider_invoked=notes.get("provider_invoked"))
     return (0 if notes["status"] in NOTES_DONE else 2), result

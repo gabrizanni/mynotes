@@ -210,6 +210,11 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
   // Generate notes flow, transcription and the lesson transcript.
   const notesMock = createNotesMock({ state, emit, jobs, simulate: options.simulate, stageMs: options.stageMs, latencyMs: options.latencyMs, now: options.now });
   Object.assign(handlers, notesMock.handlers);
+  const processFile = handlers["lesson.process"];
+  handlers["lesson.process"] = (params) => {
+    const given = params as { audio?: unknown; transcript?: unknown } | undefined;
+    return processFile && (given?.audio || given?.transcript) ? processFile(params) : notesMock.process(params);
+  };
   // Edit, remove and link on the lesson page; import in the library.
   Object.assign(handlers, createLibraryMock({ state, emit, jobs, now: options.now }));
 

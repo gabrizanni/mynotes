@@ -14,7 +14,7 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, CaptureEvent, CaptureSession, Library } from "../../rpc";
-import { lectureIdOf, isTranscribed, lessonOfEvent, needsAudio, pastRecording, recordingsOf } from "../../rpc/lessons";
+import { isTranscribed, lectureIdOf, leftCalendar, lessonOfEvent, needsAudio, needsCourse, pastRecording, recordingsOf } from "../../rpc/lessons";
 import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
 
 const MINUTE = 60_000;
@@ -454,16 +454,13 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
     const start = new Date(event.startsAt);
     const end = new Date(event.endsAt);
     const lectureId = lectureIdOf(event.courseCode, event.lessonNumber);
-    const unknownCourse = event.reasonCode === "UNKNOWN_COURSE";
     const past = end.getTime() <= now.getTime();
     const isLive = live?.session.event.id === event.id;
     // Many calendars drop what is over: that says nothing of how it was recorded.
-    const excluded = event.eligibility === "CANCELLED" || (event.eligibility === "NEEDS_REVIEW" && !unknownCourse && !past);
+    const excluded = event.eligibility === "CANCELLED" || (leftCalendar(event) && !past);
     const clash = event.eligibility === "CONFLICT";
     const session = sessions.get(event.id);
     const lesson = lessonOfEvent(event.id, library);
-    // Of a past one nothing is left to sort, unless it was recorded.
-    const needsCourse = !excluded && (event.courseCode === null || unknownCourse) && (!past || (lesson?.recording_ids.length ?? 0) > 0);
     const why = whyNot(event, dashboard.events, dashboard);
     const source = sources.get(event.sourceID);
     let recording: CalendarChip;
@@ -490,7 +487,7 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
       lectureId,
       timezone: event.timezone,
       clash,
-      needsCourse,
+      needsCourse: needsCourse(event, library, now),
       recordingId: event.recordingID ?? null,
       takesRules: source?.importMode === "all_timed",
       excluded,

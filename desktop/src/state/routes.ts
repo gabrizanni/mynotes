@@ -39,7 +39,8 @@ export type CalendarView = "week" | "month";
 
 export type Route =
   | { name: "today" }
-  | { name: "calendar"; view: CalendarView; date: string | null }
+  /** `event`: the lesson whose panel opens. */
+  | { name: "calendar"; view: CalendarView; date: string | null; event?: string }
   | { name: "courses" }
   | { name: "course"; code: string; tab: CourseTab }
   | { name: "new-course"; step: NewCourseStep }
@@ -72,8 +73,10 @@ export function parseRoute(hash: string, pathname = "/"): Route {
     case undefined:
     case "today":
       return { name: "today" };
-    case "calendar":
-      return { name: "calendar", view: params.get("view") === "month" ? "month" : "week", date: params.get("d") };
+    case "calendar": {
+      const event = params.get("event");
+      return { name: "calendar", view: params.get("view") === "month" ? "month" : "week", date: params.get("d"), ...(event ? { event } : {}) };
+    }
     case "courses":
       // The codes of the courses are upper case.
       if (second === "new") return { name: "new-course", step: oneOf(NEW_COURSE_STEPS, third, "course") };
@@ -107,7 +110,7 @@ export function routeToHash(route: Route): string {
     case "today":
       return "#/today";
     case "calendar":
-      return `#${withQuery("/calendar", [["view", route.view === "month" ? "month" : null], ["d", route.date]])}`;
+      return `#${withQuery("/calendar", [["view", route.view === "month" ? "month" : null], ["d", route.date], ["event", route.event ?? null]])}`;
     case "courses":
       return "#/courses";
     case "course":
