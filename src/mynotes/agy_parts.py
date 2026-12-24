@@ -28,7 +28,7 @@ from .providers import (ProviderError, ProviderCancelledError, ProviderQuotaErro
                         _decode_agy, _normalize_transport_notes, _prompt, _quota_error,
                         _save_attempt, _stage_agy_context, _stage_agy_writer,
                         notes_schema, provider_environment, provider_executable,
-                        provider_override_flags)
+                        provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
 from .provider_limits import validate_command_size
 from .provider_process import SelectablePipes, ThreadedPipes, WindowsJob, write_windows_pipe
@@ -548,7 +548,7 @@ def _generate_parts(request: ProviderRequest) -> ProviderResponse:
         initial=protocol+f'\nResume part_index {len(parts)} in this same conversation. Previously saved portions are complete and must not be repeated. Continue at: '+parts[-1]['next_topic']
     command=[provider_executable('agy'),'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
              '--input-format','stream-json','--output-format','stream-json','--print-timeout',CLI_PHASE_TIMEOUT,
-             *provider_override_flags(request.requested),'--json-schema',json.dumps(_agy_schema(schema),separators=(',',':')),'--add-dir',str(directory)]
+             *agy_writer_limits(),*provider_override_flags(request.requested),'--json-schema',json.dumps(_agy_schema(schema),separators=(',',':')),'--add-dir',str(directory)]
     if state.get('conversation_id'): command += ['--conversation',state['conversation_id']]
     env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'};validate_command_size(command,env)
     started=AttemptStart(); last={}

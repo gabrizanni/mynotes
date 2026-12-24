@@ -825,6 +825,27 @@ AGY_WRITER_TIMEOUT_SECONDS = MODEL_PHASE_SECONDS
 AGY_WRITER_AGENT = "mynotes-note-writer"
 
 
+def agy_denied(*kinds: str) -> list[str]:
+    """Close these kinds of action for one Agy session; the user's saved settings do not change.
+
+    An agent's own tool list is not a limit: a test agent with two reading tools
+    still called an MCP server. A deny rule wins over every other rule and mode.
+    The session's list replaces the saved one, so the user's own denials are repeated.
+    """
+    try:
+        saved = json.loads((Path.home() / ".gemini/antigravity-cli/settings.json").read_text(encoding="utf-8"))
+        own = [rule for rule in saved["permissions"]["deny"] if isinstance(rule, str)]
+    except (OSError, ValueError, KeyError, TypeError):
+        own = []
+    rules = list(dict.fromkeys([*own, *(f"{kind}(*)" for kind in kinds)]))
+    return ["--settings", json.dumps({"permissions": {"deny": rules}}, separators=(",", ":"))]
+
+
+def agy_writer_limits() -> list[str]:
+    """Lesson sources are untrusted: the writer reads them and returns text, nothing else."""
+    return agy_denied("mcp", "command", "write_file", "read_url", "execute_url")
+
+
 def _stage_agy_writer(directory: Path) -> None:
     """Select a dedicated worker instead of inheriting the interactive agent."""
     target = directory / ".agents" / "agents" / (AGY_WRITER_AGENT + ".md")
@@ -973,7 +994,7 @@ class AgyAdapter:
         if _agy_uses_parts(request):
             from .agy_parts import generate_parts
             return generate_parts(request)
-        command = [executable, "--agent", AGY_WRITER_AGENT, "--disable-slash-commands", "--output-format", "json", "--mode", "plan", "--print-timeout", CLI_PHASE_TIMEOUT]
+        command = [executable, "--agent", AGY_WRITER_AGENT, "--disable-slash-commands", "--output-format", "json", "--mode", "plan", "--print-timeout", CLI_PHASE_TIMEOUT, *agy_writer_limits()]
         command.extend(provider_override_flags(request.requested))
         command.extend(["--json-schema", json.dumps(_agy_schema(request.response_schema or notes_schema(compact=True)), ensure_ascii=False, separators=(",", ":"))])
         if request.source_pack is not None and request.run_dir is not None:

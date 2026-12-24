@@ -15,7 +15,7 @@ from .progressive_review import digest, review_unit, review_task, apply_review, 
 from .providers import (ProviderError, ProviderCancelledError, joint_writing, ProviderResponse, ProviderRequest, RequestedModel,
     _agy_schema, _context, _decode_agy, _normalize_transport_notes, _prompt,
     _save_attempt, _stage_agy_context, _stage_agy_writer, provider_environment,
-    provider_executable, provider_override_flags)
+    provider_executable, provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
 from .execution import AttemptStart, prevent_idle_sleep
 
@@ -76,7 +76,7 @@ def command(request, schema, log):
     schema = _agy_schema(schema if joint_writing(request) else wire.native_schema(schema))
     args = [executable,'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
         '--input-format','stream-json','--output-format','stream-json','--print-timeout','0',
-        '--log-file',str(log),*provider_override_flags(request.requested),
+        '--log-file',str(log),*agy_writer_limits(),*provider_override_flags(request.requested),
         '--json-schema',json.dumps(schema,separators=(',',':')),'--add-dir',str(request.run_dir)]
     validate_command_size(args, provider_environment())
     return args

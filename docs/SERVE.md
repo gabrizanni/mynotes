@@ -432,8 +432,8 @@ nobody can approve a permission request there, and HTML is not rendered.
 | Agent | First turn | Next turns |
 | --- | --- | --- |
 | Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --setting-sources= --strict-mcp-config --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
-| Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
-| Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
+| Codex | `codex exec --ignore-user-config --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
+| Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> --settings <denied actions> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
 
 - **Permissions.** Only Claude Code is limited to MyNotes. Each conversation
   says so in `restrictedToMyNotes` (see What the agent can do).
@@ -480,8 +480,8 @@ files without asking.
 | Agent | `restrictedToMyNotes` | Limit | Not limited |
 | --- | --- | --- | --- |
 | Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any file the user can read |
-| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. MCP servers, plugins and command rules of the user's own Codex settings are loaded and can act outside the sandbox |
-| Antigravity | `false` | None that MyNotes has verified. The managed `mynotes` agent asks for the CLI's sandbox (`commandExecutionPolicy: sandbox`) | Any command: in real use it ran `rm` and `cp`. File edits are accepted without asking (`--mode accept-edits`) |
+| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. With no model chosen in MyNotes the user's own Codex settings are loaded, and their MCP servers can act outside the sandbox |
+| Antigravity | `false` | For this session the CLI denies MCP servers, its own file edits and web pages (`--settings`, a deny rule wins over every other rule). The managed `mynotes` agent asks for the CLI's sandbox (`commandExecutionPolicy: sandbox`) | Any command: in real use it ran `rm` and `cp`. The CLI cannot allow `mynotes` alone: its strict mode refused `mynotes` too |
 
 - The first prompt asks every agent to use only `mynotes` commands and never to
   create, change, move or delete files itself. That is a request, not a limit.

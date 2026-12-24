@@ -44,7 +44,7 @@ from typing import Any
 
 from .providers import (ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
-                        PROVIDER_INSTALL_URLS, _quota_error, provider_environment, provider_executable,
+                        PROVIDER_INSTALL_URLS, _quota_error, agy_denied, provider_environment, provider_executable,
                         provider_override_flags)
 from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError
 
@@ -80,6 +80,9 @@ CLAUDE_LIMITS = ("--setting-sources=", "--strict-mcp-config")
 # whatever the user's own config.toml opens: nobody can review an escalation here.
 CODEX_LIMITS = ("-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
                 "-c", "sandbox_workspace_write.writable_roots=[]")
+# Antigravity cannot allow `mynotes` alone, so commands stay open. The user's own MCP servers,
+# direct file edits and web pages do not.
+AGY_DENIED = ("mcp", "write_file", "read_url", "execute_url")
 # Agents whose CLI enforces "`mynotes` commands and reading files, nothing else".
 RESTRICTED_PROVIDERS = frozenset({"claude"})
 PANEL_NOTE = (" You are answering in the MyNotes Desktop assistant panel, one non-interactive turn per message: "
@@ -253,13 +256,17 @@ def claude_argv(executable: str, instructions: Path, overrides: list[str], provi
 def codex_argv(executable: str, workspace_root: Path, overrides: list[str], provider_session: str | None) -> list[str]:
     command = [executable, "exec", "--json", "--skip-git-repo-check", "-C", str(workspace_root),
                "--sandbox", "workspace-write", *CODEX_LIMITS, *overrides]
+    if "--model" in overrides:
+        # The user's MCP servers and plugins would act outside the sandbox. Sign-in is not affected.
+        # With no chosen model the file stays, because it holds the user's default one.
+        command.insert(2, "--ignore-user-config")
     if provider_session:
         command += ["resume", provider_session]
     return command + ["-"]  # "-": the prompt is read from stdin.
 
 
 def agy_argv(executable: str, workspace_root: Path, overrides: list[str], provider_session: str | None) -> list[str]:
-    command = [executable, "--agent", "mynotes", "--mode", "accept-edits", "--add-dir", str(workspace_root), *overrides,
+    command = [executable, "--agent", "mynotes", "--mode", "accept-edits", "--add-dir", str(workspace_root), *agy_denied(*AGY_DENIED), *overrides,
                "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "0"]
     if provider_session:
         command += ["--conversation", provider_session]

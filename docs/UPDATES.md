@@ -33,7 +33,8 @@ Notes
 - A request that stopped before writing anything can start again. It is no longer
   treated as already paid.
 - Codex and Claude write notes without the user's own configuration, plugins and
-  MCP servers. Agy still loads its configured MCP servers.
+  MCP servers. Agy still starts its configured MCP servers, but while it writes
+  notes it can only read: servers, commands, file edits and web pages are denied.
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
 
@@ -56,7 +57,8 @@ Apps
   through `mynotes serve --stdio`. It is new: installers are not published yet.
 - Two open apps cannot overwrite each other's course settings: the second save is
   refused and asks to reload.
-- The Claude panel starts without the user's own plugins and MCP servers.
+- No assistant panel can use the user's own MCP servers. Codex keeps them only when
+  no model is chosen in MyNotes.
 
 Not certified: Windows and Linux recording on real computers, and Codex or
 Antigravity confined to the workspace. One real 18,000-word lecture was written

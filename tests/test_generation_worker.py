@@ -64,6 +64,8 @@ def test_writer_has_no_shell_and_has_bounded_runtime(tmp_path, monkeypatch):
         assert "  - view_file" in agent and "  - run_command" not in agent
         assert "  - finish" in agent
         assert "registered finish tool" in command[-1]
+        denied = json.loads(command[command.index("--settings")+1])["permissions"]["deny"]
+        assert {"mcp(*)", "command(*)", "write_file(*)", "read_url(*)", "execute_url(*)"} <= set(denied)
         return subprocess.CompletedProcess(command, 0, json.dumps({"status":"SUCCESS", "structured_output":valid_notes()}), "")
     monkeypatch.setattr(providers, "_run_agy_worker", run)
     providers.AgyAdapter().generate(req)
@@ -213,3 +215,25 @@ def test_staged_evidence_is_byte_bounded_without_an_arbitrary_line_cap(tmp_path,
     assert len(files) == 1
     assert len(files[0].read_text().splitlines()) == 200
     assert files[0].stat().st_size <= providers.AGY_INPUT_PART_BYTES
+
+
+def test_agy_session_limits_keep_the_denials_the_user_already_saved(tmp_path, monkeypatch):
+    # `--settings` replaces the saved list, so forgetting these would open what the user closed.
+    monkeypatch.setattr(providers.Path, "home", lambda: tmp_path)
+    def denied(): return json.loads(providers.agy_denied("mcp", "command")[1])["permissions"]
+    assert denied() == {"deny": ["mcp(*)", "command(*)"]}
+    settings = tmp_path / ".gemini/antigravity-cli/settings.json"; settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"permissions": {"allow": ["command(git)"], "deny": ["read_file(/private)", "mcp(*)"]}}))
+    before = settings.read_bytes()
+    assert denied() == {"deny": ["read_file(/private)", "mcp(*)", "command(*)"]}
+    assert settings.read_bytes() == before
+    for broken in ("{", "[]", '{"permissions":null}', '{"permissions":{"deny":null}}'):
+        settings.write_text(broken); assert denied() == {"deny": ["mcp(*)", "command(*)"]}
+
+
+def test_every_agy_writing_command_is_limited(tmp_path, monkeypatch):
+    from mynotes import agy_progressive
+    monkeypatch.setattr(agy_progressive, "provider_executable", lambda _: "/fake/agy")
+    req = ProviderRequest("TEST-L01", {}, {}, RequestedModel("agy", "test", "high", "standard"), run_dir=tmp_path)
+    command = agy_progressive.command(req, {"type": "object", "properties": {}}, tmp_path / "log")
+    assert command[command.index("--settings"):][:2] == providers.agy_writer_limits()

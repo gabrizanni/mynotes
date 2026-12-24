@@ -67,7 +67,7 @@ def test_auth_detection_does_not_send_generation(monkeypatch):
 
 def test_agy_auth_remains_unverified(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/test/agy")
-    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent --mode --add-dir --prompt-interactive --print --output-format --json-schema" if "--help" in cmd else "agy 1.0", ""))
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent --mode --add-dir --prompt-interactive --print --output-format --json-schema --settings" if "--help" in cmd else "agy 1.0", ""))
     assert onboarding.provider_check("agy")["status"] == "unverified"
 
 
@@ -109,7 +109,7 @@ def test_old_provider_missing_capabilities_requires_update_not_login(monkeypatch
 
 def test_partial_help_flag_does_not_satisfy_required_capability(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/test/agy")
-    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent-old --mode --add-dir --prompt-interactive --print --output-format --json-schema" if "--help" in cmd else "1.0", ""))
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "--agent-old --mode --add-dir --prompt-interactive --print --output-format --json-schema --settings" if "--help" in cmd else "1.0", ""))
     check = onboarding.provider_check("agy")
     assert check["status"] == "incompatible"
     assert check["missing_capabilities"] == ["--agent"]

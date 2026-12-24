@@ -21,7 +21,8 @@ from pathlib import Path
 import pytest
 
 from mynotes import serve_assistant
-from mynotes.serve_assistant import (CLAUDE_ALLOWED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
+from mynotes.providers import agy_denied
+from mynotes.serve_assistant import (AGY_DENIED, CLAUDE_ALLOWED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
                                      TURN_RUNNING, Assistant, TurnOutput, parse_agy, parse_codex, provider_failure)
 from mynotes.providers import RequestedModel, provider_override_flags
 from mynotes.serve_methods import INVALID_PARAMS, RpcError
@@ -356,7 +357,8 @@ def test_codex_exec_json_and_resume(fakes):
     record = assistant.dispatch("assistant.get", {"sessionId": started["sessionId"]})
     overrides = provider_override_flags(RequestedModel("codex", record["model"], record["effort"], "standard"))
     assert overrides, "the configured Codex model is passed as in `mynotes chat`"
-    assert first["argv"] == ["exec", "--json", "--skip-git-repo-check", "-C", str(workspace.root), "--sandbox", "workspace-write",
+    assert "--model" in overrides
+    assert first["argv"] == ["exec", "--ignore-user-config", "--json", "--skip-git-repo-check", "-C", str(workspace.root), "--sandbox", "workspace-write",
                              "-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
                              "-c", "sandbox_workspace_write.writable_roots=[]", *overrides, "-"]
     assert "CODEX_LAUNCH_DENIED" in first["stdin"] and "User request: Check my setup" in first["stdin"]
@@ -380,7 +382,7 @@ def test_antigravity_streams_like_agy_progressive_and_resumes_the_conversation(f
     first = runs(log)[0]
     record = assistant.dispatch("assistant.get", {"sessionId": started["sessionId"]})
     overrides = provider_override_flags(RequestedModel("agy", record["model"], record["effort"], "standard"))
-    assert first["argv"] == ["--agent", "mynotes", "--mode", "accept-edits", "--add-dir", str(workspace.root), *overrides,
+    assert first["argv"] == ["--agent", "mynotes", "--mode", "accept-edits", "--add-dir", str(workspace.root), *agy_denied(*AGY_DENIED), *overrides,
                              "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "0"]
     message = json.loads(first["stdin"])
     assert message["event"] == "user" and "User request: Hello" in message["message"]["content"]
