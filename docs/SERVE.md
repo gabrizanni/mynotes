@@ -688,7 +688,7 @@ recordings, transcripts and queue jobs show the original name. Lessons saved
 with the code by earlier versions are shown without it and are not rewritten;
 a title the user typed is never changed.
 
-### `library.importTranscript {path, course?, lesson?, replace?}`
+### `library.importTranscript {path, course?, lesson?, replace?, join?}`
 
 A transcript the student already has, from any folder: TXT (UTF-8, UTF-16 or old
 Windows text), MD, DOCX, PDF with text, SRT or VTT. MyNotes copies its text into
@@ -699,7 +699,6 @@ and moves with `library.folder`.
 ```json
 {"path": "/path/to/Lecture 4.docx", "course": "STAT", "lesson": 4}
 ```
-
 
 `course` and `lesson` are the student's choice and win over a number in the name of the
 file: only this file enters that lesson, and no other lesson changes. With `course`
@@ -1008,7 +1007,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
 | `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
-| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see A transcript the student already has) | — | -32602, -32001 |
+| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean<br>`join`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see `library.importTranscript` above) | — | -32602, -32001 |
 | `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
