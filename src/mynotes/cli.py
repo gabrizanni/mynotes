@@ -997,15 +997,12 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
 
 
 def _recording_transcript(workspace, lecture):
-    """Without a chosen collection no TXT is exported: the text of an imported recording stays beside it.
+    """The text of a recording stays beside it; the TXT in the collection is a copy that may be missing.
 
     `build_source_pack` reads it from there; here it only has to exist and belong to that audio.
     """
     from .capture import CaptureError
     from .capture_associations import linked_recording, validated_transcript
-    from .recording_library import options
-    if options(workspace).get('folder'):
-        return False
     try:
         recording = linked_recording(workspace, lecture)
         return bool(recording and recording.get('storage_recording_id') and validated_transcript(workspace, recording))

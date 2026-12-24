@@ -275,10 +275,9 @@ def library(workspace, *, query=None, date=None, course=None):
                 item['transcription_status'] = state = 'FAILED'
         item['actions'] = actions
         item['review_summary'] = job.get('review_summary') if job and state == 'NEEDS_REVIEW' else None
-        from .recording_library import options as library_options
-        if library_options(workspace).get('folder') and (not item.get('export_text') or not Path(item['export_text']).is_file()):
-            item.pop('export_text', None)
-            item.pop('transcript_text', None)
+        # The TXT in the collection is a copy: without it, the text kept beside the recording still counts.
+        if item.get('export_text') and not Path(item['export_text']).is_file():
+            item.pop('export_text')
         item['queue_position'] = job.get('queue_position') if job else None
         item['wait_reason'] = queue_state.get('wait_reason') if state == 'QUEUED' else None
         item['status'] = state if state != 'NOT_STARTED' else item['status']

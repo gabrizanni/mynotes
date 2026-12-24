@@ -101,6 +101,11 @@ Apps
 - No assistant panel can use the user's own MCP servers. Codex keeps them only when
   no model is chosen in MyNotes.
 
+Any pieces, in any order
+- Choosing the collection folder after transcribing no longer hides the transcripts that
+  were already there. Notes start from them, and their TXT copies are written in the new
+  folder. The lesson used to say "Transcribed" and then ask for a transcript.
+
 Not certified: Windows and Linux recording on real computers, and Codex or
 Antigravity confined to the workspace. One real 18,000-word lecture was written
 with Hydrogen, Luna and Terra; other long lectures were only replayed from saved

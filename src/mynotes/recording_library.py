@@ -486,7 +486,25 @@ def set_folder(ws, path):
         # Session metadata was persisted in the catalogue; remove only its copied historical sidecar.
         Path(str(source) + '.capture.json').unlink(missing_ok=True)
     sync(ws)
-    return {'status': 'OK', 'folder': str(path), 'moved': len(moving), 'backup': str(backup) if backup else None}
+    return {'status': 'OK', 'folder': str(path), 'moved': len(moving), 'backup': str(backup) if backup else None, 'transcripts_copied': _missing_copies(ws)}
+
+
+def _missing_copies(ws):
+    """Write in the new folder the TXT of what was transcribed before a folder was chosen.
+
+    A TXT that already existed and was deleted stays deleted: that was the user's choice.
+    """
+    from .transcription_queue import asr_directory
+    copied = 0
+    for item in records(ws).values():
+        manifest = Path(item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json')
+        if item.get('export_text') or not manifest.is_file():
+            continue
+        try:
+            copied += bool(finish(ws, item, manifest).get('export_text'))
+        except (OSError, ValueError, KeyError):
+            continue  # The private text stays as it was, and the library says what is wrong with it.
+    return copied
 
 
 @locked
