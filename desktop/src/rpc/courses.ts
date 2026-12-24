@@ -1,6 +1,6 @@
 /** Saving a course, and which agent a course's work goes to. */
 import type { RpcClient } from "./client";
-import { RpcCode, RpcError } from "./errors";
+import { refusalCode } from "./errors";
 import type { Config, MethodParams } from "./schema";
 
 /** What `course.link` can ask about: `ambiguities` lists each role's candidates. */
@@ -52,7 +52,7 @@ export async function saveCourse(rpc: RpcClient, code: string, course: Record<st
     await rpc.call("course.edit", { code, course, expectedRevision: revision });
     return "saved";
   } catch (error) {
-    if (error instanceof RpcError && error.code === RpcCode.CliError && error.message.startsWith("COURSE_CONFLICT:")) return "changed";
+    if (refusalCode(error) === "COURSE_CONFLICT") return "changed";
     throw error;
   }
 }

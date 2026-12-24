@@ -305,7 +305,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       const row = rows.find((candidate) => candidate.code === code);
       if (!current || !row || !isObject(course)) throw new RpcError("course.edit", RpcCode.CliError, `Course not found: ${text(code) ?? ""}`);
       if (typeof expectedRevision === "string" && expectedRevision !== revisionOf(row)) {
-        throw new RpcError("course.edit", RpcCode.CliError, "COURSE_CONFLICT: this course changed; reread it before saving");
+        throw new RpcError("course.edit", RpcCode.CliError, "Questo corso è cambiato nel frattempo: rileggilo prima di salvare.", { exitCode: 2, code: "COURSE_CONFLICT" });
       }
       for (const [key, value] of Object.entries(course)) {
         const before = row[key];

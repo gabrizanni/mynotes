@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../../tests/unit/helpers";
 import { I18nProvider, type Lang } from "../../../i18n";
+import { RpcCode, RpcError } from "../../../rpc/errors";
 import { StoreProvider } from "../../../state";
 import { startSync } from "../../../state/sync";
 import { GenerateSheet } from "./GenerateSheet";
@@ -170,14 +171,19 @@ describe("undoing the update", () => {
   });
 
   it.each([
-    ["Final Word changed since the last update; review it before undoing. No file was overwritten.", /perhaps because you edited it/],
-    ["No completed update is available to undo for this course", /no MyNotes update left to undo/],
-    ["Backup is missing or corrupted; undo was not performed", /saved copy is missing or damaged/],
-  ])("gives the reason of a refusal, in words: %s", async (message, words) => {
+    ["WORD_CHANGED", /perhaps because you edited it/],
+    ["NOTHING_TO_UNDO", /no MyNotes update left to undo/],
+    ["BACKUP_GONE", /saved copy is missing or damaged/],
+  ])("gives the reason of a refusal, in words: %s", async (code, words) => {
+    const message = "La frase del motore, in italiano.";
     const { user } = await openSheet({
       jobs: [doneJob()],
       edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)),
-      answers: { "notes.undo": () => ({ exitCode: 2, data: { status: "BLOCKED", message } }) },
+      answers: {
+        "notes.undo": () => {
+          throw new RpcError("notes.undo", RpcCode.CliError, message, { exitCode: 2, code });
+        },
+      },
     });
     await user.click(await button("Undo this update…"));
     await user.click(await button("Undo update"));

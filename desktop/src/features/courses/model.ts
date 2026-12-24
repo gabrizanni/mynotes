@@ -7,6 +7,7 @@
  * - `linkPreview`: `course.link --dry-run` in one sentence of counts.
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
+import { refusalCode } from "../../rpc/errors";
 import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
 import { backendDate, courseWord, keepsNotesRecord, lectureIdOf, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
 import { isNotesJob, lessonNumberOf } from "../lesson/generate/model";
@@ -143,17 +144,13 @@ function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], job
   return { updatedAt, lessonNumber, lastUpdate, lessons: [...lessons].sort((a, b) => a - b), canUndo: undoable };
 }
 
-/**
- * Why the engine would not put an earlier Word back, for the reasons with a way out of their own
- * (publication.undo_last_update and restore_backup say them only in words); null for any other.
- */
+/** Why the engine would not put an earlier Word back, for the reasons with a way out of their own; null for any other. */
 export type WordRefusal = "changed" | "nothing" | "copyGone";
 
-export function wordRefusal(message: string): WordRefusal | null {
-  if (/changed since the last update|changed during (undo|restore)/i.test(message)) return "changed";
-  if (/No completed update/i.test(message)) return "nothing";
-  if (/Backup (is missing or corrupted|id was not found)/i.test(message)) return "copyGone";
-  return null;
+const WORD_REFUSALS: Readonly<Record<string, WordRefusal>> = { WORD_CHANGED: "changed", NOTHING_TO_UNDO: "nothing", BACKUP_GONE: "copyGone" };
+
+export function wordRefusal(error: unknown): WordRefusal | null {
+  return WORD_REFUSALS[refusalCode(error) ?? ""] ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------

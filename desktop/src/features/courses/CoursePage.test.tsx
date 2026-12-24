@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { RpcCode, RpcError } from "../../rpc/errors";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
 import { CoursePage } from "./CoursePage";
@@ -111,12 +112,15 @@ describe("course screens", () => {
   });
 
   it("leads to the saved copies when the student has edited the Word since", async () => {
-    const message = "Final Word changed since the last update; review it before undoing. No file was overwritten.";
-    const { user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it", { answers: { "notes.undo": () => ({ exitCode: 2, data: { status: "BLOCKED", message } }) } });
+    const message = "Il Word del corso è cambiato dopo l’ultimo aggiornamento: non l’ho sostituito.";
+    const refuse = () => {
+      throw new RpcError("notes.undo", RpcCode.CliError, message, { exitCode: 2, code: "WORD_CHANGED" });
+    };
+    const { user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it", { answers: { "notes.undo": refuse } });
     await user.click(await screen.findByRole("button", { name: /^Annulla l'ultimo aggiornamento/ }));
     const dialog = within(await screen.findByRole("alertdialog"));
     await user.click(dialog.getByRole("button", { name: "Ripristina la versione precedente" }));
-    expect(await dialog.findByText(/^Il Word è cambiato dopo l'ultimo aggiornamento, forse perché l'hai modificato tu/)).toBeTruthy();
+    expect(await dialog.findByText(message)).toBeTruthy();
     expect(screen.queryByText(/Chiudi il file in Word|è aperto, chiudilo/)).toBeNull();
     await user.click(dialog.getByRole("button", { name: "Apri la Cronologia" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();

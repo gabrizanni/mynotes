@@ -49,7 +49,7 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
       setRestoring(null);
       return;
     }
-    actions.ui.toast({ message: why(result, wordRefusal(result.error) === "copyGone" ? n.refused.copyGone : n.restoreError), tone: "danger" });
+    actions.ui.toast({ message: why(result, wordRefusal(result.cause) === "copyGone" ? n.refused.copyGone : n.restoreError), tone: "danger" });
   };
 
   const when = (date: Date | null) => (date ? `${format.dayShort(date)} · ${format.time(date)}` : "—");

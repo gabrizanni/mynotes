@@ -42,8 +42,8 @@ export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) 
     await actions.library.refresh();
     setBusy(false);
     if (!result.ok) {
-      const kind = wordRefusal(result.error);
-      setRefused({ kind: kind ?? "unknown", words: kind ? n.refused[kind] : why(result, n.undoError) });
+      const kind = wordRefusal(result.cause);
+      setRefused({ kind: kind ?? "unknown", words: why(result, kind ? n.refused[kind] : n.undoError) });
       return;
     }
     actions.ui.toast({ message: result.value.output_exists === false ? n.undoneGone : n.undone, tone: "neutral" });
