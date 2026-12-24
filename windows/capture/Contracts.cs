@@ -85,7 +85,8 @@ internal sealed record CaptureSession(
     int SchemaVersion, string Id, Lesson Event, string Directory, DateTimeOffset ActualStart,
     DateTimeOffset? ActualStop, string Status, bool Partial, string Reason, string[] Segments,
     string? OutputPath, string DestinationDirectory, double? DurationSeconds, string? RequestID,
-    bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null);
+    bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null,
+    bool Stopped = false); // By the student: only the student starts it again.
 
 internal sealed record RequestPayload(Lesson? Event, string? SessionID);
 internal sealed record ControlRequest(
