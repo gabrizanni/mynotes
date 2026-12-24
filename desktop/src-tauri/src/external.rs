@@ -3,6 +3,8 @@
 //!
 //! - **Links.** Only `https` URLs on [`ALLOWED_HOSTS`] (the agents' official install guides),
 //!   with no user name, password or port. Anything else is refused before the browser starts.
+//! - **Web pages in a reply of the assistant.** Any host, `http` or `https` only, with no user name
+//!   or password. The reply is not trusted: the panel shows the host beside the link.
 //! - **Settings.** macOS and Windows open a settings URL (`x-apple.systempreferences:`,
 //!   `ms-settings:`); Linux runs the first sound settings program found on `PATH` (GNOME, KDE,
 //!   then PulseAudio Volume Control). Both are pure here and unit-tested on every platform.
@@ -19,6 +21,8 @@ pub const ALLOWED_HOSTS: &[&str] = &["docs.claude.com", "github.com", "antigravi
 pub enum ExternalError {
     #[error("only https links to the install guides are opened")]
     LinkRefused,
+    #[error("only http and https pages are opened")]
+    PageRefused,
     #[error("unknown settings pane: {0}")]
     UnknownPane(String),
     #[error("no sound settings program was found (GNOME Settings, KDE System Settings or pavucontrol)")]
@@ -34,6 +38,17 @@ pub fn check_link(raw: &str) -> Result<tauri::Url, ExternalError> {
         Ok(url)
     } else {
         Err(ExternalError::LinkRefused)
+    }
+}
+
+/// The checked address of a page the student clicked in a reply of the assistant.
+pub fn check_web_link(raw: &str) -> Result<tauri::Url, ExternalError> {
+    let url = tauri::Url::parse(raw).map_err(|_| ExternalError::PageRefused)?;
+    let web = matches!(url.scheme(), "http" | "https") && url.has_host();
+    if web && url.username().is_empty() && url.password().is_none() {
+        Ok(url)
+    } else {
+        Err(ExternalError::PageRefused)
     }
 }
 
@@ -120,6 +135,28 @@ mod tests {
             "",
         ] {
             assert_eq!(check_link(refused), Err(ExternalError::LinkRefused), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_reply_opens_web_pages_and_nothing_else() {
+        for page in ["https://example.org/slides", "http://example.org:8080/", "HTTPS://EXAMPLE.ORG"] {
+            assert!(check_web_link(page).is_ok(), "{page}");
+        }
+        for refused in [
+            "file:///Applications/Calculator.app",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "ms-settings:sound",
+            "x-apple.systempreferences:com.apple.preference.security",
+            "smb://example.org/share",
+            "https://user@example.org/",
+            "https://bank.example:secret@example.org/",
+            "/Applications/Calculator.app",
+            "-a Calculator",
+            "",
+        ] {
+            assert_eq!(check_web_link(refused), Err(ExternalError::PageRefused), "{refused}");
         }
     }
 

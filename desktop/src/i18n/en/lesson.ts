@@ -590,6 +590,8 @@ export const lesson = {
     undoneBody: "The notes are saved. Putting them back in the Word costs nothing.",
     putBack: "Put back in the Word",
     openError: "The file couldn't open. Check that it still exists.",
+    openMissing: (name: string) => `“${name}” is no longer where it was: it may have been moved or renamed.`,
+    openKind: (name: string) => `MyNotes opens documents, images and audio, and “${name}” is none of them.`,
     opening: (name: string) => `Opening ${name}…`,
   },
 };

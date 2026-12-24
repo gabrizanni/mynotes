@@ -12,6 +12,7 @@ fn main() {
         "take_pending_action",
         "audio_source",
         "open_external",
+        "open_web_link",
         "open_system_settings",
         "ui_language",
         "old_apps",
