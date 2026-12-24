@@ -1,5 +1,27 @@
 import json
+import os
+import shutil
+import tempfile
+
 import pytest
+
+HOME = pytest.StashKey[str]()
+
+
+def pytest_configure(config):
+    """No test sees or touches the MyNotes, the LibreOffice, the agents' settings or the files of whoever runs it.
+
+    A test that needs a home folder of its own still sets it.
+    """
+    for key in [key for key in os.environ if key.startswith('MYNOTES_') and not key.startswith('MYNOTES_TEST_')]:
+        del os.environ[key]
+    config.stash[HOME] = home = tempfile.mkdtemp(prefix='mynotes-tests-home-')
+    os.environ.update(HOME=home, USERPROFILE=home)
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(config.stash.get(HOME, ''), ignore_errors=True)
+
 
 @pytest.fixture
 def ready_argmax():
