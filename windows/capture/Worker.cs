@@ -81,20 +81,20 @@ internal sealed class Worker : IDisposable
             suspended = false;
     }
 
-    /// <summary>While it records, and only then: a laptop left alone in class would fall asleep, and lose the lesson.</summary>
-    private void KeepAwake()
+    /// <summary>
+    /// A laptop left alone in class would fall asleep, and lose the lesson. On battery the screen stays on too:
+    /// there Windows soon ends the other requests once the screen is off.
+    /// </summary>
+    private void KeepAwake(bool wanted)
     {
-        if (current is null)
-        {
-            awake?.Dispose();
-            awake = null;
-        }
-        else if (awake is null)
-        {
-            awake = new StayAwake();
-            if (awake.Problem is { } problem)
-                Log("Windows may fall asleep during this recording. " + problem);
-        }
+        var onBattery = wanted && StayAwake.OnBattery;
+        if (wanted && awake?.ScreenOn == onBattery)
+            return;
+        var previous = awake;
+        awake = wanted ? new StayAwake(onBattery) : null;
+        previous?.Dispose();
+        if (awake?.Problem is { } problem)
+            Log("Windows may fall asleep during this recording. " + problem);
     }
 
     /// <summary>In the same file as on the Mac. What cannot be written must not stop a recording.</summary>
@@ -133,7 +133,7 @@ internal sealed class Worker : IDisposable
         finally
         {
             await StopAsync(DateTimeOffset.UtcNow, "Capture shut down", interrupt: true);
-            KeepAwake();
+            KeepAwake(false);
             foreach (var export in exports.Values)
             {
                 try { await export.Task; }
@@ -154,7 +154,7 @@ internal sealed class Worker : IDisposable
             // The computer may wake up at home: only a lesson of the calendar goes on by itself.
             waiting = null;
             // Windows ended the request with the sleep: what goes on after it needs a new one.
-            KeepAwake();
+            KeepAwake(false);
         }
         if (suspended)
             return true;
@@ -187,7 +187,8 @@ internal sealed class Worker : IDisposable
             RecoverAutomatically(now);
             SyncCalendar(now);
         }
-        KeepAwake();
+        // Also while it waits to try a lost microphone again.
+        KeepAwake(current is not null || config.Enabled && Due(now).Any());
         if (now >= nextStatus)
             PersistRuntime(now);
         return true;
@@ -242,14 +243,19 @@ internal sealed class Worker : IDisposable
             }
     }
 
-    private void StartScheduled(DateTimeOffset now)
+    /// <summary>The lessons to record now, also one that waits before its next attempt.</summary>
+    private IEnumerable<Lesson> Due(DateTimeOffset now)
     {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
         IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
             : config.Paused ? [] : schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
                 .OrderBy(item => item.RecordAt);
-        var item = candidates.FirstOrDefault(item => !Stopped(item) && retryAt.GetValueOrDefault(item.Id) <= now
-                && !HasOutput(item) && !Exporting(item.Id));
+        return candidates.Where(item => !Stopped(item) && !HasOutput(item) && !Exporting(item.Id));
+    }
+
+    private void StartScheduled(DateTimeOffset now)
+    {
+        var item = Due(now).FirstOrDefault(item => retryAt.GetValueOrDefault(item.Id) <= now);
         if (item is null)
             return;
         try

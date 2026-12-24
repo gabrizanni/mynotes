@@ -14,8 +14,8 @@ Capture**. This page is about the Mac recorder and what the three systems share;
 - **Settings → Recording** turns the recorder and the automatic recording on and off, sets the margins
   and the folder, and tests the microphone. Automatic recording starts turned off.
 - **The computer must be on and awake, with the lid open.** Capture keeps it from falling asleep only
-  while it records; it cannot wake it. Keep a Windows laptop plugged in: on battery, many recent ones
-  fall asleep all the same.
+  while it records or waits for a lost microphone; it cannot wake it. A Windows laptop on battery also
+  keeps its screen on, and does not lock by itself, until the recording ends: plug it in if you can.
 - Make a test and listen to it before you count on a scheduled lesson. A saved file alone does not
   prove that the voice can be heard.
 
@@ -201,11 +201,13 @@ attempt already marked partial they are left in staging and the readable audio i
 Staged data is not automatically deleted in this version.
 
 The computer must be awake at the recording time; lid closure and power-off prevent
-capture. Capture prevents idle system sleep only while recording; the screen may
-turn off. On Windows it does so with a power request, listed by `powercfg /requests`
-in an administrator terminal. Windows ends it when the student puts the computer to
-sleep and, on battery, on computers with Modern Standby, 5 minutes after the sleep
-timeout. If Windows refuses the request the recording goes on, and the reason is in
+capture. Capture prevents idle system sleep only while recording, or while a lesson
+waits for its microphone; the screen may turn off. On Windows it does so with a
+power request, listed by `powercfg /requests` in an administrator terminal. On
+battery, on computers with Modern Standby, Windows ends that request 5 minutes after
+the sleep timeout; standby begins when the screen turns off, so there Capture also
+asks for the screen to stay on, and follows the cable if it is plugged in or out.
+If Windows refuses, the recording goes on and the reason is in
 `logs/capture.err.log` in the Capture folder. Not yet tried on a real Windows
 computer. Capture does not schedule hardware wake. A live LaunchAgent alone does
 not prove audio readiness: check permission, runtime state, test audio and file

@@ -172,8 +172,8 @@ using (var lab = new Lab(uniqueName: true))
     Check(Path.GetFileName(lab.Session.OutputPath) == "1791792000-FISICA-2-0123456789abcdef0123456789abcdef.m4a", "The unique name is the engine's.");
 }
 
-// The computer stays awake while it records, and only then. Lab checks it at every tick of every case above:
-// stop, scheduled end, lost microphone, failed start, restart. Here the sleep, the closing and a refusal.
+// The computer stays awake while it records or waits for its microphone, and only then. Lab checks it in every
+// case above: while it records, after a stop, after the end, after a restart. Here the rest.
 using (var lab = new Lab())
 {
     await lab.Tick();
@@ -194,6 +194,52 @@ using (var lab = new Lab())
     exit.Cancel();
     await lab.Worker.RunAsync(exit.Token);
     Check(StayAwake.Active == 0 && MicrophoneRecording.Live is null, "Closing the recorder ends the request.");
+}
+foreach (var end in new[] { "the microphone is back", "the lesson ends", "the student stops", "the computer sleeps" })
+{
+    using var lab = new Lab(byHand: true);
+    await lab.Tick();
+    MicrophoneRecording.Missing = true;
+    MicrophoneRecording.Live!.Lose("before");
+    await lab.Tick(1);
+    await lab.Tick(5);
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is null && StayAwake.Active == 1 && StayAwake.Made == 1, "It stays awake while it waits for its microphone.");
+    MicrophoneRecording.Missing = false;
+    if (end == "the microphone is back")
+    {
+        await lab.Tick(30);
+        Check(MicrophoneRecording.Live is not null && StayAwake.Made == 1, "The same request goes on.");
+        continue;
+    }
+    if (end == "the lesson ends")
+        await lab.FinishLesson();
+    else if (end == "the student stops")
+        lab.Request("stop");
+    else
+    {
+        lab.Worker.PowerChanged(PowerModes.Suspend);
+        lab.Worker.PowerChanged(PowerModes.Resume);
+    }
+    await lab.Tick(1);
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is null && StayAwake.Active == 0, $"It may sleep when {end}.");
+}
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    Check(StayAwake.Screens == 0, "Plugged in, the screen may turn off.");
+    StayAwake.OnBattery = true;
+    await lab.Tick(1);
+    Check(StayAwake.Screens == 1 && StayAwake.Active == 1, "On battery the screen stays on.");
+    MicrophoneRecording.Live!.Lose("before");
+    await lab.Tick(1);
+    Check(StayAwake.Screens == 1 && MicrophoneRecording.Live is null, "Also while it waits for its microphone.");
+    StayAwake.OnBattery = false;
+    await lab.Tick(1);
+    Check(StayAwake.Screens == 0 && StayAwake.Active == 1, "Plugged in again, the screen may turn off again.");
+    await lab.Tick(60);
+    Check(StayAwake.Made == 3, "Only a change makes a new request.");
 }
 using (var lab = new Lab())
 {
@@ -254,13 +300,14 @@ internal sealed class Lab : IDisposable
     {
         now = now.AddSeconds(seconds);
         await Worker.TickAsync(now);
-        CheckAwake();
+        if (MicrophoneRecording.Live is not null)
+            CheckAwake(1);
     }
 
-    private static void CheckAwake()
+    private static void CheckAwake(int expected)
     {
-        if (StayAwake.Active != (MicrophoneRecording.Live is null ? 0 : 1))
-            throw new InvalidOperationException($"{StayAwake.Active} requests to stay awake, and the microphone is {(MicrophoneRecording.Live is null ? "off" : "on")}.");
+        if (StayAwake.Active != expected || StayAwake.Screens != (StayAwake.OnBattery ? expected : 0))
+            throw new InvalidOperationException($"{StayAwake.Active} requests to stay awake instead of {expected}, {StayAwake.Screens} with the screen on.");
     }
 
     /// <summary>Lets the export that was just queued finish; the clock stands still.</summary>
@@ -272,6 +319,8 @@ internal sealed class Lab : IDisposable
             await Task.Delay(50);
             await Tick();
         }
+        if (MicrophoneRecording.Live is null)
+            CheckAwake(0);
     }
 
     internal async Task FinishLesson()
@@ -291,7 +340,7 @@ internal sealed class Lab : IDisposable
     internal void Restart()
     {
         Worker.Dispose();
-        CheckAwake();
+        CheckAwake(0);
         Worker = new Worker(folder, Path.Combine(folder, "home"));
     }
 
@@ -362,19 +411,28 @@ namespace MyNotes.Capture
     internal sealed class StayAwake : IDisposable
     {
         internal static int Active;
+        internal static int Screens;
         internal static int Made;
+        internal static bool OnBattery;
         internal static string? Refusal;
 
-        internal StayAwake()
+        internal StayAwake(bool screenOn)
         {
+            ScreenOn = screenOn;
             Active++;
             Made++;
+            Screens += screenOn ? 1 : 0;
         }
 
+        internal bool ScreenOn { get; }
         internal string? Problem { get; } = Refusal;
 
-        internal static void Reset() => (Active, Made, Refusal) = (0, 0, null);
+        internal static void Reset() => (Active, Screens, Made, OnBattery, Refusal) = (0, 0, 0, false, null);
 
-        public void Dispose() => Active--;
+        public void Dispose()
+        {
+            Active--;
+            Screens -= ScreenOn ? 1 : 0;
+        }
     }
 }

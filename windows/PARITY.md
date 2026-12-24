@@ -64,7 +64,8 @@ acceptance record. Run the calendar and audio cases with MyNotes closed, and
 test once with microphone permission denied and once after a sleep/resume
 cycle. Listen to the recovered segment before judging audio readiness. Leave a
 laptop alone past its sleep timeout while it records, plugged in and on battery:
-`powercfg /requests` lists MyNotes during the recording and not after it. Open the
+`powercfg /requests` lists MyNotes during the recording and not after it, under
+DISPLAY only on battery. Pull the cable once during the recording. Open the
 cumulative Word in Microsoft Word and edit an equation, then repeat a lesson
 update with a personal edit already in the document. Record live Codex, Agy,
 and Claude Code outcomes separately.

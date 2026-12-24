@@ -614,22 +614,22 @@ class Worker:
                 self.start_scheduled(now)
             self.recover_automatically(now)
             self.sync_calendar(now)
-        self._keep_awake()
+        # Also while it waits to try a lost microphone again.
+        self._keep_awake(self.current is not None or self.config["enabled"] and bool(self._due(now)))
         if now >= self.next_status:
             self.persist_runtime(now)
         return True
 
-    def _keep_awake(self) -> None:
-        """While it records, and only then."""
-        if self.current is not None and self.awake is None:
+    def _keep_awake(self, wanted: bool) -> None:
+        if wanted and self.awake is None:
             self.awake = stay_awake("Registrazione in corso")
-        elif self.current is None and self.awake is not None:
+        elif not wanted and self.awake is not None:
             may_sleep(self.awake)
             self.awake = None
 
     def shutdown(self) -> None:
         self.stop(self.clock(), "Capture shut down", interrupt=True)
-        self._keep_awake()
+        self._keep_awake(False)
         for _session, job, _done in list(self.exports.values()):
             job.wait()
         self.finish_exports()
@@ -783,7 +783,8 @@ class Worker:
 
     # -- recording
 
-    def start_scheduled(self, now: datetime) -> None:
+    def _due(self, now: datetime) -> list[Lesson]:
+        """The lessons to record now, also one that waits before its next attempt."""
         # A recording started by hand goes on before the calendar, and also while automatic recording is paused.
         if self.waiting is not None and is_current(self.waiting, now) and not self.has_output(self.waiting):
             candidates = [self.waiting]
@@ -792,8 +793,10 @@ class Worker:
         else:
             candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
                                 key=lambda item: timestamp(item["recordAt"]))
-        item = next((item for item in candidates if not self._stopped(item) and self.retry_at.get(item["id"], now) <= now
-                     and not self.has_output(item) and not self.exporting(item["id"])), None)
+        return [item for item in candidates if not self._stopped(item) and not self.has_output(item) and not self.exporting(item["id"])]
+
+    def start_scheduled(self, now: datetime) -> None:
+        item = next((item for item in self._due(now) if self.retry_at.get(item["id"], now) <= now), None)
         if item is None:
             return
         try:
