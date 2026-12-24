@@ -444,6 +444,8 @@ export const lesson = {
     undone: (lessons: string, count: number) => `The last update was undone: ${lessons} ${count > 1 ? "are" : "is"} no longer in your course notes.`,
     /** The Word has the version of before the run that was undone. */
     setBack: (lessons: string, count: number) => `The last update was undone: ${lessons} ${count > 1 ? "are" : "is"} back to the earlier version in your course notes.`,
+    /** On the page of the lesson. */
+    setBackHere: "Your course notes have the earlier version: the last update was undone.",
     undoneBody: "The notes are saved. Putting them back in the Word costs nothing.",
     putBack: "Put back in the Word",
     openError: "The file couldn't open. Check that it still exists.",

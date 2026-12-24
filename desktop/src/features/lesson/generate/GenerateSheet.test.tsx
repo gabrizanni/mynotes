@@ -1,5 +1,5 @@
 /** The Generate notes sheet: nothing is paid without a yes, and it always says what the Word has now. */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -598,19 +598,29 @@ describe("three lessons asked for together", () => {
   const counts = (requests: number) => ({ "notes.plan": planOf({ requests }) });
 
   it("says in one line what is in the Word, where it stopped and what is left, and goes on with one button", async () => {
-    const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord, answers: counts(2) });
-    expect(await screen.findByText("Già nel Word: Lezione 6. Ferma alla Lezione 7. Da scrivere: Lezioni 7 e 8, con 2 richieste.")).toBeTruthy();
-    await user.click(await button("Riprendi"));
+    const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord, answers: counts(2) });
+    expect(await screen.findByText("Already in the Word: Lesson 6. Stopped at Lesson 7. Still to write: Lessons 7 and 8, with 2 requests.")).toBeTruthy();
+    await user.click(await button("Resume"));
     const dialog = within(await question());
-    expect(await dialog.findByText(/Riprendere usa 2 richieste/)).toBeTruthy();
+    expect(await dialog.findByText(/Resuming uses 2 requests/)).toBeTruthy();
     expect(run).not.toHaveBeenCalled();
-    await user.click(await dialog.findByRole("button", { name: "Riprendi" }));
+    await user.click(await dialog.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7,8", resume: "b7" }]));
   });
 
   it("does not say that a lesson is in the Word when the engine does not have it there", async () => {
-    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()] });
-    expect(await screen.findByText(/^Già scritte: Lezione 6\. Ferma alla Lezione 7\./)).toBeTruthy();
+    await openSheet({ lessons: [6, 7, 8], jobs: [halfway()] });
+    expect(await screen.findByText(/^Already written: Lesson 6\. Stopped at Lesson 7\./)).toBeTruthy();
+  });
+
+  it("does not repeat what the engine says in Italian, but for what waits for a yes", async () => {
+    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord });
+    expect(await screen.findByText("Il motore spiega.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Già nel Word|Ferma alla|Da scrivere/);
+    cleanup();
+    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway({}, { publication: { status: "AWAITING_APPROVAL", candidate: "/srv/c.docx" } })] });
+    expect(await screen.findByText("Pronte da approvare: Lezione 6.")).toBeTruthy();
+    expect(await button("Apri l'anteprima")).toBeTruthy();
   });
 
   it("writes from scratch only the lessons that are missing", async () => {

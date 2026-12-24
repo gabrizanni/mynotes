@@ -10,7 +10,7 @@ import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesso
 import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
 import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
-import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
+import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -119,6 +119,8 @@ export interface LessonNotes {
   readonly half: Half | null;
   /** The run whose update was undone: its notes are saved, and can go back in the Word for nothing. */
   readonly undone: Job | null;
+  /** After an undo the Word has the version of before `undone`, not nothing. */
+  readonly setBack: boolean;
   /** In the Word, but written before the files of the lesson changed. */
   readonly outdated: PublishedNotes["outdated"];
   /** A file changed, and nobody knows yet whether they are still good. */
@@ -143,7 +145,8 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const outcome = latest ? outcomeOf(latest) : null;
   const added = outcome !== null && ADDED.has(outcome.kind);
   const finishedAt = backendDate(latest?.finishedAt);
-  const undone = latest && wasTakenOut(latest, lesson, input.now) ? latest : null;
+  const setBack = latest !== null && wasSetBack(latest, lesson, input.now);
+  const undone = latest && (setBack || wasTakenOut(latest, lesson, input.now)) ? latest : null;
   // The transcript a run was missing has come since, or the one to use was chosen: its answer is old.
   const answered = (outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
   const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
@@ -163,6 +166,7 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
     kept,
     half,
     undone,
+    setBack,
     outdated,
     toCheck: settled && published?.toCheck === true,
     inWord,

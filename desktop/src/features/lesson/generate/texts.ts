@@ -71,9 +71,13 @@ export function halvesWords(t: Messages, lang: Lang, halves: readonly Half[], co
   return { headline: o.partWritten(named(halves)), detail: `${halves.every((half) => half.kept) ? o.partKept : o.partInWord} ${o.wholeCosts}` };
 }
 
-/** One line for a run of several lessons: what is done, where it stopped, what is left and how many requests that takes. */
-export function placeWords(t: Messages, { place }: Outcome, missing: readonly number[], inWord: (lessonNumber: number) => boolean): string | null {
+/**
+ * One line for a run of several lessons: what is done, where it stopped, what is left and how many
+ * requests that takes. The Italian sentence of the engine has all of it, but for what waits for a yes.
+ */
+export function placeWords(t: Messages, lang: Lang, { place, message }: Outcome, missing: readonly number[], inWord: (lessonNumber: number) => boolean): string | null {
   if (!place) return null;
+  if (lang === "it" && message) return place.toApprove ? t.lesson.outcome.placeToApprove(t.lesson.lessonsLabel(place.written)) : null;
   const o = t.lesson.outcome;
   const label = (numbers: readonly number[]) => t.lesson.lessonsLabel(numbers);
   const there = place.written.filter(inWord);

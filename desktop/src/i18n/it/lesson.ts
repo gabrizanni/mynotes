@@ -440,6 +440,8 @@ export const lesson: Messages["lesson"] = {
     undone: (lessons: string, count: number) => `L'ultimo aggiornamento è stato annullato: ${lessons} non ${count > 1 ? "sono" : "è"} più nella dispensa.`,
     /** The Word has the version of before the run that was undone. */
     setBack: (lessons: string, count: number) => `L'ultimo aggiornamento è stato annullato: nella dispensa ${lessons} ${count > 1 ? "sono tornate" : "è tornata"} alla versione di prima.`,
+    /** On the page of the lesson. */
+    setBackHere: "Nella dispensa c'è la versione di prima: l'ultimo aggiornamento è stato annullato.",
     undoneBody: "Gli appunti sono salvati. Rimetterli nel Word non costa nulla.",
     putBack: "Rimetti nel Word",
     openError: "Il file non si è aperto. Controlla che esista ancora.",

@@ -429,7 +429,7 @@ export function wasTakenOut(job: Job, lesson: LibraryLesson, now: Date): boolean
 const publishedSchema = z.looseObject({ publication: z.looseObject({ status: z.literal("PUBLISHED"), lectures: z.array(z.string()) }) });
 
 /** The last update of this run is not the one the Word has now: the lesson went back to an earlier version, by an undo or from the history. */
-function wasSetBack(job: Job, lesson: LibraryLesson, now: Date): boolean {
+export function wasSetBack(job: Job, lesson: LibraryLesson, now: Date): boolean {
   const kind = outcomeOf(job)?.kind;
   const published = publishedSchema.safeParse(runAnswer(job));
   if ((kind !== "completed" && kind !== "warnings") || !published.success || !published.data.publication.lectures.includes(lectureIdOfLesson(lesson) ?? "")) return false;
