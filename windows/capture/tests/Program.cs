@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using MyNotes.Capture;
 
@@ -34,6 +35,26 @@ using (var lab = new Lab())
     MicrophoneRecording.Live!.Write("second half");
     await lab.FinishLesson();
     Check(lab.Session is { Status: "PARTIAL", Partial: true } && lab.Audio == "first half|second half|", "One partial file holds both halves.");
+}
+
+// The audio library throws on its own thread when the device is gone: the recorder survives and goes on.
+Worker? watched = null;
+ExceptionHandling.SetUnhandledExceptionHandler(error => watched?.MicrophoneFailed(error) == true);
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    watched = lab.Worker;
+    MicrophoneRecording.Live!.Write("before");
+    var audio = new Thread(() => throw new COMException("The audio device was disconnected", unchecked((int)0x88890004)));
+    audio.Start();
+    audio.Join();
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is null && lab.Title == "Recording failed", "The loss is noticed.");
+    await lab.Tick(5);
+    MicrophoneRecording.Live!.Write("after");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|after|", "The lesson goes on after the library failed.");
+    watched = null;
 }
 
 // A microphone that keeps dying is retried slowly, always in the same attempt.
@@ -147,7 +168,6 @@ internal sealed class Lab : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("MyNotes capture à ").FullName;
     private readonly Lesson lesson;
-    private Worker worker;
     private DateTimeOffset now = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
 
     internal Lab(bool uniqueName = false)
@@ -163,9 +183,10 @@ internal sealed class Lab : IDisposable
         CaptureJson.Write(Path.Combine(folder, "config", "capture.json"),
             new CaptureConfig(1, 1, true, false, output, Path.Combine(folder, "stage"), python, [], null));
         CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"), new Schedule(1, 1, [lesson]));
-        worker = new Worker(folder, Path.Combine(folder, "home"));
+        Worker = new Worker(folder, Path.Combine(folder, "home"));
     }
 
+    internal Worker Worker { get; private set; }
     internal string ExportFails => Path.Combine(folder, "export-fails");
     internal string Title => CaptureJson.Read<Runtime>(Path.Combine(folder, "state", "capture", "runtime.json")).Title;
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
@@ -175,7 +196,7 @@ internal sealed class Lab : IDisposable
     internal async Task Tick(int seconds = 0)
     {
         now = now.AddSeconds(seconds);
-        await worker.TickAsync(now);
+        await Worker.TickAsync(now);
     }
 
     /// <summary>Lets the export that was just queued finish; the clock stands still.</summary>
@@ -205,13 +226,13 @@ internal sealed class Lab : IDisposable
     /// <summary>A new worker on the same files, without a clean stop.</summary>
     internal void Restart()
     {
-        worker.Dispose();
-        worker = new Worker(folder, Path.Combine(folder, "home"));
+        Worker.Dispose();
+        Worker = new Worker(folder, Path.Combine(folder, "home"));
     }
 
     public void Dispose()
     {
-        worker.Dispose();
+        Worker.Dispose();
         Directory.Delete(folder, recursive: true);
     }
 
@@ -260,6 +281,8 @@ namespace MyNotes.Capture
             Write(audio);
             completed.TrySetResult(new COMException("The audio device was disconnected", unchecked((int)0x88890004)));
         }
+
+        internal void Fail(Exception error) => completed.TrySetResult(error);
 
         internal Task<Exception?> StopAsync()
         {

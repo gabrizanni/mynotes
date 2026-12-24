@@ -78,6 +78,18 @@ internal sealed class Worker : IDisposable
             suspended = false;
     }
 
+    /// <summary>
+    /// NAudio stops the device in an unguarded `finally` on its own thread. When Windows refuses, because
+    /// the device is gone, that exception would end the recorder: here it is one more lost microphone.
+    /// </summary>
+    internal bool MicrophoneFailed(Exception error)
+    {
+        if (recorder is not { } microphone || !ResourceError(error))
+            return false;
+        microphone.Fail(error);
+        return true;
+    }
+
     internal async Task RunAsync(CancellationToken cancellation)
     {
         try

@@ -99,6 +99,8 @@ internal sealed class MicrophoneRecording : IDisposable
         segment?.Dispose();
     }
 
+    internal void Fail(Exception error) => completed.TrySetResult(error);
+
     internal async Task<Exception?> StopAsync()
     {
         capture.StopRecording();
