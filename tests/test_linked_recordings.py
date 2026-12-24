@@ -326,6 +326,20 @@ def test_an_original_already_copied_in_the_collection_is_listed_once(folders):
     assert {r['path'] for r in queue.library(ws)} == {str(path), str(audio / 'Storia 2.wav')}
 
 
+def test_recordings_that_moved_with_the_course_folder_stay_the_same(folders):
+    ws, _ = folders
+    course = ws.root.parent / 'HIST'
+    make_audio(course / 'Registrazioni' / 'Storia 1.wav')
+    link_course_folder(ws, 'HIST', course)
+    recording_library.sync(ws)
+    before, = queue.library(ws)
+    moved = course.rename(ws.root.parent / 'Secondo anno')
+    report = link_course_folder(ws, 'HIST', moved, notes_file=moved / 'Appunti personali.docx')
+    assert report['status'] == 'LINKED' and report['recordings_detached'] is None
+    after, = queue.library(ws)
+    assert after['id'] == before['id'] and after['path'] == str(moved / 'Registrazioni' / 'Storia 1.wav')
+
+
 def test_linking_the_course_folder_again_keeps_the_recordings_chosen_apart(folders):
     ws, audio = folders
     path = make_audio(audio / 'Storia 1.wav')

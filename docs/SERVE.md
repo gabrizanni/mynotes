@@ -633,9 +633,13 @@ from the audio. The ones of no course wait in the library, where the student say
 - An original that was already imported is not counted again: its copy is in the library.
 - Linking starts no transcription, and no file of a linked folder is moved or renamed, not even after its transcription or
   when the library folder is chosen. A linked folder stays watched together with the library folder.
-- Without `recordings`, a folder chosen earlier outside the course folder stays.
 - `recordings_detached` is the previous folder when no course uses it any more, otherwise `null`: its recordings leave the
   library, its files and the texts already transcribed stay, and `action` says so. Linking it again brings them back.
+
+To change one thing, send `path` with the course folder already in use and only that thing (`recordings`, `notesFile` or
+`handoutFile`): the others stay as they were chosen, wherever they are, and never become a question. A course without a
+notebook stays without one, and a notebook named as `handoutFile` stops being the notebook. With another `path`, the
+recordings folder follows only when it was inside the old course folder.
 
 `message` is ready to show. Jobs that stopped for `course_word_missing` finish for
 free when they are resumed. The folder of another course is refused with an error
