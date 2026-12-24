@@ -317,7 +317,8 @@ class MicrophoneRecording:
         self._stderr_reader.join(STOP_TIMEOUT_SECONDS)
         detail = self._stderr_tail.decode("utf-8", errors="replace").strip().splitlines()
         message = f"The recorder {Path(self.command[0]).name} exited at once with status {code}"
-        raise CaptureError(message + (f": {detail[-1]}" if detail else ""))
+        _log(message + (f": {detail[-1]}" if detail else ""))
+        raise CaptureError("Il microfono non si è avviato: controlla che sia collegato e che l’audio del computer funzioni. Durante una lezione riprovo da solo.")
 
     def _keep_stderr(self) -> None:
         """Drain the recorder's stderr so it never blocks; keep the end for error messages."""
@@ -990,10 +991,10 @@ class Worker:
         try:
             created, expires = timestamp(request["createdAt"]), timestamp(request["expiresAt"])
         except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("Expired or invalid request") from error
+            raise ValueError("Il registratore ha ricevuto la richiesta troppo tardi: riprova.") from error
         if (request.get("id") != request_id or request.get("schemaVersion") != 1 or expires < now
                 or created > now + REQUEST_CLOCK_SKEW or expires < created or expires - created > REQUEST_LIFETIME):
-            raise ValueError("Expired or invalid request")
+            raise ValueError("Il registratore ha ricevuto la richiesta troppo tardi: riprova.")
         previous = next((s for s in self.sessions.values() if s["requestID"] == request_id), None)
         if previous is not None:
             self.respond(request_id, previous["status"], "Questa richiesta era già stata accettata.", previous)

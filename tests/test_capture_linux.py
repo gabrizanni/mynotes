@@ -219,7 +219,7 @@ def test_lost_device_interrupts_then_recovers_after_the_window(store):
     worker.shutdown()
 
 
-def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch, tmp_path):
+def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch, tmp_path, capsys):
     """No device or PipeWire session: one attempt and a clear error, not a relaunch every 500 ms."""
     monkeypatch.setenv("MYNOTES_USER_HOME", str(tmp_path / "user"))
     code = onboarding.add_first_course(store.workspace, "Economia")["code"]
@@ -247,8 +247,8 @@ def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch,
     assert worker.current is None and worker.recorder is None
     [failed] = [json.loads(path.read_text()) for path in (store.directory / "sessions").glob("*.json")]
     assert failed["status"] == "FAILED"
-    assert failed["reason"] == (f"The recorder {Path(sys.executable).name} exited at once with status 1: "
-                                "Connection refused: no PipeWire session")
+    assert failed["reason"].startswith("Il microfono non si è avviato")
+    assert f"The recorder {Path(sys.executable).name} exited at once with status 1: Connection refused: no PipeWire session" in capsys.readouterr().err
     assert worker.detail == failed["reason"] and worker.permission == "UNAVAILABLE"
     worker.shutdown()
 
@@ -405,7 +405,7 @@ def test_invalid_requests_are_rejected_and_disable_ends_the_loop(store):
         "createdAt": capture.iso(clock.now - timedelta(minutes=5)), "expiresAt": capture.iso(clock.now - timedelta(minutes=4))})
     unknown = capture.request(store, "dance", wait_seconds=0)
     worker.tick()
-    assert response(store, expired) == {"status": "REJECTED", "requestID": expired, "message": "Expired or invalid request",
+    assert response(store, expired) == {"status": "REJECTED", "requestID": expired, "message": "Il registratore ha ricevuto la richiesta troppo tardi: riprova.",
                                         "sessionID": None, "outputPath": None}
     assert response(store, unknown["requestID"])["status"] == "REJECTED"
     assert not list((store.directory / "requests").glob("*.json"))
@@ -584,7 +584,7 @@ def test_another_workspace_is_refused_and_the_advice_works(store, monkeypatch, t
     capture.runtime_home().mkdir(parents=True, exist_ok=True)
     (capture.runtime_home() / "active.json").write_text(json.dumps({"workspace": str(store.workspace.root.resolve())}))
     for enabled in (True, False):
-        with pytest.raises(capture.CaptureError, match="another workspace.*Nothing was changed.*capture disable --workspace"):
+        with pytest.raises(capture.CaptureError, match="un’altra cartella di lavoro"):
             capture_linux.set_enabled(store, enabled, systemctl=run)
     assert calls == [] and unit.read_text() == before
     assert capture_linux.set_enabled(other, False, systemctl=run) == {"status": "DISABLED"}
