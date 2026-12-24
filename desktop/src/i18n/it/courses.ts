@@ -152,6 +152,7 @@ export const courses: Messages["courses"] = {
     saved: "Stile salvato. I prossimi appunti lo usano.",
     saveError: "Lo stile non è stato salvato. Riprova.",
     sample: "Apri un esempio in Word",
+    saveAndSample: "Salva e apri un esempio in Word",
     sampleError: "L'esempio non è stato creato. Riprova.",
     reset: "Ripristina i predefiniti",
     resetTitle: "Ripristinare lo stile del corso?",

@@ -324,3 +324,22 @@ describe("lesson screen", () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe("the sample of the style", () => {
+  it("says that it saves the changes first, and keeps them when the sample does not come out", async () => {
+    const { user, sent, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "style" }} />, "course", "en", {
+      answers: {
+        "style.preview": () => {
+          throw new Error("no sample");
+        },
+      },
+    });
+    expect(await screen.findByRole("button", { name: "Open sample in Word" })).toBeTruthy();
+    await user.click(screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "false") as HTMLElement);
+    expect(sent("style.edit")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Save and open sample in Word" }));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    expect(sent("style.edit")).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: "Open sample in Word" })).toBeTruthy();
+  });
+});
