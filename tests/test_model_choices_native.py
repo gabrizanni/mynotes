@@ -40,7 +40,7 @@ def test_python_catalog_passes_through_future_model_and_effort(tmp_path,monkeypa
     assert native_value['selectable'][-1] is False
 
 
-@pytest.mark.parametrize('provider,presets',[('codex',['GPT-6.1 Terra High']),('agy',['Gemini Flash 3.8 High','Gemini Flash 3.8 Medium','Gemini 4 Hydrogen High','Gemini 4 Hydrogen Medium']),('claude',[])])
+@pytest.mark.parametrize('provider,presets',[('codex',['GPT-6.1 Terra High']),('agy',['Gemini 4 Hydrogen Medium','Gemini 4 Hydrogen High']),('claude',[])])
 def test_bundled_choices_are_selectable_without_discovery(native,provider,presets):
     source=Path(__file__).parents[1]/'src/mynotes/resources/model-presets.json'
     value=native(provider,source,'saved-model','high')

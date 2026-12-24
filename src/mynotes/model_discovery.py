@@ -235,6 +235,12 @@ def codex(executable: str, env: dict, deadline: float) -> dict:
     finally: channel.close()
 
 
+def named_effort(model: str) -> str | None:
+    """The effort an Agy model carries in its own name. Agy refuses a second one."""
+    match = re.search(r"-(none|low|medium|high|xhigh|max)$", model)
+    return match[1] if match else None
+
+
 def agy(executable: str, env: dict, deadline: float) -> dict:
     output = run([executable, "models"], env, deadline)
     help_text = run([executable, "--help"], env, deadline, include_stderr=True)
@@ -245,7 +251,8 @@ def agy(executable: str, env: dict, deadline: float) -> dict:
     for line in output.splitlines():
         model, separator, name = line.partition("\t")
         if not separator: continue
-        row = _row(model, name, levels, effort_scope="agent", is_default=False, description="")
+        own = named_effort(model)
+        row = _row(model, name, [own] if own else levels, effort_scope="agent", is_default=False, description="")
         if row: entries.append(row)
     quota = []
     try:

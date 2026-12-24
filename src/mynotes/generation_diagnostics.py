@@ -14,6 +14,12 @@ def recap_language_defects(response, plan, lectures, maps):
         return []
     english = set('the this these those which that within through between without while where whose their them both rather however although therefore'.split())
     italian = set('il lo la gli le dei degli delle nel nella nelle che questo questa questi queste per della sono viene perché quindi tuttavia attraverso'.split())
+    # A short recap is only pointed out, never a reason to stop, so fewer signs are enough.
+    advice = plan.get('progressive_protocol') == 3
+    if advice:
+        english |= set('and is of they can are with from how into'.split())
+        italian |= set('e di è un una con non si al alla dal dei come sono più ma'.split())
+    least, signs = (20, 4) if advice else (60, 12)
     defects = []
     for row in response.notes.get('lessons', []):
         lecture = row.get('lecture_id')
@@ -25,7 +31,7 @@ def recap_language_defects(response, plan, lectures, maps):
                 continue
             words = re.findall(r'\b\w+\b', block.get('text', '').casefold())
             en = sum(w in english for w in words); it = sum(w in italian for w in words)
-            if len(words) >= 60 and en >= 12 and en >= 4 * max(1, it):
+            if len(words) >= least and en >= signs and en >= 4 * max(1, it):
                 defects.append({'lecture_id': lecture, 'path': f'blocks[{index}]',
                     'evidence_id': next(iter(block['evidence_ids']), None),
                     'reason': 'The long recap is strongly English while the saved recap language is Italian; translate only this recap, preserving its supported facts.'})

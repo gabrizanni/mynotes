@@ -132,12 +132,12 @@ def test_chat_launches_defaults_in_private_workspace_with_managed_instructions(t
     if provider == "claude":
         assert "--model" not in command and "--effort" not in command
     else:
-        expected_model = "gpt-6.1-terra" if provider == "codex" else "gemini-3.8-flash-high"
+        expected_model = "gpt-6.1-terra" if provider == "codex" else "gemini-4-hydrogen-medium"
         assert command[command.index("--model") + 1] == expected_model
         if provider == "codex":
             assert 'model_reasoning_effort="high"' in command
         else:
-            assert command[command.index("--effort") + 1] == "high"
+            assert "--effort" not in command  # The Agy name already carries it.
     assert "three-line welcome" in command[-1]
     assert "Do not ask course names or lesson numbers yet" in command[-1]
     root = workspace.root / (".claude/skills" if provider == "claude" else ".agents/plugins" if provider == "agy" else ".agents/skills") / "mynotes"

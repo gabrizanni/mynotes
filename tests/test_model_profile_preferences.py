@@ -119,7 +119,7 @@ def test_setup_undo_does_not_remove_a_new_background_answer(workspace):
     assert workspace.configuration_store().load()["personal"]["background"] == "Answer saved after setup"
 
 
-@pytest.mark.parametrize("provider,model", [("codex", "gpt-5.6-terra"), ("agy", "gemini-3.8-flash-medium"), ("claude", "saved-claude-model")])
+@pytest.mark.parametrize("provider,model", [("codex", "gpt-5.6-terra"), ("agy", "saved-agy-model"), ("claude", "saved-claude-model")])
 def test_saved_effort_reaches_chat_and_notes_without_changing_model(workspace, monkeypatch, provider, model):
     prepare_conversation(workspace, provider)
     save_preferences(workspace, provider, model, effort="high")

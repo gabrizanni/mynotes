@@ -375,7 +375,7 @@ def test_a_block_that_cannot_be_laid_out_keeps_its_words():
     assert len(list(document.comments)) == 3
 
 
-@pytest.mark.parametrize('source,symbols', [(r'a \qquad \eta \oplus \bar{x} \iff y', 'η⊕⇔'), (r'x \, y \; z', 'xyz'), (r'\varphi \leftarrow \nabla f', 'φ←∇')])
+@pytest.mark.parametrize('source,symbols', [(r'a \qquad \eta \oplus \bar{x} \iff y', 'η⊕⇔'), (r'x \, y \; z', 'xyz'), (r'x \Longleftrightarrow \dfrac{4}{3}', '⟺43'), (r'\varphi \leftarrow \nabla f', 'φ←∇')])
 def test_common_symbols_are_native_equations(source, symbols):
     document = Document(); publication.append_equation(document, source)
     text = ''.join(node.text or '' for node in document.element.iter() if node.tag.endswith('}t'))

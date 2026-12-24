@@ -175,3 +175,48 @@ def test_deleting_a_mynotes_comment_is_not_a_personal_edit(workspace):
                     block['text'] = 'Second version. ' + block['text']
     second, _ = write(workspace, rewrite, regenerate=True)
     assert second['publication']['status'] == 'PUBLISHED' and 'Second version. Lecture OPS-L01' in course_text(second)
+
+
+@pytest.mark.parametrize('model,effort,flags', [
+    ('gemini-4-hydrogen-medium', 'medium', ['--model', 'gemini-4-hydrogen-medium']),
+    ('gemini-4-hydrogen-high', 'medium', ['--model', 'gemini-4-hydrogen-high']),
+    ('gemini-pro-orchestrator', 'high', ['--model', 'gemini-pro-orchestrator', '--effort', 'high'])])
+def test_agy_gets_no_second_effort(model, effort, flags):
+    # Agy 1.6.3: "--effort is not supported for model ..." and "conflicts with --effort=medium".
+    assert providers.provider_override_flags(providers.RequestedModel('agy', model, effort, 'standard')) == flags
+
+
+def test_a_model_agy_no_longer_offers_costs_nothing_and_says_what_to_do(workspace, monkeypatch):
+    store = workspace.configuration_store(); config = store.load()
+    config['providers']['configured']['agy'] = {'model': 'gemini-3.8-flash-high', 'effort': 'high'}; store.save(config)
+    monkeypatch.setattr(providers, 'provider_executable', lambda name, **_: '/synthetic/' + name)
+    def session(args, prompt, accept, **options):
+        accept({'status': 'ERROR', 'response': '', 'error': 'invalid model selection (--model "gemini-3.8-flash-high"): not recognized'})
+        return subprocess.CompletedProcess(args, 1, '', '')
+    monkeypatch.setattr('mynotes.agy_parts.run_session', session)
+    result = notes_run.run_notes(workspace, 'OPS', [1], provider='agy')
+    assert result['status'] == 'FAILED' and 'Choose another model' in result['problem']['message']
+    assert not list((workspace.runs_dir / '_batches').glob('*/invocation-guards/*')) and not list(workspace.runs_dir.glob('_batches/invocation-guards/*'))
+
+
+@pytest.mark.parametrize('recap,wrong', [
+    ('LLMs learn from large text collections through self-supervised prediction. They turn text into tokens and use attention to interpret them in context.', True),
+    ('Gli LLM apprendono da grandi quantità di testo e lo trasformano in token. Embedding e attention mechanism adattano il significato al contesto della frase.', False)])
+def test_a_short_recap_in_the_wrong_language_is_a_point(workspace, recap, wrong):
+    def set_recap(result, request):
+        next(block for block in result['lessons'][0]['notes']['blocks'] if block['kind'] == 'recap')['text'] = recap
+    result, _ = write(workspace, set_recap)
+    assert any(row['lecture_id'] == 'OPS-L01' and 'riepilogo sembra in inglese' in row['reason'] for row in result['warnings']) is wrong
+
+
+def test_the_reason_of_a_figure_is_never_its_caption(tmp_path):
+    from PIL import Image
+    image = tmp_path / 'slide.png'; Image.new('RGB', (200, 100), 'white').save(image)
+    pack = {'evidence': [{'id': 'S001', 'kind': 'slide', 'content': '1\nTransformer architecture\nAttention is all you need', 'source_file': 'deck.pdf', 'page': 1}],
+            'visuals': [{'evidence_id': 'S001', 'image_path': str(image), 'source_file': 'deck.pdf', 'page': 1}]}
+    note = {'blocks': [{'kind': 'visual', 'visual_id': 'S001', 'evidence_ids': ['S001'], 'coverage_role': 'full'}],
+            'visual_decisions': [{'evidence_id': 'S001', 'decision': 'include', 'inspected': False, 'reason': 'Not inspected, should not be included.'}]}
+    document = publication._new_document({'code': 'OPS', 'name': 'Operations'}, {})
+    publication.append_note_blocks(document, note, pack)
+    text = '\n'.join(p.text for p in document.paragraphs)
+    assert 'Transformer architecture' in text and 'should not be included' not in text

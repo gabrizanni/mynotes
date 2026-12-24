@@ -27,7 +27,7 @@ def report(entries=None):
 
 def test_presets_are_shortcuts_not_phantom_models(tmp_path, monkeypatch):
     monkeypatch.setattr(discovery,'discover',lambda *_:report())
-    for provider, labels in [('codex',['GPT-6.1 Terra High']),('agy',['Gemini Flash 3.8 High','Gemini Flash 3.8 Medium','Gemini 4 Hydrogen High','Gemini 4 Hydrogen Medium']),('claude',[])]:
+    for provider, labels in [('codex',['GPT-6.1 Terra High']),('agy',['Gemini 4 Hydrogen Medium','Gemini 4 Hydrogen High']),('claude',[])]:
         result=models.catalog(provider,refresh=True)
         assert [p['label'] for p in result['presets']]==labels
         assert all(c['provider']==provider for c in result['choices'])
@@ -58,7 +58,7 @@ def test_opening_or_saving_never_discovers_models(monkeypatch, tmp_path):
     monkeypatch.setattr(discovery,'context_key',lambda *_:pytest.fail('Offline list must not inspect account changes'))
     result=models.catalog('agy',saved='saved-custom-model',saved_effort='high')
     assert all(c['selectable'] for c in result['choices'])
-    assert {'gemini-3.8-flash-high','gemini-3.8-flash-medium','saved-custom-model'}.issubset({c['model'] for c in result['choices']})
+    assert {'gemini-4-hydrogen-high','gemini-4-hydrogen-medium','saved-custom-model'}.issubset({c['model'] for c in result['choices']})
     save_preferences(Workspace(tmp_path/'private'),'agy','saved-custom-model',effort='high')
 
 
@@ -154,7 +154,7 @@ def test_defaults_and_explicit_preferences_remain_compatible():
     settings={'providers':{'configured':{'codex':{},'agy':{},'claude':{}}}}
     before=json.dumps(settings)
     assert models.resolve_provider_options(settings,'codex')==('gpt-6.1-terra','high')
-    assert models.resolve_provider_options(settings,'agy')==('gemini-3.8-flash-high','high')
+    assert models.resolve_provider_options(settings,'agy')==('gemini-4-hydrogen-medium','medium')
     assert models.resolve_provider_options(settings,'claude')==('','')
     assert json.dumps(settings)==before
     settings['providers']['configured']['codex']={'model':'older-model'}
@@ -163,14 +163,14 @@ def test_defaults_and_explicit_preferences_remain_compatible():
 
 def test_atomic_presets_and_provider_default(tmp_path):
     workspace=Workspace(tmp_path/'private')
-    assert save_preferences(workspace,'agy','',preset='gemini-flash-3.8-medium')['effort']=='medium'
-    save_preferences(workspace,'agy','gemini-3.8-flash-medium',effort='high')
+    assert save_preferences(workspace,'agy','',preset='gemini-hydrogen-4-medium')['effort']=='medium'
+    save_preferences(workspace,'agy','gemini-4-hydrogen-high',effort='high')
     save_preferences(workspace,'codex','',preset='gpt-terra-high')
     save_preferences(workspace,'codex','',effort='')
     assert models.resolve_provider_options(workspace.configuration_store().load(),'codex')==('','')
 
 
-@pytest.mark.parametrize('provider,preset,effort',[('agy',None,'ultra'),('codex',None,'invalid'),('codex','gemini-flash-3.8-high',None)])
+@pytest.mark.parametrize('provider,preset,effort',[('agy',None,'ultra'),('codex',None,'invalid'),('codex','gemini-hydrogen-4-high',None)])
 def test_invalid_preferences_do_not_initialize_workspace(tmp_path,provider,preset,effort):
     workspace=Workspace(tmp_path/'private')
     with pytest.raises(ConfigurationError):save_preferences(workspace,provider,'',effort=effort,preset=preset)

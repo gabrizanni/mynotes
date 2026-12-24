@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from .execution import AttemptStart, timestamp
+from .model_discovery import named_effort
 from .generation_budget import MODEL_PHASE_SECONDS, CLI_PHASE_TIMEOUT, invocation_timeout, SOFT_PROGRESS_MESSAGE
 from .utils import atomic_json_write, now_compact_utc
 from .provider_limits import CommandSizeError, validate_command_size
@@ -527,7 +528,7 @@ def provider_override_flags(requested: RequestedModel) -> list[str]:
     if requested.effort:
         if requested.provider == "codex":
             flags.extend(["-c", "model_reasoning_effort=" + json.dumps(requested.effort)])
-        else:
+        elif requested.provider != "agy" or named_effort(requested.model) is None:
             flags.extend(["--effort", requested.effort])
     return flags
 

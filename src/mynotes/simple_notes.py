@@ -4,7 +4,7 @@ from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import subprocess
-from .providers import (ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderResponse, _decode_agy, _prompt, _quota_error, _save_attempt,
+from .providers import (ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderResponse, ProviderUnavailableError, _decode_agy, _prompt, _quota_error, _save_attempt,
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
     provider_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
@@ -267,6 +267,10 @@ def _single(request,context,sheets,access,observe):
         answer=usable_answer(answers)
         if answer is None:
             detail=str((answers[-1].get('error') if answers else '') or 'no result')[:500]
+            if 'invalid model selection' in detail:
+                # Agy checks the name before any model call, so nothing was spent.
+                raise ProviderUnavailableError(f'Agy no longer offers the model "{request.requested.model}". '
+                    'Choose another model in the settings and try again: nothing was spent.')
             message='Joint writer returned no complete answer; saved without regeneration: '+detail
             raise (ProviderQuotaError if _quota_error(detail) else ProviderError)(message)
         notes=_normalize_transport_notes(answer[0],request.response_schema,provider='agy')

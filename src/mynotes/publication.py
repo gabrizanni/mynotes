@@ -70,6 +70,13 @@ _MATH_SYMBOLS = {
     "oplus": "⊕", "ominus": "⊖", "otimes": "⊗", "odot": "⊙", "perp": "⊥", "bot": "⊥", "top": "⊤", "parallel": "∥",
     "langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
     "lbrace": "{", "rbrace": "}", "mid": "|", "vert": "|", "lvert": "|", "rvert": "|", "Vert": "‖", "lVert": "‖", "rVert": "‖",
+    "longleftarrow": "⟵", "longleftrightarrow": "⟷", "longmapsto": "⟼", "Longrightarrow": "⟹", "Longleftarrow": "⟸",
+    "Longleftrightarrow": "⟺", "impliedby": "⇐", "Uparrow": "⇑", "Downarrow": "⇓", "updownarrow": "↕", "nearrow": "↗", "searrow": "↘",
+    "swarrow": "↙", "nwarrow": "↖", "hookrightarrow": "↪", "hookleftarrow": "↩", "rightleftharpoons": "⇌", "rightharpoonup": "⇀",
+    "prec": "≺", "succ": "≻", "preceq": "⪯", "succeq": "⪰", "nsubseteq": "⊈", "nmid": "∤", "models": "⊨", "vdash": "⊢", "dashv": "⊣",
+    "asymp": "≍", "doteq": "≐", "triangleq": "≜", "nexists": "∄", "Re": "ℜ", "Im": "ℑ", "aleph": "ℵ", "square": "□", "Box": "□",
+    "dagger": "†", "ddagger": "‡", "degree": "°", "iiint": "∭", "bigcup": "⋃", "bigcap": "⋂", "bigoplus": "⨁", "coprod": "∐",
+    "backslash": "\\", "colon": ":", "varpi": "ϖ",
     "therefore": "∴", "because": "∵", "angle": "∠", "triangle": "△", "checkmark": "✓",
     **{name: name for name in ("max", "min", "sup", "inf", "lim", "arg", "argmax", "argmin", "ln", "log", "exp", "det", "dim", "ker",
                                "gcd", "deg", "Pr", "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "arcsin", "arccos", "arctan")},
@@ -257,7 +264,7 @@ class _FormulaParser:
                     script = _m("scr"); script.set(qn("m:val"), "script")
                     properties.append(script)
             return items
-        if name in {"frac", "binom"}:
+        if name in {"frac", "dfrac", "tfrac", "binom"}:
             numerator, denominator = self._argument(), self._argument()
             fraction = _m("f"); num, den = _m("num"), _m("den")
             if name == "binom":
@@ -394,6 +401,12 @@ def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
         raise PublicationError("Existing lecture boundaries are missing, duplicated or ambiguous")
     return starts[0], ends[0]
+
+
+def _slide_title(pack: dict[str, Any], identifier: str) -> str:
+    source = next((row for row in pack.get('evidence', []) if row.get('id') == identifier), {})
+    lines = [line.strip() for line in str(source.get('content') or source.get('text') or '').splitlines()]
+    return next((line for line in lines if 3 < len(line) <= 90 and re.search(r'[^\W\d_]{3}', line)), '')
 
 
 def _append_visual(document: Document, visual: dict[str, Any], decision: dict[str, Any], *, italian: bool = False) -> None:
@@ -857,10 +870,10 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 identifier = str(block["visual_id"])
                 if identifier not in visuals or decisions.get(identifier, {}).get("decision") != "include":
                     raise PublicationError("Ordered visual is unavailable or not approved")
-                # The reviewed visual description is a caption; the decision's
-                # reason is an internal inclusion/inspection audit trail.
+                # The decision's reason is a note between the model and MyNotes, never a
+                # caption: without one, the title written on the slide says what it is.
                 _append_visual(document, visuals[identifier], {**decisions[identifier],
-                    'reason': block.get('text') or decisions[identifier].get('reason')}, italian=italian)
+                    'reason': block.get('text') or _slide_title(pack, identifier)}, italian=italian)
         for original_block in blocks:
             first_rendered_paragraph=len(document.paragraphs)
             rendered_before = len(document._body._element)

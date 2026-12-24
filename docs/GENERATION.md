@@ -1,10 +1,13 @@
 # Model selection and coordinated notes
 
-MyNotes keeps these shortcuts: **Gemini Flash 3.8 High**, **Gemini Flash
-3.8 Medium**, and **GPT Terra High**. They are separate from the dynamic CLI
-catalog and are enabled only when their model and effort are reported.
-New unset choices use Agy High or Terra
-High; explicitly saved choices, including an agent-default choice, are retained.
+MyNotes keeps these shortcuts to mid-priced models: **Gemini 4 Hydrogen Medium**,
+**Gemini 4 Hydrogen High** and **GPT Terra High**. They are separate from the
+dynamic CLI catalog and are enabled only when their model and effort are reported.
+New unset choices use Hydrogen Medium with Agy and Terra High with Codex;
+explicitly saved choices, including an agent-default choice, are retained.
+Agy 1.6.3 no longer offers Gemini 3.8 Flash. A saved choice that Agy no longer
+knows stops before any model call and asks for another model. Agy names carry
+their own effort, so MyNotes sends no separate one.
 The setup shows default effort, selected effort, and catalog/access status.
 Changing preferences affects the next chat and future generation, not a chat
 already running. A model being listed is not proof of subscription access.
@@ -12,7 +15,7 @@ already running. A model being listed is not proof of subscription access.
 ```sh
 mynotes models --provider codex --refresh --json
 mynotes models --provider agy --refresh --json
-mynotes preferences --provider agy --model gemini-3.8-flash-medium --effort medium
+mynotes preferences --provider agy --model gemini-4-hydrogen-medium --effort medium
 ```
 
 An explicit Refresh action queries the installed CLI without generation: Codex app-server metadata,

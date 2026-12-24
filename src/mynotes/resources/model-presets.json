@@ -1,31 +1,13 @@
 {
   "presets": [
     {
-      "id": "gemini-flash-3.8-high",
+      "id": "gemini-hydrogen-4-medium",
       "provider": "agy",
-      "label": "Gemini Flash 3.8 High",
-      "model": "gemini-3.8-flash-high",
-      "default_effort": "high",
-      "supported_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "id": "gemini-flash-3.8-medium",
-      "provider": "agy",
-      "label": "Gemini Flash 3.8 Medium",
-      "model": "gemini-3.8-flash-medium",
+      "label": "Gemini 4 Hydrogen Medium",
+      "model": "gemini-4-hydrogen-medium",
       "default_effort": "medium",
       "supported_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
+        "medium"
       ]
     },
     {
@@ -35,25 +17,7 @@
       "model": "gemini-4-hydrogen-high",
       "default_effort": "high",
       "supported_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "id": "gemini-hydrogen-4-medium",
-      "provider": "agy",
-      "label": "Gemini 4 Hydrogen Medium",
-      "model": "gemini-4-hydrogen-medium",
-      "default_effort": "medium",
-      "supported_efforts": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
+        "high"
       ]
     },
     {
@@ -73,6 +37,6 @@
   ],
   "defaults": {
     "codex": "gpt-terra-high",
-    "agy": "gemini-flash-3.8-high"
+    "agy": "gemini-hydrogen-4-medium"
   }
 }
