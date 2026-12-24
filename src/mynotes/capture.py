@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -192,6 +193,32 @@ def normalize_event(raw: dict, courses: set[str], source_id: str = "static") -> 
     return result
 
 
+# The recorders name the audio after a short title: "STAT 12" becomes STAT_L12.
+SHORT_TITLE = re.compile(r"([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})")
+
+
+def mark_repeated_titles(events: list[dict], config: dict) -> list[dict]:
+    """In a weekly "FISICA 2" the number belongs to the course, not to the lesson. Every
+    occurrence would take the same audio name and the recorders would refuse them all:
+    `uniqueName` asks for the name with date and identity instead.
+    """
+    def stem(event: dict) -> str | None:
+        match = SHORT_TITLE.fullmatch(event["title"].strip())
+        return f"{match[1]}_L{int(match[2]):02d}".casefold() if match else None
+
+    counts = Counter(stem(event) for event in events if event["eligibility"] == "SCHEDULED")
+    try:
+        recorded = {path.stem.casefold() for path in Path(config["outputDirectory"]).iterdir() if path.suffix.casefold() in {".m4a", ".wav"}}
+    except (KeyError, OSError):
+        recorded = set()
+    for event in events:
+        event.pop("uniqueName", None)
+        name = stem(event)
+        if name and event.get("recordingID") and event["lessonNumber"] is None and (counts[name] > 1 or name in recorded):
+            event["uniqueName"] = True
+    return events
+
+
 def validate_windows(events: list[dict], config: dict) -> list[dict]:
     result = copy.deepcopy(events)
     seen = set()
@@ -224,7 +251,7 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
             second["recordAt"] = first["endsAt"]
         if first["stopAt"] > second["recordAt"]:
             first["stopAt"] = second["recordAt"]
-    return ordered
+    return mark_repeated_titles(ordered, config)
 
 
 def configure(store: CaptureStore, patch: dict) -> dict:
@@ -586,7 +613,8 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
             desired_projection = projection_key(source, course_details)
             interpretation_changed = meta.get("projectionKey") != desired_projection
             new_interpretation = meta.get("attemptProjectionKey", meta.get("projectionKey")) != desired_projection
-            if if_due and not new_interpretation and (meta.get("retryable") is False or (meta.get("nextAttempt") and timestamp(meta["nextAttempt"]) > now)):
+            if if_due and not new_interpretation and (timestamp(meta["nextAttempt"]) > now if meta.get("nextAttempt")
+                           else meta.get("retryable") is False and not meta.get("lastSuccess")):
                 continue
             resolved = None
             try:
@@ -617,9 +645,13 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                 reports.append({"sourceID": calendar_id, "status": "UNCHANGED" if data is None else "UPDATED", "summary": summary})
             except Exception as error:
                 detail = capture_links.diagnostic(error, resolved["url"] if resolved else "")
+                # A link that worked is not wrong because a public Wi-Fi answered with its
+                # login page: look again at the next refresh, or new lessons never arrive.
+                wait = (timedelta(minutes=15) if detail["retryable"]
+                        else timedelta(hours=config["refreshHours"]) if meta.get("lastSuccess") else None)
                 meta = {**meta, **detail, "lastAttempt": iso(now), "error": detail["code"],
                         "attemptProjectionKey": desired_projection,
-                        "nextAttempt": iso(now + timedelta(minutes=15)) if detail["retryable"] else None}
+                        "nextAttempt": iso(now + wait) if wait else None}
                 reports.append({"sourceID": calendar_id, "status": "FAILED", "error": detail["code"], **detail})
             metadata["sources"][calendar_id] = meta
         courses_changed = sorted(courses) != config["courseCodes"]
@@ -915,6 +947,7 @@ def run_cli(arguments) -> int:
                 raw["recordingID"] = uuid.uuid4().hex
             event = normalize_event(raw, courses, "manual")
             event["recordAt"], event["stopAt"] = event["startsAt"], event["endsAt"]
+            mark_repeated_titles([event], store.config())
             payload = {"event": event}
         elif action == "recover" and arguments.session:
             payload = {"sessionID": arguments.session}

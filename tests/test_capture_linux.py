@@ -253,6 +253,42 @@ def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch,
     worker.shutdown()
 
 
+def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store):
+    """Headphones unplugged mid-lesson: the same attempt goes on, and one file holds both halves."""
+    clock = Clock()
+    event = standalone_event(clock.now)
+    schedule = store.schedule()
+    schedule["events"] = [event]
+    store.save(store.schedule_path, schedule)
+    launches = []
+
+    def recorder(folder):
+        launches.append(folder)
+        if len(launches) == 1:
+            return fake_recorder("200")(folder)  # Lost after the startup check.
+        if len(launches) == 2:
+            return capture_linux.MicrophoneRecording(folder, [sys.executable, "-c", "import sys; sys.exit(1)"])
+        return fake_recorder()(folder)
+
+    worker = make_worker(store, clock, recorder=recorder)
+    deadline = time.monotonic() + 15
+    while len(launches) < 2 and time.monotonic() < deadline:
+        worker.tick()
+        time.sleep(0.05)
+    worker.tick()
+    assert len(launches) == 2 and worker.current is None  # Not relaunched on every tick.
+    clock.advance(seconds=31)
+    worker.tick()
+    assert len(launches) == 3 and worker.current is not None
+    time.sleep(0.4)
+    clock.advance(hours=1)
+    settle(worker)
+    [record] = [json.loads(path.read_text()) for path in (store.directory / "sessions").glob("*.json")]
+    assert record["status"] == "PARTIAL" and set(map(str, launches)) == {record["directory"]}
+    assert record["durationSeconds"] > 1.0 and Path(record["outputPath"]).is_file()
+    worker.shutdown()
+
+
 def test_resume_from_suspend_interrupts_the_recording(store):
     clock = Clock()
     offsets = iter([0.0, 0.0, 60.0])
