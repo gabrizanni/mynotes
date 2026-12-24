@@ -18,13 +18,16 @@ import styles from "./Lesson.module.css";
 /** Over the ways to add an audio: why the recorder has none, and what is left of it. */
 export function FailedRecording({ attempt }: { attempt: CaptureSession }) {
   const { t, lang } = useI18n();
-  const { recovering, recover } = useRecoverAudio();
+  const { recovering, failed, recover } = useRecoverAudio();
   if (!attempt.failure) return null;
   if (recovering) return <Banner tone="info">{t.lesson.absentAudio.recovering}</Banner>;
   return (
-    <Banner tone="warning" action={attempt.failure.audioSaved ? { label: t.settings.recording.recover, onSelect: () => void recover(attempt.id) } : undefined}>
-      {recordingWords(lang, attempt.failure)}
-    </Banner>
+    <>
+      <Banner tone="warning" action={attempt.failure.audioSaved ? { label: t.settings.recording.recover, onSelect: () => void recover(attempt.id) } : undefined}>
+        {recordingWords(lang, attempt.failure)}
+      </Banner>
+      {failed && <Banner tone="danger">{failed}</Banner>}
+    </>
   );
 }
 

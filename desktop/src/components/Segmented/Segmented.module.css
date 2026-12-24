@@ -1,6 +1,7 @@
 .group {
   justify-self: start;
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
   border-radius: 11px;
@@ -9,6 +10,8 @@
 }
 
 .option {
+  flex: 1 0 auto;
+  max-width: 100%;
   min-height: 34px;
   padding: 0 var(--space-4);
   border: 0;
@@ -16,7 +19,6 @@
   background: transparent;
   color: var(--color-text-muted);
   font: var(--text-button-sm);
-  white-space: nowrap;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
     color var(--duration-fast) var(--ease-standard),

@@ -595,6 +595,8 @@ export const lesson: Messages["lesson"] = {
     undoneBody: "Gli appunti sono salvati. Rimetterli nel Word non costa nulla.",
     putBack: "Rimetti nel Word",
     openError: "Il file non si è aperto. Controlla che esista ancora.",
+    openMissing: (name: string) => `«${name}» non è più dov'era: forse è stato spostato o rinominato.`,
+    openKind: (name: string) => `MyNotes apre documenti, immagini e audio: «${name}» non lo è.`,
     opening: (name: string) => `Apertura di ${name}…`,
   },
 };

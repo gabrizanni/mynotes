@@ -6,6 +6,7 @@
  * strings, never HTML, so a reply can never inject markup.
  */
 import type { AssistantNotification, AssistantSession, AssistantToolRow } from "../../rpc/schema";
+import { documentPath, fileName, isAddress, linkOf, type Link } from "./links";
 
 // ---------------------------------------------------------------------------------------------
 // State
@@ -301,22 +302,46 @@ export function splitBlocks(source: string): Block[] {
   return blocks;
 }
 
-export type Inline = { readonly kind: "text" | "code" | "strong" | "em"; readonly text: string };
+export type Inline =
+  | { readonly kind: "text" | "code" | "em"; readonly text: string }
+  | { readonly kind: "strong"; readonly parts: readonly Inline[] }
+  /** `link` null: it leads nowhere MyNotes goes; `raw` is what the reply had there. */
+  | { readonly kind: "link"; readonly text: string; readonly raw: string; readonly link: Link | null };
 
-const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w*])\*(?![\s*])[^*\n]+?(?<!\s)\*(?![\w*]))/g;
+const CODE = "`[^`\\n]+`";
+/** `[name](target)`: the target may have spaces, and a pair of brackets of its own ("Slide (2).pdf"). */
+const LINK = "\\[(?<name>[^\\[\\]\\n]+)\\]\\((?<target>[^()\\n]*(?:\\([^()\\n]*\\)[^()\\n]*)*)\\)";
+const BARE = "https?:\\/\\/[^\\s<>()\\[\\]\"'`*]*[^\\s<>()\\[\\]\"'`*.,;:!?…]";
+const STRONG = "\\*\\*(?!\\s)[^\\n]+?(?<!\\s)\\*\\*";
+const EM = "(?<![\\w*])\\*(?![\\s*])[^*\\n]+?(?<!\\s)\\*(?![\\w*])";
+const INLINE = new RegExp([CODE, LINK, BARE, STRONG, EM].join("|"), "g");
 
-/** `code`, **strong** and *em* spans; everything else stays literal text. */
+function inlineOf(token: string, name: string | undefined, target: string | undefined): Inline {
+  if (name !== undefined && target !== undefined) {
+    const link = linkOf(target);
+    if (link === null && !isAddress(target)) return { kind: "text", text: token }; // `a[i](x)`
+    return { kind: "link", text: name.replace(/[`*]/g, "").trim() || target, raw: target, link };
+  }
+  if (token.startsWith("`")) {
+    const text = token.slice(1, -1);
+    const path = documentPath(text);
+    return path === null ? { kind: "code", text } : { kind: "link", text: fileName(path), raw: path, link: { kind: "file", path } };
+  }
+  if (token.startsWith("**")) return { kind: "strong", parts: splitInline(token.slice(2, -2)) };
+  if (token.startsWith("*")) return { kind: "em", text: token.slice(1, -1) };
+  const link = linkOf(token);
+  return link === null ? { kind: "text", text: token } : { kind: "link", text: token, raw: token, link };
+}
+
+/** Links, `code`, **strong** and *em* spans; everything else stays literal text. */
 export function splitInline(text: string): Inline[] {
   const parts: Inline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
     const index = match.index;
     if (index > last) parts.push({ kind: "text", text: text.slice(last, index) });
-    const token = match[0];
-    if (token.startsWith("`")) parts.push({ kind: "code", text: token.slice(1, -1) });
-    else if (token.startsWith("**")) parts.push({ kind: "strong", text: token.slice(2, -2) });
-    else parts.push({ kind: "em", text: token.slice(1, -1) });
-    last = index + token.length;
+    parts.push(inlineOf(match[0], match.groups?.name, match.groups?.target));
+    last = index + match[0].length;
   }
   if (last < text.length) parts.push({ kind: "text", text: text.slice(last) });
   return parts;
@@ -333,16 +358,43 @@ export type ToolLabel =
   | { readonly kind: "check" }
   | { readonly kind: "undo"; readonly course: string }
   | { readonly kind: "calendar" }
+  | { readonly kind: "materials" }
+  | { readonly kind: "search" }
   | { readonly kind: "read"; readonly file: string }
-  | { readonly kind: "command"; readonly text: string };
+  /** `text` null: only its command is known, and it is one click away. */
+  | { readonly kind: "command"; readonly text: string | null };
 
-function words(command: string): string[] {
-  return command
-    .replace(/^(?:\/usr\/bin\/env\s+)?(?:bash|zsh|sh)\s+-l?c\s+/, "")
-    .replace(/^['"]|['"]$/g, "")
-    .trim()
-    .split(/\s+/);
+/** The script of `/bin/zsh -lc "…"`, as Codex runs every command; any other command as it is. */
+function script(command: string): string {
+  const inner = /^(?:\S*\/)?(?:env\s+)?(?:\S*\/)?(?:bash|zsh|sh)\s+-l?c\s+(['"])([\s\S]*)\1\s*$/.exec(command);
+  if (!inner) return command.replace(/^(?:\S*\/)?(?:env\s+)?(?:\S*\/)?(?:bash|zsh|sh)\s+-l?c\s+/, "").trim();
+  return (inner[1] === '"' ? (inner[2] ?? "").replace(/\\(["\\$`])/g, "$1") : (inner[2] ?? "").replace(/'\\''/g, "'")).trim();
 }
+
+/** Ends of a pipe that only cut or filter what comes in. */
+const FILTERS = new Set(["head", "tail", "wc", "grep", "cut", "cat"]);
+
+/**
+ * The words of a command, when it is only one, perhaps cut by a filter. Null for anything more
+ * (`a && b`, `$(…)`, `> file`): a row must not say "searched" of a line that also deletes.
+ */
+function words(command: string): string[] | null {
+  const line = script(command).replace(/\s+2>(?:\/dev\/null|&1)(?=\s|$)/g, "");
+  if (/`|\$\(/.test(line)) return null;
+  const quoted: string[] = [];
+  const bare = line.replace(/'([^']*)'|"([^"]*)"/g, (_match, single?: string, double?: string) => {
+    quoted.push(single ?? double ?? "");
+    return `\u0000${quoted.length - 1}\u0000`;
+  });
+  if (/[;&<>\n'"\\]/.test(bare)) return null;
+  const [first = [], ...rest] = bare.split("|").map((part) => part.trim().split(/\s+/));
+  return rest.every(([name]) => FILTERS.has(name ?? "")) ? first.map((word) => word.replace(/\u0000(\d+)\u0000/g, (_match, index: string) => quoted[Number(index)] ?? "")) : null;
+}
+
+const SEARCHES = new Set(["ls", "find", "rg", "grep", "mdfind"]);
+const READERS = new Set(["cat", "head", "tail", "nl"]);
+/** Options with which `find` and `rg` run something else, delete or write. */
+const NOT_ONLY_SEARCH = /^(?:-(?:exec|execdir|ok|okdir|delete|fls|fprint\w*)|--pre(?:=.*)?)$/;
 
 function flag(parts: readonly string[], name: string): string | null {
   const index = parts.indexOf(name);
@@ -353,8 +405,7 @@ const LESSON_ID = /^([A-Za-z0-9_-]+)-L0*(\d{1,3})$/;
 
 /** What a tool call did, from its raw command when it is a MyNotes command. */
 export function toolLabel(tool: Pick<ToolRow, "name" | "summary" | "command">): ToolLabel {
-  const command = tool.command ?? "";
-  const parts = words(command);
+  const parts = words(tool.command ?? "") ?? [];
   if (parts[0] === "mynotes") {
     const [, verb, target] = parts;
     if (verb === "notes" && target && !target.startsWith("-")) return { kind: "notes", course: target, lessons: flag(parts, "--lessons") };
@@ -362,6 +413,7 @@ export function toolLabel(tool: Pick<ToolRow, "name" | "summary" | "command">): 
       const lesson = LESSON_ID.exec(target);
       if (lesson?.[1] && lesson[2]) return { kind: "transcribe", course: lesson[1], lesson: lesson[2] };
     }
+    if (verb === "inventory") return { kind: "materials" };
     if (verb === "context") return { kind: "instructions" };
     if (verb === "status" || verb === "doctor") return { kind: "check" };
     if (verb === "undo" && target) return { kind: "undo", course: target };
@@ -370,6 +422,16 @@ export function toolLabel(tool: Pick<ToolRow, "name" | "summary" | "command">): 
   if (tool.name === "Read" || tool.name === "view_file") {
     const file = tool.summary.split(/[\\/]/).at(-1) ?? tool.summary;
     return { kind: "read", file: file.replace(/^Read\s+/, "") };
+  }
+  // Claude Code says in words what a command is for; Codex repeats the command.
+  if (tool.command && (tool.summary === "" || tool.command.startsWith(tool.summary.replace(/…$/, "")))) {
+    const [program = "", ...options] = parts;
+    const last = options.at(-1);
+    if (SEARCHES.has(program) && !options.some((option) => NOT_ONLY_SEARCH.test(option))) return { kind: "search" };
+    if (((READERS.has(program) && last) || (program === "sed" && options.length === 3 && options[0] === "-n" && /^\d+(?:,\d+)?p$/.test(options[1] ?? ""))) && last && !last.startsWith("-")) {
+      return { kind: "read", file: fileName(last) };
+    }
+    return { kind: "command", text: null };
   }
   return { kind: "command", text: tool.summary || tool.name };
 }

@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { usePlacedError } from "../usePlacedError";
 import { useRecoverAudio } from "../useRecoverAudio";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
@@ -33,6 +34,7 @@ const selectInput = (state: AppState) => ({
   jobOrder: state.jobs.order,
   load: state.capture.load,
   pending: state.capture.pendingAction,
+  startFailure: state.capture.startFailure,
 });
 
 /** Today (UX-SPEC §3): hero with one primary action, Needs you, today's lessons, Finish setup. */
@@ -53,7 +55,8 @@ export function TodayPage() {
     [input.dashboard, input.queue, input.library, input.config, jobs, now],
   );
 
-  const { recovering, recover } = useRecoverAudio();
+  const { recovering, failed: recoverFailed, recover } = useRecoverAudio();
+  const [restartFailed, place] = usePlacedError();
   const [restarting, setRestarting] = useState(false);
   const [sheet, setSheet] = useState<{ open: boolean; courseCode: string; lectureIds: readonly string[]; jobId: string | null } | null>(null);
   /** Does what the button says, here: nobody is sent to look for it in the settings. */
@@ -66,12 +69,14 @@ export function TodayPage() {
       if (nothingSaved(action)) return actions.ui.navigate({ name: "settings", section: "recording" });
       if (action.problem === "recordingFailed") return recover();
       setRestarting(true);
+      place(null);
       const result = await actions.capture.setEnabled(true);
       await actions.capture.refresh();
       setRestarting(false);
-      actions.ui.toast(result.ok ? { message: t.today.action.restarted, tone: "neutral" } : { message: why(result, t.today.action.restartFailed), tone: "danger" });
+      if (result.ok) actions.ui.toast({ message: t.today.action.restarted, tone: "neutral" });
+      else place(why(result, t.today.action.restartFailed));
     },
-    [actions, t, why, recover],
+    [actions, t, why, place, recover],
   );
 
   const onAction = useCallback(
@@ -96,14 +101,12 @@ export function TodayPage() {
         case "record": {
           const stamp = new Date();
           const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
-          void actions.capture.start(request).then((result) => {
-            if (!result.ok) actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger" });
-          });
+          void actions.capture.start(request);
           return;
         }
       }
     },
-    [actions, t, format, why, fix, stopRecording, input.jobsById],
+    [actions, t, format, fix, stopRecording, input.jobsById],
   );
 
   const header = <PageHeader title={t.today.title} subtitle={format.dayLong(now)} />;
@@ -127,12 +130,13 @@ export function TodayPage() {
   }
 
   const assistant = assistantName(roleProvider(input.config, "notes"));
+  const failed = recoverFailed ?? restartFailed ?? (input.startFailure && model.hero.mode !== "live" ? why(input.startFailure.cause, t.nav.startFailed) : null);
   const hasAside = model.setup.some((item) => !item.done);
   return (
     <>
       {header}
       <div className={styles.page}>
-        <TodayHero hero={model.hero} now={now} busy={restarting || recovering || input.pending !== null} onAction={onAction} />
+        <TodayHero hero={model.hero} now={now} busy={restarting || recovering || input.pending !== null} failed={failed} onAction={onAction} />
         <div className={cx(styles.grid, !hasAside && styles.single)}>
           <div className={styles.column}>
             <WorkingNow work={model.working} assistant={assistant} />

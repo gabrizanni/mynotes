@@ -1,5 +1,6 @@
 import { FileAudio, FileText, FolderCheck, LibraryBig, Plus, Search, SearchX } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
@@ -30,19 +31,21 @@ const select = (state: AppState) => ({
   jobOrder: state.jobs.order,
 });
 
-/** The split view needs room for both columns (UX-SPEC §1: split at ≥ 1100 px). */
-const WIDE = "(min-width: 1100px)";
+/** The split view needs room for both columns (UX-SPEC §1): of the page, which the assistant narrows, not of the window. */
+const WIDE = 788;
 
-function useWide(): boolean {
-  const query = useMemo(() => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(WIDE) : null), []);
-  const [wide, setWide] = useState(query?.matches ?? true);
-  useEffect(() => {
-    if (!query) return undefined;
-    const onChange = (event: MediaQueryListEvent) => setWide(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, [query]);
-  return wide;
+function useWide(): [boolean, (element: HTMLElement | null) => void] {
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  const [wide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    if (!frame || typeof ResizeObserver === "undefined") return undefined;
+    const measure = () => setWide(frame.clientWidth >= WIDE);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [frame]);
+  return [wide, setFrame];
 }
 
 /** How far the lesson has come: its course, its recording, its transcript, then its notes. */
@@ -61,7 +64,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const { library, load, dashboard, config, jobsById, jobOrder } = useAppState(select, shallowEqual);
   const jobs = useMemo(() => jobOrder.flatMap((id) => jobsById[id] ?? []), [jobOrder, jobsById]);
   const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
-  const wide = useWide();
+  const [wide, frame] = useWide();
   const now = useNow();
 
   const [q, setQ] = useState(route.q);
@@ -236,7 +239,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <FilterChip label={t.library.filterHidden} pressed={hidden} count={model.counts.hidden} onChange={setHidden} />
       </div>
 
-      <div className={cx(styles.split, wide && styles.splitWide)}>
+      <div ref={frame} className={cx(styles.split, wide && styles.splitWide)}>
         {list}
         {wide && (
           <aside className={styles.detailPane} aria-label={selected ? itemLabel(t, selected) : t.library.detail.empty}>
@@ -251,15 +254,17 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         </Sheet>
       )}
 
-      {dragging && (
-        <div className={styles.dropOverlay} aria-hidden="true">
-          <div className={styles.dropCard}>
-            <Icon icon={FileAudio} size={24} />
-            <p className={styles.dropTitle}>{t.library.dropOverlay}</p>
-            <p className={styles.dropBody}>{t.library.dropOverlayBody}</p>
-          </div>
-        </div>
-      )}
+      {dragging &&
+        createPortal(
+          <div className={styles.dropOverlay} aria-hidden="true">
+            <div className={styles.dropCard}>
+              <Icon icon={FileAudio} size={24} />
+              <p className={styles.dropTitle}>{t.library.dropOverlay}</p>
+              <p className={styles.dropBody}>{t.library.dropOverlayBody}</p>
+            </div>
+          </div>,
+          document.body,
+        )}
       {dialog}
     </>
   );

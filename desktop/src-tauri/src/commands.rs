@@ -152,8 +152,14 @@ pub fn backend_restart(state: State<'_, AppState>) -> BackendStatus {
     state.supervisor.status()
 }
 
+/// Why the path is refused, for the webview and for the log, which never names the file.
 fn path_error(error: paths::PathError) -> CommandError {
-    CommandError::new(codes::INVALID_PARAMS, error.to_string())
+    log::warn!("[Commands] Path refused — {{ reason: {} }}", error.reason());
+    CommandError {
+        code: codes::INVALID_PARAMS,
+        message: error.to_string(),
+        data: Some(serde_json::json!({ "reason": error.reason() })),
+    }
 }
 
 /// Open a document with the OS default application, after [`paths::check_openable`].
@@ -224,6 +230,17 @@ pub fn open_external(url: String) -> Result<(), CommandError> {
     let checked =
         external::check_link(&url).map_err(|error| CommandError::new(codes::INVALID_PARAMS, error.to_string()))?;
     log::info!("[Commands] Opening link — {{ host: {:?} }}", checked.host_str());
+    tauri_plugin_opener::open_url(checked.as_str(), None::<&str>)
+        .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
+}
+
+/// Open a web page the student clicked in a reply of the assistant, after [`external::check_web_link`].
+#[tauri::command]
+pub fn open_web_link(url: String) -> Result<(), CommandError> {
+    let checked =
+        external::check_web_link(&url).map_err(|error| CommandError::new(codes::INVALID_PARAMS, error.to_string()))?;
+    // Not the address: it can carry words of the student.
+    log::info!("[Commands] Opening web page");
     tauri_plugin_opener::open_url(checked.as_str(), None::<&str>)
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
 }

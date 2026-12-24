@@ -8,6 +8,7 @@ import type { ThemePreference } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import type { Lang } from "../../i18n/lang";
 import { useActions, useAppState } from "../../state";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { buildReport, sortedChecks } from "./diagnostics";
@@ -33,11 +34,13 @@ export function GeneralSection() {
     if (!(await revealPath(path))) actions.ui.toast({ message: t.settings.revealFailed, tone: "danger" });
   };
 
+  const [failed, place] = usePlacedError();
   const setLang = (next: Lang) => {
+    place(null);
     actions.ui.setLang(next);
     // Saved with the model preferences (`preferences --models-json` carries the language).
     void actions.settings.saveLanguage(next).then((result) => {
-      if (!result.ok) actions.ui.toast({ message: why(result, t.settings.saveFailed), tone: "danger" });
+      if (!result.ok) place(why(result, t.settings.saveFailed));
     });
   };
 
@@ -60,6 +63,7 @@ export function GeneralSection() {
             ]}
             onChange={setLang}
           />
+          {failed && <Banner tone="danger">{failed}</Banner>}
           <div className={styles.divider} />
           <Segmented<ThemePreference>
             label={t.settings.theme}
@@ -108,7 +112,7 @@ export function ProfileSection() {
   const why = useWhy();
   const saved = useAppState((state) => state.config.config?.personal?.background ?? "");
   const [text, setText] = useState(saved);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = usePlacedError();
   const [busy, setBusy] = useState(false);
 
   // Changed in another window while the student writes here: what they wrote stays.
@@ -129,7 +133,8 @@ export function ProfileSection() {
     const result = await actions.settings.saveProfile(text.trim());
     if (result.ok) await actions.config.refresh();
     setBusy(false);
-    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
+    if (result.ok) actions.ui.toast({ message: t.settings.saved, tone: "success" });
+    else setError(why(result, t.settings.saveFailed));
     return result.ok;
   };
 

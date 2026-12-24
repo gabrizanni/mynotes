@@ -132,7 +132,7 @@ describe("markdown-lite splitter", () => {
       { kind: "text", text: "Open " },
       { kind: "code", text: "Word" },
       { kind: "text", text: " for " },
-      { kind: "strong", text: "STAT" },
+      { kind: "strong", parts: [{ kind: "text", text: "STAT" }] },
       { kind: "text", text: " now, 2 * 3 `x" },
     ]);
   });
@@ -143,6 +143,50 @@ describe("markdown-lite splitter", () => {
       { kind: "em", text: "new" },
       { kind: "text", text: " section, 2 * 3 * 4" },
     ]);
+  });
+
+  describe("links", () => {
+    const ONEDRIVE = "/srv/student/Library/CloudStorage/OneDrive-Università/Supply Chain/Slide";
+    const only = (text: string) => {
+      const parts = splitInline(text);
+      expect(parts).toHaveLength(1);
+      return parts[0];
+    };
+
+    it.each([
+      // As Codex writes it: spaces encoded, accents not.
+      ["encoded spaces", "(/srv/student/Library/CloudStorage/OneDrive-Università/Supply%20Chain/Slide/L11%20Online.pptx)", `${ONEDRIVE}/L11 Online.pptx`],
+      ["encoded accents", "(/srv/student/Library/CloudStorage/OneDrive-Universit%C3%A0/Supply%20Chain/Slide/L11.pdf)", `${ONEDRIVE}/L11.pdf`],
+      ["spaces as they are", `(${ONEDRIVE}/L11 Online.pptx)`, `${ONEDRIVE}/L11 Online.pptx`],
+      ["angle brackets", `(<${ONEDRIVE}/L11 Online.pptx>)`, `${ONEDRIVE}/L11 Online.pptx`],
+      ["brackets in the name", `(${ONEDRIVE}/L11 (2).pptx)`, `${ONEDRIVE}/L11 (2).pptx`],
+      ["a percent of its own", `(${ONEDRIVE}/100% margin.pdf)`, `${ONEDRIVE}/100% margin.pdf`],
+      ["encoded once, not twice", "(/srv/a%2520b.pdf)", "/srv/a%20b.pdf"],
+      ["a line number", "(/srv/notes.md:12)", "/srv/notes.md"],
+      ["a Windows path", "(D:\\student\\Slide.pdf)", "D:\\student\\Slide.pdf"],
+    ])("opens a document: %s", (_name, target, path) => {
+      expect(only(`[Slide L11]${target}`)).toMatchObject({ kind: "link", text: "Slide L11", link: { kind: "file", path } });
+    });
+
+    it.each(["/Applications/Calculator.app", "/srv/run.sh", "/srv/setup.command", "/srv/macro.docm", "/srv/Slide", "Slide/L11.pdf", "~/L11.pdf", "//host/share/L11.pdf", "\\\\host\\share\\L11.pdf", "file:///srv/L11.pdf", "javascript:alert(1)", "data:text/html,x", "vscode://file/srv/L11.pdf", "/srv/../etc/L11.pdf", "/srv/%2e%2e/etc/L11.pdf", "/srv/L11%00.pdf", "/srv/L11%E2%80%AEfdp.pdf", "https://user:secret@example.org/"])("shows only the name of %s", (target) => {
+      expect(only(`[Open](${target})`)).toEqual({ kind: "link", text: "Open", raw: target, link: null });
+    });
+
+    it("opens web pages, and says where they really lead", () => {
+      expect(only("[Corso](https://example.org/a?b=1)")).toMatchObject({ text: "Corso", link: { kind: "web", url: "https://example.org/a?b=1", host: "example.org" } });
+      expect(splitInline("See https://example.org/slides.").map((part) => (part.kind === "strong" ? "" : part.text))).toEqual(["See ", "https://example.org/slides", "."]);
+      expect(only("[x](https://bаnk.example/)")).toMatchObject({ link: { host: "xn--bnk-6cd.example" } }); // A Cyrillic "а".
+    });
+
+    it("finds them inside bold text, and in place of a path written as code", () => {
+      expect(only("**[Slide](/srv/L11.pdf)**")).toMatchObject({ kind: "strong", parts: [{ kind: "link", text: "Slide" }] });
+      expect(only("[`L11.pdf`](/srv/L11.pdf)")).toMatchObject({ kind: "link", text: "L11.pdf" });
+      expect(only("`/srv/Supply Chain/L11.pdf`")).toMatchObject({ kind: "link", text: "L11.pdf", link: { path: "/srv/Supply Chain/L11.pdf" } });
+    });
+
+    it("leaves formulas and unfinished links alone", () => {
+      for (const text of ["x[i](t) + 1", "[Slide](/srv/L11", "[ ] (/srv/L11.pdf)"]) expect(splitInline(text).every((part) => part.kind === "text")).toBe(true);
+    });
   });
 
   it("ignores a closing fence of another kind and normalizes CRLF", () => {
@@ -162,6 +206,33 @@ describe("tool labels, durations, errors, provider, page context", () => {
     expect(toolLabel({ name: "Bash", summary: "x", command: "mynotes capture sync" })).toEqual({ kind: "calendar" });
     expect(toolLabel({ name: "Read", summary: "Read /tmp/a/slides.txt", command: null })).toEqual({ kind: "read", file: "slides.txt" });
     expect(toolLabel({ name: "Bash", summary: "List files", command: "ls -la" })).toEqual({ kind: "command", text: "List files" });
+  });
+
+  it("says in words what Codex does, which repeats its command as its summary", () => {
+    const label = (command: string) => toolLabel({ name: "shell", summary: command.length > 40 ? `${command.slice(0, 40)}…` : command, command });
+    expect(label(`/bin/zsh -lc "mynotes inventory '/srv/student/Università/Supply Chain'"`)).toEqual({ kind: "materials" });
+    expect(label("/bin/zsh -lc 'mynotes context --activity study'")).toEqual({ kind: "instructions" });
+    expect(label(`/bin/zsh -lc "mynotes inventory '/srv/Ricerca & Sviluppo' 2>/dev/null | head -40"`)).toEqual({ kind: "materials" });
+    expect(label(`bash -lc "rg --files '/srv/Supply Chain'"`)).toEqual({ kind: "search" });
+    expect(label(`/bin/zsh -lc "sed -n '1,200p' '/srv/Supply Chain/L11 notes.md'"`)).toEqual({ kind: "read", file: "L11 notes.md" });
+  });
+
+  it.each([
+    "mynotes status && rm -rf /srv/notes",
+    "mynotes inventory /srv; rm /srv/a.docx",
+    `/bin/zsh -lc "mynotes inventory '/srv' | xargs rm"`,
+    "ls $(rm /srv/a.docx)",
+    'ls "$(rm /srv/a.docx)"',
+    "cat /srv/a.md > /srv/b.md",
+    "find /srv -name '*.docx' -delete",
+    "find /srv -exec rm {} +",
+    "sed -i s/a/b/ /srv/a.md",
+    "rg --pre ./run.sh x /srv",
+    "ls /srv\nrm /srv/a.docx",
+    "python3 - <<'E'",
+    `/bin/zsh -lc "mynotes inventory '/srv/cut off`,
+  ])("does not make %s look harmless", (command) => {
+    expect(toolLabel({ name: "shell", summary: command, command })).toEqual({ kind: "command", text: null });
   });
 
   it("rounds durations to seconds then minutes", () => {

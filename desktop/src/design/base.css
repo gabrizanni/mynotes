@@ -60,7 +60,9 @@ button:disabled {
 }
 
 img,
+/* In a tight row an icon keeps its size: a flex item without text would shrink to nothing. */
 svg {
+  flex: none;
   display: block;
   max-width: 100%;
 }

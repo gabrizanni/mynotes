@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../../design/cx";
@@ -19,23 +19,44 @@ export interface ToastItem {
 
 const icons: Record<ToastTone, LucideIcon> = { neutral: Info, success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
 
-/** 6 s, bottom-left, with one optional action; an error stays until it is closed (UX-SPEC §4 Feedback). */
+/** How long a notice stays (UX-SPEC §4 Feedback). */
 export const TOAST_MS = 6000;
+/** An error, or a notice with a button: time to read it and to decide. */
+export const LONG_TOAST_MS = 12_000;
+/** After the student has been on it, or away, it does not go at once. */
+export const TOAST_AGAIN_MS = 3000;
+/** The same as `--duration-slow`, with which it fades. */
+const FADE_MS = 320;
 
 function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
   const t = useT();
   // Under the pointer or the focus it stays: its button must not vanish while the student reaches for it.
   const [pointed, setPointed] = useState(false);
   const [focused, setFocused] = useState(false);
-  const held = pointed || focused || toast.tone === "danger";
+  const [away, setAway] = useState(() => document.visibilityState === "hidden");
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    const look = () => setAway(document.visibilityState === "hidden");
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+  const held = pointed || focused || away;
+  const left = useRef(toast.tone === "danger" || toast.action ? LONG_TOAST_MS : TOAST_MS);
   useEffect(() => {
     if (held) return undefined;
-    const timer = setTimeout(() => onDismiss(toast.id), TOAST_MS);
-    return () => clearTimeout(timer);
+    const from = Date.now();
+    const fade = setTimeout(() => setLeaving(true), left.current);
+    const gone = setTimeout(() => onDismiss(toast.id), left.current + FADE_MS);
+    return () => {
+      clearTimeout(fade);
+      clearTimeout(gone);
+      setLeaving(false);
+      left.current = Math.max(TOAST_AGAIN_MS, left.current - (Date.now() - from));
+    };
   }, [toast.id, held, onDismiss]);
   return (
     <div
-      className={cx(styles.toast, styles[toast.tone])}
+      className={cx(styles.toast, styles[toast.tone], leaving && styles.leaving)}
       onPointerEnter={() => setPointed(true)}
       onPointerLeave={() => setPointed(false)}
       onFocus={() => setFocused(true)}
@@ -63,13 +84,14 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
 }
 
 /**
- * Always mounted so screen readers hear new toasts (aria-live polite). While a dialog or a sheet is
- * open it moves inside: anywhere else a notice is behind the scrim, and its button cannot be clicked.
+ * Always mounted so screen readers hear new toasts (aria-live polite). It takes room under the page and
+ * covers nothing. While a dialog or a sheet is open it moves inside, over it: anywhere else a notice is
+ * behind the scrim, and its button cannot be clicked.
  */
 export function ToastRegion({ toasts, onDismiss, inline = false }: { toasts: readonly ToastItem[]; onDismiss: (id: string) => void; inline?: boolean }) {
   const modal = useTopModal();
   const region = (
-    <div className={inline ? undefined : styles.region} role="status" aria-live="polite" aria-atomic="false">
+    <div className={inline ? undefined : modal ? styles.over : styles.region} role="status" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => (
         <ToastView key={toast.id} toast={toast} onDismiss={onDismiss} />
       ))}

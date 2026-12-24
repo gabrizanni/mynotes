@@ -154,6 +154,7 @@ pub fn run() {
             commands::take_pending_action,
             commands::audio_source,
             commands::open_external,
+            commands::open_web_link,
             commands::open_system_settings,
             commands::ui_language,
             commands::old_apps,

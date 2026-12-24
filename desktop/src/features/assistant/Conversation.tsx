@@ -4,6 +4,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Banner, Icon } from "../../components";
 import { cx } from "../../design/cx";
 import { useT, type Messages } from "../../i18n";
+import { useActions } from "../../state";
+import { openWebPage } from "../lesson/platform";
+import { useOpenFile } from "../lesson/useOpenFile";
+import type { Link } from "./links";
 import {
   durationParts,
   errorView,
@@ -12,6 +16,7 @@ import {
   toolLabel,
   type Block,
   type ErrorFix,
+  type Inline,
   type ProviderInfo,
   type ToolRow,
   type ToolStatus,
@@ -22,18 +27,60 @@ import styles from "./Conversation.module.css";
 
 const STATUS_ICONS: Record<ToolStatus, LucideIcon> = { running: LoaderCircle, completed: CircleCheck, failed: CircleAlert, denied: Ban };
 
-/** Inline spans as text nodes: no HTML is ever parsed from a reply. */
-function InlineText({ text }: { text: string }) {
+/** A document or a page named in a reply. Always a button: an `<a>` could take the whole window away. */
+function ReplyLink({ text, link }: { text: string; link: Link }) {
+  const t = useT();
+  const actions = useActions();
+  const { openFile } = useOpenFile();
+  if (link.kind === "file") {
+    return (
+      <button type="button" className={styles.link} title={link.path} onClick={() => void openFile(link.path)}>
+        {text}
+      </button>
+    );
+  }
+  const open = async () => {
+    try {
+      if ((await openWebPage(link.url)) === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(link.host), tone: "neutral" });
+    } catch {
+      actions.ui.toast({ message: t.assistant.linkFailed, tone: "danger" });
+    }
+  };
   return (
     <>
-      {splitInline(text).map((part, index) => {
-        if (part.kind === "code") return <code key={index} className={styles.inlineCode}>{part.text}</code>;
-        if (part.kind === "strong") return <strong key={index}>{part.text}</strong>;
-        if (part.kind === "em") return <em key={index}>{part.text}</em>;
-        return <span key={index}>{part.text}</span>;
+      <button type="button" className={styles.link} title={link.url} onClick={() => void open()}>
+        {text}
+      </button>
+      {/* Where it really leads: the words of a link can say anything. */}
+      {!text.startsWith("http") && <span className={styles.host}> ({link.host})</span>}
+    </>
+  );
+}
+
+/** Inline spans as text nodes: no HTML is ever parsed from a reply. */
+function InlineParts({ parts }: { parts: readonly Inline[] }) {
+  return (
+    <>
+      {parts.map((part, index) => {
+        switch (part.kind) {
+          case "code":
+            return <code key={index} className={styles.inlineCode}>{part.text}</code>;
+          case "strong":
+            return <strong key={index}><InlineParts parts={part.parts} /></strong>;
+          case "em":
+            return <em key={index}>{part.text}</em>;
+          case "link":
+            return part.link ? <ReplyLink key={index} text={part.text} link={part.link} /> : <span key={index} title={part.raw}>{part.text}</span>;
+          case "text":
+            return <span key={index}>{part.text}</span>;
+        }
       })}
     </>
   );
+}
+
+function InlineText({ text }: { text: string }) {
+  return <InlineParts parts={splitInline(text)} />;
 }
 
 function MessageBlock({ block, codeLabel }: { block: Block; codeLabel: string }) {
@@ -64,7 +111,8 @@ export function MessageText({ text, codeLabel }: { text: string; codeLabel: stri
 }
 
 export function toolTitle(tool: ToolRow, t: Messages): string {
-  const running = tool.status === "running";
+  // What failed or was not allowed is not said as done: "Searching… · Failed".
+  const running = tool.status !== "completed";
   const label = toolLabel(tool);
   switch (label.kind) {
     case "notes":
@@ -79,10 +127,14 @@ export function toolTitle(tool: ToolRow, t: Messages): string {
       return t.assistant.tool.undo(running, label.course);
     case "calendar":
       return t.assistant.tool.calendar(running);
+    case "materials":
+      return t.assistant.tool.materials(running);
+    case "search":
+      return t.assistant.tool.search(running);
     case "read":
       return t.assistant.tool.read(running, label.file);
     case "command":
-      return label.text;
+      return label.text ?? t.assistant.tool.command(running);
   }
 }
 
