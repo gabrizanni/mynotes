@@ -18,6 +18,7 @@ from contextlib import contextmanager, ExitStack
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterator
+from unicodedata import bidirectional
 
 from . import file_lock
 import pypdfium2 as pdfium
@@ -299,8 +300,12 @@ class _FormulaParser:
                 return [delimiter]
             return [fraction]
         if name == "sqrt":
-            rad = _m("rad"); props = _m("radPr"); hide = _m("degHide"); hide.set(qn("m:val"), "1")
+            degree = re.match(r"\s*\[([^\[\]]+)\]", self.source[self.position:])
+            rad = _m("rad"); props = _m("radPr"); hide = _m("degHide"); hide.set(qn("m:val"), "0" if degree else "1")
             props.append(hide); rad.append(props); rad.append(_m("deg")); expression = _m("e")
+            if degree:
+                self.position += degree.end()
+                for item in _FormulaParser(degree[1]).parse(): rad[-1].append(item)
             [expression.append(item) for item in self._argument()]; rad.append(expression)
             return [rad]
         if name in {"sum", "prod"}:
@@ -526,6 +531,10 @@ def _inline_math_tokens(line: str) -> list[str]:
         if opening and line[opening - 1] == "\\":
             cursor = opening + 1
             continue
+        after = line[opening + 1:opening + 2]
+        if opening and line[opening - 1].isdigit() and not (after.isalnum() or after in {"$", "\\", "(", "{"}):
+            cursor = opening + 1  # "100$ e 200$": money written after the number.
+            continue
         delimiter = "$$" if line.startswith("$$", opening) else "$"
         content = opening + len(delimiter)
         closing = content
@@ -592,8 +601,9 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
     token = re.compile(
         "(?P<math>" + math_pattern + ")"
         r"|\[\[term:(?P<term>.+?)\]\]"
-        r"|\*\*(?P<bold>.+?)\*\*"
-        r"|(?<![\w*])\*(?!\*)(?P<italic>.+?)(?<!\*)\*(?![\w*$])"
+        r"|\*\*\*(?P<both>[^\s*](?:[^*]*[^\s*])?)\*\*\*"
+        r"|(?:(?<!\s)\*\*|\*\*(?!\s))(?P<bold>.+?)\*\*"
+        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"
         r"|`(?P<code>[^`]+)`"
     )
     cursor = 0
@@ -612,6 +622,14 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
             for item in items:
                 math.append(item)
             paragraph._p.append(math)
+            continue
+        if match.group("both") is not None:
+            first = len(paragraph.runs)
+            _append_inline(paragraph, match.group("both"), key_terms)
+            for nested in paragraph.runs[first:]:
+                if nested.style.name != "Termine tecnico":
+                    nested.bold = nested.italic = True
+            cursor = match.end()
             continue
         if match.group("bold") is not None and any(marker in match.group("bold") for marker in ("$", "[[term:", "`", "*")):
             first = len(paragraph.runs)
@@ -643,6 +661,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
 
 
 # What a lesson on prompts or code quotes is written as it is: there \n is two characters, not a new line.
+_BOLD_MARK = re.compile(r"(?<!\s)\*\*|\*\*(?!\s)")  # With a space on both sides it is an operator: 2 ** 3.
 QUOTED = re.compile(r'(`[^`\n]+`|"[^"|\n]+"|“[^”|\n]+”|«[^»|\n]+»)')
 
 
@@ -658,7 +677,7 @@ def _formatting_residue(value: str, *, inline_supported: bool = False) -> bool:
     if inline_supported:
         text = re.sub(r"\[\[term:([^\]]+)\]\]", r"\1", text)
         text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    return bool("\\n" in text or "**" in text or "[[term:" in text
+    return bool("\\n" in text or _BOLD_MARK.search(text) or "[[term:" in text
                 or re.search(r"\|\s*:?-{3,}:?\s*\|", text)
                 or re.search(r"(?m)^\s*\|[^|]+\|", text)
                 or "```" in text)
@@ -668,8 +687,8 @@ def _without_residue(value: str) -> str:
     """Drop only unpaired marks; paired emphasis and terms still render."""
     text = "".join(part if at % 2 else re.sub(r"\\n(?!(?:u|e|eq|eg|i|ot|otin|abla|olimits)\b)", "\n", part)
                    for at, part in enumerate(QUOTED.split(value))).replace("```", "")
-    if text.count("**") % 2:
-        text = text.replace("**", "")
+    if len(_BOLD_MARK.findall(text)) % 2:
+        text = _BOLD_MARK.sub("", text)
     return re.sub(r"\[\[term:(?![^\[\]]+\]\])", "", text)
 
 
@@ -712,6 +731,11 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
         if not line:
             index += 1
             continue
+        if line.startswith("```") and (end := next((at for at in range(index + 1, len(lines)) if lines[at].strip() == "```"), 0)):
+            code = document.add_paragraph(style="MyNotes Body").add_run("\n".join(lines[index + 1:end]))  # Spaces included.
+            code.font.name = "Courier New"
+            index = end + 1
+            continue
         if (line.startswith("$$") and line.endswith("$$") and len(line) > 4) or (line.startswith("\\[") and line.endswith("\\]") and len(line) > 4):
             append_equation(document, line)
             index += 1
@@ -743,7 +767,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
         else:
             paragraph = document.add_paragraph(style="MyNotes Body")
         # The model sometimes returns Markdown emphasis inside JSON strings.
-        if line.startswith("*") and line.endswith("*") and not line.startswith("**") and len(line) > 2:
+        if len(line) > 2 and line[0] == line[-1] == "*" and "*" not in line[1:-1].replace("**", ""):
             first_run = len(paragraph.runs)
             _append_inline(paragraph, line[1:-1], key_terms)
             for run in paragraph.runs[first_run:]:
@@ -757,7 +781,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
 def _heading(document: Document, text: str, level: int) -> None:
     if level not in {2, 3, 4}:
         raise PublicationError(f"Unsupported heading level: {level}")
-    document.add_paragraph(text, style=f"Heading {level - 1}")
+    _append_inline(document.add_paragraph(style=f"Heading {level - 1}"), text)
 
 
 def _new_numbered_list(document: Document) -> int:
@@ -872,14 +896,14 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                         recap_paragraphs[-1].paragraph_format.keep_together = True
             elif kind == "bullets":
                 for item in block["items"]:
-                    _append_text(document, f"- {item}", key_terms)
+                    _append_text(document, "- " + re.sub(r"^\s*[-*•]\s+", "", str(item)), key_terms)
             elif kind == "qa":
                 if not qa_heading_added:
                     _heading(document, "Risposte alle mie domande" if italian else "Answers to my questions", 3)
                     qa_heading_added = True
                 question = document.add_paragraph(style="MyNotes Question")
                 question.paragraph_format.keep_with_next = True
-                question.add_run(str(block["question"]))
+                _append_inline(question, str(block["question"]))
                 _append_text(document, str(block["answer"]), key_terms)
             elif kind == "table":
                 if block.get("label"):
@@ -934,8 +958,27 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                     document.add_comment(runs=[anchor],text=str(reason),author='MyNotes',initials='MN')
 
 
+def _read_from_the_right(node: Any) -> None:
+    """Say which paragraphs are in Arabic, Hebrew…: Word would start them from the left, with the final point at the wrong end."""
+    def side(texts):
+        return next((kind != "L" for text in texts for kind in map(bidirectional, text.text or "") if kind in {"L", "R", "AL"}), False)
+    for paragraph in node.iter(qn("w:p")):
+        if not side(paragraph.iter(qn("w:t"))):
+            continue
+        paragraph.get_or_add_pPr().insert_element_before(OxmlElement("w:bidi"), "w:adjustRightInd", "w:snapToGrid", "w:spacing", "w:ind",
+                                                         "w:contextualSpacing", "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:outlineLvl", "w:rPr", "w:sectPr")
+        for run in paragraph.iter(qn("w:r")):
+            if any(kind in {"R", "AL"} for text in run.iter(qn("w:t")) for kind in map(bidirectional, text.text or "")):
+                properties = run.get_or_add_rPr()
+                for mark in ("b", "i"):  # Right-to-left letters have marks of their own.
+                    if (found := properties.find(qn(f"w:{mark}"))) is not None:
+                        found.addnext(OxmlElement(f"w:{mark}Cs"))
+                properties.append(OxmlElement("w:rtl"))
+
+
 def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, page_break_before: bool = False, language: str = "en", recap_language: str = "it") -> None:
     lecture_id = notes["lecture_id"]
+    before = len(document._body._element) - (document._body._element[-1].tag == qn("w:sectPr"))
     _marker(document, f"MYNOTES START {lecture_id}", page_break_before=page_break_before)
     italian = language.lower().startswith("it")
     _heading(document, _lesson_heading(lecture_id, str(notes["title"]), italian=italian), 2)
@@ -973,6 +1016,8 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
                     raise PublicationError("Selected visual does not exist in the source pack")
                 _append_visual(document, visual, decision, italian=italian)
     _marker(document, f"MYNOTES END {lecture_id}")
+    for node in list(document._body._element)[before:]:
+        _read_from_the_right(node)
 
 
 def _profile_color(value: str, fallback: str) -> RGBColor:

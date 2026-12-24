@@ -157,3 +157,57 @@ def test_what_is_attached_to_a_rewritten_paragraph_is_not_dropped(student, add, 
         if add is a_comment:  # MyNotes has comments of its own.
             trace += f'w:id="{next(row.comment_id for row in Document(student.path).comments if row.author == "Studente")}"'
         assert trace in written
+
+
+def rendered(*blocks):
+    from mynotes.review_points import collecting
+    document = publication._new_document({}, {})
+    with collecting():
+        publication._append_block(document, {'lecture_id': 'OPS-L01', 'title': 'T', 'blocks': list(blocks)}, {}, language='it')
+    return document
+
+
+def plain(node): return ''.join(text.text or '' for text in node.iter(qn('w:t'), qn('m:t')))
+def text(value): return {'kind': 'paragraph', 'text': value}
+
+
+@pytest.mark.parametrize('written,shown', [
+    ('a * b * c = 5 * 3', 'a * b * c = 5 * 3'),
+    ('SELECT * FROM t WHERE a = "*"', 'SELECT * FROM t WHERE a = "*"'),
+    ('In Python 2 ** 3 fa 8 e 3 ** 2 fa 9', 'In Python 2 ** 3 fa 8 e 3 ** 2 fa 9'),
+    ('*corsivo* e **grassetto** e ***entrambi***', 'corsivo e grassetto e entrambi'),
+    ('Costa 100$ e poi 200$, cioè $x^2$', 'Costa 100$ e poi 200$, cioè x2'),
+    ('Vale $x$ e 2$y$', 'Vale x e 2y'),
+])
+def test_signs_that_are_not_formatting_stay(written, shown):
+    assert shown in [plain(row._p) for row in rendered(text(written)).paragraphs]
+
+
+def test_code_keeps_its_lines_and_its_spaces():
+    document = rendered(text('Per esempio:\n```python\ndef quadrato(x):\n    return x ** 2\n```\ne basta.'))
+    assert [row.text for row in document.paragraphs][2:5] == ['Per esempio:', 'def quadrato(x):\n    return x ** 2', 'e basta.']
+
+
+def test_a_root_keeps_its_degree():
+    root, = rendered(text(r'Vale $\sqrt[3]{x}$.'))._body._element.iter(qn('m:rad'))
+    assert plain(root.find(qn('m:deg'))) == '3' and plain(root.find(qn('m:e'))) == 'x'
+
+
+def test_questions_and_headings_show_no_raw_marks():
+    document = rendered({'kind': 'heading', 'level': 3, 'text': 'Il costo $C_1$ **fisso**'},
+                        {'kind': 'qa', 'question': 'Quanto vale $x^2$ *qui*?', 'answer': 'Molto.'})
+    shown = [plain(row._p) for row in document.paragraphs]
+    assert 'Il costo C1 fisso' in shown and 'Quanto vale x2 qui?' in shown
+
+
+def test_a_list_inside_a_list_has_one_mark():
+    assert {'uno', 'dentro'} <= {row.text for row in rendered({'kind': 'bullets', 'items': ['uno', '- dentro']}).paragraphs}
+
+
+def test_arabic_and_hebrew_are_read_from_the_right():
+    document = rendered(text('**مرحبا** بالعالم.'), text('Hello, שלום.'), {'kind': 'table', 'rows': [['שלום', 'Uno']]})
+    arabic, mixed = (paragraph(document, word)._p for word in ('بالعالم', 'Hello'))
+    assert arabic.pPr.find(qn('w:bidi')) is not None and mixed.pPr.find(qn('w:bidi')) is None
+    assert all(run.find(qn('w:rPr')).find(qn('w:rtl')) is not None for run in arabic.iter(qn('w:r')))
+    assert next(arabic.iter(qn('w:bCs')), None) is not None
+    assert [cell.paragraphs[0]._p.pPr.find(qn('w:bidi')) is not None for cell in document.tables[0].rows[0].cells] == [True, False]
