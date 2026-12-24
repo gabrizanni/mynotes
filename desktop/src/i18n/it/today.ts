@@ -56,7 +56,7 @@ export const today: Messages["today"] = {
     recordingMissed: "Questa lezione non è stata registrata.",
     recordingFailed: "La registrazione non è riuscita. L'audio salvato resta.",
     timeClash: "Due lezioni si sovrappongono. Scegli quale registrare.",
-    needsCourse: "Questa lezione non ha un corso.",
+    needsCourse: "Non ha un corso: sceglilo, e potrai creare gli appunti.",
   },
   notes: {
     title: "Appunti",

@@ -9,7 +9,7 @@
  * in `notes`, whoever wrote them.
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
-import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, needsAudio, newestFirst, parseLectureId, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, leftCalendar, lessonOfEvent, needsAudio, needsCourse, newestFirst, parseLectureId, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
 import { liveRecording, type RecordingFailure } from "../../rpc/recorder";
 import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model";
 import { flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
@@ -234,7 +234,8 @@ export function deriveToday(input: TodayInput): TodayModel {
   const saved = new Set(sessions.filter((session) => savedStatuses.has(session.status)).map((session) => session.event.id));
 
   const events = [...(dashboard?.events ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
-  const upcoming = events.find((event) => event.eligibility !== "CANCELLED" && Date.parse(event.endsAt) > nowMs && !saved.has(event.id));
+  const takesPlace = (event: CaptureEvent) => event.eligibility !== "CANCELLED" && !leftCalendar(event);
+  const upcoming = events.find((event) => takesPlace(event) && Date.parse(event.endsAt) > nowMs && !saved.has(event.id));
 
   const liveChip: Chip = { kind: "recording", status: !underWay?.waiting ? "RECORDING" : micBlocked ? "MIC_BLOCKED" : "MIC_WAITING" };
 
@@ -243,7 +244,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     if (micBlocked) return { kind: "recording", status: "MIC_BLOCKED" };
     if (dashboard && (!dashboard.enabled || dashboard.running === false)) return { kind: "recording", status: "OFF" };
     if (event?.eligibility === "CONFLICT") return { kind: "recording", status: "CONFLICT" };
-    if (event?.eligibility === "NEEDS_REVIEW") return { kind: "recording", status: "NEEDS_COURSE" };
+    if (event?.eligibility === "NEEDS_REVIEW") return { kind: "recording", status: leftCalendar(event) ? "CANCELLED" : "NEEDS_COURSE" };
     return { kind: "recording", status: "SCHEDULED" };
   };
 
@@ -257,7 +258,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     let phase: LessonPhase;
     if (live?.event.id === event.id) phase = "live";
     else if (end.getTime() <= nowMs || saved.has(event.id)) phase = "past";
-    else if (!nextAssigned && event.eligibility !== "CANCELLED") {
+    else if (!nextAssigned && takesPlace(event)) {
       phase = "next";
       nextAssigned = true;
     } else phase = "later";
@@ -325,7 +326,8 @@ export function deriveToday(input: TodayInput): TodayModel {
     if (live?.event.id === event.id) continue; // Not over: the hero speaks of it.
     const session = sessionByEvent.get(event.id);
     const lesson = ref(event.courseCode, event.lessonNumber, event.title);
-    const calendar: Route = { name: "calendar", view: "week", date: null };
+    // Its panel in the calendar has the ways out.
+    const calendar: Route = { name: "calendar", view: "week", date: null, event: event.id };
     if (session?.status === "FAILED" || session?.status === "MISSED") {
       if (recordingOf(event) !== session.status) continue; // Its audio was added since, or its notes are written.
       needs.push({
@@ -340,7 +342,7 @@ export function deriveToday(input: TodayInput): TodayModel {
       });
     } else if (event.eligibility === "CONFLICT") {
       needs.push({ id: `event:${event.id}`, lesson, reason: "timeClash", severity: 1, chip: { kind: "recording", status: "CONFLICT" }, target: calendar });
-    } else if (event.eligibility === "NEEDS_REVIEW" && event.reasonCode === "UNKNOWN_COURSE") {
+    } else if (needsCourse(event, library, now)) {
       needs.push({ id: `event:${event.id}`, lesson, reason: "needsCourse", severity: 1, chip: { kind: "recording", status: "NEEDS_COURSE" }, target: calendar });
     }
   }

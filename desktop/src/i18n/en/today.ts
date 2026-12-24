@@ -55,7 +55,7 @@ export const today = {
     recordingMissed: "This lesson wasn't recorded.",
     recordingFailed: "The recording failed. Saved audio is kept.",
     timeClash: "Two lessons overlap. Pick the one to record.",
-    needsCourse: "This lesson needs a course.",
+    needsCourse: "It has no course: choose one, and you can create its notes.",
   },
   notes: {
     title: "Notes",

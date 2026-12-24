@@ -138,6 +138,22 @@ export function lessonOfEvent(eventId: string, library: Library | null): Library
   return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
 }
 
+/** No longer in its calendar, or with a time that cannot be: the recorder does not take it. */
+export const leftCalendar = (event: Pick<CaptureEvent, "eligibility" | "reasonCode">): boolean => event.eligibility === "NEEDS_REVIEW" && event.reasonCode !== "UNKNOWN_COURSE";
+
+/**
+ * A lesson that is recorded like the others but can have no notes until the student says its course:
+ * the engine sends it as `SCHEDULED` with no course, or says that the course it had is gone.
+ */
+export function needsCourse(event: Pick<CaptureEvent, "id" | "endsAt" | "courseCode" | "eligibility" | "reasonCode">, library: Library | null, now: Date): boolean {
+  const past = Date.parse(event.endsAt) <= now.getTime();
+  if (event.eligibility === "CANCELLED" || (leftCalendar(event) && !past)) return false;
+  if (event.courseCode && event.reasonCode !== "UNKNOWN_COURSE") return false;
+  // Of a past one nothing is left to sort, unless it was recorded.
+  const lesson = lessonOfEvent(event.id, library);
+  return !lesson?.course && (!past || (lesson?.recording_ids.length ?? 0) > 0);
+}
+
 /** The file name the student knows, without the code an import adds to its copy (`--13ae1298c1e4`). */
 export function recordingFile(recording: Pick<LibraryRecording, "path" | "original_name">): string {
   const copy = recording.path.split(/[\\/]/).filter(Boolean).pop() ?? recording.path;

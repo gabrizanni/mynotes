@@ -50,6 +50,7 @@ export function MonthView({ cells, fmt, openId, onOpen, onShowDay }: MonthViewPr
                         aria-label={lessonSummary(t, fmt, lesson)}
                         aria-haspopup="dialog"
                         aria-expanded={openId === lesson.id}
+                        data-event={lesson.eventId}
                         onClick={(event) => onOpen(lesson, event.currentTarget)}
                       >
                         {lesson.clash && <Icon icon={Split} size={14} className={styles.chipLessonGlyph} />}

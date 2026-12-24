@@ -75,7 +75,7 @@ export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
   if (lesson?.lessonNumber) meta.push(t.common.lesson(lesson.lessonNumber));
   if (lesson && hero.mode === "live" && hero.startedAt) meta.push(t.today.hero.startedAt(format.time(hero.startedAt)));
   else if (lesson) meta.push(format.timeRange(lesson.start, lesson.end));
-  if (lesson && hero.mode === "next" && hero.isToday) meta.push(t.today.hero.startsIn(format.relative(lesson.start, now)));
+  if (lesson && hero.mode === "next" && hero.isToday) meta.push(lesson.start > now ? t.today.hero.startsIn(format.relative(lesson.start, now)) : t.today.hero.startedAt(format.time(lesson.start)));
 
   const elapsed = hero.mode === "live" && hero.startedAt ? format.clock((now.getTime() - hero.startedAt.getTime()) / 1000) : null;
 

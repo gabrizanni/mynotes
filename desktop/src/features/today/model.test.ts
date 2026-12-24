@@ -20,6 +20,36 @@ async function modelFor(scenario: string, iso: string, options: MockAppOptions =
   });
 }
 
+describe("a lesson of the calendar without a course", () => {
+  // As capture_calendar.py sends it: SCHEDULED like the others, and recorded like them.
+  const seminar = { id: "google-seminars:methods:1", courseCode: null, lessonNumber: null, title: "Research methods seminar", eligibility: "SCHEDULED", associationState: "pending", candidateCourses: [], recordingID: "5e3f1c0a9b7d4e2f8a6c1b3d5f7e9a01" };
+  const today = (change: Record<string, unknown> = {}, starts = "2026-11-26T10:00:00Z", ends = "2026-11-26T11:30:00Z") =>
+    modelFor("default", "2026-11-26T09:42:00Z", {
+      fixtures: dashboardWith((dashboard) => {
+        const [first] = dashboard.events;
+        if (first) dashboard.events = [{ ...first, reasonCode: undefined, ...seminar, startsAt: starts, endsAt: ends, ...change }];
+      }),
+    });
+  const asks = (model: TodayModel) => model.needsYou.filter((need) => need.reason === "needsCourse");
+
+  it("asks for it, and leads to its panel in the calendar", async () => {
+    const model = await today();
+    expect(asks(model)).toMatchObject([{ lesson: { courseName: "Research methods seminar" }, target: { name: "calendar", view: "week", event: "google-seminars:methods:1" } }]);
+    // It is recorded all the same.
+    expect(model.hero).toMatchObject({ recorderChip: { status: "SCHEDULED" }, automatic: true });
+    expect(asks(await today({ courseCode: "GONE", eligibility: "NEEDS_REVIEW", reasonCode: "UNKNOWN_COURSE" }))).toHaveLength(1);
+  });
+
+  it("asks nothing for one that is over and was not recorded, or that will not take place", async () => {
+    expect(asks(await today({}, "2026-11-26T07:00:00Z", "2026-11-26T08:30:00Z"))).toEqual([]);
+    expect(asks(await today({ eligibility: "CANCELLED" }))).toEqual([]);
+    const gone = await today({ eligibility: "NEEDS_REVIEW", reasonCode: "EVENT_DISAPPEARED" });
+    expect(asks(gone)).toEqual([]);
+    expect(gone.hero.mode).toBe("none");
+    expect(gone.lessons[0]).toMatchObject({ phase: "later", chip: { status: "CANCELLED" } });
+  });
+});
+
 describe("a lesson the recorder missed", () => {
   const AFTER = "2026-11-26T09:42:00Z";
   const seen = async (session: string | null, audio: Record<string, unknown> | null) => {
