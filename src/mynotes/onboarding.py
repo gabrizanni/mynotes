@@ -410,6 +410,9 @@ def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -
 
 
 def setup_cli(workspace: Workspace, provider: str | None = None) -> int:
+    if os.name == "nt" or is_linux():
+        raise ValueError("Da qui non posso aprire la preparazione guidata: è nell’app di MyNotes. Nel Terminale scegli l’agente con «mynotes codex», "
+                         "«mynotes agy» o «mynotes claude»; «mynotes doctor» dice che cosa manca.")
     settings = prepare_conversation(workspace, provider)
     selected = provider or settings["providers"]["default"]
     native_env = ["--env", f"MYNOTES_PROVIDER={selected}"] if selected else []

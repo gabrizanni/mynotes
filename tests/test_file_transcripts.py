@@ -122,6 +122,14 @@ def test_rename_rejects_paths(setup,name):
     with pytest.raises(ValueError):txt.rename(ws,item['id'],name)
 
 
+@pytest.mark.parametrize('name',['Perché?','La "mano" invisibile','a\\b','vero | falso','CON','com1.bis'])
+def test_a_name_that_windows_refuses_is_refused_in_plain_words(setup,monkeypatch,name):
+    ws,folder,_=setup;path=external(folder);item=txt.scan(ws)[0]
+    monkeypatch.setattr(txt,'WINDOWS',True)
+    with pytest.raises(ValueError,match='Windows non accetta questo nome'):txt.rename(ws,item['id'],name)
+    assert path.exists() and txt.rename(ws,item['id'],'Perché sì')['transcript']['title']=='Perché sì'
+
+
 def test_export_write_failure_offers_save_retry_without_asr(setup,monkeypatch,capsys):
     from argparse import Namespace
     ws,folder,engine=setup;source=audio(folder);item=queue.library(ws)[0]

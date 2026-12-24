@@ -213,6 +213,7 @@ fn needed_instead(installed: &str, bundled: Option<&str>) -> Option<String> {
 }
 
 /// The version of the `mynotes` package installed next to `python`, from its `dist-info` folder.
+/// The newest one: the Windows installer writes over an older install, whose folder can still be there.
 fn installed_engine(python: &Path) -> Option<String> {
     let folder = python.parent()?;
     let unix = std::fs::read_dir(folder.parent()?.join("lib"))
@@ -224,10 +225,11 @@ fn installed_engine(python: &Path) -> Option<String> {
         .filter_map(|packages| std::fs::read_dir(packages).ok())
         .flatten()
         .flatten()
-        .find_map(|entry| {
+        .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             name.strip_prefix("mynotes-")?.strip_suffix(".dist-info").map(str::to_owned)
         })
+        .max_by_key(|version| numbers(version))
 }
 
 /// First executable called `name` in a `PATH` value (`name.exe` too on Windows).
@@ -570,6 +572,9 @@ mod tests {
             assert_eq!(installed_engine(&root.join(python)), None);
             std::fs::create_dir_all(root.join(packages).join("mynotes-0.4.1.dist-info")).unwrap();
             assert_eq!(installed_engine(&root.join(python)).as_deref(), Some("0.4.1"));
+            std::fs::create_dir_all(root.join(packages).join("mynotes-0.10.0.dist-info")).unwrap();
+            std::fs::create_dir_all(root.join(packages).join("mynotes-0.9.9.dist-info")).unwrap();
+            assert_eq!(installed_engine(&root.join(python)).as_deref(), Some("0.10.0"));
         }
         std::fs::remove_dir_all(root).unwrap();
     }

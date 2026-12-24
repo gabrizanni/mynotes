@@ -28,7 +28,7 @@ from .asr_outcome import DAMAGED, FAILED, explain
 from .platform_paths import is_linux
 from .refusals import said
 from .provider_process import popen_leashed, release
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, replace_file
 from .workspace import Workspace
 
 
@@ -1277,7 +1277,7 @@ def write_transcript_text(path: Path, manifest: dict) -> None:
             timing = '' if segment.get('timestamp_unavailable') else f"[{segment['start']}–{segment['end']}] "
             handle.write(f"{timing}{segment.get('speaker', 'UNKNOWN')}{marker}: {segment['text']}\n")
         temporary = handle.name
-    os.replace(temporary, path)
+    replace_file(temporary, path)
 
 
 @contextmanager

@@ -289,7 +289,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     const method = "library.download";
     const recording = recordingOf(method, text(isObject(params) ? params.recordingId : undefined));
     return ctx.jobs.quick(method, { recordingId: text(recording.id) }, () => {
-      const answer = ctx.jobs.result(method, { status: "OK", message: "Audio disponibile sul Mac." });
+      const answer = ctx.jobs.result(method, { status: "OK", message: "Audio disponibile sul computer." });
       if (answer.exitCode !== 0) return answer;
       Object.assign(recording, { audio_available: true, actions: ids(recording.actions).filter((action) => action !== "download") });
       changed();

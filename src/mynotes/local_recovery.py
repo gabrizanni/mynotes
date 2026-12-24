@@ -7,7 +7,7 @@ from pathlib import Path
 import json
 
 from .providers import ProviderError, ProviderResponse, ProviderRequest, RequestedModel, _decode_agy, _normalize_transport_notes
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, checkpoint_folder, file_sha256
 from .evidence_refs import normalize_references
 
 
@@ -175,7 +175,7 @@ def recover_batch(workspace,batch_id,*,apply=False):
             continue
         from .batch_recovery import intent
         from .batch import _hash
-        directory=workspace.runs_dir/'_batches'/batch_id/'generation-checkpoints'/_hash(intent(plan,lessons,continuity,reviewed=True))
+        directory=checkpoint_folder(workspace.runs_dir/'_batches'/batch_id,_hash(intent(plan,lessons,continuity,reviewed=True)))
         if manifest.get('autonomous_organization'):
             # A progressive ledger is updated after each writing result. Recover
             # the original pre-writing source-bound intent, not that later ledger.

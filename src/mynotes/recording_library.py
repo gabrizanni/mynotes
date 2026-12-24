@@ -22,7 +22,7 @@ import tempfile
 import time
 
 from .refusals import said
-from .utils import atomic_json_write, file_sha256, give_name
+from .utils import NOT_IN_A_NAME, atomic_json_write, file_sha256, give_name
 
 
 def directory(ws):
@@ -639,7 +639,7 @@ def keep_texts(ws):
 @locked
 def _keep_texts(ws, waiting, done, kept):
     from .asr import segments_digest, validate_transcript, write_transcript_text
-    from .audio_sources import policy, shown_title
+    from .audio_sources import _copy_stem, policy, shown_title
     from .lesson_registry import load as lessons
     from .transcript_library import index, unique
     known, copies, imports = records(ws), index(ws), policy(ws)['imports']
@@ -658,8 +658,8 @@ def _keep_texts(ws, waiting, done, kept):
                 continue
             course = lesson.get('course') or item.get('course_code')
             course = course if course in codes else None
-            stem = Path(item['path']).stem if item else Path(imports.get(identifier, {}).get('original_name') or lesson['title']).stem
-            target = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (re.sub(r'[/:\\]', '-', stem) + '.txt'))
+            name = Path(item['path']).name if item else imports.get(identifier, {}).get('original_name') or f"{lesson['title']}.txt"
+            target = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (_copy_stem(re.sub(NOT_IN_A_NAME, '-', name)) + '.txt'))
             target.parent.mkdir(parents=True, exist_ok=True)
             write_transcript_text(target, saved)
         except (OSError, ValueError, TypeError, KeyError):

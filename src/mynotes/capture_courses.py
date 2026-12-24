@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .configuration import RESERVED_CODES, ConfigurationError, normalize_course
+from .configuration import ConfigurationError, normalize_course
 from .refusals import no_course
+from .utils import DEVICE
 
 
 def _name_key(name: str) -> str:
@@ -22,9 +23,7 @@ def new_code(settings: dict, name: str) -> str:
     base = re.sub(r"[^A-Z0-9]", "", ascii_name.upper())[:12] or "COURSE"
     used = {value.upper() for course in settings["courses"] for value in [course["code"], *course["aliases"]]}
     code, suffix = base, 2
-    if code in RESERVED_CODES:
-        code = base = base + "X"  # "CON2" would do, but COM and LPT are reserved with a number too.
-    while code in used or code in RESERVED_CODES:
+    while code in used or DEVICE.fullmatch(code):  # Folders have the name of the course.
         code, suffix = f"{base}{suffix}", suffix + 1
     return code
 

@@ -18,15 +18,12 @@ from . import file_lock
 from .platform_paths import is_linux
 from .refusals import Refusal, no_course
 from .resources import default_configuration
-from .utils import atomic_json_write, iso_utc, now_compact_utc, set_aside
+from .utils import DEVICE, atomic_json_write, iso_utc, now_compact_utc, set_aside
 
 SCHEMA_VERSION = 2
 
 ONBOARDING_GROUPS = ("personal", "paths", "courses", "style", "providers")
 COURSE_CODE_RE = re.compile(r"^[A-Z0-9]+$")
-# Windows makes no folder with these names, and a course folder can reach a Windows computer from a cloud.
-# Only new courses are checked: one that already works on a Mac keeps its code.
-RESERVED_CODES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(10))})
 COURSE_KINDS = {"quantitative", "theoretical", "cases", "programming", "mixed"}
 QUALITY_LEVELS = {"base", "standard", "approfondito", "revisione"}
 SUPPORTED_PROVIDERS = {"codex", "agy", "claude"}
@@ -203,7 +200,8 @@ def effective_style(configuration: dict[str, Any], course_code: str | None = Non
 
 
 def check_new_code(code: str) -> None:
-    if code in RESERVED_CODES:
+    """Only new courses are checked: one that already works on a Mac keeps its code."""
+    if DEVICE.fullmatch(code):
         raise ConfigurationError(f"Windows non accetta «{code}» come nome di cartella: scegli un’altra sigla per il corso.")
 
 
