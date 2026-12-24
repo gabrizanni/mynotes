@@ -368,7 +368,7 @@ def tidy(notes, sources, *, interrupted=False):
             else:
                 blocks += [block for text in [*summary, *unknown] for block in _blocks(text, index, formulas)] + outside
                 if not _narrative(blocks):
-                    raise NewGenerationNeeded(f'The saved answer has no usable text for {lecture}')
+                    raise NewGenerationNeeded(f'La risposta non ha testo utilizzabile per {lecture}', 'no_lesson_in_answer')
                 degrade(WorkflowError('No ordered blocks'), 'rebuilt_lesson',
                         'La risposta non aveva il testo principale: la lezione è stata composta dagli altri campi. Controlla che sia completa.')
             note['blocks'] = _ordered(blocks)
@@ -376,7 +376,7 @@ def tidy(notes, sources, *, interrupted=False):
             quoted = any(raw.get('evidence_ids') for part in parts for raw in _many(part.get('blocks')) if isinstance(raw, dict))
             if len(blocks) <= 2 and not quoted and sum(len(_tokens(text)) for text in said) < 60:
                 # A refusal or an apology is not a lesson, and must not replace one.
-                raise NewGenerationNeeded(f'The model wrote no lesson for {lecture}: «{" ".join(said)[:300]}»')
+                raise NewGenerationNeeded(f'Per {lecture} il modello non ha scritto una lezione: «{" ".join(said)[:300]}»', 'no_lesson_in_answer')
             knowledge, questions = _strings(joined('model_knowledge')), _strings(joined('review_questions'))
             start = next(block for block in note['blocks'] if block['kind'] != 'visual')
             for intro, texts in (('Riassunto del modello, non riportato nel testo: ', [text for text in summary if not _shown(text, blocks)]),

@@ -41,22 +41,6 @@ ASR_POLL_SECONDS = 2.0
 STARTUP_GRACE_SECONDS = 30.0
 
 
-def lock_held(path: Path) -> bool:
-    """True while another process holds the job's exclusive lock."""
-    if not path.is_file():
-        return False
-    try:
-        with path.open("a+") as handle:
-            try:
-                file_lock.flock(handle, file_lock.LOCK_EX | file_lock.LOCK_NB)
-            except BlockingIOError:
-                return True
-            file_lock.flock(handle, file_lock.LOCK_UN)
-            return False
-    except OSError:
-        return False
-
-
 class Job:
     def __init__(self, directory: Path, record: dict) -> None:
         self.record = record
@@ -91,7 +75,7 @@ class Job:
     def alive(self) -> bool:
         if self.process is not None:
             return self.process.poll() is None
-        if lock_held(self.sibling(".lock")):
+        if file_lock.held(self.sibling(".lock")):
             return True
         # Not locked yet: the job takes its lock first, then writes its PID.
         starting = not self.sibling(".pid").exists() and not self.sibling(".exit").exists()
@@ -116,7 +100,7 @@ class Job:
 
     def public(self) -> dict:
         keys = ("id", "method", "params", "state", "pid", "startedAt", "finishedAt", "exitCode", "result", "error",
-                "lastProgress", "cancelRequested", "resumeHint")
+                "lastProgress", "cancelRequested", "resumeHint", "stop")
         return {key: self.record.get(key) for key in keys if key in self.record}
 
 
@@ -379,9 +363,9 @@ class JobManager:
         with job.lock:
             record = job.record
             record.update(finishedAt=time.time(), exitCode=code)
-            if code is None:
-                record["state"] = "INTERRUPTED"
-                record["error"] = {"code": -32001, "message": "The job stopped without reporting a result"}
+            if code is None or not record.get("cancelRequested") and not job.sibling(".exit").exists():
+                record["state"] = "INTERRUPTED"  # Every job writes its exit file last: this one was killed.
+                record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire."}
             else:
                 try:
                     record["result"] = cli_result(Invocation(code, stdout, stderr))
@@ -391,13 +375,18 @@ class JobManager:
                 record["state"] = "COMPLETED" if code == 0 else "CANCELLED" if cancelled else "FAILED"
             if record["state"] in {"INTERRUPTED", "CANCELLED"}:
                 record["resumeHint"] = self._resume_hint(job)
+            stop = self._stop(record)
+            if stop:
+                record["stop"] = stop
+                if "error" in record:
+                    record["error"]["message"] = stop["message"]
             job.save()
         remove([Path(path) for path in record.get("requestFiles", [])])
         if job.windows_job is not None:
             job.windows_job.close()
         job.done.set()
         self.notify("job.finished", {"jobId": job.id, "state": record["state"], "exitCode": code,
-                                     **{key: record[key] for key in ("result", "error", "resumeHint") if key in record}})
+                                     **{key: record[key] for key in ("result", "error", "resumeHint", "stop") if key in record}})
 
     @staticmethod
     def _text(path: Path) -> str:
@@ -405,6 +394,21 @@ class JobManager:
             return path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return ""
+
+    def _stop(self, record: dict) -> dict | None:
+        """Why a notes job stopped and what continuing costs; also for a job that was killed and could not say it."""
+        data = (record.get("result") or {}).get("data")
+        if isinstance(data, dict):
+            return (data.get("notes") or data).get("stop")  # `lesson.process` nests the notes run.
+        batch = record.get("resumeHint", {}).get("params", {}).get("resume")
+        if not batch:
+            return None
+        from .notes_outcome import stop
+        from .workspace import Workspace
+        try:
+            return stop(Workspace.from_value(self.workspace), batch, "interrupted")
+        except Exception:  # A damaged record must not hide that the job ended.
+            return None
 
     def _resume_hint(self, job: Job) -> dict:
         """How to continue: notes jobs resume their saved batch; others repeat the call."""
@@ -421,8 +425,8 @@ class JobManager:
             return None
         for path in (Path(self.workspace).expanduser() / "runs" / "_batches").glob("*/notes-run.json"):
             try:
-                state = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                state = json.loads(path.read_text(encoding="utf-8"))["payload"]
+            except (OSError, ValueError, KeyError, TypeError):
                 continue
             if isinstance(state, dict) and state.get("pid") == pid and isinstance(state.get("batch_id"), str):
                 return state["batch_id"]

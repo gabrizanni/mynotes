@@ -138,8 +138,6 @@ def test_a_complete_answer_survives_a_provider_failure(workspace, monkeypatch, p
     monkeypatch.setattr(providers.subprocess, 'run', run)
     result = notes_run.run_notes(workspace, 'OPS', [1, 2], provider=provider)
     if failure != 'reconnected':
-        assert result['status'] == 'FAILED'
-        result = notes_run.run_notes(workspace, 'OPS', None, provider=provider, resume=result['batch_id'])
         assert 'provider_interrupted' in {row['code'] for row in result['warnings']}
     assert result['status'].startswith('COMPLETED') and len(calls) == 1, result.get('problem')
 

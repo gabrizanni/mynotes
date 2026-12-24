@@ -4,7 +4,7 @@ from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import subprocess
-from .providers import (ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderResponse, ProviderUnavailableError, _decode_agy, _prompt, _quota_error, _save_attempt,
+from .providers import (ProviderAnswerError, ProviderCancelledError, ProviderError, ProviderResponse, ProviderUnavailableError, _decode_agy, _prompt, _save_attempt, failure_type,
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
     agy_writer_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
@@ -200,7 +200,12 @@ def _single(request,context,sheets,access,observe):
             raise
         except (ProviderError,subprocess.TimeoutExpired) as error:
             # A session that fails after its final object has still written it.
-            if usable_answer(answers) is None:raise
+            if usable_answer(answers) is None:
+                said=_completion(args,error).stderr.strip()
+                if type(error) is not ProviderError or not said:raise
+                known=failure_type(said)(f'{error}: {said[:500]}')  # Agy stopped before opening its stream.
+                known.output,known.stderr=error.output,error.stderr
+                raise known from error
             completed=_completion(args,error)
         answer=usable_answer(answers)
         if answer is None:
@@ -210,7 +215,7 @@ def _single(request,context,sheets,access,observe):
                 raise ProviderUnavailableError(f'Agy no longer offers the model "{request.requested.model}". '
                     'Choose another model in the settings and try again: nothing was spent.')
             message='Joint writer returned no complete answer; saved without regeneration: '+detail
-            raise (ProviderQuotaError if _quota_error(detail) else ProviderError)(message)
+            raise (failure_type(detail) if not answers or answers[-1].get('error') else ProviderAnswerError)(message)
         notes=_normalize_transport_notes(answer[0],request.response_schema,provider='agy')
         attempt=_save_attempt(request,command=args,completed=completed,started=started,
             envelope={'transport':'agy_joint_v1',# An error after the chosen answer may have cut the last topics.
