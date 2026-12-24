@@ -724,8 +724,8 @@ export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), dat
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
-  /** `uncancelled`, `recorded`: the lesson takes place, or has an audio, after all. */
-  z.strictObject({ action: z.enum(["hide", "restore", "inventory", "uncancelled", "recorded"]), id: str }),
+  /** `cancelled`: it does not take place. `not-recorded`: a past one without audio. `uncancelled` and `recorded` take the mark back. */
+  z.strictObject({ action: z.enum(["hide", "restore", "inventory", "cancelled", "uncancelled", "not-recorded", "recorded"]), id: str }),
   /** `files`: exactly what `inventory` lists. The app only deletes a lesson that has none. */
   z.strictObject({ action: z.literal("delete"), id: str, files: z.array(str) }),
   /** `target: null` takes it out of its lesson. The preview says which transcripts follow it. */

@@ -704,12 +704,14 @@ describe("mynotes serve contract (protocol 1)", () => {
 
     it("library.editLesson: a lesson marked as cancelled says so, and can be taken back", async () => {
       const id = (await rowWith(unsorted))?.id ?? "";
-      // The app has no such button: another app, or the assistant, marks it.
-      await transport.request("library.editLesson", { edit: { action: "cancelled", id } });
+      expect(await app.actions.library.markLesson(id, "cancelled", true)).toMatchObject({ ok: true });
       expect(await rowWith(unsorted)).toMatchObject({ cancelled: true, hidden: false });
       expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)).toMatchObject({ can_transcribe: false });
-      expect(await app.actions.library.takeBack(id, "cancelled")).toMatchObject({ ok: true });
+      expect(await app.actions.library.markLesson(id, "cancelled", false)).toMatchObject({ ok: true });
       expect((await rowWith(unsorted))?.cancelled).toBe(false);
+      // It has its audio: it was recorded, whatever the student says.
+      const recorded = await app.actions.library.markLesson(id, "notRecorded", true);
+      expect(recorded.ok ? null : refusalCode(recorded.cause)).toBe("REFUSED");
     }, 60_000);
 
     it("library.editLesson: the texts of a lesson are chosen, joined in order and moved", async () => {

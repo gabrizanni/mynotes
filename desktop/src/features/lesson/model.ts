@@ -392,7 +392,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     recording: preferred,
     lostAudio,
     leftOut: hasAudio && usable.length === 0,
-    setAside: lesson.cancelled ? "cancelled" : lesson.not_recorded && hasAudio ? "notRecorded" : null,
+    setAside: lesson.cancelled ? "cancelled" : lesson.not_recorded && (hasAudio || state === "noAudio") ? "notRecorded" : null,
     transcriptId,
     transcriptPath: transcript?.path ?? null,
     transcriptSource,

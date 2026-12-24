@@ -1,4 +1,4 @@
-import { AudioLines, FileAudio, FileText, Pencil, Trash2 } from "lucide-react";
+import { AudioLines, CalendarX, CircleDashed, FileAudio, FileText, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Banner, Button, Dialog, Menu, Select, TextField, Toggle, type MenuItem } from "../../components";
@@ -12,7 +12,7 @@ import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, va
 import { LinkRecording } from "./LinkRecording";
 import { LessonAudio } from "./LessonAudio";
 import { LessonTexts } from "./LessonTexts";
-import type { LessonDetail } from "./model";
+import { isAhead, type LessonDetail } from "./model";
 import { canDelete, RemoveLesson } from "./RemoveLesson";
 import styles from "./Lesson.module.css";
 
@@ -23,6 +23,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const { t } = useI18n();
   const m = t.lesson.menu;
   const actions = useActions();
+  const why = useWhy();
   const route = useAppState((state) => state.ui.route);
   const [open, setOpen] = useState<Open>(null);
   const { registryId } = lesson;
@@ -31,12 +32,27 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 
   const close = () => setOpen(null);
 
+  /** From the menu, or from the notice that takes it back. */
+  const mark = async (which: "cancelled" | "notRecorded", on: boolean) => {
+    if (!registryId) return;
+    const s = t.lesson.setAside;
+    const result = await actions.library.markLesson(registryId, which, on);
+    if (result.ok) await actions.capture.refresh(); // The calendar shows the mark, and the recorder follows it.
+    if (!result.ok) actions.ui.toast({ message: why(result, s.error), tone: "danger" });
+    else actions.ui.toast(on ? { message: s.marked[which], tone: "neutral", action: { label: t.common.undo, run: () => void mark(which, false) } } : { message: s.done, tone: "success" });
+  };
+
   // Edit and Remove act on the library's own row; a lesson only the calendar knows has none yet.
   const items: MenuItem[] = [{ id: "recording", label: m.linkRecording, icon: FileAudio, onSelect: () => setOpen("recording") }];
   if (registryId) {
     items.push({ id: "audio", label: m.audio, icon: AudioLines, onSelect: () => setOpen("audio") });
     if (row && row.transcript_ids.length > 0) items.push({ id: "texts", label: m.texts, icon: FileText, onSelect: () => setOpen("texts") });
     items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
+    // A lesson with audio, text or notes took place. The card on the page takes a mark back.
+    if (row && lesson.state === "noAudio" && !lesson.setAside) {
+      items.push({ id: "cancelled", label: t.lesson.setAside.set.cancelled, icon: CalendarX, onSelect: () => void mark("cancelled", true) });
+      if (row.date && !isAhead(row, { dashboard, now: new Date() })) items.push({ id: "not-recorded", label: t.lesson.setAside.set.notRecorded, icon: CircleDashed, onSelect: () => void mark("notRecorded", true) });
+    }
     items.push({ id: "remove", label: row && canDelete(row, dashboard) ? m.delete : m.remove, icon: Trash2, tone: "danger", onSelect: () => setOpen("remove") });
   }
 
