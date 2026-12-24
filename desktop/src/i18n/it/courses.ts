@@ -88,6 +88,8 @@ export const courses: Messages["courses"] = {
     notebook: "Il tuo quaderno",
     notebookBody: "I tuoi appunti personali. MyNotes li legge e non li cambia mai.",
     openNotebook: "Apri il quaderno",
+    noNotebook: "Questo corso non ha ancora un quaderno.",
+    chooseNotebook: "Scegli il quaderno",
     tipTitle: "Chiedi dal quaderno",
     tip: "Scrivi «NOTA AI: chiarisci questo passaggio» accanto a ciò che non è chiaro. I prossimi appunti lo spiegano.",
     tipHeadings: "Usa titoli come «Lezione 3», così ogni lezione trova la sua sezione.",
