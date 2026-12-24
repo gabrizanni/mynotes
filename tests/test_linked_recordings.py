@@ -2,19 +2,21 @@
 import os
 from pathlib import Path
 import shutil
+import sys
 import time
 import uuid
 
 import av
 import pytest
 
-from mynotes import capture, recording_library, transcription_queue as queue
+from mynotes import audio_sources, capture, recording_library, transcription_queue as queue
 from mynotes.configuration import ConfigurationError, course_template
 from mynotes.course_links import link_course_folder
 from mynotes.ingestion import discover_recordings
 from mynotes.serve_watch import Watcher
 from mynotes.utils import atomic_json_write
 from mynotes.workspace import Workspace
+from test_path_links import _create_alias
 
 
 @pytest.fixture
@@ -422,6 +424,68 @@ def test_a_linked_disk_gone_before_any_action_is_said_and_comes_back(folders, mo
         assert report['recordings_found'] is None and report['connections']['recordings'] == str(disk / 'Audio')
     finally:
         watcher.close()
+
+
+def test_recordings_that_are_only_links_are_named_until_the_library_has_them(folders):
+    ws, audio = folders
+    away = audio.parent / 'Chiavetta'
+    here = make_audio(audio / 'Storia 1.wav')
+    link(ws, 'HIST', audio)
+    (audio / 'Dispensa.pdf').symlink_to(away / 'Dispensa.pdf')
+    (audio / 'Altro corso').symlink_to(audio.parent / 'ECON', target_is_directory=True)
+    (audio / 'Di nuovo.wav').symlink_to(here)
+    watcher = Watcher(str(ws.root), lambda *_: None)
+    try:
+        def shown():
+            data = watcher.snapshot('library', force=True)['data']
+            assert not any('Chiavetta' in item['path'] for item in data['recordings'])
+            return len(data['recordings']), data['unavailable']
+
+        assert shown() == (1, [])  # Not audio, or a recording that is here already.
+        second = make_audio(away / 'Storia 2.wav', seconds=0.5)
+        (audio / 'Storia 2.wav').symlink_to(second)
+        assert shown() == (1, [{'folder': str(audio), 'links': {'names': ['Storia 2.wav'], 'more': 0}, 'message':
+            '«Storia 2.wav», nella cartella «Audio», è solo un collegamento a un altro file, e MyNotes non lo legge. '
+            'Metti lì il file vero, oppure importalo.'}])
+        for number in range(3, 7):  # They lead to nothing.
+            (audio / f'Storia {number}.wav').symlink_to(away / f'Storia {number}.wav')
+        assert shown() == (1, [{'folder': str(audio), 'links': {'names': ['Storia 2.wav', 'Storia 3.wav', 'Storia 4.wav'], 'more': 2}, 'message':
+            'Nella cartella «Audio» MyNotes non legge questi file, perché sono solo collegamenti ad altri: '
+            '«Storia 2.wav», «Storia 3.wav», «Storia 4.wav» e altri 2. Metti lì i file veri, oppure importali.'}])
+        audio_sources.import_audio(ws, [str(second)])
+        for number in (3, 4):
+            (audio / f'Storia {number}.wav').unlink()
+            make_audio(audio / f'Storia {number}.wav', seconds=number / 10)
+        count, (left,) = shown()
+        assert count == 4 and left['links'] == {'names': ['Storia 5.wav', 'Storia 6.wav'], 'more': 0}
+    finally:
+        watcher.close()
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='Finder aliases are of the Mac')
+def test_a_finder_alias_of_a_recording_is_a_link_whatever_its_name(folders, capsys):
+    ws, audio = folders
+    away = audio.parent / 'Chiavetta'
+    make_audio(audio / 'Storia 1.wav')
+    link(ws, 'HIST', audio)
+    (away / 'x').mkdir(parents=True)
+    (away / 'Dispensa.pdf').touch()
+    _create_alias(away / 'Dispensa.pdf', audio / 'Dispensa.pdf alias')
+    _create_alias(away / 'x', audio / 'Cartella alias')
+    for name, alias in [('Storia 2.wav', 'Storia 2.wav alias'), ('Storia 3.wav', 'Storia 3.wav'), ('Storia 4.wav', 'La quarta')]:
+        _create_alias(make_audio(away / name), audio / alias)
+
+    def shown():
+        view = queue.library_view(ws)
+        return [Path(item['path']).name for item in view['recordings']], [item['links']['names'] for item in view['unavailable']]
+
+    assert shown() == (['Storia 1.wav'], [['La quarta', 'Storia 2.wav alias', 'Storia 3.wav']])
+    with pytest.raises(ValueError, match='non un collegamento'):
+        audio_sources.import_audio(ws, [str(audio / 'Storia 3.wav')])
+    shutil.rmtree(away)  # Now they lead nowhere: only their names tell what they were.
+    capsys.readouterr()
+    assert shown() == shown() == (['Storia 1.wav'], [['Storia 2.wav alias', 'Storia 3.wav']])
+    assert capsys.readouterr().err.count('Storia 3.wav') == 1
 
 
 @pytest.mark.skipif(os.name == 'nt' or hasattr(os, 'geteuid') and os.geteuid() == 0, reason='needs folder permissions')

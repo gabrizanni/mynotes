@@ -30,6 +30,13 @@ export const library = {
   loadError: "Couldn't read your library. Try again.",
   /** A linked folder on a disk that is not there: the engine says why, in Italian. */
   away: (folder: string) => `Couldn't open “${folder}”: its recordings come back here when you connect it again. MyNotes deleted nothing.`,
+  /** Recordings that are only links to other files: the engine says it in Italian. */
+  links: (folder: string, names: readonly string[], more: number) => {
+    const listed = `${names.map((name) => `“${name}”`).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+    return names.length === 1
+      ? `${listed}, in the folder “${folder}”, is only a link to another file, and MyNotes doesn't read it. Put the real file there, or import it.`
+      : `In the folder “${folder}” MyNotes doesn't read these files, because they are only links to others: ${listed}. Put the real files there, or import them.`;
+  },
   row: {
     dateUnknown: "Date unknown",
     imported: "Imported",

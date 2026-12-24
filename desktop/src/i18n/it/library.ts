@@ -32,6 +32,13 @@ export const library: Messages["library"] = {
   loadError: "Impossibile leggere la raccolta. Riprova.",
   /** A linked folder on a disk that is not there: the engine says why, in Italian. */
   away: (folder: string) => `Non riesco ad aprire «${folder}»: le sue registrazioni torneranno qui quando la ricolleghi. MyNotes non ha cancellato nulla.`,
+  /** Recordings that are only links to other files: the engine says it in Italian. */
+  links: (folder: string, names: readonly string[], more: number) => {
+    const listed = `${names.map((name) => `«${name}»`).join(", ")}${more > 0 ? ` e altri ${more}` : ""}`;
+    return names.length === 1
+      ? `${listed}, nella cartella «${folder}», è solo un collegamento a un altro file, e MyNotes non lo legge. Metti lì il file vero, oppure importalo.`
+      : `Nella cartella «${folder}» MyNotes non legge questi file, perché sono solo collegamenti ad altri: ${listed}. Metti lì i file veri, oppure importali.`;
+  },
   row: {
     dateUnknown: "Data sconosciuta",
     imported: "Importata",

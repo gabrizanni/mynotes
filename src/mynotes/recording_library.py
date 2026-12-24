@@ -183,6 +183,38 @@ def unavailable(ws):
         for base in away(ws, bases) if bases[base] or base not in ours]
 
 
+def linked_elsewhere(ws, audio):
+    """The folders with recordings that are only links to another file, each with what to tell the student.
+
+    MyNotes never follows them, so `audio`, the library, does not have them. One that it has all the same, because the real
+    file is in a folder it watches or was imported, is not missing.
+    """
+    from .ingestion import recording_files, recording_folders
+    from .path_links import is_link, link_target
+    kinds = ws.configuration_store().load()['ingestion']['audio_extensions']
+    here = {item.get(key) for item in audio for key in ('path', 'imported_from')}
+    seen, found = set(), []
+    for base, inside in roots(ws).items():
+        names = []
+        for path in (path for place in recording_folders(base, inside) for path in recording_files(place)):
+            if path in seen or path.name.startswith('.') or not is_link(path):
+                continue
+            seen.add(path)
+            target = link_target(path)
+            if target.suffix.casefold() in kinds and str(target) not in here and not os.path.isdir(target):
+                names.append(path.name)
+        if names:
+            shown = names if len(names) < 5 else names[:3]
+            more = len(names) - len(shown)
+            listed = ', '.join(f'«{name}»' for name in shown) + (f' e altri {more}' if more else '')
+            found.append({'folder': str(base), 'links': {'names': shown, 'more': more}, 'message': (
+                f'{listed}, nella cartella «{base.name}», è solo un collegamento a un altro file, e MyNotes non lo legge. '
+                'Metti lì il file vero, oppure importalo.' if len(names) == 1 else
+                f'Nella cartella «{base.name}» MyNotes non legge questi file, perché sono solo collegamenti ad altri: {listed}. '
+                'Metti lì i file veri, oppure importali.')})
+    return found
+
+
 def records(ws):
     from .transcription_queue import database, root
     if not (root(ws) / 'queue.sqlite3').exists():
@@ -263,6 +295,7 @@ def discover(ws, *, preview=None, whole=None):
     from .capture_associations import registry
     from .ingestion import declared_course, folder_courses, recording_files, recording_folders, recording_name_association, is_stable
     from .audio_sources import policy, project, untouched_copy
+    from .path_links import is_link
     imports = policy(ws)['imports']
     config = ws.configuration_store().load()
     store = CaptureStore(ws)
@@ -321,7 +354,7 @@ def discover(ws, *, preview=None, whole=None):
     for p in sorted(paths):
         if p.name.startswith('.') or p.is_symlink() or p.suffix.casefold() not in config['ingestion']['audio_extensions'] or not allowed(ws, p, bases):
             continue
-        if not p.is_file():
+        if not p.is_file() or is_link(p):
             continue
         p = p.resolve()
         if any(x.get('pending_destination') == str(p) and x['path'] != str(p) and Path(x['path']).exists() for x in known.values()):

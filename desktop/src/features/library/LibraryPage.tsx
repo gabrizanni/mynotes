@@ -10,7 +10,7 @@ import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
-import { courseList } from "../courses/model";
+import { courseList, fileName } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
 import { askNewCourse, consumeWaiting } from "../onboarding/newCourse";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
@@ -232,9 +232,9 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   return (
     <>
       {header}
-      {library?.unavailable?.map(({ folder, message }) => (
+      {library?.unavailable?.map(({ folder, message, links }) => (
         <div key={folder} className={styles.away}>
-          <Banner tone="warning">{lang === "it" ? message : t.library.away(folder)}</Banner>
+          <Banner tone="warning">{lang === "it" ? message : links ? t.library.links(fileName(folder) ?? folder, links.names, links.more) : t.library.away(folder)}</Banner>
         </div>
       ))}
       <div className={styles.filters} role="search">

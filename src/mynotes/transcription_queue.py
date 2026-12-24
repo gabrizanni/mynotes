@@ -365,13 +365,13 @@ def library_view(workspace, *, query=None, date=None, course=None):
     """The `transcription-queue library` answer, shared with mynotes serve."""
     from .audio_sources import project
     from .lesson_registry import listing
-    from .recording_library import discover, folder, options, unavailable
+    from .recording_library import discover, folder, linked_elsewhere, options, unavailable
     from .transcript_library import scan
     texts, audio = scan(workspace), discover(workspace)  # Once: the two lists below are made from the same files.
     recordings = library(workspace, query=query, date=date, course=course, audio=deepcopy(audio))
     return {"status": "OK", "recordings": show_titles(workspace, recordings), "folder": str(folder(workspace)),
             "lessons": listing(workspace, project(workspace, audio), texts), "folder_configured": bool(options(workspace).get("folder")),
-            "transcripts": show_titles(workspace, texts, "recording_id"), "unavailable": unavailable(workspace)}
+            "transcripts": show_titles(workspace, texts, "recording_id"), "unavailable": [*unavailable(workspace), *linked_elsewhere(workspace, audio)]}
 
 
 def queue_has_work(workspace):

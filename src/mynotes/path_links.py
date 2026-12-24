@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import stat
 import sys
 from functools import lru_cache
@@ -62,6 +63,7 @@ class _CoreFoundation:
             function = getattr(self.library, name)
             function.argtypes, function.restype = arguments, result
             setattr(self, name, function)
+        self.told: set[Path] = set()
         # Exported resource key is borrowed, not a Create/Copy return value.
         self.alias_key = pointer.in_dll(self.library, "kCFURLIsAliasFileKey").value
 
@@ -119,7 +121,9 @@ class _CoreFoundation:
                 self.CFRelease(reference)
 
     def failure(self, reason: str, path: Path, error: int | None) -> PathLinkError:
-        print(f"mynotes: Finder alias: {reason} ({self.CFErrorGetCode(error) if error else 0}): {path}", file=sys.stderr)
+        if path not in self.told:  # Once each: the library looks at the same files again and again.
+            self.told.add(path)
+            print(f"mynotes: Finder alias: {reason} ({self.CFErrorGetCode(error) if error else 0}): {path}", file=sys.stderr)
         return PathLinkError(
             f"L’alias «{path.name}» non porta a una cartella che si apre: se è su un disco, collegalo; altrimenti scegli direttamente la cartella."
         )
@@ -141,6 +145,39 @@ def _finder_alias_target(path: Path) -> Path | None:
             f"«{path.name}» è un file, non una cartella: scegli la cartella che lo contiene."
         )
     return _core_foundation().alias_target(path)
+
+
+@lru_cache(maxsize=1)
+def _getxattr():
+    function = ctypes.CDLL(None).getxattr
+    function.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    function.restype = ctypes.c_ssize_t
+    return function
+
+
+def is_link(path: Path) -> bool:
+    """True for a file that only leads to another: a symbolic link or, on a Mac, a Finder alias.
+
+    Asked of every recording at every look, so the file is not opened: an alias has the Finder's own mark (kIsAlias).
+    CoreFoundation says the same, but it ends a process that was forked.
+    """
+    if os.path.islink(path):
+        return True
+    if sys.platform != "darwin":
+        return False
+    info = ctypes.create_string_buffer(32)
+    return _getxattr()(os.fsencode(path), b"com.apple.FinderInfo", info, 32, 0, 0) == 32 and bool(info.raw[8] & 0x80)
+
+
+def link_target(path: Path) -> Path:
+    """Where such a link leads. It may be gone: of an alias only its name is left then, "Lezione 3.m4a alias"."""
+    target = path
+    if not os.path.islink(path):
+        try:
+            target = _finder_alias_target(path)
+        except PathLinkError:
+            target = None
+    return Path(os.path.realpath(target or path.with_name(re.sub(r"[ .]alias( \d+)?$", "", path.name, flags=re.IGNORECASE))))
 
 
 def resolve_course_directory(path: Path) -> Path:

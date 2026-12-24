@@ -202,9 +202,10 @@ def elsewhere(ws, again):
 
 def _picked(ws, source):
     """A file the user chose, after the checks that need no waiting."""
+    from .path_links import is_link
     from .recording_library import local_audio
     path = Path(source).expanduser()
-    if path.is_symlink(): raise ValueError('Scegli un file audio locale, non un collegamento')
+    if is_link(path): raise ValueError('Scegli un file audio locale, non un collegamento')
     if path.is_dir(): raise ValueError('Scegli un file audio, non una cartella')
     if not path.is_file():
         raise ValueError(f'File audio non trovato: {path.name}. ' + (

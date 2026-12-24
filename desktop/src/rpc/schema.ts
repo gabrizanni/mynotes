@@ -317,8 +317,9 @@ export const librarySchema = z.looseObject({
   transcripts: z.array(libraryTranscriptSchema).optional(),
   folder: optStr,
   folder_configured: optBool,
-  /** Linked folders that cannot be read now (a disk that is not connected): their recordings may be missing here. `message` is in Italian. */
-  unavailable: z.array(z.looseObject({ folder: str, message: str })).optional(),
+  /** Linked folders that cannot be read now (a disk that is not connected): their recordings may be missing here. `message` is in Italian.
+   *  With `links`, the folder is there: these recordings in it are only links to other files, which the engine never follows. */
+  unavailable: z.array(z.looseObject({ folder: str, message: str, links: z.looseObject({ names: z.array(str), more: z.number() }).optional() })).optional(),
 });
 
 // ---------------------------------------------------------------------------------------------

@@ -545,6 +545,10 @@ for example on a disk that is not connected: `[{folder, message}]`, normally emp
 show. Their recordings may be missing from `recordings`: show the message, never fewer recordings without a reason. They
 come back by themselves with the folder.
 
+A recording that is only a link to another file, symbolic or a Finder alias, is never followed, in any folder of recordings.
+Its folder is in the same list, with the same kind of `message` and `links: {names, more}`: the first names, and how many
+others. Not the links to something that is not audio, nor those whose real file the library has already.
+
 ## Which lessons already have notes
 
 Every row of `lessons` in `library.list`, `library.lessons` and the `library`

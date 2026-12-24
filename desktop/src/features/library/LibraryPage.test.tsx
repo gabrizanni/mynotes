@@ -7,6 +7,7 @@ import dashboard from "../../../tests/fixtures/rpc/capture.dashboard.json";
 import config from "../../../tests/fixtures/rpc/config.get.json";
 import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { it as italian } from "../../i18n/it";
 import { RpcCode, RpcError } from "../../rpc";
 import { StoreProvider } from "../../state";
 import { LibraryPage } from "./index";
@@ -362,4 +363,20 @@ it("says that a linked folder is on a disk that is not there", async () => {
   expect(screen.getByText(/Couldn't open “\/Volumes\/Registratore\/Audio”/)).toBeTruthy();
   act(() => app.actions.library.apply({ ...library, unavailable: [] }));
   expect(screen.queryByText(/Couldn't open/)).toBeNull();
+});
+
+/** The engine's own sentences (tests/test_linked_recordings.py). */
+const ONE = "«Storia 2.wav», nella cartella «Audio», è solo un collegamento a un altro file, e MyNotes non lo legge. Metti lì il file vero, oppure importalo.";
+const MANY = "Nella cartella «Audio» MyNotes non legge questi file, perché sono solo collegamenti ad altri: «Storia 2.wav», «Storia 3.wav», «Storia 4.wav» e altri 2. Metti lì i file veri, oppure importali.";
+
+it.each([
+  [{ names: ["Storia 2.wav"], more: 0 }, ONE, "“Storia 2.wav”, in the folder “Audio”, is only a link to another file, and MyNotes doesn't read it. Put the real file there, or import it."],
+  [{ names: ["Storia 2.wav", "Storia 3.wav", "Storia 4.wav"], more: 2 }, MANY, "In the folder “Audio” MyNotes doesn't read these files, because they are only links to others: “Storia 2.wav”, “Storia 3.wav”, “Storia 4.wav” and 2 more. Put the real files there, or import them."],
+])("names the recordings that are only links to other files (%o)", async (links, message, english) => {
+  const { app } = await open();
+  const library = app.store.getState().library.library!;
+  act(() => app.actions.library.apply({ ...library, unavailable: [{ folder: "/srv/Corsi/Audio", message, links }] }));
+  expect(screen.getByText(english)).toBeTruthy();
+  expect(screen.queryByText(/Couldn't open/)).toBeNull();
+  expect(italian.library.links("Audio", links.names, links.more)).toBe(message);
 });
