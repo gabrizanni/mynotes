@@ -234,6 +234,7 @@ def test_codex_adapter_uses_structured_read_only_cli_and_logs_attempt(tmp_path, 
     response = CodexAdapter().generate(request)
     assert "--sandbox" in captured and captured[captured.index("--sandbox") + 1] == "read-only"
     assert 'web_search="disabled"' in captured and "features.apps=false" in captured, "no way out for what a source asks"
+    assert "features.shell_tool=false" in captured, "the writer runs no commands: the sandbox alone still reads the whole disk"
     assert "--output-schema" in captured and 'model_reasoning_effort="medium"' in captured
     assert response.usage["total_tokens"] == 42
     assert Path(response.attempt_path).is_file()
