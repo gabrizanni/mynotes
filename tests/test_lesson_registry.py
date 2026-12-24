@@ -161,6 +161,7 @@ def test_verified_transcript_unblocks_new_number_with_new_source_revision(setup)
     row = next(iter(value['lessons'].values()))
     transcribe(ws, row['recording_ids'][0])
     row = lessons.listing(ws)[0]
+    written(ws, row)
     lessons.renumber(ws, [{'id': row['id'], 'number': 2}])
     current = lessons.listing(ws)[0]
     assert current['revision_required']
@@ -356,13 +357,30 @@ def test_failed_single_file_trash_releases_lesson_without_hiding_it(setup, tmp_p
     assert managed.read_bytes() == before
 
 
+def written(ws, row, number=1):
+    """The lesson has notes; the file that holds them."""
+    notes = ws.runs_dir/f"{row['course']}-L{number:02d}"/'lecture_notes.candidate.json'
+    notes.parent.mkdir(parents=True); notes.write_text('{}')
+    return notes
+
+
 def test_renumbered_artifacts_block_generation_and_keep_receipts(setup):
     ws,folder,_=setup;value,_=make(ws,folder);row=next(iter(value['lessons'].values()))
-    run=ws.runs_dir/f"{row['course']}-L01";run.mkdir(parents=True);receipt=run/'receipt.json';receipt.write_text('{}')
+    notes=written(ws,row)
     lessons.renumber(ws,[{'id':row['id'],'number':2}])
-    assert receipt.read_text()=='{}'
-    with pytest.raises(ValueError,match='rinumerata'):
+    assert notes.read_text()=='{}'
+    with pytest.raises(ValueError,match='Prima era la 1') as refused:
         lessons.assert_generation_allowed(ws,row['course'],2)
+    assert refused.value.code=='LESSON_NEEDS_REVIEW'
+
+
+def test_a_lesson_without_notes_changes_number_without_a_confirmation(setup):
+    ws,folder,_=setup;value,_=make(ws,folder);row=next(iter(value['lessons'].values()))
+    (ws.runs_dir/f"{row['course']}-L01").mkdir(parents=True)  # It was prepared, or its writing failed.
+    for number in (2,3):
+        lessons.renumber(ws,[{'id':row['id'],'number':number}])
+        lessons.assert_generation_allowed(ws,row['course'],number)
+        assert not lessons.load(ws)['lessons'][row['id']]['revision_required']
 
 
 def test_group_edit_rejects_active_transcription(setup):
@@ -426,7 +444,7 @@ def test_the_number_of_a_removed_lesson_can_be_used_again(setup, tmp_path, how, 
     if how == 'delete':
         for name in files: Path(name).unlink()
         lessons.trash_completed(ws, old['id'], files)
-    with pytest.raises(ValueError, match='rimossa'):
+    with pytest.raises(ValueError, match='tolta dal corso'):
         lessons.assert_generation_allowed(ws, code, 3)
     lessons.import_items(ws, [{'path': str(second), 'course': code, 'lesson': 3}])
     new = next(row for row in lessons.listing(ws) if row['number'] == 3 and not row['hidden'])
@@ -442,7 +460,7 @@ def test_the_number_of_a_removed_lesson_can_be_used_again(setup, tmp_path, how, 
 def test_repeated_renumber_preserves_review_and_blocks_original_number(setup):
     ws, folder, _ = setup
     value, _ = make(ws,folder);row=next(iter(value['lessons'].values()))
-    run=ws.runs_dir/f"{row['course']}-L01";run.mkdir(parents=True)
+    written(ws,row)
     lessons.renumber(ws,[{'id':row['id'],'number':2}])
     lessons.renumber(ws,[{'id':row['id'],'number':3}])
     assert lessons.load(ws)['lessons'][row['id']]['revision_required']
@@ -460,7 +478,7 @@ def test_restore_original_number_clears_review_guard(setup):
     lessons.assert_generation_allowed(ws,row['course'],1)
 
 
-def test_only_audio_detached_from_a_numbered_lesson_asks_for_a_review(setup, tmp_path):
+def test_audio_taken_out_of_a_lesson_that_was_never_written_asks_for_no_review(setup, tmp_path):
     from test_recording_library import transcribe
     ws, folder, _ = setup
     code = course(ws)
@@ -477,7 +495,7 @@ def test_only_audio_detached_from_a_numbered_lesson_asks_for_a_review(setup, tmp
 
     assert number(3) is False
     lessons.move_audio(ws, identifier, None)
-    assert number(4) is True
+    assert number(4) is False
 
 
 def test_single_file_retry_keeps_lesson_visible(setup,tmp_path):

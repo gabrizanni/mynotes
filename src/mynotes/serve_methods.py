@@ -457,8 +457,10 @@ def cli_result(invocation: Invocation) -> dict:
     else:
         errors = [line for line in invocation.stderr.splitlines() if line.strip()]
         message = (lines or errors or ["Command failed"])[-1]
+    from .refusals import code_in
+    code = code_in(invocation.stderr)
     raise RpcError(COMMAND_FAILED, message, {"exitCode": invocation.exit_code, "stdout": invocation.stdout,
-                                              "stderr": invocation.stderr})
+                                              "stderr": invocation.stderr, **({"code": code} if code else {})})
 
 
 _NOT_JSON = object()

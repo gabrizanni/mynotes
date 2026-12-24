@@ -161,12 +161,8 @@ def test_notes_follow_a_renumbered_lesson_until_it_is_reviewed(tmp_path):
     renumber(ws, **{first: 2, second: 1})
     # Swapped: "Lesson 1" of the Word was written from what is now lesson 2.
     assert shown(ws, first) == here and shown(ws, second) == ABSENT
-    value = registry.load(ws)
-    value['lessons'][second].update(revision_required=False)  # As the reviewed sources are confirmed.
-    for key in ('review_original', 'review_course'):
-        value['lessons'][second].pop(key)
-    registry.save(ws, value)
-    assert shown(ws, second) == here and shown(ws, first) == ABSENT  # Never two lessons for the same notes.
+    write(ws, 1)  # The new lesson 1 is written: the notes there are its own now, and never of two lessons.
+    assert shown(ws, second) == (True, written(ws, 'OPS7-L01'), str(target)) and shown(ws, first) == ABSENT
 
 
 def test_a_lesson_written_from_a_text_file_is_in_the_library(tmp_path):

@@ -29,6 +29,7 @@ CAUSES = {
     'no_lesson_in_answer': 'L’agente ha risposto, ma senza una lezione da mettere nel Word.',
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
+    'text_elsewhere': 'Il testo da cui sono scritti questi appunti ora è di un’altra lezione, perciò il Word non è stato toccato.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
     'course_word_missing': 'Non trovo più il Word del corso: rimetti il file dov’era.',
     'disk_full': 'Lo spazio sul disco è finito: libera spazio.',
@@ -75,8 +76,8 @@ def answer_saved(root: Path, style: dict) -> bool:
     return False
 
 
-def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None) -> dict:
-    """What an app needs to say about a stopped job and to offer the right button."""
+def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None) -> dict:
+    """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file."""
     root = workspace.runs_dir / '_batches' / batch_id
     job = batch.load_batch_manifest(workspace, batch_id) if (root / 'manifest.json').is_file() else {'lectures': lectures, 'style': {}}
     saved = code not in UNUSABLE and answer_saved(root, job['style'])
@@ -89,6 +90,6 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
     if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
         price += ' Nel Word restano gli appunti di prima.'
-    return {'code': code, 'message': CAUSES[code] + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
+    return {'code': code, 'message': (said or CAUSES[code]) + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
             'next': 'wait' if code == 'already_running' else 'regenerate' if again else 'resume',
             'cost': 'one_request' if not saved and code != 'already_running' else 'free'}

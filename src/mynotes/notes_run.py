@@ -451,7 +451,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 current = batch.load_batch_manifest(workspace, state['batch_id'])
                 status = current.get('status', 'STOPPED')
                 state['problem']['batch_problem'] = current.get('problem')
-                state['stop'] = notes_outcome.stop(workspace, root.name, reason)
+                state['stop'] = notes_outcome.stop(workspace, root.name, reason, said=str(error) if reason == 'text_elsewhere' else None)
             except (WorkflowError, OSError):
                 status = 'STOPPED'
             emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
