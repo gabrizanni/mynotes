@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { to } from "./to";
 
 export const palette: Messages["palette"] = {
   title: "Riquadro dei comandi",
@@ -14,7 +15,7 @@ export const palette: Messages["palette"] = {
     courses: "Dispense dei corsi",
     undo: "Annulla l'ultimo aggiornamento",
   },
-  goTo: (place: string) => `Vai a ${place}`,
+  goTo: (place: string) => `Vai ${to(place)}`,
   settingsSection: (section: string) => `Impostazioni · ${section}`,
   recordNow: "Registra ora",
   stopRecording: "Ferma la registrazione",

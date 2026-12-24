@@ -1,5 +1,6 @@
 import type { Messages } from "../en";
 import { plural } from "../plural";
+import { to } from "./to";
 
 const n = (count: number, one: string, other: string) => plural("it", count, { one, other });
 
@@ -102,7 +103,7 @@ export const onboarding: Messages["onboarding"] = {
   },
 
   signIn: {
-    title: (provider: string) => `Accedi a ${provider}`,
+    title: (provider: string) => `Accedi ${to(provider)}`,
     lede: "Ora si apre il browser. Torna qui quando hai finito.",
     ledeByHand: "Questo accesso si fa dal terminale, una volta sola.",
     byHand: (command: string) => `Apri il terminale, scrivi ${command} e premi Invio. Segui i passaggi, poi conferma qui.`,
@@ -117,7 +118,7 @@ export const onboarding: Messages["onboarding"] = {
     updateGuide: "Apri la guida all'aggiornamento",
     unverified: (provider: string) => `Completa l'accesso in ${provider}, poi conferma qui.`,
     confirm: "Ho effettuato l'accesso",
-    ready: (provider: string) => `Hai effettuato l'accesso a ${provider}.`,
+    ready: (provider: string) => `Hai effettuato l'accesso ${to(provider)}.`,
     timeout: "L'accesso non è stato completato. Riprova.",
     failed: "Impossibile avviare l'accesso. Riprova.",
     retry: "Riprova",
@@ -130,7 +131,7 @@ export const onboarding: Messages["onboarding"] = {
       items: ["Registrazioni", "Trascrizione", "Il tuo quaderno", "Impostazioni"],
     },
     sent: {
-      title: (provider: string) => `Inviato a ${provider} quando generi gli appunti`,
+      title: (provider: string) => `Inviato ${to(provider)} quando generi gli appunti`,
       items: ["Trascrizione", "Slide selezionate", "Immagini pertinenti"],
     },
     terms: (company: string) => `Valgono i termini di ${company} ed eventuali costi d'uso.`,
@@ -378,7 +379,7 @@ export const onboarding: Messages["onboarding"] = {
     finish: "Fine",
     running: "Scrivo gli appunti in background. Puoi proseguire.",
     failed: "Gli appunti non sono partiti. Riprova.",
-    sends: (provider: string) => `Genera invia la trascrizione a ${provider}.`,
+    sends: (provider: string) => `Genera invia la trascrizione ${to(provider)}.`,
     pickFile: "Aggiungi un file per generare gli appunti.",
   },
 

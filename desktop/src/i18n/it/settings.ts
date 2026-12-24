@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { to } from "./to";
 
 export const settings: Messages["settings"] = {
   title: "Impostazioni",
@@ -46,7 +47,7 @@ export const settings: Messages["settings"] = {
     separateNotes: "Usa un altro assistente per gli appunti",
     separateNotesBody: "La chat usa l'assistente sopra. Gli appunti usano questo.",
     notesTitle: "Per gli appunti",
-    privacy: (provider: string) => `Gli appunti inviano trascrizioni e slide a ${provider}. Valgono i suoi termini e costi.`,
+    privacy: (provider: string) => `Gli appunti inviano trascrizioni e slide ${to(provider)}. Valgono i suoi termini e costi.`,
     statusFailed: "Impossibile verificare l'assistente. Riprova.",
   },
   transcription: {

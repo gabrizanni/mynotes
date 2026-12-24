@@ -1,5 +1,6 @@
 import type { Messages } from "../en";
 import { plural } from "../plural";
+import { to } from "./to";
 
 export const library: Messages["library"] = {
   title: "Raccolta",
@@ -52,11 +53,11 @@ export const library: Messages["library"] = {
     assignCourse: "Corso",
     assignNumber: "Numero lezione",
     assign: "Aggiungi al corso",
-    assigned: (course: string) => `Aggiunta a ${course}.`,
-    assignedNoNumber: (course: string, n: number) => `Aggiunta a ${course} senza numero: la Lezione ${n} c'è già.`,
+    assigned: (course: string) => `Aggiunta ${to(course)}.`,
+    assignedNoNumber: (course: string, n: number) => `Aggiunta ${to(course)} senza numero: la Lezione ${n} c'è già.`,
     assignTaken: (course: string, n: number) => `Non aggiunta: ${course} ha già la Lezione ${n}. Scegli un altro numero, oppure apri quella lezione e collega lì questa registrazione.`,
     assignLater: "Non ancora aggiunta: MyNotes la sta registrando o trascrivendo. Attendi che finisca e riprova.",
-    assignFailed: (course: string) => `Non è stata aggiunta a ${course}. La registrazione è al sicuro nella Raccolta. Riprova più tardi.`,
+    assignFailed: (course: string) => `Non è stata aggiunta ${to(course)}. La registrazione è al sicuro nella Raccolta. Riprova più tardi.`,
     duration: (time: string) => `${time} di audio`,
     created: (date: string) => `Salvata ${date}`,
     close: "Chiudi i dettagli",
