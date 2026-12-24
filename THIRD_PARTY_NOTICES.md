@@ -75,7 +75,9 @@ the native recorder. MyNotes does not alter their license terms.
   [miniaudio](https://github.com/mackron/miniaudio) (public domain or MIT-0) and
   [stb_vorbis](https://github.com/nothings/stb) (public domain or MIT). It also carries uv
   0.12.9, with both of its licenses in `third-party/uv/`, and whisper.cpp's speech sample
-  `samples/jfk.wav`, whose license is to be verified: upstream does not state one beside it.
+  `samples/jfk.wav`, a short excerpt of President Kennedy's 1961 inaugural address. The
+  Kennedy Library lists [its recording](https://www.jfklibrary.org/asset-viewer/archives/jfkwha-001)
+  as public domain; upstream does not say which copy the sample comes from.
 - Linux setup downloads the large-v3-turbo weights from the pinned
   [whisper.cpp model repository](https://huggingface.co/ggerganov/whisper.cpp), which
   declares MIT. LibreOffice comes from the user's own distribution, not from MyNotes.
