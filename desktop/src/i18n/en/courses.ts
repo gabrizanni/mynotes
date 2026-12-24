@@ -83,6 +83,8 @@ export const courses = {
     notebook: "Your notebook",
     notebookBody: "Your own notes. MyNotes reads them and never changes them.",
     openNotebook: "Open notebook",
+    noNotebook: "This course has no notebook yet.",
+    chooseNotebook: "Choose a notebook",
     tipTitle: "Ask from your notebook",
     tip: "Write “NOTA AI: clarify this step” next to anything unclear. The next notes explain it.",
     tipHeadings: "Use headings like “Lesson 3” so each lesson finds its section.",

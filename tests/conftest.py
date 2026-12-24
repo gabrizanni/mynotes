@@ -1,5 +1,38 @@
 import json
+import os
+import shutil
+import tempfile
+
 import pytest
+
+HOME, PASSED = pytest.StashKey[str](), pytest.StashKey[bool]()
+
+
+def pytest_configure(config):
+    """No test sees or touches the MyNotes, the LibreOffice, the agents' settings or the files of whoever runs it.
+
+    A test that needs a home folder of its own still sets it.
+    """
+    for key in [key for key in os.environ if key.startswith('MYNOTES_') and not key.startswith(('MYNOTES_TEST_', 'MYNOTES_EVERY_CASE'))]:
+        del os.environ[key]
+    config.stash[HOME] = home = tempfile.mkdtemp(prefix='mynotes-tests-home-')
+    os.environ.update(HOME=home, USERPROFILE=home)
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(config.stash.get(HOME, ''), ignore_errors=True)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A test that passes leaves only the name of its folder: another test with the same path could meet what this one left in memory."""
+    report = yield
+    item.stash[PASSED] = item.stash.get(PASSED, True) and not report.failed
+    if report.when == 'teardown' and item.stash[PASSED] and (folder := item.funcargs.get('tmp_path')):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(exist_ok=True)
+    return report
+
 
 @pytest.fixture
 def ready_argmax():

@@ -1,4 +1,4 @@
-# MyNotes Desktop: UX spec (Tauri 2 + React)
+# MyNotes app: UX spec (Tauri 2 + React)
 
 **Core decisions:**
 - The UI is one calm window, plus a floating recorder capsule and a tray icon.

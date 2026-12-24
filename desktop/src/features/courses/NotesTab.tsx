@@ -116,17 +116,19 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
           <Button variant="ghost" icon={History} onClick={() => setHistoryOpen(true)}>
             {t.courses.history}
           </Button>
-          <Button variant="ghost" icon={Undo2} disabled={!summary.canUndo} onClick={() => setUndoOpen(true)}>
-            {t.courses.undoLast}
-          </Button>
+          {summary.canUndo && (
+            <Button variant="ghost" icon={Undo2} onClick={() => setUndoOpen(true)}>
+              {t.courses.undoLast}
+            </Button>
+          )}
         </div>
       </Card>
 
-      <Card as="section" title={n.notebook} description={fileName(notebook) ?? undefined} className={styles.notesCard} actions={<Icon icon={BookOpen} size={24} className={styles.fileGlyph} />}>
+      <Card as="section" title={n.notebook} description={fileName(notebook) ?? n.noNotebook} className={styles.notesCard} actions={<Icon icon={BookOpen} size={24} className={styles.fileGlyph} />}>
         <p className={styles.bodyText}>{n.notebookBody}</p>
         <div className={styles.cardActions}>
-          <Button variant="soft" icon={BookOpen} disabled={!notebook} onClick={() => notebook && void openFile(notebook)}>
-            {n.openNotebook}
+          <Button variant="soft" icon={BookOpen} onClick={() => (notebook ? void openFile(notebook) : actions.ui.navigate({ name: "course", code, tab: "files" }))}>
+            {notebook ? n.openNotebook : n.chooseNotebook}
           </Button>
         </div>
         <aside className={styles.tip} aria-label={n.tipTitle}>

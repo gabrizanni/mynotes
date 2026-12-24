@@ -71,6 +71,7 @@ final class CaptureEngine: NSObject {
     var onChange: ((String, String, Bool) -> Void)?
     var onNotice: ((String, String) -> Void)?
     var isRecording: Bool { recorder?.isRecording == true }
+    var staysAwake: Bool { powerActivity != nil }
     /// The attempt that has lost its microphone and would be tried again.
     var waitingSession: Session? {
         sessions.filter { ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest && $0.stopped != true
@@ -168,12 +169,9 @@ final class CaptureEngine: NSObject {
             else if now >= session.event.stopAt { finish(interrupted: false, reason: "Scheduled end") }
         }
         reconcilePast(now: now)
-        // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
         if let event = waiting, !event.isCurrent(now) || outputExists(event) { waiting = nil }
         if current == nil && config.enabled && reloadError == nil {
-            let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : lectures)
-            if let event = candidates.first(where: { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !stoppedByStudent($0) && !isExporting($0)
-                && (retryAt[$0.id] ?? .distantPast) <= now }) {
+            if let event = due(now).first(where: { (retryAt[$0.id] ?? .distantPast) <= now }) {
                 do { try begin(event, now: now) }
                 catch {
                     let firstFailure = retryAt[event.id] == nil
@@ -211,6 +209,8 @@ final class CaptureEngine: NSObject {
         }
         recoverAutomatic(now: now)
         if now >= nextSyncCheck { syncCalendar() }
+        // Also while it waits to try a lost microphone again.
+        keepAwake(current != nil || config.enabled && !due(now).isEmpty)
         persistRuntime()
         // Calendar deadlines use wall time and are reconciled on every wake.
         var delay: TimeInterval = 30
@@ -224,6 +224,23 @@ final class CaptureEngine: NSObject {
         nextTimer.schedule(wallDeadline: .now() + delay, leeway: .milliseconds(100))
         nextTimer.setEventHandler { [weak self] in Task { @MainActor in self?.evaluate(now: Date()) } }
         nextTimer.resume(); timer = nextTimer
+    }
+
+    /// The lessons to record now, also one that waits before its next attempt.
+    private func due(_ now: Date) -> [Lecture] {
+        // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
+        let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : lectures)
+        return candidates.filter { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !stoppedByStudent($0) && !isExporting($0) }
+    }
+
+    /// A Mac left alone in class would fall asleep, and lose the lesson.
+    private func keepAwake(_ wanted: Bool) {
+        if wanted && powerActivity == nil {
+            powerActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .suddenTerminationDisabled], reason: "Recording a lesson")
+        } else if !wanted, let activity = powerActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            powerActivity = nil
+        }
     }
 
     func startSelected() {
@@ -295,7 +312,7 @@ final class CaptureEngine: NSObject {
         }
         attempted.insert(event.id)
         if !isTest { waiting = nil }
-        powerActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .suddenTerminationDisabled], reason: "Recording \(event.lectureID)")
+        keepAwake(true)
         announce(isTest ? "Microphone test: REC" : "Recording \(event.lectureID)", "Stops at \(display(event.stopAt, timezone: event.timezone))", notice: !unstable.contains(event.id))
         persistRuntime()
     }
@@ -327,8 +344,8 @@ final class CaptureEngine: NSObject {
         }
         session.segments = recorder?.stop().map(\.path) ?? session.segments
         recorder = nil; current = nil
-        if let powerActivity { ProcessInfo.processInfo.endActivity(powerActivity) }
-        powerActivity = nil
+        // After a lost microphone evaluate decides: the lesson may still be waiting for it.
+        if !failed { keepAwake(false) }
         if byStudent {
             session.stopped = true
             if !session.isTest { waiting = nil }
@@ -619,6 +636,7 @@ final class CaptureEngine: NSObject {
         finish(interrupted: true, reason: "macOS sleeping or app terminating")
         // The Mac may wake up at home: only a lesson of the calendar goes on by itself.
         waiting = nil
+        keepAwake(false)
         persistRuntime()
     }
     func shutdown() {

@@ -4,6 +4,7 @@ The plan only looks, a run also reads. Both ask here, so what the plan says is w
 """
 from __future__ import annotations
 
+from contextlib import suppress
 import hashlib
 import json
 from pathlib import Path
@@ -39,10 +40,10 @@ def _recording_transcript(workspace, lecture):
 def discovered(workspace, lecture, configuration=None, absent=None):
     """(materials, notebook) that the course folders have now for this lesson."""
     from .lesson_registry import source_number
-    from .sourcepack import course_for, discover_materials
+    from .sourcepack import course_for, slides_of
     from .workflow import parse_lecture_id
     code, number = parse_lecture_id(lecture)
-    return discover_materials(course_for(configuration or workspace.configuration_store().load(), code), source_number(workspace, code, number), absent)
+    return slides_of(workspace, course_for(configuration or workspace.configuration_store().load(), code), source_number(workspace, code, number), absent)
 
 
 def _same_notes(workspace, path, lecture, prior):
@@ -58,10 +59,10 @@ def spoken_words(text):
 
 
 def _pages(rows):
-    """The words of each page, in any order: a deck exported again, or with its pages moved, says the same."""
+    """The words of each page, in any order: a deck exported again, with its pages moved or a word broken by a hyphen elsewhere, says the same."""
     pages = {}
     for row in rows:
-        pages.setdefault(row.get('page'), []).extend(spoken_words(row['content']))
+        pages.setdefault(row.get('page'), []).extend(spoken_words(re.sub(r'(?<=\w)[-\u2010\u2011]\s*(?=\w)', '', row['content'])))
     return sorted(map(sorted, pages.values()))
 
 
@@ -198,11 +199,12 @@ def _files(workspace, lecture, prior, saved=False, configuration=None):
         return looked[str(path)][1]
     hashes = {sha for path, sha, _ in before if path.is_file()}
     fresh, materials, files, lost, doubts, mine = {}, [], [], [], [], None
+    syllabus = {path for path in found if notebook != path and _is_syllabus(configuration or workspace.configuration_store().load(), lecture, path)}
     for path in found:
         if path not in {row[0] for row in before}:
             sha = digest(path)
-            if sha is None: doubts.append(_change(path, 'unchecked'))
-            elif sha not in hashes: fresh[sha] = path
+            if sha is not None and sha not in hashes: fresh[sha] = path
+            elif sha is None and path not in syllabus: doubts.append(_change(path, 'unchecked'))
     def verdict(path, sha, then, digest):
         return _compared(workspace, lecture, digest, sha, lambda: _same_slides(workspace, path, then, prior), saved)
     for path, sha, role in before:
@@ -229,7 +231,6 @@ def _files(workspace, lecture, prior, saved=False, configuration=None):
                 lost = [row for row in lost if row != (then, sha)]
                 break
     lost = [_change(path, 'gone') for path, _ in lost]
-    syllabus = {path for path in found if notebook != path and _is_syllabus(configuration or workspace.configuration_store().load(), lecture, path)}
     for now, path in fresh.items():
         materials.append(path)
         if path not in syllabus and _compared(workspace, lecture, '', now, lambda: bool(_read(workspace, path)) or 'same', saved) == 'unreadable':
@@ -516,6 +517,26 @@ def left_out(workspace, lectures):
                 f'Hai corretto {", ".join(f"«{name}»" for name in old)} dopo aver unito le trascrizioni della lezione {number}: '
                 'gli appunti usano ancora il testo unito di prima. Uniscile di nuovo per usare la correzione.')})
     return warnings
+
+
+def compare_unread(workspace):
+    """Compare, once, the files that the list only knows to be other than those of the notes. It opens slides: call it in the background.
+
+    After an update nearly every lesson has some, because an earlier version did not write down all that it saw, and the
+    student was asked to check lessons where nothing had changed. A file that is still in the cloud is left to the plan.
+    """
+    from .published_lessons import published_lessons
+    from .recording_library import local_audio
+    from .sourcepack import SourcePackError
+    unsure = {}
+    try:
+        prepare(workspace, sorted(published_lessons(workspace)), inspect=True, saved=True, unsure=unsure)
+    except ValueError:  # The collection is away.
+        return
+    for lecture, doubts in unsure.items():
+        if all(row['change'] != 'unchecked' or local_audio(Path(row['path'])) for row in doubts):
+            with suppress(OSError, ValueError, SourcePackError):  # The plan says what is wrong with it.
+                prepare(workspace, [lecture], inspect=True)
 
 
 def outdated(workspace, lectures, transcripts=None):

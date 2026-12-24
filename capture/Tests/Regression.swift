@@ -274,6 +274,7 @@ struct Regression {
         precondition(!lostEngine.isRecording)
         lostEngine.evaluate(now: Date().addingTimeInterval(6))
         precondition(!lostEngine.isRecording && ToneRecorder.made.count == 2, "No input device yet: the attempt must be retried, not abandoned")
+        precondition(lostEngine.staysAwake, "The Mac must not fall asleep while it waits for the microphone")
         let waiting = try CaptureJSON.load(RuntimeStatus.self, from: lostRoot.appendingPathComponent("state/capture/runtime.json"))
         precondition(waiting.title == "Recording failed", "The app must know that nothing is being recorded")
         precondition(waiting.waitingSession?.id == lostEngine.sessions[0].id && !waiting.recording, "The app must know what waits for the microphone, to offer Stop")
@@ -288,11 +289,12 @@ struct Regression {
         lostEngine.evaluate(now: lostEvent.stopAt)
         for _ in 0..<100 where lostEngine.sessions[0].outputPath == nil { try await Task.sleep(nanoseconds: 100_000_000) }
         precondition(lostEngine.sessions[0].status == "PARTIAL" && abs((lostEngine.sessions[0].durationSeconds ?? 0) - 2) < 0.2, "One file must hold the audio before and after the gap")
+        precondition(!lostEngine.staysAwake, "After the lesson the Mac may sleep")
         lostEngine.shutdown()
         }
 
         // The student stops: nothing starts again by itself, whatever happens to the file or to the recorder.
-        for scenario in ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"] {
+        for scenario in ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts", "between two attempts it is closed"] {
         let between = scenario.hasPrefix("between"), byHand = scenario.hasSuffix("by hand")
         let stopRoot = root.appendingPathComponent("stopped \(scenario)")
         let output = stopRoot.appendingPathComponent("recordings")
@@ -317,7 +319,12 @@ struct Regression {
         if between {
             ToneRecorder.made[0].loseDevice()
             await Task.yield()
-            precondition(!engine!.isRecording)
+            precondition(!engine!.isRecording && engine!.staysAwake)
+        }
+        if scenario.hasSuffix("closed") {
+            engine!.shutdown()
+            precondition(!engine!.staysAwake, "A closed recorder must not keep the Mac awake")
+            continue
         }
         if scenario == "the export fails" { try Data().write(to: output) }  // A file where the folder should be.
         try ask("stop", in: stopRoot)
@@ -327,7 +334,7 @@ struct Regression {
         for _ in 0..<100 where engine!.sessions[0].status == "EXPORTING" { try await Task.sleep(nanoseconds: 50_000_000) }
         precondition(engine!.sessions[0].status == (scenario == "the export fails" ? "FAILED" : "PARTIAL"), "A stop saves what was recorded: \(scenario)")
         engine!.evaluate(now: Date().addingTimeInterval(60))
-        precondition(ToneRecorder.made.count == 1, "A stop must be a stop: \(scenario)")
+        precondition(ToneRecorder.made.count == 1 && !engine!.staysAwake, "A stop must be a stop: \(scenario)")
         if !between {
             engine!.shutdown(); engine = nil
             try FileManager.default.removeItem(at: output)

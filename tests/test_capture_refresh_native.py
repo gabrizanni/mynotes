@@ -10,6 +10,7 @@ import pytest
 
 from mynotes import capture_dashboard
 from test_capture import store
+from swift_modules import module_cache
 
 pytestmark = pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc'), reason='macOS Swift compiler required')
 
@@ -208,7 +209,7 @@ import Combine
     binary = tmp_path / 'refresh-test'
     result = subprocess.run([
         'swiftc', '-parse-as-library', '-swift-version', '5', '-target', 'arm64-apple-macosx14.0',
-        '-module-cache-path', str(tmp_path / 'module-cache'), str(source / 'CaptureDashboard.swift'),
+        '-module-cache-path', module_cache(), str(source / 'CaptureDashboard.swift'),
         str(source / 'WorkspaceModels.swift'), str(source / 'CaptureModel.swift'), str(driver), '-o', str(binary)
     ], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr

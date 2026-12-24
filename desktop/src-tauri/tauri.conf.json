@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "MyNotes Desktop",
-  "version": "0.1.0",
+  "productName": "MyNotes",
+  "version": "../package.json",
   "identifier": "io.github.gabrizanni.mynotes.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -34,7 +34,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["app", "dmg", "deb", "appimage"],
     "category": "Education",
     "shortDescription": "Lectures turned into study notes",
     "license": "MIT",

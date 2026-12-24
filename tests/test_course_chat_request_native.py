@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import pytest
+from swift_modules import module_cache
 
 
 @pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc'), reason='native macOS helper')
@@ -13,7 +14,7 @@ def test_a_course_edit_carries_its_revision_and_a_conflict_is_shown(tmp_path):
     main = tmp_path / 'main.swift'
     main.write_text('print(CourseChatRequest.edit("DEMO"))\n')
     binary = tmp_path / 'request'
-    subprocess.run(['swiftc', '-module-cache-path', str(tmp_path / 'modules'), str(source), str(main), '-o', str(binary)],
+    subprocess.run(['swiftc', '-module-cache-path', module_cache(), str(source), str(main), '-o', str(binary)],
                    check=True, capture_output=True, text=True)
     text = subprocess.run([str(binary)], check=True, capture_output=True, text=True, timeout=15).stdout
     steps = ['courseRevisions di mynotes config show --json', 'mynotes transcription-queue course-profile --course DEMO',

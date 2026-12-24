@@ -157,7 +157,7 @@ pub struct SetupRunRequest {
 pub enum SetupError {
     #[error("setup is already running")]
     AlreadyRunning,
-    #[error("on Windows the MyNotes runtime comes from the MyNotes installer; run it, then reopen MyNotes Desktop")]
+    #[error("on Windows the MyNotes runtime comes from the MyNotes installer; run it, then reopen MyNotes")]
     ExternalInstaller,
     #[error("no MyNotes release payload was found (set {PAYLOAD_ENV} to an extracted payload)")]
     PayloadMissing,

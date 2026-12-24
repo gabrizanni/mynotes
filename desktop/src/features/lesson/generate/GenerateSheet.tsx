@@ -38,6 +38,7 @@ import {
   normalizeLessonList,
   NOTES_STAGES,
   notComparedBy,
+  outcomeOf,
   othersParams,
   planBlocks,
   replaceTextParams,
@@ -126,6 +127,13 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const { openWord } = useOpenFile();
   const shown = useRef({ open, jobId });
   shown.current = { open, jobId };
+  // Gone with its page, it shows nothing any more: from then on the notices speak.
+  useEffect(() => {
+    const sheet = shown;
+    return () => {
+      sheet.current = { open: false, jobId: null };
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -331,6 +339,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           assistant,
           now,
           starting: busy,
+          isShown: () => shown.current.open,
           firstRun: runParams(courseCode, numbers, options),
           onClose: close,
           onRun: start,
@@ -490,6 +499,8 @@ interface OutcomeArgs {
   now: Date;
   /** A run is being asked for: a second click must not ask for another. */
   starting: boolean;
+  /** False once the student has closed the sheet, whatever was still going on. */
+  isShown: () => boolean;
   /** The first writing of these lessons, when no job says what was asked. */
   firstRun: NotesParams;
   onClose: () => void;
@@ -523,6 +534,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const actions = useActions();
   const why = useWhy();
   const rpc = useRpc();
+  const { store } = useAppStore();
   const openAssistant = useOpenAssistant();
   const config = useAppState((state) => state.config.config);
   const library = useAppState((state) => state.library.library);
@@ -538,7 +550,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     setPreviewed(false);
   }, [resetKey]);
   if (!args) return null;
-  const { outcome, job, history, courseCode, courseName, lessons, count, numbers, blockedLectures, assistant, now, starting, firstRun, onClose, onRun, onAsk, onUndo, onRestore, onSetup, transcribe } = args;
+  const { outcome, job, history, courseCode, courseName, lessons, count, numbers, blockedLectures, assistant, now, starting, isShown, firstRun, onClose, onRun, onAsk, onUndo, onRestore, onSetup, transcribe } = args;
   // The code lets the assistant find the course; the name is what the student recognises.
   const courseLabel = courseName === courseCode ? courseCode : `${courseName} (${courseCode})`;
   const answer = job ? runAnswer(job) : null;
@@ -664,6 +676,9 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           // Once, whatever the number of lessons: this Word has them all, and publishing changes
           // the file it was compared with, so the engine refuses it a second time.
           await runJob(rpc, "notes.publish", { lecture, candidate: path });
+          const ended = store.getState().jobs.byId[job.jobId];
+          const settled = ended && outcomeOf(ended)?.kind;
+          if (isShown() && (settled === "completed" || settled === "warnings")) return; // The sheet says it.
           const approved = outcome.place ? outcome.place.written : numbers;
           completedToast({ actions, t, lessons: t.lesson.lessonsLabel(approved), count: approved.length, openWord: () => openWord(courseWord(courseCode, { library, config, jobs })) });
         } catch (error) {

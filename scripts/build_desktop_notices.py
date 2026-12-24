@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List the npm packages and Rust crates inside MyNotes Desktop, with the license each declares.
+"""List the npm packages and Rust crates inside the MyNotes app, with the license each declares.
 
 Reads desktop/package-lock.json and desktop/src-tauri/Cargo.lock, writes desktop/THIRD_PARTY.md.
 npm licenses are in the lock file. Cargo.lock has none, so every crate is downloaded from
@@ -134,7 +134,7 @@ def lock_stamp() -> str:
 
 
 def render(npm: list[tuple[str, str, str]], rust: list[tuple[str, str, str]]) -> str:
-    return f"""# Third-party packages in MyNotes Desktop
+    return f"""# Third-party packages in the MyNotes app
 
 {lock_stamp()}
 

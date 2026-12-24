@@ -70,6 +70,15 @@ def _opened(value):
     return value
 
 
+def _table(rows):
+    """Rows also when the whole table came as one JSON text."""
+    try:
+        inside = json.loads(rows) if isinstance(rows, str) else rows
+    except ValueError:
+        return rows
+    return inside if isinstance(inside, list) else rows
+
+
 def _words(value):
     """Every text inside a value of any shape, in reading order."""
     if isinstance(value, dict):
@@ -128,6 +137,14 @@ def _blocks(raw, index, formulas):
         raw = {'kind': 'paragraph', 'text': raw}
     if not isinstance(raw, dict):
         return []
+    if 'kind' not in raw and isinstance(raw.get('type'), str) and raw['type'] in KINDS:  # Hydrogen's own name for the field.
+        raw = {**{key: value for key, value in raw.items() if key != 'type'}, 'kind': raw['type']}
+    if raw.get('rows'):
+        rows, head = _table(raw['rows']), raw.get('headers')
+        if isinstance(rows, list) and isinstance(head, list):
+            raw = {key: value for key, value in raw.items() if key != 'headers'}
+            rows = rows if rows[:1] == [head] else [head, *rows]
+        raw = {**raw, 'rows': rows}
     if raw.get('kind') != 'heading':  # A model sometimes writes the name of a kind where the words go: "paragraph" stood alone in a Word.
         raw = {key: value for key, value in raw.items() if key == 'kind' or not isinstance(value, str) or value.strip() not in KINDS}
     text = next(filter(None, (_text(raw.get(key)) for key in ('text', 'body', 'heading', 'title'))), '')
@@ -495,6 +512,29 @@ def settle_figures(note, pack, style, source_root):
         if identifier in placed and row['reason'] == UNSTATED:
             row = {**row, 'reason': 'Relevant course visual'}
         note['visual_decisions'].append({**row, 'decision': 'include' if identifier in placed else 'exclude'})
+    return note
+
+
+_SLIDE_CODE = re.compile(r'(?P<word>\b(?i:slides?|diapositiv[ae])\s+)?\b(?P<id>S\d{3,})\b')
+_AFTER_ANOTHER = re.compile(r'\bS\d{3,}(?P<range>\s?[-–]\s?)?(?:,? (?:(?:e|o|and|or) )?)?$')
+
+
+def name_slides(note, pages):
+    """The writer reads the slides by their code. The student has never seen it: "slide S027" is slide 27 of the file."""
+    def number(match):
+        page, another = pages.get(match['id']), _AFTER_ANOTHER.search(match.string[:match.start()])
+        # A product or a grade can look like a code: MyNotes' own ones begin with S0, or follow the word "slide".
+        if page is None or not (match['word'] or another or match['id'].startswith('S0')):
+            return match[0]
+        return f"{match['word'] or ('' if another else 'slide ')}{page}"
+
+    def named(value):
+        if isinstance(value, str):
+            return _SLIDE_CODE.sub(number, value)
+        return [named(part) for part in value] if isinstance(value, list) else value
+
+    note['blocks'] = [{key: value if key in BOOKKEEPING - {'review_comments'} | {'expression'} else named(value) for key, value in block.items()}
+                      for block in note['blocks']]
     return note
 
 

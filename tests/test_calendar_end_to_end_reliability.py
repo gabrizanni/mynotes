@@ -11,6 +11,7 @@ from mynotes import capture
 from mynotes.utils import atomic_json_write
 from test_capture import store, event, subscription, feed, component
 from test_capture_calendar_all import capable, source
+from swift_modules import module_cache
 
 
 pytestmark = pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc'), reason='macOS Swift compiler required')
@@ -31,7 +32,7 @@ print(String(data: try JSONSerialization.data(withJSONObject: result), encoding:
 ''')
     binary = root / 'schedule-model'
     model = Path(__file__).parents[1] / 'capture/Sources/MyNotesCapture/Models.swift'
-    subprocess.run(['swiftc', '-module-cache-path', str(root / 'module-cache'), str(model), str(main), '-o', str(binary)], check=True, capture_output=True, text=True)
+    subprocess.run(['swiftc', '-module-cache-path', module_cache(), str(model), str(main), '-o', str(binary)], check=True, capture_output=True, text=True)
     def run(schedule, instant='2026-10-12T10:30:00Z'):
         path = root / 'schedule.json'
         path.write_text(json.dumps(schedule))

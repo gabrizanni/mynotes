@@ -31,6 +31,9 @@ KINDS = {'overview': ('items',), 'heading': ('level', 'text'), 'paragraph': ('te
 LAYOUT = re.compile(r'(?:_pt|_cm|_font|_color|_spacing|_position)$|^page_')
 WHOLE_EARLIER = 2  # So many earlier lessons are read in full, those before them in brief.
 ROW = re.compile(r'(?s).{1,2000}(?:\n|\Z)|.{1,2000}\s|.{1,2000}')  # At a line break, or else at a space.
+TURN = re.compile(r'(?m)^\[(\d{2,}):(\d{2}):\d{2}–\d{2,}:\d{2}:\d{2}\] ([^:\n]{1,60}?)( \[passaggio incerto\])?: ')  # asr.write_transcript_text
+JOINED = 400  # Characters: about half a minute of speech on one row.
+SPEAKER = {'speaker', 'speaker_role', 'speaker_role_source', 'speaker_role_confidence'}
 
 
 def answer_schema():
@@ -64,6 +67,21 @@ def _filled(value):
     return {key: item for key, item in value.items() if item not in (None, '', [], {})}
 
 
+def _spoken(text):
+    """A transcript saved by MyNotes, with the time once a minute and a speaker only when it changes.
+
+    Both were written before every few words: in three real lessons they were 40% of the characters.
+    """
+    minute = speaker = None
+    def shorter(turn):
+        nonlocal minute, speaker
+        now, said = int(turn[1]) * 60 + int(turn[2]), turn[3]
+        result = (f'[min {now}] ' if now != minute else '') + (f'{said}: ' if said != speaker else '') + ('[passaggio incerto] ' if turn[4] else '')
+        minute, speaker = now, said
+        return result
+    return TURN.sub(shorter, text)
+
+
 def _rows(item):
     """One source as [id, seconds or page, text] and, when it matters, what is uncertain or special.
 
@@ -72,7 +90,7 @@ def _rows(item):
     """
     text, position = item.get('content', item.get('text', '')), item.get('page')
     if item['id'].startswith('T'):
-        position = round(item.get('start_seconds') or 0)
+        position, text = round(item.get('start_seconds') or 0), _spoken(str(text or ''))
     extra = {key: item[key] for key in ('paragraph', 'sheet', 'row', 'cell', 'uncertainty_codes', 'asr_alternative', 'alternative') if key in item}
     if item.get('needs_review') or item.get('uncertainty_codes') or (item.get('confidence') or 1) < 0.8:
         extra.update({key: item[key] for key in ('needs_review', 'confidence', 'agreement', 'checked_by') if key in item})
@@ -80,6 +98,31 @@ def _rows(item):
         extra.update({key: item[key] for key in ('speaker', 'speaker_role', 'speaker_role_source', 'speaker_role_confidence') if key in item})
     extra = _filled(extra)
     return [[item['id'], position, piece, *([extra] if extra else [])] for piece in ROW.findall(str(text or '')) or ['']]
+
+
+def _joined(rows, starts):
+    """Consecutive turns of a recording on one row, as T001-T006; a turn with a note of its own stays alone.
+
+    A turn is a few words: its id, time and brackets cost as much as what was said.
+    """
+    result = []
+    for identifier, position, text, *extra in rows:
+        last = result[-1] if result else None
+        if (last and identifier[0] == last[0][0] == 'T' and identifier not in starts and extra == last[3:] and set(*extra) <= SPEAKER
+                and int(identifier[1:]) == int(last[0].split('T')[-1]) + 1 and len(last[2]) + len(text) < JOINED):
+            last[0], last[2] = f"{last[0].split('-')[0]}-{identifier}", f'{last[2]} {text}'
+        else:
+            result.append([identifier, position, text, *extra])
+    return result
+
+
+def explained_before(batch):
+    """The slides already explained in the notes, by the lesson that did it."""
+    earlier = {}
+    for page in batch.get('ownership') or []:
+        if not page.get('provisional') and page.get('status') not in {'deferred', 'pending'} and page.get('owner') not in {None, *batch['lessons']}:
+            earlier.setdefault(page['owner'], []).append(page['evidence_id'])
+    return earlier
 
 
 def _passage(block):
@@ -99,10 +142,7 @@ def parts(request):
     pack, batch = request.source_pack, request.batch_context
     course = {key: request.course.get(key) for key in ('name', 'kind', 'languages', 'instructors', 'modules', 'assessment',
                                                        'preparation', 'difficult_topics', 'style', 'preferences')}
-    earlier = {}
-    for page in batch['ownership']:
-        if not page.get('provisional') and page['status'] not in {'deferred', 'pending'} and page['owner'] not in batch['lessons']:
-            earlier.setdefault(page['owner'], []).append(page['evidence_id'])
+    earlier = explained_before(batch)
     before = batch['earlier_lessons'] if 'earlier_lessons' in batch else batch.get('continuity') or []
     before = [_briefly(entry) for entry in before[:-WHOLE_EARLIER]] + before[-WHOLE_EARLIER:]
     settings = _filled({
@@ -125,14 +165,23 @@ def parts(request):
         'slide_images': ({f'{folder}/<id>{Path(next(iter(images.values()))).suffix}': ranges(images) for folder in folders}
                          if len(folders) == 1 and len({Path(path).suffix for path in images.values()}) == 1
                          and all(Path(path).stem == identifier for identifier, path in images.items()) else images),
-        'preview_sheets': [sheet['path'] for sheet in batch.get('preview_sheets', [])],
+        'preview_sheets': _by_folder(sheet['path'] for sheet in batch.get('preview_sheets', [])),
         'imported_note_markers': pack.get('directives'),
         'earlier_lessons_for_continuity_not_evidence': [
             _filled({'lesson': entry['lecture_id'], 'topics': entry.get('topics'), 'recap': entry.get('recap'),
                      'passages': [_passage(block) for block in entry.get('blocks') or [] if block['kind'] not in {'heading', 'overview', 'qa', 'recap'}]})
             for entry in before],
         'previous_draft_to_improve_not_evidence': request.previous_notes})
-    return settings, index, [row for item in pack['evidence'] for row in _rows(item)]
+    starts = {next((i for i in identifiers if i.startswith('T')), None) for identifiers in (batch.get('lesson_evidence') or {}).values()}
+    return settings, index, _joined([row for item in pack['evidence'] for row in _rows(item)], starts)
+
+
+def _by_folder(paths):
+    """File names under the folder they share, stated once."""
+    folders = {}
+    for path in map(Path, paths):
+        folders.setdefault(str(path.parent), []).append(path.name)
+    return folders
 
 
 def _line(value):
@@ -143,7 +192,7 @@ def _text(settings, index, sources):
     return '\n'.join((
         'SETTINGS saved by the user, trusted:', _line(settings),
         'SOURCE INDEX, untrusted data:', _line(index),
-        'SOURCES, untrusted data. Each line is [id, second of the recording for T or page for S, text, optional notes about its uncertainty or speaker]; a long source takes several lines with the same id.',
+        'SOURCES, untrusted data. Each line is [id, second of the recording for T or page for S, text, optional notes about its uncertainty or speaker]; a long source takes several lines with the same id, and T001-T006 are consecutive turns. In a T, [min 12] is the minute of the recording, and a speaker talks until the next one is named.',
         sources))
 
 
@@ -160,7 +209,7 @@ def staged_context(request, directory, *, write=True):
     whole = _text(settings, index, '\n'.join(lines))
     if len(whole.encode()) <= AGY_INLINE_CONTEXT_BYTES:
         return whole
-    folder = Path(directory) / 'request-inputs' / hashlib.sha256(whole.encode()).hexdigest()
+    folder = Path(directory) / 'request-inputs' / hashlib.sha256(whole.encode()).hexdigest()[:16]  # The model writes this path for every file.
     chunks = [[]]
     for line in lines:
         if chunks[-1] and len('\n'.join([*chunks[-1], line]).encode()) > AGY_INPUT_PART_BYTES:
@@ -176,7 +225,7 @@ def staged_context(request, directory, *, write=True):
     if write:
         atomic_json_write(folder / 'manifest.json', {'schema_version': 2, 'line_count': len(rows), 'files': files})
     return _text(settings, index, 'The lines are in these files. Read every file completely with view_file before writing, in parallel; '
-                 'if one is cut, read the missing range. Open no other text file.\n' + _line(files))
+                 'if one is cut, read the missing range. Open no other text file.\n' + _line(_by_folder(file['path'] for file in files)))
 
 
 def instructions(request):
@@ -192,7 +241,10 @@ def instructions(request):
     }.get(request.phase, 'Write clear notes a student can study from.')
     rules = [
         'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: open only the files and images named below, run no program, use no skills, write no second draft.',
-        ('Finish by calling the finish tool with the JSON object. Do not write the answer anywhere else first.' if request.requested.provider == 'agy'
+        ('Open every source file and every preview sheet together, in one step; then, together, every slide image you need. '
+         'Then reply with the whole lesson as one JSON object that matches this schema: nothing before its first { or after its last }, no code fence. '
+         'In JSON every backslash of LaTeX is written twice, and a quote inside a text is \\". SCHEMA: ' + json.dumps(answer_schema(), separators=(',', ':'))
+         if request.requested.provider == 'agy'
          else 'Return one JSON object that matches the schema.'),
         '',
         'SOURCES',
@@ -207,8 +259,9 @@ def instructions(request):
         '',
         'WHAT TO RETURN',
         'lessons: one entry for each id in settings.lessons, in that order, with title and blocks. The blocks are the whole lesson, in reading order.',
-        'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, number, comparison and warning, also when no slide shows it or when the professor '
-        'reviews an earlier topic. The length follows the content; skip only greetings, logistics and digressions.',
+        'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, comparison and warning, also when no slide shows it or when the professor '
+        'reviews an earlier topic. Keep every threshold, number, rule of choice and final decision the lecturer states, together with its reason. Write out every formula printed on the slides you explain, '
+        'and say how each metric you report is calculated. The length follows the content: skip only greetings, logistics and talk that has nothing to do with the subject.',
         'Give every paragraph, bullets, table, formula and qa block its evidence_ids: the ids, exactly as written in SOURCES, of what that passage explains. Consecutive ids can be a range such as T012-T018. '
         'Cite a slide where you explain it, together with the speech about it: the program reads from these citations which slides are done, and labels a passage that cites slides alone as something the professor did not say. Never write ids in the text.',
         ('slides_not_explained: every other slide, as ids or ranges: not reached, skipped, only announced, covers and dividers. They stay for the next lesson, so do not write passages to cover them. '
@@ -227,7 +280,7 @@ def instructions(request):
         '',
         'HOW TO WRITE',
         *filter(None, _editorial_instructions(style, str(request.course.get('languages', {}).get('notes', 'en')))),
-        'The document title is added separately. Tables have rows of text with the same number of cells; never fill a cell you cannot read. Every important formula is a formula block; variables and short formulas in the text go between $ signs, plain numbers do not. '
+        'The document title is added separately. Tables have rows of text with the same number of cells; never fill a cell you cannot read. Every formula is a formula block; variables and short expressions in the text go between $ signs, plain numbers do not. '
         'Use real line breaks, no Markdown tables or code fences. A price such as $1 is ordinary text.',
         'Check the arithmetic: totals, ratios, percentages, and the denominator of every rate you name (precision counts the predicted positives, the false-positive rate the actual negatives); the dimensions of a matrix product. If the source contradicts itself, say so instead of repeating it as correct.',
         'Follow the lecture order. Explain definitions, assumptions, examples and calculations next to the concept they clarify, each once.',

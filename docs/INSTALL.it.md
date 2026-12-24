@@ -17,10 +17,12 @@
 
 Non servono Python, Homebrew o Xcode.
 
+Per Windows 11 non c'è ancora una versione pubblica. [Che cosa resta da provare](https://github.com/gabrizanni/mynotes/blob/main/windows/PARITY.md) (in inglese)
+
 ## Prima installazione
 
 1. Scarica il `.dmg` da [Releases](https://github.com/gabrizanni/mynotes/releases).
-2. Aprilo e trascina **MyNotes Desktop** in **Applicazioni**.
+2. Aprilo e trascina **MyNotes** in **Applicazioni**.
 3. Aprilo da lì. Se macOS lo blocca, leggi sotto.
 4. Scegli la lingua e l'assistente. **Continua** avvia il download; intanto rispondi alle altre
    domande. MyNotes installa il suo Python privato, il registratore, il modello vocale e
@@ -48,14 +50,17 @@ solo: lo conferma la prima risposta. L'assistente si può cambiare nelle **Impos
 ## Aggiornare dalla 0.4
 
 1. Finisci le registrazioni in corso e chiudi la vecchia MyNotes.
-2. Trascina la nuova **MyNotes Desktop** in **Applicazioni** e aprila.
+2. Trascina la nuova **MyNotes** in **Applicazioni**. Se il Mac lo chiede, scegli **Sostituisci**:
+   il tuo lavoro non è dentro l'app. Poi aprila.
 3. Ti dice quale versione ha trovato e quale le serve. Premi **Aggiorna ora** e lascia aperta la
    finestra.
 
 Corsi, lezioni, registrazioni, Word e assistente scelto restano come sono. Un aggiornamento non
 ferma mai una registrazione: se ce n'è una in corso chiede di riprovare dopo. Se si interrompe,
-resta in uso la versione che avevi finché la nuova non ha superato i controlli. La vecchia app
-**MyNotes** non serve più; il tuo lavoro non è lì dentro.
+resta in uso la versione che avevi finché la nuova non ha superato i controlli.
+
+Una vecchia app in un'altra cartella resta lì: MyNotes la nomina e la mostra nel Finder. Spostala
+nel Cestino, altrimenti puoi aprirla per sbaglio: ti proporrebbe di rimettere la sua versione.
 
 ## Se qualcosa non funziona
 

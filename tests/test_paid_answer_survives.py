@@ -244,5 +244,5 @@ def test_the_same_paragraph_written_many_times_appears_once(lessons):
         blocks[index:index] = [dict(blocks[index]) for _ in range(3)]
         repeat.text = blocks[index]['text']
     result = done(lessons(IntegratedWriter(repeat), lesson_numbers=[1], provider='codex'))
-    assert text(result['delivery']['files'][0]['path']).count(repeat.text) == 1
+    assert text(result['delivery']['files'][0]['path']).count(repeat.text.replace('slide S001', 'slide 1')) == 1
 

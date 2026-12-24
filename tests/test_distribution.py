@@ -37,3 +37,37 @@ def test_installer_is_versioned_and_never_downloads_models() -> None:
     assert "uv export" in installer and "--locked" in installer
     assert "MyNotes managed launcher" in installer
     assert "AI/speech model downloads: none" in installer
+
+
+def test_the_app_and_the_engine_are_one_version_with_one_name() -> None:
+    """The app offers an update by comparing versions, and the student reads one name and one number."""
+    import json
+    import tomllib
+    from mynotes import __version__
+    app = ROOT / "desktop"
+    config = json.loads((app / "src-tauri/tauri.conf.json").read_text())
+    assert config["productName"] == "MyNotes"
+    from mynotes.onboarding import APP_IDENTIFIER
+    assert config["identifier"] == APP_IDENTIFIER == "io.github.gabrizanni.mynotes.desktop"  # Settings and permissions belong to it.
+    assert config["version"] == "../package.json"
+    lock = json.loads((app / "package-lock.json").read_text())
+    crates = tomllib.loads((app / "src-tauri/Cargo.lock").read_text())["package"]
+    assert {
+        "pyproject.toml": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
+        "desktop/package.json": json.loads((app / "package.json").read_text())["version"],
+        "desktop/package-lock.json": lock["version"],
+        "desktop/package-lock.json, packages": lock["packages"][""]["version"],
+        "desktop/src-tauri/Cargo.toml": tomllib.loads((app / "src-tauri/Cargo.toml").read_text())["package"]["version"],
+        "desktop/src-tauri/Cargo.lock": next(crate["version"] for crate in crates if crate["name"] == "mynotes-desktop"),
+    } == dict.fromkeys(["pyproject.toml", "desktop/package.json", "desktop/package-lock.json", "desktop/package-lock.json, packages",
+                        "desktop/src-tauri/Cargo.toml", "desktop/src-tauri/Cargo.lock"], __version__)
+
+
+def test_on_windows_the_app_is_not_installed_among_the_students_work() -> None:
+    """Tauri's own installers would use %LOCALAPPDATA%\\<product name>, the folder of settings, recordings and lessons:
+    Windows has only the one of windows/setup, which removes the folders it installs."""
+    import json
+    config = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())
+    assert not {"all", "msi", "nsis"} & set(config["bundle"]["targets"])
+    installer = (ROOT / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
+    assert "DefaultDirName={localappdata}\\Programs\\MyNotes\n" in installer and "DisableDirPage=yes" in installer

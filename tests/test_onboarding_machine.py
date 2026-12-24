@@ -151,6 +151,16 @@ def test_setup_launch_propagates_selected_provider_to_native(machine, monkeypatc
     assert f"MYNOTES_WORKSPACE={machine.root}" in calls[-1]
 
 
+def test_setup_never_opens_the_app_of_0_4(machine, monkeypatch):
+    """Its name is MyNotes too, and it would offer to put its own engine back."""
+    calls = []
+    monkeypatch.setattr(onboarding, "is_linux", lambda: False)
+    monkeypatch.delenv("MYNOTES_SETUP_APP", raising=False)
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    assert onboarding.setup_cli(machine) == 0
+    assert calls[-1][:3] == ["open", "-b", "io.github.gabrizanni.mynotes.desktop"]
+
+
 def test_setup_from_the_terminal_of_linux_says_what_to_do(machine, monkeypatch):
     """`open -a MyNotes` exists only on a Mac: `mynotes`, the first time, answered that it could not find «open»."""
     from mynotes.refusals import told

@@ -1,4 +1,4 @@
-# MyNotes Desktop
+# The MyNotes app (`desktop/`)
 
 A calm, button-driven window for MyNotes: record lectures, transcribe them on this computer and
 grow one Word handout per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
@@ -7,9 +7,14 @@ grow one Word handout per course, without a terminal. Tauri 2 shell, React 19 + 
 > Status: this is the app of MyNotes 0.5.0. On the Mac it is the only one, delivered in the DMG that
 > `scripts/build_dmg.py` makes with the whole engine inside. Inside the app the screens talk to the
 > real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it is built
-> from source. On Windows CI builds the bundle and nobody has used it yet: what needs Windows itself
-> is listed under "Proved where". The identifier `io.github.gabrizanni.mynotes.desktop` is
-> provisional, awaiting the maintainer's approval.
+> from source. On Windows it comes with its engine in one installer (`windows/setup/MyNotes.iss`),
+> not public yet: what is still to be tried on a real computer is in
+> [`windows/PARITY.md`](../windows/PARITY.md).
+>
+> The app is called MyNotes and has the version of the engine (`package.json`; a test compares them).
+> Two names keep `desktop` on purpose: the identifier `io.github.gabrizanni.mynotes.desktop`, to
+> which settings and permissions belong, and the program `mynotes-desktop`, because `mynotes` is the
+> command of the engine.
 
 Product and UX spec: [`docs/UX-SPEC.md`](docs/UX-SPEC.md).
 
@@ -45,7 +50,7 @@ CLIs and `uv` are found when the app is launched from a dock or launcher). It lo
 | --- | --- |
 | `MYNOTES_DESKTOP_PYTHON` | this interpreter: `<python> -I -X utf8 -m mynotes serve --stdio` |
 | `MYNOTES_DESKTOP_REPO` | a source checkout: `uv run --project <repo> mynotes serve --stdio` |
-| (none) | the installed runtime: `~/.local/share/mynotes/app/current/venv/bin/python` on Linux, `~/Library/Application Support/MyNotes/…` on macOS; on Windows `runtime\python.exe` next to or above this app, then the one MyNotes for Windows installs, `%LOCALAPPDATA%\Programs\MyNotes\runtime\python.exe` (`windows/setup/MyNotes.iss`). `MYNOTES_HOME` overrides the macOS and Linux runtime home |
+| (none) | the installed runtime: `~/.local/share/mynotes/app/current/venv/bin/python` on Linux, `~/Library/Application Support/MyNotes/…` on macOS; on Windows `runtime\python.exe` beside the folder of this app or in it, then the installed one, `%LOCALAPPDATA%\Programs\MyNotes\runtime\python.exe` (`windows/setup/MyNotes.iss`). `MYNOTES_HOME` overrides the macOS and Linux runtime home |
 
 A variable that points nowhere is an error, never a silent fallback. The backend resolves its
 workspace as the CLI does (`MYNOTES_WORKSPACE`, then the default). Without a runtime the supervisor
@@ -97,16 +102,20 @@ run), which an empty fixture workspace cannot produce.
 ### Build the installers
 
 The package for students on a Mac is made by `uv run python scripts/build_dmg.py`, from the root of
-the repository: it puts the engine inside the app. The bundles below have the app alone, so they
-need a MyNotes that is already installed or `MYNOTES_DESKTOP_PAYLOAD`.
+the repository: it puts the engine inside the app. The one for Windows is made on Windows by
+`windows/setup/build_candidate.py`, which builds this app and puts it beside the engine; CI
+(`.github/workflows/windows-candidate.yml`) installs, updates and uninstalls it. The bundles below
+have the app alone, so they need a MyNotes that is already installed or `MYNOTES_DESKTOP_PAYLOAD`.
 
 ```sh
 npm run tauri build -- --bundles deb        # or appimage; Linux
 npm run tauri build -- --bundles dmg        # macOS (APPLE_SIGNING_IDENTITY=- for an ad-hoc signature)
-npm run tauri build -- --bundles msi,nsis   # Windows
 ```
 
-CI (`.github/workflows/desktop.yml`) builds all three unsigned, with SHA-256 files, and runs a
+Tauri's own Windows installers (`msi`, `nsis`) are left out on purpose: they have no engine, and
+NSIS would install into `%LOCALAPPDATA%\MyNotes`, the folder of the student's work.
+
+CI (`.github/workflows/desktop.yml`) builds these bundles unsigned, with SHA-256 files, and runs a
 real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/wdio/smoke.ts`).
 
 ### Desktop integration
@@ -201,10 +210,10 @@ or filesystem permission; `open_path`/`reveal_path`/`audio_source` validate path
 first (`paths.rs`), `open_external`/`open_system_settings` check their target
 (`external.rs`), and `capabilities/` grants each window only its commands.
 
-**Proved where.** The Rust and TypeScript tests run on every platform in CI; behaviour that
-needs Windows itself (a job outliving the app through the job objects, the Inno Setup
-runtime lookup on a real install, the settings URLs) is covered by tests of the flags, paths
-and targets, not by a run on Windows.
+**Proved where.** The Rust and TypeScript tests run on Linux in CI. On Windows CI installs the app,
+starts it (`--self-check`, then its window) and checks that it reaches its engine and that an update
+waits for it. A job outliving the app through the job objects, notifications and the settings URLs
+are covered by tests of the flags and targets, not by a run on Windows.
 
 ## Add a screen
 

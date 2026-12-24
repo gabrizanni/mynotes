@@ -1,12 +1,13 @@
-import { FilePen, FolderOpen } from "lucide-react";
+import { FileAudio, FilePen, FolderOpen } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { Button, EmptyState, PageHeader, StatusChip, TabNav, Table, type TableColumn } from "../../components";
+import { Banner, Button, EmptyState, PageHeader, StatusChip, TabNav, Table, type TableColumn } from "../../components";
 import { useI18n } from "../../i18n";
 import { courseRevision } from "../../rpc/courses";
 import { COURSE_TABS, routeToHash, useActions, type Route } from "../../state";
 import { GenerateSheet } from "../lesson";
 import type { Chip } from "../lesson/model";
+import { requestImport } from "../library/importRequest";
 import { courseLessons, courseList, courseRecord, nextLessonOf, type LessonRow } from "./model";
 import { FilesTab } from "./FilesTab";
 import { NotesTab } from "./NotesTab";
@@ -29,7 +30,13 @@ export function CoursePage({ route }: { route: Extract<Route, { name: "course" }
     return (
       <>
         <PageHeader title={route.code} />
-        {courses.ready && (
+        {courses.failed ? (
+          <Banner tone="danger" action={{ label: t.common.retry, onSelect: () => void actions.config.refresh() }}>
+            {t.courses.list.loadError}
+          </Banner>
+        ) : input.config === null ? (
+          <div className={styles.skeletonPanel} aria-busy="true" aria-label={t.common.loading} />
+        ) : (
           <EmptyState
             icon={FolderOpen}
             title={t.courses.workspace.notFound}
@@ -73,6 +80,7 @@ const chipCell = (chip: Chip | null) => (chip ? <StatusChip kind={chip.kind} sta
 function LessonsTab({ code, name, rows }: { code: string; name: string; rows: readonly LessonRow[] }) {
   const { t, format } = useI18n();
   const l = t.courses.lessons;
+  const actions = useActions();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [sheet, setSheet] = useState(false);
   const chosen = rows.filter((row) => selected.has(row.id)).sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
@@ -86,7 +94,24 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
     needing("confirm") > 0 && l.toConfirm(needing("confirm")),
   ].filter((line) => line !== false);
 
-  if (rows.length === 0) return <EmptyState icon={FilePen} title={l.empty} align="start" />;
+  if (rows.length === 0) {
+    const importOne = () => {
+      requestImport();
+      actions.ui.navigate({ name: "library", course: null, q: "", unassigned: false });
+    };
+    return (
+      <EmptyState
+        icon={FileAudio}
+        title={l.empty}
+        align="start"
+        action={
+          <Button variant="soft" onClick={importOne}>
+            {t.today.empty.action}
+          </Button>
+        }
+      />
+    );
+  }
 
   const columns: TableColumn<LessonRow>[] = [
     {

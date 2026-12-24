@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+from swift_modules import module_cache
 
 pytestmark = pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc'), reason='macOS Swift compiler required')
 
@@ -33,7 +34,7 @@ print("PASS")
 ''')
     binary=tmp_path/'recording-decoder'
     source=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup/CaptureDashboard.swift'
-    build=subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'module-cache'),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    build=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert build.returncode==0,build.stderr
     run=subprocess.run([str(binary),str(fixture)],capture_output=True,text=True)
     assert run.returncode==0,run.stderr

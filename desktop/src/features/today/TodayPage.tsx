@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { useNow } from "../../app/useNow";
 import { Banner, PageHeader } from "../../components";
@@ -10,8 +10,10 @@ import { shallowEqual, useActions, useAppState, type AppState } from "../../stat
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { assistantName } from "../lesson/platform";
+import { requestImport } from "../library/importRequest";
+import { openSystemSettings } from "../onboarding/platform";
 import { FinishSetup } from "./FinishSetup";
-import { deriveToday, type HeroAction } from "./model";
+import { deriveToday, type FixProblem, type HeroAction } from "./model";
 import { NeedsYou } from "./NeedsYou";
 import { TodayHero } from "./TodayHero";
 import { TodayNotesList } from "./TodayNotesList";
@@ -47,6 +49,25 @@ export function TodayPage() {
     [input.dashboard, input.queue, input.library, input.config, jobs, now],
   );
 
+  const [fixing, setFixing] = useState(false);
+  /** Does what the button says, here: nobody is sent to look for it in the settings. */
+  const fix = useCallback(
+    async (problem: FixProblem) => {
+      if (problem === "microphone") {
+        if (!(await openSystemSettings("microphone"))) actions.ui.toast({ message: t.onboarding.microphone.settingsOutsideApp, tone: "neutral" });
+        return;
+      }
+      const restart = problem === "recorderStopped";
+      setFixing(true);
+      const result = restart ? await actions.capture.setEnabled(true) : await actions.capture.recoverAudio();
+      await actions.capture.refresh();
+      setFixing(false);
+      if (result.ok) actions.ui.toast({ message: restart ? t.today.action.restarted : t.settings.recording.recoverStarted, tone: "neutral" });
+      else actions.ui.toast({ message: why(result, restart ? t.today.action.restartFailed : t.today.action.recoverFailed), tone: "danger" });
+    },
+    [actions, t, why],
+  );
+
   const onAction = useCallback(
     (action: HeroAction) => {
       switch (action.kind) {
@@ -54,8 +75,7 @@ export function TodayPage() {
           void stopRecording();
           return;
         case "fix":
-          // TODO(settings agent): call the OS privacy pane / capture restart from Settings › Recording.
-          actions.ui.navigate({ name: "settings", section: "recording" });
+          void fix(action.problem);
           return;
         case "review":
         case "generate":
@@ -71,7 +91,7 @@ export function TodayPage() {
         }
       }
     },
-    [actions, t, format, why],
+    [actions, t, format, why, fix, stopRecording],
   );
 
   const header = <PageHeader title={t.today.title} subtitle={format.dayLong(now)} />;
@@ -99,7 +119,7 @@ export function TodayPage() {
     <>
       {header}
       <div className={styles.page}>
-        <TodayHero hero={model.hero} now={now} busy={input.pending !== null} onAction={onAction} />
+        <TodayHero hero={model.hero} now={now} busy={fixing || input.pending !== null} onAction={onAction} />
         <div className={cx(styles.grid, !hasAside && styles.single)}>
           <div className={styles.column}>
             <TodayNotesList items={model.notes} now={now} />
@@ -107,7 +127,10 @@ export function TodayPage() {
             <TodayTimeline
               lessons={model.lessons}
               now={now}
-              onImport={() => actions.ui.navigate({ name: "library", course: null, q: "", unassigned: false })}
+              onImport={() => {
+                requestImport();
+                actions.ui.navigate({ name: "library", course: null, q: "", unassigned: false });
+              }}
             />
           </div>
           {hasAside && (

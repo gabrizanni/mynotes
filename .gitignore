@@ -55,7 +55,7 @@ workspace/
 /evidence/
 /local-recovery/
 
-# MyNotes Desktop (Tauri) build, dependency and screenshot outputs
+# The app in desktop/ (Tauri) build, dependency and screenshot outputs
 /desktop/node_modules/
 /desktop/dist/
 /desktop/src-tauri/target/

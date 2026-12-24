@@ -67,8 +67,10 @@ def cli(env: dict, *arguments: str) -> subprocess.CompletedProcess:
 
 
 class Client:
-    def __init__(self, workspace: Path, env: dict) -> None:
-        self.process = subprocess.Popen([sys.executable, "-m", "mynotes", "serve", "--stdio", "--workspace", str(workspace)],
+    def __init__(self, workspace: Path, env: dict, *, first: str = "") -> None:
+        """`first` is Python for that process to run before it serves, for example to shorten an interval."""
+        program = ["-c", f"{first}\nfrom mynotes.cli import main\nraise SystemExit(main())"] if first else ["-m", "mynotes"]
+        self.process = subprocess.Popen([sys.executable, *program, "serve", "--stdio", "--workspace", str(workspace)],
                                         env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.responses: dict = {}
         self.notifications: list[dict] = []

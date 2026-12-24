@@ -4,11 +4,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- The sleep events are the only Windows part of the worker: they compile here and are not exercised. -->
+    <!-- The sleep events are the only Windows part of the worker: the tests call what they would call. -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Everything but Audio.cs: Program.cs supplies a microphone that can be lost on purpose. -->
+    <!-- Everything but Audio.cs and Power.cs: Program.cs supplies a microphone that can be lost on purpose
+         and counts the requests to stay awake. -->
     <Compile Include="../Contracts.cs" Link="Contracts.cs" />
     <Compile Include="../Worker.cs" Link="Worker.cs" />
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.0" />

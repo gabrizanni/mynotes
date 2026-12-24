@@ -51,6 +51,7 @@ export type StopKind =
   | "slept"
   | "unavailable"
   | "timeout"
+  | "endless"
   | "agentError"
   | "cancelled"
   | "interrupted"
@@ -58,6 +59,7 @@ export type StopKind =
   | "earlierAnswer"
   | "noLesson"
   | "filesChanged"
+  | "olderVersion"
   | "wordFailed"
   | "wordMissing"
   | "wordUnreadable"
@@ -155,12 +157,14 @@ const STOPS: Record<string, StopSpec> = {
   computer_slept: { kind: "slept", status: "PAUSED_SLEEP" },
   agent_unavailable: { kind: "unavailable", status: "STOPPED", fix: "settings" },
   agent_timeout: { kind: "timeout", status: "STOPPED" },
+  answer_endless: { kind: "endless", status: "STOPPED", others: ["settings"] },
   agent_error: { kind: "agentError", status: "STOPPED" },
   interrupted: { kind: "interrupted", status: "STOPPED" },
   no_answer: { kind: "noAnswer", status: "STOPPED" },
   earlier_answer: { kind: "earlierAnswer", status: "STOPPED", others: ["rewrite"] },
   no_lesson_in_answer: { kind: "noLesson", status: "STOPPED" },
   files_changed: { kind: "filesChanged", status: "STOPPED" },
+  older_version: { kind: "olderVersion", status: "STOPPED" },
   word_failed: { kind: "wordFailed", status: "STOPPED" },
   course_word_missing: { kind: "wordMissing", status: "COURSE_WORD_MISSING", others: ["findWord"] },
   course_word_unreadable: { kind: "wordUnreadable", status: "STOPPED" },

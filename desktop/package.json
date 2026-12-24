@@ -1,8 +1,8 @@
 {
   "name": "mynotes-desktop",
   "private": true,
-  "version": "0.1.0",
-  "description": "MyNotes Desktop: a calm, button-driven window for MyNotes (Tauri 2 + React).",
+  "version": "0.5.0",
+  "description": "MyNotes: a calm, button-driven window for MyNotes (Tauri 2 + React).",
   "license": "MIT",
   "type": "module",
   "engines": {

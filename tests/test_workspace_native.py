@@ -7,6 +7,7 @@ import sys
 import pytest
 from mynotes import capture, capture_dashboard
 from test_capture import store, event
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS compiler required')
 
@@ -70,7 +71,7 @@ precondition(pending.review.map(\.id) == [saved.id])
 ''')
     binary = tmp_path / "activity"
     build = subprocess.run(
-        ["swiftc", "-module-cache-path", str(tmp_path / "cache"), str(source / "CaptureDashboard.swift"),
+        ["swiftc", "-module-cache-path", module_cache(), str(source / "CaptureDashboard.swift"),
          str(source / "WorkspaceModels.swift"), str(driver), "-o", str(binary)],
         capture_output=True, text=True,
     )
@@ -144,7 +145,7 @@ precondition(clock.clock(CaptureDates.read("2026-10-30T09:00:00Z")!)=="10:00")
 print("PASS")
 ''')
     root=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup';binary=tmp_path/'checks'
-    result=subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'cache'),str(root/'CaptureDashboard.swift'),str(root/'WorkspaceModels.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    result=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(root/'CaptureDashboard.swift'),str(root/'WorkspaceModels.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     result=subprocess.run([str(binary),str(fixture)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
@@ -189,7 +190,7 @@ print("PASS projection_50_ms", elapsed * 1000)
 ''')
     source = Path(__file__).parents[1] / 'setup/Sources/MyNotesSetup'
     binary = tmp_path / 'performance'
-    built = subprocess.run(['swiftc', '-O', '-module-cache-path', str(tmp_path / 'cache'),
+    built = subprocess.run(['swiftc', '-O', '-module-cache-path', module_cache(),
                             str(source / 'CaptureDashboard.swift'), str(source / 'WorkspaceModels.swift'),
                             str(driver), '-o', str(binary)], capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
@@ -221,7 +222,7 @@ precondition(lessons[0].hasContent)
 print("PASS")
 ''')
     binary=tmp_path/'registry-projection'
-    result=subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'cache'),str(source/'CaptureDashboard.swift'),str(source/'WorkspaceModels.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    result=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source/'CaptureDashboard.swift'),str(source/'WorkspaceModels.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     result=subprocess.run([str(binary),str(fixture)],capture_output=True,text=True,timeout=15)
     assert result.returncode==0,result.stderr
@@ -255,7 +256,7 @@ precondition(sparse.allSatisfy { $0.span == $0.columnCount })
 print("PASS")
 ''')
     binary=tmp_path/'layout'
-    result=subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'cache'),str(source/'CaptureDashboard.swift'),str(source/'WorkspaceModels.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    result=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source/'CaptureDashboard.swift'),str(source/'WorkspaceModels.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     result=subprocess.run([str(binary),str(fixture)],capture_output=True,text=True,timeout=15)
     assert result.returncode==0,result.stderr
