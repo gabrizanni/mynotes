@@ -473,7 +473,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         undoLastUpdate({ rpc, actions, t, course: courseCode });
         return;
       case "openWord":
-        openWord(courseWord(courseCode, { library, config }));
+        openWord(courseWord(courseCode, { library, config, jobs: job ? [job] : [] }));
         return;
       case "viewWarnings":
         setListOpen((value) => !value);

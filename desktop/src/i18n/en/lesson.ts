@@ -18,6 +18,7 @@ export const lesson = {
   openFullText: "Open full TXT",
   lessonsLabel,
   notFound: "This lesson isn't in your library.",
+  onlyNotes: "The notes of this lesson are in the course Word.",
   notFoundAction: "Open Library",
   loadError: "This lesson couldn't load. Your files are safe.",
   statusLabel: "Lesson status",

@@ -405,6 +405,8 @@ export const jobSchema = z.looseObject({
   exitCode: optNum,
   /** The course Word a notes run left for approval; for a `publish` job, the one it was given. */
   candidate: optStr,
+  /** The course Word the run put its notes in; none while they wait for approval. */
+  word: optStr,
   result: z.looseObject({ status: str }).nullable().optional(),
 });
 

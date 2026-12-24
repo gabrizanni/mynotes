@@ -128,6 +128,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   };
 
   if (!lesson) {
+    // Written from a TXT with no library folder: there is no lesson to show, but there is a Word.
+    const written = jobs.find((job) => job.word && (job.lectureIds ?? []).includes(route.id));
     const loading = input.libraryLoad.status === "loading" || input.libraryLoad.status === "idle";
     return (
       <>
@@ -140,6 +142,16 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
           <div className={styles.skeleton} aria-busy="true" aria-label={t.common.loading}>
             <div className={styles.skeletonBlock} />
           </div>
+        ) : written ? (
+          <EmptyState
+            icon={FileText}
+            title={t.lesson.onlyNotes}
+            action={
+              <Button variant="primary" icon={FileText} onClick={() => openWord({ path: written.word ?? null, missing: false })}>
+                {t.courses.openInWord}
+              </Button>
+            }
+          />
         ) : (
           <EmptyState
             icon={LibraryBig}

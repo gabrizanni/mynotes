@@ -20,6 +20,7 @@ export const lesson: Messages["lesson"] = {
   openFullText: "Apri il TXT completo",
   lessonsLabel,
   notFound: "Questa lezione non è nella tua raccolta.",
+  onlyNotes: "Gli appunti di questa lezione sono nel Word del corso.",
   notFoundAction: "Apri la Raccolta",
   loadError: "La lezione non si è caricata. I tuoi file sono al sicuro.",
   statusLabel: "Stato della lezione",

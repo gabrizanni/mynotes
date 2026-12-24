@@ -85,6 +85,22 @@ describe("notes written anywhere", () => {
     expect(await live("TRANSCRIBING")).toMatchObject([{ running: true, chip: { kind: "transcription", status: "RUNNING" } }]);
   });
 
+  it("can be opened when they came from a TXT that no list of the library has", async () => {
+    const written = (finishedAt: string) => ({
+      "job.list": {
+        jobs: [
+          {
+            id: "j1", method: "lesson.process", params: { lectureId: "MICRO-L01", transcript: "/srv/lesson.txt" }, state: "COMPLETED", startedAt: 1, finishedAt: Date.parse(finishedAt) / 1000, exitCode: 0,
+            result: { exitCode: 0, data: { status: "COMPLETED", notes: { status: "COMPLETED", publication: { status: "PUBLISHED", output: "/srv/MICRO.docx" } } } },
+          },
+        ],
+      },
+    });
+    const model = await withStat7({ in_course_word: false }, { fixtures: written("2026-11-26T09:41:00Z") });
+    expect(model.notes).toMatchObject([{ id: "MICRO-L01", running: false, chip: { kind: "notes", status: "COMPLETED" }, word: { path: "/srv/MICRO.docx", missing: false } }]);
+    expect((await withStat7({ in_course_word: false }, { fixtures: written("2026-11-25T08:00:00Z") })).notes).toEqual([]);
+  });
+
   it("leave Today after a day", async () => {
     expect((await withStat7({ ...inWord, notes_updated_at: "2026-11-25T08:00:00Z" })).notes).toEqual([]);
   });

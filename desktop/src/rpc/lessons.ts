@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { CaptureEvent, Config, Library, LibraryLesson, LibraryRecording } from "./schema";
+import type { CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -54,8 +54,11 @@ export interface CourseWord {
   readonly missing: boolean;
 }
 
-/** The course Word, the same for every screen: where the engine finds its newest notes, else the file the course is linked to. */
-export function courseWord(code: string | null, source: { readonly library: Library | null; readonly config: Config | null }): CourseWord {
+/**
+ * The course Word, the same for every screen: where the engine finds its newest notes, else where a
+ * job of this app put them, else the file the course is linked to.
+ */
+export function courseWord(code: string | null, source: { readonly library: Library | null; readonly config: Config | null; readonly jobs: readonly Job[] }): CourseWord {
   const written = (source.library?.lessons ?? [])
     .filter((lesson) => lesson.course === code)
     .flatMap((lesson) => publishedNotes(lesson) ?? [])
@@ -65,8 +68,11 @@ export function courseWord(code: string | null, source: { readonly library: Libr
     const path = written.find((notes) => notes.word !== null)?.word ?? null;
     return { path, missing: path === null };
   }
+  const own = source.jobs
+    .filter((job) => job.courseCode === code && job.word)
+    .sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
   const files = source.config?.courses?.find((course) => course.code === code)?.files;
-  return { path: files?.handout || null, missing: false };
+  return { path: own?.word ?? (files?.handout || null), missing: false };
 }
 
 /** The library's lesson for a calendar event, removed ones left out. */

@@ -436,3 +436,12 @@ it("shows the recording under the name its file had", async () => {
   expect(screen.getByText("Lesson seven.m4a")).toBeTruthy();
   expect(document.body.textContent).not.toContain("13ae1298c1e4");
 });
+
+it("opens the Word of a lesson written from a TXT, which the library does not list", async () => {
+  const data = { status: "COMPLETED", notes: { status: "COMPLETED", publication: { status: "PUBLISHED", output: "/srv/Words/Marketing.docx" } } };
+  const job = { id: "j1", method: "lesson.process", params: { lectureId: "MKT-L01" }, state: "COMPLETED", startedAt: 1, finishedAt: 2, exitCode: 0, result: { exitCode: 0, data } };
+  const { app, user } = await openLesson("MKT-L01", "generate", undefined, { fixtures: { "job.list": { jobs: [job] } } });
+  expect(screen.getByText("The notes of this lesson are in the course Word.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Open in Word" }));
+  await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("Marketing.docx")]));
+});

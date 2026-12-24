@@ -355,12 +355,20 @@ export function deriveToday(input: TodayInput): TodayModel {
   const writing = notesJobs
     .filter((job) => job.state === "running")
     .flatMap((job) => (job.lectureIds ?? []).map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: true, updatedAt: null, word: { path: null, missing: false } })));
+  // Written from a TXT with no library folder: in the Word, and in no list of the library.
+  const listed = new Set((library?.lessons ?? []).map(lectureIdOfLesson));
+  const unlisted = [...notesByLecture].flatMap(([id, job]): TodayNotes[] => {
+    const at = backendDate(job.finishedAt);
+    if (listed.has(id) || !job.word || !at || nowMs - at.getTime() > FRESH_NOTES_MS) return [];
+    return [{ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: false, updatedAt: at, word: { path: job.word, missing: false } }];
+  });
   const added = [...notesOf]
     .flatMap(([lesson, notes]): TodayNotes[] => {
       const age = notes.updatedAt ? nowMs - notes.updatedAt.getTime() : Number.POSITIVE_INFINITY;
       if (!notes.inWord || notes.job?.state === "running" || age > FRESH_NOTES_MS) return [];
       return [{ id: lectureIdOfLesson(lesson) ?? lesson.id, lesson: ref(lesson.course, lesson.number, lesson.title), chip: notes.chip, running: false, updatedAt: notes.updatedAt, word: notes.word }];
     })
+    .concat(unlisted)
     .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt))
     .slice(0, FRESH_NOTES_LIMIT);
 
