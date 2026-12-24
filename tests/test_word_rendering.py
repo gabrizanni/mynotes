@@ -338,7 +338,7 @@ def test_nested_emphasis_and_acronyms_in_running_text():
 
 
 def test_products_decimal_commas_roots_and_names_keep_their_meaning():
-    """Four formulas of real lessons that came out broken in the Word."""
+    """Formulas of real lessons that came out broken in the Word."""
     def written(line):
         document = Document()
         _configure_document(document, {}, set_page_layout=True)
@@ -360,3 +360,7 @@ def test_products_decimal_commas_roots_and_names_keep_their_meaning():
     assert len(paragraph._p.xpath(".//m:degHide")) == 1
 
     assert written(r"$\text{drop\_factor}^{2}$")[1] == "drop_factor2"
+
+    paragraph, shown = written(r"$[0{,}1,\, 0{,}2]$ su $16\,777\,216$ parametri")
+    assert "$" not in shown and "\\" not in shown
+    assert len(paragraph._p.xpath(".//m:r[m:rPr/m:nor]")) == 3  # A space in plain math is not shown.

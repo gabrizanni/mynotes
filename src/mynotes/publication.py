@@ -250,7 +250,8 @@ class _FormulaParser:
             if self.position >= len(self.source):
                 raise PublicationError("Dangling formula escape")
             char = self.source[self.position]; self.position += 1
-            return [_math_run(_MATH_SPACES.get(char, char))]
+            # As plain math a space disappears: [0,1, 0,2] became [0,1,0,2].
+            return [_math_run(_MATH_SPACES.get(char, char), normal=char in _MATH_SPACES)]
         name = match.group(0); self.position += len(name)
         if name in _GREEK:
             return [_math_run(_GREEK[name])]
@@ -545,7 +546,7 @@ def _inline_math_tokens(line: str) -> list[str]:
         body = line[content:closing].strip()
         numeric = bool(re.match(r"\d", body))
         next_character = line[closing + len(delimiter):closing + len(delimiter) + 1]
-        mathematics = bool(re.search(r"\\(?:[A-Za-z]+|%)|[+*/=<>^_-]|\{,\}", body))  # 1{,}7x has a decimal comma: no price is written so.
+        mathematics = bool(re.search(r"\\(?:[A-Za-z]+|[%,])|[+*/=<>^_-]|\{,\}", body))  # No price is written 1{,}7 or 16\,777.
         simple = bool(re.fullmatch(r"[\w.,]+|\d[\d\s.,;]*\d", line[content:closing]))
         # Four plain words in a row are a sentence between two dollar signs.
         prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
