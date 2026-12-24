@@ -205,7 +205,7 @@ jobs:
         run: |
           $work = Join-Path $env:LOCALAPPDATA 'MyNotes/workspace/lesson.docx'
           New-Item -ItemType File -Force -Path $work -Value 'my notes' | Out-Null
-          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
           Start-Process $setup -ArgumentList '/S' -Wait
           $app = Join-Path $env:LOCALAPPDATA 'MyNotes Desktop'
           if (!(Test-Path "$app/mynotes-desktop.exe")) { throw "The app is not in $app" }
