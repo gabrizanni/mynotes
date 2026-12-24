@@ -119,6 +119,7 @@ function LessonForm({ editing, courses, zone, now, busy, error, onClose, onSubmi
           <div className={styles.formRow}>
             <Select
               label={d.course}
+              data-autofocus
               value={fields.course}
               onChange={(event) => set("course")(event.target.value)}
               options={[...courses.map((course) => ({ value: course.code, label: course.name })), { value: "", label: d.noCourse }]}
@@ -135,7 +136,7 @@ function LessonForm({ editing, courses, zone, now, busy, error, onClose, onSubmi
             />
           </div>
         )}
-        <TextField label={d.lessonTitle} optional hint={d.lessonTitleHint} value={fields.title} maxLength={300} onChange={(event) => set("title")(event.target.value)} />
+        <TextField label={d.lessonTitle} data-autofocus={editing ? true : undefined} optional hint={d.lessonTitleHint} value={fields.title} maxLength={300} onChange={(event) => set("title")(event.target.value)} />
         <div className={styles.formTimes}>
           <TextField label={d.day} type="date" value={fields.day} required onChange={(event) => set("day")(event.target.value)} />
           <TextField

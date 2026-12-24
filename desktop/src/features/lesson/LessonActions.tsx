@@ -186,7 +186,7 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
           </>
         ) : (
           <>
-            <TextField label={e.name} value={draft.title} maxLength={300} onChange={(event) => change({ title: event.target.value })} />
+            <TextField label={e.name} data-autofocus value={draft.title} maxLength={300} onChange={(event) => change({ title: event.target.value })} />
             <Select
               label={e.course}
               value={draft.course}
