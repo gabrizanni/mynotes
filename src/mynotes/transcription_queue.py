@@ -116,7 +116,7 @@ def library(workspace, *, query=None, date=None, course=None):
     course_codes = {c["code"] for c in settings["courses"]}
     runtime = read_json(store.runtime_path, {})
     active_ids = set()
-    if _alive(runtime.get("pid")):
+    if _alive(runtime.get("pid")):  # The recorder, not a transcription.
         sessions = list(runtime.get("sessions") or [])
         if runtime.get("currentSession"):
             sessions.append(runtime["currentSession"])
@@ -175,12 +175,15 @@ def library(workspace, *, query=None, date=None, course=None):
                         verified = item.get('verified_audio') == [audio_stat.st_mtime_ns, audio_stat.st_size] and item.get('audio_sha256') == saved.get('audio_sha256')
                         # Polling only reads metadata. Full audio validation belongs to
                         # explicit sync, import and transcription preparation.
-                        state = "COMPLETED" if verified else "OUTDATED"
+                        # Never verified: it stopped after the text was ready. Trying again only checks and files it.
+                        state = "COMPLETED" if verified else "OUTDATED" if item.get('verified_audio') else "INTERRUPTED"
                         if state == "COMPLETED":
                             if path.with_suffix(".txt").is_file():
                                 item["transcript_text"] = str(path.with_suffix(".txt"))
                             item["transcript_json"] = str(path)
                             item['quality_summary'] = saved.get('quality_summary')
+                        elif state == "INTERRUPTED":
+                            item["warnings"].append(_failure('Worker stopped before completion'))
                         else:
                             item["blocking_reasons"].append({"code": "AUDIO_CHANGED", "message": "L’audio richiede una verifica rispetto alla trascrizione salvata. Verifica la sorgente prima di riutilizzarla."})
                 else:
@@ -195,7 +198,7 @@ def library(workspace, *, query=None, date=None, course=None):
             detail = {"status": "NEEDS_REVIEW", "error": "Lo stato della trascrizione non è leggibile."}
         if state == "NOT_STARTED" and detail.get("status") in {"RUNNING", "FAILED", "INTERRUPTED", "NEEDS_REVIEW", "COMPLETED"}:
             state = detail["status"]
-            if state == "RUNNING" and not _alive(detail.get("pid")):
+            if state == "RUNNING" and not _alive(detail.get("pid"), workspace):
                 state = "INTERRUPTED"
             if state == "COMPLETED":
                 state = "NEEDS_REVIEW"
@@ -236,7 +239,7 @@ def library(workspace, *, query=None, date=None, course=None):
                         item["warnings"] = [w for w in item["warnings"] if w["code"] != "TRANSCRIPTION_FAILED"]
                         item["blocking_reasons"] = [r for r in item["blocking_reasons"] if r["code"] not in {"ASR_RESULT_INVALID", "TRANSCRIPT_INVALID", "TRANSCRIPT_UNREADABLE"}]
                     continue
-                job_state = ("INTERRUPTED" if job["status"] == "RUNNING" else "CANCELLED") if job["status"] in {"RUNNING", "CANCELLING"} and not _alive(job["pid"]) else job["status"]
+                job_state = ("INTERRUPTED" if job["status"] == "RUNNING" else "CANCELLED") if job["status"] in {"RUNNING", "CANCELLING"} and not _alive(job["pid"], workspace) else job["status"]
                 if job_state == 'CANCELLED': job_state = 'NOT_STARTED' 
                 if job_state == "COMPLETED" and job["result"]:
                     result = json.loads(job["result"])
@@ -358,16 +361,43 @@ def _read(path, default):
         return deepcopy(default)
 
 
-def _alive(pid):
+def _alive(pid, workspace=None):
+    """True while that transcription works. After a restart of the computer its process ID can be of any other program:
+    a transcription holds a lock with its number, and a lock cannot be reused. Without that file, of an earlier version
+    or of one that is just starting, the number is all there is."""
     if type(pid) is not int or pid <= 0:
         return False
     try:
         probe_process(pid)
-        return True
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass
+    presence = _presence(workspace, pid) if workspace else None
+    return not presence or not presence.exists() or file_lock.held(presence)
+
+
+def _presence(workspace, pid):
+    return root(workspace) / 'workers' / f'{pid}.lock'
+
+
+@contextmanager
+def present(workspace):
+    """Hold the lock that tells this transcription from another program with the same process ID."""
+    path = _presence(workspace, os.getpid())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+') as lease:
+        try:
+            file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
+        except BlockingIOError:  # Held further up in this same process.
+            yield
+            return
+        try:
+            yield
+        finally:
+            if os.name != 'nt':
+                path.unlink(missing_ok=True)
+            file_lock.flock(lease, file_lock.LOCK_UN)
 
 
 def settings(workspace):
@@ -393,7 +423,7 @@ def status(workspace):
                     result = json.loads(raw_result)
                     job["outputs"] = {key: result[key] for key in ("transcript_json", "transcript_text") if key in result}
                     job['quality_summary'] = result.get('quality_summary')
-                if job['status'] == 'CANCELLING' and not _alive(job['pid']):
+                if job['status'] == 'CANCELLING' and not _alive(job['pid'], workspace):
                     job['status'] = 'CANCELLED'
                 try:
                     detail = _read(asr_directory(workspace, item['recording']) / 'status.json', {})
@@ -403,7 +433,7 @@ def status(workspace):
                 if job["status"] == "RUNNING":
                     if detail.get('job_id') != job['id'] or detail.get('claim_id') != item.get('_claim'):
                         detail = _read(root(workspace) / 'preparation' / job['id'] / 'status.json', {})
-                    if not _alive(job["pid"]): job["status"] = "INTERRUPTED"
+                    if not _alive(job["pid"], workspace): job["status"] = "INTERRUPTED"
                     from .asr_progress import continuous_time
                     owned = (detail.get('job_id') == job['id'] and detail.get('claim_id') == item.get('_claim')
                              and detail.get('pid') == job['pid'])
@@ -750,6 +780,11 @@ def _start_worker(workspace, identifier):
 
 
 def run_job(workspace, identifier, *, engines=None):
+    with present(workspace):
+        return _run_job(workspace, identifier, engines=engines)
+
+
+def _run_job(workspace, identifier, *, engines=None):
     from .asr import ASRBusyError, ASRReviewError, ASRError, ArgmaxEngine, cache_identity, transcribe_audio
     if hasattr(os, "nice"):
         try:
@@ -845,6 +880,9 @@ def run(workspace, *, tick=1):
             file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError:
             return
+        for path in (directory / 'workers').glob('*.lock'):
+            if not file_lock.held(path):
+                path.unlink(missing_ok=True)
         while True:
             for key, (child, job) in list(children.items()):
                 if child.poll() is not None:
@@ -864,7 +902,7 @@ def run(workspace, *, tick=1):
                         child, job = children[row["id"]]
                         if job and child.pid == row["pid"]:
                             job.close()
-                    if not _alive(row['pid']):
+                    if not _alive(row['pid'], workspace):
                         conn.execute('UPDATE jobs SET status=?,pid=NULL,updated=? WHERE id=? AND pid IS ?', ('CANCELLED' if row['status'] == 'CANCELLING' else 'INTERRUPTED', time.time(), row['id'], row['pid']))
             snapshot = status(workspace)
             ready = snapshot["ui_open"] and not snapshot["paused"]
@@ -937,7 +975,7 @@ def change_job(workspace, identifier, action):
             raise ValueError('Lavoro non trovato')
         if action == "cancel" and row["status"] not in {"QUEUED", "RUNNING", "CANCELLING"}:
             return {"status": "OK", "message": "Il tentativo è già terminato."}
-        live = row['pid'] and _alive(row['pid'])
+        live = row['pid'] and _alive(row['pid'], workspace)
         if action == 'remove' and row['status'] == 'CANCELLED':
             return {'status':'OK', 'message':'Registrazione già rimossa dalla coda; audio conservato.'}
         if action == 'remove' and row['status'] != 'QUEUED':
@@ -1163,9 +1201,13 @@ def run_cli(args):
             value.update(status='DEFERRED', message=value.get('archive_error'))
         else:
             with database(ws) as conn:
-                for row in conn.execute('SELECT id,result FROM jobs WHERE recording_id=? AND result IS NOT NULL', (item['id'],)).fetchall():
-                    result = json.loads(row['result']); result.update(value)
-                    conn.execute("UPDATE jobs SET status='COMPLETED',error=NULL,result=? WHERE id=?", (json.dumps(result),row['id']))
+                # One that was killed while it filed the recording has no result yet.
+                for row in conn.execute("SELECT id,result,status,pid FROM jobs WHERE recording_id=? AND (result IS NOT NULL OR status IN ('RUNNING','INTERRUPTED'))", (item['id'],)).fetchall():
+                    if row['status'] == 'RUNNING' and _alive(row['pid'], ws): continue
+                    text = asr_directory(ws, item) / 'transcript.json'
+                    result = json.loads(row['result'] or 'null') or {'transcript_json': str(text), 'transcript_text': str(text.with_suffix('.txt'))}
+                    result.update(value)
+                    conn.execute("UPDATE jobs SET status='COMPLETED',error=NULL,pid=NULL,result=? WHERE id=?", (json.dumps(result),row['id']))
     elif action == "worker":
         value = run_job(ws, args.job)
     else:

@@ -317,7 +317,7 @@ def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
                 try: state = json.loads(status_file.read_text())
                 except (OSError, ValueError): continue
                 from .transcription_queue import _alive
-                if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid')):
+                if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid'), ws):
                     raise ValueError('Interrompi il lavoro attivo prima di modificare la lezione')
 
 

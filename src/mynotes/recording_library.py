@@ -483,12 +483,12 @@ def set_folder(ws, path):
     native = capture_status(CaptureStore(ws))
     if native['running'] is not False and (native['runtime'].get('recording') or native['runtime'].get('exporting')):
         raise ValueError('Attendi la fine della registrazione prima di cambiare cartella')
-    if any(j['status'] in {'RUNNING', 'CANCELLING'} and _alive(j.get('pid')) for j in state['jobs']):
+    if any(j['status'] in {'RUNNING', 'CANCELLING'} and _alive(j.get('pid'), ws) for j in state['jobs']):
         raise ValueError('Attendi la fine delle trascrizioni prima di cambiare cartella')
     direct = ws.state_dir / 'asr-active.json'
     if direct.is_file():
         active = json.loads(direct.read_text())
-        if active.get('status') == 'RUNNING' and _alive(active.get('pid')):
+        if active.get('status') == 'RUNNING' and _alive(active.get('pid'), ws):
             raise ValueError('Attendi la fine della trascrizione prima di cambiare cartella')
     path = Path(path).expanduser().resolve()
     if path == ws.root or path.is_relative_to(ws.root):

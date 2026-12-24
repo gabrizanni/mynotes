@@ -128,7 +128,7 @@ def _idle(ws, identifiers):
         checkpoint = asr_directory(ws, item) / 'status.json'
         if checkpoint.exists():
             state = json.loads(checkpoint.read_text())
-            if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid')):
+            if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid'), ws):
                 raise ValueError('Interrompi la trascrizione attiva prima di cambiare la sorgente audio.')
     if any(j['recording_id'] in identifiers and j['status'] in {'QUEUED', 'RUNNING', 'CANCELLING'} for j in status(ws)['jobs']):
         raise ValueError('Rimuovi dalla coda o interrompi la trascrizione prima di cambiare la sorgente audio.')

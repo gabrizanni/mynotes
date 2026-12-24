@@ -26,6 +26,7 @@ from typing import Any, Protocol
 
 from .asr_outcome import DAMAGED, explain
 from .platform_paths import is_linux
+from .provider_process import popen_leashed, release
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
@@ -205,8 +206,8 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     paths = {name: log_dir / f"{prefix}.{name}.log" for name in ("stdout", "stderr")}
     buffers = {name: bytearray() for name in paths}
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   start_new_session=os.name != "nt")
+        # Killed or not, this process never leaves an engine working for nobody: it would hold gigabytes for an hour.
+        process = (subprocess.Popen if os.name == "nt" else popen_leashed)(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:
         raise ASRError(f"ENGINE_START: {Path(command[0]).name}: {error}") from error
     is_engine = len(command) > 1 and (command[1] == "transcribe" or "--output-json-full" in command)
@@ -252,6 +253,7 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
                 process.wait()
         raise
     finally:
+        release(process)
         if is_engine:
             update(None, engine_running=False, engine_finished_at=time.time())
         for thread in threads:
@@ -1309,7 +1311,8 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             raise ASRError("Invalid standalone recording ID")
         lecture_id = "_recordings/" + recording_id
     try:
-        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace):
+        from .transcription_queue import present
+        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace):
             directory = workspace.runs_dir / lecture_id / "asr"
             _drop_unused_audio(directory, Path(audio))
             attempt_id = uuid.uuid4().hex
