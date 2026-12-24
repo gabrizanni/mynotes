@@ -31,7 +31,7 @@ from .writing_request import answer_schema
 from .refusals import TOO_HIGH
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
-from .utils import SHORT_HASH, atomic_json_write, checkpoint_folder, file_sha256, set_aside
+from .utils import SHORT_HASH, atomic_json_write, checkpoint_folder, file_sha256, file_stamp, known_sha256, set_aside, settled
 from .lesson_organization import UNASSIGNED_PAGE
 from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGenerationNeeded, WorkflowError,
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
@@ -310,11 +310,19 @@ def _save(path: Path, payload: dict[str, Any]) -> None:
     atomic_json_write(path, {"schema_version": 1, "sha256": _hash(payload), "payload": payload})
 
 
+_intact: dict[str, tuple] = {}
+
+
 def _read(path: Path) -> dict[str, Any]:
     try:
-        envelope = json.loads(path.read_text())
-        if envelope["schema_version"] != 1 or envelope["sha256"] != _hash(envelope["payload"]):
+        with path.open() as handle:
+            state = os.fstat(handle.fileno())
+            envelope = json.loads(handle.read())
+        stamp = file_stamp(state)
+        if envelope["schema_version"] != 1 or _intact.get(str(path)) != stamp and envelope["sha256"] != _hash(envelope["payload"]):
             raise ValueError("fingerprint mismatch")
+        if settled(state):
+            _intact[str(path)] = stamp  # Its fingerprint is worked out again only when the file changes.
         return envelope["payload"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise WorkflowError(f"Batch checkpoint is damaged or edited: {path.name}; inspect it before retrying. No automatic provider call.") from error
@@ -413,7 +421,7 @@ def _packs(workspace: Workspace, lectures: list[str], *, paths=None, gone=None, 
             if lecture in record["occurrences"]:
                 raise WorkflowError("Duplicate slide locator within one lesson source pack")
             record["occurrences"][lecture] = evidence["id"]
-        assets = {v["image_path"]: file_sha256(Path(v["image_path"])) for v in pack.get("visuals", []) if v.get("image_path") and Path(v["image_path"]).is_file()}
+        assets = {v["image_path"]: known_sha256(Path(v["image_path"])) for v in pack.get("visuals", []) if v.get("image_path") and Path(v["image_path"]).is_file()}
         snapshots[lecture] = {"path": str(path), "sha256": hashlib.sha256(content).hexdigest(), "sources": intact, "assets": assets}
         packs[lecture] = pack
     return packs, snapshots, inventory
@@ -538,13 +546,16 @@ def carry_slides(packs, selection, lectures):
     return changed
 
 
+_before_publication: dict[str, str] = {}  # {digest of published notes: digest they had before they went to the Word}
+
+
 def _published_history(workspace: Workspace, code: str, selected: list[str], inventory: dict, *, as_saved=False) -> tuple[dict, list, dict, list]:
     """Reuse only source-bound, manifest-bound coverage in a verified published Word.
 
     `as_saved`: earlier notes are context for this lesson, not a condition. What
     cannot be verified (a renamed Word, an annotated PDF) is read as it was saved.
     """
-    choices, unresolved, snapshots, continuity = {}, [], {}, []
+    choices, unresolved, snapshots, continuity, words = {}, [], {}, [], {}
     if not workspace.database_path.is_file():
         return choices, unresolved, snapshots, continuity
     try:
@@ -575,7 +586,7 @@ def _published_history(workspace: Workspace, code: str, selected: list[str], inv
             continue
         path, output = Path(candidate_name), Path(output_name)
         try:
-            if not path.is_file() or file_sha256(path) != digest:
+            if not path.is_file() or known_sha256(path) != digest:
                 raise ValueError("published candidate changed")
             payload = json.loads(path.read_text())
             _, prior_snapshots, prior_inventory = _packs(workspace, [lecture],paths={lecture:payload['source_pack']})
@@ -585,8 +596,10 @@ def _published_history(workspace: Workspace, code: str, selected: list[str], inv
             # Personal edits are welcome: the lesson only has to be still there.
             if payload.get("published_to_word") is not True or not output.is_file():
                 raise ValueError("published Word is missing")
-            with zipfile.ZipFile(output) as archive:
-                xml = archive.read("word/document.xml")
+            if output not in words:  # Once for all the lessons of the course.
+                with zipfile.ZipFile(output) as archive:
+                    words[output] = archive.read("word/document.xml")
+            xml = words[output]
             if f"MYNOTES START {lecture}".encode() not in xml or f"MYNOTES END {lecture}".encode() not in xml:
                 raise ValueError("published lesson boundaries missing")
             if payload.get("source_pack_hash") != prior_snapshots[lecture]["sha256"]:
@@ -595,11 +608,13 @@ def _published_history(workspace: Workspace, code: str, selected: list[str], inv
             bound = _read(manifest)
             _unchanged({'sources':{lecture:bound['sources'][lecture]}})
             completion = _read(manifest.parent / f"group-{payload['batch_group']:03d}" / "complete.json")
-            before_publish = deepcopy(payload)
-            before_publish["published_to_word"] = False
-            before_publish.pop("published_path", None)
-            before_publish.pop("published_hash", None)
-            original_digest = hashlib.sha256((json.dumps(before_publish, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()).hexdigest()
+            original_digest = _before_publication.get(digest)
+            if original_digest is None:  # The same bytes always give the same one.
+                before_publish = {**payload, "published_to_word": False}
+                before_publish.pop("published_path", None)
+                before_publish.pop("published_hash", None)
+                original_digest = hashlib.sha256((json.dumps(before_publish, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode()).hexdigest()
+                _before_publication[digest] = original_digest
             if not any(entry["lecture_id"] == lecture and entry["sha256"] == original_digest for entry in completion["candidates"]):
                 raise ValueError("published notes are not bound to their completed batch")
             owned = payload.get("slide_ownership", {})
@@ -612,9 +627,9 @@ def _published_history(workspace: Workspace, code: str, selected: list[str], inv
                 # material classification. Its placement is already published.
                 choices[canonical] = {"owner": lecture, "status": "taught"}
                 inventory[canonical]["occurrences"][lecture] = prior_inventory[canonical]["occurrences"][lecture]
-            snapshots[lecture] = {**prior_snapshots[lecture], "candidate": {str(path): digest}, "published_word": {str(output): file_sha256(output)},
-                                  "manifest": {str(manifest): file_sha256(manifest), str(manifest.parent / f"group-{payload['batch_group']:03d}" / "complete.json"): file_sha256(manifest.parent / f"group-{payload['batch_group']:03d}" / "complete.json")}}
-            continuity.append(_continuity(lecture, payload["notes"]))
+            snapshots[lecture] = {**prior_snapshots[lecture], "candidate": {str(path): digest}, "published_word": {str(output): known_sha256(output)},
+                                  "manifest": {str(manifest): known_sha256(manifest), str(manifest.parent / f"group-{payload['batch_group']:03d}" / "complete.json"): known_sha256(manifest.parent / f"group-{payload['batch_group']:03d}" / "complete.json")}}
+            continuity.append(_continuity(lecture, payload["notes"], fresh=True))
         except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile, WorkflowError) as error:
             if as_saved:
                 try:
@@ -1305,13 +1320,15 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
     return notes_by_lesson
 
 
-def _continuity(lecture: str, notes: dict) -> dict:
+def _continuity(lecture: str, notes: dict, *, fresh: bool = False) -> dict:
     # Mechanical synopsis; never a separate provider call or independent evidence.
+    # `fresh`: nobody else has these notes, they were just read from their file.
+    narrative = [_normalized(block) for block in notes["blocks"] if block["kind"] in NARRATIVE_KINDS and block.get("coverage_role") != "reference"]
     return {"lecture_id": lecture, "topics": [block["text"] for block in notes["blocks"] if block["kind"] == "heading"],
             "recap": next((block["text"] for block in reversed(notes["blocks"]) if block["kind"] == "recap"), ""),
-            "blocks": deepcopy(notes["blocks"]),
+            "blocks": notes["blocks"] if fresh else deepcopy(notes["blocks"]),
             "source_links": sorted({identifier for block in notes["blocks"] for identifier in block.get("evidence_ids", [])}),
-            "narrative_fingerprints": [_hash(_normalized(block)) for block in notes["blocks"] if block["kind"] in NARRATIVE_KINDS and len(_normalized(block)) >= 20 and block.get("coverage_role") != "reference"]}
+            "narrative_fingerprints": [_hash(text) for text in narrative if len(text) >= 20]}
 
 
 def _unchanged(plan: dict, *, written=False) -> None:

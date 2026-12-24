@@ -2,6 +2,10 @@
 from pathlib import Path
 import json
 
+from .utils import file_stamp
+
+_in_place: dict[str, tuple[tuple, set]] = {}  # {settings: (their stamp, the course folders that are already in them)}
+
 
 def route_index(workspace, settings, course=None):
     def read(path):
@@ -41,4 +45,13 @@ def remember_transcript_folder(workspace, item):
         if target:
             target['folders']['transcripts'] = str(Path(path).parent)
         return settings
-    workspace.configuration_store().update(edit)
+    store, wanted = workspace.configuration_store(), (code, str(Path(path).parent))
+    def stamp():
+        return file_stamp(store.path.stat()) if store.path.is_file() else None
+    before = stamp()
+    known, there = _in_place.get(str(store.path), (None, set()))
+    if before and before == known and wanted in there:
+        return  # A sync says it again for every text of the course.
+    store.update(edit)
+    if before and before == stamp():
+        _in_place[str(store.path)] = before, {*(there if before == known else ()), wanted}

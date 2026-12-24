@@ -29,7 +29,7 @@ def earlier_lessons(workspace, lecture):
             there = (_in_word(published[other][1], other) if other in published else
                      job_state(workspace.runs_dir / '_batches' / payload['batch_id'] / 'notes-run.json').get('status') == 'AWAITING_APPROVAL')
             if there:
-                found[before] = _continuity(other, payload['notes'])
+                found[before] = _continuity(other, payload['notes'], fresh=True)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError):
             continue  # Context that cannot be read never holds a lesson back.
     return [found[before] for before in sorted(found)]
