@@ -20,6 +20,7 @@ struct WorkspaceAudioImportView: View {
     @CaptureViewState private var files: [CaptureAudioInspection] = []
     @CaptureViewState private var destinations: [String: AudioDestination] = [:]
     @CaptureViewState private var inspecting = true
+    @CaptureViewState private var importing = false
     @CaptureViewState private var failure: String?
     @CaptureViewState private var scoped: [URL] = []
     private func binding(_ path: String) -> Binding<AudioDestination> {
@@ -55,7 +56,15 @@ struct WorkspaceAudioImportView: View {
             // The sheet keeps the size it opens with: leave room for the first file while it is being read.
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if inspecting { HStack(spacing: 10) { ProgressView().controlSize(.small).accessibilityHidden(true); Text("Verifica dei file…").foregroundStyle(.secondary) } }
+                    if inspecting {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Verifica dei file…")
+                                Text("Se un file è stato appena salvato, MyNotes aspetta che sia completo: può volerci una decina di secondi.").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                     if let failure {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(failure).foregroundStyle(.red).font(.callout).textSelection(.enabled)
@@ -105,8 +114,9 @@ struct WorkspaceAudioImportView: View {
             if let error = model.error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
             if let missing { Label(missing.prefix(1).uppercased() + missing.dropFirst(), systemImage: "info.circle").font(.callout) }
             HStack {
-                Button("Annulla") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Annulla") { dismiss() }.keyboardShortcut(.cancelAction).disabled(importing)
                 Spacer()
+                if importing { ProgressView().controlSize(.small).accessibilityHidden(true); Text("Importo nella raccolta…").font(.callout).foregroundStyle(.secondary) }
                 Button("Importa nella raccolta") { Task {
                     let items: [[String: Any]] = files.map { file in
                         let destination = destinations[file.path] ?? AudioDestination()
@@ -120,9 +130,11 @@ struct WorkspaceAudioImportView: View {
                         }
                         return item
                     }
+                    importing = true
                     await model.queueAction("import-audio", payload: ["items": items])
+                    importing = false
                     if model.error == nil { dismiss() }
-                } }.buttonStyle(.borderedProminent).disabled(inspecting || failure != nil || files.count != urls.count || missing != nil || model.queueBusy || model.isPreview)
+                } }.buttonStyle(.borderedProminent).disabled(inspecting || failure != nil || files.count != urls.count || missing != nil || importing || model.queueBusy || model.isPreview)
             }
         }.padding(28).frame(width: 680)
             .task {
