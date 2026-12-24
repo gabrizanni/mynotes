@@ -342,7 +342,14 @@ app's). `data` is `{status: "OK", files: [{path, name, duration, recorded_at,
 size, duplicate, name_collision, ...}]}`; `duration` and `recorded_at` can be
 `null`. Nothing is copied. One unusable file refuses the whole call with
 `-32001`, and the message says why: not found, a symbolic link, a folder, an
-unsupported format, still in the cloud, still being copied, or unreadable.
+unsupported format, still in the cloud, empty, still being copied, or unreadable.
+
+A file saved less than 90 seconds ago is watched before it is read: it is ready
+after 3 seconds without a write, and refused only if it keeps changing for 10
+(`Il file è ancora in copia: <name> …`). All the files wait together, so a call
+may take a few seconds: show that it is working. `library.importAudio` does the
+same, and the copy it makes can be transcribed at once. The 90 seconds stay for
+audio that appears by itself in a watched folder.
 
 ### `library.importAudio {items}` or `{paths, eventId?, course?, lesson?}`
 

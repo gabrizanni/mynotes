@@ -53,6 +53,9 @@ Recorder
   installation neither stops nor replaces it, and a workspace that was moved or
   deleted no longer blocks it, on Windows too.
 - The installer names what it left alone; the setup app shows it.
+- An audio file you choose right after downloading it is imported and can be
+  transcribed at once: MyNotes waits a few seconds itself, and refuses only a file
+  that is still being written. It used to ask you to wait and try again for 90 seconds.
 
 Apps
 - The Mac app writes notes without a Terminal, shows the history of the course

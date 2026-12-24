@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from .asr import ASRError, ASRBusyError, transcribe_audio
-from .ingestion import discover_recordings, hydrate, is_stable, recording_for_lecture
+from .ingestion import discover_recordings, hydrate, recording_for_lecture, settle
 from .sourcepack import transcription_course_context
 from .utils import atomic_json_write
 from .workflow import _generation_lock, parse_lecture_id, WorkflowError
@@ -81,8 +81,12 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                     raise ASRError(f"AUDIO_UNAVAILABLE: no unambiguous stable audio for {lecture_id}. {reasons}")
             else:
                 audio = Path(audio).expanduser()
-                if not audio.is_file() or not is_stable(audio, int(configuration["ingestion"]["stable_seconds"])):
-                    raise ASRError("AUDIO_UNAVAILABLE: supplied audio is missing, empty or still changing")
+                if not audio.is_file():
+                    raise ASRError(f"AUDIO_UNAVAILABLE: File audio non trovato: {audio}")
+                try:
+                    settle([audio], int(configuration["ingestion"]["stable_seconds"]))
+                except (OSError, ValueError) as error:
+                    raise ASRError(f"AUDIO_UNAVAILABLE: {error}") from error
                 hydrate(audio)
             from .transcription_queue import profile
             course = profile(workspace, {'course_code': parse_lecture_id(lecture_id)[0], 'lecture_id': lecture_id, 'title': lecture_id})

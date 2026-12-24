@@ -771,17 +771,22 @@ def profile(ws, code):
             'notes': preference_snapshot(settings, scope='course', area='notes', course=code)}
 
 
-@locked
 def import_items(ws, items):
-    from .audio_sources import import_audio, inspect_audio
-    from .capture import CaptureStore
+    from .audio_sources import settled
     if not isinstance(items, list) or not 1 <= len(items) <= 100:
         raise ValueError('Scegli da 1 a 100 file audio')
+    return _import_items(ws, items, settled(ws, [item['path'] for item in items]))
+
+
+@locked
+def _import_items(ws, items, ready):
+    from .audio_sources import import_audio, inspect_audio, recognised
+    from .capture import CaptureStore
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     events = {e['id'] for e in CaptureStore(ws).source_events()}
     value = snapshot(ws)
     for item in items:
-        inspect_audio(ws, item['path'])
+        inspect_audio(ws, item['path'], ready)
         if item.get('recorded_at'):
             if datetime.fromisoformat(item['recorded_at']).tzinfo is None:
                 raise ValueError('Conferma la data con il suo fuso orario')
@@ -801,7 +806,7 @@ def import_items(ws, items):
         if target: event_id = target['event_ids'][0] if target['event_ids'] else None
         result = import_audio(ws, [item['path']], event_id=event_id,
                               course=target['course'] if target else item.get('course'),
-                              lesson=target['number'] if target else item.get('lesson'))
+                              lesson=target['number'] if target else item.get('lesson'), ready=ready)
         for imported in result['imported']:
             if target and (not imported['duplicate'] or item.get('move_duplicate') is True):
                 current = snapshot(ws)
@@ -813,7 +818,7 @@ def import_items(ws, items):
                 choices['imports'][imported['recording_id']]['recorded_at'] = item['recorded_at']
                 save_policy(ws, choices)
             results.append(imported)
-    return {'status': 'OK', 'imported': results, 'message': f'{len(results)} audio riconosciuti; i duplicati non sono stati copiati.'}
+    return {'status': 'OK', 'imported': results, 'message': recognised(results)}
 
 
 def assert_generation_allowed(ws, code, number):
@@ -831,10 +836,11 @@ def assert_generation_allowed(ws, code, number):
 
 
 def inspect_imports(ws, paths):
-    from .audio_sources import inspect_audio
+    from .audio_sources import inspect_audio, settled
     from .recording_library import discover
     from .utils import file_sha256
-    files = [inspect_audio(ws, p) for p in paths]
+    ready = settled(ws, paths)
+    files = [inspect_audio(ws, p, ready) for p in paths]
     existing = discover(ws); by_hash = {}; names = set()
     sizes = {f['size'] for f in files}
     for item in existing:

@@ -117,6 +117,8 @@ def discover(ws):
     from .capture import CaptureStore
     from .capture_associations import registry
     from .ingestion import recording_name_association, is_stable
+    from .audio_sources import policy, project, untouched_copy
+    imports = policy(ws)['imports']
     config = ws.configuration_store().load()
     store = CaptureStore(ws)
     known = records(ws)
@@ -233,7 +235,7 @@ def discover(ws):
             'recorded_at': session.get('actualStart') or (old or {}).get('recorded_at'),
             'timezone': event.get('timezone', (old or {}).get('timezone', 'UTC')), 'partial': session.get('partial', (old or {}).get('partial', False)),
             'capture_status': session.get('status', (old or {}).get('capture_status')), 'capture_reason': session.get('reason', (old or {}).get('capture_reason', '')),
-            'collection': collection(ws, p), 'audio_available': bool(stat and local_audio(p)), 'stable': bool(stat and local_audio(p) and (not session or session.get('status') in {'COMPLETED', 'PARTIAL'}) and (session.get('_private_session') or is_stable(p, config['ingestion']['stable_seconds']))),
+            'collection': collection(ws, p), 'audio_available': bool(stat and local_audio(p)), 'stable': bool(stat and local_audio(p) and (not session or session.get('status') in {'COMPLETED', 'PARTIAL'}) and (session.get('_private_session') or untouched_copy(imports, identifier, stat) or is_stable(p, config['ingestion']['stable_seconds']))),
             'unknown_course': code is not None and code not in codes,
             'association_source': association_source, 'association_filename': p.name,
             'association_state': (link or {}).get('associationState', 'resolved' if code in codes else 'unresolved'),
@@ -247,7 +249,6 @@ def discover(ws):
             item['file_identity'] = [stat.st_dev, stat.st_ino]
         if identifier not in found or item['audio_available'] or not found[identifier]['audio_available']:
             found[identifier] = item
-    from .audio_sources import project
     return project(ws, list(found.values()))
 
 
