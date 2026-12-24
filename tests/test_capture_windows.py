@@ -38,6 +38,7 @@ def test_task_identity_and_paths_are_scoped_to_current_user(tmp_path):
     assert xml.findtext("t:Actions/t:Exec/t:Arguments", namespaces=ns) == (
         f'--workspace "{workspace}" --capture-home "{home}"'
     )
+    assert int(xml.findtext("t:Settings/t:RestartOnFailure/t:Count", namespaces=ns)) == 255  # One byte: more is not a valid task.
 
 
 def test_failed_task_start_rolls_back_config(store, monkeypatch, tmp_path):

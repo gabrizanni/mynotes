@@ -122,9 +122,9 @@ internal static class CaptureJson
                     File.Move(temporary, path, overwrite: true);
                     break;
                 }
-                catch (IOException error) when ((error.HResult & 0xffff) == 32 && attempt < 5)
+                catch (Exception error) when (attempt < 5 && (error is UnauthorizedAccessException || (error is IOException && (error.HResult & 0xffff) == 32)))
                 {
-                    // Python readers open these short-lived snapshots without FILE_SHARE_DELETE.
+                    // Python readers open these short-lived snapshots without FILE_SHARE_DELETE: Windows calls it "access denied".
                     Thread.Sleep(20 * (attempt + 1));
                 }
             }

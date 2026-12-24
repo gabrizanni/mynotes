@@ -269,6 +269,23 @@ using (var lab = new Lab())
     Check(lab.Session.Status == "COMPLETED" && lab.Audio == "the whole lesson|", "The lesson is whole.");
 }
 
+// Windows does not replace a file that somebody is reading: the write waits for the reader.
+{
+    var shared = Directory.CreateTempSubdirectory("MyNotes status ").FullName;
+    var status = Path.Combine(shared, "status.json");
+    CaptureJson.Write(status, "before");
+    var reader = new FileStream(status, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+    var closing = Task.Run(async () =>
+    {
+        await Task.Delay(50);
+        reader.Dispose();
+    });
+    CaptureJson.Write(status, "after");
+    await closing;
+    Check(CaptureJson.Read<string>(status) == "after", "A reader does not lose what the recorder writes.");
+    Directory.Delete(shared, recursive: true);
+}
+
 Console.WriteLine("Capture worker tests passed.");
 return 0;
 

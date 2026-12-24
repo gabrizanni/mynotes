@@ -78,7 +78,7 @@ def task_xml(sid: str, binary: Path, workspace: Path, home: Path) -> bytes:
         ET.SubElement(settings, key).text = value
     restart = ET.SubElement(settings, "RestartOnFailure")
     ET.SubElement(restart, "Interval").text = "PT1M"
-    ET.SubElement(restart, "Count").text = "3"
+    ET.SubElement(restart, "Count").text = "255"  # The most it takes: about four hours, as a long day of lessons needs.
 
     action = ET.SubElement(ET.SubElement(task, "Actions", Context="CaptureUser"), "Exec")
     ET.SubElement(action, "Command").text = str(binary)
