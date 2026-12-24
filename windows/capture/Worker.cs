@@ -29,6 +29,7 @@ internal sealed class Worker : IDisposable
     private Schedule schedule;
     private CaptureSession? current;
     private MicrophoneRecording? recorder;
+    private StayAwake? awake;
     private FileStream? updateLease;
     private Process? calendarSync;
     private DateTimeOffset nextSync;
@@ -67,15 +68,44 @@ internal sealed class Worker : IDisposable
         }
     }
 
-    internal void PowerChanged(object? sender, PowerModeChangedEventArgs args)
+    internal void PowerChanged(object? sender, PowerModeChangedEventArgs args) => PowerChanged(args.Mode);
+
+    internal void PowerChanged(PowerModes mode)
     {
-        if (args.Mode == PowerModes.Suspend)
+        if (mode == PowerModes.Suspend)
         {
             suspended = true;
             Interlocked.Exchange(ref interrupted, 1);
         }
-        else if (args.Mode == PowerModes.Resume)
+        else if (mode == PowerModes.Resume)
             suspended = false;
+    }
+
+    /// <summary>While it records, and only then: a laptop left alone in class would fall asleep, and lose the lesson.</summary>
+    private void KeepAwake()
+    {
+        if (current is null)
+        {
+            awake?.Dispose();
+            awake = null;
+        }
+        else if (awake is null)
+        {
+            awake = new StayAwake();
+            if (awake.Problem is { } problem)
+                Log("Windows may fall asleep during this recording. " + problem);
+        }
+    }
+
+    /// <summary>In the same file as on the Mac. What cannot be written must not stop a recording.</summary>
+    private void Log(string message)
+    {
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(captureHome, "logs"));
+            File.AppendAllText(Path.Combine(folder.FullName, "capture.err.log"), $"{DateTimeOffset.UtcNow:O} {message}{Environment.NewLine}");
+        }
+        catch (Exception error) when (ResourceError(error)) { }
     }
 
     /// <summary>
@@ -103,6 +133,7 @@ internal sealed class Worker : IDisposable
         finally
         {
             await StopAsync(DateTimeOffset.UtcNow, "Capture shut down", interrupt: true);
+            KeepAwake();
             foreach (var export in exports.Values)
             {
                 try { await export.Task; }
@@ -122,6 +153,8 @@ internal sealed class Worker : IDisposable
             await StopAsync(now, "Windows sleep interrupted recording", interrupt: true);
             // The computer may wake up at home: only a lesson of the calendar goes on by itself.
             waiting = null;
+            // Windows ended the request with the sleep: what goes on after it needs a new one.
+            KeepAwake();
         }
         if (suspended)
             return true;
@@ -154,6 +187,7 @@ internal sealed class Worker : IDisposable
             RecoverAutomatically(now);
             SyncCalendar(now);
         }
+        KeepAwake();
         if (now >= nextStatus)
             PersistRuntime(now);
         return true;
@@ -776,6 +810,7 @@ internal sealed class Worker : IDisposable
     public void Dispose()
     {
         recorder?.Dispose();
+        awake?.Dispose();
         calendarSync?.Dispose();
         updateLease?.Dispose();
         instance.Dispose();

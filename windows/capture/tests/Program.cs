@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using MyNotes.Capture;
 
 // The worker starts its own Python for the export: this program answers in its place,
@@ -171,6 +172,40 @@ using (var lab = new Lab(uniqueName: true))
     Check(Path.GetFileName(lab.Session.OutputPath) == "1791792000-FISICA-2-0123456789abcdef0123456789abcdef.m4a", "The unique name is the engine's.");
 }
 
+// The computer stays awake while it records, and only then. Lab checks it at every tick of every case above:
+// stop, scheduled end, lost microphone, failed start, restart. Here the sleep, the closing and a refusal.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    await lab.Tick(60);
+    Check(StayAwake.Active == 1 && StayAwake.Made == 1, "One request lasts for the whole recording.");
+    MicrophoneRecording.Live!.Write("before the sleep");
+    lab.Worker.PowerChanged(PowerModes.Suspend);
+    await lab.Tick(1);
+    Check(StayAwake.Active == 0 && lab.Session.Status == "INTERRUPTED", "The sleep ends the request.");
+    lab.Worker.PowerChanged(PowerModes.Resume);
+    await lab.Tick(60);
+    Check(StayAwake.Active == 1 && StayAwake.Made == 2, "The lesson goes on after the sleep, awake again.");
+    lab.Worker.PowerChanged(PowerModes.Suspend);
+    lab.Worker.PowerChanged(PowerModes.Resume);
+    await lab.Tick(1);
+    Check(StayAwake.Active == 1 && StayAwake.Made == 3, "A request that slept is not trusted, even if the worker saw only the wake.");
+    using var exit = new CancellationTokenSource();
+    exit.Cancel();
+    await lab.Worker.RunAsync(exit.Token);
+    Check(StayAwake.Active == 0 && MicrophoneRecording.Live is null, "Closing the recorder ends the request.");
+}
+using (var lab = new Lab())
+{
+    StayAwake.Refusal = "Access is denied.";
+    await lab.Tick();
+    await lab.Tick(1);
+    MicrophoneRecording.Live!.Write("recorded all the same");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "COMPLETED" && lab.Audio == "recorded all the same|", "A refusal does not stop the recording.");
+    Check(lab.Log.Split("Access is denied.").Length == 2, "The refusal is in the log, once.");
+}
+
 Console.WriteLine("Capture worker tests passed.");
 return 0;
 
@@ -190,6 +225,7 @@ internal sealed class Lab : IDisposable
     internal Lab(bool uniqueName = false, bool byHand = false)
     {
         MicrophoneRecording.Reset();
+        StayAwake.Reset();
         // A link gives this program the name the worker requires; on Windows it already ends in .exe.
         var python = Environment.ProcessPath!;
         if (!OperatingSystem.IsWindows())
@@ -211,12 +247,20 @@ internal sealed class Lab : IDisposable
     internal Runtime Status => CaptureJson.Read<Runtime>(Path.Combine(folder, "state", "capture", "runtime.json"));
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
         Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
+    internal string Log => File.ReadAllText(Path.Combine(folder, "home", "logs", "capture.err.log"));
     internal string Audio => File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "output")).Single());
 
     internal async Task Tick(int seconds = 0)
     {
         now = now.AddSeconds(seconds);
         await Worker.TickAsync(now);
+        CheckAwake();
+    }
+
+    private static void CheckAwake()
+    {
+        if (StayAwake.Active != (MicrophoneRecording.Live is null ? 0 : 1))
+            throw new InvalidOperationException($"{StayAwake.Active} requests to stay awake, and the microphone is {(MicrophoneRecording.Live is null ? "off" : "on")}.");
     }
 
     /// <summary>Lets the export that was just queued finish; the clock stands still.</summary>
@@ -247,6 +291,7 @@ internal sealed class Lab : IDisposable
     internal void Restart()
     {
         Worker.Dispose();
+        CheckAwake();
         Worker = new Worker(folder, Path.Combine(folder, "home"));
     }
 
@@ -311,5 +356,25 @@ namespace MyNotes.Capture
         }
 
         public void Dispose() => Live = null;
+    }
+
+    /// <summary>Stands in for Power.cs and counts the requests that are active.</summary>
+    internal sealed class StayAwake : IDisposable
+    {
+        internal static int Active;
+        internal static int Made;
+        internal static string? Refusal;
+
+        internal StayAwake()
+        {
+            Active++;
+            Made++;
+        }
+
+        internal string? Problem { get; } = Refusal;
+
+        internal static void Reset() => (Active, Made, Refusal) = (0, 0, null);
+
+        public void Dispose() => Active--;
     }
 }

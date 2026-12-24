@@ -13,8 +13,9 @@ Capture**. This page is about the Mac recorder and what the three systems share;
   one out: your changes stay on this computer, survive a refresh and are never written to the calendar.
 - **Settings → Recording** turns the recorder and the automatic recording on and off, sets the margins
   and the folder, and tests the microphone. Automatic recording starts turned off.
-- **The Mac must be on and awake, with the lid open.** Capture keeps it from falling asleep only while
-  it records; it cannot wake it.
+- **The computer must be on and awake, with the lid open.** Capture keeps it from falling asleep only
+  while it records; it cannot wake it. Keep a Windows laptop plugged in: on battery, many recent ones
+  fall asleep all the same.
 - Make a test and listen to it before you count on a scheduled lesson. A saved file alone does not
   prove that the voice can be heard.
 
@@ -199,10 +200,16 @@ Missing/corrupt segments fail the export of a recording reported as complete. In
 attempt already marked partial they are left in staging and the readable audio is saved.
 Staged data is not automatically deleted in this version.
 
-The Mac must be awake at the recording time; lid closure and power-off prevent
-capture. Capture prevents idle system sleep only while recording. It does not
-schedule hardware wake. A live LaunchAgent alone does not prove audio readiness:
-check permission, runtime state, test audio and file duration.
+The computer must be awake at the recording time; lid closure and power-off prevent
+capture. Capture prevents idle system sleep only while recording; the screen may
+turn off. On Windows it does so with a power request, listed by `powercfg /requests`
+in an administrator terminal. Windows ends it when the student puts the computer to
+sleep and, on battery, on computers with Modern Standby, 5 minutes after the sleep
+timeout. If Windows refuses the request the recording goes on, and the reason is in
+`logs/capture.err.log` in the Capture folder. Not yet tried on a real Windows
+computer. Capture does not schedule hardware wake. A live LaunchAgent alone does
+not prove audio readiness: check permission, runtime state, test audio and file
+duration.
 
 Automatic late starts are allowed only before the lesson ends; the final margin
 extends a recording already in progress. One invalid or obsolete event cannot
