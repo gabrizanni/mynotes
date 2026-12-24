@@ -325,6 +325,8 @@ INSTRUCTIONS = [
     ('the same, then new instructions', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
     ('the same, Riprendi with new instructions', stopped_with_instructions, lambda d, job: d.notes(resume=job, instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
     ('the same, then another agent', stopped_with_instructions, lambda d, job: d.notes([1], provider='claude'), {'EARLIER_ANSWER'}, 0, None),
+    ('two ways, then the first again', lambda d: [d.notes([1], instructions=how) for how in ('Brevi.', 'Riscritta.')][-1]['batch_id'],
+     lambda d, job: d.notes([1], instructions='Brevi.'), DONE, 0, 'Brevi.'),
     ('the same, then Genera da capo', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.', regenerate=True), DONE, 1, 'Riscritta.'),
 ]
 

@@ -45,11 +45,12 @@ def missing_place(target):
     """`missing_disk`, and the first folder of a path that is gone.
 
     A Word on a disk that is not connected has not disappeared, and creating its folders
-    would leave two different files once the disk, or the cloud, is back.
+    would leave two different files once the disk, or the cloud, is back. Of a link, the file it leads to counts.
     """
+    target = Path(target).resolve() if Path(target).is_symlink() else Path(target)
     if absent := missing_disk(target):
         return absent
-    target, home = Path(target), Path.home()
+    home = Path.home()
     # The first folder tells: ~/OneDrive, ~/Dropbox, ~/Corsi. A course folder below it can be created again.
     root = home / target.relative_to(home).parts[0] if target.is_relative_to(home) and target != home else Path(*target.parts[:2])
     return None if root == target or root.is_dir() else (

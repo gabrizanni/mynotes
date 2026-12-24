@@ -2088,7 +2088,7 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
         else:
             if file_sha256(target) != current:
                 raise PublicationError('WORD_CHANGED: Il Word è cambiato mentre annullavo: chiudilo e riprova. Non ho cambiato nulla.')
-            target.unlink()  # The removed first creation remains in the verified safety backup.
+            target.resolve().unlink()  # The removed first creation remains in the verified safety backup.
         _restore_publication_state(workspace, target, record.get('publication_state'))
         record['status'] = 'UNDONE'
         record['undo']['status'] = 'COMPLETED'

@@ -104,6 +104,7 @@ def _waiting(workspace, code):
 
 def _place(source, digest, target):
     """Copy beside the target, verify, then give it its name: never over a file that came back meanwhile."""
+    target = target.resolve()  # Of a Word kept elsewhere, the link is still there.
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = temporary_beside(target)
     try:
@@ -162,7 +163,7 @@ def restore_course_word(workspace, code):
                 try:
                     _settle(workspace, code, target, copy[3])
                 except BaseException:
-                    target.unlink()  # Placed by this call a moment ago, and its copy is intact: as if it had not begun.
+                    target.resolve().unlink()  # Placed by this call a moment ago, and its copy is intact: as if it had not begun.
                     raise
         if not copy:
             usable = _usable(workspace, {*published, *written})
