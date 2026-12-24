@@ -80,7 +80,7 @@ export const lesson = {
       title: "Delete this lesson?",
       body: "You added it, and it has no files and no notes. It leaves your calendar and MyNotes won't record it.",
       confirm: "Delete lesson",
-      removed: "Lesson deleted.",
+      removed: "Lesson deleted. You can restore it from Library, under Hidden.",
     },
   },
   review: {

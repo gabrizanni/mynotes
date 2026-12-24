@@ -137,8 +137,11 @@ def add_lesson(store, payload: dict) -> dict:
         event = capture.normalize_event(raw, courses, "special")
         if capture.timestamp(event["startsAt"]) <= datetime.now(UTC):
             raise capture.CaptureError("Scegli un orario futuro. Per registrare subito usa «Registra ora».")
-        events = store.source_events()
-        if event["courseCode"] is not None and any((e["courseCode"], e["lessonNumber"]) == (event["courseCode"], event["lessonNumber"]) for e in events):
+        from .lesson_registry import removed_events
+        events, removed = store.source_events(), removed_events(store.workspace)
+        # The numbers of today, not of the calendar: a lesson removed or renumbered here left its own free.
+        if event["courseCode"] is not None and any((e["courseCode"], e["lessonNumber"]) == (event["courseCode"], event["lessonNumber"])
+                                                   for e in store.schedule()["events"] if e["id"] not in removed):
             raise capture.CaptureError("Questo corso ha già una lezione con questo numero: scegline un altro.")
         store.save_schedule(events + [event], config)
         store.save_config(config)

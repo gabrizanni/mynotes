@@ -82,7 +82,7 @@ export const lesson: Messages["lesson"] = {
       title: "Eliminare questa lezione?",
       body: "L'hai aggiunta tu e non ha file né appunti. Esce dal calendario e MyNotes non la registra.",
       confirm: "Elimina lezione",
-      removed: "Lezione eliminata.",
+      removed: "Lezione eliminata. Puoi ripristinarla dalla Raccolta, tra le nascoste.",
     },
   },
   review: {
