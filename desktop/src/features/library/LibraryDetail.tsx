@@ -10,9 +10,10 @@ import { useWhy } from "../useWhy";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
 import { CourseChoice } from "../courses/CourseChoice";
 import { askNewCourse, type Waiting } from "../onboarding/newCourse";
-import { assignmentRows, looseFiles, proposeNumbers, suggestedCourse } from "./assignment";
+import { assignmentRows, looseFiles, namesOf, proposeNumbers, suggestedCourse } from "./assignment";
 import type { LibraryItem } from "./model";
 import { NextAction } from "./NextAction";
+import { useNames } from "./useNames";
 import styles from "./Library.module.css";
 
 export function itemLabel(t: Messages, item: LibraryItem): string {
@@ -36,6 +37,7 @@ function AssignForm({ item, courses, waiting, Sub }: Pick<LibraryDetailProps, "i
   const [failed, place] = usePlacedError();
 
   const files = useMemo(() => looseFiles([item]), [item]);
+  const said = useNames(namesOf(files), courses);
   const [file] = files;
   if (!file) return null;
   const addCourse = () => askNewCourse(actions.ui, route, { waiting: { kind: "recording", item: item.id, number, course: chosen } });
@@ -53,10 +55,10 @@ function AssignForm({ item, courses, waiting, Sub }: Pick<LibraryDetailProps, "i
     );
   }
 
-  const evident = suggestedCourse(file, courses, library, null) ?? (courses.length === 1 ? courses[0]?.code : null);
+  const evident = suggestedCourse(file, courses, library, null, said) ?? (courses.length === 1 ? courses[0]?.code : null);
   const code = chosen ?? evident ?? "";
   const course = courses.find((candidate) => candidate.code === code);
-  const { numbers, problems } = proposeNumbers(files, course ?? { code: "", name: "" }, library, number === null ? undefined : new Map([[file.id, number]]));
+  const { numbers, problems } = proposeNumbers(files, course ?? { code: "", name: "" }, library, said, number === null ? undefined : new Map([[file.id, number]]));
   const shown = course ? (numbers.get(file.id) ?? "") : (number ?? "");
   const problem = problems.get(file.id);
 

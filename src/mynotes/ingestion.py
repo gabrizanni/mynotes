@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import time
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Any
 
+from .course_names import named, read
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
@@ -39,63 +39,29 @@ class Recording:
         return {key: value for key, value in asdict(self).items() if value is not None}
 
 
-def _name_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", value.casefold())
+def recording_name_association(path: Path, configuration: dict[str, Any], *, home: tuple[str | None, bool] = (None, False)) -> tuple[str | None, int | None]:
+    """The course and the lesson that a file name says without a doubt. `home` is of its folder: see `folder_courses`."""
+    said = read(path.stem, configuration, home=home[0], declared=home[1])
+    return (said.course, said.lesson) if said.sure else (None, None)
 
 
-def _alias_index(configuration: dict[str, Any]) -> dict[str, set[str]]:
-    result: dict[str, set[str]] = {}
-    for course in configuration["courses"]:
-        for value in (course["code"], course["name"], *course["aliases"]):
-            key = _name_key(value)
-            if key:
-                result.setdefault(key, set()).add(course["code"])
-    return result
-
-
-_LESSON = r'(?:lecture|lesson|lezione|lez|l)[\s_.-]*'
-
-
-def recording_name_association(path: Path, configuration: dict[str, Any], *, use_folder: bool = False) -> tuple[str | None, int | None]:
-    """Infer course and optional lesson without merging separate numeric tokens.
-
-    With `use_folder`, a file that names no course is of the one its folder is named after: `Storia/lez 1.m4a`.
-    """
-    stem = path.stem.casefold().strip()
-    # Finder's explicit copy suffix is not another lesson number.
-    copy = re.search(r"\s+\(([0-9]+)\)$", stem)
-    if copy and int(copy[1]) >= 2:
-        stem = stem[:copy.start()]
-    positions = [i for i, char in enumerate(stem) if re.fullmatch('[a-z0-9]', char)]
-    compact = ''.join(stem[i] for i in positions)
-    matches, aliases = [], _alias_index(configuration)
-    for alias, codes in aliases.items():
-        if not compact.startswith(alias):
-            continue
-        remainder = stem[positions[len(alias)-1]+1:]
-        # A numeric course code must not consume part of a lesson's digit token.
-        if alias[-1].isdigit() and remainder[:1].isdigit():
-            continue
-        # The name goes on: «Storia dell'arte» is another course than «Storia». After its code, or a dash, comes a title.
-        more = re.match(r'(\s*)[^\W\d_]', remainder)
-        if more and not re.match(rf'\s*{_LESSON}[0-9]', remainder) and not (more[1] and path.stem.strip().startswith(tuple(codes))):
-            continue
-        lesson = re.fullmatch(rf'[\s_.-]*(?:{_LESSON})?([0-9]{{1,3}})\s*', remainder)
-        number = int(lesson[1]) if lesson and 1 <= int(lesson[1]) <= 999 else None
-        matches.append((len(alias), codes, number))
-    if not matches:
-        named = aliases.get(_name_key(path.parent.name), set()) if use_folder else set()
-        lesson = re.fullmatch(rf'(?:{_LESSON})?([0-9]{{1,3}})', stem)
-        return (next(iter(named)), int(lesson[1]) or None if lesson else None) if len(named) == 1 else (None, None)
-    longest = max(length for length, _, _ in matches)
-    resolved = {(code, number) for length, codes, number in matches if length == longest for code in codes}
-    return next(iter(resolved)) if len(resolved) == 1 else (None, None)
-
-
-def parse_recording_name(path: Path, configuration: dict[str, Any], *, use_folder: bool = False) -> tuple[str, int] | None:
+def parse_recording_name(path: Path, configuration: dict[str, Any], *, home: tuple[str | None, bool] = (None, False)) -> tuple[str, int] | None:
     """Compatibility API for operations that require an unambiguous lesson."""
-    code, number = recording_name_association(path, configuration, use_folder=use_folder)
+    code, number = recording_name_association(path, configuration, home=home)
     return (code, number) if code is not None and number is not None else None
+
+
+def declared_course(configuration: dict[str, Any], base: Path) -> str | None:
+    """The course that all the recordings of a linked folder are of, because the student said so and no other course uses it."""
+    base = base.resolve()
+    users = [course for course in configuration["courses"] if course["folders"]["recordings"] and Path(course["folders"]["recordings"]).expanduser().resolve() == base]
+    return users[0]["code"] if len(users) == 1 and users[0]["folders"]["own_recordings"] == users[0]["folders"]["recordings"] else None
+
+
+def folder_courses(places: list[Path], configuration: dict[str, Any], whole: str | None) -> dict[Path, tuple[str | None, bool]]:
+    """The course of the files that name none, for a linked folder and those in it: `Storia/lez 1.m4a`. True when the student declared it."""
+    names = {place: named(place.name, configuration) for place in places}
+    return {place: (code, False) if code else (whole, True) for place, code in names.items()}
 
 
 def recording_folders(base: Path, inside: bool) -> list[Path]:
@@ -203,11 +169,13 @@ def discover_recordings(
                 results.append(Recording(str(directory), "MISSING_DIRECTORY", reason="Non trovo la cartella delle registrazioni: ricollegala o scegline un’altra."))
             continue
         students = directory.resolve() in linked
-        for path in [item for place in recording_folders(directory, students) for item in recording_files(place)]:
+        places = recording_folders(directory, students)
+        homes = folder_courses(places, configuration, declared_course(configuration, directory)) if students else {}
+        for path in [item for place in places for item in recording_files(place)]:
             if path in seen or not path.is_file() or path.name.startswith(".") or path.suffix.casefold() not in extensions:
                 continue
             seen.add(path)
-            resolved = parse_recording_name(path, configuration, use_folder=students)
+            resolved = parse_recording_name(path, configuration, home=homes.get(path.parent, (None, False)))
             sidecar_path = Path(str(path) + ".capture.json")
             managed_recording = False
             if sidecar_path.is_file():

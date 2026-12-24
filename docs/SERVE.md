@@ -674,8 +674,17 @@ lesson they are.
 - The types it reads are one list, `ingestion.audio_extensions` in `config.get`: the library, imports, linked folders and
   the apps all use it. `tests/test_audio_types.py` encodes a file of each and converts it. Of a video, only the sound is
   used. A workspace made by an earlier version gets the types added later.
-- The folder and the ones just inside it count: `Audio/Storia/lez 1.m4a` is lesson 1 of the course named "Storia". A name
-  that goes on is another course: "Storia dell'arte 4" is not of "Storia".
+- The folder and the ones just inside it count: `Audio/Storia/lez 1.m4a` is lesson 1 of the course named "Storia".
+- A name gives a course by itself only without a doubt (`course_names.py`, the only rule): the whole name, the code, an alias
+  or the initials of at least three letters, anywhere in it, with nothing around but numbers, days and words like "Lezione"
+  or "Registrazione", or a title after a dash or after the lesson ("NSD 11", "2026-10-05 Statistica", "Lezione 3 - Storia -
+  la rivoluzione"). A name that goes on is another course: "Storia dell'arte 4" is not of "Storia". With two possible
+  courses it is of none. What is only likely is in `library.readNames`.
+- `recordingsOf: "course"` is the student's own word that the folder is all of this course: `whole: true`, the files that
+  name no course are of this one, now and when others arrive, and those that clearly name another course stay of that one.
+  `"names"` takes it back; left out, the same folder stays as it was. `shared: true` says that another course takes its
+  recordings from the same folder: then the names decide, whatever is asked, and what was already of a course stays there.
+- A recording that is in its course already never moves because of a new declaration or a new rule for names.
 - An original that was already imported is not counted again: its copy is in the library.
 - Linking starts no transcription, and no file of a linked folder is moved or renamed, not even after its transcription or
   when the library folder is chosen. A linked folder stays watched together with the library folder.
@@ -1138,7 +1147,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
-| `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
+| `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`recordingsOf`?: string (course \| names)<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
 | `course.restoreWord` | job | `code`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes course restore-word` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
@@ -1162,6 +1171,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
 | `library.preferAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prefer-audio` | — | -32602, -32001 |
 | `library.prepareTrash` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prepare-trash` | — | -32602, -32001 |
+| `library.readNames` | fast | `names`: string[] | `{exitCode: 0, data: {names: [{name, course, lesson, sure}]}}`, computed in-process: what the library reads in each file name. With `sure` false `course` is only a proposal, and `lesson` is always the number to propose; both can be `null` | — | -32602, -32001 |
 | `library.relink` | slow | `recordingId`: string<br>`path`: string | `{exitCode, data}` of `mynotes transcription-queue relink` | — | -32602, -32001 |
 | `library.rename` | slow | `recordingId`: string<br>`title`: string | `{exitCode, data}` of `mynotes transcription-queue rename` | — | -32602, -32001 |
 | `library.renameTranscript` | slow | `transcript`: string<br>`name`: string | `{exitCode, data}` of `mynotes transcription-queue rename-transcript` | — | -32602, -32001 |

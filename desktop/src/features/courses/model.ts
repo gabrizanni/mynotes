@@ -487,7 +487,7 @@ export interface LinkPreview {
   previousWord: string | null;
   /** Where the course looks for its recordings, and how many the folder has. */
   recordingsFolder: string | null;
-  heard: { total: number; byCourse: Readonly<Record<string, number>>; unknown: number; unsupported?: Readonly<Record<string, number>> | undefined } | null;
+  heard: { total: number; byCourse: Readonly<Record<string, number>>; unknown: number; whole: boolean | null; unsupported?: Readonly<Record<string, number>> | undefined } | null;
   /** Roles with more than one candidate (one radio question each). */
   choices: Array<{ role: SelectionRole; options: string[] }>;
 }
@@ -519,7 +519,7 @@ export function linkPreview(result: CourseLink): LinkPreview {
     word: linkedWord(result),
     previousWord: result.course_word?.status === "CONTINUES" ? fileName(result.course_word.previous) : null,
     recordingsFolder: connections?.recordings ?? null,
-    heard: heard ? { total: heard.total, byCourse: heard.by_course, unknown: heard.unknown, unsupported: heard.unsupported } : null,
+    heard: heard ? { total: heard.total, byCourse: heard.by_course, unknown: heard.unknown, whole: heard.whole === true || (heard.unknown > 0 && !heard.shared ? false : null), unsupported: heard.unsupported } : null,
     choices: Object.entries(result.ambiguities ?? {}).flatMap(([role, options]) => (isSelectionRole(role) && options.length > 0 ? [{ role, options }] : [])),
   };
 }

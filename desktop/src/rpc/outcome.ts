@@ -44,6 +44,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "queue.status": "reads",
   "library.list": "reads",
   "library.inspectAudio": "reads",
+  "library.readNames": "reads",
   "library.transcript": "reads",
   "notes.plan": "reads",
   "notes.batchStatus": "reads",

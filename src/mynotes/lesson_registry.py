@@ -1023,6 +1023,33 @@ def rebind(ws, source, course, number, event_id=None, *, deleted=None):
     _transfer(ws, value, [current], target, {source} if is_audio else set(), texts)
 
 
+@locked
+def give_course(ws, course, base):
+    """The recordings of a folder that the student said is all of this course, already in the registry without one: a new file needs nothing saved."""
+    if not path(ws).exists(): return
+    from .ingestion import folder_courses, recording_folders, recording_name_association
+    from .recording_library import discover
+    settings = ws.configuration_store().load()
+    homes = folder_courses(recording_folders(base.resolve(), True), settings, course)
+    said = {}
+    for item in discover(ws):
+        home = homes.get(Path(item['path']).parent)
+        if home and not item.get('course_code'):
+            code, number = recording_name_association(Path(item['path']), settings, home=home)
+            if code == course:
+                said[item['id']] = number
+    value = snapshot(ws); rows = [row for row in value['lessons'].values() if not row['hidden']]
+    taken = {lecture_key(row) for row in rows}
+    for row in rows:
+        if row['course'] or row['event_ids'] or len(row['recording_ids']) != 1 or row['recording_ids'][0] not in said:
+            continue
+        number = said[row['recording_ids'][0]]
+        lecture = f'{course}-L{number:02d}' if number else None
+        _classify(ws, row, course, None if lecture in taken else number)
+        taken.add(lecture)
+    save(ws, value)
+
+
 def rebind_event(ws, event_id, course, number):
     """Set the course and number of a calendar lesson in the saved registry."""
     if not path(ws).exists(): return

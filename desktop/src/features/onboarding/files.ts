@@ -13,6 +13,8 @@ export interface FilesDraft {
   reviewFirst: boolean;
   /** The folder with the recordings; empty: MyNotes records them. Not set: not chosen yet, we propose. */
   recordings?: string;
+  /** The student said whether that folder is all of this course. Not set: as it is now. */
+  whole?: boolean;
   /** What the student writes in class; empty: nothing for now. Not set: not chosen yet. */
   notes?: string;
   /** The student's Word the lessons are added to. Not set: a new one, or the one the course has. */
@@ -47,6 +49,8 @@ export interface CourseFiles {
   materials: string;
   notesFolder: string;
   recordings: string;
+  /** All the recordings of that folder are of this course, by the student's own word. */
+  whole: boolean;
   notes: string;
   word: string;
   /** Where a new Word is born. */
@@ -62,6 +66,7 @@ export function courseFiles(course: Readonly<Record<string, unknown>> | null | u
     materials: textOf(folders.materials),
     notesFolder: textOf(folders.personal_notes),
     recordings: textOf(folders.recordings),
+    whole: textOf(folders.own_recordings) !== "" && folders.own_recordings === folders.recordings,
     notes: textOf(files.personal_notes),
     word: textOf(files.handout),
     newWord: handouts ? inside(handouts, `${textOf(course?.code)}_COURSE_NOTES.docx`) : "",
@@ -178,6 +183,7 @@ export function linkParams(draft: FilesDraft, context: FilesContext): LinkParams
   return {
     code,
     path,
+    ...(chosen && draft.whole !== undefined ? { recordingsOf: draft.whole ? ("course" as const) : ("names" as const) } : {}),
     ...selectionParams({
       recordings,
       notes_file: keepsNotes(draft, context) ? "" : draft.notes || newNotes(draft, context),
@@ -194,6 +200,7 @@ export function hasChanges(draft: FilesDraft, context: FilesContext): boolean {
   return (
     (draft.path !== "" && draft.path !== files.materials) ||
     recordingsOf(draft, context) !== (files.recordings === places.recorder ? "" : files.recordings) ||
+    (draft.whole !== undefined && draft.whole !== files.whole) ||
     notes ||
     word ||
     draft.reviewFirst !== files.review
@@ -206,11 +213,13 @@ export interface RecordingOwners {
   mine: number;
   others: number;
   unknown: number;
+  /** What the student can say of the folder: all of this course, or not. Null when there is nothing to say. */
+  whole: boolean | null;
 }
 
 export function recordingOwners(result: Pick<CourseLink, "recordings_found">, code: string): RecordingOwners | null {
   const found = result.recordings_found;
   if (!found) return null;
   const mine = found.by_course[code] ?? 0;
-  return { total: found.total, mine, others: Object.values(found.by_course).reduce((sum, count) => sum + count, 0) - mine, unknown: found.unknown };
+  return { total: found.total, mine, others: Object.values(found.by_course).reduce((sum, count) => sum + count, 0) - mine, unknown: found.unknown, whole: found.whole === true || (found.unknown > 0 && !found.shared ? false : null) };
 }

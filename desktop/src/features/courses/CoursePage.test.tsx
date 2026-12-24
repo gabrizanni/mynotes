@@ -441,6 +441,26 @@ describe("Files tab", () => {
     expect(app.store.getState().ui.route).toMatchObject({ name: "library", unassigned: true });
   });
 
+  it("takes the student's word that a folder is all of this course", async () => {
+    const answers = {
+      "course.link": (params: unknown) => {
+        const { recordingsOf, dryRun } = params as { recordingsOf?: string; dryRun?: boolean };
+        const whole = recordingsOf === "course";
+        const recordings_found = { folder: "~/Audio", total: 4, by_course: { STAT: whole ? 4 : 1 }, unknown: whole ? 0 : 3, whole };
+        return { exitCode: 0, data: { status: dryRun ? "READY" : "LINKED", saved: !dryRun, recordings_found, connections: { materials: MINE.materials, recordings: "~/Audio" } } };
+      },
+    };
+    const { user, sent } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella delle registrazioni" }));
+    const all = () => screen.findByRole("switch", { name: "Sono tutte di Statistics" });
+    expect((await all()).getAttribute("aria-checked")).toBe("false");
+    await user.click(await all());
+    expect(await screen.findByText(/^4 registrazioni: 4 di questo corso/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Usa questa cartella" }));
+    await waitFor(() => expect(sent("course.link").at(-1)).toMatchObject({ code: "STAT", recordingsOf: "course" }));
+    expect(sent("course.link").at(-1)).not.toHaveProperty("dryRun");
+  });
+
   it("never says that a folder of files it cannot read is empty", async () => {
     const recordings_found = { folder: "~/Audio", total: 0, by_course: {}, unknown: 0, unsupported: { ".dss": 2, ".dvf": 1 } };
     const answers = { "course.link": () => ({ exitCode: 0, data: { status: "READY", saved: false, recordings_found, connections: { materials: MINE.materials, recordings: "~/Audio" } } }) };

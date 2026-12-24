@@ -129,7 +129,7 @@ def test_external_addition_is_preserved_by_automatic_update(setup):
 def test_missing_handout_is_not_silently_recreated(setup):
     workspace, target = setup
     pub.update_course_notes(workspace, 'OPS7-L01'); target.unlink()
-    with pytest.raises(pub.PublicationError, match='missing'):
+    with pytest.raises(pub.PublicationError, match=f'Non trovo più il Word del corso: «{target.name}»'):
         pub.update_course_notes(workspace, 'OPS7-L01')
     assert not target.exists()
 

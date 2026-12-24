@@ -157,7 +157,7 @@ def assert_reachable(base):
     try:
         list(base.iterdir())
     except OSError as error:
-        raise ValueError(f'Cartella audio non accessibile: {base}. Se è su un disco esterno, ricollegalo. '
+        raise ValueError(f'Cartella audio non accessibile: «{base.name}». Se è su un disco esterno, ricollegalo. '
                          'Se l’hai spostata o rinominata, scegli di nuovo la cartella nelle impostazioni: le lezioni restano come sono.') from error
 
 
@@ -254,13 +254,14 @@ def local_audio(path):
         return False
 
 
-def discover(ws, *, preview=None):
-    """Project existing files only; sessions enrich metadata, never create rows. `preview`: only what a folder would add, once linked."""
+def discover(ws, *, preview=None, whole=None):
+    """Project existing files only; sessions enrich metadata, never create rows. `preview`: only what a folder would add, once linked,
+    and with `whole` once it is all of that course."""
     if preview is None and options(ws).get('folder'):
         assert_reachable(folder(ws))
     from .capture import CaptureStore
     from .capture_associations import registry
-    from .ingestion import recording_files, recording_folders, recording_name_association, is_stable
+    from .ingestion import declared_course, folder_courses, recording_files, recording_folders, recording_name_association, is_stable
     from .audio_sources import policy, project, untouched_copy
     imports = policy(ws)['imports']
     config = ws.configuration_store().load()
@@ -278,12 +279,12 @@ def discover(ws, *, preview=None):
             by_inode.setdefault(tuple(x['file_identity']), []).append(x)
     paths, sessions, sessions_by_id = set(), {}, {}
     bases = roots(ws) if preview is None else {Path(preview).resolve(): True}
-    ours, named = our_folders(ws), set()  # The folders whose name can say the course.
+    ours, homes = our_folders(ws), {}  # The folders that can say the course.
     for base, inside in bases.items():
         if not base.is_dir():
             continue
         places = recording_folders(base, inside)
-        named.update(places if inside else ())
+        homes.update(folder_courses(places, config, declared_course(config, base) if preview is None else whole) if inside else {})
         for place in places:
             paths.update(recording_files(place))
         for name in ('processate', 'processed'):
@@ -315,6 +316,7 @@ def discover(ws, *, preview=None):
     links = registry(store)['recordings']
     calendar = {e['id']: e for e in store.source_events() if e.get('id')}
     codes = {c['code'] for c in config['courses']}
+    declared = {c['code']: c['folders']['own_recordings'] for c in config['courses']}
     found = {}
     for p in sorted(paths):
         if p.name.startswith('.') or p.is_symlink() or p.suffix.casefold() not in config['ingestion']['audio_extensions'] or not allowed(ws, p, bases):
@@ -350,10 +352,11 @@ def discover(ws, *, preview=None):
             candidate = calendar[old['event_id']]
             if candidate.get('recordingID') in {None, identifier}: event = candidate
         link = links.get(identifier) or links.get(event.get('id'))
-        resolved_code, resolved_number = recording_name_association(p, config, use_folder=p.parent in named)
+        resolved_code, resolved_number = recording_name_association(p, config, home=homes.get(p.parent, (None, False)))
         resolved = (resolved_code, resolved_number) if resolved_code and resolved_number else None
         # Only durable links and capture/calendar events are authoritative. A
         # cached filename inference must never outrank the current filename.
+        said_by = None  # The folder that the student declared all of this course.
         if link:
             code, number = link.get('courseCode'), link.get('lessonNumber')
             association_source = 'explicit'
@@ -371,6 +374,12 @@ def discover(ws, *, preview=None):
             association_source = old['association_source']
         else:
             code, number = resolved_code, resolved_number
+            said_by = declared[code] if code and homes.get(p.parent) == (code, True) else None
+            # A recording already in its course does not move because the rule for names is another now.
+            if (old and old['path'] == str(p) and old.get('association_source') == 'filename' and old.get('course_code') in codes
+                    and not old.get('association_conflict') and old.get('declared') in {None, declared[old['course_code']]}):
+                code, number = old['course_code'], int(old['lecture_id'].rsplit('-L', 1)[1]) if old.get('lecture_id') else None
+                said_by = old.get('declared')
             association_source = 'filename' if code else 'unassigned'
         lecture = f'{code}-L{number:02d}' if code and type(number) is int and 1 <= number <= 999 else None
         historical = bool(lecture and (ws.runs_dir / lecture / 'asr').exists())
@@ -390,7 +399,7 @@ def discover(ws, *, preview=None):
             'capture_status': session.get('status', (old or {}).get('capture_status')), 'capture_reason': session.get('reason', (old or {}).get('capture_reason', '')),
             'collection': collection(ws, p, bases), 'audio_available': bool(stat and local_audio(p)), 'stable': bool(stat and local_audio(p) and (not session or session.get('status') in {'COMPLETED', 'PARTIAL'}) and (session.get('_private_session') or untouched_copy(imports, identifier, stat) or is_stable(p, config['ingestion']['stable_seconds']))),
             'unknown_course': code is not None and code not in codes,
-            'association_source': association_source, 'association_filename': p.name,
+            'association_source': association_source, 'association_filename': p.name, 'declared': said_by,
             'association_state': (link or {}).get('associationState', 'resolved' if code in codes else 'unresolved'),
             'association_reason': (link or {}).get('reason'),
             'association_alternatives': (link or {}).get('alternatives', []),
@@ -831,7 +840,9 @@ def relink(ws, identifier, path):
         raise ValueError('Scegli un file audio supportato')
     stat = path.stat()
     if not path.is_file() or not allowed(ws, path):
-        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{folder(ws)}». '
+        base = folder(ws)
+        # The whole path only for a file in another folder of the same name.
+        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{base if path.parent.name == base.name else base.name}». '
                                             'Spostalo lì e sceglilo di nuovo, oppure aggiungine una copia alla lezione.')
     # Put back in the folder, the file was already listed as a new recording: it is this one.
     twins = {x['id'] for x in known.values() if x['path'] == str(path)} - {identifier}

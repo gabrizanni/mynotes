@@ -10,7 +10,8 @@ import { askNewCourse, type Waiting } from "../onboarding/newCourse";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
-import { assignmentRows, proposeNumbers, suggestedCourse, type LooseFile } from "./assignment";
+import { assignmentRows, namesOf, proposeNumbers, suggestedCourse, type LooseFile } from "./assignment";
+import { useNames } from "./useNames";
 import styles from "./AssignDialog.module.css";
 
 export interface AssignDialogProps {
@@ -58,15 +59,16 @@ export function AssignDialog({ files, library, courses, waiting, onClose }: Assi
   const [error, place] = usePlacedError();
   const [done, setDone] = useState<string | null>(null);
 
+  const said = useNames(namesOf(files), courses);
   const suggested = useMemo(() => new Map(files.flatMap((file) => {
-    const code = suggestedCourse(file, courses, library, pending);
+    const code = suggestedCourse(file, courses, library, pending, said);
     return code ? [[file.id, code] as const] : [];
-  })), [files, courses, library, pending]);
+  })), [files, courses, library, pending, said]);
   const code = chosen ?? firstCourse(files, suggested, courses);
   const course = courses.find((candidate) => candidate.code === code) ?? null;
 
   const ticked = files.filter((file) => ticks.get(file.id) ?? (course !== null && suggested.get(file.id) === course.code));
-  const { numbers, problems } = course ? proposeNumbers(ticked, course, library, edited) : { numbers: NOTHING, problems: NOTHING };
+  const { numbers, problems } = course ? proposeNumbers(ticked, course, library, said, edited) : { numbers: NOTHING, problems: NOTHING };
   const selected = new Set(ticked.map((file) => file.id));
   const audio = ticked.filter((file) => file.canTranscribe);
   const seconds = audio.reduce((total, file) => total + (file.duration ?? 0), 0);

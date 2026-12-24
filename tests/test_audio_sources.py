@@ -117,7 +117,7 @@ def test_a_missing_file_is_not_reported_as_a_link(setup, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     missing = tmp_path / 'gone.wav'
     with pytest.raises(ValueError) as error: sources.inspect_audio(ws, str(missing))
-    assert str(error.value) == f'File audio non trovato: {missing}. Controlla che non sia stato spostato o eliminato.'
+    assert str(error.value) == 'File audio non trovato: gone.wav. Controlla che non sia stato spostato o eliminato.'
     with pytest.raises(ValueError) as error: sources.inspect_audio(ws, 'gone.wav')
     assert str(error.value) == 'File audio non trovato: gone.wav. Indica il percorso completo del file.'
     source = audio(tmp_path / 'External')

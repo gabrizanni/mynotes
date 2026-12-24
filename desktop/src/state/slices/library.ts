@@ -1,5 +1,5 @@
 /** Lessons, recordings and transcripts (`library.list`, pushed by `library.changed`). */
-import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson, type MethodParams, type PendingAssignments } from "../../rpc";
+import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson, type MethodParams, type NameRead, type PendingAssignments } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
@@ -230,6 +230,15 @@ export function libraryActions(ctx: SliceContext<"library">) {
         }
       }),
     verifyFiles: () => attempt(async () => (await ctx.rpc.call("library.verify")).data),
+    /** What these file names say, by the engine's rule: only a help, so nothing when it can't say. */
+    readNames: async (names: readonly string[]): Promise<ReadonlyMap<string, NameRead>> => {
+      try {
+        const { data } = names.length > 0 ? await ctx.rpc.call("library.readNames", { names: [...names] }) : { data: { names: [] } };
+        return new Map(data.names.map((read) => [read.name, read]));
+      } catch {
+        return new Map();
+      }
+    },
     /** What the engine knows about the recordings and texts without a course: only a help, so nothing when it can't say. */
     pendingAssignments: async (): Promise<PendingAssignments | null> => {
       try {

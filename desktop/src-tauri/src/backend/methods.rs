@@ -100,6 +100,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("library.list", Lane::Fast),
     ("library.preferAudio", Lane::Slow),
     ("library.prepareTrash", Lane::Slow),
+    ("library.readNames", Lane::Fast),
     ("library.relink", Lane::Slow),
     ("library.rename", Lane::Slow),
     ("library.renameTranscript", Lane::Slow),

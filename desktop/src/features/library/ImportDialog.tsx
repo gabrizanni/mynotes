@@ -12,7 +12,7 @@ import { fileName } from "../courses/model";
 import { validNumber } from "../lesson/edit";
 import { audioPaths, audioRefusal, importItems, openLessons, parseTarget, planImport, targetValue, type ImportRow } from "./model";
 import { PathDropZone } from "./PathDropZone";
-import { courseInName, lessonFileKind, lessonNumberInName, takenWords, TRANSCRIPT_EXTENSIONS } from "./transcripts";
+import { lessonFileKind, takenWords, TRANSCRIPT_EXTENSIONS } from "./transcripts";
 import { useAudioExtensions } from "./useAudioExtensions";
 import styles from "./Library.module.css";
 
@@ -66,16 +66,16 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
   }, []);
 
   /** The only course there is needs no asking. */
-  const textRow = (path: string): TextRow => {
-    const name = fileName(path) ?? path;
-    const code = courseInName(name, courses) ?? (courses.length === 1 ? courses[0]?.code : null) ?? "";
-    return { path, name, course: code, number: String(lessonNumberInName(name, courses.find((course) => course.code === code)) ?? ""), taken: null };
+  const textRows = async (paths: string[]): Promise<TextRow[]> => {
+    const files = paths.map((path) => ({ path, name: fileName(path) ?? path }));
+    const said = await actions.library.readNames(files.map(({ name }) => name));
+    return files.map(({ path, name }) => ({ path, name, course: said.get(name)?.course ?? (courses.length === 1 ? courses[0]?.code : null) ?? "", number: String(said.get(name)?.lesson ?? ""), taken: null }));
   };
 
   const inspect = async (paths: string[]) => {
     const audio = audioPaths(paths, extensions);
-    const texts = paths.filter((path) => lessonFileKind(path, extensions) === "transcript").map(textRow);
-    if (audio.length + texts.length === 0) {
+    const written = paths.filter((path) => lessonFileKind(path, extensions) === "transcript");
+    if (audio.length + written.length === 0) {
       setError(l.notAudio);
       setStep({ kind: "choose" });
       return;
@@ -83,11 +83,12 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     setError(null);
     setRefused([]);
     setChecked(false);
+    setStep({ kind: "checking", count: audio.length + written.length });
+    const texts = await textRows(written);
     if (audio.length === 0) {
       setStep({ kind: "review", rows: [], texts });
       return;
     }
-    setStep({ kind: "checking", count: audio.length });
     const result = await actions.library.inspectAudio(audio);
     if (!result.ok) {
       setError(why(result, l.failedInspect));

@@ -21,6 +21,7 @@ import { RpcCode, RpcError } from "../errors";
 import { lectureIdOf } from "../lessons";
 import type { Json } from "./fixtures";
 import type { JsonObject, MockJobs } from "./mockJobs";
+import { courseInName, lessonNumberInName } from "./mockNames";
 
 export interface LibraryMockContext {
   state: Map<string, Json>;
@@ -337,6 +338,15 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "OK", items: [...loose(library.recordings).map((row) => item(row, "recordingID")), ...loose(library.transcripts).map((row) => item(row, "transcriptID"))] } };
   };
 
+  const readNames = (params: unknown): Json => {
+    const courses = rows(dataOf("config.get").courses).map((course) => ({ code: text(course.code), name: text(course.name) }));
+    const names = ids(isObject(params) ? params.names : undefined).map((name) => {
+      const course = courseInName(name, courses);
+      return { name, course, lesson: lessonNumberInName(name, courses.find(({ code }) => code === course)), sure: course !== null };
+    });
+    return { exitCode: 0, data: { names } };
+  };
+
   const download = (params: unknown): Json => {
     const method = "library.download";
     const recording = recordingOf(method, text(isObject(params) ? params.recordingId : undefined));
@@ -389,5 +399,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "capture.assign": assign, "capture.pending": pending, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "library.preferAudio": prefer, "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "capture.assign": assign, "capture.pending": pending, "library.readNames": readNames, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "library.preferAudio": prefer, "queue.enqueue": enqueue };
 }

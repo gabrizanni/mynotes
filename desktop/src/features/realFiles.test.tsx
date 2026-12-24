@@ -204,6 +204,7 @@ describe("Import transcripts", () => {
   it("reads the course and the lesson from the name, and lets the student correct both", async () => {
     const { user, sent, lesson, toasts } = await setup(library);
     await drop("/srv/in/Statistics lezione 9.docx", "/srv/in/scorte.txt");
+    await screen.findByText("scorte.txt");
     expect(row("Statistics lezione 9.docx").getByRole<HTMLSelectElement>("combobox", { name: "Course" }).value).toBe("STAT");
     expect(row("Statistics lezione 9.docx").getByRole<HTMLInputElement>("textbox", { name: "Lesson" }).value).toBe("9");
     // Nothing in this one says where it goes: it waits in the library unless the student says.
@@ -230,8 +231,8 @@ describe("Import transcripts", () => {
       answers: { "library.inspectAudio": () => ({ exitCode: 0, data: { status: "OK", files: [{ path: "/srv/in/five.m4a", name: "five.m4a", duration: 60, recorded_at: null, size: 1, duplicate: false }] } }) },
     });
     await drop("/srv/in/five.m4a", "/srv/in/STAT_L09.txt", "/srv/in/photo.png");
-    expect(sent("library.inspectAudio")).toEqual([{ paths: ["/srv/in/five.m4a"] }]);
     await user.click(await screen.findByRole("button", { name: "Import 2 files" }));
+    expect(sent("library.inspectAudio")).toEqual([{ paths: ["/srv/in/five.m4a"] }]);
     await waitFor(() => expect(toasts()).toEqual(["2 files imported."]));
     expect([sent("library.importAudio").length, sent("library.importTranscript").length]).toEqual([1, 1]);
   });
@@ -239,7 +240,7 @@ describe("Import transcripts", () => {
   it("asks before a text takes the place of another, and leaves the other files alone", async () => {
     const { user, sent, toasts } = await setup(library);
     await drop("/srv/in/STAT_L06 bis.txt", "/srv/in/STAT_L09.txt", "/srv/in/MICRO_L04 bis.txt");
-    await user.click(screen.getByRole("button", { name: "Import 3 files" }));
+    await user.click(await screen.findByRole("button", { name: "Import 3 files" }));
     expect((await row("STAT_L06 bis.txt").findByRole("alert")).textContent).toMatch(/^Lesson 6 already has a transcript\. Nothing was added/);
     expect(row("MICRO_L04 bis.txt").getByRole("alert").textContent).toMatch(/^Lesson 4 already has a transcript/);
     expect(toasts()).toEqual(["1 file imported."]);
@@ -260,7 +261,7 @@ describe("Import transcripts", () => {
     };
     const { user, toasts } = await setup(library, "workspace", { answers });
     await drop("/srv/in/scan.pdf", "/srv/in/STAT_L09.txt");
-    await user.click(screen.getByRole("button", { name: "Import 2 files" }));
+    await user.click(await screen.findByRole("button", { name: "Import 2 files" }));
     expect((await screen.findByRole("region", { name: "1 file can't be imported" })).textContent).toMatch(/scan\.pdf.*couldn't read the text of this file/);
     expect(toasts()).toEqual(["1 file imported."]);
   });
@@ -271,7 +272,7 @@ describe("Import transcripts", () => {
     const taken = { exitCode: 0, data: { status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", lecture_id: "STAT-L06", existing: [], in_course_word: true, message: "La lezione 6 ha già i suoi appunti." } };
     const { user, toasts } = await setup(library, "workspace", { answers: { "library.importTranscript": () => copied.then(() => taken) } });
     await drop("/srv/in/STAT_L06.txt");
-    await user.click(screen.getByRole("button", { name: "Import 1 file" }));
+    await user.click(await screen.findByRole("button", { name: "Import 1 file" }));
     await user.click(screen.getByRole("button", { name: "Keep working" }));
     end();
     await waitFor(() => expect(toasts()).toEqual([expect.stringMatching(/^1 text wasn't added/)]));

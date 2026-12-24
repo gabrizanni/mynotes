@@ -1,7 +1,7 @@
 import { BookOpen, FileText, FolderOpen, Mic, Paperclip, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { Banner, Button, Card, ChoiceList, Icon, List, ListRow } from "../../components";
+import { Banner, Button, Card, ChoiceList, Icon, List, ListRow, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import { refusalOf, type CourseLink } from "../../rpc";
 import { selectionParams, type SelectionRole } from "../../rpc/courses";
@@ -43,6 +43,8 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
   const attachments = lessonAttachments(record);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [choices, setChoices] = useState<Choices>({});
+  /** What the student said of the folder of the recordings; null: nothing. */
+  const [whole, setWhole] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<FileRow | "save" | null>(null);
   const [failed, place] = usePlacedError();
   /** The folder was linked without the course Word in it. */
@@ -86,11 +88,27 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
       if (!path || !folder) return;
       setAbsent(null);
       setProposal(null);
+      setWhole(null);
       const chosen: Choices = row === "materials" ? {} : { [row]: path };
       const { data } = await rpc.call("course.link", { code, path: folder, dryRun: true, ...selectionParams(chosen) });
       ask(row, folder, data, chosen);
     } catch (error) {
       place(why(error, row === "materials" || row === "recordings" ? f.previewError : f.fileError));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const declare = async (value: boolean) => {
+    if (!proposal || busy !== null) return;
+    setBusy("recordings");
+    place(null);
+    try {
+      const { data } = await rpc.call("course.link", { code, path: proposal.folder, dryRun: true, recordingsOf: value ? "course" : "names", ...selectionParams(choices) });
+      setWhole(value);
+      setProposal({ ...proposal, result: linkPreview(data) });
+    } catch (error) {
+      place(why(error, f.previewError));
     } finally {
       setBusy(null);
     }
@@ -108,7 +126,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
     setBusy("save");
     place(null);
     try {
-      const { data } = await rpc.call("course.link", { code, path: folder, ...selectionParams(choices) });
+      const { data } = await rpc.call("course.link", { code, path: folder, ...(whole === null ? {} : { recordingsOf: whole ? ("course" as const) : ("names" as const) }), ...selectionParams(choices) });
       await Promise.all([actions.config.refresh(), actions.library.refresh()]);
       setProposal(null);
       const said = linkedWord(data);
@@ -204,6 +222,9 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
         <div ref={panel} tabIndex={-1} className={styles.previewTarget}>
           <Card as="section" title={f.previewTitle} description={f.roles[proposal.row]} className={styles.previewPanel}>
             <ProposalFacts proposal={proposal} code={code} name={name} saved={files} named={choices} />
+            {proposal.row === "recordings" && proposal.result.heard && proposal.result.heard.whole !== null && (
+              <Toggle label={t.onboarding.files.whole(name)} description={t.onboarding.files.wholeHint} checked={proposal.result.heard.whole} disabled={busy !== null} onChange={(value) => void declare(value)} />
+            )}
             {proposal.result.choices.map((choice) => (
               <ChoiceList
                 key={choice.role}

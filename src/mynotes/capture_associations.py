@@ -34,6 +34,10 @@ def association_candidates(recording, courses):
         return set(re.findall(r'[a-z0-9]+', str(text).casefold()))
     title = str(recording.get('title', '')) + ' ' + Path(recording.get('original_path') or recording.get('path') or '').stem
     tokens = words(title)
+    from .course_names import read
+    known = {'courses': [{'aliases': [], **course} for course in courses]}
+    said = max((read(name, known) for name in (Path(recording.get('original_path') or recording.get('path') or '').stem, str(recording.get('title', '')))),
+               key=lambda one: (one.sure, one.course is not None))
     # Bounded academic text is data only, not executable guidance.
     text_tokens = set()
     transcript = recording.get('transcript_json')
@@ -51,14 +55,11 @@ def association_candidates(recording, courses):
             pass
     ranked = []
     for course in courses:
-        names = [course['code'], course['name'], *course.get('aliases', [])]
         reasons, score = [], 0.0
-        if course['code'].casefold() in tokens:
-            score += 10; reasons.append('Codice corso nel nome')
-        for name in names[1:]:
-            overlap = words(name) & tokens
-            if overlap:
-                score += 2*len(overlap)/max(1, len(words(name))); reasons.append('Nome o alias coerente')
+        if said.course == course['code']:
+            score += 10 if said.sure else 2; reasons.append('Nome del corso nel nome')
+        elif any(words(name) & tokens for name in [course['name'], *course.get('aliases', [])]):
+            score += 1; reasons.append('Alcune parole del nome')
         if recording.get('course_code') == course['code']:
             score += 8; reasons.append('Associazione o calendario esistente')
         topic = words(course['name']) - {'and','of','the','in','to'}
