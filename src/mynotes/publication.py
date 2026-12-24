@@ -299,8 +299,14 @@ class _FormulaParser:
                 return [delimiter]
             return [fraction]
         if name == "sqrt":
-            rad = _m("rad"); props = _m("radPr"); hide = _m("degHide"); hide.set(qn("m:val"), "1")
-            props.append(hide); rad.append(props); rad.append(_m("deg")); expression = _m("e")
+            rad = _m("rad"); props = _m("radPr"); degree = _m("deg")
+            order = re.match(r"\s*\[([^\[\]]+)\]", self.source[self.position:])
+            if order:  # A cube root is not a square root of "[3]x".
+                self.position += order.end()
+                [degree.append(item) for item in _FormulaParser(order[1]).parse()]
+            else:
+                hide = _m("degHide"); hide.set(qn("m:val"), "1"); props.append(hide)
+            rad.append(props); rad.append(degree); expression = _m("e")
             [expression.append(item) for item in self._argument()]; rad.append(expression)
             return [rad]
         if name in {"sum", "prod"}:
@@ -316,7 +322,7 @@ class _FormulaParser:
                 array.append(expression)
             return [array]
         if name in {"operatorname", "text", "textrm", "textbf", "textit", "texttt", "mbox"}:
-            return [_math_run(self._literal_argument(), normal=True)]
+            return [_math_run(re.sub(r"\\([_%&#$])", r"\1", self._literal_argument()), normal=True)]
         if name == "mathbb":
             items = self._argument()
             for item in items:
@@ -539,7 +545,7 @@ def _inline_math_tokens(line: str) -> list[str]:
         body = line[content:closing].strip()
         numeric = bool(re.match(r"\d", body))
         next_character = line[closing + len(delimiter):closing + len(delimiter) + 1]
-        mathematics = bool(re.search(r"\\(?:[A-Za-z]+|%)|[+*/=<>^_-]", body))
+        mathematics = bool(re.search(r"\\(?:[A-Za-z]+|%)|[+*/=<>^_-]|\{,\}", body))  # 1{,}7x has a decimal comma: no price is written so.
         simple = bool(re.fullmatch(r"[\w.,]+|\d[\d\s.,;]*\d", line[content:closing]))
         # Four plain words in a row are a sentence between two dollar signs.
         prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
@@ -593,7 +599,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
         "(?P<math>" + math_pattern + ")"
         r"|\[\[term:(?P<term>.+?)\]\]"
         r"|\*\*(?P<bold>.+?)\*\*"
-        r"|(?<![\w*])\*(?!\*)(?P<italic>.+?)(?<!\*)\*(?![\w*$])"
+        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"  # 0.9 * 0.9 * 0.5 is a product, not italics.
         r"|`(?P<code>[^`]+)`"
     )
     cursor = 0

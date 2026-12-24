@@ -12,7 +12,7 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.shared import Cm
 
 from mynotes.publication import (
-    PublicationError, _append_rows, _append_text, _configure_document,
+    PublicationError, _append_inline, _append_rows, _append_text, _configure_document,
     _docx_structure, _legacy_table_text, build_word_candidate,
 )
 from mynotes.utils import atomic_json_write, file_sha256
@@ -335,3 +335,28 @@ def test_nested_emphasis_and_acronyms_in_running_text():
     assert '*' not in paragraph.text
     assert [run.text for run in paragraph.runs if run.bold and run.italic] == ['Apple']
     assert [run.text for run in paragraph.runs if run.style.name == 'Termine tecnico'] == ['AI', 'Bias']
+
+
+def test_products_decimal_commas_roots_and_names_keep_their_meaning():
+    """Four formulas of real lessons that came out broken in the Word."""
+    def written(line):
+        document = Document()
+        _configure_document(document, {}, set_page_layout=True)
+        paragraph = document.add_paragraph()
+        _append_inline(paragraph, line)
+        shown = "".join(node.text or "" for node in paragraph._p.iter() if node.tag.endswith("}t"))
+        return paragraph, shown
+
+    paragraph, shown = written("accuracy drops to 0.99 * 0.99 * 0.99 * 0.50 = 0.485, *not* 0.5")
+    assert "0.99 * 0.99 * 0.99 * 0.50" in shown
+    assert [run.text for run in paragraph.runs if run.italic] == ["not"]
+
+    paragraph, shown = written("da $x$ a $1{,}7x$–$1{,}8x$ rispetto al raddoppio $2x$ (non $1{,}1x$), a $3–$6 l'ora")
+    assert shown == "da x a 1,7x–1,8x rispetto al raddoppio 2x (non 1,1x), a $3–$6 l'ora"
+    assert len(paragraph._p.xpath("./m:oMath")) == 5
+
+    paragraph, shown = written(r"$\sqrt[3]{x}$ e $\sqrt{y}$")
+    assert [node.text for node in paragraph._p.xpath(".//m:deg//m:t")] == ["3"] and "[" not in shown
+    assert len(paragraph._p.xpath(".//m:degHide")) == 1
+
+    assert written(r"$\text{drop\_factor}^{2}$")[1] == "drop_factor2"
