@@ -178,6 +178,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if not saved and not regenerate and selection is None:
         # Pay only for what is missing: see notes_scope. A reviewed slide selection names its lessons on purpose.
         lectures = [f'{code}-L{n:02d}' for n in numbers]
+        if not plan_only:
+            from .course_update import recover_interrupted
+            recover_interrupted(workspace, code)  # The records say what is in the Word: settle them first.
         done, again = notes_scope.scope(workspace, lectures, instructions)
         known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again}
         if done == lectures:

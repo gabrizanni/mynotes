@@ -279,13 +279,22 @@ def course_word(workspace, code):
 
 
 def recover_interrupted(workspace, code):
-    """Undo an update that stopped halfway, so its text is not taken for the user's edits."""
+    """Undo an update that stopped halfway, so its text is not taken for the user's edits, and finish an undo.
+
+    Returns what was settled, the most recent first.
+    """
     from . import publication as pub
     target = pub._target(pub._course(workspace.configuration_store().load(), code), workspace)
+    settled = []
     for transaction in pub._transactions(workspace, target):
-        if transaction.get('status') in {'PREPARED', 'BACKED_UP', 'PUBLISHED'} and transaction.get('original_candidates'):
-            try: recover_course_revision(workspace, transaction)
-            except (OSError, ValueError, RuntimeError): pass  # Still running, or changed since: leave every file as it is.
+        try:
+            if transaction.get('undo', {}).get('status') == 'PREPARED':
+                settled.append(pub.finish_undo(workspace, transaction))
+            elif transaction.get('status') in {'PREPARED', 'BACKED_UP', 'PUBLISHED'} and transaction.get('original_candidates'):
+                settled.append(recover_course_revision(workspace, transaction))
+        except (OSError, ValueError, RuntimeError):
+            continue  # Still running, or changed since: leave every file as it is.
+    return settled
 
 
 @collecting()

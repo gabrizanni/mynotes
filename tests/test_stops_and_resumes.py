@@ -185,6 +185,15 @@ def another_recording(desk):
     reword(desk.ws, 'OPS-L01', 'T')
 
 
+def delete_section(desk):
+    path = desk.notes([1])['publication']['output']
+    document = Document(path)
+    first, last = publication._boundaries(document, 'OPS-L01')
+    for node in list(document._body._element)[first:last + 1]:
+        node.getparent().remove(node)
+    document.save(path)
+
+
 def move_word(desk):
     output = Path(desk.notes([1])['publication']['output'])
     output.rename(output.with_name('elsewhere.docx'))
@@ -200,6 +209,7 @@ OVERLAPS = [
     ('1 is done and its files changed', lambda d: (d.notes([1]), another_recording(d)), [1, 2], {}, 1, [], 'sources_changed', False, DONE),
     ('1 is done and new instructions are given', lambda d: d.notes([1]), [1], {'instructions': 'Brevi'}, 1, [], 'instructions_changed', False, DONE),
     ('1 was undone', lambda d: (d.notes([1]), publication.undo_last_update(d.ws, 'OPS')), [1, 2], {}, 1, [], None, True, DONE),
+    ('1 was deleted from the Word by hand', lambda d: (d.notes([1]), d.notes([2]), delete_section(d)), [1, 2], {}, 0, [2], None, True, DONE),
     ('the course Word was moved', lambda d: (d.notes([1]), d.notes([2]), move_word(d)), [1, 2], {}, 0, [1, 2], None, False, {'COURSE_WORD_MISSING'}),
     ('1+2 was stopped after the answer, 2 is asked', lambda d: stop_after_the_answer(d, [1, 2]), [2], {}, 0, [], None, True, DONE),
     ('the same, before the answer was accepted', lambda d: stop_after_the_answer(d, [1, 2], where='_validate_group'), [2], {}, 0, [], None, True, DONE),

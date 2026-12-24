@@ -1890,6 +1890,13 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     """Undo one completed publication, including a document's first creation."""
     course = _course(workspace.configuration_store().load(), course_code.upper())
     target = _target(course, workspace)
+    # The computer stopped during an update or an undo: what the student sees as the last update is settled first.
+    from .course_update import recover_interrupted
+    before = file_sha256(target) if target.is_file() else None
+    for record in recover_interrupted(workspace, course['code']):
+        if record['status'] == 'UNDONE' or record['status'] == 'ROLLED_BACK' and before == record.get('candidate_hash'):
+            return {'status': 'UNDONE', 'course': course['code'], 'lecture_id': record['lecture_id'], 'output': str(target),
+                    'output_exists': target.is_file(), 'pre_restore_backup': record.get('undo', {}).get('backup')}
     records = [r for r in _transactions(workspace, target) if r.get('status') == 'COMPLETED']
     if not records:
         raise PublicationError('No completed update is available to undo for this course')
@@ -1969,26 +1976,31 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     return {"status": "RESTORED", "backup_id": backup_id, "output": str(target), "pre_restore_backup": safety}
 
 
+def finish_undo(workspace, payload):
+    """Complete the records of an undo that stopped after the Word was back, or forget one that had not begun."""
+    target = Path(payload['target'])
+    with _restore_locks(workspace, target, payload.get('lecture_ids', [payload['lecture_id']])):
+        current = file_sha256(target) if target.is_file() else None
+        if current == payload['undo']['restored_hash']:
+            _restore_publication_state(workspace, target, payload.get('publication_state'))
+            payload['status'] = 'UNDONE'
+            payload['undo']['status'] = 'COMPLETED'
+        elif current == payload.get('target_hash'):
+            payload['undo']['status'] = 'ABORTED'
+        else:
+            payload['status'] = 'NEEDS_REVIEW'
+            payload['reason'] = 'ambiguous_undo_state'
+        _journal(workspace, payload)
+    return payload
+
+
 def recover_publications(workspace: Workspace) -> list[dict[str, Any]]:
     directory = workspace.state_dir / "publication-transactions"
     results = []
     for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
         payload = json.loads(path.read_text(encoding="utf-8"))
         if payload.get('undo', {}).get('status') == 'PREPARED':
-            target = Path(payload['target'])
-            with _restore_locks(workspace, target, payload.get('lecture_ids', [payload['lecture_id']])):
-                current = file_sha256(target) if target.is_file() else None
-                if current == payload['undo']['restored_hash']:
-                    _restore_publication_state(workspace, target, payload.get('publication_state'))
-                    payload['status'] = 'UNDONE'
-                    payload['undo']['status'] = 'COMPLETED'
-                elif current == payload.get('target_hash'):
-                    payload['undo']['status'] = 'ABORTED'
-                else:
-                    payload['status'] = 'NEEDS_REVIEW'
-                    payload['reason'] = 'ambiguous_undo_state'
-                atomic_json_write(path, payload)
-                results.append(payload)
+            results.append(finish_undo(workspace, payload))
             continue
         if payload.get("status") in {"COMPLETED", "ABORTED", "NEEDS_REVIEW", "UNDONE", "ROLLED_BACK"}:
             continue

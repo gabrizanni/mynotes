@@ -5,7 +5,9 @@ and says what it left out, what it writes again and why: the apps show it before
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+from pathlib import Path
 
 from . import batch
 from .file_lock import held
@@ -51,11 +53,28 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
         return False
 
 
+def _still_there(word, lecture):
+    """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
+    if word is None:
+        return True
+    from .publication import PublicationError, _boundaries
+    try:
+        return _boundaries(_document(word, Path(word).stat().st_mtime_ns), lecture) is not None
+    except (PublicationError, OSError, ValueError, KeyError):
+        return True  # Unreadable or ambiguous: the update itself says so.
+
+
+@lru_cache(1)
+def _document(word, _changed):
+    from docx import Document
+    return Document(word)
+
+
 def scope(workspace, lectures, instructions=None):
     """The requested lessons that are done, and those that are done but will be written again, with the reason."""
     published, done, again = published_lessons(workspace), [], []
     for lecture in lectures:
-        if lecture in published:
+        if lecture in published and _still_there(published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
             if _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
                 done.append(lecture)
