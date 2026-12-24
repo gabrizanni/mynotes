@@ -29,6 +29,7 @@ from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, Prov
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
+from .refusals import TOO_HIGH
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
 from .utils import atomic_json_write, file_sha256, set_aside
@@ -884,7 +885,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if selection is not None and not isinstance(selection, dict):
         raise WorkflowError("Selection must be an object mapping canonical slide IDs")
     if not lesson_numbers or any(type(number) is not int or number < 1 or number > 99 for number in lesson_numbers):
-        raise WorkflowError("Select lesson numbers from 1 to 99")
+        raise WorkflowError(TOO_HIGH)
     lectures = [f"{code}-L{number:02d}" for number in sorted(set(lesson_numbers))]
     for lecture in lectures:
         parse_lecture_id(lecture)

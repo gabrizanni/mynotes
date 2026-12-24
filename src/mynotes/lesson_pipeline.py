@@ -28,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .refusals import no_course, record, said
+from .refusals import TOO_HIGH, no_course, record, said
 from .workspace import Workspace
 
 Progress = Callable[[str, dict[str, Any]], None]
@@ -184,6 +184,8 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
     emit("CHECKING", {"lecture_id": lecture})
     if not any(item["code"] == course for item in workspace.configuration_store().load()["courses"]):
         raise WorkflowError(no_course(course))
+    if number > 99:  # Said before the audio is heard: the notes would not come.
+        raise WorkflowError(TOO_HIGH)
     result: dict[str, Any] = {"lecture_id": lecture, "provider_invoked": False}
     if transcript is not None:
         code, imported = _import_transcript(workspace, lecture, transcript, emit, replace=regenerate)

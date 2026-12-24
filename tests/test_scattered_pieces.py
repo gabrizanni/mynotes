@@ -1698,3 +1698,11 @@ def test_a_transcription_cut_by_a_computer_that_went_off_can_be_made_again(stude
     Path(item['transcript_json']).write_text('{"status": "COMPL')
     assert student.transcribe(recording).status == 'COMPLETED' and json.loads(Path(item['transcript_json']).read_text())['segments']
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+def test_a_lesson_over_99_is_refused_before_its_audio_is_heard(student):
+    course = student.course()
+    for source in ({'audio': student.audio('Lezione.wav', 4)}, {'transcript': student.text('Testo.txt', 'TEXTONE')}, {}):
+        reply = student.process(course, 100, **source)
+        assert reply.code == 2 and plain(reply.message) and 'da 1 a 99' in reply.message
+    assert student.voice.calls == 0 and student.notes(course, 100).message == reply.message

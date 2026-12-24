@@ -938,8 +938,7 @@ def _lesson_numbers(value: str) -> list[int]:
             raise WorkflowError("Scrivi i numeri delle lezioni così: 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
         if not 1 <= start <= end <= 99:  # The same limit as batch.plan_batch.
-            raise WorkflowError("MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: "
-                                "trascrizione e file restano dove sono.")
+            raise WorkflowError(refusals.TOO_HIGH)
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 
