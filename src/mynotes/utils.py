@@ -22,6 +22,20 @@ def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+def atomic_bytes_write(path: Path, content: bytes) -> None:
+    """Replace a file whole or not at all: a full disk or a stop never leaves half of it."""
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> None:
     """Persist JSON atomically so an interrupted write cannot corrupt settings."""
     path.parent.mkdir(parents=True, exist_ok=True)
