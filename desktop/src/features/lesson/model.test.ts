@@ -84,7 +84,7 @@ describe("lesson detail", () => {
     const lesson = await lessonFor("default", "STAT-L07");
     expect(lesson?.state).toBe("transcribing");
     expect(lesson?.transcription?.elapsed_seconds).toBe(412);
-    expect(lesson?.chips.transcript.status).toBe("RUNNING");
+    expect(lesson?.chips.transcript?.status).toBe("RUNNING");
   });
 
   it("asks which recording to use when there are two", async () => {
@@ -150,7 +150,7 @@ describe("recording status without audio", () => {
     const events = [{ ...base.events[0], ...event, ...change }] as typeof base.events;
     const session = { id: "s1", event: { id: "e1", courseCode: "STAT", lessonNumber: 9, title: "Statistics" }, status: "RECORDING" };
     const dashboard = { ...base, events, running: true, runtime: { ...base.runtime, recording: live, currentSession: live ? session : null } } as typeof base;
-    return deriveLesson("lesson-a", { library: { recordings: [], transcripts: [], lessons: [{ ...row, ...lesson }] }, dashboard, queue: null, config: null, jobs: [], now: new Date(now) })?.chips.recording.status;
+    return deriveLesson("lesson-a", { library: { recordings: [], transcripts: [], lessons: [{ ...row, ...lesson }] }, dashboard, queue: null, config: null, jobs: [], now: new Date(now) })?.chips.recording?.status;
   }
 
   it("is missed only once the lesson has ended", async () => {

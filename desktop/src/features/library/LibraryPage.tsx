@@ -181,7 +181,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <List>
           {model.items.map((item) => {
             const date = item.date ? format.dayShort(item.date) : t.library.row.dateUnknown;
-            const kind = item.recordings.length === 0 ? (item.transcripts.length > 0 ? t.library.row.transcriptOnly : t.library.row.noAudio) : item.imported ? t.library.row.imported : t.library.row.recorded;
+            const kind = item.onlyNotes ? t.library.row.onlyNotes : item.recordings.length === 0 ? (item.transcripts.length > 0 ? t.library.row.transcriptOnly : t.library.row.noAudio) : item.imported ? t.library.row.imported : t.library.row.recorded;
             const description = [date, item.duration ? format.minutes(item.duration) : null, kind].filter(Boolean).join(" · ");
             return (
               <li key={item.id}>

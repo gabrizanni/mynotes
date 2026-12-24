@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addedLater, libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { addedLater, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import type { Job } from "../../rpc";
 import { deriveToday, type TodayModel } from "./model";
 
@@ -32,6 +32,15 @@ describe("a lesson the recorder missed", () => {
     for (const session of ["MISSED", "FAILED", null]) expect(await seen(session, {})).toEqual({ chip: { kind: "recording", status: "COMPLETED" }, needs: [] });
   });
 
+  it("asks for nothing when its notes are written all the same", async () => {
+    const missed = addedLater("MISSED", null);
+    const [name, fixture] = Object.entries(missed).find(([key]) => key.startsWith("library.list")) as [string, { data: { lessons: Array<Record<string, unknown>> } }];
+    for (const lesson of fixture.data.lessons) if (lesson.course === "STAT" && lesson.number === 7) Object.assign(lesson, { in_course_word: true, notes_updated_at: null, course_word: "/srv/STAT.docx" });
+    const model = await modelFor("generate", AFTER, { fixtures: { ...missed, [name]: fixture, "job.list": { jobs: [] } } });
+    expect(model.lessons.find((lesson) => lesson.lessonNumber === 7)?.chip).toEqual({ kind: "notes", status: "COMPLETED" });
+    expect(model.needsYou.map((need) => need.reason)).not.toContain("recordingMissed");
+  });
+
   it("still asks while it has none, or only what a failed recording saved", async () => {
     expect(await seen("MISSED", null)).toEqual({ chip: { kind: "recording", status: "MISSED" }, needs: ["recordingMissed"] });
     expect(await seen("FAILED", { origin: "MyNotes" })).toEqual({ chip: { kind: "recording", status: "FAILED" }, needs: ["recordingFailed"] });
@@ -58,6 +67,18 @@ describe("notes written anywhere", () => {
     "job.list": { jobs: [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "7" }, state, startedAt: Date.parse("2026-11-26T09:20:00Z") / 1000, ...more }] },
   });
   const paused = run("FAILED", { finishedAt: Date.parse("2026-11-26T09:25:00Z") / 1000, exitCode: 3, result: { exitCode: 3, data: { status: "PAUSED_QUOTA", batch_id: "b1" } } });
+
+  it("shows a lesson written from a text file once, whether or not the library lists it yet", async () => {
+    const data = { status: "COMPLETED", notes: { status: "COMPLETED", publication: { status: "PUBLISHED", output: "/srv/Words/STAT.docx" } } };
+    const at = (iso: string) => Date.parse(iso) / 1000;
+    const job = { id: "j1", method: "lesson.process", params: { lectureId: "STAT-L12" }, state: "COMPLETED", startedAt: at("2026-11-26T09:29:00Z"), finishedAt: at("2026-11-26T09:30:13Z"), exitCode: 0, result: { exitCode: 0, data } };
+    for (const listed of [[], [writtenFromText("STAT", 12)]]) {
+      const library = libraryWith("generate", ({ lessons }) => lessons.splice(0, lessons.length, ...listed));
+      const { notes, hero } = await modelFor("generate", NOW, { fixtures: { ...library, "job.list": { jobs: [job] } } });
+      expect(notes.map((item) => [item.id, item.chip.status, item.word.path])).toEqual([["STAT-L12", "COMPLETED", "/srv/Words/STAT.docx"]]);
+      expect(hero.action.kind).not.toBe("generate");
+    }
+  });
 
   it("are never offered again, and can be opened", async () => {
     expect((await withStat7({ in_course_word: false })).hero.action).toMatchObject({ kind: "generate", lesson: { lectureId: "STAT-L07" } });

@@ -263,7 +263,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   /** What became of a lesson that is over: an audio file added since counts as its recording. */
   function recordingOf(event: CaptureEvent): string {
     const lesson = lessonOfEvent(event.id, library);
-    return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : []);
+    return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? notesOf.get(lesson)?.inWord : false);
   }
 
   /** Every lesson of the job has moved on since, in this app or another: nothing is left to ask. */
@@ -307,7 +307,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     const lesson = ref(event.courseCode, event.lessonNumber, event.title);
     const calendar: Route = { name: "calendar", view: "week", date: null };
     if (session?.status === "FAILED" || session?.status === "MISSED") {
-      if (recordingOf(event) === "COMPLETED") continue;
+      if (recordingOf(event) !== session.status) continue; // Its audio was added since, or its notes are written.
       needs.push({
         id: `session:${session.id}`,
         lesson,
@@ -355,7 +355,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   const writing = notesJobs
     .filter((job) => job.state === "running")
     .flatMap((job) => (job.lectureIds ?? []).map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: true, updatedAt: null, word: { path: null, missing: false } })));
-  // Written from a TXT with no library folder: in the Word, and in no list of the library.
+  // Written from a TXT: older engines never list that lesson, the others at the next reading.
   const listed = new Set((library?.lessons ?? []).map(lectureIdOfLesson));
   const unlisted = [...notesByLecture].flatMap(([id, job]): TodayNotes[] => {
     const at = backendDate(job.finishedAt);

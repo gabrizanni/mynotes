@@ -65,6 +65,16 @@ export function libraryWith(scenario: string, edit: (library: LibraryEdit) => vo
   return { [name]: fixture };
 }
 
+/** A lesson written from a text file, as the engine lists it: its notes, and nothing else. */
+export function writtenFromText(course: string, number: number, change: Partial<LibraryLesson> = {}): LibraryLesson {
+  const lecture = `${course}-L${String(number).padStart(2, "0")}`;
+  return {
+    id: `lesson-text-${lecture}`, aliases: [`lesson:${lecture}`], course, number, title: `Lezione ${number}`, date: "2026-11-26T09:30:12Z",
+    recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false,
+    in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: `/srv/Words/${course}.docx`, ...change,
+  };
+}
+
 /** The recorder's dashboard after `edit`, as `fixtures` for `mockApp`. */
 export function dashboardWith(edit: (dashboard: CaptureDashboard) => void): Record<string, unknown> {
   const fixture = structuredClone(fixtures["../fixtures/rpc/capture.dashboard.json"]) as { data: CaptureDashboard };

@@ -41,6 +41,7 @@ export const courses = {
     hint: "Select lessons to make their notes together.",
     noNumber: (n: number) => plural("en", n, { one: "1 selected lesson has no number yet: open it and add one. It's left out.", other: `${n} selected lessons have no number yet: open them and add one. They're left out.` }),
     toConfirm: (n: number) => plural("en", n, { one: "1 selected lesson needs you to confirm its files: open it first. It's left out.", other: `${n} selected lessons need you to confirm their files: open them first. They're left out.` }),
+    onlyNotes: (n: number) => plural("en", n, { one: "1 selected lesson already has its notes, and no transcript to write them again from. It's left out.", other: `${n} selected lessons already have their notes, and no transcript to write them again from. They're left out.` }),
     noTranscript: (n: number) => plural("en", n, { one: "1 selected lesson has no transcript yet.", other: `${n} selected lessons have no transcript yet.` }),
     empty: "No lessons yet. Recordings appear here after each class.",
   },

@@ -135,6 +135,7 @@ export const lesson: Messages["lesson"] = {
     truncated: "Questa è la prima parte di una trascrizione lunga. Apri il testo completo per leggerla tutta.",
   },
   states: {
+    onlyNotesBody: "Qui non ci sono audio né trascrizione, e non servono. Se hai la registrazione, puoi aggiungerla dal menu della lezione.",
     noAudioTitle: "Aggiungi la registrazione della lezione",
     noAudioBody: "Trascina un file audio. MyNotes ne conserva una copia; il tuo file resta dov'è.",
     transcribingTitle: "Trascrizione su questo computer",

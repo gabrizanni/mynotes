@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
@@ -80,6 +80,17 @@ describe("course screens", () => {
     cleanup();
     await renderWith(<CoursesPage />, "course", "en", written(null, null));
     expect(await screen.findByRole("link", { name: /Statistics.*is not where it was/s })).toBeTruthy();
+  });
+
+  it("lists a lesson written from a text file with its notes, and nothing missing", async () => {
+    const fixtures = libraryWith("course", ({ lessons }) => lessons.push(writtenFromText("STAT", 12)));
+    const { user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "lessons" }} />, "course", "en", { fixtures });
+    const row = (await screen.findAllByRole("link", { name: "Lesson 12" }))[0]?.closest("tr");
+    expect([...(row?.querySelectorAll("td, th") ?? [])].slice(-3).map((cell) => cell.textContent)).toEqual(["—", "—", "Notes ready"]);
+    await user.click(screen.getAllByRole("checkbox", { name: "Select lesson 12" })[0] as HTMLElement);
+    expect(screen.getByText(/already has its notes, and no transcript to write them again from/)).toBeTruthy();
+    expect(screen.queryByText(/has no transcript yet/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Generate/ }).disabled).toBe(true);
   });
 
   it("speaks Italian on the Notes tab", async () => {
@@ -183,7 +194,8 @@ describe("lesson screen", () => {
   it.each([
     ["generate", "STAT-L07", "Generate notes"],
     ["default", "STAT-L07", null],
-    ["course", "MICRO-L03", null],
+    ["default", "STAT-L08", null],
+    ["course", "MICRO-L03", "Open in Word"],
     ["course", "CORPFIN-L02", "Transcribe this recording"],
   ])("%s %s shows its one primary action", async (scenario, id, primary) => {
     await renderWith(<LessonPage route={{ name: "lesson", id }} />, scenario);

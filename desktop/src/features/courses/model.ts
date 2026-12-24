@@ -10,7 +10,7 @@ import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, Q
 import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
 import { backendDate, courseWord, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
 import { lessonNumberOf } from "../lesson/generate/model";
-import { deriveLesson, type Chip, type LessonState } from "../lesson/model";
+import { deriveLesson, type LessonChips, type LessonState } from "../lesson/model";
 
 // ---------------------------------------------------------------------------------------------
 // Notes history
@@ -184,7 +184,7 @@ export function courseCards(input: CoursesInput): CourseCard[] {
       lessonCount: rows.length,
       nextLesson: nextLessonOf(code, input.dashboard, input.now),
       notes: notesSummary(code, input),
-      attention: rows.filter((row) => ATTENTION.has(row.chips.notes.status) || row.chips.transcript.status === "NEEDS_REVIEW" || row.chips.transcript.status === "FAILED").length,
+      attention: rows.filter((row) => ATTENTION.has(row.chips.notes.status) || row.chips.transcript?.status === "NEEDS_REVIEW" || row.chips.transcript?.status === "FAILED").length,
     };
   });
 }
@@ -202,9 +202,9 @@ export interface LessonRow {
   title: string;
   date: Date | null;
   state: LessonState;
-  chips: { recording: Chip; transcript: Chip; notes: Chip };
-  /** Why notes cannot be written yet; null when they can (or can be written again). */
-  notesNeed: "transcript" | "number" | "confirm" | null;
+  chips: LessonChips;
+  /** Why notes cannot be written yet; null when they can (or can be written again). `none`: they are written, and there is nothing to write them from again. */
+  notesNeed: "none" | "transcript" | "number" | "confirm" | null;
 }
 
 /** The course's lessons, newest first, hidden ones left out. */
@@ -226,7 +226,7 @@ export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
           transcript: { kind: "transcription", status: "NOT_STARTED" },
           notes: { kind: "notes", status: "NONE" },
         },
-        notesNeed: detail?.state !== "ready" ? "transcript" : !detail.lectureId ? "number" : detail.notesBlock ? "confirm" : null,
+        notesNeed: detail?.state === "onlyNotes" ? "none" : detail?.state !== "ready" ? "transcript" : !detail.lectureId ? "number" : detail.notesBlock ? "confirm" : null,
       };
     })
     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0) || newestFirst(a.date, b.date));

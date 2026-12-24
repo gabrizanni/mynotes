@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { libraryWith, loadAll, mockApp, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
+import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import type { LibraryLesson } from "../../rpc";
 import { StoreProvider } from "../../state";
@@ -431,13 +431,33 @@ describe("notes the course Word already has", () => {
   });
 });
 
+describe("a lesson written from a text file", () => {
+  const open = (change: Partial<LibraryLesson> = {}) => openEdited("STAT-L12", ({ lessons }) => lessons.push(writtenFromText("STAT", 12, change)));
+
+  it("has its notes, and misses nothing", async () => {
+    const { app, user } = await open();
+    expect(within(screen.getByRole("list", { name: "Lesson status" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Notes ready"]);
+    expect(screen.getByText("The notes of this lesson are in the course Word.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Missed|Scheduled|No recording|Not transcribed|Add this lesson's recording/);
+    expect(screen.queryByRole("button", { name: /Generate/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Open in Word" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("STAT.docx")]));
+  });
+
+  it("can still be given its recording", async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole("button", { name: "Lesson actions" }));
+    expect(screen.getByRole("menuitem", { name: "Link recording" })).toBeTruthy();
+  });
+});
+
 it("shows the recording under the name its file had", async () => {
   await openEdited("STAT-L07", ({ recording }) => Object.assign(recording("rstat07aa71c2"), { path: "/srv/processate/Lesson seven--13ae1298c1e4.m4a", original_name: "Lesson seven.m4a" }));
   expect(screen.getByText("Lesson seven.m4a")).toBeTruthy();
   expect(document.body.textContent).not.toContain("13ae1298c1e4");
 });
 
-it("opens the Word of a lesson written from a TXT, which the library does not list", async () => {
+it("opens the Word of a lesson written from a TXT before the library lists it", async () => {
   const data = { status: "COMPLETED", notes: { status: "COMPLETED", publication: { status: "PUBLISHED", output: "/srv/Words/Marketing.docx" } } };
   const job = { id: "j1", method: "lesson.process", params: { lectureId: "MKT-L01" }, state: "COMPLETED", startedAt: 1, finishedAt: 2, exitCode: 0, result: { exitCode: 0, data } };
   const { app, user } = await openLesson("MKT-L01", "generate", undefined, { fixtures: { "job.list": { jobs: [job] } } });

@@ -22,7 +22,8 @@ export interface Chip {
  * - `inCloud`: its audio is known, but only a placeholder of the file is on this computer.
  * - `lostAudio`: its audio is known, but the file is not where MyNotes saved it.
  */
-export type LessonState = "removed" | "noAudio" | "inCloud" | "lostAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
+/** `onlyNotes`: written from a text file, or found in an existing Word: it needs no audio and no transcript. */
+export type LessonState = "removed" | "onlyNotes" | "noAudio" | "inCloud" | "lostAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
 
 /**
  * Why the engine writes no notes for this lesson, whatever it has (lesson_registry.assert_generation_allowed):
@@ -36,6 +37,13 @@ export type NotesBlock =
 
 /** What `transcription.run` and `library.transcript` take. */
 export type LessonSource = { lectureId: string } | { recordingId: string };
+
+/** Null: nothing to say, since the notes are written and neither audio nor transcript was ever needed. */
+export interface LessonChips {
+  recording: Chip | null;
+  transcript: Chip | null;
+  notes: Chip;
+}
 
 export interface LessonDetail {
   /** The lecture id, or the registry id of a lesson that has no number yet. */
@@ -67,7 +75,7 @@ export interface LessonDetail {
   /** A `transcription.run` job this app started and that still runs. */
   transcriptionJob: Job | null;
   state: LessonState;
-  chips: { recording: Chip; transcript: Chip; notes: Chip };
+  chips: LessonChips;
   notes: LessonNotes;
 }
 
@@ -162,6 +170,11 @@ export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dash
   return { ahead: "SCHEDULED", over: "MISSED", undated: "NONE" }[lessonPhase(lessonTimes(lesson, event), now)];
 }
 
+/** The notes are in the course Word and there is no audio or transcript: none is missing. */
+export function hasOnlyNotes(notes: Pick<LessonNotes, "inWord"> | null, lesson: LibraryLesson, recordings: readonly LibraryRecording[]): boolean {
+  return notes?.inWord === true && recordings.length === 0 && !isTranscribed(lesson, recordings);
+}
+
 interface ChipInput {
   lesson: LibraryLesson;
   recordings: readonly LibraryRecording[];
@@ -170,7 +183,11 @@ interface ChipInput {
   input: Pick<LessonInput, "dashboard" | "now">;
 }
 
-function lessonChips({ lesson, recordings, transcription, notes, input }: ChipInput): LessonDetail["chips"] {
+function lessonChips({ lesson, recordings, transcription, notes, input }: ChipInput): LessonChips {
+  if (hasOnlyNotes(notes, lesson, recordings)) {
+    const live = noAudioStatus(lesson, input) === "RECORDING";
+    return { recording: live ? { kind: "recording", status: "RECORDING" } : null, transcript: null, notes: notes.chip };
+  }
   const audio = recordings.some(isLocal);
   const recording: Chip = audio
     ? { kind: "recording", status: "COMPLETED" }
@@ -275,6 +292,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   let state: LessonState;
   if (lesson.hidden) state = "removed";
   else if (transcribed) state = "ready";
+  else if (hasOnlyNotes(notes, lesson, recordings)) state = "onlyNotes";
   else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : recordings.length > 0 ? "lostAudio" : "noAudio";
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";

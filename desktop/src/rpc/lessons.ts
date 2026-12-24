@@ -95,10 +95,11 @@ export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boole
 /**
  * Recording status of a lesson that is over. The recorder's word (`session`) stands, unless it lost
  * the lesson and the student has put its audio in the library since; a lesson the recorder knows
- * nothing about was missed only when the library has no audio either.
+ * nothing about was missed only when the library has no audio either. With its notes already in the
+ * course Word (`written`) nothing was missed.
  */
-export function pastRecording(session: string | null | undefined, recordings: readonly LibraryRecording[]): string {
-  if (!session || session === "MISSED") return recordings.length > 0 ? "COMPLETED" : "MISSED";
+export function pastRecording(session: string | null | undefined, recordings: readonly LibraryRecording[], written = false): string {
+  if (!session || session === "MISSED") return recordings.length > 0 ? "COMPLETED" : written ? "NONE" : "MISSED";
   // What a failed session saved is in the library too: only an added file makes up for it.
   const lost = session === "FAILED" || session === "INTERRUPTED";
   return lost && recordings.some((recording) => !fromRecorder(recording)) ? "COMPLETED" : session;

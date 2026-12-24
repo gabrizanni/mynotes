@@ -44,6 +44,8 @@ export const courses: Messages["courses"] = {
       plural("it", n, { one: "1 lezione selezionata non ha ancora un numero: aprila e aggiungilo. Resta fuori.", other: `${n} lezioni selezionate non hanno ancora un numero: aprile e aggiungilo. Restano fuori.` }),
     toConfirm: (n: number) =>
       plural("it", n, { one: "Di 1 lezione selezionata vanno confermati i file: aprila prima. Resta fuori.", other: `Di ${n} lezioni selezionate vanno confermati i file: aprile prima. Restano fuori.` }),
+    onlyNotes: (n: number) =>
+      plural("it", n, { one: "1 lezione selezionata ha già gli appunti, e nessuna trascrizione da cui riscriverli. Resta fuori.", other: `${n} lezioni selezionate hanno già gli appunti, e nessuna trascrizione da cui riscriverli. Restano fuori.` }),
     noTranscript: (n: number) =>
       plural("it", n, { one: "1 lezione selezionata non ha ancora la trascrizione.", other: `${n} lezioni selezionate non hanno ancora la trascrizione.` }),
     empty: "Ancora nessuna lezione. Le registrazioni compaiono qui dopo ogni lezione.",

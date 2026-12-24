@@ -39,6 +39,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
   // The engine refuses to write while the lesson's files wait for a confirmation (ReviewSources).
   const blocked = lesson.notesBlock !== null;
   const transcriptReady = lesson.state === "ready" && !blocked;
+  const onlyNotes = lesson.state === "onlyNotes";
 
   let notesBody: string;
   let action: ReactNode = null;
@@ -99,7 +100,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
     notesBody = r.notesReady;
     action = (
       <>
-        <Button variant="soft" fullWidth onClick={onOpenWord}>
+        <Button variant={onlyNotes ? "primary" : "soft"} fullWidth onClick={onOpenWord}>
           {r.openInWord}
         </Button>
         {transcriptReady && (
@@ -135,57 +136,61 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
         {action && <div className={styles.railActions}>{action}</div>}
       </Card>
 
-      <Card as="section" aria-labelledby={materialsId} className={styles.railCard}>
-        <h2 id={materialsId} className={styles.cardTitle}>
-          {r.materialsTitle}
-        </h2>
-        <ul role="list" className={styles.facts}>
-          {materials.files.length === 0 && (
-            <li className={styles.fact}>
-              <Icon icon={Presentation} size={16} className={styles.factIcon} />
-              <span className={styles.muted}>{materials.gathered ? r.noMaterials : r.materialsLater}</span>
-            </li>
-          )}
-          {materials.files.map((name) => (
-            <li key={name} className={styles.fact}>
-              <Icon icon={FileText} size={16} className={styles.factIcon} />
-              <span className={styles.factText}>{name}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      <Card as="section" aria-labelledby={recordingId} className={styles.railCard}>
-        <h2 id={recordingId} className={styles.cardTitle}>
-          {r.recordingTitle}
-        </h2>
-        {recording ? (
-          <dl className={styles.meta}>
-            <div>
-              <dt>{r.length}</dt>
-              <dd className={styles.tabular}>{format.minutes(recording.duration ?? 0)}</dd>
-            </div>
-            {recorded && (
-              <div>
-                <dt>{r.recorded}</dt>
-                <dd className={styles.tabular}>
-                  {format.dayShort(recorded)} · {format.time(recorded)}
-                </dd>
-              </div>
+      {(!onlyNotes || materials.files.length > 0) && (
+        <Card as="section" aria-labelledby={materialsId} className={styles.railCard}>
+          <h2 id={materialsId} className={styles.cardTitle}>
+            {r.materialsTitle}
+          </h2>
+          <ul role="list" className={styles.facts}>
+            {materials.files.length === 0 && (
+              <li className={styles.fact}>
+                <Icon icon={Presentation} size={16} className={styles.factIcon} />
+                <span className={styles.muted}>{materials.gathered ? r.noMaterials : r.materialsLater}</span>
+              </li>
             )}
-            <div>
-              <dt>{r.source}</dt>
-              <dd>{r.origin(recording.origin ?? "")}</dd>
-            </div>
-            <div>
-              <dt>{r.file}</dt>
-              <dd className={styles.fileName}>{recordingFile(recording)}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className={styles.muted}>{r.noRecording}</p>
-        )}
-      </Card>
+            {materials.files.map((name) => (
+              <li key={name} className={styles.fact}>
+                <Icon icon={FileText} size={16} className={styles.factIcon} />
+                <span className={styles.factText}>{name}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {!onlyNotes && (
+        <Card as="section" aria-labelledby={recordingId} className={styles.railCard}>
+          <h2 id={recordingId} className={styles.cardTitle}>
+            {r.recordingTitle}
+          </h2>
+          {recording ? (
+            <dl className={styles.meta}>
+              <div>
+                <dt>{r.length}</dt>
+                <dd className={styles.tabular}>{format.minutes(recording.duration ?? 0)}</dd>
+              </div>
+              {recorded && (
+                <div>
+                  <dt>{r.recorded}</dt>
+                  <dd className={styles.tabular}>
+                    {format.dayShort(recorded)} · {format.time(recorded)}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>{r.source}</dt>
+                <dd>{r.origin(recording.origin ?? "")}</dd>
+              </div>
+              <div>
+                <dt>{r.file}</dt>
+                <dd className={styles.fileName}>{recordingFile(recording)}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className={styles.muted}>{r.noRecording}</p>
+          )}
+        </Card>
+      )}
     </aside>
   );
 }

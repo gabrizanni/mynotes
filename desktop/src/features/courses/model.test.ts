@@ -48,7 +48,7 @@ describe("lessons table", () => {
   it("lists lessons newest first with their three chips", async () => {
     const rows = courseLessons("STAT", await inputFor("course"));
     expect(rows.map((row) => row.number)).toEqual([7, 6, 5, 4, 3, 2, 1]);
-    expect(rows[0]?.chips.transcript.status).toBe("RUNNING");
+    expect(rows[0]?.chips.transcript?.status).toBe("RUNNING");
     expect(rows[0]?.notesNeed).toBe("transcript");
     expect(rows[2]?.chips.notes.status).toBe("COMPLETED");
     expect(rows[2]?.notesNeed).toBeNull();

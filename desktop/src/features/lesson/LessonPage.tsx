@@ -128,7 +128,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   };
 
   if (!lesson) {
-    // Written from a TXT with no library folder: there is no lesson to show, but there is a Word.
+    // Written from a TXT a moment ago, or with an older engine: not in the library, but there is a Word.
     const written = jobs.find((job) => job.word && (job.lectureIds ?? []).includes(route.id));
     const loading = input.libraryLoad.status === "loading" || input.libraryLoad.status === "idle";
     return (
@@ -203,15 +203,14 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
         actions={removed ? undefined : <LessonActions lesson={lesson} />}
       />
       <ul role="list" className={styles.chips} aria-label={t.lesson.statusLabel}>
-        <li>
-          <StatusChip kind={lesson.chips.recording.kind} status={lesson.chips.recording.status} />
-        </li>
-        <li>
-          <StatusChip kind={lesson.chips.transcript.kind} status={lesson.chips.transcript.status} />
-        </li>
-        <li>
-          <StatusChip kind={lesson.chips.notes.kind} status={lesson.chips.notes.status} />
-        </li>
+        {[lesson.chips.recording, lesson.chips.transcript, lesson.chips.notes].map(
+          (chip) =>
+            chip && (
+              <li key={chip.kind}>
+                <StatusChip kind={chip.kind} status={chip.status} />
+              </li>
+            ),
+        )}
       </ul>
 
       <div className={styles.layout}>
@@ -345,6 +344,18 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
           onRetry={transcript.reload}
           onOpenFull={onOpenFull}
         />
+      );
+    case "onlyNotes":
+      return (
+        <Card as="section" aria-label={t.lesson.onlyNotes} className={styles.stateCard}>
+          <span className={styles.stateIcon} aria-hidden="true">
+            <Icon icon={FileText} size={20} />
+          </span>
+          <div className={styles.stateText}>
+            <p className={styles.stateTitle}>{t.lesson.onlyNotes}</p>
+            <p className={styles.muted}>{s.onlyNotesBody}</p>
+          </div>
+        </Card>
       );
     case "inCloud":
       return null; // AbsentAudio, where the player would be, says it all.

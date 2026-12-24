@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
 import { LibraryPage } from "./index";
@@ -144,6 +144,14 @@ describe("what a row says and what its details say", () => {
     await user.click(screen.getByRole("button", { name: /Statistics · Lesson 6.*Transcribed/ }));
     expect(details().getByText("Transcribed. Open the lesson to read the text.")).toBeTruthy();
     expect(details().queryByText("Not transcribed yet.")).toBeNull();
+  });
+
+  it("agree that a lesson written from a text file has its notes, and misses nothing", async () => {
+    const { user } = await open({ fixtures: without(({ lessons }) => lessons.push(writtenFromText("STAT", 12))) }, false);
+    await user.click(screen.getByRole("button", { name: /Statistics · Lesson 12.*Notes only.*Notes ready/s }));
+    expect(details().getByText(/^In the course notes · updated/)).toBeTruthy();
+    expect(details().getByRole("button", { name: "Open in Word" })).toBeTruthy();
+    expect(screen.getByRole("article").textContent).not.toMatch(/No audio|transcribed|Scheduled|Recordings|Transcripts/i);
   });
 
   it("agree on notes written in another app, and open their Word", async () => {

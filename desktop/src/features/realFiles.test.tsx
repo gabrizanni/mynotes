@@ -212,15 +212,15 @@ describe("Link recording", () => {
   });
 
   it("links a file dropped on an empty lesson, once, even with its dialog open", async () => {
-    const { user, sent, lesson } = await setup(page("MICRO-L03"), "course");
+    const fixtures = libraryWith("course", ({ lesson }) => Object.assign(lesson("MICRO", 3), { in_course_word: false }));
+    const { user, sent, lesson } = await setup(page("MICRO-L03"), "course", { fixtures });
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy(); // The page has its own drop zone.
     await start(user);
     await drop("/srv/in/micro.wav");
     await waitFor(() => expect(lesson("MICRO", 3).recording_ids).toHaveLength(1));
     expect(sent("library.importAudio")).toEqual([{ items: [{ path: "/srv/in/micro.wav", target: lesson("MICRO", 3).id }] }]);
   });
 
-  it("asks before taking audio from another lesson", async () => {
-    const { user, sent, lesson } = await setup(page("STAT-L05"));
   it("says why it waits for a file just saved, and why the engine refused it", async () => {
     let refuse: () => void = () => undefined;
     const waiting = new Promise<void>((resolve) => (refuse = resolve));
@@ -238,6 +238,8 @@ describe("Link recording", () => {
     expect((await within(dialog).findByRole("alert")).textContent).toBe("five.wav wasn't linked. It's still being copied. Wait for it to finish, then try again.");
   });
 
+  it("asks before taking audio from another lesson", async () => {
+    const { user, sent, lesson } = await setup(page("STAT-L05"));
     const dialog = await start(user);
     const recording = lesson("STAT", 6).recording_ids[0];
     await drop("/srv/in/STAT-L06.m4a");

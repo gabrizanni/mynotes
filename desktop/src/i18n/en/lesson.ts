@@ -133,6 +133,7 @@ export const lesson = {
     truncated: "This is the first part of a long transcript. Open the full text to read it all.",
   },
   states: {
+    onlyNotesBody: "There is no audio or transcript here, and none is needed. If you have the recording, you can add it from the lesson's menu.",
     noAudioTitle: "Add this lesson's recording",
     noAudioBody: "Drop an audio file. MyNotes keeps a copy; your file stays where it is.",
     transcribingTitle: "Transcribing on this computer",

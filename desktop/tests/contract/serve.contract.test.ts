@@ -524,7 +524,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       const coming = items.findIndex((item) => item.upcoming !== null);
       expect(items.slice(coming).map((item) => item.upcoming)).toEqual(items.slice(coming).map(() => "SCHEDULED"));
       expect(items.slice(0, coming).every((item) => item.recordings.length + item.transcripts.length > 0)).toBe(true);
-      expect((await lesson(FIRST)).chips.recording.status).toBe("SCHEDULED");
+      expect((await lesson(FIRST)).chips.recording?.status).toBe("SCHEDULED");
       for (const item of items) {
         expect(item.date, item.id).toBeInstanceOf(Date);
         if (item.date) expect(format.dayLong(item.date)).not.toBe("");
@@ -820,6 +820,30 @@ describe("mynotes serve contract (protocol 1)", () => {
       plant(bare, "notebook", word);
       expect((await lesson(`${code}-L05`)).notes).toMatchObject({ inWord: true, word: { path: word, missing: false }, chip: { status: "COMPLETED" } });
       expect((await lesson(`${code}-L08`)).notes.inWord).toBe(false);
+    }, 60_000);
+
+    it("library.list: a lesson known only from its notes is listed with them, and misses nothing", async () => {
+      plant(bare, "published", bare.workspace, code, `${code}-L05`, `${code}-L09`);
+      await app.actions.library.refresh();
+      const row = app.store.getState().library.library?.lessons?.find((item) => item.number === 9);
+      if (!row) return; // An engine from before 2f72088 does not list it.
+      expect(await lesson(`${code}-L09`)).toMatchObject({ registryId: row.id, state: "onlyNotes", chips: { recording: null, transcript: null, notes: { status: "COMPLETED" } } });
+      expect(tableRow(row.id)?.notesNeed).toBe("none");
+      const removed = async (hidden: boolean) => {
+        await app.actions.library.refresh();
+        const { library } = app.store.getState().library;
+        return deriveLibrary(library, [], { q: "", course: null, unassigned: false, hidden }, { dashboard: null, now: new Date() }).items.some((item) => item.lessonId === row.id && item.onlyNotes);
+      };
+      expect(await removed(false)).toBe(true);
+      // Removed and brought back, like any other.
+      await app.rpc.call("library.editLesson", { edit: { action: "hide", id: row.id } });
+      expect(await removed(true)).toBe(true);
+      expect(await app.actions.library.restoreLesson(row.id)).toMatchObject({ ok: true, value: { kind: "restored" } });
+      expect(await removed(false)).toBe(true);
+      // Its recording can still join it.
+      const audio = writeRecording(join(bare.root, "nine.wav"), 4);
+      expect(await app.actions.library.linkRecording(audio, { registryId: row.id, courseCode: code, number: 9 })).toMatchObject({ ok: true, value: { kind: "linked" } });
+      expect(await lesson(`${code}-L09`)).toMatchObject({ state: "notTranscribed", notes: { inWord: true } });
     }, 60_000);
   });
 

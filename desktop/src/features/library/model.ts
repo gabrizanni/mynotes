@@ -7,7 +7,7 @@
  */
 import type { AudioImportItem, AudioInspection, CaptureDashboard, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
 import { backendDate, fromRecorder, lectureIdOfLesson, localDay, newestFirst } from "../../rpc/lessons";
-import { isAhead, lessonNotes, noAudioStatus, type LessonNotes } from "../lesson/model";
+import { hasOnlyNotes, isAhead, lessonNotes, noAudioStatus, type LessonNotes } from "../lesson/model";
 
 export interface LibraryItem {
   id: string;
@@ -33,6 +33,8 @@ export interface LibraryItem {
   transcription: string;
   /** The lesson's notes, once there is something to say about them. */
   notes: LessonNotes | null;
+  /** Its notes are in the course Word, and it never had audio or a transcript here: none is missing. */
+  onlyNotes: boolean;
   imported: boolean;
 }
 
@@ -82,6 +84,8 @@ function transcriptionOf(recordings: readonly LibraryRecording[], transcripts: r
 /** Rows the engine leaves behind when it moves their files elsewhere: there is nothing to restore. */
 function isLeftover(lesson: LibraryLesson): boolean {
   if (!lesson.hidden) return false;
+  // Listed for its notes alone (`lesson:STAT-L07` is all it was ever known by): the student removed it.
+  if (!lesson.merged_into && lesson.in_course_word && lesson.aliases?.every((alias) => alias.startsWith("lesson:"))) return false;
   return Boolean(lesson.merged_into) || (!lesson.manual && lesson.event_ids.length + lesson.recording_ids.length + lesson.transcript_ids.length === 0);
 }
 
@@ -113,25 +117,30 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     date: Date | null,
     rows: LibraryRecording[],
     texts: LibraryTranscript[],
-  ): LibraryItem => ({
-    id,
-    lessonId: lesson?.id ?? null,
-    lectureId: (lesson && lectureIdOfLesson(lesson)) ?? rows.find((row) => row.lecture_id)?.lecture_id ?? null,
-    courseCode,
-    courseName: courseCode ? (names.get(courseCode) ?? courseCode) : null,
-    lessonNumber: number,
-    title,
-    date,
-    recordings: rows,
-    transcripts: texts,
-    hidden: lesson?.hidden ?? false,
-    upcoming: lesson && rows.length === 0 && texts.length === 0 && isAhead(lesson, schedule) ? noAudioStatus(lesson, schedule) : null,
-    unassigned: courseCode === null,
-    duration: rows.reduce<number | null>((longest, row) => (row.duration && row.duration > (longest ?? 0) ? row.duration : longest), null),
-    transcription: transcriptionOf(rows, texts),
-    notes: lesson ? notesOf(lesson) : null,
-    imported: rows.some((row) => !fromRecorder(row)),
-  });
+  ): LibraryItem => {
+    const notes = lesson ? notesOf(lesson) : null;
+    const onlyNotes = lesson !== null && texts.length === 0 && hasOnlyNotes(notes, lesson, rows);
+    return {
+      id,
+      lessonId: lesson?.id ?? null,
+      lectureId: (lesson && lectureIdOfLesson(lesson)) ?? rows.find((row) => row.lecture_id)?.lecture_id ?? null,
+      courseCode,
+      courseName: courseCode ? (names.get(courseCode) ?? courseCode) : null,
+      lessonNumber: number,
+      title,
+      date,
+      recordings: rows,
+      transcripts: texts,
+      hidden: lesson?.hidden ?? false,
+      upcoming: lesson && !onlyNotes && rows.length === 0 && texts.length === 0 && isAhead(lesson, schedule) ? noAudioStatus(lesson, schedule) : null,
+      unassigned: courseCode === null,
+      duration: rows.reduce<number | null>((longest, row) => (row.duration && row.duration > (longest ?? 0) ? row.duration : longest), null),
+      transcription: transcriptionOf(rows, texts),
+      notes,
+      onlyNotes,
+      imported: rows.some((row) => !fromRecorder(row)),
+    };
+  };
 
   for (const lesson of library.lessons ?? []) {
     if (isLeftover(lesson)) continue;
@@ -213,9 +222,12 @@ export function openLessons(library: Library | null): LibraryLesson[] {
   return (library?.lessons ?? []).filter((lesson) => !lesson.hidden && lesson.course && lesson.recording_ids.length === 0);
 }
 
-/** Default target per file: the open lesson recorded that day, otherwise "Needs a course". */
+/**
+ * Default target per file: the open lesson recorded that day, otherwise "Needs a course". A lesson
+ * known only from its notes has the day they were written, which says nothing about its audio.
+ */
 export function planImport(files: readonly AudioInspection[], library: Library | null): ImportRow[] {
-  const open = openLessons(library);
+  const open = openLessons(library).filter((lesson) => !lesson.in_course_word || lesson.event_ids.length + lesson.transcript_ids.length > 0);
   const taken = new Set<string>();
   return files.map((file) => {
     const day = localDay(backendDate(file.recorded_at));
