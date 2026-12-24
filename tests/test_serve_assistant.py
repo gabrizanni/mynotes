@@ -22,7 +22,7 @@ import pytest
 
 from mynotes import serve_assistant
 from mynotes.providers import agy_denied
-from mynotes.serve_assistant import (AGY_DENIED, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
+from mynotes.serve_assistant import (AGY_DENIED, AGY_PANEL_AGENT, ANSWER_NOTE, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
                                      TURN_RUNNING, Assistant, TurnOutput, parse_agy, parse_codex, provider_failure)
 from mynotes.providers import RequestedModel, provider_override_flags
 from mynotes.serve_methods import INVALID_PARAMS, RpcError
@@ -384,7 +384,7 @@ def test_antigravity_streams_like_agy_progressive_and_resumes_the_conversation(f
     first = runs(log)[0]
     record = assistant.dispatch("assistant.get", {"sessionId": started["sessionId"]})
     overrides = provider_override_flags(RequestedModel("agy", record["model"], record["effort"], "standard"))
-    assert first["argv"] == ["--agent", "mynotes", "--mode", "accept-edits", "--add-dir", str(workspace.root), *agy_denied(*AGY_DENIED), *overrides,
+    assert first["argv"] == ["--agent", AGY_PANEL_AGENT, "--mode", "accept-edits", "--add-dir", str(workspace.root), *agy_denied(*AGY_DENIED), *overrides,
                              "--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "0"]
     message = json.loads(first["stdin"])
     assert message["event"] == "user" and "User request: Hello" in message["message"]["content"]
@@ -394,9 +394,9 @@ def test_antigravity_streams_like_agy_progressive_and_resumes_the_conversation(f
     assert runs(log)[1]["argv"][-2:] == ["--conversation", "conv-1"]
 
 
-@pytest.mark.parametrize(("provider", "restricted"), [("claude", True), ("codex", False), ("agy", False)])
+@pytest.mark.parametrize(("provider", "restricted"), [("claude", True), ("codex", False), ("agy", True)])
 def test_a_conversation_says_whether_the_agent_is_limited_to_mynotes(fakes, provider, restricted):
-    """The interface warns when it is not: only Claude Code gets a list of allowed commands."""
+    """The interface warns when it is not: Claude Code gets a list of allowed commands, Antigravity gets none at all."""
     workspace, plan, log = fakes
     write_plan(plan, claude={"first": claude_stream("s", ["Hi."])}, codex={"first": CODEX_FIRST}, agy={"first": AGY_FIRST})
     recorder = Recorder()
@@ -411,9 +411,31 @@ def test_a_conversation_says_whether_the_agent_is_limited_to_mynotes(fakes, prov
     reloaded = open_assistant(workspace, Recorder())
     assert [row["restrictedToMyNotes"] for row in reloaded.dispatch("assistant.list", {})["sessions"]] == [restricted]
     argv = runs(log)[0]["argv"]
-    assert restricted is ("--allowedTools" in argv)
+    assert (provider == "claude") is ("--allowedTools" in argv)
     # Without a list, the agent is at least told; docs/SERVE.md says this is a request, not a limit.
-    assert "Never create, change, move or delete files yourself" in runs(log)[0]["stdin"]
+    told = "every command is refused" if provider == "agy" else "Never create, change, move or delete files yourself"
+    assert told in runs(log)[0]["stdin"]
+
+
+def test_antigravity_only_answers_in_the_panel(fakes):
+    """It cannot allow `mynotes` alone, and nobody approves commands here: a slide could have asked for any."""
+    workspace, plan, log = fakes
+    write_plan(plan, first=AGY_FIRST)
+    recorder = Recorder()
+    assistant = open_assistant(workspace, recorder)
+    started = start(assistant, provider="agy", message="Hello")
+    recorder.end(started["turnId"])
+    assert started["session"]["answersOnly"] is True
+    assert assistant.dispatch("assistant.get", {"sessionId": started["sessionId"]})["answersOnly"] is True
+    argv = runs(log)[0]["argv"]
+    denied = json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
+    assert {"command(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(*)"} <= set(denied)
+    text = runs(log)[0]["stdin"]
+    assert ANSWER_NOTE.strip() in json.loads(text)["message"]["content"]
+    # No permission rule names web search: the panel's own agent does not have it.
+    rules = (workspace.root / ".agents" / "agents" / f"{AGY_PANEL_AGENT}.md").read_text(encoding="utf-8")
+    tools = [line.strip("- ") for line in rules.split("tools:")[1].split("---")[0].splitlines() if line.strip()]
+    assert tools == ["view_file", "grep_search", "list_dir", "find_by_name"]
 
 
 def test_codex_limits_are_valid_overrides_that_only_narrow():

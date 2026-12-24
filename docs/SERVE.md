@@ -876,7 +876,7 @@ nobody can approve a permission request there, and HTML is not rendered.
 | --- | --- | --- |
 | Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --disallowedTools <keys, passwords and sign-ins> --setting-sources= --strict-mcp-config --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
 | Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c web_search="disabled" -c features.apps=false --ignore-user-config --model M [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
-| Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> --settings <denied actions> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
+| Antigravity | `agy --agent mynotes-panel --mode accept-edits --add-dir <workspace> --settings <denied actions> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
 
 - **Permissions.** Only Claude Code is limited to MyNotes. Each conversation
   says so in `restrictedToMyNotes` (see What the agent can do).
@@ -918,13 +918,14 @@ Nobody approves commands in the panel, so what the agent's CLI allows is what
 can happen. `restrictedToMyNotes` is `true` when the CLI itself enforces
 "`mynotes` commands and reading files, nothing else". When it is `false`, show a
 warning before the user relies on the panel: the agent can change or delete
-files without asking.
+files without asking. `answersOnly` is `true` when the agent cannot run even
+`mynotes`: say that it only answers.
 
 | Agent | `restrictedToMyNotes` | Limit | Not limited |
 | --- | --- | --- | --- |
 | Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any file the user can read |
 | Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
-| Antigravity | `false` | For this session the CLI denies MCP servers, its own file edits and web pages (`--settings`, a deny rule wins over every other rule). The managed `mynotes` agent asks for the CLI's sandbox (`commandExecutionPolicy: sandbox`) | Any command: in real use it ran `rm` and `cp`. The CLI cannot allow `mynotes` alone: its strict mode refused `mynotes` too |
+| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages and MCP servers (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any file the CLI lets it read. The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
 
 - Codex always gets a model by name: the one chosen in MyNotes, else `model` in the
   user's `config.toml` (the only thing read from it), else the one MyNotes proposes.
@@ -940,10 +941,9 @@ files without asking.
 - The Codex boundary was checked on macOS with `codex sandbox` and the built-in
   `:workspace` profile (a write outside the workspace and a connection were
   refused), not during a reply and not on Windows.
-- `codex exec` has no option that allows only some commands. `agy` documents
-  `--settings` with `permissions` rules, but how they combine with the agent's
-  own policy and with the user's rules in this mode has not been verified, so
-  MyNotes neither uses nor promises them.
+- `codex exec` has no option that allows only some commands. For Antigravity
+  MyNotes relies on the deny rules of `agy --settings`, as the note writer does;
+  the panel has not yet been checked during a real reply.
 
 Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
 `restrictedToMyNotes`, `providerSession`, `resume`, `title`, `createdAt`, `updatedAt`, `turns`. Turn:
@@ -960,7 +960,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | --- | --- | --- | --- | --- | --- |
 | `assistant.cancel` | fast | `sessionId`: string<br>`force`?: boolean | `{sessionId, turnId, cancelRequested}` | `assistant.error` (`CANCELLED`) | -32602, -32007 |
 | `assistant.get` | fast | `sessionId`: string | Conversation | — | -32602, -32007 |
-| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes}]}` | — | -32602 |
+| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes, answersOnly}]}` | — | -32602 |
 | `assistant.send` | job | `sessionId`: string<br>`message`: string<br>`context`?: json | `{sessionId, turnId}` | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32007, -32008 |
 | `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; `session` is a row of `assistant.list`, with `restrictedToMyNotes`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
 | `capture.addLesson` | slow | `lesson`: json | `{exitCode, data}` of `mynotes capture add-lesson` | — | -32602, -32001 |

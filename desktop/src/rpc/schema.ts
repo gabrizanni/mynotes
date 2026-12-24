@@ -832,6 +832,8 @@ export const assistantSessionSchema = z.looseObject({
   title: optStr,
   updatedAt: optNum,
   restrictedToMyNotes: optBool,
+  /** True: it cannot run even `mynotes`, it reads and answers. */
+  answersOnly: optBool,
   turns: z.array(assistantTurnSchema),
 });
 
@@ -845,6 +847,8 @@ export const assistantSummarySchema = z.looseObject({
   running: z.boolean(),
   /** False: nothing keeps this agent to `mynotes` commands and reading files (docs/SERVE.md). */
   restrictedToMyNotes: optBool,
+  /** True: it cannot run even `mynotes`, it reads and answers. */
+  answersOnly: optBool,
 });
 
 const assistantMessage = z.string().trim().min(1).max(20_000);

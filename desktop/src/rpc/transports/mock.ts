@@ -329,7 +329,7 @@ function assistantMockHandlers({ state, later, emit, latencyMs }: AssistantMockC
       turns: turns.length,
       state: last ? text(last.state) : null,
       running: last?.state === "RUNNING",
-      restrictedToMyNotes: provider === "claude",
+      restrictedToMyNotes: provider !== "codex", answersOnly: provider === "agy",
     };
   };
 
@@ -339,7 +339,7 @@ function assistantMockHandlers({ state, later, emit, latencyMs }: AssistantMockC
       const id = `as-${counter.toString(16).padStart(16, "0")}`;
       const settings = state.get("config.get");
       const provider = roleProvider(isObject(settings) ? (settings.data as unknown as Config) : null, "chat") ?? "claude";
-      const session: JsonObject = { id, provider, restrictedToMyNotes: provider === "claude", model: "", providerSession: null, resume: "native", title: "", turns: [] };
+      const session: JsonObject = { id, provider, restrictedToMyNotes: provider !== "codex", answersOnly: provider === "agy", model: "", providerSession: null, resume: "native", title: "", turns: [] };
       sessions.set(id, session);
       const ref = begin(session, params);
       return { ...ref, session: summary(session) };
