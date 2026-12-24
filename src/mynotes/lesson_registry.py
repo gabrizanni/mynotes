@@ -307,6 +307,7 @@ def named(row):
 
 def listing(ws, audio=None, transcripts=None):
     from .audio_sources import policy, project, shown_title
+    from .notes_scope import declined
     from .notes_sources import outdated
     from .published_lessons import published_lessons
     from .recording_library import discover
@@ -331,6 +332,7 @@ def listing(ws, audio=None, transcripts=None):
         updated, word = notes or (None, None)
         row.update(judged.get(lectures.get(row['id']) if not row['revision_required'] else None, {'notes_outdated': None, 'notes_to_check': False}))
         row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word,
+                   notes_declined=declined(ws, lectures.get(row['id'])),
                    audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']),
                    can_restore_word=notes is not None and word is None and restorable(lectures[row['id']].rsplit('-L', 1)[0]))
         # Two texts for one lesson: the apps ask which one is right, as after a new number.

@@ -232,14 +232,14 @@ export interface LessonRow {
   chips: LessonChips;
   /** Why notes cannot be written yet; null when they can (or can be written again). `none`: they are written, and there is nothing to write them from again. */
   notesNeed: "none" | "transcript" | "number" | "confirm" | null;
-  /** Transcribed, with no notes anywhere yet: not in the Word, not being written, not waiting for a yes, not taken out by the student. */
+  /** Transcribed, with no notes anywhere yet: not in the Word, not being written, not waiting for a yes, not refused or taken out by the student. */
   notesMissing: boolean;
 }
 
 /** Notes of these runs are written already: they wait for the student. */
 const NOTES_WAITING = new Set(["AWAITING_APPROVAL", "PARTIALLY_PUBLISHED", "PERSONAL_CONTENT_CONFLICT"]);
 
-const hasNoNotes = ({ inWord, undone, job, chip }: LessonNotes) => !inWord && undone === null && job?.state !== "running" && !NOTES_WAITING.has(chip.status);
+const hasNoNotes = ({ inWord, undone, declined, job, chip }: LessonNotes) => !inWord && undone === null && declined === null && job?.state !== "running" && !NOTES_WAITING.has(chip.status);
 
 /** The course's lessons, newest first, hidden ones left out. */
 export function courseLessons(code: string, input: CoursesInput): LessonRow[] {

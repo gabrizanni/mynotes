@@ -298,6 +298,10 @@ export const lesson: Messages["lesson"] = {
     /** Italian has the engine's own words. */
     outdated: (files: string) => `Gli appunti nel Word sono di prima che cambiassero i file di questa lezione${files ? ` (${files})` : ""}.`,
     toCheck: "Un file di questa lezione è cambiato. Con «Genera da capo…» MyNotes lo confronta, senza costi, e dice se gli appunti vanno aggiornati.",
+    declined: "Gli appunti sono pronti ma non li hai aggiunti al Word.",
+    declinedInWord: "Nel Word ci sono gli appunti di prima. Quelli nuovi sono pronti ma non li hai aggiunti.",
+    readAgain: "Rileggili",
+    writeAgain: "Scrivili di nuovo…",
     lastTry: "L'ultimo tentativo non è arrivato in fondo: il Word è com'era.",
     materialsTitle: "Materiali trovati",
     noMaterials: "Nessuna slide e nessun altro file per questa lezione.",
@@ -371,6 +375,7 @@ export const lesson: Messages["lesson"] = {
     renumbered: (was: string) => `Gli appunti di questa lezione sono nel Word come ${was}: per il numero nuovo vengono riscritti.`,
     start: "Crea gli appunti",
     written: (written: string, count: number, left: string) => `${written} ${count > 1 ? "hanno già gli appunti e restano come sono" : "ha già gli appunti e resta com'è"}. MyNotes scrive solo ${left}.`,
+    declinedAgain: (lessons: string) => `Gli appunti di ${lessons} sono pronti ma non sono nel Word. Per averli diversi, scrivi nelle istruzioni che cosa cambiare: è una nuova richiesta al tuo abbonamento.`,
     writtenAll: (lessons: string, count: number) => `${lessons} ${count > 1 ? "hanno" : "ha"} già gli appunti nel Word. Generarli da capo è una nuova richiesta al tuo abbonamento${count > 1 ? " per ogni lezione" : ""}.`,
     startError: "Gli appunti non sono partiti. Riprova.",
     needsNumber: "Questa lezione non ha ancora un numero. Aggiungilo in Modifica lezione, poi genera gli appunti.",
@@ -572,6 +577,14 @@ export const lesson: Messages["lesson"] = {
     approve: "Approva e aggiorna il Word",
     approved: (lessons: string, count: number) => (count > 1 ? `${lessons} sono entrate nel Word del corso.` : `${lessons} è entrata nel Word del corso.`),
     previewMissing: "L'anteprima non c'è più. Riprendi per ricrearla: gli appunti sono salvati.",
+    decline: "Non aggiungerli",
+    /** One Word waits with several lessons. */
+    declineTitle: "Quali appunti non vuoi nel Word?",
+    declineBody: "Restano salvati: li ritrovi nella pagina della lezione. Gli altri aspettano ancora la tua approvazione.",
+    declined: (count: number) => (count > 1 ? "Non aggiunti al Word. Li ritrovi nelle pagine delle lezioni." : "Non aggiunti al Word. Li ritrovi nella pagina della lezione."),
+    declineError: "Non ho potuto segnare la tua scelta. Riprova.",
+    /** The preview was made before the no. */
+    staysOut: (lessons: string, count: number) => `${lessons} ${count > 1 ? "restano" : "resta"} fuori dal Word, anche se nell'anteprima ${count > 1 ? "ci sono" : "c'è"} ancora.`,
     approveError: "Il Word non si è aggiornato. Chiudilo in Word e riprova.",
     conflict: (lessons: string, count: number) => `Le tue modifiche si sovrappongono ${count > 1 ? "alle nuove" : "alla nuova"} ${lessons}. Nulla è cambiato.`,
     partial: "Il Word del corso è aggiornato in parte: dove c'erano modifiche tue, sono rimaste.",

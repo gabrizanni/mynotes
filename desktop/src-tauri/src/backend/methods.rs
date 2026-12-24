@@ -114,6 +114,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("models.catalog", Lane::Fast),
     ("models.refresh", Lane::Job),
     ("notes.batchStatus", Lane::Fast),
+    ("notes.decline", Lane::Slow),
     ("notes.history", Lane::Fast),
     ("notes.plan", Lane::Slow),
     // `mynotes publish`: renders with LibreOffice, so a job.

@@ -296,6 +296,10 @@ export const lesson = {
     /** Italian has the engine's own words. */
     outdated: (files: string) => `The notes in the Word were written before the files of this lesson changed${files ? ` (${files})` : ""}.`,
     toCheck: "A file of this lesson changed. \"Write from scratch…\" compares it, for nothing, and says whether the notes need an update.",
+    declined: "The notes are ready, but you didn't add them to the Word.",
+    declinedInWord: "The Word has the earlier notes. The new ones are ready, but you didn't add them.",
+    readAgain: "Read them again",
+    writeAgain: "Write them again…",
     lastTry: "The last attempt didn't finish: your Word is as it was.",
     materialsTitle: "Materials found",
     noMaterials: "No slides or other files found for this lesson.",
@@ -372,6 +376,7 @@ export const lesson = {
     renumbered: (was: string) => `The notes of this lesson are in the Word as ${was}: they are written again for the new number.`,
     start: "Generate notes",
     written: (written: string, count: number, left: string) => `${written} ${count > 1 ? "already have their notes and stay as they are" : "already has its notes and stays as it is"}. MyNotes writes only ${left}.`,
+    declinedAgain: (lessons: string) => `The notes of ${lessons} are ready, but not in the Word. To have them different, say in the instructions what to change: it is a new request on your subscription.`,
     writtenAll: (lessons: string, count: number) => `${lessons} ${count > 1 ? "already have their" : "already has its"} notes in your Word. Writing them from scratch is a new request on your subscription${count > 1 ? " for each lesson" : ""}.`,
     startError: "Notes couldn't start. Try again.",
     needsNumber: "This lesson has no number yet. Add it in Edit lesson, then generate notes.",
@@ -576,6 +581,14 @@ export const lesson = {
     approve: "Approve & update Word",
     approved: (lessons: string, _count: number) => `${lessons} joined the course Word.`,
     previewMissing: "The preview isn't there any more. Resume to build it again: your notes are saved.",
+    decline: "Don't add them",
+    /** One Word waits with several lessons. */
+    declineTitle: "Which notes don't you want in the Word?",
+    declineBody: "They stay saved: you'll find them on the lesson's page. The others still wait for your approval.",
+    declined: (count: number): string => (count > 1 ? "Not added to the Word. You'll find them on the lessons' pages." : "Not added to the Word. You'll find them on the lesson's page."),
+    declineError: "Your choice couldn't be saved. Try again.",
+    /** The preview was made before the no. */
+    staysOut: (lessons: string, count: number) => `${lessons} ${count > 1 ? "stay" : "stays"} out of the Word, even if the preview still shows ${count > 1 ? "them" : "it"}.`,
     approveError: "Word couldn't be updated. Close it in Word and try again.",
     conflict: (lessons: string, _count: number) => `Your edits overlap the new ${lessons}. Nothing was changed.`,
     partial: "The course Word is partly updated: where you had made edits, yours stayed.",

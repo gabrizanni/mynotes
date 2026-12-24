@@ -79,7 +79,7 @@ export type StopKind =
   | "needsReview";
 
 /** `resume` finishes the same writing. `rewrite` is a new one: it is paid again, so it always asks first. */
-export type OutcomeAction = "openWord" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
+export type OutcomeAction = "openWord" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "decline" | "askAssistant" | "copyDetails";
 
 export interface Outcome {
   kind: OutcomeKind;
@@ -138,7 +138,7 @@ const ANSWERS: Record<string, OutcomeSpec> = {
   COMPLETED: { kind: "completed", tone: "success", fix: "openWord", others: ["undo"] },
   COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "openWord", others: ["undo"] },
   NEEDS_TRANSCRIPT: { kind: "needsTranscript", tone: "warning", fix: "transcribe" },
-  AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview" },
+  AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview", others: ["decline"] },
   // Some lessons met the student's own edits, which stay: their new notes are in a Word of their own (`lessonWords`).
   PARTIALLY_PUBLISHED: { kind: "partial", tone: "warning", fix: "askAssistant", others: ["openWord"] },
   PERSONAL_CONTENT_CONFLICT: { kind: "conflict", tone: "warning", fix: "askAssistant" },
@@ -224,7 +224,7 @@ function stopped(stop: NotesStop, toApprove = false): Outcome {
     tone,
     fix: first ?? next,
     others: [
-      ...(toApprove ? (["openPreview"] as const) : []),
+      ...(toApprove ? (["openPreview", "decline"] as const) : []),
       ...(first && next ? [next] : []),
       // Kept as it is, the lesson that came out short lets the others go on.
       ...(kind === "partOnly" && place && (stop.lectures ?? []).length > 1 ? (["resume"] as const) : []),
@@ -323,6 +323,24 @@ export function writtenBy(job: Pick<Job, "result" | "lectureIds" | "stop">): str
   if (job.stop?.lectures?.length) return job.stop.written ?? [];
   const skipped = skippedBy(job);
   return attempted(job).filter((id) => !skipped.includes(id));
+}
+
+/** The lessons of a run that still wait for a yes: the student may have said no to some, or asked for them again since. */
+export function waitingIn(job: Job, library: Library | null, jobs: readonly Job[]): string[] {
+  const declined = declinedIn(library);
+  return writtenBy(job).filter((id) => !declined.has(id) && latestNotesJob(jobs, id)?.jobId === job.jobId);
+}
+
+/** The outcome of a run after a no to some of its lessons: only the others are left to approve, and to say no to. */
+export function stillWaiting(outcome: Outcome, waiting: readonly string[]): Outcome {
+  const { place } = outcome;
+  const others = waiting.length > 0 ? outcome.others : outcome.others.filter((action) => action !== "decline" && !(place && action === "openPreview"));
+  return { ...outcome, others, ...(place?.toApprove ? { place: { ...place, written: numbersOf(waiting), toApprove: waiting.length > 0 } } : {}) };
+}
+
+/** The lessons whose notes the student did not want in the Word. */
+export function declinedIn(library: Library | null): ReadonlySet<string> {
+  return new Set((library?.lessons ?? []).filter((lesson) => lesson.notes_declined && !lesson.hidden).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []));
 }
 
 /** The lessons a run left as they were, because the Word has them already. */
@@ -532,7 +550,8 @@ export function flowView(job: Job | null | undefined, library: Library | null = 
   if (!job) return { view: "setup" };
   const mine = lessonsOf(job);
   const listed = (library?.lessons ?? []).filter((lesson) => !lesson.hidden);
-  const lessons = listed.filter((lesson) => mine.includes(lectureIdOfLesson(lesson) ?? ""));
+  // One that the student said no to is out of the Word because of that, not of an undo.
+  const lessons = listed.filter((lesson) => !lesson.notes_declined && mine.includes(lectureIdOfLesson(lesson) ?? ""));
   const told = outcomeOf(job);
   const every = (test: (lesson: LibraryLesson) => boolean) => lessons.length > 0 && lessons.every(test);
   // The Word was put back after the run missed it, with the notes in it: there is nothing to go on with.

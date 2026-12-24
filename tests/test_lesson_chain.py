@@ -11,7 +11,7 @@ import subprocess
 from docx import Document
 import pytest
 
-from mynotes import batch, batch_documents, course_update, generation_budget, lesson_registry, notes_chain, notes_sources, providers, publication
+from mynotes import batch, batch_documents, course_update, generation_budget, lesson_registry, notes_chain, notes_scope, notes_sources, providers, publication
 from mynotes.batch_recovery import batch_status
 from mynotes.course_restore import restore_course_word
 from mynotes.note_files import handout_path
@@ -312,6 +312,102 @@ def test_a_course_in_review_that_stops_can_be_approved_so_far(desk):
     assert final['status'] == 'AWAITING_APPROVAL' and desk.calls() == 4
     approve(desk, final)
     assert desk.in_word() == names([1, 2, 3])
+
+
+def decline(desk, result, number):
+    return publication.publish_word_candidate(desk.ws, f'OPS-L{number:02d}', Path(result['publication']['candidate']), decline=True)
+
+
+def declined(desk):
+    return [lecture for lecture in names([1, 2, 3]) if notes_scope.declined(desk.ws, lecture)]
+
+
+def test_a_no_keeps_the_notes_and_can_become_a_yes(desk):
+    review(desk)
+    result = desk.ask([1])
+    candidate = desk.ws.runs_dir / 'OPS-L01/lecture_notes.candidate.json'
+    before = candidate.read_bytes()
+    assert declined(desk) == []
+    assert decline(desk, result, 1)['status'] == decline(desk, result, 1)['status'] == 'DECLINED'  # Pressed twice, said once.
+    assert declined(desk) == names([1]) and desk.in_word() == [] and candidate.read_bytes() == before
+    # A no is no: what the next lesson is told is only what is in the Word, or may still go there.
+    second = desk.ask([2])
+    assert desk.asked()[-1]['earlier'] == {} and declined(desk) == names([1])
+    approve(desk, result)  # The same pages, read again: nothing has touched the Word.
+    assert desk.in_word() == names([1]) and declined(desk) == [] and desk.calls() == 2
+    with pytest.raises(ValueError, match='non aspettano più') as refused:
+        decline(desk, result, 1)
+    assert told(refused.value)[0] == 'NOT_WAITING'
+    with pytest.raises(publication.PublicationError, match='PREVIEW_OUTDATED'):
+        approve(desk, second)
+    approve(desk, desk.ask([2], resume=second['batch_id']))
+    assert desk.in_word() == names([1, 2]) and desk.calls() == 2
+
+
+def test_after_a_no_the_lesson_can_be_asked_for_again_or_written_again(desk):
+    review(desk)
+    decline(desk, desk.ask([1]), 1)
+    assert (desk.plan([1])['requests'], desk.plan([1], regenerate=True)['requests']) == (0, 1) and declined(desk) == names([1])
+    again = desk.ask([1])
+    assert again['status'] == 'AWAITING_APPROVAL' and declined(desk) == [] and desk.calls() == 1
+    decline(desk, again, 1)
+    new = desk.ask([1], regenerate=True, instructions='Più esempi.')
+    assert new['status'] == 'AWAITING_APPROVAL' and new['batch_id'] != again['batch_id'] and declined(desk) == [] and desk.calls() == 2
+    assert (desk.ws.runs_dir / '_batches' / again['batch_id'] / 'manifest.json').is_file()  # The first answer is still there.
+    approve(desk, new)
+    assert desk.in_word() == names([1])
+
+
+def test_a_no_to_one_lesson_leaves_the_others_waiting(desk):
+    review(desk)
+    result = desk.ask([1, 2, 3])
+    decline(desk, result, 2)
+    assert declined(desk) == names([2]) and desk.in_word() == []
+    alone = desk.ask([2])  # Asked for again by itself, it waits for a yes of its own.
+    assert alone['status'] == 'AWAITING_APPROVAL' and declined(desk) == []
+    assert approve(desk, result)['lectures'] == names([1, 3]) and desk.in_word() == names([1, 3])
+    approve(desk, desk.ask([2], resume=alone['batch_id']))
+    assert sorted(desk.in_word()) == names([1, 2, 3]) and desk.calls() == 3
+
+
+def test_a_word_that_changed_after_a_no_is_not_overwritten(desk):
+    review(desk)
+    result, other = desk.ask([1, 2]), desk.ask([3])
+    decline(desk, result, 1)
+    approve(desk, other)
+    with pytest.raises(publication.PublicationError, match='PREVIEW_OUTDATED'):
+        approve(desk, result)
+    assert desk.in_word() == names([3]) and declined(desk) == names([1])
+
+
+def test_a_no_holds_when_the_chain_goes_on(desk):
+    review(desk)
+    desk.does('write', 'write', 'quota', 'write')
+    result = desk.ask([1, 2, 3])
+    decline(desk, result, 1)
+    final = desk.go_on(result['stop'])
+    assert final['status'] == 'AWAITING_APPROVAL' and declined(desk) == names([1]) and list(desk.asked()[-1]['earlier']) == names([2])
+    approve(desk, final)
+    assert desk.in_word() == names([2, 3]) and declined(desk) == names([1]) and desk.calls() == 4
+
+
+def test_a_no_from_the_app_reaches_the_list_of_lessons(desk):
+    review(desk)
+    desk.ask([1])
+    new = {'action': 'create', 'patch': {'course': 'OPS', 'number': 1, 'title': 'Lesson 1'}}
+    preview = lesson_registry.update_lesson(desk.ws, {**new, 'preview': True})
+    lesson_registry.update_lesson(desk.ws, {**new, 'new_id': preview['new_id'], 'token': preview['token']})
+    said = []
+    for restarted in (False, True):
+        app = Client(desk.ws.root, dict(os.environ))
+        try:
+            if not restarted:
+                said += [row['notes_declined'] for row in app.call('library.list')['data']['lessons']]
+                assert app.call('notes.decline', {'lecture': 'OPS-L01'})['data']['status'] == 'DECLINED'
+            said += [row['notes_declined'] for row in app.call('library.list')['data']['lessons']]
+        finally:
+            app.close()
+    assert said == [False, True, True]
 
 
 @pytest.mark.parametrize('better', [False, True], ids=['first time', 'a better one in the Word'])

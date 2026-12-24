@@ -165,6 +165,7 @@ A command prints the same record as one line of JSON on stderr,
 | `ENGINE_MISSING` | The program that transcribes, or its model, is not complete on this computer | Install or repair the components |
 | `WORD_CHANGED` | The course Word is not the one of the last update | Undo and restore are refused; nothing was written |
 | `PREVIEW_OUTDATED` | `notes.publish`: the course Word or the notes changed after this candidate was built | `notes.run` with `resume`: a new candidate from the saved notes, at no cost |
+| `NOT_WAITING` | `notes.decline`: the notes of this lesson are in the Word already, or are being written | Read the library again; nothing was changed |
 | `NOTHING_TO_UNDO`, `BACKUP_GONE` | There is no update to undo; the saved copy is missing or damaged | Read the history again |
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
@@ -390,6 +391,13 @@ context, not a source: writing lesson 2 again leaves lesson 3 as it is.
 - **Courses that ask for approval.** `status` is `AWAITING_APPROVAL` once, at the end,
   and `publication.candidate` has all the lessons of the request. If it stops
   halfway, `publication` is the candidate with those written so far.
+- **A no.** `notes.decline {lecture, candidate}` leaves one lesson out: the Word and
+  the saved answer stay as they are, and `notes_declined` is `true` in the lists. The
+  other lessons of that candidate go on waiting: `notes.publish` puts them in the Word
+  without it. The lessons written afterwards are not told about it, as if it had not
+  been written; those written before keep their notes. To change one's mind,
+  `notes.publish` with the same candidate when nothing else waits in it, or `notes.run`
+  for that lesson: both are free. `regenerate` writes it again, and costs a request.
 - **Undo** takes back the last update, so the last lesson written; again, the one before.
 - `notes.plan` has `requests`: how many times the run will call the agent. In a plan
   `EARLIER_ANSWER` only announces the question: `notes.run` asks it before it pays
@@ -550,6 +558,7 @@ An app reads it before it offers to write a lesson.
 | `course_word` | Absolute path of that Word if the file is there now, otherwise `null`. After the Word was moved and chosen again for the course, the new path |
 | `notes_outdated` | `null`, or `{reason, files}`: the notes in the Word were written before the files of the lesson changed, or from a text that belongs to another lesson now. The judgement of `notes.plan`, with the same `reason`, in plain Italian, and the same `files` as in `rewritten` |
 | `notes_to_check` | `true`: a slide file or the notebook changed, and nobody has compared it yet. The list never opens them; `notes.plan` does, and then the list knows. Do not call the lesson outdated |
+| `notes_declined` | `true` when the student said no to the notes this lesson has now (`notes.decline`): they are ready and paid for, and not in the Word, which may have an earlier version. Do not ask again, and do not count the lesson as one without notes |
 | `can_restore_word` | `true` when the notes are in the Word, that file is missing, and `course.restoreWord` has something to put back |
 
 **Missing lessons** are those not in the Word and those with `notes_outdated`: an app
@@ -1166,6 +1175,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `models.catalog` | fast | `provider`: string (codex \| agy \| claude)<br>`saved`?: string<br>`savedEffort`?: string | `{exitCode, data}` of `mynotes models` | — | -32602, -32001 |
 | `models.refresh` | job | `provider`: string (codex \| agy \| claude)<br>`saved`?: string<br>`savedEffort`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes models --refresh` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `notes.batchStatus` | fast | `batchId`: string | `{exitCode, data}` of `mynotes batch-status` | — | -32602, -32001 |
+| `notes.decline` | slow | `lecture`: string<br>`candidate`?: string | `{exitCode, data}` of `mynotes publish --decline` | — | -32602, -32001 |
 | `notes.history` | fast | `course`?: string | `{exitCode, data}` of `mynotes history` | — | -32602, -32001 |
 | `notes.plan` | slow | `course`: string<br>`lessons`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`selection`?: json<br>`budgets`?: json<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>`contiguousTranscripts`?: boolean | `{exitCode, data}` of `mynotes notes --plan-only` | — | -32602, -32001 |
 | `notes.publish` | job | `lecture`: string<br>`candidate`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes publish` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |

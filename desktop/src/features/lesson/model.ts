@@ -11,7 +11,7 @@ import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
 import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, needsAudio, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
 import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
-import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
+import { broughtNotes, doneInRun, justEnded, latestNotesJob, lessonsOf, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -132,6 +132,11 @@ export interface LessonNotes {
   readonly undone: Job | null;
   /** After an undo the Word has the version of before `undone`, not nothing. */
   readonly setBack: boolean;
+  /**
+   * The student said no to the notes: ready, and out of the Word. `job` waits for a yes to this lesson alone, so it can be
+   * read again as it was; null when nobody here remembers it, or it has other lessons too.
+   */
+  readonly declined: { readonly job: Job | null } | null;
   /** In the Word, but written before the files of the lesson changed. */
   readonly outdated: PublishedNotes["outdated"];
   /** A file changed, and nobody knows yet whether they are still good. */
@@ -156,12 +161,14 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const outcome = latest ? outcomeOf(latest) : null;
   const added = outcome !== null && ADDED.has(outcome.kind);
   const finishedAt = backendDate(latest?.finishedAt);
-  const setBack = latest !== null && wasSetBack(latest, lesson, input.now);
-  const undone = latest && (setBack || wasTakenOut(latest, lesson, input.now)) ? latest : null;
+  // A run after the no that brought nothing has something to say of its own.
+  const declined = lesson.notes_declined === true && (outcome ? broughtNotes(outcome) : latest === null);
+  const setBack = !declined && latest !== null && wasSetBack(latest, lesson, input.now);
+  const undone = latest && !declined && (setBack || wasTakenOut(latest, lesson, input.now)) ? latest : null;
   // The transcript a run was missing has come since, or the one to use was chosen: its answer is old. A student who stopped the transcription knows.
   const answered = (outcome?.kind === "needsTranscript" && (latest?.state === "cancelled" || isTranscribed(lesson, recordingsOf(lesson, input.library)))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
   const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
-  const job = undone || answered || newerWord || (latest && doneInRun(latest, lesson)) ? null : latest;
+  const job = declined || undone || answered || newerWord || (latest && doneInRun(latest, lesson)) ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
   const word = published?.inWord ? { path: published.word, missing: published.word === null, restorable: published.word === null && lesson.can_restore_word === true } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
   // One run, several lessons: how far the notes go is said of each.
@@ -172,12 +179,13 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const settled = job === null || (job.state !== "running" && (kept || (added && !justEnded(job, input.now))));
   const outdated = (settled && published?.outdated) || null;
   return {
-    chip: outdated && !word.missing && !half ? { kind: "notes", status: "OUTDATED" } : job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
+    chip: outdated && !word.missing && !half ? { kind: "notes", status: "OUTDATED" } : job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? (declined ? "DECLINED" : "NONE") : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
     job,
     kept,
     half,
     undone,
     setBack,
+    declined: declined ? { job: outcome?.kind === "awaitingApproval" && latest && lessonsOf(latest).length === 1 ? latest : null } : null,
     outdated,
     toCheck: settled && published?.toCheck === true,
     inWord,
@@ -433,7 +441,7 @@ export function canProcess(lesson: LessonDetail): boolean {
   const open = lesson.state === "notTranscribed" ? lesson.trouble === null : lesson.state === "transcriptProblem" && ended.some((code) => JUST_STOPPED.has(code ?? ""));
   if (!open || !lesson.lectureId || (lesson.number ?? 0) > LAST_NUMBER || lesson.sharedNumber || lesson.notesBlock || lesson.setAside || lesson.leftOut) return false;
   // With its notes in the Word the engine has nothing to hear the audio for.
-  return !lesson.notes.inWord && lesson.notes.undone === null;
+  return !lesson.notes.inWord && lesson.notes.undone === null && lesson.notes.declined === null;
 }
 
 /**

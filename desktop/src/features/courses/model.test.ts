@@ -66,12 +66,14 @@ describe("the lessons without notes", () => {
     const input = await inputFor("approval");
     const waiting = input.jobs.find((job) => lectures(job).includes("STAT-L06"));
     if (!waiting) throw new Error("no run of STAT 6 in the fixture");
-    const missing = (change: Partial<Job> | null) =>
-      courseLessons("STAT", { ...input, jobs: change === null ? [] : [{ ...waiting, ...change }], library: input.library && { ...input.library, lessons: input.library.lessons?.map((lesson) => (lesson.course === "STAT" ? { ...lesson, in_course_word: false, notes_updated_at: null, course_word: null } : lesson)) } })
+    const missing = (change: Partial<Job> | null, said = {}) =>
+      courseLessons("STAT", { ...input, jobs: change === null ? [] : [{ ...waiting, ...change }], library: input.library && { ...input.library, lessons: input.library.lessons?.map((lesson) => (lesson.course === "STAT" ? { ...lesson, in_course_word: false, notes_updated_at: null, course_word: null, ...said } : lesson)) } })
         .filter((row) => row.number === 6)
         .map((row) => row.notesMissing);
     expect(missing(null)).toEqual([true]);
     expect(missing({})).toEqual([false]); // Written, waiting for a yes in Today.
+    expect(missing({}, { notes_declined: true })).toEqual([false]); // Written, and the student said no.
+    expect(missing(null, { notes_declined: true })).toEqual([false]);
     expect(missing({ state: "running", result: null, finishedAt: null })).toEqual([false]);
     expect(missing({ state: "cancelled", result: null })).toEqual([true]);
   });

@@ -82,7 +82,8 @@ never an improvised script. Correct styling locally when the saved content is va
 - COURSE_WORD_MISSING means the lesson has its own Word and the course file is gone:
   tell the user where it was. Once it is back, `--resume` adds the lesson for free.
 - In review mode show the candidate returned as AWAITING_APPROVAL and wait for
-  explicit user approval before `publish`.
+  explicit user approval before `publish`. If the answer is no, `publish CODE-LNN --decline`
+  leaves the lesson out of the Word: its notes stay saved, and can still be published later.
 
 ## Limits
 Do not operate desktop apps, browsers, terminal windows or microphones to verify the

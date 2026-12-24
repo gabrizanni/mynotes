@@ -775,6 +775,23 @@ describe("what a run that ended leaves on the page", () => {
     expect(await screen.findByText("The last update was undone: Lesson 7 is back to the earlier version in the course Word.")).toBeTruthy();
   });
 
+  it("gives back the notes the student did not want, also when the run that wrote them is forgotten", async () => {
+    const { app, user } = await openAfter({ status: "PAUSED_QUOTA" }, ({ lesson }) => Object.assign(lesson("STAT", 7), { notes_declined: true }), "5");
+    const call = vi.spyOn(app.rpc, "call");
+    expect(states()).toContain("Not added");
+    expect(screen.getByText("The notes are ready, but you didn't add them to the Word.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Read them again" }));
+    const sheet = within(await screen.findByRole("dialog", { name: /Lesson 7/ }));
+    await user.click(sheet.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Write them again…" }));
+    expect(await screen.findByText(/^The notes of Lesson 7 are ready, but not in the Word\./)).toBeTruthy();
+    await user.type(screen.getByRole("textbox", { name: /instructions/i }), "More examples");
+    await user.click(await screen.findByRole("button", { name: "Write from scratch…" }));
+    expect(call.mock.calls.some(([method]) => method === "notes.run")).toBe(false);
+    await user.click(await screen.findByRole("button", { name: "Write from scratch" }));
+    await waitFor(() => expect(call).toHaveBeenCalledWith("notes.run", { course: "STAT", lessons: "7", quality: "standard", instructions: "More examples", regenerate: true }));
+  });
+
   it("says that the notes are older than the files, and offers to update them", async () => {
     const old = { ...inWord, notes_outdated: { reason: "…", files: [{ name: "Lecture 7.pdf", change: "changed" }] } };
     const done = { status: "COMPLETED", requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"] };

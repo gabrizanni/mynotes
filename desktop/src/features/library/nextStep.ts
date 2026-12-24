@@ -44,6 +44,7 @@ function notesStep(lesson: LessonDetail): NextStep {
     if (notes.outdated && lesson.state === "ready" && lesson.lectureId) return { kind: "write", update: true };
     return notes.word.path ? { kind: "word" } : onPage("other");
   }
+  if (notes.declined) return onPage("other");
   if (lesson.number === null && lesson.registryId) return { kind: "number" };
   return lesson.lectureId ? { kind: "write", update: false } : onPage("other");
 }

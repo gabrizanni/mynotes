@@ -76,6 +76,11 @@ const isLecture = (row: JsonObject, lectureId: string): boolean =>
 
 const str = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
+const lecturesOf = (request: { lectureId?: unknown; course?: unknown; lessons?: unknown }): string[] => {
+  const one = str(request.lectureId);
+  return one ? [one] : (str(request.lessons) ?? "").split(",").filter(Boolean).map((n) => `${str(request.course) ?? ""}-L${n.padStart(2, "0")}`);
+};
+
 export function createNotesMock(ctx: NotesMockContext) {
   const timersByJob = new Map<string, Set<ReturnType<typeof setTimeout>>>();
   let counter = 0;
@@ -138,6 +143,7 @@ export function createNotesMock(ctx: NotesMockContext) {
       const succeeded = ["COMPLETED", "COMPLETED_WITH_WARNINGS", "AWAITING_APPROVAL"].includes(outcome);
       const data: JsonObject = { status: outcome, batch_id: batch, ...(plan.warnings.length ? { warnings: plan.warnings } : {}) };
       if (outcome === "AWAITING_APPROVAL") data.publication = { status: outcome, candidate: `~/Documents/MyNotes/workspace/runs/_course_updates/${batch}/course.candidate.docx` };
+      if (succeeded) declined(lecturesOf(request), false);
       // serve_jobs: exit 0 is COMPLETED; a paused or failed run exits non-zero and is FAILED.
       ctx.jobs.finish(job, succeeded ? "COMPLETED" : "FAILED", succeeded ? 0 : 2, nested ? { status: outcome, notes: data } : data, succeeded ? undefined : stopOf(outcome, job));
     });
@@ -228,7 +234,7 @@ export function createNotesMock(ctx: NotesMockContext) {
     const fixture = ctx.state.get("notes.plan");
     const data = isObject(fixture) && isObject(fixture.data) ? fixture.data : {};
     const gathered = isObject(data.sources) ? data.sources : {};
-    const lectures = (str(request.lessons) ?? "").split(",").filter(Boolean).map((n) => `${course}-L${n.padStart(2, "0")}`);
+    const lectures = lecturesOf(request);
     const listed = ctx.state.get("library.list");
     const library = isObject(listed) && isObject(listed.data) ? (listed.data as unknown as Library) : null;
     const rowOf = (lectureId: string): LibraryLesson | undefined => library?.lessons?.find((row) => !row.hidden && lectureIdOf(row.course ?? null, row.number ?? null) === lectureId);
@@ -283,8 +289,28 @@ export function createNotesMock(ctx: NotesMockContext) {
       if (jobs.some((job) => job.method === "notes.publish" && job.state === "COMPLETED" && isObject(job.params) && str(job.params.candidate) === candidate)) return refused("Cumulative Word changed after validation; rebuild from the current file");
       const answer = ctx.jobs.result("notes.publish", { status: "PUBLISHED", lecture_id: lecture, output: null });
       if (isObject(answer.data)) answer.data.lecture_id = lecture;
+      declined([lecture], false);
       return answer;
     });
+  };
+
+  /** The library after a no to the notes of these lessons, or after a yes or another writing. */
+  const declined = (lectures: readonly string[], value: boolean) => {
+    const listed = ctx.state.get("library.list");
+    const data = isObject(listed) && isObject(listed.data) ? listed.data : null;
+    const rows = (Array.isArray(data?.lessons) ? data.lessons : []).filter((row): row is JsonObject => isObject(row) && lectures.some((id) => isLecture(row, id)) && (row.notes_declined === true) !== value);
+    for (const row of rows) {
+      row.notes_declined = value;
+      // An engine that knows of a no also says what is in the Word; the fixtures leave the rest to the jobs.
+      if (value) row.in_course_word ??= false;
+      else if (row.in_course_word === false) delete row.in_course_word;
+    }
+    if (data && rows.length > 0) ctx.emit("library.changed", data);
+  };
+  const decline = (params: unknown): Json => {
+    const lecture = str(asParams(params).lecture)?.toUpperCase() ?? "";
+    declined([lecture], true);
+    return { exitCode: 0, data: { status: "DECLINED", lecture_id: lecture, published_to_word: false } };
   };
 
   const restoreWord = (params: unknown): Json => {
@@ -312,6 +338,7 @@ export function createNotesMock(ctx: NotesMockContext) {
       "transcription.run": transcribe,
       "library.transcript": transcript,
       "notes.publish": publish,
+      "notes.decline": decline,
     } satisfies Record<string, (params: unknown) => Json>,
     dispose: () => {
       for (const jobId of [...timersByJob.keys()]) stop(jobId);

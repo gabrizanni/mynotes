@@ -114,6 +114,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "library.editLesson": { done: ["OK"], asks: (params) => isBag(params.edit) && params.edit.preview === true },
 
   "notes.undo": { done: ["UNDONE"] },
+  "notes.decline": { done: ["DECLINED"] },
   "notes.restore": { done: ["RESTORED", "COPIED"] },
   // `SKIPPED`: exactly these pages are in the course notes already.
   "notes.publish": { done: ["PUBLISHED", "SKIPPED"] },

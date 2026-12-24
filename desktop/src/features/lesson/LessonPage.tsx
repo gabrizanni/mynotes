@@ -68,7 +68,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const inNotes = base?.courseCode && base.number !== null ? notesSummary(base.courseCode, { library: input.library, config: input.config, backups, jobs }).lessons.includes(base.number) : false;
   const lesson = useMemo(() => (inNotes ? deriveLesson(route.id, { ...input, jobs }, true) : base), [inNotes, base, route.id, input, jobs]);
 
-  const [sheet, setSheet] = useState<{ open: boolean; jobId: string | null }>({ open: false, jobId: null });
+  const [sheet, setSheet] = useState<{ open: boolean; jobId: string | null; rewrite?: boolean }>({ open: false, jobId: null });
   const [player, dispatch] = useReducer(playerReducer, initialPlayer(lesson?.recording?.duration ?? 0));
   useEffect(() => dispatch({ type: "duration", duration: lesson?.recording?.duration ?? 0 }), [lesson?.recording?.duration]);
   const transcriptRef = useRef<TranscriptHandle>(null);
@@ -303,6 +303,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             now={now}
             assistant={assistant}
             onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
+            onWriteAgain={() => setSheet({ open: true, jobId: null, rewrite: true })}
             onShowJob={showJob}
             onOpenWord={() => openWord(lesson.notes.word)}
           />
@@ -317,6 +318,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
           courseCode={lesson.courseCode}
           lectureIds={[lesson.lectureId]}
           initialJobId={sheet.jobId}
+          rewrite={sheet.rewrite}
         />
       )}
     </>

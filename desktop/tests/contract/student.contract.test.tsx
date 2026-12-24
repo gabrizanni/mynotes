@@ -198,4 +198,26 @@ describe("a student and the real engine", () => {
     expect(requests()).toBe(asked);
     expect(readWord(fixture, word).match(/MYNOTES START \S+/g)).toEqual(["MYNOTES START STATISTICA-L05", "MYNOTES START STATISTICA-L06"]);
   }, 90_000);
+
+  it("keeps out of the Word the notes the student says no to, and gives them back for nothing", async () => {
+    const transcript = join(home, "lezione 7.txt");
+    writeFileSync(transcript, "La varianza del campione stima la varianza della popolazione VOCE7.\n");
+    const { jobId } = await app.rpc.call("lesson.process", { lectureId: "STATISTICA-L07", transcript });
+    await waitFor(() => expect(jobs().find((job) => job.jobId === jobId)?.candidate).toBeTruthy(), { timeout: 20_000 });
+    const [before, asked] = [readFileSync(word), requests()];
+    act(() => app.app.actions.ui.navigate({ name: "lesson", id: "STATISTICA-L07" }));
+    await app.user.click(await screen.findByRole("button", { name: "Rivedi gli appunti" }, WAIT));
+    await app.user.click(await screen.findByRole("button", { name: "Non aggiungerli" }, WAIT));
+    expect(await screen.findByText("Gli appunti sono pronti ma non li hai aggiunti al Word.", undefined, WAIT)).toBeTruthy();
+    expect(readFileSync(word).equals(before)).toBe(true);
+    // The way back when the app no longer remembers the run: what is saved is not paid again.
+    const plan = await app.rpc.call("notes.plan", { course: "STATISTICA", lessons: "7" });
+    expect(plan.data.saved_work).toMatchObject([{ lectures: ["STATISTICA-L07"] }]);
+
+    await app.user.click(screen.getByRole("button", { name: "Rileggili" }));
+    await app.user.click(await screen.findByRole("button", { name: "Apri l'anteprima" }, WAIT));
+    await app.user.click(await screen.findByRole("button", { name: "Approva e aggiorna il Word" }, WAIT));
+    await waitFor(() => expect(readWord(fixture, word)).toContain("MYNOTES START STATISTICA-L07"), { timeout: 30_000 });
+    expect(requests()).toBe(asked);
+  }, 90_000);
 });

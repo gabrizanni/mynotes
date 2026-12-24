@@ -42,11 +42,13 @@ export interface SetupViewProps {
   notReady: readonly SourceBlock[];
   /** The transcript comes from the audio, in the same job: it is not missing. */
   fromAudio?: boolean;
+  /** The student wants other notes: where to say how is open. */
+  rewrite?: boolean;
   onFix: (block: SourceBlock) => void;
   fixOf: (block: SourceBlock) => "transcribe" | "transcribing" | "add" | "choose";
 }
 
-export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, courseCode, course, notes, notReady, fromAudio = false, onFix, fixOf }: SetupViewProps) {
+export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, courseCode, course, notes, notReady, fromAudio = false, rewrite = false, onFix, fixOf }: SetupViewProps) {
   const { t } = useI18n();
   const g = t.lesson.generate;
   const o = t.lesson.outcome;
@@ -150,7 +152,7 @@ export function SetupView({ rows, planStatus, planError, onReloadPlan, options, 
 
       <PublicationMode code={courseCode} everyLesson />
 
-      <Disclosure label={g.more} summary={g.moreSummary}>
+      <Disclosure key={String(rewrite)} label={g.more} summary={g.moreSummary} defaultOpen={rewrite}>
         <TextArea label={g.instructions} hint={g.instructionsHint} optional rows={3} value={options.instructions} onChange={(event) => setOptions({ ...options, instructions: event.target.value })} />
         <Stepper
           label={g.imageLimit}

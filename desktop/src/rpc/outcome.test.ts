@@ -60,6 +60,7 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "capture.assign": { assignments: { assignments: [{ recordingID: "r1", courseCode: "STAT" }] } },
   "library.editLesson": { edit: { action: "hide", id: "lesson-1" } },
   "notes.undo": { course: "STAT" },
+  "notes.decline": { lecture: "STAT-L06" },
   "notes.restore": { backupId: "b1" },
 };
 
