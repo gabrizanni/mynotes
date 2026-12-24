@@ -547,8 +547,30 @@ table may appear: show the sentence.
 | `DISK_FULL` | No space left |
 | `BUSY` | Waiting for a free place |
 
+`transcription.run` that cannot start ends `FAILED` with `result.data`: `{status, code, message}` and no
+`error`. `code` is one of those above, or `AUDIO_UNAVAILABLE` (there is no audio to transcribe, or its
+file is not there), `RECORDING_NOT_FOUND`, `AMBIGUOUS_RECORDING` (more than one recording: the student
+chooses) or `TRANSCRIPT_INVALID` (the saved result is spoiled: transcribe again).
+
 A recording that cannot be used yet has a row in `blocking_reasons`. `AUDIO_NOT_FINAL`
 means wait; `AUDIO_EMPTY` means that the file has no content and waiting is useless.
+
+## A calendar that cannot be read
+
+`capture.connect` that is refused ends `FAILED` with `result.data`: `{status: "FAILED", code, message,
+retryable, suggestedAction}`. Nothing was saved. `message` is plain Italian, ready to show; the address
+of the calendar is never in it.
+
+| `suggestedAction` | `code` |
+| --- | --- |
+| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT` |
+| `use_ical` | `GOOGLE_MULTIPLE_CALENDARS`, `GOOGLE_LINK_UNSUPPORTED`, `WEBPAGE_NOT_CALENDAR`, `ACCESS_DENIED`, `INVALID_CALENDAR` |
+| `use_private_ical` | `GOOGLE_FEED_UNAVAILABLE` |
+| `retry` | `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` (`retryable: true`) |
+| `check_connection` | `TLS_ERROR` |
+| `update_capture` | `RECORDER_INCOMPATIBLE` |
+| `new_calendar` | `SOURCE_CHANGED` |
+| `correct_fields` | `INVALID_SOURCE` |
 
 ## Connecting a course folder again
 

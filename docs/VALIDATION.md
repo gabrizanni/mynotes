@@ -20,7 +20,7 @@ proofs. This page says which one each part of 0.5.0 has. The records of earlier 
 ```sh
 uv run pytest
 uv run python scripts/check_public_tree.py
-uv run python scripts/validate_word_pipeline.py --help
+uv run python scripts/validate_word_pipeline.py /tmp/mynotes-word-check
 uv run python scripts/build_dmg.py
 ```
 
