@@ -6,7 +6,11 @@ import config from "../../../tests/fixtures/rpc/config.get.json";
 import { dashboardWith, libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
+import { consumeImportRequest } from "../library/importRequest";
 import { TodayPage } from "./TodayPage";
+
+const openSystemSettings = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../onboarding/platform", async (original) => ({ ...(await original<object>()), openSystemSettings }));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -82,6 +86,42 @@ describe("TodayPage", () => {
     // Why the notes stopped, as the engine says it.
     expect(screen.getByText(/^La quota dell’agente è finita\. Riprendere costa/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/PAUSED_QUOTA|NEEDS_REVIEW|AWAITING_APPROVAL/);
+  });
+
+  describe("does what the button of a problem says", () => {
+    const click = (name: string) => userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name }));
+    const toasts = (app: Awaited<ReturnType<typeof renderToday>>) => app.store.getState().ui.toasts.map((toast) => toast.message);
+
+    it("opens the system settings when the microphone is off", async () => {
+      const app = await renderToday("error", "2026-11-26T07:51:00Z");
+      await click("Open Privacy settings");
+      expect(openSystemSettings).toHaveBeenCalledWith("microphone");
+      expect(app.store.getState().ui.route.name).toBe("today");
+    });
+
+    it("restarts the recorder", async () => {
+      const app = await renderToday("default", "2026-11-26T09:42:00Z", "en", { fixtures: dashboardWith((dashboard) => Object.assign(dashboard, { enabled: true, running: false })) });
+      const call = vi.spyOn(app.rpc, "call");
+      await click("Restart recorder");
+      await waitFor(() => expect(toasts(app)).toEqual(["The recorder is running again."]));
+      expect(call.mock.calls[0]?.[0]).toBe("capture.enable");
+    });
+
+    it("recovers the audio of a recording that failed, and says when it can't", async () => {
+      const fixtures = dashboardWith((dashboard) => Object.assign(dashboard.runtime, { recording: false, title: "Recording failed", currentSession: null }));
+      const app = await renderToday("default", "2026-11-26T09:42:00Z", "en", { fixtures });
+      const recover = vi.spyOn(app.actions.capture, "recoverAudio").mockResolvedValueOnce({ ok: false, error: "", cause: null });
+      await click("Recover saved audio");
+      await waitFor(() => expect(toasts(app)).toEqual(["The audio couldn't be recovered now. It is still on this computer."]));
+      expect(recover).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("opens the import itself, not only the Library", async () => {
+    const app = await renderToday("empty", "2026-11-26T09:42:00Z");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Import a recording" }));
+    expect(app.store.getState().ui.route.name).toBe("library");
+    expect(consumeImportRequest()).toBe(true);
   });
 
   it("sends Record now to the recorder", async () => {
