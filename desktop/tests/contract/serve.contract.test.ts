@@ -26,14 +26,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fromSession, isRestricted } from "../../src/features/assistant/model";
 import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
-import { gatheredFiles } from "../../src/features/lesson/generate/model";
+import { gatheredFiles, outcomeOf as notesOutcomeOf, planBlocks } from "../../src/features/lesson/generate/model";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
 import { audioRefusal, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
 import { RpcCode, RpcError } from "../../src/rpc/errors";
-import { runJob, untilJobFinished } from "../../src/rpc/jobs";
+import { finishedFields, runJob, untilJobFinished } from "../../src/rpc/jobs";
 import { refusalOf } from "../../src/rpc/outcome";
 import { backendDate, localDay } from "../../src/rpc/lessons";
 import { methods, notifications, type JobMethod, type MethodName, type NotificationName } from "../../src/rpc/schema";
@@ -59,7 +59,7 @@ const PENDING_METHODS: readonly MethodName[] = [];
  * Job-lane methods (docs/SERVE.md "Jobs") the app awaits: each is started and followed to its
  * `job.finished` by the job-lane test below, through the app's own `runJob` / `untilJobFinished`.
  */
-const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process"];
+const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
 const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
@@ -471,6 +471,18 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(existsSync(path)).toBe(true);
     }, 120_000);
 
+    it("lesson.process: another text for a lesson that has one is refused in words, and changes nothing", async () => {
+      const path = join(fixture.root, "another text.txt");
+      writeFileSync(path, "Something else entirely.\n");
+      const lectureId = `${courseCode}-L02`;
+      const ended = await untilJobFinished(rpc, () => rpc.call("lesson.process", { lectureId, transcript: path }), 120_000);
+      if (!ended) throw new Error("it never ended");
+      const outcome = notesOutcomeOf({ jobId: ended.jobId, kind: "lesson", startedAt: "", ...finishedFields(ended, new Date().toISOString()) });
+      expect(outcome).toMatchObject({ kind: "occupied" });
+      expect(outcome?.message).toMatch(/ha già una trascrizione/);
+      expect((await rpc.call("library.transcript", { lectureId })).data.text).toBe("Lesson two, from a text file.\n");
+    }, 120_000);
+
     it("lesson.process: regenerate reaches the notes step; resume with regenerate is refused", async () => {
       const lectureId = `${courseCode}-L02`;
       const finished = await untilJobFinished(rpc, () => rpc.call("lesson.process", { lectureId, regenerate: true }), 120_000);
@@ -790,10 +802,32 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(after.courses?.find((course) => course.code === data.code)).toMatchObject({ name: "Second Systems", languages: { lesson: "it", notes: "en" }, transcription: { language: "it" } });
     });
 
-    it("notes.plan: before the first notes it names no files, and that stops nothing", async () => {
+    it("course.add: a name that is already there is answered with its course, and nothing is written", async () => {
+      const read = async () => (await app.rpc.call("config.get")).data;
+      const before = await read();
+      const { data } = await app.rpc.call("course.add", { name: "  second SYSTEMS ", notesLanguage: "it", settings: { languages: { lesson: "fr", notes: "it" } } });
+      expect(data).toMatchObject({ status: "EXISTS", name: "Second Systems", message: expect.stringMatching(/^Hai già il corso «Second Systems»/) as string });
+      expect((await read()).courseRevisions).toEqual(before.courseRevisions);
+    });
+
+    it("course.restoreWord: without a copy to put back it says so in words, and makes no Word", async () => {
+      const answer = await app.actions.jobs.bringBackWord(code);
+      expect(answer).toMatchObject({ ok: false, error: expect.stringMatching(/\.$/) as string });
+      expect(answer.ok ? "" : answer.error).not.toMatch(/Traceback|Error|Errno/);
+    }, 60_000);
+
+    it("notes.plan: names what keeps a lesson from being written, and what would be read for the others", async () => {
+      const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5,17", quality: "standard" });
+      const rows = data.lessons_needing_preparation?.map((row) => [row.lecture_id, row.code, Array.isArray(row.materials)]);
+      expect(rows).toContainEqual([`${code}-L05`, "NOT_READ_YET", true]);
+      expect(rows?.find(([id]) => id === `${code}-L17`)?.[1]).toBe("MISSING_TRANSCRIPT");
+      expect(planBlocks(data, app.store.getState().library.library, [`${code}-L05`, `${code}-L17`]).map((block) => block.lectureId)).toEqual([`${code}-L17`]);
+    }, 60_000);
+
+    it("notes.plan: before the first notes it says that no files were found, and that stops nothing", async () => {
       const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5", quality: "standard" });
       expect(data).toMatchObject({ status: "NEEDS_PREPARATION" });
-      expect(gatheredFiles(data, app.store.getState().library.library, `${code}-L05`)).toBeNull();
+      expect(gatheredFiles(data, app.store.getState().library.library, `${code}-L05`) ?? []).toEqual([]);
     }, 60_000);
 
     let seminar = "";

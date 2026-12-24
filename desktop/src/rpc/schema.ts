@@ -518,7 +518,8 @@ export const modelCatalogSchema = z.looseObject({
 export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr, last_success_at: optStr });
 export const doctorReportSchema = z.looseObject({ ready: optBool, status: optStr, checks: z.record(str, doctorCheckSchema) });
 
-export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, course: z.looseObject({ code: str }).nullable().optional() });
+/** `EXISTS`: a course has this name already, and nothing was written; `code` and `name` are its own. */
+export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, name: optStr, course: z.looseObject({ code: str, name: optStr }).nullable().optional() });
 
 /** `course edit` prints a sentence, not JSON: the server answers `{exitCode: 0, data: null, text}`. */
 /** `data` is null, with the CLI's `text`, only for a save sent without `expectedRevision`. */

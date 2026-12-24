@@ -148,7 +148,7 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         });
         const code = data.code ?? data.course?.code ?? null;
         if (!code) throw new Error("course");
-        return { code };
+        return data.status === "EXISTS" ? { code, existed: true } : { code };
       }
       // Start from the saved course, change our fields only.
       const { data } = await rpc.call("config.get");

@@ -252,9 +252,10 @@ const NOT_WRITTEN = "lesson_not_written";
 /** An answer that ended before the last lessons: the ones it has are in the Word, the others were never written. */
 function incomplete(job: Job): Outcome | null {
   const rows = z.looseObject({ warnings: z.array(warningSchema.catch({ message: null, reason: null, lecture_id: null, code: null })) }).safeParse(runAnswer(job));
-  const missing = numbersOf([...new Set((rows.success ? rows.data.warnings : []).flatMap((row) => (row.code === NOT_WRITTEN && row.lecture_id ? [row.lecture_id] : [])))]);
+  const left = [...new Set((rows.success ? rows.data.warnings : []).flatMap((row) => (row.code === NOT_WRITTEN && row.lecture_id ? [row.lecture_id] : [])))];
+  const missing = numbersOf(left);
   if (missing.length === 0) return null;
-  const written = writtenBy(job).length;
+  const written = writtenBy(job).filter((id) => !left.includes(id)).length;
   return { kind: "incomplete", status: "COMPLETED_WITH_WARNINGS", tone: "warning", fix: "writeOthers", others: ["openWord"], cost: null, message: null, short: { written, asked: written + missing.length, missing } };
 }
 

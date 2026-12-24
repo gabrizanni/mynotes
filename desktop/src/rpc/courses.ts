@@ -38,8 +38,8 @@ export function courseRevision(config: Config | null, code: string): string | un
 const sameName = (name: string) => name.normalize("NFKC").toLowerCase().trim().split(/\s+/).join(" ");
 
 /**
- * The course that has this name already. `course.add` with settings writes them over such a course
- * instead of adding one (onboarding.add_first_course), so every caller asks here first.
+ * The course that has this name already. An engine from before `EXISTS` writes the settings of
+ * `course.add` over such a course instead of adding one, so every caller asks here first.
  */
 export function courseNamed(config: Pick<Config, "courses"> | null, name: string): { code: string; name: string } | null {
   return config?.courses?.find((course) => sameName(course.name) === sameName(name)) ?? null;

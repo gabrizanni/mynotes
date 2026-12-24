@@ -107,6 +107,16 @@ describe("Add course", () => {
     await waitFor(() => expect(page.writes()).toEqual([["course.add", expect.objectContaining({ settings: { languages: { lesson: "it", notes: "it" } }, materials: "~/Documents/University/Statistics" })]]));
   });
 
+  it("leads to a course added in the meantime with the same name, and never says it was added now", async () => {
+    const page = await reopen({ name: "courses" }, { answers: { "course.add": () => ({ exitCode: 0, data: { status: "EXISTS", created: false, code: "ECON", name: "Econometrics", course: { code: "ECON", name: "Econometrics" }, message: "Hai già il corso «Econometrics» (ECON)." } }) } });
+    const dialog = await openDialog(page);
+    await page.user.type(within(dialog).getByRole("textbox", { name: /^Course name/ }), "econometrics");
+    await page.user.click(within(dialog).getByRole("button", { name: "Add course" }));
+    await page.user.click(await within(dialog).findByRole("button", { name: "Open it" }));
+    expect(page.route()).toMatchObject({ name: "course", code: "ECON" });
+    expect(page.app.store.getState().ui.toasts).toEqual([]);
+  });
+
   it("can be called off, and leaves nothing behind", async () => {
     const page = await reopen({ name: "courses" });
     const dialog = await openDialog(page);

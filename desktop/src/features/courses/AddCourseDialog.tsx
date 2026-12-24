@@ -52,7 +52,7 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setFailed(false);
     try {
-      // The engine would write these languages over a course with this name: ask it now, not the store.
+      // Not from the store: another window may have added it.
       const same = courseNamed((await rpc.call("config.get")).data, name);
       setExisting(same);
       if (same) return;
@@ -65,6 +65,10 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
       const code = data.code ?? data.course?.code;
       if (!code) throw new Error("course.add answered without a code");
       await actions.config.refresh();
+      if (data.status === "EXISTS") {
+        setExisting({ code, name: data.name ?? data.course?.name ?? name.trim() });
+        return;
+      }
       actions.ui.toast({ message: a.done(name.trim()), tone: "success" });
       open(code);
     } catch {
