@@ -219,7 +219,7 @@ struct LibraryManagementView: View {
                         List(rows) { row in
                             HStack {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(row.number.map { "Lezione \($0) · \(row.title)" } ?? row.title)
+                                    Text(WorkspaceLesson.name(row.number, row.title))
                                     Text(row.hidden ? "Rimossa dall’app" : row.notRecorded ? "Non registrata" : row.revisionRequired ? "Numerazione da verificare" : "\(row.recordingIDs.count) audio").font(.caption).foregroundStyle(.secondary)
                                     if !(row.pendingTrash ?? []).isEmpty { Text("Eliminazione da completare").font(.caption).foregroundStyle(.orange) }
                                 }
@@ -281,7 +281,7 @@ struct LibraryLessonEditor: View {
                             Picker("Destinazione", selection: $target) {
                                 Text("Scegli lezione").tag("")
                                 ForEach(model.libraryLessons.filter { !$0.hidden && $0.id != row.id && $0.course == row.course }) { other in
-                                    Text(other.number.map { "Lezione \($0) · \(other.title)" } ?? other.title).tag(other.id)
+                                    Text(WorkspaceLesson.name(other.number, other.title)).tag(other.id)
                                 }
                             }
                             Button("Sposta audio") { Task {

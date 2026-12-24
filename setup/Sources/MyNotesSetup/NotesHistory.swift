@@ -29,7 +29,12 @@ struct NotesVersion: Decodable, Equatable, Identifiable, Sendable {
     func label(_ zone: TimeZone) -> String { created.map { CaptureDates.format($0, zone: zone, pattern: "d MMMM yyyy, HH:mm") } ?? "Data non disponibile" }
 }
 
-private struct NotesHistoryChange: Decodable, Sendable { var status: String; var output: String?; var output_exists: Bool? }
+private struct NotesHistoryChange: Decodable, Sendable {
+    struct Backup: Decodable, Sendable { var backup_id: String? }
+    var status: String; var output: String?; var output_exists: Bool?
+    /// The copy of the Word as it was; absent when there was no Word in its place.
+    var pre_restore_backup: Backup?
+}
 
 /// Saved versions of one course Word. The engine keeps a copy before every change, these included.
 @MainActor final class NotesHistoryModel: ObservableObject {
@@ -77,7 +82,7 @@ private struct NotesHistoryChange: Decodable, Sendable { var status: String; var
                 let reply: NotesCommandReply<NotesHistoryChange> = try await engine.call(method, parameters, timeout: 600)
                 let exists = reply.data?.output_exists ?? true
                 word = exists ? reply.data?.output : nil
-                notice = done + (exists ? " La versione precedente è salvata qui sotto." : " Era il primo: il Word del corso non esiste più, ma la sua copia è salvata qui sotto.")
+                notice = done + (exists ? (reply.data?.pre_restore_backup == nil ? " Il Word del corso è di nuovo al suo posto." : " La versione precedente è salvata qui sotto.") : " Era il primo: il Word del corso non esiste più, ma la sua copia è salvata qui sotto.")
             } catch { self.error = failed + "\n" + NotesModel.text(error) }
             await load(course)
         }

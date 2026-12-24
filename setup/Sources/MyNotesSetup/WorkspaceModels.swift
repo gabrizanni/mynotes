@@ -31,6 +31,17 @@ struct WorkspaceLesson: Identifiable {
     var date: Date { resolvedDate ?? event?.start ?? CaptureDates.read(audio.first?.createdAt ?? transcripts.first?.createdAt) ?? .distantPast }
     var timezone: String { registry?.timezoneOverride ?? event?.timezone ?? TimeZone.current.identifier }
     var scheduledEnd: Date { CaptureDates.read(registry?.endOverride) ?? event?.end ?? date.addingTimeInterval(5400) }
+    /// When the lesson was held. Known only from its notes, its date is when they were written, or missing.
+    var heldOn: Date? {
+        if date == .distantPast { return nil }
+        return inCourseWord && event == nil && !hasContent && registry?.date == registry?.notesUpdatedAt ? nil : date
+    }
+    /// "Lezione 3 · Scorte", without repeating a title that is only the number.
+    static func name(_ number: Int?, _ title: String) -> String {
+        guard let number, title != "Lezione \(number)" else { return title }
+        return "Lezione \(number) · \(title)"
+    }
+    var name: String { Self.name(registry?.number, title) }
     var appearsInCalendar: Bool { event != nil || registry?.manual == true }
     var selectedAudio: CaptureRecording? {
         audio.first { $0.sourceSelected == true && $0.sourceExcluded != true }
@@ -75,12 +86,23 @@ struct WorkspaceLesson: Identifiable {
         if !audio.isEmpty { return "Scegli audio" }
         return "Nessun audio"
     }
+    var inCourseWord: Bool { registry?.inCourseWord == true }
+    /// The course Word that holds this lesson, if the file is where the engine left it.
+    var courseWord: String? { inCourseWord ? registry?.courseWord : nil }
+    /// How far the lesson has come: finished notes count more than their transcript,
+    /// but never hide work in progress or something to fix.
+    var progressLabel: String {
+        guard inCourseWord, registry?.cancelled != true, registry?.revisionRequired != true, !needsChoice else { return transcriptionLabel }
+        if let state = selectedAudio?.transcriptionState, ["QUEUED", "RUNNING", "CANCELLING", "FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"].contains(state) { return transcriptionLabel }
+        return courseWord == nil ? "Word non trovato" : "Appunti pronti"
+    }
     func recordingLabel(_ snapshot: CaptureSnapshot?) -> String {
         if registry?.notRecorded == true { return "Non registrata" }
         if let event, snapshot?.isRecording == true, snapshot?.runtime.currentSession?.event.id == event.id { return "In registrazione" }
         if let selectedAudio, selectedAudio.partial == true { return "Registrazione parziale" }
         if audio.contains(where: { $0.audioAvailable != false }) { return "Audio disponibile" }
         if !audio.isEmpty { return "Audio da verificare" }
+        if inCourseWord { return progressLabel }
         return event.map { snapshot?.eventStatusLabel($0) ?? $0.statusLabel } ?? "Nessun audio"
     }
     var numberConflict: Bool {
@@ -298,6 +320,11 @@ struct WorkspaceCalendar {
     }
     func label(_ date: Date, format pattern: String) -> String {
         CaptureDates.format(date, zone: calendar.timeZone, pattern: pattern)
+    }
+    /// A label that opens a line: only its first letter is a capital, because Italian writes months and days in lower case.
+    func heading(_ date: Date, format pattern: String) -> String {
+        let text = label(date, format: pattern)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
 

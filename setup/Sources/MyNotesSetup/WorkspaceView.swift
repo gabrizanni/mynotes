@@ -9,6 +9,14 @@ import UniformTypeIdentifiers
     let notes = NotesModel()
     let notesHistory = NotesHistoryModel()
     @Published var route: WorkspaceRoute = .today
+    private var changes: AnyCancellable?
+
+    init() {
+        // A finished job, an undo or a restored version changes which lessons are in the course Word.
+        changes = notes.$run.map { $0 != nil }.removeDuplicates().dropFirst()
+            .merge(with: notesHistory.$busy.removeDuplicates().dropFirst())
+            .sink { [capture] working in if !working { Task { await capture.reloadLibrary() } } }
+    }
 }
 
 enum WorkspaceStyle {
@@ -63,7 +71,7 @@ struct MyNotesWorkspaceView: View {
     private var clock: WorkspaceCalendar { WorkspaceCalendar(timezone: displayTimezoneID) }
     private var collection: [WorkspaceLesson] {
         lessons.filter {
-            ($0.hasContent || $0.registry?.eventIDs.isEmpty == true || ($0.event?.end ?? .distantFuture) < now)
+            ($0.hasContent || $0.inCourseWord || $0.registry?.eventIDs.isEmpty == true || ($0.event?.end ?? .distantFuture) < now)
             && (course == "all" || (course == "none" ? $0.isUnassigned : $0.courseCode == course))
             && (!attentionOnly || $0.needsAttention)
             && (query.isEmpty || ($0.title + " " + ($0.courseCode ?? "") + " " + courseName($0.courseCode)).localizedStandardContains(query))
@@ -263,14 +271,14 @@ struct MyNotesWorkspaceView: View {
     }
     private var today: some View {
         let dayLessons = lessons.filter { lesson in
-            lesson.event.map { clock.clipped(start: $0.start, end: $0.end, on: now) != nil } ?? clock.sameDay(lesson.date, now)
+            lesson.event.map { clock.clipped(start: $0.start, end: $0.end, on: now) != nil } ?? (lesson.heldOn.map { clock.sameDay($0, now) } == true)
         }.sorted { $0.date < $1.date }
         let next = lessons.filter { ($0.event?.end ?? .distantPast) > now && $0.event?.eligibility == "SCHEDULED" }.min { $0.date < $1.date }
         let problems = lessons.filter(\.needsAttention).filter { $0.hasContent || $0.event?.eligibility != "SCHEDULED" }
         return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(clock.label(now, format: "EEEE d MMMM").capitalized).font(.largeTitle.weight(.semibold))
+                    Text(clock.heading(now, format: "EEEE d MMMM")).font(.largeTitle.weight(.semibold))
                     Text("Il tuo spazio per lezioni, audio e trascrizioni.").foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 12) {
@@ -320,8 +328,15 @@ struct MyNotesWorkspaceView: View {
         VStack(spacing: 0) {
             if let selectedCourse {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(selectedCourse.name).font(.title.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(selectedCourse.name).font(.title.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        if let word = lessons.first(where: { $0.courseCode == selectedCourse.code && $0.courseWord != nil })?.courseWord {
+                            Button("Apri Word", systemImage: "doc.richtext") { model.openFile(word) }
+                                .help(word).accessibilityLabel("Apri il Word del corso")
+                        }
+                    }
                     Text(selectedCourse.code).font(.caption).foregroundStyle(.secondary)
                     Picker("Sezione del corso", selection: $librarySection) {
                         Text("Lezioni").tag(LibrarySection.lessons)
@@ -440,15 +455,15 @@ struct WorkspaceLessonRow: View {
     let snapshot: CaptureSnapshot?
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: lesson.hasContent ? "waveform" : "calendar").foregroundStyle(.secondary).frame(width: 20).padding(.top, 2)
+            Image(systemName: lesson.inCourseWord ? "doc.text" : lesson.hasContent ? "waveform" : "calendar").foregroundStyle(.secondary).frame(width: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 6) {
-                Text(lesson.registry?.number.map { "Lezione \($0) · \(lesson.title)" } ?? lesson.title).font(.body.weight(.medium)).lineLimit(2)
+                Text(lesson.name).font(.body.weight(.medium)).lineLimit(2)
                 Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(CaptureDates.label(CaptureDates.write(lesson.date), zone: displayTimeZone.identifier)).lineLimit(1)
-                    if lesson.hasContent { Text("· " + lesson.transcriptionLabel).lineLimit(1) }
+                    if let held = lesson.heldOn { Text(CaptureDates.label(CaptureDates.write(held), zone: displayTimeZone.identifier)).lineLimit(1) }
+                    if lesson.hasContent || lesson.inCourseWord { Text((lesson.heldOn == nil ? "" : "· ") + lesson.progressLabel).lineLimit(1) }
                 }.font(.caption).foregroundStyle(.secondary)
-                if let event = lesson.event, !lesson.hasContent { Text(snapshot?.eventStatusLabel(event) ?? event.statusLabel).font(.caption).foregroundStyle(lesson.needsAttention ? Color.orange : Color.secondary) }
+                if let event = lesson.event, !lesson.hasContent, !lesson.inCourseWord { Text(snapshot?.eventStatusLabel(event) ?? event.statusLabel).font(.caption).foregroundStyle(lesson.needsAttention ? Color.orange : Color.secondary) }
             }
             Spacer(minLength: 0)
         }.padding(.vertical, 12).contentShape(Rectangle()).accessibilityElement(children: .combine)
