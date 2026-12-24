@@ -69,7 +69,7 @@ class Mac:
         self.write("capture/output/MyNotes Capture.app/Contents/Info.plist", '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>MyNotesCapture</string>'
                    '<key>CFBundleIdentifier</key><string>test.mynotes.capture</string></dict></plist>\n')
         subprocess.run(["codesign", "--force", "--sign", "-", str(self.root / "capture/output/MyNotes Capture.app")], check=True, capture_output=True)
-        for name in ("docs/CAPTURE.md", "docs/GENERATION.md", "uv.lock"):
+        for name in ("docs/CAPTURE.md", "docs/GENERATION.md", "docs/NOTES_FLOW.md", "uv.lock"):
             self.write(name, "text\n")
         self.write("pyproject.toml", f'[project]\nversion = "{VERSION}"\n')
         self.write(f"dist/mynotes-{VERSION}-py3-none-any.whl", "wheel\n")
