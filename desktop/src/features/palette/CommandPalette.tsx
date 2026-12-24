@@ -5,11 +5,11 @@ import { isMac, shortcutLabel } from "../../app/platform";
 import { Icon, useNativeDialog } from "../../components";
 import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
-import { useI18n } from "../../i18n";
+import { useT } from "../../i18n";
 import { liveRecording } from "../../rpc/recorder";
-import { useActions, useAppState, useAppStore } from "../../state";
+import { useActions, useAppState } from "../../state";
+import { useStartRecording } from "../useStartRecording";
 import { useStopRecording } from "../useStopRecording";
-import { useWhy } from "../useWhy";
 import { UndoUpdate } from "../courses/UndoUpdate";
 import { useCourseList } from "../courses/useCourseList";
 import { requestImport } from "../library/importRequest";
@@ -36,11 +36,10 @@ function iconFor(command: Command): LucideIcon {
 
 /** ⌘/Ctrl K: one search field over every command; Esc closes it, Esc again closes the assistant. */
 export function CommandPalette() {
-  const { t, format } = useI18n();
+  const t = useT();
   const actions = useActions();
-  const { store } = useAppStore();
-  const why = useWhy();
   const courses = useCourseList();
+  const startRecording = useStartRecording();
   const stopRecording = useStopRecording();
   const recording = useAppState((state) => liveRecording(state.capture.dashboard) !== null);
   const theme = useAppState((state) => state.ui.theme);
@@ -129,18 +128,10 @@ export function CommandPalette() {
         setOpen(false);
         actions.ui.navigate(action.route);
         return;
-      case "record": {
+      case "record":
         setOpen(false);
-        const stamp = new Date();
-        const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
-        void actions.capture.start(request).then((result) => {
-          // Today says it next to its button, until the next try.
-          if (!result.ok && store.getState().ui.route.name !== "today") {
-            actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger", action: { label: t.nav.today, run: () => actions.ui.navigate({ name: "today" }) } });
-          }
-        });
+        void startRecording();
         return;
-      }
       case "stop":
         setOpen(false);
         void stopRecording();

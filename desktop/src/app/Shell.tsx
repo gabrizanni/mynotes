@@ -16,6 +16,7 @@ import styles from "./Shell.module.css";
 import { shortcutLabel } from "./platform";
 import { useHashRoute } from "./useHashRoute";
 import { usePagePlace } from "./usePagePlace";
+import { useRecordRequest } from "./useRecordRequest";
 import { useShortcuts } from "./useShortcuts";
 
 /** Under this width the assistant takes the place of the page (Shell.module.css). */
@@ -25,6 +26,7 @@ const SIDE_BY_SIDE = "(min-width: 824px)";
 export function Shell() {
   useHashRoute();
   useShortcuts();
+  useRecordRequest();
   const t = useT();
   const mainId = useId();
   const { ui } = useActions();
