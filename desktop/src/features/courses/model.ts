@@ -181,6 +181,9 @@ export interface CoursesInput {
 
 const ATTENTION = new Set(["AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "PAUSED_NETWORK", "PAUSED_SLEEP", "PERSONAL_CONTENT_CONFLICT", "PARTIALLY_PUBLISHED", "COURSE_WORD_MISSING", "NEEDS_REVIEW", "STOPPED", "COMPLETED_WITH_WARNINGS", "NEEDS_TRANSCRIPT", "CANCELLED"]);
 
+/** In the browser preview there is no folder dialog; the mock answers for this sample path. */
+export const PREVIEW_FOLDER = "~/Documents/University/Statistics";
+
 export function courseList(input: Pick<CoursesInput, "config" | "dashboard">): Array<{ code: string; name: string }> {
   const seen = new Map<string, string>();
   for (const course of input.config?.courses ?? []) seen.set(course.code, course.name);

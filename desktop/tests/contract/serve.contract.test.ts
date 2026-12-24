@@ -758,6 +758,16 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect((await app.rpc.call("library.transcript", detail.transcriptSource)).data.text).toMatch(/Hello there\./);
     });
 
+    it("course.add: another course has the languages asked for, and leaves the first as it was", async () => {
+      const read = async () => (await app.rpc.call("config.get")).data;
+      const before = await read();
+      const { data } = await app.rpc.call("course.add", { name: "Second Systems", notesLanguage: "en", settings: { languages: { lesson: "it", notes: "en" } } });
+      const after = await read();
+      expect(after.courseRevisions?.[code]).toBe(before.courseRevisions?.[code]);
+      expect(after.courses).toHaveLength((before.courses ?? []).length + 1);
+      expect(after.courses?.find((course) => course.code === data.code)).toMatchObject({ name: "Second Systems", languages: { lesson: "it", notes: "en" }, transcription: { language: "it" } });
+    });
+
     it("notes.plan: before the first notes it names no files, and that stops nothing", async () => {
       const { data } = await app.rpc.call("notes.plan", { course: code, lessons: "5", quality: "standard" });
       expect(data).toMatchObject({ status: "NEEDS_PREPARATION" });

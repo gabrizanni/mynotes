@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNow } from "../../app/useNow";
 import { useT } from "../../i18n";
 import { setupDetailSchema, type Config, type RpcClient } from "../../rpc";
-import { courseRevision, saveCourse } from "../../rpc/courses";
+import { courseNamed, courseRevision, saveCourse } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "../../state";
 import { chosenModel } from "../../state/slices/settings";
 import {
@@ -43,10 +43,11 @@ class CourseChanged extends Error {}
 export interface OnboardingController {
   step: StepId;
   record: OnboardingRecord;
-  /** The assistant chosen here, else the one an earlier install or another app already saved. */
+  /** The assistant chosen in this window, else the saved one: Settings may have changed it since. */
   provider: Provider | null;
   savedProvider: Provider | null;
   update: (change: (record: OnboardingRecord) => OnboardingRecord) => void;
+  chooseProvider: (provider: Provider) => void;
   setup: SetupView;
   /** The installer answered at least once: until then nothing is known about what is missing. */
   setupKnown: boolean;
@@ -54,6 +55,8 @@ export interface OnboardingController {
   /** A course exists in the backend (saved by this flow or an earlier install). */
   courseCode: string | null;
   courseName: string;
+  /** Every course there is, except the one this window added. */
+  otherCourses: ReadonlyArray<{ code: string; name: string }>;
   providerName: string;
   pending: readonly SaveOp[];
   queue: QueueState;
@@ -107,8 +110,14 @@ function toDetail(raw: unknown): SetupDetail | null {
   };
 }
 
+interface Saved {
+  code: string | null;
+  /** The course was there already: it was left as it is. */
+  existed?: boolean;
+}
+
 /** Runs one queued save. Throws a human-safe message on failure. */
-async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Promise<string | null> {
+async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Promise<Saved> {
   switch (op.id) {
     case "language": {
       const { data } = await rpc.call("preferences.get");
@@ -121,14 +130,16 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         },
         expectedRevision: data.revision,
       });
-      return null;
+      return { code: null };
     }
     case "profile": {
       await rpc.call("profile.save", op.background === null ? { skip: true } : { background: op.background });
-      return null;
+      return { code: null };
     }
     case "course": {
       if (op.mode === "add" || !op.code) {
+        const same = courseNamed((await rpc.call("config.get")).data, op.payload.name);
+        if (same) return { code: same.code, existed: true };
         const { data } = await rpc.call("course.add", {
           name: op.payload.name,
           notesLanguage: op.payload.notesLanguage,
@@ -137,7 +148,7 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         });
         const code = data.code ?? data.course?.code ?? null;
         if (!code) throw new Error("course");
-        return code;
+        return { code };
       }
       // Start from the saved course, change our fields only.
       const { data } = await rpc.call("config.get");
@@ -154,7 +165,7 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         ...(op.payload.contextAnswer ? { context: op.payload.contextAnswer } : {}),
       };
       if ((await saveCourse(rpc, op.code, course, courseRevision(data, op.code))) === "changed") throw new CourseChanged();
-      return op.code;
+      return { code: op.code };
     }
   }
 }
@@ -178,11 +189,12 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   recordRef.current = record;
 
   const update = useCallback((change: (current: OnboardingRecord) => OnboardingRecord) => {
-    setRecord((current) => {
-      const next = change(current);
-      if (next !== current) saveRecord(browserStorage(), next);
-      return next;
-    });
+    const next = change(recordRef.current);
+    if (next === recordRef.current) return;
+    // Written at once: a save that ends after the window closed is still on record.
+    recordRef.current = next;
+    saveRecord(browserStorage(), next);
+    setRecord(next);
   }, []);
 
   // The chosen language drives the window right away; the backend gets it through the queue.
@@ -219,6 +231,10 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const labels: QueueLabels = useMemo(() => ({ goalLabel: (goal) => t.onboarding.studies.goals[goal], goalsPrefix: t.onboarding.studies.goalsPrefix }), [t]);
   const pending = useMemo(() => pendingOps(record, labels), [record, labels]);
 
+  const savedProvider = PROVIDERS.find((candidate) => candidate === config?.providers?.default) ?? null;
+  const [chosenProvider, setChosenProvider] = useState<Provider | null>(null);
+  const provider = chosenProvider ?? savedProvider ?? record.provider;
+
   // Draft queue: once the command exists, save answers in order, one at a time. A save in
   // flight always finishes and lands in the record, even if the student moves on meanwhile.
   const inFlight = useRef<string | null>(null);
@@ -229,10 +245,11 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     inFlight.current = op.fingerprint;
     setQueue({ running: op.id, error: null });
     runOp(rpc, op, recordRef.current.provider).then(
-      (code) => {
+      ({ code, existed }) => {
         inFlight.current = null;
-        update((current) => applySaved(current, op, code));
+        update((current) => applySaved(current, op, code, existed));
         setQueue({ running: null, error: null });
+        if (existed && op.id === "course") actions.ui.toast({ message: t.onboarding.course.kept(op.payload.name), tone: "neutral" });
         if (op.id === "course") void actions.config.refresh();
       },
       (error: unknown) => {
@@ -240,25 +257,34 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
         setQueue({ running: null, error: op.id, changed: error instanceof CourseChanged });
       },
     );
-  }, [commandReady, pending, queue.error, rpc, update, actions]);
+  }, [commandReady, pending, queue.error, rpc, update, actions, provider, t]);
 
   const backend = useMemo(() => backendProgress(config), [config]);
   const configCourses = config?.courses ?? [];
-  const courseName = record.course?.name.trim() || configCourses[0]?.name || "";
-  const courseCode = record.courseCode ?? configCourses.find((course) => course.name === courseName)?.code ?? (record.course ? null : (configCourses[0]?.code ?? null));
-  const savedProvider = PROVIDERS.find((candidate) => candidate === config?.providers?.default) ?? null;
-  const provider = record.provider ?? savedProvider;
+  // By its code alone while the configuration is not read yet, or was read before this window added it.
+  const known = record.courseCode !== null && (record.course !== null || config === null || configCourses.some((course) => course.code === record.courseCode));
+  const courseCode = known ? record.courseCode : record.course ? null : (configCourses[0]?.code ?? null);
+  const courseName = record.course?.name.trim() || configCourses.find((course) => course.code === courseCode)?.name || "";
+  const otherCourses = record.course ? configCourses.filter((course) => course.code !== record.courseCode) : configCourses;
   const providerName = t.onboarding.assistant.providers[provider ?? "claude"].name;
+
+  const chooseProvider = useCallback(
+    (next: Provider) => {
+      setChosenProvider(next);
+      update((current) => ({ ...current, provider: next }));
+    },
+    [update],
+  );
 
   const goTo = useCallback((target: StepId) => navigateTo(actions, target), [actions]);
   const back = useCallback(() => {
-    const previous = prevStepId(step);
+    const previous = prevStepId(step, recordRef.current);
     if (previous) navigateTo(actions, previous);
   }, [actions, step]);
   const complete = useCallback(
     (target: StepId, change?: (current: OnboardingRecord) => OnboardingRecord) => {
       update((current) => markStep(change ? change(current) : current, target, "done"));
-      const next = nextStepId(target);
+      const next = nextStepId(target, recordRef.current);
       if (next) navigateTo(actions, next);
     },
     [actions, update],
@@ -266,7 +292,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const skip = useCallback(
     (target: StepId) => {
       update((current) => markStep(current, target, "skipped"));
-      const next = nextStepId(target);
+      const next = nextStepId(target, recordRef.current);
       if (next) navigateTo(actions, next);
     },
     [actions, update],
@@ -297,11 +323,13 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     provider,
     savedProvider,
     update,
+    chooseProvider,
     setup,
     setupKnown,
     backend,
     courseCode,
     courseName,
+    otherCourses,
     providerName,
     pending,
     queue,

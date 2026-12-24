@@ -23,6 +23,7 @@ export function ScheduleStep() {
   const { record, update, complete, skip, courseName, courseCode, now } = useOnboarding();
   const s = t.onboarding.schedule;
   const events = useAppState((state) => state.capture.dashboard?.events ?? null);
+  const sources = useAppState((state) => state.capture.dashboard?.sources ?? null);
   const zone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Rome", []);
   const [tab, setTab] = useState<Tab>(record.calendar?.url.includes("calendar.google.com") ? "google" : "link");
   const [url, setUrl] = useState(record.calendar?.url ?? "");
@@ -33,7 +34,8 @@ export function ScheduleStep() {
   const [problem, setProblem] = useState<{ code: CalendarCode; fix: CalendarFix } | null>(null);
   const [removeFailed, setRemoveFailed] = useState(false);
 
-  const connected = record.calendar;
+  // Removed since in Calendar: there is nothing to keep, and another one can be connected.
+  const connected = record.calendar && (busy || !sources || sources.some((source) => source.sourceID === record.calendar?.sourceID)) ? record.calendar : null;
   const urlError = validateCalendarUrl(url);
   const summary = connected && events ? schedulePreview(events, connected.sourceID) : null;
   const zones = COMMON_ZONES.includes(timezone) ? COMMON_ZONES : [timezone, ...COMMON_ZONES];

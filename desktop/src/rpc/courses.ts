@@ -35,6 +35,16 @@ export function courseRevision(config: Config | null, code: string): string | un
   return config?.courseRevisions?.[code];
 }
 
+const sameName = (name: string) => name.normalize("NFKC").toLowerCase().trim().split(/\s+/).join(" ");
+
+/**
+ * The course that has this name already. `course.add` with settings writes them over such a course
+ * instead of adding one (onboarding.add_first_course), so every caller asks here first.
+ */
+export function courseNamed(config: Pick<Config, "courses"> | null, name: string): { code: string; name: string } | null {
+  return config?.courses?.find((course) => sameName(course.name) === sameName(name)) ?? null;
+}
+
 /** The one way the app edits a course: always against the revision the edit started from. */
 export async function saveCourse(rpc: RpcClient, code: string, course: Record<string, unknown>, revision: string | undefined): Promise<CourseSave> {
   try {

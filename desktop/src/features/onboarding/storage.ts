@@ -16,6 +16,7 @@ import {
   LECTURE_LANGUAGES,
   PROVIDERS,
   RECAP_LANGUAGES,
+  resumeRecord,
   type OnboardingRecord,
 } from "./model";
 
@@ -70,7 +71,7 @@ export function parseRecord(raw: string | null): OnboardingRecord {
   if (!raw) return EMPTY_RECORD;
   try {
     const parsed = recordSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : EMPTY_RECORD;
+    return parsed.success ? resumeRecord(parsed.data) : EMPTY_RECORD;
   } catch {
     return EMPTY_RECORD;
   }

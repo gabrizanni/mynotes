@@ -56,7 +56,7 @@ export function LanguageStep() {
 /** 2 · AI assistant: three cards; Continue starts the background install. */
 export function AssistantStep() {
   const t = useT();
-  const { record, provider, savedProvider, update, complete, startSetup, setup, setupKnown } = useOnboarding();
+  const { record, provider, savedProvider, chooseProvider, complete, startSetup, setup, setupKnown } = useOnboarding();
   const a = t.onboarding.assistant;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -98,7 +98,7 @@ export function AssistantStep() {
         value={provider}
         onChange={(next: Provider) => {
           setError(null);
-          update((current) => ({ ...current, provider: next }));
+          chooseProvider(next);
         }}
       />
       {error && <Banner tone="danger">{error}</Banner>}

@@ -1,9 +1,9 @@
 import { Check, Circle, CircleCheck, LoaderCircle } from "lucide-react";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import logo from "../../assets/brand/mynotes-logo-256.png";
 import { useHashRoute } from "../../app/useHashRoute";
-import { Banner, Icon } from "../../components";
+import { Banner, Button, Icon } from "../../components";
 import { useT } from "../../i18n";
 import type { Route } from "../../state/routes";
 import { shallowEqual, useActions, useAppState } from "../../state";
@@ -152,6 +152,10 @@ function Body() {
 export function OnboardingWindow({ route }: { route: Extract<Route, { name: "welcome" }> }) {
   useHashRoute();
   const t = useT();
+  const actions = useActions();
+  const complete = useAppState((state) => state.config.config?.onboarding.status === "complete");
+  // Opened again after it was finished, to check one thing: nobody has to go through every step.
+  const [again] = useState(() => complete || loadRecord(browserStorage()).finished);
   return (
     <OnboardingProvider step={route.step}>
       <div className={styles.window}>
@@ -163,6 +167,11 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
           <Segments step={route.step} />
           <div className={styles.status}>
             <SetupStatus />
+            {again && (
+              <Button variant="ghost" size="sm" onClick={() => actions.ui.navigate({ name: "today" })}>
+                {t.onboarding.window.leave}
+              </Button>
+            )}
           </div>
         </header>
         <main aria-label={t.onboarding.window.label} className={styles.main}>

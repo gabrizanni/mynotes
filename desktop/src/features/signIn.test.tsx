@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import config from "../../tests/fixtures/rpc/config.get.json";
 import { loadAll, mockApp } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
 import { StoreProvider } from "../state";
@@ -26,7 +27,7 @@ afterEach(() => {
 
 async function open(provider: Provider, status: string) {
   saveRecord(browserStorage(), { ...EMPTY_RECORD, provider });
-  const { app } = mockApp("default", { now: new Date(NOW), answers: { "provider.status": () => ({ exitCode: 0, data: { provider, status } }) } });
+  const { app } = mockApp("default", { now: new Date(NOW), fixtures: { "config.get": { ...config, data: { ...config.data, providers: { default: provider } } } }, answers: { "provider.status": () => ({ exitCode: 0, data: { provider, status } }) } });
   startSync(app);
   await loadAll(app);
   const listeners: Array<(event: unknown) => void> = [];

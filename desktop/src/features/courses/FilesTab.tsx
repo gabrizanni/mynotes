@@ -8,13 +8,10 @@ import { selectionParams, type SelectionRole } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
 import { pickFolder, revealPath } from "../lesson/platform";
 import { PathDropZone } from "../library/PathDropZone";
-import { fileName, lessonAttachments, linkedFolders, linkPreview, type LinkedFolder, type LinkPreview } from "./model";
+import { fileName, lessonAttachments, linkedFolders, linkPreview, type LinkedFolder, type LinkPreview, PREVIEW_FOLDER } from "./model";
 import styles from "./Courses.module.css";
 
 const roleIcons: Record<LinkedFolder["role"], LucideIcon> = { materials: FolderOpen, personal_notes: BookOpen, recordings: Mic };
-
-/** In the browser preview there is no folder dialog; the mock answers for this sample path. */
-const PREVIEW_FOLDER = "~/Documents/University/Statistics";
 
 /** Files tab: linked folders (Change / Show), re-link with a preview first, lesson attachments. */
 export function FilesTab({ code, record }: { code: string; record: Record<string, unknown> | null }) {

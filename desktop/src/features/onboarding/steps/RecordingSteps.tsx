@@ -26,6 +26,7 @@ export function AutomaticStep() {
   const { record, complete, skip } = useOnboarding();
   const a = t.onboarding.automatic;
   const recorderOn = useAppState((state) => state.capture.dashboard?.enabled === true);
+  const alreadyOn = useAppState((state) => state.capture.dashboard?.enabled === true && !state.capture.dashboard.paused);
   const [pressed, setPressed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -61,15 +62,15 @@ export function AutomaticStep() {
     <StepLayout
       title={t.onboarding.steps.automatic}
       lede={a.lede}
-      primary={{ label: a.turnOn, onSelect: () => void turnOn(), loading: busy }}
-      secondary={[{ label: a.notNow, onSelect: () => skip("automatic") }]}
+      primary={alreadyOn && !busy ? { label: t.common.continue, onSelect: () => complete("automatic") } : { label: a.turnOn, onSelect: () => void turnOn(), loading: busy }}
+      secondary={alreadyOn && !busy ? [] : [{ label: a.notNow, onSelect: () => skip("automatic") }]}
     >
       <div className={styles.stack}>
         <div className={styles.offRow}>
           <span className="type-heading">{a.status}</span>
           <span className={styles.tag}>
             <Icon icon={CalendarClock} size={14} />
-            {a.off}
+            {alreadyOn ? a.on : a.off}
           </span>
         </div>
         <p className={styles.note}>

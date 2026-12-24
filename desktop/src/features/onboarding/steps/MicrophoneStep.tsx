@@ -77,6 +77,7 @@ export function MicrophoneStep() {
   const { record, update, complete, skip, now } = useOnboarding();
   const m = t.onboarding.microphone;
   const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null, shallowEqual);
+  const automatic = useAppState((state) => state.capture.dashboard?.enabled === true && !state.capture.dashboard.paused);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -97,8 +98,11 @@ export function MicrophoneStep() {
     setStarting(true);
     try {
       // Recorder on with the schedule paused, then a fixed 60 s test (UX-SPEC §2 step 10).
-      await runJob(rpc, "capture.enable", undefined);
-      await rpc.call("capture.pause");
+      // Lessons that already record by themselves go on doing so: a test never turns that off.
+      if (!automatic) {
+        await runJob(rpc, "capture.enable", undefined);
+        await rpc.call("capture.pause");
+      }
       await rpc.call("capture.test");
       update((current) => ({ ...current, micTestAt: Date.now() }));
     } catch {
