@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
-import type { Job } from "../../rpc";
+import type { Job, Library } from "../../rpc";
 import { toJob } from "../../rpc/jobs";
 import { deriveActivity, type ActivityModel } from "./model";
 
@@ -145,5 +145,18 @@ describe("Activity view-model", () => {
     expect(listed(run("2", "6", done), run("1", "6", failed))).toEqual([["2"], 0]);
     expect(listed(run("3", "6", { state: "RUNNING" }), run("2", "6", done), run("1", "6", failed))).toEqual([["3"], 0]);
     expect(listed(run("2", "6", done), run("1", "6,7", failed))).toEqual([["2", "1"], 1]);
+  });
+
+  it("does not call ready the notes an undo took out of the Word, and forgets a removed lesson", () => {
+    const done = toJob({ id: "1", method: "notes.run", params: { course: "STAT", lessons: "6" }, state: "COMPLETED", startedAt: 1, finishedAt: 2, result: { status: "COMPLETED", published_to_word: true } });
+    const rows = (...lessons: Array<Record<string, unknown>>) => {
+      const library = { recordings: [], lessons: lessons.map((lesson, index) => ({ id: `l${index}`, course: "STAT", number: 6, title: "", recording_ids: [], transcript_ids: [], event_ids: [], hidden: false, ...lesson })) } as unknown as Library;
+      return deriveActivity({ queue: null, library, courses: [], jobs: [done] }).notes.map((row) => row.chip.status);
+    };
+    expect(rows({ in_course_word: true, notes_updated_at: "2026-11-25T09:30:12Z" })).toEqual(["COMPLETED"]);
+    expect(rows({ in_course_word: false })).toEqual(["DECLINED"]);
+    expect(rows({ in_course_word: false, hidden: true })).toEqual([]);
+    // A new lesson has taken the number of the removed one.
+    expect(rows({ in_course_word: true, notes_updated_at: "2026-11-25T09:30:12Z" }, { in_course_word: false, hidden: true })).toEqual(["COMPLETED"]);
   });
 });

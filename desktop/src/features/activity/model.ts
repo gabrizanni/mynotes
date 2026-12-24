@@ -6,10 +6,10 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
-import { audioTrouble, parseLectureId, type AudioTrouble } from "../../rpc/lessons";
+import { audioTrouble, lectureIdOfLesson, parseLectureId, type AudioTrouble } from "../../rpc/lessons";
 import { heardSince } from "../../rpc/jobs";
 import { notesChipOf } from "../lesson/model";
-import { declinedIn, latestNotesJob, lessonsOf, outcomeOf } from "../lesson/generate/model";
+import { declinedIn, flowView, latestNotesJob, lessonsOf, outcomeOf } from "../lesson/generate/model";
 
 export type RowAction = QueueJobAction | "finish";
 
@@ -228,17 +228,26 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   // «Transcribe only» on a lesson's page is a job of its own: the queue does not know it.
   const declined = declinedIn(library);
   const refused = (job: Job) => outcomeOf(job)?.kind === "awaitingApproval" && lessonsOf(job).every((id) => declined.has(id));
+  // Undone: the run went well, and its notes are not in the Word any more.
+  const undone = (job: Job) => {
+    const face = flowView(job, library);
+    return face.view === "outcome" && face.outcome.kind === "undone" && !face.outcome.earlier && lessonsOf(job).every((id) => face.outcome.takenOut?.includes(id));
+  };
+  // Another lesson may have taken the number of a removed one.
+  const listed = (hidden: boolean) => new Set((library?.lessons ?? []).flatMap((lesson) => ((lesson.hidden ?? false) === hidden ? (lectureIdOfLesson(lesson) ?? []) : [])));
+  const [removed, shown] = [listed(true), listed(false)];
+  const gone = (job: Job) => job.state !== "running" && lessonsOf(job).length > 0 && lessonsOf(job).every((id) => removed.has(id) && !shown.has(id));
   const transcribes = (job: Job) => job.kind === "transcription" && job.state === "running";
   // The last word on a lesson, as on its own page: a run that another has replaced for all its lessons has nothing left to say.
   const replaced = (job: Job) => job.state !== "running" && lessonsOf(job).length > 0 && lessonsOf(job).every((id) => (latestNotesJob(jobs, id) ?? job).jobId !== job.jobId);
   const notes: NotesRow[] = jobs
-    .filter((job) => (job.kind === "notes" || job.kind === "lesson" || transcribes(job)) && !replaced(job))
+    .filter((job) => (job.kind === "notes" || job.kind === "lesson" || transcribes(job)) && !replaced(job) && !gone(job))
     .map((job) => ({
       jobId: job.jobId,
       lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
       stoppedAt: job.stop?.lecture_id ?? null,
       chain: job.state === "running" ? (job.chain ?? null) : null,
-      chip: transcribes(job) ? { kind: "transcription" as const, status: "RUNNING" } : refused(job) ? { kind: "notes" as const, status: "DECLINED" } : notesChipOf(job),
+      chip: transcribes(job) ? { kind: "transcription" as const, status: "RUNNING" } : refused(job) || undone(job) ? { kind: "notes" as const, status: "DECLINED" } : notesChipOf(job),
       stage: transcribes(job) ? "TRANSCRIBING" : (job.stage ?? null),
       isLessonProcess: job.kind === "lesson",
       running: job.state === "running",
