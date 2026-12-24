@@ -573,6 +573,36 @@ describe("a lesson in several pieces", () => {
   });
 });
 
+describe("a run the engine refused", () => {
+  const SAID = "Non hai ancora scelto l’agente che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova.";
+  const failed = (code: string, message: string) => ({ id: "j7", method: "notes.run", params: asked, state: "FAILED", startedAt: 1795684320, finishedAt: 1795684322, exitCode: 2, error: { code: -32001, message, data: { exitCode: 2, code } } });
+
+  it("says why, and leads to what is missing", async () => {
+    const { app, user } = await openSheet({ lang: "it", jobs: [failed("AGENT_NOT_CHOSEN", SAID)] });
+    expect(await screen.findByText(SAID)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Riprova" })).toBeTruthy();
+    await user.click(await button("Apri le Impostazioni"));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "settings", section: "assistant" });
+  });
+
+  it("has the engine's words also for a cause without a button of its own", async () => {
+    const full = "Non c’è più spazio sul disco: libera qualche GB e riprova. Quello che era già salvato è intatto.";
+    await openSheet({ lang: "it", jobs: [failed("DISK_FULL", full)] });
+    expect(await screen.findByText(full)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Riprova" })).toBeTruthy();
+  });
+
+  it("is known already when the setup opens without an agent", async () => {
+    const refuse = () => {
+      throw new RpcError("notes.plan", RpcCode.CliError, SAID, { exitCode: 2, code: "AGENT_NOT_CHOSEN" });
+    };
+    const { app, user } = await openSheet({ answers: { "notes.plan": refuse } });
+    expect(await screen.findByText(/^You haven't chosen the agent that writes the notes yet/)).toBeTruthy();
+    await user.click(await button("Open Settings"));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "settings", section: "assistant" });
+  });
+});
+
 describe("a text that may be the student's", () => {
   it("stays in the Word, and that is said before paying", async () => {
     const written = ({ lesson }: LibraryEdit) => Object.assign(lesson("STAT", 7), inWord(7));

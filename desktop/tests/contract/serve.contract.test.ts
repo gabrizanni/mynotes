@@ -413,7 +413,7 @@ describe("mynotes serve contract (protocol 1)", () => {
     const call = rpc.call.bind(rpc) as (name: MethodName, params?: unknown) => Promise<unknown>;
     await expect(call("library.transcript", { lectureId: "../../../etc/passwd" })).rejects.toMatchObject({ code: RpcCode.InvalidParams });
     await expect(call("library.transcript", { recordingId: "../../../etc/passwd" })).rejects.toMatchObject({ code: -32009 });
-    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: "No transcript yet" });
+    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: expect.stringMatching(/^Questa lezione non ha ancora/) });
   });
 
   describe("job-lane methods end in the answer the app reads (runJob)", () => {
@@ -448,7 +448,8 @@ describe("mynotes serve contract (protocol 1)", () => {
     it("notes.publish: runs `mynotes publish` (no candidate yet: the CLI's own error)", async () => {
       await expect(runJob(rpc, "notes.publish", { lecture: `${courseCode}-L01` })).rejects.toMatchObject({
         code: RpcCode.CliError,
-        message: "No validated Word candidate exists; run mynotes build first",
+        data: { code: expect.stringMatching(/^[A-Z_]+$/) },
+        message: expect.not.stringMatching(/mynotes build|Traceback/),
       });
     }, 120_000);
 
@@ -467,7 +468,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(stages).not.toContain("TRANSCRIBING");
       // No agent in this workspace: the notes step stops before any provider call.
       expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
-      expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
+      expect(finished?.error).toMatchObject({ data: { code: "AGENT_NOT_CHOSEN" } });
       const { data } = await rpc.call("library.transcript", { lectureId });
       expect(data.text).toBe("Lesson two, from a text file.\n");
       // The library keeps a copy of its own; the student's file is where it was.
@@ -492,7 +493,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       const finished = await untilJobFinished(rpc, () => rpc.call("lesson.process", { lectureId, regenerate: true }), 120_000);
       // The real CLI accepted --regenerate (no usage error) and stopped where notes need an agent.
       expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
-      expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
+      expect(finished?.error).toMatchObject({ data: { code: "AGENT_NOT_CHOSEN" } });
       const raw = await transport.request("lesson.process", { lectureId, resume: "batch-x", regenerate: true }).catch((error: unknown) => error);
       expect(raw).toMatchObject({ code: RpcCode.InvalidParams, message: "Give at most one of: resume, regenerate" });
     }, 120_000);
@@ -741,11 +742,12 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await add(first)).toEqual({ ok: true, value: { kind: "added" } });
       expect(texts()).toBe(1);
       expect(await add(first)).toEqual({ ok: true, value: { kind: "already" } });
-      expect(await add(second)).toEqual({ ok: true, value: { kind: "taken", written: false, message: expect.stringMatching(/^La lezione 31 ha già una trascrizione, «Lezione 31»\. Non ho aggiunto nulla/) as string } });
+      expect(await add(second)).toEqual({ ok: true, value: { kind: "taken", written: false, hasText: true, message: expect.stringMatching(/^La lezione 31 ha già una trascrizione, «Lezione 31»\. Non ho aggiunto nulla/) as string } });
       expect(await add(empty)).toMatchObject({ ok: true, value: { kind: "refused" } });
       expect(texts()).toBe(1);
-      expect(await add(second, { replace: true })).toEqual({ ok: true, value: { kind: "added" } });
-      expect(texts()).toBe(2);
+      expect(await add(second, { join: true })).toEqual({ ok: true, value: { kind: "joined", parts: ["Lezione 31", "altra"] } });
+      // The two parts stay, beside the text made of both.
+      expect(texts()).toBe(3);
       expect(existsSync(first) && existsSync(second)).toBe(true);
     });
 

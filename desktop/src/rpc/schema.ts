@@ -479,6 +479,8 @@ export const jobSchema = z.looseObject({
   result: z.looseObject({ status: str }).nullable().optional(),
   /** Set by the engine for every notes run that did not finish. */
   stop: notesStopSchema.nullable().optional(),
+  /** The command refused, before or instead of an answer: the engine's code and its sentence, in Italian. */
+  refusal: z.object({ code: str, message: str }).nullable().optional(),
   /** What the method was asked, to ask it again. */
   request: z.record(str, z.unknown()).optional(),
   /** The Words changed on request since it ended (an undo, a restore): only the library tells what they have. */

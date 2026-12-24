@@ -5,7 +5,7 @@
  * Everything that turns one into the other lives here.
  */
 import type { RpcClient } from "./client";
-import { RpcCode, RpcError } from "./errors";
+import { refusalCode, RpcCode, RpcError } from "./errors";
 import { requireDone } from "./outcome";
 import { jobResults, notesStopSchema, type Job, type JobMethod, type JobRecord, type JobResult, type MethodParams, type NotesStop, type NotificationParams } from "./schema";
 
@@ -144,6 +144,15 @@ function notesStop(record: { stop?: unknown; result?: unknown }): NotesStop | nu
   return said.success ? said.data : null;
 }
 
+/** Why a command did nothing: its error, or an answer that says it failed (`lesson.process` nests the one of the audio). */
+function refusalIn(record: { error?: unknown; result?: unknown }): Job["refusal"] {
+  const data = isBag(record.result) && isBag(record.result.data) ? record.result.data : null;
+  const told = refusalCode(record.error) !== null ? record.error : data?.status === "FAILED" ? (isBag(data.transcription) ? data.transcription : data) : null;
+  const code = refusalCode(told) ?? (isBag(told) ? text(told.code) : null);
+  const message = isBag(told) ? text(told.message) : null;
+  return code && message ? { code, message } : null;
+}
+
 function batchIdOf(params: Bag, record: { lastProgress?: unknown; result?: unknown; resumeHint?: unknown; stop?: unknown }): string | null {
   const progress = isBag(record.lastProgress) ? text(record.lastProgress.batch_id) : null;
   const data = text(runData(record.result)?.batch_id) ?? (isBag(record.stop) ? text(record.stop.batch_id) : null);
@@ -178,6 +187,7 @@ export function toJob(record: JobRecord): Job {
     word: wordOf(record.result),
     result: jobOutcome(record.result),
     stop: notesStop(record),
+    refusal: refusalIn(record),
     request: { ...params },
   };
 }
@@ -188,7 +198,7 @@ export function startedJob(event: JobStarted, now: Date): Job {
 }
 
 /** The fields `job.finished` changes on a Job. */
-export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt" | "stop"> & { batchId?: string; candidate?: string; word?: string } {
+export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt" | "stop" | "refusal"> & { batchId?: string; candidate?: string; word?: string } {
   const batch = batchIdOf({}, event);
   const candidate = candidateOf({}, event.result);
   const word = wordOf(event.result);
@@ -198,6 +208,7 @@ export function finishedFields(event: JobFinished, at: string): Pick<Job, "state
     result: jobOutcome(event.result),
     finishedAt: at,
     stop: notesStop(event),
+    refusal: refusalIn(event),
     ...(batch ? { batchId: batch } : {}),
     ...(candidate ? { candidate } : {}),
     ...(word ? { word } : {}),

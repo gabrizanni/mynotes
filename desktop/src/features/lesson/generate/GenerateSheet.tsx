@@ -18,6 +18,7 @@ import { UndoUpdate } from "../../courses/UndoUpdate";
 import { useOpenAssistant } from "../../assistant";
 import { assistantName, copyText } from "../platform";
 import { useOpenFile } from "../useOpenFile";
+import { refusalCode } from "../../../rpc/errors";
 import { lessonToOpen } from "../model";
 import { useRpcData } from "../useRpcData";
 import { ConfirmRun } from "./ConfirmRun";
@@ -55,7 +56,7 @@ import {
   type Outcome,
   type OutcomeAction,
 } from "./model";
-import { SetupView, type SetupNote } from "./SetupView";
+import { SetupView, type SetupNote, type WayOut } from "./SetupView";
 import { StopNotes } from "./StopNotes";
 import { halvesWords, notComparedWords, outcomeWords, pointWords, rewrittenWords, type OutcomeWords } from "./texts";
 import { useRunModel } from "./useRunModel";
@@ -183,17 +184,26 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     [rpc, actions, t, lang, courseCode, lessons, numbers.length, assistant, openWord],
   );
 
-  /** The lesson changed under this window: its page, read again, says what to confirm. Null for any other refusal. */
-  const settling = useCallback(
-    (error: unknown) =>
-      lessonToOpen(error, null, lectureIds) === null
-        ? null
-        : async () => {
-            await actions.library.refresh();
-            actions.ui.navigate({ name: "lesson", id: lessonToOpen(error, store.getState().library.library, lectureIds) ?? "" });
-            onClose();
-          },
-    [actions, store, lectureIds, onClose],
+  /** Where the student settles what was refused, when trying again is useless. Null for any other refusal. */
+  const wayOut = useCallback(
+    (error: unknown): WayOut | null => {
+      if (refusalCode(error) === "AGENT_NOT_CHOSEN") {
+        const run = () => {
+          actions.ui.navigate({ name: "settings", section: "assistant" });
+          onClose();
+        };
+        return { ours: g.agentNotChosen, label: t.lesson.outcome.settings, run };
+      }
+      if (lessonToOpen(error, null, lectureIds) === null) return null;
+      // The lesson changed under this window: its page, read again, says what to confirm.
+      const run = async () => {
+        await actions.library.refresh();
+        actions.ui.navigate({ name: "lesson", id: lessonToOpen(error, store.getState().library.library, lectureIds) ?? "" });
+        onClose();
+      };
+      return { ours: g.settleFirst, label: g.openLesson, run: () => void run() };
+    },
+    [actions, store, lectureIds, onClose, g, t],
   );
 
   const start = useCallback(
@@ -205,15 +215,16 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         watchNotesJob(id, { ...watchContext(lectureIds[0] ?? ""), isShown: () => shown.current.open && shown.current.jobId === id });
         setJobId(id);
       } catch (error) {
-        const settle = settling(error);
-        actions.ui.toast({ message: why(error, settle ? g.settleFirst : g.startError), tone: "danger", ...(settle ? { action: { label: g.openLesson, run: () => void settle() } } : {}) });
+        const out = wayOut(error);
+        actions.ui.toast({ message: why(error, out?.ours ?? g.startError), tone: "danger", ...(out ? { action: { label: out.label, run: out.run } } : {}) });
       } finally {
         setBusy(false);
       }
     },
-    [actions, watchContext, lectureIds, g, why, settling],
+    [actions, watchContext, lectureIds, g, why, wayOut],
   );
 
+  const planOut = plan.status === "error" ? wayOut(plan.error) : undefined;
   const named = (lectureId: string, words: string) => (lectureIds.length > 1 ? `${t.lesson.lessonsLabel(numbersOf([lectureId]))}: ${words}` : words);
   const rewriteReasons = rewritten.map((row) => named(row.lectureId, rewrittenWords(t, lang, row)));
   const parts = partsOf(planned).map((point): SetupNote => ({ text: lectureIds.length > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${pointWords(t, lang, point)}` : pointWords(t, lang, point), tone: "warning" }));
@@ -342,7 +353,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       <SetupView
         rows={rows}
         planStatus={plan.status}
-        planError={plan.status === "error" ? { words: why(plan.error, settling(plan.error) ? g.settleFirst : g.planError), settle: settling(plan.error) } : null}
+        planError={planOut === undefined || plan.status !== "error" ? null : { words: why(plan.error, planOut?.ours ?? g.planError), way: planOut }}
         onReloadPlan={reload}
         options={options}
         setOptions={(next) => {
@@ -674,7 +685,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     transcribe: o.transcribeNow,
     resume: outcome.kind === "undone" ? o.putBack : outcome.kind === "earlierAnswer" ? o.useReady : outcome.kind === "notStarted" ? o.resumeAgain : o.resume,
     rewrite: o.rewrite,
-    openLesson: outcome.kind === "twoTexts" ? o.chooseText : o.addSource,
+    openLesson: outcome.kind === "twoTexts" ? o.chooseText : outcome.kind === "notStarted" ? t.lesson.generate.openLesson : o.addSource,
     replaceText: o.replaceText,
     setup: outcome.kind === "occupied" ? o.keepText : t.lesson.generate.startReady(readyNow.length),
     writeOthers: o.writeOthers(outcome.short?.missing.length ?? 0),

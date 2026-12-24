@@ -18,11 +18,18 @@ export interface SetupNote {
   action?: BannerProps["action"];
 }
 
+/** Where a refusal is settled; `ours`: what happened, when the engine's words are not for this language. */
+export interface WayOut {
+  ours: string;
+  label: string;
+  run: () => void;
+}
+
 export interface SetupViewProps {
   rows: readonly SourceRow[];
   planStatus: "loading" | "ready" | "error";
-  /** Why the plan could not be read; `settle` leads to the lesson the engine waits for. */
-  planError: { words: string; settle: (() => Promise<void>) | null } | null;
+  /** Why the plan could not be read; `way` leads to what the engine waits for. */
+  planError: { words: string; way: WayOut | null } | null;
   onReloadPlan: () => void;
   options: GenerateOptions;
   setOptions: (options: GenerateOptions) => void;
@@ -103,7 +110,7 @@ export function SetupView({ rows, planStatus, planError, onReloadPlan, options, 
           </Banner>
         )}
         {planError ? (
-          <Banner tone="danger" action={planError.settle ? { label: g.openLesson, onSelect: () => void planError.settle?.() } : { label: t.common.retry, onSelect: onReloadPlan }}>
+          <Banner tone="danger" action={planError.way ? { label: planError.way.label, onSelect: planError.way.run } : { label: t.common.retry, onSelect: onReloadPlan }}>
             {planError.words}
           </Banner>
         ) : planStatus === "loading" ? (

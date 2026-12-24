@@ -152,6 +152,13 @@ const STOPS: Record<string, StopSpec> = {
 };
 /** The request broke before anything was saved: asking the same again is not a second time. */
 const NOT_STARTED: Outcome = { kind: "notStarted", status: "STOPPED", tone: "danger", fix: "resume", others: ["askAssistant"], cost: null, message: null };
+/** What opens the way, when it is not trying again. */
+const REFUSED: Record<string, Pick<Outcome, "fix"> & Partial<Pick<Outcome, "others">>> = {
+  AGENT_NOT_CHOSEN: { fix: "settings", others: ["resume"] },
+  LESSON_NEEDS_REVIEW: { fix: "openLesson" },
+  LESSON_RENUMBERED: { fix: "openLesson" },
+  LESSON_REMOVED: { fix: "openLesson" },
+};
 /** An error nobody foresaw. Resuming often gets past it; if it does not, there must still be a way out. */
 const UNFORESEEN: StopSpec = { kind: "needsReview", status: "NEEDS_REVIEW", tone: "danger", others: ["askAssistant", "copyDetails", "rewrite"] };
 
@@ -317,9 +324,11 @@ export function outcomeOf(job: Job): Outcome | null {
   const met = Object.keys(publicationOf(runAnswer(job))).filter((id) => !halves.some((half) => half.kept && half.lectureId === id));
   if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord"], cost: "rewrite", message: null, halves };
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
-  if (spec) return { others: [], ...spec, status, cost: null, message: null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };
+  if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
-  return job.state === "failed" && !job.batchId ? NOT_STARTED : { ...stopped({ code: "", next: "resume", message: sentence(job.result?.message) }), ...cancelled };
+  const message = job.refusal?.message ?? sentence(job.result?.message);
+  if (job.state === "failed" && !job.batchId) return { ...NOT_STARTED, message, ...(REFUSED[job.refusal?.code ?? ""] ?? {}) };
+  return { ...stopped({ code: "", next: "resume", message }), ...cancelled };
 }
 
 /** Going on asks the agent for something, or may: the student says yes first. */
@@ -611,8 +620,9 @@ const deliverySchema = z.looseObject({
   delivery: z.looseObject({ files: z.array(z.looseObject({ kind: z.string(), lecture_id: optionalText, path: z.string() })) }),
 });
 
-/** What to know before the notes start: a part of the lesson stays out, or was corrected after the parts were joined. */
-export const partsOf = (plan: unknown): ReviewPoint[] => warningsOf(plan).filter((point) => point.code === "part_left_out" || point.code === "part_corrected");
+const BEFORE: ReadonlySet<string | null> = new Set(["part_left_out", "part_corrected", "file_missing", "file_unreadable"]);
+/** What to know before the notes start: a part or a file of the lesson stays out, or a part was corrected after they were joined. */
+export const partsOf = (plan: unknown): ReviewPoint[] => warningsOf(plan).filter((point) => BEFORE.has(point.code));
 
 /** The course Word kept these lessons because nothing proves that MyNotes wrote them, not because of an edit. */
 export function notOurs(result: unknown): boolean {

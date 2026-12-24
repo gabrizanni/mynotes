@@ -67,6 +67,23 @@ describe("runJob: job-lane methods awaited like direct calls", () => {
   });
 });
 
+describe("a command that refused", () => {
+  const record = (method: string, answer: object) => toJob({ id: "job-1", method, params: { lectureId: "STAT-L01" }, state: "FAILED", startedAt: 1, exitCode: 2, ...answer }).refusal;
+
+  it("keeps its code and its sentence, from the error or from an answer that says it failed", () => {
+    const said = { code: "ENGINE_MISSING", message: "Manca il programma che trascrive." };
+    expect(record("notes.run", { error: { code: -32001, message: said.message, data: { code: said.code } } })).toEqual(said);
+    expect(record("transcription.run", { result: { exitCode: 2, data: { status: "FAILED", ...said } } })).toEqual(said);
+    expect(record("lesson.process", { result: { exitCode: 2, data: { status: "FAILED", stage: "TRANSCRIBING", transcription: { status: "FAILED", ...said } } } })).toEqual(said);
+    expect(finishedFields({ jobId: "job-1", state: "FAILED", exitCode: 2, error: { code: -32001, message: said.message, data: { code: said.code } } }, "2026-11-26T09:42:00Z").refusal).toEqual(said);
+  });
+
+  it("has none when the engine gives no code, or when the run says itself why it stopped", () => {
+    expect(record("notes.run", { error: { code: -32603, message: "Traceback" } })).toBeNull();
+    expect(record("notes.run", { result: { exitCode: 2, data: { status: "NEEDS_TRANSCRIPT" } } })).toBeNull();
+  });
+});
+
 describe("the course Word of a finished run", () => {
   const word = "/srv/Words/STAT_COURSE_NOTES.docx";
   const run = (method: string, data: object) => toJob({ id: "job-1", method, params: { lectureId: "STAT-L01" }, state: "COMPLETED", startedAt: 1, result: { exitCode: 0, data } }).word;
