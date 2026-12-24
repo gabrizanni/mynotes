@@ -129,7 +129,8 @@ The app checks refresh deadlines every five minutes, refreshes due sources at
 startup/wake, and defaults to six hours between successful updates. HTTP validators
 avoid unchanged downloads. Temporary network failures retry after fifteen minutes
 and preserve the last valid schedule. Invalid links, unavailable feeds and other
-errors requiring correction suspend automatic retries. Explicit sync always
+errors requiring correction suspend automatic retries for a link that never worked; a link
+that already worked is tried again at the next refresh. Explicit sync always
 allows a manual retry. Explicit cancellations disable the event; unexplained
 disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. The
 teaching period is bounded to 550 days, feeds to ten sources and downloads to ten

@@ -611,7 +611,8 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
             desired_projection = projection_key(source, course_details)
             interpretation_changed = meta.get("projectionKey") != desired_projection
             new_interpretation = meta.get("attemptProjectionKey", meta.get("projectionKey")) != desired_projection
-            if if_due and not new_interpretation and (meta.get("retryable") is False or (meta.get("nextAttempt") and timestamp(meta["nextAttempt"]) > now)):
+            if if_due and not new_interpretation and (timestamp(meta["nextAttempt"]) > now if meta.get("nextAttempt")
+                           else meta.get("retryable") is False and not meta.get("lastSuccess")):
                 continue
             resolved = None
             try:
@@ -642,9 +643,13 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                 reports.append({"sourceID": calendar_id, "status": "UNCHANGED" if data is None else "UPDATED", "summary": summary})
             except Exception as error:
                 detail = capture_links.diagnostic(error, resolved["url"] if resolved else "")
+                # A link that worked is not wrong because a public Wi-Fi answered with its
+                # login page: look again at the next refresh, or new lessons never arrive.
+                wait = (timedelta(minutes=15) if detail["retryable"]
+                        else timedelta(hours=config["refreshHours"]) if meta.get("lastSuccess") else None)
                 meta = {**meta, **detail, "lastAttempt": iso(now), "error": detail["code"],
                         "attemptProjectionKey": desired_projection,
-                        "nextAttempt": iso(now + timedelta(minutes=15)) if detail["retryable"] else None}
+                        "nextAttempt": iso(now + wait) if wait else None}
                 reports.append({"sourceID": calendar_id, "status": "FAILED", "error": detail["code"], **detail})
             metadata["sources"][calendar_id] = meta
         courses_changed = sorted(courses) != config["courseCodes"]
