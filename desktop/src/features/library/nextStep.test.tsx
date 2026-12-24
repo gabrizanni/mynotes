@@ -118,6 +118,12 @@ describe("one button for what comes next", () => {
     expect(app.store.getState().ui.route).toMatchObject({ name: "lesson" });
   });
 
+  it("says that a file just copied is still being saved, not that the student has to do something", async () => {
+    await openRow(/Microeconomics · Lesson 3/, ({ recording }) => Object.assign(recording("rmicro03c41d"), { transcription_status: "WAITING", can_transcribe: false, blocking_reasons: [{ code: "AUDIO_NOT_FINAL", message: "…" }] }));
+    expect(details().getByText("The audio is still being saved: wait for it to finish.")).toBeTruthy();
+    expect(details().queryByText(/needs you/)).toBeNull();
+  });
+
   it("asks for nothing while MyNotes is at work", async () => {
     await openRow(/Statistics · Lesson 7/);
     expect(primary()).toEqual([]);

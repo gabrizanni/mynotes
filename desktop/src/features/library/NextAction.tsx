@@ -110,7 +110,7 @@ export function NextAction({ item }: { item: LibraryItem }) {
       action = lesson && <Button variant="primary" icon={FileText} onClick={() => openWord(lesson.notes.word)}>{t.courses.openInWord}</Button>;
       break;
     case "lesson":
-      words = step.reason === "other" ? null : n.openWhy[step.reason];
+      words = step.reason === "other" ? null : ((step.reason === "problem" ? troubleWords(t, lang, lesson?.trouble ?? null) : null) ?? n.openWhy[step.reason]);
       action = pageId && <Button variant="primary" onClick={() => actions.ui.navigate({ name: "lesson", id: pageId })}>{t.library.detail.openLesson}</Button>;
       break;
     case "none":
