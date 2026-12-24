@@ -8,6 +8,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,31 @@ def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
         while chunk := handle.read(chunk_size):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+_digests: dict[str, tuple[tuple, str]] = {}
+
+
+def file_stamp(state: os.stat_result) -> tuple[int, ...]:
+    """Two equal ones are the same content: writing a file changes its times, and replacing it changes its identity."""
+    return state.st_mtime_ns, state.st_ctime_ns, state.st_dev, state.st_ino, state.st_size
+
+
+def settled(state: os.stat_result) -> bool:
+    """False for a file written just now: another write in the same instant could leave it the same stamp."""
+    return time.time_ns() - max(state.st_mtime_ns, state.st_ctime_ns) > 2_000_000_000
+
+
+def known_sha256(path: Path) -> str:
+    """`file_sha256`, read again only when the file changes. A plan compares the same sources once for each lesson."""
+    state = path.stat()
+    stamp, known = file_stamp(state), _digests.get(str(path))
+    if known and known[0] == stamp:
+        return known[1]
+    digest = file_sha256(path)
+    if settled(state) and file_stamp(path.stat()) == stamp:
+        _digests[str(path)] = stamp, digest
+    return digest
 
 
 def atomic_bytes_write(path: Path, content: bytes) -> None:

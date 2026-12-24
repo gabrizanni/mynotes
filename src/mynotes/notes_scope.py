@@ -165,15 +165,22 @@ def _in_word(word, lecture):
     """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
     if word is None or not opens_as_word(word):
         return True
-    from .publication import PublicationError, _boundaries
+    from .publication import PublicationError
     try:
-        return _boundaries(_document(word, Path(word).stat().st_mtime_ns), lecture) is not None
+        state = Path(word).stat()
+        return _holds(word, state.st_mtime_ns, state.st_ino, state.st_size, lecture)
     except (PublicationError, OSError, ValueError, KeyError):
         return True  # Unreadable or ambiguous: the update itself says so.
 
 
+@lru_cache(4096)
+def _holds(word, changed, file, size, lecture):
+    from .publication import _boundaries
+    return _boundaries(_document(word, changed, file, size), lecture) is not None
+
+
 @lru_cache(1)
-def _document(word, _changed):
+def _document(word, _changed, _file, _size):
     from docx import Document
     return Document(word)
 
