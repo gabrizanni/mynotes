@@ -1,6 +1,33 @@
 import Foundation
 import AVFoundation
 
+/// Writes a generated tone instead of opening the microphone.
+@MainActor
+final class ToneRecorder: SegmentedRecorder {
+    static var made: [ToneRecorder] = []
+    static var unavailable = false
+    private let folder: URL
+    private let tone: URL
+    private var active = false
+    override var isRecording: Bool { active }
+    init(directory: URL, segments: [URL], tone: URL) {
+        folder = directory; self.tone = tone
+        super.init(directory: directory, initialSegments: segments)
+        Self.made.append(self)
+    }
+    override func start() throws {
+        if Self.unavailable { throw CaptureFailure.message("No input device") }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(String(format: "segment-%03d.m4a", segments.count + 1))
+        try FileManager.default.copyItem(at: tone, to: url)
+        active = true
+        segments.append(url)
+        onSegment?(segments)
+    }
+    override func stop() -> [URL] { active = false; return segments }
+    func loseDevice() { active = false; onError?(CaptureFailure.message("The recorder stopped unexpectedly")) }
+}
+
 /// Standalone regression checks for machines with Command Line Tools but no XCTest.
 @main
 struct Regression {
@@ -201,6 +228,65 @@ struct Regression {
         var rejected = false
         do { _ = try await SegmentAssembler.assemble([corrupt], to: invalidOutput) } catch { rejected = true }
         precondition(rejected && !FileManager.default.fileExists(atPath: invalidOutput.path), "Corrupt segments must fail export")
+        // A power cut leaves the open segment unreadable: the readable ones still make the lesson.
+        let survivors = root.appendingPathComponent("survivors.m4a")
+        let survived = try await SegmentAssembler.assemble([segments[0], corrupt, root.appendingPathComponent("gone.m4a"), segments[1]], to: survivors, keepGoing: true)
+        precondition(abs(survived - 2) < 0.1, "A damaged segment must not lose the rest of a partial attempt")
+        rejected = false
+        do { _ = try await SegmentAssembler.assemble([corrupt], to: invalidOutput, keepGoing: true) } catch { rejected = true }
+        precondition(rejected && !FileManager.default.fileExists(atPath: invalidOutput.path), "Nothing readable must not publish an empty lesson")
+        let tone = root.appendingPathComponent("tone.m4a")
+        _ = try await SegmentAssembler.assemble([segments[0]], to: tone)
+
+        // Headphones unplugged mid-lesson: the same attempt continues, and one file covers both halves.
+        let lostRoot = root.appendingPathComponent("lost-device-workspace")
+        var lostConfig = config
+        lostConfig.outputDirectory = lostRoot.appendingPathComponent("recordings").path
+        lostConfig.stageDirectory = lostRoot.appendingPathComponent("staging").path
+        try CaptureJSON.save(lostConfig, to: lostRoot.appendingPathComponent("config/capture.json"))
+        let begun = Date()
+        var lostEvent = event
+        lostEvent.startsAt = begun; lostEvent.recordAt = begun
+        lostEvent.endsAt = begun.addingTimeInterval(3600); lostEvent.stopAt = begun.addingTimeInterval(3720)
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: [lostEvent]), to: lostRoot.appendingPathComponent("state/capture/schedule.json"))
+        do {
+        let lostEngine = try CaptureEngine(workspace: lostRoot, authorization: { true },
+                                           makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
+        lostEngine.evaluate(now: begun)
+        precondition(lostEngine.isRecording && ToneRecorder.made.count == 1)
+        ToneRecorder.unavailable = true
+        ToneRecorder.made[0].loseDevice()
+        await Task.yield()
+        for _ in 0..<20 where lostEngine.isRecording { try await Task.sleep(nanoseconds: 10_000_000) }
+        precondition(!lostEngine.isRecording)
+        lostEngine.evaluate(now: Date().addingTimeInterval(6))
+        precondition(!lostEngine.isRecording && ToneRecorder.made.count == 2, "No input device yet: the attempt must be retried, not abandoned")
+        lostEngine.evaluate(now: Date().addingTimeInterval(8))
+        precondition(ToneRecorder.made.count == 2, "Retries must not run in a tight loop")
+        ToneRecorder.unavailable = false
+        lostEngine.evaluate(now: Date().addingTimeInterval(40))
+        precondition(lostEngine.isRecording && lostEngine.sessions.count == 1, "The rest of the lesson must join the same attempt")
+        precondition(lostEngine.sessions[0].segments.count == 2 && lostEngine.sessions[0].partial)
+        lostEngine.evaluate(now: lostEvent.stopAt)
+        for _ in 0..<100 where lostEngine.sessions[0].outputPath == nil { try await Task.sleep(nanoseconds: 100_000_000) }
+        precondition(lostEngine.sessions[0].status == "PARTIAL" && abs((lostEngine.sessions[0].durationSeconds ?? 0) - 2) < 0.2, "One file must hold the audio before and after the gap")
+        lostEngine.shutdown()
+        }
+
+        // A segment recorded just before a crash or on a full disk may be missing from the session file.
+        let stageWithExtra = root.appendingPathComponent("unlisted")
+        try FileManager.default.createDirectory(at: stageWithExtra, withIntermediateDirectories: true)
+        for name in ["segment-001.m4a", "segment-002.m4a", "other.txt"] { try Data("x".utf8).write(to: stageWithExtra.appendingPathComponent(name)) }
+        let listedOnly = [stageWithExtra.appendingPathComponent("segment-001.m4a").path]
+        precondition(SegmentedRecorder.staged(in: stageWithExtra.path, listed: listedOnly).map { URL(fileURLWithPath: $0).lastPathComponent } == ["segment-001.m4a", "segment-002.m4a"])
+        // A weekly "FISICA 2" is not lesson 2 every time: marked occurrences keep distinct names and stay scheduled.
+        var weekly = standalone
+        weekly.title = "FISICA 2"; weekly.uniqueName = true
+        var nextWeek = weekly
+        nextWeek.id = "free-next"; nextWeek.recordingID = String(repeating: "b", count: 32)
+        for keyPath in [\Lecture.startsAt, \Lecture.endsAt, \Lecture.recordAt, \Lecture.stopAt] { nextWeek[keyPath: keyPath] += 7 * 86_400 }
+        let weeks = Schedule(schemaVersion: 1, revision: 1, events: [weekly, nextWeek]).recordingEvents([])
+        precondition(weeks.issues.isEmpty && weeks.events.allSatisfy { $0.eligibility == "SCHEDULED" }, "Repeated titles must not block every lesson")
         // Restart inside the recovery settling period, then advance the scheduler.
         // The input is a generated tone, never microphone audio.
         let recoveryRoot = root.appendingPathComponent("recovery-workspace")

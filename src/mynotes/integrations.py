@@ -8,22 +8,13 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
-from .context import CORE, instruction_module
+from .context import CORE
 from .utils import give_name, replace_file
 
 
 class IntegrationError(RuntimeError):
     pass
 
-
-# Compatibility imports for integrations/tests; never concatenate these at launch.
-TASK_PRIORITY_GUIDANCE = instruction_module("notes")
-NOTE_FILES_GUIDANCE = instruction_module("publication")
-CAPTURE_AGENT_GUIDANCE = instruction_module("capture")
-FIRST_PROFILE_GUIDANCE = instruction_module("profile")
-FIRST_COURSE_GUIDANCE = instruction_module("course")
-NOTE_GENERATION_GUIDANCE = instruction_module("notes")
-TRANSCRIPTION_GUIDANCE = instruction_module("transcription")
 
 SKILL_HEADER = """---
 name: mynotes

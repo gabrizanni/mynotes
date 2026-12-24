@@ -232,6 +232,15 @@ fn installed_engine(python: &Path) -> Option<String> {
         .max_by_key(|version| numbers(version))
 }
 
+/// `python` below `current` as the version `current` points to now. Jobs outlive the app, and an
+/// update moves `current` under them: a Python that kept that name would load the rest of itself
+/// from the new version.
+fn behind_current(python: PathBuf) -> PathBuf {
+    let link = python.ancestors().nth(3);
+    let version = link.and_then(|link| Some(link.parent()?.join(std::fs::read_link(link).ok()?)));
+    version.map(|version| version.join("venv/bin/python")).filter(|own| own.exists()).unwrap_or(python)
+}
+
 /// First executable called `name` in a `PATH` value (`name.exe` too on Windows).
 pub fn find_on_path(name: &str, path: &OsStr) -> Option<PathBuf> {
     let names: Vec<String> =
@@ -337,7 +346,7 @@ pub fn locate_from_environment(path: Option<&OsStr>) -> Result<PythonCommand, Lo
     let exists = |candidate: &Path| candidate.exists();
     let (env_python, dev_repo) = (non_empty_env(PYTHON_ENV), non_empty_env(REPO_ENV));
     let chosen = env_python.is_some() || dev_repo.is_some();
-    let command = locate_python(&LocateInput {
+    let mut command = locate_python(&LocateInput {
         platform: Platform::current(),
         env_python,
         dev_repo,
@@ -348,7 +357,8 @@ pub fn locate_from_environment(path: Option<&OsStr>) -> Result<PythonCommand, Lo
         local_app_data: non_empty_env("LOCALAPPDATA"),
         exists: &exists,
     })?;
-    if let (false, PythonCommand::Interpreter(python)) = (chosen, &command) {
+    if let (false, PythonCommand::Interpreter(python)) = (chosen, &mut command) {
+        *python = behind_current(std::mem::take(python));
         if let Some(installed) = installed_engine(python) {
             if let Some(needed) = needed_instead(&installed, BUNDLED_ENGINE.get().map(String::as_str)) {
                 return Err(LocateError::Outdated { installed, needed });
@@ -577,5 +587,18 @@ mod tests {
             assert_eq!(installed_engine(&root.join(python)).as_deref(), Some("0.10.0"));
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_engine_keeps_its_own_version_when_an_update_moves_current() {
+        let app = std::env::temp_dir().join(format!("mynotes-desktop-current-{}", std::process::id()));
+        let own = app.join("versions/0.5.0/venv/bin/python");
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "").unwrap();
+        std::os::unix::fs::symlink(app.join("versions/0.5.0"), app.join("current")).unwrap();
+        assert_eq!(behind_current(app.join("current/venv/bin/python")), own);
+        assert_eq!(behind_current(PathBuf::from("/usr/bin/python3")), PathBuf::from("/usr/bin/python3"));
+        std::fs::remove_dir_all(app).unwrap();
     }
 }

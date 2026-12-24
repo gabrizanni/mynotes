@@ -529,7 +529,3 @@ def verify_local_components(workspace: Workspace, sample: Path | None = None) ->
     tools["execution_proof"] = proof
     atomic_json_write(runtime_home() / "tools.json", tools)
     return proof
-
-
-# Alias retained for GUI/CLI integrations.
-doctor_report = doctor

@@ -1524,7 +1524,7 @@ def test_the_lessons_stay_the_same_when_the_collection_folder_changes(student, c
     assert same(after) == same(before)
     assert all(Path(row['path']).is_relative_to(reply.data['folder']) for row in [*after['recordings'], *after['transcripts']])
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
-    assert student.transcribe(waiting).status == 'COMPLETED' and json.loads(Path(item['transcript_json']).read_text())['segments']
+    assert student.transcribe(waiting).status == 'COMPLETED' and student.voice.calls == 2
 
 
 def test_a_folder_that_cannot_be_written_changes_nothing(student):
@@ -1632,6 +1632,24 @@ def test_slides_that_cannot_be_seen_are_said(student, kind):
     assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03')
     assert plain(warning['reason']) and 'cloud' in warning['reason'] and 'Lezione 8' not in warning['reason']
     assert ('«Lezione 3.pdf»' if 'iCloud' in kind else f'«{folder.name}»') in warning['reason']
+
+
+def test_an_audio_taken_out_of_a_lesson_has_its_own_name(student):
+    course = student.course()
+    student.import_audio(student.audio('Parte uno.wav', 4), course, 3)
+    second = student.import_audio(student.audio('Parte due.wav', 5), course, 3)
+    assert not student.call('library.editLesson', edit={'action': 'move-audio', 'recording': second, 'target': None}).error
+    alone, = [row for row in student.library()['lessons'] if not row['hidden'] and row['recording_ids'] == [second]]
+    assert alone['title'] == 'Parte due' and alone['course'] is None
+
+
+def test_leaving_out_all_the_audio_but_one_is_a_choice(student):
+    course = student.course()
+    first = student.import_audio(student.audio('Parte uno.wav', 4), course, 3)
+    second = student.import_audio(student.audio('Parte due.wav', 5), course, 3)
+    assert not student.call('library.excludeAudio', recordingId=second).error
+    kept, = [row for row in student.library()['recordings'] if row['id'] == first]
+    assert kept['source_selected'] and not kept['source_selection_required']
 
 
 @pytest.mark.parametrize('how', ['join', 'replace'])

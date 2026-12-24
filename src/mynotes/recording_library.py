@@ -5,11 +5,9 @@ Technical metadata and ASR attempts never belong in the user's audio folders.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from . import file_lock
-from copy import deepcopy
 from datetime import datetime, UTC
 import hashlib
 import json
@@ -639,7 +637,7 @@ def keep_texts(ws):
 @locked
 def _keep_texts(ws, waiting, done, kept):
     from .asr import segments_digest, validate_transcript, write_transcript_text
-    from .audio_sources import _copy_stem, policy, shown_title
+    from .audio_sources import _copy_stem, policy
     from .lesson_registry import load as lessons
     from .transcript_library import index, unique
     known, copies, imports = records(ws), index(ws), policy(ws)['imports']

@@ -59,15 +59,10 @@ def recover_parts(request, directory, *, apply=False):
         raise ProviderError('Only a complete SUCCESS stream rejected locally can be recovered')
     # Reconstruct and compare all evidence and metadata against this request.
     # A mutable manifest alone cannot certify that the model read the right data.
+    from .batch_recovery import canonical_configuration
     from .providers import _context
     context=_context(request).splitlines()
     config=json.loads(context[1]);data=json.loads(context[-1]);expected=data.pop('evidence')
-    def comparable(value):
-        from copy import deepcopy
-        value=deepcopy(value)
-        batch=value.get('coordinated_batch',{})
-        if 'ownership' in batch:batch['ownership']=sorted(batch['ownership'],key=lambda r:r['canonical_slide_id'])
-        return value
     candidates=[]
     for folder in (directory/'request-inputs').glob('*'):
         if not folder.is_dir():continue
@@ -75,7 +70,7 @@ def recover_parts(request, directory, *, apply=False):
             loaded=[]
             for file in sorted(folder.glob('evidence-*.jsonl')):
                 loaded.extend(json.loads(line) for line in file.read_text().splitlines() if line.strip())
-            if (loaded==expected and comparable(json.loads((folder/'configuration.json').read_text()))==comparable(config)
+            if (loaded==expected and canonical_configuration(json.loads((folder/'configuration.json').read_text()))==canonical_configuration(config)
                     and json.loads((folder/'source-metadata.json').read_text())==data):candidates.append(folder)
         except (OSError,ValueError):continue
     if len(candidates)!=1:
@@ -222,7 +217,7 @@ def recover_batch(workspace,batch_id,*,apply=False):
         from .workflow import WorkflowError
         defects=group_defects(response,plan,lessons,maps)
         try:
-            validated=_validate_group(response,plan,lessons,maps,final_phase=True,continuity=continuity)
+            _validate_group(response,plan,lessons,maps,final_phase=True,continuity=continuity)
         except WorkflowError as error:
             defects = getattr(error, 'defects', defects)
             if not defects: defects.append({'phase':'CONTENT_VALIDATION','code':type(error).__name__,'message':str(error),
@@ -261,7 +256,7 @@ def recover_batch(workspace,batch_id,*,apply=False):
         class NoProvider:
             def generate(self,*_):raise ProviderError('Offline recovery cannot invoke a provider')
         options=manifest.get('request_options',{})
-        recovered=generate_batch(workspace,manifest['course_code'],[int(l.rsplit('-L',1)[1]) for l in manifest['lectures']],
+        generate_batch(workspace,manifest['course_code'],[int(l.rsplit('-L',1)[1]) for l in manifest['lectures']],
             provider=manifest['requested_model']['provider'],quality=manifest['requested_model']['quality'],
             selection=manifest.get('selection'),budgets=manifest.get('budgets'),instructions=options.get('instructions',''),
             image_limit=options.get('image_limit'),speaker_focus=options.get('speaker_focus'),

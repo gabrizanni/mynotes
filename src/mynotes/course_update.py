@@ -17,7 +17,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from . import whole_lesson
-from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
+from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_file, temporary_beside
@@ -143,10 +143,6 @@ def _merge_text(base, personal, generated):
     for i, j, replacement in sorted(combined, reverse=True):
         result[i:j] = replacement
     return ''.join(result)
-
-
-def _paragraph_text(node):
-    return ''.join(node.itertext()) if node.tag.endswith('}p') else None
 
 
 def _plain_text(node):

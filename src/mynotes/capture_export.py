@@ -28,6 +28,21 @@ def _create_temporary(path: Path):
     return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
 
 
+def _frames(segment: Path, *, keep_going: bool):
+    """Decode one staged segment. A power cut or a full disk can leave the last
+    one empty or damaged: in an attempt already marked partial, what cannot be
+    read is left in staging and the rest of the lesson is still delivered.
+    """
+    import av
+
+    try:
+        with av.open(str(segment)) as source:
+            yield from source.decode(source.streams.audio[0])
+    except (OSError, ValueError, IndexError, av.FFmpegError):
+        if not keep_going:
+            raise
+
+
 def export(store: CaptureStore, session_id: str) -> float:
     """Encode a worker-owned attempt without touching its final destination."""
     import av
@@ -63,14 +78,12 @@ def export(store: CaptureStore, session_id: str) -> float:
                 output.bit_rate = 96_000
                 for segment in segments:
                     resampler = av.AudioResampler(format="fltp", layout="mono", rate=sample_rate)
-                    with av.open(str(segment)) as source:
-                        audio = source.streams.audio[0]
-                        for frame in source.decode(audio):
-                            frame.pts = None
-                            for converted in resampler.resample(frame):
-                                converted.pts = total_samples
-                                total_samples += converted.samples
-                                container.mux(output.encode(converted))
+                    for frame in _frames(segment, keep_going=session.get("partial") is True):
+                        frame.pts = None
+                        for converted in resampler.resample(frame):
+                            converted.pts = total_samples
+                            total_samples += converted.samples
+                            container.mux(output.encode(converted))
                     for converted in resampler.resample(None):
                         converted.pts = total_samples
                         total_samples += converted.samples

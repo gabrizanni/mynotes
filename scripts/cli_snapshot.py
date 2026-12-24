@@ -11,7 +11,6 @@ so that set-ordered output is stable.
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import sys

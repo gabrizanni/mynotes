@@ -16,7 +16,7 @@ internal sealed record Lesson(
     string Id, string SourceID, string? CourseCode, int? LessonNumber, DateTimeOffset StartsAt,
     DateTimeOffset EndsAt, DateTimeOffset RecordAt, DateTimeOffset StopAt, string Timezone,
     string Title, string Eligibility, string Reason, string? RecordingID = null,
-    string? TranscriptionLanguage = null)
+    string? TranscriptionLanguage = null, bool? UniqueName = null)
 {
     private static readonly Regex ShortTitle = new(@"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$");
     private static readonly Regex Course = new(@"^[A-Z0-9]+$");
@@ -26,6 +26,9 @@ internal sealed record Lesson(
     {
         get
         {
+            // Set by the engine when several recordings would share the short title's name.
+            if (UniqueName == true && RecordingID is not null)
+                return LegacyStem;
             var match = ShortTitle.Match(Title.Trim());
             if (match.Success && int.TryParse(match.Groups[2].Value, out var number)
                 && number is >= 1 and <= 999 && (LessonNumber is null || LessonNumber == number))

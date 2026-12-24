@@ -3,12 +3,12 @@ import Foundation
 import Darwin
 
 @MainActor
-final class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
+class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
     private let directory: URL
     private let segmentSeconds: TimeInterval
-    private(set) var segments: [URL] = []
+    var segments: [URL] = []
     var onSegment: (([URL]) -> Void)?
     var onError: ((Error) -> Void)?
     var isRecording: Bool { recorder?.isRecording == true }
@@ -58,6 +58,14 @@ final class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
             index += 1
         }
     }
+    /// Listed segments, then those on disk that a crash or a full disk kept out of the session file.
+    static func staged(in directory: String, listed: [String]) -> [String] {
+        guard !directory.isEmpty else { return listed }
+        let known = Set(listed.map { URL(fileURLWithPath: $0).lastPathComponent })
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+        return listed + files.filter { $0.hasPrefix("segment-") && $0.hasSuffix(".m4a") && !known.contains($0) }
+            .sorted().map { URL(fileURLWithPath: directory).appendingPathComponent($0).path }
+    }
     func stop() -> [URL] {
         timer?.invalidate(); timer = nil
         recorder?.stop(); recorder = nil
@@ -79,7 +87,10 @@ final class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
 
 @MainActor
 enum SegmentAssembler {
-    static func assemble(_ segments: [URL], to destination: URL) async throws -> Double {
+    /// A power cut leaves the open segment without its index. `keepGoing` is for
+    /// attempts already marked partial: what cannot be read stays in staging and
+    /// the rest of the lesson is still delivered.
+    static func assemble(_ segments: [URL], to destination: URL, keepGoing: Bool = false) async throws -> Double {
         guard !FileManager.default.fileExists(atPath: destination.path) else {
             throw CaptureFailure.message("Existing recording retained")
         }
@@ -90,15 +101,20 @@ enum SegmentAssembler {
         }
         var cursor = CMTime.zero
         for url in segments {
-            let asset = AVURLAsset(url: url)
-            let tracks = try await asset.loadTracks(withMediaType: .audio)
-            let duration = try await asset.load(.duration)
-            guard let track = tracks.first, duration.isNumeric, duration.seconds > 0 else {
-                throw CaptureFailure.message("Missing or unreadable segment: \(url.lastPathComponent)")
+            do {
+                let asset = AVURLAsset(url: url)
+                let tracks = try await asset.loadTracks(withMediaType: .audio)
+                let duration = try await asset.load(.duration)
+                guard let track = tracks.first, duration.isNumeric, duration.seconds > 0 else {
+                    throw CaptureFailure.message("Missing or unreadable segment: \(url.lastPathComponent)")
+                }
+                try target.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: cursor)
+                cursor = cursor + duration
+            } catch {
+                guard keepGoing else { throw error }
             }
-            try target.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: track, at: cursor)
-            cursor = cursor + duration
         }
+        guard cursor > .zero else { throw CaptureFailure.message("No readable segments") }
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).partial.m4a")
         defer { try? FileManager.default.removeItem(at: temporary) }

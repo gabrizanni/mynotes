@@ -400,7 +400,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
             const saved: JsonObject = { ...session, status: "COMPLETED", outputPath: "~/Documents/MyNotes/Recordings/Microphone test.m4a" };
             board.runtime = { ...board.runtime, exporting: false, currentSession: null, sessions: [...sessions, saved] };
             emitDashboard();
-            emit("capture.requestCompleted", { requestID, status: "COMPLETED", message: null });
+            emit("capture.requestCompleted", { requestId: requestID, response: { requestID, status: "COMPLETED", message: null }, expired: false });
           });
         });
       });

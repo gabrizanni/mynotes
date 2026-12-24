@@ -340,6 +340,31 @@ def validate(method: Method, params: Any) -> dict:
     return {key: value for key, value in params.items() if value is not None}
 
 
+def check_row(spec: dict, params: Any) -> dict:
+    """The parameters of a method that the server answers itself, against its row of the method table."""
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise RpcError(INVALID_PARAMS, "Parameters must be a JSON object")
+    unknown = sorted(set(params) - set(spec["params"]))
+    if unknown:
+        raise RpcError(INVALID_PARAMS, f"Unknown parameter: {', '.join(unknown)}")
+    for name in spec.get("required", ()):
+        if params.get(name) is None:
+            raise RpcError(INVALID_PARAMS, f"Missing parameter: {name}")
+    for name, kind in spec["params"].items():
+        value = params.get(name)
+        if value is None:
+            continue
+        valid = {"string": isinstance(value, str) and "\0" not in value, "boolean": isinstance(value, bool),
+                 "integer": isinstance(value, int) and not isinstance(value, bool),
+                 "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+                 "string[]": isinstance(value, list) and all(isinstance(item, str) for item in value), "json": True}[kind]
+        if not valid:
+            raise RpcError(INVALID_PARAMS, f"Wrong type for parameter: {name}")
+    return {key: value for key, value in params.items() if value is not None}
+
+
 def _check_type(param: Param, value: Any) -> None:
     expected = {
         "str": lambda v: isinstance(v, str), "subcommand": lambda v: isinstance(v, str),

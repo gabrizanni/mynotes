@@ -25,7 +25,7 @@ CAUSES = {
     'sign_in_needed': 'L’agente non è collegato al tuo account: accedi dalle Impostazioni.',
     'offline': 'L’agente non era raggiungibile: controlla la connessione.',
     'computer_slept': 'Il computer è andato in stop mentre l’agente scriveva.',
-    'agent_unavailable': 'L’agente non è installato, oppure non offre più il modello scelto: controlla le Impostazioni.',
+    'agent_unavailable': 'L’agente non è installato, va aggiornato, oppure non offre più il modello scelto: controlla le Impostazioni.',
     'agent_timeout': 'L’agente non ha risposto in tempo.',
     'agent_error': 'L’agente si è fermato con un errore.',
     'interrupted': 'Il lavoro è stato interrotto.',

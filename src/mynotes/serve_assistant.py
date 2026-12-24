@@ -48,7 +48,7 @@ from .providers import (CODEX_OFFLINE, ProviderAuthenticationError, ProviderCanc
                         agy_denied, agy_environment, codex_settings, failure_type, provider_environment, provider_executable,
                         provider_override_flags)
 from .refusals import NO_AGENT, said
-from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError, refused
+from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError, check_row, refused
 
 # Limits --------------------------------------------------------------------
 MAX_MESSAGE_CHARS = 20_000
@@ -175,7 +175,8 @@ ASSISTANT_METHODS: dict[str, dict] = {
 
 def method_rows() -> list[dict]:
     return [{"name": name, "lane": spec["lane"], "command": None, "summary": spec["summary"],
-             "params": [{"name": key, "type": kind, "required": key in spec["required"]} for key, kind in spec["params"].items()]}
+             "params": [{"name": key, "type": kind, "required": key in spec["required"],
+                         **({"choices": list(PROVIDERS)} if key == "provider" else {})} for key, kind in spec["params"].items()]}
             for name, spec in ASSISTANT_METHODS.items()]
 
 
@@ -188,25 +189,7 @@ class AfterResponse:
 
 # Parameter checks --------------------------------------------------------------
 def _check_params(method: str, params: Any) -> dict:
-    if params is None:
-        params = {}
-    if not isinstance(params, dict):
-        raise RpcError(INVALID_PARAMS, "Parameters must be a JSON object")
-    spec = ASSISTANT_METHODS[method]
-    unknown = sorted(set(params) - set(spec["params"]))
-    if unknown:
-        raise RpcError(INVALID_PARAMS, f"Unknown parameter: {', '.join(unknown)}")
-    for name in spec["required"]:
-        if params.get(name) is None:
-            raise RpcError(INVALID_PARAMS, f"Missing parameter: {name}")
-    for name, kind in spec["params"].items():
-        value = params.get(name)
-        if value is None:
-            continue
-        valid = {"string": isinstance(value, str) and "\0" not in value, "boolean": isinstance(value, bool),
-                 "integer": isinstance(value, int) and not isinstance(value, bool), "json": True}[kind]
-        if not valid:
-            raise RpcError(INVALID_PARAMS, f"Wrong type for parameter: {name}")
+    params = check_row(ASSISTANT_METHODS[method], params)
     if "message" in params:
         message = params["message"].strip()
         if not message or len(message) > MAX_MESSAGE_CHARS:

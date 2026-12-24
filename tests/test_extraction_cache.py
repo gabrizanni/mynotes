@@ -102,7 +102,7 @@ def test_renderer_binary_change_invalidates_cache(tmp_path, fake_extract, monkey
     source.write_text("Evidence")
     renderer = tmp_path / "soffice"
     renderer.write_bytes(b"binary version one")
-    monkeypatch.setenv("MYNOTES_LIBREOFFICE", str(renderer))
+    monkeypatch.setenv("MYNOTES_SOFFICE", str(renderer))
     cache = tmp_path / "cache"
     extraction_cache.extract_cached(source, cache, visual_dir=tmp_path / "visuals")
     extraction_cache.extract_cached(source, cache, visual_dir=tmp_path / "visuals")

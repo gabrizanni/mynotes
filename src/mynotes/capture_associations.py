@@ -30,7 +30,6 @@ def project_events(store, events):
 def association_candidates(recording, courses):
     """Rank local evidence for the agent; never treat a name score as identity."""
     import re
-    from difflib import SequenceMatcher
     def words(text):
         return set(re.findall(r'[a-z0-9]+', str(text).casefold()))
     title = str(recording.get('title', '')) + ' ' + Path(recording.get('original_path') or recording.get('path') or '').stem

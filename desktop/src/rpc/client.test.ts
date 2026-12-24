@@ -54,6 +54,18 @@ describe("rpc client", () => {
     expect((error as RpcError).transient).toBe(true);
   });
 
+  it("delivers the recorder's answer in the shape the server sends", () => {
+    const { transport, push } = fakeTransport(() => null);
+    const heard = vi.fn();
+    createRpcClient(transport).on("capture.requestCompleted", heard);
+    // serve_watch.py, _check_requests: answered, then not answered in time.
+    const answered = { requestId: "r-1", response: { requestID: "r-1", status: "STARTED", message: "" }, expired: false };
+    const silent = { requestId: "r-2", response: null, expired: true };
+    push("capture.requestCompleted", answered);
+    push("capture.requestCompleted", silent);
+    expect(heard.mock.calls).toEqual([[answered], [silent]]);
+  });
+
   it("delivers valid notifications and drops invalid ones", () => {
     const { transport, push } = fakeTransport(() => null);
     const client = createRpcClient(transport);

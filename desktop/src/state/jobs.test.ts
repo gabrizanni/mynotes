@@ -27,6 +27,13 @@ describe("jobs slice", () => {
     }
   });
 
+  it("keeps the newest job first when the app opens again", async () => {
+    const run = (id: string, startedAt: number, state: string) => ({ id, method: "notes.run", params: { course: "STAT", lessons: "7" }, state, startedAt });
+    const { app } = mockApp("default", { answers: { "job.list": () => ({ jobs: [run("j3", 300, "COMPLETED"), run("j2", 200, "FAILED"), run("j1", 100, "FAILED")] }) } });
+    await app.actions.jobs.refresh();
+    expect(app.store.getState().jobs.order).toEqual(["j3", "j2", "j1"]);
+  });
+
   it("ignores progress for unknown jobs", () => {
     const { app } = mockApp();
     const before = app.store.getState();

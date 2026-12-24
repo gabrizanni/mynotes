@@ -10,7 +10,6 @@ from .asr import ASRError, ASRBusyError, transcribe_audio
 from .asr_outcome import explain
 from .ingestion import discover_recordings, hydrate, recording_for_lecture, settle
 from .refusals import said
-from .sourcepack import transcription_course_context
 from .utils import atomic_json_write
 from .workflow import _generation_lock, parse_lecture_id, WorkflowError
 from .workspace import Workspace

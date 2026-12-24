@@ -1,8 +1,7 @@
-"""Portable deterministic helpers shared by later MyNotes workflows."""
+"""Small helpers for files, hashes and times, shared by the whole engine."""
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import os
@@ -15,7 +14,6 @@ from typing import Any
 
 
 def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Return the content hash used to protect future migration artifacts."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(chunk_size):
@@ -61,16 +59,7 @@ def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> No
 
 def atomic_write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        replace_file(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    atomic_bytes_write(path, content)
 
 
 def read_bytes(path: Path) -> bytes | None:

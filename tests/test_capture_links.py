@@ -190,6 +190,21 @@ def test_permanent_errors_suspend_automatic_retry_manual_retry_works(store, monk
     assert meta['error'] is None and 'retryable' not in meta
 
 
+def test_a_login_page_on_public_wifi_does_not_stop_a_working_calendar(store, monkeypatch):
+    capture.subscribe(store, source())
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'good'}))
+    now = datetime.now(UTC)
+    assert capture.sync(store, now=now)['status'] == 'SYNCED'
+    old = deepcopy(store.schedule()['events'])
+    later = now + timedelta(hours=7)
+    monkeypatch.setattr(capture, 'download', lambda *_: (b'<html>login</html>', {}))
+    assert capture.sync(store, if_due=True, now=later)['sources'][0]['code'] == 'WEBPAGE_NOT_CALENDAR'
+    assert store.schedule()['events'] == old
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'good'}))
+    assert capture.sync(store, if_due=True, now=later + timedelta(minutes=10))['sources'] == []
+    assert capture.sync(store, if_due=True, now=later + timedelta(hours=7))['sources'][0]['status'] == 'UPDATED'
+
+
 def test_transient_failure_keeps_last_schedule_and_validators_then_304(store, monkeypatch):
     capture.subscribe(store, source())
     monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'good'}))

@@ -8,6 +8,7 @@ path). Threads that are not running a command keep the streams they had.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import sys
 import threading
@@ -39,10 +40,16 @@ class _Output(io.TextIOBase):
         return self._captured() or self._fallback
 
     def write(self, text: str) -> int:
-        return self._target().write(text)
+        captured = self._captured()
+        if captured is not None:
+            return captured.write(text)
+        with contextlib.suppress(OSError):  # Nobody reads the log any more: an answer or the queue must not stop for that.
+            self._fallback.write(text)
+        return len(text)
 
     def flush(self) -> None:
-        self._target().flush()
+        with contextlib.suppress(OSError):
+            self._target().flush()
 
     def writable(self) -> bool:
         return True
