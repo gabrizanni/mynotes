@@ -16,8 +16,10 @@ if (args is ["-I", "-X", "utf8", "-m", "mynotes.capture_windows", "export", "--w
 }
 
 // Headphones unplugged mid-lesson: the same attempt goes on, and one file holds both halves.
-using (var lab = new Lab())
+// Started by hand it is the same, also while automatic recording is paused.
+foreach (var byHand in new[] { false, true })
 {
+    using var lab = new Lab(byHand: byHand);
     await lab.Tick();
     MicrophoneRecording.Live!.Lose("first half");
     MicrophoneRecording.Missing = true;
@@ -170,7 +172,7 @@ internal sealed class Lab : IDisposable
     private readonly Lesson lesson;
     private DateTimeOffset now = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
 
-    internal Lab(bool uniqueName = false)
+    internal Lab(bool uniqueName = false, bool byHand = false)
     {
         MicrophoneRecording.Reset();
         // A link gives this program the name the worker requires; on Windows it already ends in .exe.
@@ -178,12 +180,14 @@ internal sealed class Lab : IDisposable
         if (!OperatingSystem.IsWindows())
             python = File.CreateSymbolicLink(Path.Combine(folder, "python.exe"), python).FullName;
         var output = Directory.CreateDirectory(Path.Combine(folder, "output")).FullName;
-        lesson = new Lesson("lesson", "calendar", null, null, now, now.AddHours(1), now, now.AddMinutes(62), "UTC",
+        lesson = new Lesson("lesson", byHand ? "manual" : "calendar", null, null, now, now.AddHours(1), now, now.AddMinutes(62), "UTC",
             "FISICA 2", "SCHEDULED", "", "0123456789abcdef0123456789abcdef", UniqueName: uniqueName);
         CaptureJson.Write(Path.Combine(folder, "config", "capture.json"),
-            new CaptureConfig(1, 1, true, false, output, Path.Combine(folder, "stage"), python, [], null));
-        CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"), new Schedule(1, 1, [lesson]));
+            new CaptureConfig(1, 1, true, byHand, output, Path.Combine(folder, "stage"), python, [], null));
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"), new Schedule(1, 1, byHand ? [] : [lesson]));
         Worker = new Worker(folder, Path.Combine(folder, "home"));
+        if (byHand)
+            Request("start");
     }
 
     internal Worker Worker { get; private set; }

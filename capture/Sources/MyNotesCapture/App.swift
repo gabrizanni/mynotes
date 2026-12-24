@@ -52,6 +52,8 @@ final class CaptureEngine: NSObject {
     // A microphone lost or busy for a moment must not cost the rest of the lesson.
     private var retryAt: [String: Date] = [:]
     private var unstable = Set<String>()
+    // Started by hand, so in no calendar, and waiting for its microphone.
+    private var waiting: Lecture?
     private var permissionBlocked = Set<String>()
     private var automaticRecoveryAttempted = Set<String>()
     private var scheduleIssues: [String] = []
@@ -160,8 +162,11 @@ final class CaptureEngine: NSObject {
             else if now >= session.event.stopAt { finish(interrupted: false, reason: "Scheduled end") }
         }
         reconcilePast(now: now)
-        if current == nil && config.enabled && !config.paused && reloadError == nil {
-            if let event = lectures.first(where: { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !isExporting($0)
+        // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
+        if let event = waiting, !event.isCurrent(now) || outputExists(event) { waiting = nil }
+        if current == nil && config.enabled && reloadError == nil {
+            let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : lectures)
+            if let event = candidates.first(where: { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !isExporting($0)
                 && (retryAt[$0.id] ?? .distantPast) <= now }) {
                 do { try begin(event, now: now) }
                 catch {
@@ -186,7 +191,7 @@ final class CaptureEngine: NSObject {
             if let reloadError { announce("Configuration error", reloadError) }
             else if !exporting.isEmpty { announce("Saving audio", "Keep Capture open until export finishes") }
             else if !config.enabled { announce("Capture disabled", "Enable through your MyNotes agent") }
-            else if config.paused { announce("Capture paused", "Current recordings are not affected by pause") }
+            else if config.paused && waiting == nil { announce("Capture paused", "Current recordings are not affected by pause") }
             else if let latest = sessions.max(by: { $0.actualStart < $1.actualStart }), latest.status == "FAILED" {
                 announce("Recording failed", "\(latest.event.lectureID): \(latest.reason)")
             }
@@ -282,6 +287,7 @@ final class CaptureEngine: NSObject {
             throw error
         }
         attempted.insert(event.id)
+        if !isTest { waiting = nil }
         powerActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled, .suddenTerminationDisabled], reason: "Recording \(event.lectureID)")
         announce(isTest ? "Microphone test: REC" : "Recording \(event.lectureID)", "Stops at \(display(event.stopAt, timezone: event.timezone))", notice: !unstable.contains(event.id))
         persistRuntime()
@@ -296,6 +302,7 @@ final class CaptureEngine: NSObject {
             if repeated { notice = unstable.insert(event.id).inserted } else { unstable.remove(event.id) }
             attempted.remove(event.id)
             retryAt[event.id] = Date().addingTimeInterval(repeated ? 30 : 5)
+            if event.sourceID == "manual" { waiting = event }
             Task { @MainActor [weak self] in self?.evaluate(now: Date()) }
         }
         finish(interrupted: true, reason: error.localizedDescription, failed: true)
@@ -590,6 +597,8 @@ final class CaptureEngine: NSObject {
         sleeping = true
         timer?.cancel()
         finish(interrupted: true, reason: "macOS sleeping or app terminating")
+        // The Mac may wake up at home: only a lesson of the calendar goes on by itself.
+        waiting = nil
         persistRuntime()
     }
     func shutdown() {

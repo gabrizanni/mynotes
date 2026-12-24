@@ -57,6 +57,8 @@ STDERR_TAIL_BYTES = 2048
 EXPORT_TIMEOUT_SECONDS = 30 * 60
 SUSPEND_GAP_SECONDS = 2.0
 # A microphone lost or busy for a moment must not cost the rest of the lesson.
+# Another one is usually ready in seconds; one that keeps failing is retried more slowly.
+FIRST_RETRY_AFTER = timedelta(seconds=5)
 RETRY_AFTER = timedelta(seconds=30)
 REQUEST_LIFETIME = timedelta(minutes=1)
 REQUEST_CLOCK_SKEW = timedelta(seconds=5)
@@ -522,6 +524,7 @@ class Worker:
         self.sessions: dict[str, CaptureSession] = {}
         self.exports: dict[str, tuple[CaptureSession, BackgroundCommand, Callable[[bool], None] | None]] = {}
         self.retry_at: dict[str, datetime] = {}
+        self.waiting: Lesson | None = None  # Started by hand, so in no calendar, and waiting for its microphone.
         self.automatic_recovery_attempted: set[str] = set()
         self.blocked: dict[str, str] = {}
         self.current: CaptureSession | None = None
@@ -582,11 +585,20 @@ class Worker:
         if self.interrupted:
             self.interrupted = False
             self.stop(now, "System sleep interrupted recording", interrupt=True)
+            # The computer may wake up at home: only a lesson of the calendar goes on by itself.
+            self.waiting = None
         valid = self._reload()
         self.finish_exports()
         if self.current is not None:
             if self.recorder is not None and self.recorder.completed:
+                lost = self.current["event"]
+                last = self.retry_at.get(lost["id"])
+                repeated = last is not None and now - last < timedelta(minutes=1)
+                self.retry_at[lost["id"]] = now + (RETRY_AFTER if repeated else FIRST_RETRY_AFTER)
+                if lost["sourceID"] == "manual":
+                    self.waiting = lost
                 self.stop(now, "Microphone recording interrupted", interrupt=True)
+                self.announce("La registrazione si è interrotta", "Il microfono non risponde: riprovo fino alla fine della lezione.")
             elif now >= timestamp(self.current["event"]["stopAt"]):
                 self.stop(now, "Scheduled end")
         if valid and not self.config["enabled"] and self.current is None and not self.exports:
@@ -594,7 +606,7 @@ class Worker:
         if valid and self.config["enabled"]:
             self.handle_requests(now)
             self.reconcile_elapsed(now)
-            if self.current is None and not self.config["paused"]:
+            if self.current is None:
                 self.start_scheduled(now)
             self.recover_automatically(now)
             self.sync_calendar(now)
@@ -757,8 +769,14 @@ class Worker:
     # -- recording
 
     def start_scheduled(self, now: datetime) -> None:
-        candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
-                            key=lambda item: timestamp(item["recordAt"]))
+        # A recording started by hand goes on before the calendar, and also while automatic recording is paused.
+        if self.waiting is not None and is_current(self.waiting, now) and not self.has_output(self.waiting):
+            candidates = [self.waiting]
+        elif self.config["paused"]:
+            candidates = []
+        else:
+            candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
+                                key=lambda item: timestamp(item["recordAt"]))
         item = next((item for item in candidates if self.retry_at.get(item["id"], now) <= now
                      and not self.has_output(item) and not self.exporting(item["id"])), None)
         if item is None:
@@ -806,6 +824,8 @@ class Worker:
             self._save(self.current)
             self.recorder = self.recorder_factory(Path(self.current["directory"]))
             self.recorder.start()
+            if not is_test:
+                self.waiting = None
             self.announce("Prova del microfono" if is_test else "Sto registrando", item["title"])
             _log("La registrazione è iniziata.", session=self.current["id"], test=is_test)
             notify("Test del microfono" if is_test else "Registrazione in corso", item["title"])

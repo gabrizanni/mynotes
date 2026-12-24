@@ -28,6 +28,14 @@ final class ToneRecorder: SegmentedRecorder {
     func loseDevice() { active = false; onError?(CaptureFailure.message("The recorder stopped unexpectedly")) }
 }
 
+/// What the app or the assistant writes for the recorder to read.
+@MainActor func ask(_ action: String, event: Lecture? = nil, in workspace: URL) throws {
+    let id = UUID().uuidString
+    try CaptureJSON.save(ControlRequest(schemaVersion: 1, id: id, action: action, createdAt: Date(), expiresAt: Date().addingTimeInterval(60),
+                                        payload: ControlPayload(event: event)),
+                         to: workspace.appendingPathComponent("state/capture/requests/\(id).json"))
+}
+
 /// Standalone regression checks for machines with Command Line Tools but no XCTest.
 @main
 struct Regression {
@@ -239,20 +247,25 @@ struct Regression {
         _ = try await SegmentAssembler.assemble([segments[0]], to: tone)
 
         // Headphones unplugged mid-lesson: the same attempt continues, and one file covers both halves.
-        let lostRoot = root.appendingPathComponent("lost-device-workspace")
+        // Started by hand it is the same, also while automatic recording is paused.
+        for byHand in [false, true] {
+        let lostRoot = root.appendingPathComponent("lost-device-workspace-\(byHand)")
         var lostConfig = config
+        lostConfig.paused = byHand
         lostConfig.outputDirectory = lostRoot.appendingPathComponent("recordings").path
         lostConfig.stageDirectory = lostRoot.appendingPathComponent("staging").path
         try CaptureJSON.save(lostConfig, to: lostRoot.appendingPathComponent("config/capture.json"))
         let begun = Date()
         var lostEvent = event
+        if byHand { lostEvent.id = "manual:QNT9-L01"; lostEvent.sourceID = "manual" }
         lostEvent.startsAt = begun; lostEvent.recordAt = begun
         lostEvent.endsAt = begun.addingTimeInterval(3600); lostEvent.stopAt = begun.addingTimeInterval(3720)
-        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: [lostEvent]), to: lostRoot.appendingPathComponent("state/capture/schedule.json"))
-        do {
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: byHand ? [] : [lostEvent]), to: lostRoot.appendingPathComponent("state/capture/schedule.json"))
+        ToneRecorder.made = []
         let lostEngine = try CaptureEngine(workspace: lostRoot, authorization: { true },
                                            makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
-        lostEngine.evaluate(now: begun)
+        if byHand { try ask("start", event: lostEvent, in: lostRoot) }
+        lostEngine.evaluate(now: Date())
         precondition(lostEngine.isRecording && ToneRecorder.made.count == 1)
         ToneRecorder.unavailable = true
         ToneRecorder.made[0].loseDevice()
@@ -261,6 +274,8 @@ struct Regression {
         precondition(!lostEngine.isRecording)
         lostEngine.evaluate(now: Date().addingTimeInterval(6))
         precondition(!lostEngine.isRecording && ToneRecorder.made.count == 2, "No input device yet: the attempt must be retried, not abandoned")
+        let waiting = try CaptureJSON.load(RuntimeStatus.self, from: lostRoot.appendingPathComponent("state/capture/runtime.json"))
+        precondition(waiting.title == "Recording failed", "The app must know that nothing is being recorded")
         lostEngine.evaluate(now: Date().addingTimeInterval(8))
         precondition(ToneRecorder.made.count == 2, "Retries must not run in a tight loop")
         ToneRecorder.unavailable = false

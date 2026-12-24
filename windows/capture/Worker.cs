@@ -21,6 +21,8 @@ internal sealed class Worker : IDisposable
     private readonly Dictionary<string, (CaptureSession Session, Task<double> Task, Action<bool>? Done)> exports = new(StringComparer.Ordinal);
     // A microphone lost or busy for a moment must not cost the rest of the lesson.
     private readonly Dictionary<string, DateTimeOffset> retryAt = new(StringComparer.Ordinal);
+    // Started by hand, so in no calendar, and waiting for its microphone.
+    private Lesson? waiting;
     // Stopped by the student: only the student starts it again.
     private readonly HashSet<string> stopped = new(StringComparer.Ordinal);
     private readonly HashSet<string> automaticRecoveryAttempted = new(StringComparer.Ordinal);
@@ -118,7 +120,11 @@ internal sealed class Worker : IDisposable
     internal async Task<bool> TickAsync(DateTimeOffset now)
     {
         if (Interlocked.Exchange(ref interrupted, 0) != 0)
+        {
             await StopAsync(now, "Windows sleep interrupted recording", interrupt: true);
+            // The computer may wake up at home: only a lesson of the calendar goes on by itself.
+            waiting = null;
+        }
         if (suspended)
             return true;
         var valid = Reload();
@@ -128,9 +134,11 @@ internal sealed class Worker : IDisposable
             if (recorder?.Completed.IsCompleted == true)
             {
                 // Another microphone is usually ready in seconds; one that keeps failing is retried more slowly.
-                var id = current.Event.Id;
-                var repeated = retryAt.TryGetValue(id, out var last) && now - last < TimeSpan.FromMinutes(1);
-                retryAt[id] = now.AddSeconds(repeated ? 30 : 5);
+                var lost = current.Event;
+                var repeated = retryAt.TryGetValue(lost.Id, out var last) && now - last < TimeSpan.FromMinutes(1);
+                retryAt[lost.Id] = now.AddSeconds(repeated ? 30 : 5);
+                if (lost.SourceID == "manual")
+                    waiting = lost;
                 await StopAsync(now, "Microphone recording interrupted", interrupt: true);
                 Announce("Recording failed", "The microphone stopped; trying again until the lesson ends");
             }
@@ -143,7 +151,7 @@ internal sealed class Worker : IDisposable
         {
             await HandleRequests(now);
             ReconcileElapsed(now);
-            if (current is null && !config.Paused)
+            if (current is null)
                 StartScheduled(now);
             RecoverAutomatically(now);
             SyncCalendar(now);
@@ -204,9 +212,11 @@ internal sealed class Worker : IDisposable
 
     private void StartScheduled(DateTimeOffset now)
     {
-        var item = schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
-            .OrderBy(item => item.RecordAt)
-            .FirstOrDefault(item => !stopped.Contains(item.Id) && retryAt.GetValueOrDefault(item.Id) <= now
+        // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
+        IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
+            : config.Paused ? [] : schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
+                .OrderBy(item => item.RecordAt);
+        var item = candidates.FirstOrDefault(item => !stopped.Contains(item.Id) && retryAt.GetValueOrDefault(item.Id) <= now
                 && !HasOutput(item) && !Exporting(item.Id));
         if (item is null)
             return;
@@ -262,6 +272,8 @@ internal sealed class Worker : IDisposable
             Save(current);
             recorder = new MicrophoneRecording(current.Directory);
             recorder.Start();
+            if (!isTest)
+                waiting = null;
             Announce(isTest ? "Microphone test" : "Recording", item.Title);
             PersistRuntime(now);
         }
