@@ -138,6 +138,9 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 to do. Show it as it is. When an app has something to offer, it reads
 `error.data.code`, never the words; the technical detail is for the log only.
 Every `-32001` has a code.
+An app in another language says it in its own words, by code: `error.data` also has `names`, the
+files, folders or courses that `message` names in its order, and `lesson`, the number of the lesson,
+when there are any. `tests/test_engine_codes.py` fails when a code has no English words in the app.
 A command prints the same record as one line of JSON on stderr,
 `{"code", "message", "detail"?}`, when its output is not a terminal.
 

@@ -378,6 +378,11 @@ export const lesson = {
       layout_not_checked: "The Word's layout wasn't checked: LibreOffice wasn't available, or it stopped.",
       layout_margin: "Something in the Word goes past the print margin: look through its pages.",
       layout_empty_page: "There is an empty page in the Word: you can delete it.",
+      PARTIAL_TRANSCRIPT: "The recording of this lesson is incomplete: the notes stop at the lesson before it.",
+      MISSING_TRANSCRIPT: "This lesson has no transcript yet: transcribe its recording, or add a text.",
+      MISSING_SOURCE_PACK: "The files of this lesson haven't been read yet: ask for its notes again.",
+      PROFESSOR_NOT_ISOLATED: "The transcript doesn't tell all the voices apart: the notes may include words of the students.",
+      UNVERIFIED_MODEL_LIMITS: "The agent doesn't say how much text it can read: MyNotes tries with all the files. If it stops, the work done is saved.",
     },
     /** Two lessons with the same content, asked for as if they were two. */
     sameLecture: (lessons: string) => `${lessons} contain the same lecture: check them before you pay for the same notes twice.`,

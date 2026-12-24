@@ -376,6 +376,11 @@ export const lesson: Messages["lesson"] = {
       layout_not_checked: "L'impaginazione del Word non è stata controllata: LibreOffice non era disponibile o si è bloccato.",
       layout_margin: "Nel Word qualcosa esce dal margine di stampa: scorri le pagine.",
       layout_empty_page: "Nel Word c'è una pagina vuota: puoi toglierla.",
+      PARTIAL_TRANSCRIPT: "La registrazione di questa lezione è incompleta: gli appunti si fermano alla lezione precedente.",
+      MISSING_TRANSCRIPT: "Questa lezione non ha ancora una trascrizione: trascrivi la registrazione, oppure aggiungi un testo.",
+      MISSING_SOURCE_PACK: "I file di questa lezione non sono ancora stati letti: chiedi di nuovo gli appunti.",
+      PROFESSOR_NOT_ISOLATED: "La trascrizione non distingue tutte le voci: negli appunti possono esserci parole degli studenti.",
+      UNVERIFIED_MODEL_LIMITS: "L'agente non dice quanto testo può leggere: MyNotes prova con tutti i file. Se si ferma, il lavoro fatto resta salvato.",
     },
     /** Two lessons with the same content, asked for as if they were two. */
     sameLecture: (lessons: string) => `${lessons} contengono la stessa lezione: controlla prima di pagarne due volte gli appunti.`,

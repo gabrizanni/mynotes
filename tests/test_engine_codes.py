@@ -10,7 +10,7 @@ import re
 import pytest
 
 import mynotes
-from mynotes import asr_outcome, capture_links, notes_outcome
+from mynotes import asr_outcome, capture_links, notes_outcome, whole_lesson
 from mynotes.refusals import CODE, details, record, told
 
 ENGINE = Path(mynotes.__file__).parent
@@ -31,6 +31,7 @@ NOT_POINTS = {
     'renumbered': 'why a lesson is written again (`generate.renumbered`)', 'sources_unknown': 'the same (`generate.rewritten`)',
     'interrupted': 'why a job stopped (`stop.code`)',
 }
+LOUD = {'batch.py', 'generation_diagnostics.py', 'notes_run.py'}  # Their warnings have codes in capitals too.
 SMALL = re.compile(r'[a-z]+(?:_[a-z]+)*')
 
 
@@ -59,16 +60,18 @@ def refusals():
 
 def points():
     """The codes of the remarks and warnings: `degrade(error, 'code', …)`, `code='…'`, `{'code': '…', 'reason': …}`."""
-    found = set()
-    for tree in trees().values():
+    found, loud = {whole_lesson.CODE}, set()
+    for name, tree in trees().items():
         for node in ast.walk(tree):
+            if name in LOUD and isinstance(node, ast.Dict):
+                loud |= {text(value) for key, value in zip(node.keys, node.values) if text(key) == 'code'} - {None}
             if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'degrade' and len(node.args) > 1:
                 found.add(text(node.args[1]))
             elif isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'advise':
                 found |= {text(keyword.value) for keyword in node.keywords if keyword.arg == 'code'}
             elif isinstance(node, ast.Dict):
                 found |= {text(value) for key, value in zip(node.keys, node.values) if text(key) in {'code', 'issue_code'}}
-    return {code for code in found if code and SMALL.fullmatch(code)}
+    return {code for code in found if code and SMALL.fullmatch(code)} | loud
 
 
 def blocks():
