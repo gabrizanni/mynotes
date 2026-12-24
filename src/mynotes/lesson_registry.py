@@ -93,6 +93,11 @@ def _event_rows(rows):
     return {key: row for row in sorted(rows, key=lambda row: not row['hidden']) for key in row['event_ids']}
 
 
+def removed_events(ws):
+    """The calendar occurrences of the lessons the student removed: their number is free again."""
+    return {key for key, row in _event_rows(load(ws)['lessons'].values()).items() if row['hidden']}
+
+
 def take_overrides(value, calendar):
     """Remove times and titles from the lessons of these occurrences, and return them: Capture keeps them.
 

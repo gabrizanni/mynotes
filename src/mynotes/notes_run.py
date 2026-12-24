@@ -286,7 +286,6 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 raise
             return {**identity, **known, 'status': 'ALREADY_RUNNING', 'provider_invoked': False, 'published_to_word': False,
                     'stop': notes_outcome.stop(workspace, root.name, 'already_running', lectures=plan['lectures'])}
-        whole_lesson.set_out(workspace, root)
         previous = notes_scope.job_state(state_path)
         if reference_review is not None and previous.get('generation_complete'):
             raise WorkflowError('Reference rectification is only for stopped jobs before delivery')

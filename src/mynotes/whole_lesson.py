@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import re
 
-from .batch_recovery import attempt_record
 from .utils import atomic_json_write, file_sha256
 
 CODE = 'lesson_incomplete'
@@ -115,29 +114,13 @@ def worse(workspace, lecture, payload, words_there, words_new):
     return words_there > words_new
 
 
-def _same(first, second):
-    """The same notes, whatever a publication has marked on them since."""
-    marks = {'published_to_word', 'published_path', 'published_hash'}
-    return all(first.get(key) == second.get(key) for key in {*first, *second} - marks)
-
-
 def bring_back(workspace, lecture):
     """The notes in the Word are again the notes of the lesson, for the lessons that follow and for the next update.
 
-    The incomplete ones stay with their job, which finds them there if it is resumed: see `set_out`.
+    Their job, if it is resumed, makes the incomplete ones again from its saved answer.
     """
     path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
     payload = json.loads(path.read_text())
     before = _before(workspace, lecture, payload)
     if before:
-        atomic_json_write(before.parent.parent / 'incomplete' / f'{lecture}.json', payload)
         atomic_json_write(path, json.loads(before.read_text()))
-
-
-def set_out(workspace, root):
-    """A job that is resumed works on its own notes, unless the lesson got others in the meantime."""
-    for kept in root.glob('*/incomplete/*.json'):
-        path, payload = workspace.runs_dir / kept.stem / 'lecture_notes.candidate.json', attempt_record(kept)
-        before = _before(workspace, kept.stem, payload)
-        if before and path.is_file() and _same(attempt_record(path), json.loads(before.read_text())):
-            atomic_json_write(path, payload)

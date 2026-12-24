@@ -15,6 +15,7 @@ import uuid
 import zipfile
 from contextlib import contextmanager, ExitStack
 from copy import deepcopy
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 from unicodedata import bidirectional
@@ -2106,13 +2107,40 @@ def publication_history(workspace: Workspace, course_code: str | None = None) ->
     return result
 
 
-def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
+def _backup(workspace: Workspace, backup_id: str) -> tuple[dict[str, Any], Path]:
     matches = [item for item in publication_history(workspace) if item.get("backup_id") == backup_id]
     if len(matches) != 1:
         raise PublicationError("BACKUP_GONE: Questa copia non è più nell’elenco: aggiorna la pagina. Il Word è rimasto com’era.")
-    metadata = matches[0]; source = Path(metadata["path"]); target = Path(metadata["source"])
+    metadata = matches[0]; source = Path(metadata["path"])
     if not source.is_file() or file_sha256(source) != metadata["sha256"]:
         raise PublicationError("BACKUP_GONE: Questa copia non c’è più o è rovinata: scegline un’altra. Il Word è rimasto com’era.")
+    return metadata, source
+
+
+def copy_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
+    """A Word to read before choosing: whatever is written in it, the backup stays as it was."""
+    metadata, source = _backup(workspace, backup_id)
+    made = datetime.strptime(metadata["created_at"], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc).astimezone()
+    folder = workspace.root / "previews"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    name, number = f'{metadata["course"]} {made:%Y-%m-%d %H.%M.%S}', 1
+    target = folder / f"{name}.docx"
+    while target.exists() and file_sha256(target) != metadata["sha256"]:  # The student wrote in that one.
+        number += 1
+        target = folder / f"{name} ({number}).docx"
+    if not target.exists():
+        temporary = temporary_beside(target)
+        try:
+            shutil.copy2(source, temporary)
+            replace_file(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return {"status": "COPIED", "backup_id": backup_id, "output": str(target)}
+
+
+def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
+    metadata, source = _backup(workspace, backup_id)
+    target = Path(metadata["source"])
     from .workflow import settle_database
     settle_database(workspace.database_path)
     if not target.is_file():  # The course may have its Word elsewhere since then.

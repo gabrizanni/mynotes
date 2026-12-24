@@ -580,7 +580,8 @@ final class CaptureEngine: NSObject {
                                               microphonePermission: microphonePermission(), title: title, detail: detail,
                                               currentSession: current, sessions: sessions.sorted { $0.actualStart > $1.actualStart },
                                               scheduleIssues: scheduleIssues.isEmpty ? nil : scheduleIssues,
-                                              blockedEvents: blockedEvents.isEmpty ? nil : blockedEvents),
+                                              blockedEvents: blockedEvents.isEmpty ? nil : blockedEvents,
+                                              waitingSession: isRecording ? nil : waitingSession),
                                  to: directory.appendingPathComponent("runtime.json"))
         } catch { fputs("Capture state write failed: \(error.localizedDescription)\n", stderr) }
     }

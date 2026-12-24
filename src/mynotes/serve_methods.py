@@ -289,7 +289,7 @@ METHODS: tuple[Method, ...] = (
            summary="Saved notes job progress."),
     Method("notes.history", "fast", ("history",), (P("course"),), summary="Restorable cumulative-Word backups."),
     Method("notes.undo", "slow", ("undo",), (P("course", required=True),), summary="Undo the last course update."),
-    Method("notes.restore", "slow", ("restore",), (P("backupId", required=True),), summary="Restore one backup."),
+    Method("notes.restore", "slow", ("restore",), (P("backupId", required=True), P("copy", "--copy", "bool")), summary="Restore one backup; with `copy`, only a separate file to read."),
     Method("notes.publish", "job", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")),
            summary="Publish a validated Word candidate into the course handout (renders with LibreOffice)."),
     Method("lesson.process", "job", ("lesson", "process"), (P("lectureId", required=True), P("audio", "--audio"),

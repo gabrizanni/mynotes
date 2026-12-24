@@ -137,8 +137,11 @@ def add_lesson(store, payload: dict) -> dict:
         event = capture.normalize_event(raw, courses, "special")
         if capture.timestamp(event["startsAt"]) <= datetime.now(UTC):
             raise capture.CaptureError("Scegli un orario futuro. Per registrare subito usa «Registra ora».")
-        events = store.source_events()
-        if event["courseCode"] is not None and any((e["courseCode"], e["lessonNumber"]) == (event["courseCode"], event["lessonNumber"]) for e in events):
+        from .lesson_registry import removed_events
+        events, removed = store.source_events(), removed_events(store.workspace)
+        # The numbers of today, not of the calendar: a lesson removed or renumbered here left its own free.
+        if event["courseCode"] is not None and any((e["courseCode"], e["lessonNumber"]) == (event["courseCode"], event["lessonNumber"])
+                                                   for e in store.schedule()["events"] if e["id"] not in removed):
             raise capture.CaptureError("Questo corso ha già una lezione con questo numero: scegline un altro.")
         store.save_schedule(events + [event], config)
         store.save_config(config)
@@ -201,9 +204,12 @@ def dashboard(store) -> dict:
                 source['summary'] = {**source['summary'],
                     'recognizedCourses': len({e['courseCode'] for e in selected if e.get('courseCode')}),
                     'pending': sum(e.get('courseCode') is None for e in selected)}
+        runtime = state["runtime"]
+        if config["paused"] and ((runtime.get("waitingSession") or {}).get("event") or {}).get("sourceID") != "manual":
+            runtime = {**runtime, "waitingSession": None}  # Paused, a lesson of the calendar is not tried again.
         courses = [{"code": c["code"], "name": c["name"], "contextPending": c.get("context_setup") == "pending"} for c in store.workspace.configuration_store().load()["courses"]]
         return {"schemaVersion": 1, "configured": store.config_path.exists(), "enabled": config["enabled"], "paused": config["paused"],
-                "running": state["running"], "processCheck": state["processCheck"], "runtime": state["runtime"],
+                "running": state["running"], "processCheck": state["processCheck"], "runtime": runtime,
                 "sources": sources, "events": events, "courses": courses, "responses": responses,
                 **{key: config[key] for key in ("refreshHours", "recordBeforeSeconds", "recordAfterSeconds", "outputDirectory")},
                 "standaloneSupported": capture.standalone_supported(store), "calendarRecordingsSupported": capture.calendar_recordings_supported(store)}

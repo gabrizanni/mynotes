@@ -11,6 +11,7 @@ export const capture: Messages["capture"] = {
   saved: (duration: string) => `Salvata · ${duration}`,
   transcribe: "Trascrivi",
   micBlocked: "Microfono bloccato",
+  micWaiting: "Aspetto il microfono",
   failed: "Registrazione non riuscita",
   fix: "Risolvi",
   details: "Dettagli",

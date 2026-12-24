@@ -41,6 +41,15 @@ describe("a lesson the recorder missed", () => {
     expect(model.needsYou.map((need) => need.reason)).not.toContain("recordingMissed");
   });
 
+  it("shows the text the student added instead, and asks for nothing", async () => {
+    const missed = addedLater("MISSED", null);
+    const library = Object.entries(missed).find(([key]) => key.startsWith("library.list"))?.[1] as { data: { lessons: Array<Record<string, unknown>> } };
+    for (const lesson of library.data.lessons) if (lesson.course === "STAT" && lesson.number === 7) lesson.transcript_ids = ["t7"];
+    const model = await modelFor("generate", AFTER, { fixtures: { ...missed, "job.list": { jobs: [] } } });
+    expect(model.lessons.find((lesson) => lesson.lessonNumber === 7)?.chip).toEqual({ kind: "transcription", status: "COMPLETED" });
+    expect(model.needsYou.map((need) => need.reason)).not.toContain("recordingMissed");
+  });
+
   it("still asks while it has none, or only what a failed recording saved", async () => {
     expect(await seen("MISSED", null)).toEqual({ chip: { kind: "recording", status: "MISSED" }, needs: ["recordingMissed"] });
     expect(await seen("FAILED", { origin: "MyNotes" })).toEqual({ chip: { kind: "recording", status: "FAILED" }, needs: ["recordingFailed"] });

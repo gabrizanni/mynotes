@@ -158,10 +158,11 @@ export function libraryActions(ctx: SliceContext<"library">) {
         await ctx.rpc.call(out ? "library.excludeAudio" : "library.restoreAudio", { recordingId });
         await refresh();
       }),
-    /** The lesson was marked as cancelled, or as not recorded, and it is not. */
-    takeBack: (registryId: string, mark: "cancelled" | "notRecorded") =>
+    /** Mark a lesson as cancelled, or as not recorded, or take the mark back. Nothing it has is touched. */
+    markLesson: (registryId: string, mark: "cancelled" | "notRecorded", on: boolean) =>
       attempt(async () => {
-        await ctx.rpc.call("library.editLesson", { edit: { action: mark === "cancelled" ? "uncancelled" : "recorded", id: registryId } });
+        const action = mark === "cancelled" ? (on ? "cancelled" : "uncancelled") : on ? "not-recorded" : "recorded";
+        await ctx.rpc.call("library.editLesson", { edit: { action, id: registryId } });
         await refresh();
       }),
     /**

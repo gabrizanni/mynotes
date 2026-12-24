@@ -66,7 +66,7 @@
 - Closing the window leaves the app in the tray. Quitting during a job asks: "A notes job is running. Quit anyway? Progress is saved."
 
 **Today**
-- **Hero:** a light feature panel (deeper cream, hairline, coral bookmark) showing the next lesson, its time, course and recorder chip, plus **one** primary action chosen in this order: live recording (Stop), blocking error (Fix), `AWAITING_APPROVAL` (Review), a transcribed lesson without notes (Generate notes), otherwise Record now.
+- **Hero:** a light feature panel (deeper cream, hairline, coral bookmark) showing the next lesson, its time, course and recorder chip, plus **one** primary action chosen in this order: live recording (Stop), a recording that waits for its microphone (Stop, "Waiting for the microphone"; a denied permission comes first), blocking error (Fix), `AWAITING_APPROVAL` (Review), a transcribed lesson without notes (Generate notes), otherwise Record now.
 - **Below the hero:** "Needs you" (up to 5 rows, "See all" goes to Activity), a timeline of today's lessons, and the Finish-setup card.
 - **Empty state:** "No lessons today. [Import a recording]".
 
@@ -75,7 +75,7 @@
 - **List:** cards showing name, next lesson and "Notes updated 2 days ago · Lesson 6".
 - **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons"; lessons without a number or with files still to confirm are left out, and the page says so. Each row opens its own lesson by registry id, so two lessons with one number stay apart.
 - **Notes tab, course notes card:** Open in Word, Show in folder, History, Undo last update.
-  - History is a drawer listing `history CODE`; Restore runs `restore ID` after a confirmation.
+  - History is a drawer listing `history CODE`. Each copy opens to be read (`restore ID --copy`: a file apart, never the saved copy itself); Restore runs `restore ID` after a confirmation.
   - Undo ("Undo this update…", never just "Cancel") asks first: the Word goes back to how it was, today's Word stays in History, putting the notes back costs nothing, and a Word that held nothing else leaves the folder. It runs `undo CODE`. Afterwards every page says so, with "Put back in the Word".
   - A Word that was deleted or moved: when the engine can (`can_restore_word`), "Put the Word back…" (`course.restoreWord`) wherever the Word would open. Writing the notes again is never offered for this.
 - **Notes tab, notebook card:** Open notebook, plus a NOTA AI tip.
@@ -85,16 +85,16 @@
 - **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`: by lesson number, `materials` and `personal_notes`). When the folder has more than one notebook or notes folder the preview asks which, and Connect sends the answer; "Folder connected" appears only for `LINKED`.
 
 **Lesson detail**
-- **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Add audio or transcript, Remove or Delete). Edit changes the title, the day, the course and the number, also after they were given.
+- **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Add audio or transcript, Remove or Delete). Edit changes the title, the day, the start time, the course and the number, also after they were given.
 - **Main column, audio player:** play, ±15 s, speed 1×/1.5×/2×, and keys Space/←/→. Alternative recordings are listed with "Use for transcription".
 - **Main column, transcript:** ⌘F search with match count and ↑/↓, timestamps that seek the audio, and "Open full TXT".
 - **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (the slides and files gathered for the lesson), and recording metadata. With notes in the Word it always offers Open in Word and "Write from scratch…".
 - **One state:** what the engine says is in the Word stays said, whatever a later attempt did. An attempt whose reason is over (the transcript came since) is not shown.
 - **Delete:** only a lesson added by hand with no files and no notes (`inventory`, then `delete`). Any other is removed, that is hidden.
-- **Removed:** "Remove lesson" offers Undo in its notice. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
+- **Removed:** "Remove lesson" offers Undo in its notice, which also says where to find it later; a lesson with the same number can be made again. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
 - **File names:** saving asks which files to rename only when the title or the number changed.
-- **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe". Audio only in the cloud → "Download" in place of the player (`library.download`). Audio file missing → its name and "Find the file" (`library.relink`); a file that is another audio, or outside the recordings folder, is refused, and a copy of it can be added. Every recording left out → "Use again" in place of Transcribe. A refused transcription says why in the engine's words, with the way out. A TXT the engine can't name (no lesson number, or a shared one) → "Open full TXT" and "Add the number".
-- **Cancelled or not recorded:** the page says that MyNotes does not transcribe the lesson meanwhile, and one button takes the mark back ("It took place", "It was recorded").
+- **States:** no audio → drop zone, "I already have the transcript", and the slides alone are said not to be enough. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe". Audio only in the cloud → "Download" in place of the player (`library.download`). Audio file missing → its name and "Find the file" (`library.relink`); a file that is another audio, or outside the recordings folder, is refused with its reason, and a copy of it can be added; the transcript of an audio found again counts at once. Every recording left out → "Use again" in place of Transcribe. A refused transcription says why in the engine's words, with the way out. A TXT the engine can't name (no lesson number, or a shared one) → "Open full TXT" and "Add the number".
+- **Cancelled or not recorded:** the page says that MyNotes does not transcribe the lesson meanwhile, and one button takes the mark back ("It took place", "It was recorded"). A lesson without audio gets either mark from the ⋯ menu, with Undo in the notice. "Missed" is only for a past lesson with neither audio nor text.
 - **Lesson transcripts (⋯ menu):** which text the notes are written from, "Use this one", "Move…" to another lesson, and "Join them into one text" in the order they were said. The parts are kept.
 - **Lesson audio (⋯ menu):** leave a recording out or use it again, move it to another lesson or back to the files to sort (the page shows first what goes with it: `move-audio` with a preview), or add one MyNotes already has. No file is moved or deleted. Two recordings that are parts of one lesson: "They are parts: transcribe all".
 - **Files to confirm:** after a new number over existing files the engine writes no notes (`revision_required`). The page says which number it had and asks for the right transcript, or recording when there is no transcript (`review-sources`); Generate comes back after that. A lesson whose number another one had, still to confirm, links to that one.
@@ -150,7 +150,7 @@
 | Status | Copy | Fix |
 |---|---|---|
 | COMPLETED | "Lesson 3 is in your course notes." | Open in Word (Undo appears in the toast) |
-| COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list |
+| COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list · Undo |
 | the same, with `lesson_not_written` | "5 of 13 lessons written." and which are missing | Write the other 8… (asks first) |
 | `incomplete` (notes that stop before the end) | the engine's reason; never "ready": the lesson's chip says "Notes incomplete" | Write from scratch… (those lessons only, asks first) · Open in Word |
 | `stop: lesson_incomplete` | the course Word keeps the fuller notes of before, the part is in the lesson's own Word | Write from scratch… · Open the new notes |
@@ -187,6 +187,7 @@
 | Upcoming (≤5 min) | "Statistics in 3 min" · Skip |
 | Starting (PENDING) | Spinner, "Starting…" |
 | Recording | Red dot + "REC", mm:ss from `currentSession.actualStart`, 5 level bars (only with a real level feed; otherwise no bars), Stop |
+| Waiting (`waitingSession`) | "Waiting for the microphone", Stop: the recorder tries again by itself until the lesson ends |
 | Saving (exporting) | "Saving audio…" |
 | Saved | "Saved · 1:24:10 ✓" · Transcribe, collapses after 4 s |
 | Problem | "Microphone blocked · Fix" / "Recording failed · Details" |

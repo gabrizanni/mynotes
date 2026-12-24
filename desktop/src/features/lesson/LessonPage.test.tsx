@@ -254,13 +254,20 @@ describe("what the page shows for the files a lesson has", () => {
     expect(sent("library.relink")).toEqual([{ recordingId: "rstat07aa71c2", path }]);
   });
 
-  it("offers a copy of a file that cannot take the place of the lost one", async () => {
-    const { app, user, sent } = await openEdited("STAT-L07", moved(true));
+  it.each([
+    ["OUTSIDE_COLLECTION", /^Statistics\.m4a isn't in the recordings folder/],
+    ["OTHER_AUDIO", /^Statistics\.m4a isn't the audio this lesson had/],
+    ["REFUSED", /^Statistics\.m4a can't take its place.*recordings folder/],
+  ])("offers a copy of a file that cannot take the place of the lost one (%s)", async (code, words) => {
+    const refuse = () => {
+      throw new RpcError("library.relink", RpcCode.CliError, "Scegli un altro file", { exitCode: 2, code });
+    };
+    const { app, user, sent } = await openEdited("STAT-L07", moved(true), { answers: { "library.relink": refuse } });
     const card = screen.getByRole("region", { name: "The audio file is missing" });
     expect(card.textContent).toMatch(/The transcript and the notes don't need it/);
     choosing("/elsewhere/Statistics.m4a");
     await user.click(within(card).getByRole("button", { name: "Find the file" }));
-    expect((await within(card).findByText(/^Statistics\.m4a can't take its place/)).textContent).toMatch(/recordings folder/);
+    expect(await within(card).findByText(words)).toBeTruthy();
     expect(sent("library.importAudio")).toEqual([]);
     await user.click(within(card).getByRole("button", { name: "Add a copy" }));
     await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Statistics.m4a is linked."));
@@ -675,6 +682,47 @@ describe("audio that has no transcript", () => {
     await user.click(within(card).getByRole("button", { name: "It took place" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "This lesson is marked as cancelled" })).toBeNull());
     expect(sent("library.editLesson")).toMatchObject([{ edit: { action: "uncancelled" } }]);
+  });
+
+  describe("a past lesson without audio", () => {
+    const empty = (change: Partial<LibraryLesson> = {}) => ({ lesson }: LibraryEdit) => void Object.assign(lesson("STAT", 7), { recording_ids: [], transcript_ids: [], in_course_word: false, notes_updated_at: null, course_word: null, date: "2026-11-20T09:00:00Z", event_ids: [], ...change });
+
+    it("marked as not recorded says what the notes need, takes the text, and takes the mark back", async () => {
+      const { user, sent } = await openEdited("STAT-L07", empty({ not_recorded: true }));
+      const card = screen.getByRole("region", { name: "This lesson is marked as not recorded" });
+      expect(card.textContent).toMatch(/There is nothing to transcribe/);
+      expect(screen.getByText(/the slides alone aren't enough/)).toBeTruthy();
+      expect(screen.queryByText("Missed")).toBeNull();
+      vi.mocked(pickFiles).mockResolvedValueOnce(["/downloads/Lezione 7.txt"]);
+      await user.click(screen.getByRole("button", { name: "I already have the transcript" }));
+      await waitFor(() => expect(sent("library.importTranscript")).toMatchObject([{ path: "/downloads/Lezione 7.txt", course: "STAT", lesson: 7 }]));
+    });
+
+    it("can be marked from the menu, and the notice undoes it", async () => {
+      const { app, user, sent } = await openEdited("STAT-L07", empty());
+      const choose = async (name: string) => {
+        await user.click(screen.getByRole("button", { name: "Lesson actions" }));
+        await user.click(screen.getByRole("menuitem", { name }));
+      };
+      await choose("Mark as not recorded");
+      expect(await screen.findByRole("region", { name: "This lesson is marked as not recorded" })).toBeTruthy();
+      act(() => app.store.getState().ui.toasts.at(-1)?.action?.run());
+      await waitFor(() => expect(screen.queryByRole("region", { name: "This lesson is marked as not recorded" })).toBeNull());
+      await choose("Mark as cancelled");
+      await user.click(within(await screen.findByRole("region", { name: "This lesson is marked as cancelled" })).getByRole("button", { name: "It took place" }));
+      await waitFor(() => expect(sent("library.editLesson").map((params) => (params as { edit: { action: string } }).edit.action)).toEqual(["not-recorded", "recorded", "cancelled", "uncancelled"]));
+    });
+
+    it("cannot be called not recorded before it ends, nor cancelled once it has something", async () => {
+      const ahead = await openEdited("STAT-L07", empty({ date: "2027-01-20T09:00:00Z" }));
+      await ahead.user.click(screen.getByRole("button", { name: "Lesson actions" }));
+      expect(screen.getByRole("menuitem", { name: "Mark as cancelled" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Mark as not recorded" })).toBeNull();
+      cleanup();
+      const full = await openEdited("STAT-L07", () => undefined);
+      await full.user.click(screen.getByRole("button", { name: "Lesson actions" }));
+      expect(screen.queryByRole("menuitem", { name: /^Mark as/ })).toBeNull();
+    });
   });
 
   it("lets a cancelled lesson with a transcript have its notes", async () => {

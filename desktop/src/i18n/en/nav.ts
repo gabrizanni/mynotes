@@ -12,6 +12,8 @@ export const nav = {
   recorderNext: (course: string, time: string) => `Next: ${course} ${time}`,
   recorderLive: (elapsed: string) => `Recording · ${elapsed}`,
   recorderSaving: "Saving audio…",
+  recorderWaiting: "Waiting for the microphone",
+  recorderStopped: "Stopped. What was recorded so far is being saved.",
   recorderOff: "Recorder off",
   recorderIdle: "No lessons coming up",
   recorderProblem: "Recorder needs you",

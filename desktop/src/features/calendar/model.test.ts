@@ -248,6 +248,17 @@ describe("lessons from the dashboard", () => {
     expect(lessons.find((lesson) => lesson.id === "uni-timetable:STAT-L07")?.recording.status).toBe(status);
   });
 
+  it.each([
+    ["has its text", { transcript_ids: ["t7"] }, "COMPLETED"],
+    ["is marked as not recorded", { not_recorded: true }, undefined],
+  ])("does not call missed a lesson that %s", async (_name, change, transcription) => {
+    const fixtures = addedLater(null, null);
+    const library = Object.entries(fixtures).find(([key]) => key.startsWith("library.list"))?.[1] as { data: { lessons: Array<Record<string, unknown>> } };
+    for (const lesson of library.data.lessons) if (lesson.course === "STAT" && lesson.number === 7) Object.assign(lesson, change);
+    const lesson = (await lessonsFor("generate", { fixtures })).find((row) => row.id === "uni-timetable:STAT-L07");
+    expect([lesson?.recording.status, lesson?.transcription?.status]).toEqual(["NONE", transcription]);
+  });
+
   it("flags clashes, a course to pick and local edits", async () => {
     const lessons = await lessonsFor("workspace");
     const clash = lessons.filter((lesson) => lesson.clash).map((lesson) => lesson.id);

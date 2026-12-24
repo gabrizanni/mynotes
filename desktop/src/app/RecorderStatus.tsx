@@ -3,6 +3,7 @@ import { Mic, MicOff } from "lucide-react";
 import { Icon } from "../components";
 import { cx } from "../design/cx";
 import { useI18n } from "../i18n";
+import { liveRecording } from "../rpc/recorder";
 import { routeToHash, useAppState } from "../state";
 import styles from "./Shell.module.css";
 import { useNow } from "./useNow";
@@ -16,7 +17,8 @@ export function RecorderStatus() {
   if (!dashboard) return null;
 
   const runtime = dashboard.runtime;
-  const live = dashboard.running === true && runtime.recording === true ? runtime.currentSession : null;
+  const underWay = liveRecording(dashboard);
+  const live = underWay && !underWay.waiting ? underWay.session : null;
   const blocked = runtime.microphonePermission === "DENIED" || runtime.microphonePermission === "RESTRICTED" || (dashboard.enabled && dashboard.running === false);
   let content;
   if (live?.actualStart) {
@@ -32,6 +34,20 @@ export function RecorderStatus() {
       <>
         <Icon icon={MicOff} size={20} className={styles.statusProblem} />
         <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderProblem}</span>
+      </>
+    );
+  } else if (blocked) {
+    content = (
+      <>
+        <Icon icon={MicOff} size={20} className={styles.statusProblem} />
+        <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderProblem}</span>
+      </>
+    );
+  } else if (underWay) {
+    content = (
+      <>
+        <Icon icon={MicOff} size={20} className={styles.statusProblem} />
+        <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderWaiting}</span>
       </>
     );
   } else if (runtime.exporting) {
