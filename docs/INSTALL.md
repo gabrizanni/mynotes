@@ -20,7 +20,7 @@ You do not need Python, Homebrew or Xcode.
 ## First installation
 
 1. Download the `.dmg` from [Releases](https://github.com/gabrizanni/mynotes/releases).
-2. Open it and drag **MyNotes Desktop** into **Applications**.
+2. Open it and drag **MyNotes** into **Applications**.
 3. Open it from there. If macOS blocks it, see below.
 4. Choose the language and the assistant. **Continue** starts the download; keep answering while
    it goes on. MyNotes installs its private Python, the recorder, the speech model and
@@ -48,7 +48,7 @@ itself, so you know it works from the first answer. The assistant can be changed
 ## Update from 0.4
 
 1. Finish any recording and quit the old MyNotes.
-2. Drag the new **MyNotes Desktop** into **Applications** and open it.
+2. Drag the new **MyNotes** into **Applications** and open it.
 3. It says which version it found and which one it needs. Press **Update now** and leave the
    window open.
 

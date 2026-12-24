@@ -1,6 +1,6 @@
 name: Desktop
 
-# MyNotes Desktop (desktop/): checks, Rust, unsigned bundles for the three systems and a real-app
+# The MyNotes app (desktop/): checks, Rust, unsigned bundles for the three systems and a real-app
 # smoke test on Linux. Every action is pinned by commit SHA (tag in the trailing comment).
 
 on:

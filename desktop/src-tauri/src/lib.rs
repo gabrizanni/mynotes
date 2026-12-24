@@ -1,4 +1,4 @@
-//! MyNotes Desktop: the Tauri shell around the local MyNotes backend.
+//! MyNotes: the Tauri shell around the local MyNotes backend.
 //!
 //! Module map:
 //! - `backend::protocol`: JSON-RPC line framing and message types (pure, tested);
@@ -156,7 +156,7 @@ pub fn run() {
             commands::ui_language,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building MyNotes Desktop");
+        .expect("error while building MyNotes");
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {

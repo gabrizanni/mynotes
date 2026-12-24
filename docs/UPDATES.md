@@ -111,7 +111,7 @@ Recorder
   that is still being written. It used to ask you to wait and try again for 90 seconds.
 
 Apps
-- One app, **MyNotes Desktop** (`desktop/`), does everything with buttons and without a Terminal:
+- One app, **MyNotes** (`desktop/`), does everything with buttons and without a Terminal:
   courses, calendar, recordings, transcripts beside the audio, notes, and the history of the
   course Word. English and Italian. It takes the place of the Mac app of 0.4.
 - The DMG carries the whole engine. On the first start the app installs what is missing; over a

@@ -38,12 +38,12 @@ describe("Copy report redaction", () => {
     const report = buildReport({
       doctor: { ready: false, checks: { word: { status: "missing", action: `Install it in ${SAMPLE_HOME}` }, installation: { status: "ready" } } },
       dashboard: null,
-      appVersion: "0.1.0",
+      appVersion: "0.5.0",
       platform: "linux",
       now: new Date("2026-11-26T09:42:00Z"),
     });
     const parsed = JSON.parse(report) as { app: { version: string }; doctor: { checks: { word: { action: string } } } };
-    expect(parsed.app.version).toBe("0.1.0");
+    expect(parsed.app.version).toBe("0.5.0");
     expect(parsed.doctor.checks.word.action).toBe("Install it in ~/Documents/MyNotes");
     expect(report).not.toContain("student");
   });

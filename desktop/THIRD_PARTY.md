@@ -1,4 +1,4 @@
-# Third-party packages in MyNotes Desktop
+# Third-party packages in the MyNotes app
 
 <!-- package-lock.json 09a560f5f59fe5095579a1e27a815b92577c2466a7cb4ffa338761548cf873e2, Cargo.lock 2d4c8a6b2af24523141a5b3bba396273455c55576c52a543020c88f246e26414 -->
 

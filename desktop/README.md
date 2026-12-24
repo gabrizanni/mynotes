@@ -1,4 +1,4 @@
-# MyNotes Desktop
+# The MyNotes app (`desktop/`)
 
 A calm, button-driven window for MyNotes: record lectures, transcribe them on this computer and
 grow one Word handout per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
