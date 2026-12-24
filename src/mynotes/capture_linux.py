@@ -41,6 +41,7 @@ from .workspace import Workspace
 
 UNIT_NAME = "mynotes-capture.service"
 CAPABILITIES = ("standalone-recordings-v1", "calendar-recordings-v1")
+FAILED_TITLE = "Recording failed"  # The app looks for these words, the same on the three systems, and says it in its own.
 SAMPLE_RATE = 48_000
 CHANNELS = 1
 SAMPLE_WIDTH = 2
@@ -603,7 +604,7 @@ class Worker:
                 if lost["sourceID"] == "manual":
                     self.waiting = lost
                 self.stop(now, "Microphone recording interrupted", interrupt=True)
-                self.announce("La registrazione si è interrotta", "Il microfono non risponde: riprovo fino alla fine della lezione.")
+                self.announce(FAILED_TITLE, "Il microfono non risponde: riprovo fino alla fine della lezione.")
             elif now >= timestamp(self.current["event"]["stopAt"]):
                 self.stop(now, "Scheduled end")
         if valid and not self.config["enabled"] and self.current is None and not self.exports:
@@ -810,7 +811,7 @@ class Worker:
             # The installer holds the lease only briefly; retry once it is released.
             if not isinstance(error, CaptureBusyError):
                 self.retry_at[item["id"]] = now + RETRY_AFTER
-            self.announce("La registrazione non è partita", said(error))
+            self.announce(FAILED_TITLE, said(error))
 
     def _stopped(self, item: Lesson) -> bool:
         attempts = [s for s in self.sessions.values() if s["event"]["id"] == item["id"]]
