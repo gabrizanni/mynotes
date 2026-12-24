@@ -1,5 +1,6 @@
 import type { Messages } from "../en";
 import { plural } from "../plural";
+import { to } from "./to";
 
 /** "Lezione 7", "Lezioni 5–7", "Lezioni 3, 5 e 7". */
 function lessonsLabel(numbers: readonly number[]): string {
@@ -19,6 +20,7 @@ export const lesson: Messages["lesson"] = {
   openFullText: "Apri il TXT completo",
   lessonsLabel,
   notFound: "Questa lezione non è nella tua raccolta.",
+  onlyNotes: "Gli appunti di questa lezione sono nel Word del corso.",
   notFoundAction: "Apri la Raccolta",
   loadError: "La lezione non si è caricata. I tuoi file sono al sicuro.",
   statusLabel: "Stato della lezione",
@@ -48,12 +50,13 @@ export const lesson: Messages["lesson"] = {
     copying: (name: string) => `Copia di ${name}…`,
     linked: (name: string) => `${name} è collegato.`,
     already: (name: string) => `${name} è già collegato a questa lezione.`,
-    elsewhere: (name: string, lesson: string) => `${name} appartiene già a ${lesson}. Vuoi spostarlo in questa lezione, con la sua trascrizione?`,
-    elsewhereRemoved: (name: string, lesson: string) => `${name} appartiene a ${lesson}, che hai rimosso. Vuoi spostarlo in questa lezione, con la sua trascrizione?`,
+    elsewhere: (name: string, lesson: string) => `${name} appartiene già ${to(lesson)}. Vuoi spostarlo in questa lezione, con la sua trascrizione?`,
+    elsewhereRemoved: (name: string, lesson: string) => `${name} appartiene ${to(lesson)}, che hai rimosso. Vuoi spostarlo in questa lezione, con la sua trascrizione?`,
     move: "Sposta qui",
     moveError: "La registrazione non è stata spostata: è ancora dov'era. Se è in corso la trascrizione, attendi che finisca e riprova.",
     notAudio: "MyNotes non può leggere quel file come audio. Scegli un file M4A, MP3, WAV o CAF.",
-    error: "La registrazione non è stata collegata. Il tuo file è intatto. Controlla che sia scaricato; se l'hai appena salvato, attendi due minuti e riprova.",
+    error: "La registrazione non è stata collegata. Il tuo file è intatto. Riprova.",
+    refused: (name: string, why: string) => `${name} non è stato collegato. ${why}`,
   },
   remove: {
     title: "Rimuovere questa lezione?",
@@ -132,6 +135,7 @@ export const lesson: Messages["lesson"] = {
     truncated: "Questa è la prima parte di una trascrizione lunga. Apri il testo completo per leggerla tutta.",
   },
   states: {
+    onlyNotesBody: "Qui non ci sono audio né trascrizione, e non servono. Se hai la registrazione, puoi aggiungerla dal menu della lezione.",
     noAudioTitle: "Aggiungi la registrazione della lezione",
     noAudioBody: "Trascina un file audio. MyNotes ne conserva una copia; il tuo file resta dov'è.",
     transcribingTitle: "Trascrizione su questo computer",
@@ -212,7 +216,7 @@ export const lesson: Messages["lesson"] = {
     contextLessons: "Altre lezioni come contesto",
     contextLessonsHint: "Numeri di lezione, per esempio 4, 5.",
     contextLessonsError: "Usa i numeri di lezione, come 4, 5.",
-    provider: (assistant: string) => `Invia la trascrizione e le slide scelte a ${assistant}.`,
+    provider: (assistant: string) => `Invia la trascrizione e le slide scelte ${to(assistant)}.`,
     start: "Crea gli appunti",
     startError: "Gli appunti non sono partiti. Riprova.",
     needsNumber: "Questa lezione non ha ancora un numero. Aggiungilo in Modifica lezione, poi genera gli appunti.",
@@ -245,7 +249,7 @@ export const lesson: Messages["lesson"] = {
     generateWhenReadyHint: "Gli appunti partono a trascrizione finita.",
     transcribing: "Trascrizione in corso. Gli appunti partono dopo.",
     pausedQuota: (assistant: string) => `Hai raggiunto il limite di utilizzo di ${assistant}. Il lavoro è salvato.`,
-    pausedAuth: (assistant: string) => `Accesso a ${assistant} scaduto.`,
+    pausedAuth: (assistant: string) => `Accesso ${to(assistant)} scaduto.`,
     pausedAuthBody: "Accedi, poi riprendi. Il lavoro è salvato.",
     pausedNetwork: "Connessione persa. Il lavoro è salvato.",
     pausedSleep: "Il computer è andato in sospensione. Il lavoro è salvato.",

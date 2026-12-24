@@ -31,13 +31,13 @@ export function triggerLabel(t: Messages, view: SetupView): string {
 /** Setup details: stage, measured MB, data age, and the one fix when it stops. */
 export function SetupDetails() {
   const t = useT();
-  const { setup, record, startSetup } = useOnboarding();
+  const { setup, provider, startSetup } = useOnboarding();
   const s = t.onboarding.setup;
   const hasBytes = setup.bytesTotal !== null && setup.bytesTotal > 0 && setup.bytesDone !== null;
   return (
     <div className={styles.stack}>
       {setup.phase === "failed" && (
-        <Banner tone="danger" action={record.provider ? { label: s.retry, onSelect: () => void startSetup(record.provider ?? "claude") } : undefined}>
+        <Banner tone="danger" action={provider ? { label: s.retry, onSelect: () => void startSetup(provider) } : undefined}>
           {setup.error ? s.failedBody(setup.error) : s.failedGeneric}
         </Banner>
       )}

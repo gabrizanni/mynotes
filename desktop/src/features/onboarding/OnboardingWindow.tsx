@@ -47,7 +47,7 @@ function Segments({ step }: { step: StepId }) {
 /** "Almost there, finishing downloads": shown in place of a step that needs the backend. */
 function AlmostThere() {
   const t = useT();
-  const { setup, record, queue, retryQueue, startSetup, courseName } = useOnboarding();
+  const { setup, record, provider, queue, retryQueue, startSetup, courseName } = useOnboarding();
   const w = t.onboarding.wait;
   const labels = { goalLabel: (goal: keyof typeof t.onboarding.studies.goals) => t.onboarding.studies.goals[goal], goalsPrefix: t.onboarding.studies.goalsPrefix };
   const downloaded = setup.phase === "complete" || (setup.overallTotal !== null && setup.overallDone !== null && setup.overallDone >= setup.overallTotal);
@@ -71,7 +71,7 @@ function AlmostThere() {
   return (
     <StepLayout title={w.title} lede={w.lede} primary={null}>
       {setup.phase === "failed" && (
-        <Banner tone="danger" action={{ label: t.onboarding.setup.retry, onSelect: () => void startSetup(record.provider ?? "claude") }}>
+        <Banner tone="danger" action={{ label: t.onboarding.setup.retry, onSelect: () => void startSetup(provider ?? "claude") }}>
           {setup.error ? t.onboarding.setup.failedBody(setup.error) : t.onboarding.setup.failedGeneric}
         </Banner>
       )}

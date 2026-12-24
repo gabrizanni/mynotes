@@ -53,6 +53,12 @@ export const today: Messages["today"] = {
     timeClash: "Due lezioni si sovrappongono. Scegli quale registrare.",
     needsCourse: "Questa lezione non ha un corso.",
   },
+  notes: {
+    title: "Appunti",
+    writing: "MyNotes li sta scrivendo. Puoi continuare a lavorare.",
+    transcribing: "Prima la trascrizione, poi gli appunti.",
+    added: (relative: string) => `Nella dispensa del corso · ${relative}`,
+  },
   timeline: {
     title: "Lezioni di oggi",
     count: (n: number) => plural("it", n, { one: "1 lezione", other: `${n} lezioni` }),

@@ -55,7 +55,6 @@ export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
 
   let label: string;
   if (hero.mode === "live") label = t.today.hero.recordingNow;
-  else if (hero.mode === "none") label = t.today.hero.noneScheduled;
   else if (lesson && !hero.isToday) label = t.today.hero.nextOn(format.dayLong(lesson.start));
   else label = t.today.hero.nextLesson;
 
@@ -70,12 +69,15 @@ export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
   return (
     <section className={cx(styles.hero, "surface-inverse")} aria-labelledby={titleId}>
       <span className={styles.bookmark} aria-hidden="true" />
-      <div className={styles.heroTop}>
-        {/* Live: the pulsing chip says it all; a text label would repeat it. */}
-        {hero.mode !== "live" && <p className={styles.heroLabel}>{label}</p>}
-        {hero.mode === "live" && <span className="visually-hidden">{label}</span>}
-        {hero.mode !== "none" && <StatusChip kind={hero.recorderChip.kind} status={hero.recorderChip.status} />}
-      </div>
+      {/* Nothing scheduled: the title says it, there is no lesson to introduce. */}
+      {hero.mode !== "none" && (
+        <div className={styles.heroTop}>
+          {/* Live: the pulsing chip says it all; a text label would repeat it. */}
+          {hero.mode !== "live" && <p className={styles.heroLabel}>{label}</p>}
+          {hero.mode === "live" && <span className="visually-hidden">{label}</span>}
+          <StatusChip kind={hero.recorderChip.kind} status={hero.recorderChip.status} />
+        </div>
+      )}
       <div className={styles.heroMain}>
         <div>
           <h2 id={titleId} className={styles.heroTitle}>

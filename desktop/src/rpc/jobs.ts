@@ -98,6 +98,12 @@ function candidateOf(params: Bag, result: unknown): string | null {
   return text(params.candidate) ?? text(data?.candidate) ?? (isBag(data?.publication) ? text(data.publication.candidate) : null);
 }
 
+/** The course Word that has the notes of the run, once they are really in it. */
+function wordOf(result: unknown): string | null {
+  const publication = runData(result)?.publication;
+  return isBag(publication) && (publication.status === "PUBLISHED" || publication.status === "SKIPPED") ? text(publication.output) : null;
+}
+
 /** What each answer of `notes.publish` makes of the run that was waiting for it. */
 const RUN_AFTER_PUBLISH: Readonly<Record<string, string>> = {
   PUBLISHED: "COMPLETED",
@@ -153,6 +159,7 @@ export function toJob(record: JobRecord): Job {
     batchId: batchIdOf(params, record),
     exitCode: record.exitCode ?? null,
     candidate: candidateOf(params, record.result),
+    word: wordOf(record.result),
     result: jobOutcome(record.result),
   };
 }
@@ -163,9 +170,10 @@ export function startedJob(event: JobStarted, now: Date): Job {
 }
 
 /** The fields `job.finished` changes on a Job. */
-export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt"> & { batchId?: string; candidate?: string } {
+export function finishedFields(event: JobFinished, at: string): Pick<Job, "state" | "exitCode" | "result" | "finishedAt"> & { batchId?: string; candidate?: string; word?: string } {
   const batch = batchIdOf({}, event);
   const candidate = candidateOf({}, event.result);
+  const word = wordOf(event.result);
   return {
     state: jobState(event.state),
     exitCode: event.exitCode ?? null,
@@ -173,6 +181,7 @@ export function finishedFields(event: JobFinished, at: string): Pick<Job, "state
     finishedAt: at,
     ...(batch ? { batchId: batch } : {}),
     ...(candidate ? { candidate } : {}),
+    ...(word ? { word } : {}),
   };
 }
 

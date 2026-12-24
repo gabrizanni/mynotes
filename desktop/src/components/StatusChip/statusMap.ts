@@ -109,6 +109,7 @@ const check: Record<string, ChipSpec> = {
   optional: { tone: "neutral", icon: CircleDashed, label: (t) => t.check.optional },
   incompatible: { tone: "warning", icon: AlertTriangle, label: (t) => t.check.incompatible },
   login_required: { tone: "warning", icon: KeyRound, label: (t) => t.check.signIn },
+  unverified: { tone: "neutral", icon: CircleHelp, label: (t) => t.assistant.unchecked },
 };
 
 const tables: Record<ChipKind, Record<string, ChipSpec>> = { notes, transcription, recording, assistant, check };

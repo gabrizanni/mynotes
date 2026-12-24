@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { to } from "./to";
 
 export const settings: Messages["settings"] = {
   title: "Impostazioni",
@@ -30,6 +31,8 @@ export const settings: Messages["settings"] = {
     status: "Stato",
     signIn: "Accedi",
     byHand: (command: string) => `L'accesso si fa dal terminale: aprilo, scrivi ${command} e premi Invio. MyNotes non può controllarlo: lo vedi al primo messaggio.`,
+    answeredToday: (time: string) => `Ha risposto oggi alle ${time}`,
+    answeredOn: (day: string, time: string) => `Ultima risposta ${day} alle ${time}`,
     signingIn: "Completa l'accesso nel browser, poi verifica di nuovo.",
     checkAgain: "Verifica di nuovo",
     model: "Modello",
@@ -41,12 +44,12 @@ export const settings: Messages["settings"] = {
     modelsFailed: "Impossibile leggere i modelli. Controlla l'accesso e aggiorna.",
     depth: "Profondità di ragionamento",
     depthHint: "Più profondità è più lenta e può consumare più del tuo piano.",
-    depthDefault: "Predefinita",
+    depthOnly: "Questo modello ha solo questo livello. Per cambiarlo scegli un altro modello.",
     efforts: { minimal: "Minima", low: "Leggera", medium: "Standard", high: "Profonda", xhigh: "Molto profonda", max: "Massima" },
     separateNotes: "Usa un altro assistente per gli appunti",
     separateNotesBody: "La chat usa l'assistente sopra. Gli appunti usano questo.",
     notesTitle: "Per gli appunti",
-    privacy: (provider: string) => `Gli appunti inviano trascrizioni e slide a ${provider}. Valgono i suoi termini e costi.`,
+    privacy: (provider: string) => `Gli appunti inviano trascrizioni e slide ${to(provider)}. Valgono i suoi termini e costi.`,
     statusFailed: "Impossibile verificare l'assistente. Riprova.",
   },
   transcription: {
@@ -162,6 +165,7 @@ export const settings: Messages["settings"] = {
       word: "La resa del Word non è verificata.",
       capture: "La prova del microfono non è confermata.",
     },
+    agentUnverified: "MyNotes non può controllare l'accesso da sé: lo conferma la prima risposta.",
     fixes: {
       installation: "Apri la configurazione",
       agent: "Apri le impostazioni dell'assistente",

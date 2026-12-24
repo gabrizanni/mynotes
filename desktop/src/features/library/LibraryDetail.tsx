@@ -4,20 +4,15 @@ import { useId, useState } from "react";
 import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
-import { backendDate, fromRecorder } from "../../rpc/lessons";
+import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
 import { RestoreLesson } from "../lesson/RestoreLesson";
+import { useOpenFile } from "../lesson/useOpenFile";
 import type { LibraryItem } from "./model";
 import styles from "./Library.module.css";
 
 export function itemLabel(t: Messages, item: LibraryItem): string {
   if (item.courseName && item.lessonNumber) return t.common.courseLesson(item.courseName, item.lessonNumber);
   return item.title;
-}
-
-function fileName(path: string): string {
-  const name = path.split(/[\\/]/).pop() ?? path;
-  // Imported copies carry a unique suffix (`--a1b2c3`): hide it.
-  return name.replace(/--[0-9a-f]{6,}(?=\.[^.]+$)/i, "");
 }
 
 export interface LibraryDetailProps {
@@ -39,6 +34,9 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
 
   // Two lessons can have the same number, and so the same lecture id: the registry's is its own.
   const pageId = item.lessonId ?? item.lectureId;
+
+  const word = item.notes?.inWord ? item.notes.word : null;
+  const { openWord } = useOpenFile();
 
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const Sub = headingLevel === 2 ? "h3" : "h4";
@@ -81,6 +79,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
         <p className={styles.detailMeta}>{meta}</p>
         <div className={styles.detailChips}>
           {item.recordings.length > 0 || item.transcripts.length > 0 ? <StatusChip kind="transcription" status={item.transcription} /> : null}
+          {item.notes && <StatusChip kind={item.notes.chip.kind} status={item.notes.chip.status} />}
           {item.upcoming && <StatusChip kind="recording" status={item.upcoming} />}
           {item.unassigned && <StatusChip kind="recording" status="NEEDS_COURSE" />}
         </div>
@@ -110,59 +109,82 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
         </section>
       )}
 
-      <section className={styles.detailSection}>
-        <Sub className={styles.detailSubtitle}>{d.recordings}</Sub>
-        {item.recordings.length === 0 ? (
-          <p className={styles.detailBody}>{d.noRecordings}</p>
-        ) : (
-          <ul className={styles.files} role="list">
-            {item.recordings.map((recording) => (
-              <li key={recording.id} className={styles.file}>
-                <Icon icon={FileAudio} size={16} className={styles.fileIcon} />
-                <span className={styles.fileText}>
-                  <span className={styles.fileName}>{fileName(recording.path)}</span>
-                  <span className={styles.fileMeta}>
-                    {[
-                      fromRecorder(recording) ? t.library.row.recorded : t.library.row.imported,
-                      recording.duration ? format.clock(recording.duration) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {!item.onlyNotes && (
+        <>
+          <section className={styles.detailSection}>
+            <Sub className={styles.detailSubtitle}>{d.recordings}</Sub>
+            {item.recordings.length === 0 ? (
+              <p className={styles.detailBody}>{d.noRecordings}</p>
+            ) : (
+              <ul className={styles.files} role="list">
+                {item.recordings.map((recording) => (
+                  <li key={recording.id} className={styles.file}>
+                    <Icon icon={FileAudio} size={16} className={styles.fileIcon} />
+                    <span className={styles.fileText}>
+                      <span className={styles.fileName}>{recordingFile(recording)}</span>
+                      <span className={styles.fileMeta}>
+                        {[
+                          fromRecorder(recording) ? t.library.row.recorded : t.library.row.imported,
+                          recording.duration ? format.clock(recording.duration) : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
-      <section className={styles.detailSection}>
-        <Sub className={styles.detailSubtitle}>{d.transcripts}</Sub>
-        {item.transcripts.length === 0 ? (
-          <p className={styles.detailBody}>{d.noTranscripts}</p>
-        ) : (
-          <ul className={styles.files} role="list">
-            {item.transcripts.map((transcript) => {
-              const created = backendDate(transcript.created_at);
-              return (
-                <li key={transcript.id} className={styles.file}>
-                  <Icon icon={FileText} size={16} className={styles.fileIcon} />
-                  <span className={styles.fileText}>
-                    <span className={styles.fileName}>{fileName(transcript.path)}</span>
-                    {created && <span className={styles.fileMeta}>{d.created(format.dayShort(created))}</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+          <section className={styles.detailSection}>
+            <Sub className={styles.detailSubtitle}>{d.transcripts}</Sub>
+            {item.transcripts.length === 0 ? (
+              // Without a library folder there is no TXT to list, but the lesson page reads the text.
+              <p className={styles.detailBody}>{item.transcription !== "COMPLETED" ? d.noTranscripts : pageId ? d.transcribedInLesson : d.transcribed}</p>
+            ) : (
+              <ul className={styles.files} role="list">
+                {item.transcripts.map((transcript) => {
+                  const created = backendDate(transcript.created_at);
+                  return (
+                    <li key={transcript.id} className={styles.file}>
+                      <Icon icon={FileText} size={16} className={styles.fileIcon} />
+                      <span className={styles.fileText}>
+                        <span className={styles.fileName}>{recordingFile(transcript)}</span>
+                        {created && <span className={styles.fileMeta}>{d.created(format.dayShort(created))}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+
+      {item.notes?.inWord && (
+        <section className={styles.detailSection}>
+          <Sub className={styles.detailSubtitle}>{d.notes}</Sub>
+          <p className={styles.detailBody}>
+            {item.notes.word.missing
+              ? t.courses.notes.wordMissing
+              : item.notes.updatedAt
+                ? d.notesAdded(`${format.dayShort(item.notes.updatedAt)} · ${format.time(item.notes.updatedAt)}`)
+                : t.lesson.rail.notesReady}
+          </p>
+        </section>
+      )}
 
       {(transcribable.length > 0 || pageId) && (
         <div className={styles.detailActions}>
           {transcribable.length > 0 && !item.hidden && (
             <Button variant="outline" icon={AudioLines} loading={busy === "transcribe"} onClick={() => void transcribe()}>
               {d.transcribe}
+            </Button>
+          )}
+          {word?.path && (
+            <Button variant="soft" icon={FileText} onClick={() => openWord(word)}>
+              {t.courses.openInWord}
             </Button>
           )}
           {pageId && (

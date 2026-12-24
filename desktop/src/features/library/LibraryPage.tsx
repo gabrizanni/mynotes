@@ -21,6 +21,9 @@ const select = (state: AppState) => ({
   library: state.library.library,
   load: state.library.load,
   dashboard: state.capture.dashboard,
+  config: state.config.config,
+  jobsById: state.jobs.byId,
+  jobOrder: state.jobs.order,
   courses: state.capture.dashboard?.courses ?? state.config.config?.courses ?? null,
 });
 
@@ -39,11 +42,20 @@ function useWide(): boolean {
   return wide;
 }
 
+/** How far the lesson has come: its course, its recording, its transcript, then its notes. */
+function rowChip(item: LibraryItem) {
+  if (item.unassigned) return <StatusChip kind="recording" status="NEEDS_COURSE" />;
+  if (item.upcoming) return <StatusChip kind="recording" status={item.upcoming} />;
+  if (item.notes) return <StatusChip kind={item.notes.chip.kind} status={item.notes.chip.status} />;
+  return <StatusChip kind="transcription" status={item.transcription} />;
+}
+
 /** Library (UX-SPEC §3): search, filters, list and details, drag audio anywhere to import. */
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
-  const { library, load, dashboard, courses: rawCourses } = useAppState(select, shallowEqual);
+  const { library, load, dashboard, config, jobsById, jobOrder, courses: rawCourses } = useAppState(select, shallowEqual);
+  const jobs = useMemo(() => jobOrder.flatMap((id) => jobsById[id] ?? []), [jobOrder, jobsById]);
   const courses = useMemo(() => rawCourses ?? [], [rawCourses]);
   const wide = useWide();
   const now = useNow();
@@ -70,7 +82,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   };
   const dragging = usePathDrop(startImport, importing === null);
 
-  const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }, { dashboard, now }), [library, courses, q, course, unassigned, hidden, dashboard, now]);
+  const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }, { dashboard, now, config, jobs }), [library, courses, q, course, unassigned, hidden, dashboard, now, config, jobs]);
   // On a wide window the first item opens by itself, and then stays: a recording that arrives later
   // must not slip under a form the student is filling in.
   const shown = useRef<LibraryItem | null>(null);
@@ -169,7 +181,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <List>
           {model.items.map((item) => {
             const date = item.date ? format.dayShort(item.date) : t.library.row.dateUnknown;
-            const kind = item.recordings.length === 0 ? (item.transcripts.length > 0 ? t.library.row.transcriptOnly : t.library.row.noAudio) : item.imported ? t.library.row.imported : t.library.row.recorded;
+            const kind = item.onlyNotes ? t.library.row.onlyNotes : item.recordings.length === 0 ? (item.transcripts.length > 0 ? t.library.row.transcriptOnly : t.library.row.noAudio) : item.imported ? t.library.row.imported : t.library.row.recorded;
             const description = [date, item.duration ? format.minutes(item.duration) : null, kind].filter(Boolean).join(" · ");
             return (
               <li key={item.id}>
@@ -177,7 +189,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
                   title={itemLabel(t, item)}
                   description={description}
                   leading={<Icon icon={item.recordings.length === 0 ? FileText : FileAudio} size={16} />}
-                  meta={item.unassigned ? <StatusChip kind="recording" status="NEEDS_COURSE" /> : item.upcoming ? <StatusChip kind="recording" status={item.upcoming} /> : <StatusChip kind="transcription" status={item.transcription} />}
+                  meta={rowChip(item)}
                   selected={wide && selected?.id === item.id}
                   chevron={!wide}
                   onSelect={() => setSelectedId(item.id)}

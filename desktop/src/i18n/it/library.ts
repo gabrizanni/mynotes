@@ -1,5 +1,6 @@
 import type { Messages } from "../en";
 import { plural } from "../plural";
+import { to } from "./to";
 
 export const library: Messages["library"] = {
   title: "Raccolta",
@@ -30,6 +31,7 @@ export const library: Messages["library"] = {
     imported: "Importata",
     recorded: "Registrata",
     transcriptOnly: "Solo trascrizione",
+    onlyNotes: "Solo appunti",
     noAudio: "Senza audio",
     audioCount: (n: number) => plural("it", n, { one: "1 registrazione", other: `${n} registrazioni` }),
   },
@@ -39,6 +41,10 @@ export const library: Messages["library"] = {
     transcripts: "Trascrizioni",
     noRecordings: "Nessun audio per questa lezione.",
     noTranscripts: "Non ancora trascritta.",
+    transcribed: "Trascritta.",
+    transcribedInLesson: "Trascritta. Il testo si legge aprendo la lezione.",
+    notes: "Appunti",
+    notesAdded: (when: string) => `Nella dispensa del corso · aggiornati ${when}`,
     openLesson: "Apri la lezione",
     transcribe: "Trascrivi",
     transcribeFailed: "Impossibile avviare la trascrizione. Riprova.",
@@ -48,11 +54,11 @@ export const library: Messages["library"] = {
     assignCourse: "Corso",
     assignNumber: "Numero lezione",
     assign: "Aggiungi al corso",
-    assigned: (course: string) => `Aggiunta a ${course}.`,
-    assignedNoNumber: (course: string, n: number) => `Aggiunta a ${course} senza numero: la Lezione ${n} c'è già.`,
+    assigned: (course: string) => `Aggiunta ${to(course)}.`,
+    assignedNoNumber: (course: string, n: number) => `Aggiunta ${to(course)} senza numero: la Lezione ${n} c'è già.`,
     assignTaken: (course: string, n: number) => `Non aggiunta: ${course} ha già la Lezione ${n}. Scegli un altro numero, oppure apri quella lezione e collega lì questa registrazione.`,
     assignLater: "Non ancora aggiunta: MyNotes la sta registrando o trascrivendo. Attendi che finisca e riprova.",
-    assignFailed: (course: string) => `Non è stata aggiunta a ${course}. La registrazione è al sicuro nella Raccolta. Riprova più tardi.`,
+    assignFailed: (course: string) => `Non è stata aggiunta ${to(course)}. La registrazione è al sicuro nella Raccolta. Riprova più tardi.`,
     duration: (time: string) => `${time} di audio`,
     created: (date: string) => `Salvata ${date}`,
     close: "Chiudi i dettagli",
@@ -63,6 +69,7 @@ export const library: Messages["library"] = {
     dropTitle: "Trascina qui le registrazioni",
     dropBody: "M4A, MP3, WAV o CAF.",
     checking: (n: number) => plural("it", n, { one: "Verifica di 1 file…", other: `Verifica di ${n} file…` }),
+    justSaved: "Per un file appena salvato può volerci qualche secondo.",
     reviewBody: "Scegli dove va ogni registrazione. Puoi cambiarlo dopo.",
     importingBody: "Copia nella cartella MyNotes in corso. Puoi chiudere questa finestra: la copia continua e un avviso ti dice quando è finita.",
     keepWorking: "Continua a lavorare",
@@ -74,7 +81,8 @@ export const library: Messages["library"] = {
       link: "È un collegamento. Scegli il file originale.",
       format: "MyNotes non legge questo formato. Usa M4A, MP3, WAV o CAF.",
       cloud: "È ancora nel cloud. Scaricalo e riprova.",
-      settling: "È stato salvato da poco e forse è ancora in copia. Attendi due minuti e riprova.",
+      settling: "È ancora in copia. Aspetta che finisca e riprova.",
+      empty: "È vuoto. Aspetta la fine del download, oppure scegli un'altra copia.",
       silent: "Non contiene audio.",
     },
     goesTo: (name: string) => `Destinazione di ${name}`,

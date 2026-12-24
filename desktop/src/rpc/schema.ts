@@ -164,6 +164,8 @@ export const queueJobSchema = z.looseObject({
   phase: optStr,
   elapsed_seconds: optNum,
   actions: z.array(str).optional(),
+  /** `PENDING`: transcribed, but the TXT or the audio is not in the library folder yet. */
+  archive_status: optStr,
   queue_position: optNum,
   review_summary: optStr,
 });
@@ -194,6 +196,9 @@ export const libraryRecordingSchema = z.looseObject({
   audio_available: optBool,
   association_state: optStr,
   origin: optStr,
+  /** The name the file had; the copy MyNotes keeps can carry a code (rpc/lessons.ts `recordingFile`). */
+  original_name: optStr,
+  archive_status: optStr,
   /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
   actions: z.array(str).optional(),
 });
@@ -238,6 +243,15 @@ export const libraryLessonSchema = z.looseObject({
   aliases: z.array(str).optional(),
   /** The number its files were made for, while `revision_required`. */
   review_original: optNum,
+  /**
+   * Whether the lesson's notes are in the course Word now, whoever put them there: this app, another
+   * one or the assistant. Absent from engines that do not say (rpc/lessons.ts `publishedNotes`).
+   */
+  in_course_word: optBool,
+  /** When they were written, `2026-12-24T07:55:12Z`; null when the engine does not know. */
+  notes_updated_at: optStr,
+  /** The course Word that has them; null while the file is not where MyNotes left it. */
+  course_word: optStr,
 });
 
 export const librarySchema = z.looseObject({
@@ -253,6 +267,8 @@ export const librarySchema = z.looseObject({
 // ---------------------------------------------------------------------------------------------
 
 const roleSchema = z.looseObject({ provider: optStr }).nullable().optional();
+/** A course's notebook and its Word (`handout`); an empty string while there is none. */
+const notePair = z.looseObject({ personal_notes: optStr, handout: optStr });
 
 export const configSchema = z.looseObject({
   onboarding: z.looseObject({
@@ -262,7 +278,7 @@ export const configSchema = z.looseObject({
     next_group: optStr,
   }),
   personal: z.looseObject({ interface_language: optStr, background: optStr }).optional(),
-  courses: z.array(z.looseObject({ code: str, name: str, notes_language: optStr })).optional(),
+  courses: z.array(z.looseObject({ code: str, name: str, notes_language: optStr, files: notePair.nullable().optional() })).optional(),
   providers: z
     .looseObject({
       default: optStr,
@@ -281,7 +297,13 @@ export const doctorSchema = z.looseObject({
 });
 
 /** missing · incompatible · login_required · unverified · ready */
-export const providerStatusSchema = z.looseObject({ provider: str, status: str, version: optStr });
+export const providerStatusSchema = z.looseObject({
+  provider: str,
+  status: str,
+  version: optStr,
+  /** Its last good answer, in any app. Null: none on record. Absent: an older engine. */
+  last_success_at: optStr,
+});
 
 export const setupStatusSchema = z.looseObject({
   /** idle · running · paused · failed · complete */
@@ -383,6 +405,8 @@ export const jobSchema = z.looseObject({
   exitCode: optNum,
   /** The course Word a notes run left for approval; for a `publish` job, the one it was given. */
   candidate: optStr,
+  /** The course Word the run put its notes in; none while they wait for approval. */
+  word: optStr,
   result: z.looseObject({ status: str }).nullable().optional(),
 });
 
@@ -436,7 +460,7 @@ export const modelCatalogSchema = z.looseObject({
 });
 
 /** `doctor --json` checks carry an `action` (onboarding.doctor). */
-export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr });
+export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr, last_success_at: optStr });
 export const doctorReportSchema = z.looseObject({ ready: optBool, status: optStr, checks: z.record(str, doctorCheckSchema) });
 
 export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, course: z.looseObject({ code: str }).nullable().optional() });
@@ -448,8 +472,6 @@ export const courseEditResultSchema = z.object({
   data: z.looseObject({ status: str, code: str, revision: str }).nullable(),
   text: str.optional(),
 });
-
-const notePair = z.looseObject({ personal_notes: optStr, handout: optStr });
 
 /** `course link CODE PATH [--dry-run] --json` (course_links.link_course_folder): READY · LINKED · NEEDS_SELECTION. */
 export const courseLinkSchema = z.looseObject({

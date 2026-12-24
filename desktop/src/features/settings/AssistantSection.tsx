@@ -6,6 +6,7 @@ import { useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
 import { useActions, useAppState } from "../../state";
 import { chosenModel } from "../../state/slices/settings";
+import { LastAnswer, lastAnswer } from "./LastAnswer";
 import styles from "./Settings.module.css";
 
 export const PROVIDERS = ["claude", "codex", "agy"] as const;
@@ -44,6 +45,7 @@ function ChoiceFields({ value, onChange, catalog, idPrefix }: { value: Choice; o
   }
   const current = choices.find((choice) => choice.model === value.model);
   const efforts = current?.supported_efforts ?? [];
+  const depthName = (effort: string) => a.efforts[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
   return (
     <div className={styles.fields}>
       <div className={styles.fieldRow}>
@@ -66,12 +68,22 @@ function ChoiceFields({ value, onChange, catalog, idPrefix }: { value: Choice; o
           }}
         />
       </div>
-      {efforts.length > 0 && (
+      {/* One level is nothing to choose: say it, do not draw a control with a single button. */}
+      {efforts.length === 1 && (
+        <div>
+          <p className={styles.statusLine}>
+            <span className={styles.statusLabel}>{a.depth}</span>
+            <span>{depthName(efforts[0] ?? "")}</span>
+          </p>
+          <p className={styles.muted}>{a.depthOnly}</p>
+        </div>
+      )}
+      {efforts.length > 1 && (
         <Segmented
           label={a.depth}
           hint={a.depthHint}
           value={efforts.includes(value.effort) ? value.effort : (current?.default_effort ?? efforts[0] ?? "")}
-          options={efforts.map((effort) => ({ value: effort, label: a.efforts[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1) }))}
+          options={efforts.map((effort) => ({ value: effort, label: depthName(effort) }))}
           onChange={(effort) => onChange({ ...value, effort })}
         />
       )}
@@ -129,6 +141,7 @@ export function AssistantSection() {
   const dirty = !sameChoice(draft.main, saved.main) || draft.separate !== saved.separate || (draft.separate && !sameChoice(draft.notes, saved.notes));
   const mainCatalog = catalogs[draft.main.provider];
   const status = providers[draft.main.provider]?.status ?? null;
+  const answeredAt = lastAnswer(status, providers[draft.main.provider]?.lastSuccessAt);
   const providerName = a.providers[draft.main.provider] ?? draft.main.provider;
 
   const check = async () => {
@@ -159,7 +172,8 @@ export function AssistantSection() {
         <div className={styles.cardStack}>
           <div className={styles.statusLine}>
             <span className={styles.statusLabel}>{a.status}</span>
-            {status ? <StatusChip kind="assistant" status={status} /> : <StatusChip kind="assistant" status="unverified" />}
+            {!(status === "unverified" && answeredAt) && <StatusChip kind="assistant" status={status ?? "unverified"} />}
+            {answeredAt && <LastAnswer at={answeredAt} />}
             {providers[draft.main.provider]?.version && <span className={styles.muted}>{providers[draft.main.provider]?.version}</span>}
             <span className={styles.spacer} />
             {status === "login_required" ? (
@@ -172,7 +186,7 @@ export function AssistantSection() {
               </Button>
             )}
           </div>
-          {draft.main.provider === "agy" && status === "unverified" && <p className={styles.muted}>{a.byHand("agy")}</p>}
+          {draft.main.provider === "agy" && status === "unverified" && !answeredAt && <p className={styles.muted}>{a.byHand("agy")}</p>}
           <ChoiceFields idPrefix="main" value={draft.main} catalog={mainCatalog?.value ?? null} onChange={(main) => setDraft({ ...draft, main })} />
           <div className={styles.inlineNote}>
             {catalogNote && <span className={styles.muted}>{catalogNote}</span>}

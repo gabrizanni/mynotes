@@ -17,6 +17,8 @@ export interface Loaded<T> {
 export interface ProviderState {
   readonly status: string;
   readonly version: string | null;
+  /** ISO time of its last good answer, when the engine has one on record. */
+  readonly lastSuccessAt: string | null;
 }
 
 export interface SettingsState {
@@ -90,7 +92,7 @@ export function settingsActions(ctx: SliceContext<"settings">) {
   const checkProvider = async (provider: string): Promise<ActionResult<ProviderState>> => {
     const result = await attempt(async () => ctx.rpc.call("provider.status", { provider }));
     if (!result.ok) return result;
-    const value: ProviderState = { status: result.value.data.status, version: result.value.data.version ?? null };
+    const value: ProviderState = { status: result.value.data.status, version: result.value.data.version ?? null, lastSuccessAt: result.value.data.last_success_at ?? null };
     ctx.set((state) => ({ providers: { ...state.providers, [provider]: value } }));
     return { ok: true, value };
   };

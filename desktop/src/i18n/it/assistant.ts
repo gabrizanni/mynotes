@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { to } from "./to";
 
 const lessonWord = (lessons: string) => (/[,–-]/.test(lessons) ? `lezioni ${lessons}` : `lezione ${lessons}`);
 
@@ -45,7 +46,7 @@ export const assistant: Messages["assistant"] = {
   },
   errors: {
     quota: (name: string) => `Hai raggiunto il limite di utilizzo di ${name}. Riprova quando si azzera.`,
-    auth: (name: string) => `Non sei più connesso a ${name}.`,
+    auth: (name: string) => `Non sei più connesso ${to(name)}.`,
     network: "La connessione si è interrotta prima della fine della risposta.",
     timeout: "La risposta ci metteva troppo ed è stata fermata.",
     unavailable: (name: string) => `${name} non è installato su questo computer.`,
@@ -55,7 +56,7 @@ export const assistant: Messages["assistant"] = {
   },
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
   unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
-  footer: (assistantName: string, company: string) => `I messaggi vanno a ${assistantName} (${company}).`,
+  footer: (assistantName: string, company: string) => `I messaggi vanno ${to(assistantName)} (${company}).`,
   handoff: {
     personalContentConflict: (course: string, lessons: string) =>
       `Le mie modifiche agli appunti del corso ${course} si sovrappongono ai nuovi appunti (${lessons}), che per questo non sono stati inseriti. Aiutami a inserirli senza perdere le mie modifiche.`,

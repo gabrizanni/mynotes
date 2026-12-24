@@ -29,6 +29,20 @@ def choose(config):
     return config
 Workspace.from_value(sys.argv[1]).configuration_store().update(choose)
 `,
+  /** Lessons in the course Word that this app never wrote. Arguments: workspace, course, lecture ids; prints where that Word belongs. */
+  published: `
+import json, sys
+from mynotes.note_files import handout_path
+from mynotes.workspace import Workspace
+workspace, code, lectures = Workspace.from_value(sys.argv[1]), sys.argv[2], sys.argv[3:]
+index = workspace.state_dir / "published-baselines" / f"{code}.json"
+index.parent.mkdir(parents=True, exist_ok=True)
+index.write_text(json.dumps({lecture: {} for lecture in lectures}), encoding="utf-8")
+course = next(item for item in workspace.configuration_store().load()["courses"] if item["code"] == code)
+word = handout_path(course, workspace)
+word.parent.mkdir(parents=True, exist_ok=True)
+print(word)
+`,
   /** An empty Word file for each path. */
   notebook: `
 import sys
@@ -38,6 +52,6 @@ for path in sys.argv[1:]:
 `,
 } as const;
 
-export function plant({ python, env }: { python: string; env: NodeJS.ProcessEnv }, seed: keyof typeof SEEDS, ...args: string[]): void {
-  execFileSync(python, ["-I", "-X", "utf8", "-c", SEEDS[seed], ...args], { env, stdio: "pipe" });
+export function plant({ python, env }: { python: string; env: NodeJS.ProcessEnv }, seed: keyof typeof SEEDS, ...args: string[]): string {
+  return execFileSync(python, ["-I", "-X", "utf8", "-c", SEEDS[seed], ...args], { env, stdio: "pipe", encoding: "utf8" }).trim();
 }

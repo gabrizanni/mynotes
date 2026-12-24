@@ -16,7 +16,7 @@ describe("Activity view-model", () => {
   it("splits the default queue into in progress and to check", async () => {
     const model = await modelFor("default");
     expect(model.inProgress.map((row) => row.lesson.lectureId)).toEqual(["STAT-L07"]);
-    expect(model.inProgress[0]).toMatchObject({ elapsedSeconds: 412, actions: ["cancel"], lesson: { courseName: "Statistics", lessonNumber: 7 } });
+    expect(model.inProgress[0]).toMatchObject({ elapsedSeconds: 412, primary: "cancel", more: [], lesson: { courseName: "Statistics", lessonNumber: 7 } });
     expect(model.toCheck.map((row) => [row.lesson.lectureId, row.reason])).toEqual([["DIRCOM-L02", "review"]]);
     expect(model.readyToTranscribe).toEqual([]);
     expect(model.notes.map((row) => row.status)).toEqual(["PAUSED_QUOTA", "COMPLETED", "COMPLETED"]);
@@ -39,9 +39,29 @@ describe("Activity view-model", () => {
     expect(model.inProgress.map((row) => row.chip.status)).toEqual(["RUNNING", "QUEUED", "QUEUED", "QUEUED"]);
     expect(model.inProgress.map((row) => row.queuePosition)).toEqual([null, 1, 2, 3]);
     expect(model).toMatchObject({ waiting: 3, finishing: 1 });
-    expect(model.toCheck[0]).toMatchObject({ reason: "failed", actions: ["retry", "restart", "remove"] });
+    expect(model.toCheck[0]).toMatchObject({ reason: "failed", primary: "retry", more: ["restart", "remove"] });
     // A queued recording is not offered again as ready.
     expect(model.readyToTranscribe.map((row) => row.recordingId)).toEqual([]);
+  });
+
+  it("asks to finish saving only what is not saved yet, and hides a TXT copy it cannot write", () => {
+    const modelOf = (job: Record<string, unknown>, folder = true) =>
+      deriveActivity({
+        queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "a", recording_id: "r1", title: "STAT-L01", status: "COMPLETED", actions: ["finish"], ...job }] },
+        library: { recordings: [], lessons: [], folder_configured: folder },
+        jobs: [],
+        courses: [],
+      });
+    // The engine offers `finish` for every completed transcript: saved, it only writes the copy again.
+    const saved = modelOf({ archive_status: "COMPLETED" });
+    expect(saved.toCheck).toEqual([]);
+    expect(saved.history[0]).toMatchObject({ primary: null, more: ["finish"], archivePending: false });
+    expect(modelOf({}, false).history[0]).toMatchObject({ primary: null, more: [] });
+    for (const status of ["COMPLETED", "FAILED"]) {
+      const pending = modelOf({ status, archive_status: "PENDING" });
+      expect(pending.history).toEqual([]);
+      expect(pending.toCheck[0]).toMatchObject({ reason: "archive", primary: "finish", more: [], archivePending: true });
+    }
   });
 
   it("drops unknown row actions and gives queued jobs a Remove", () => {
@@ -60,8 +80,8 @@ describe("Activity view-model", () => {
       jobs: [],
       courses: [{ code: "STAT", name: "Statistics" }],
     });
-    expect(model.inProgress[0]?.actions).toEqual(["remove"]);
-    expect(model.toCheck[0]?.actions).toEqual(["retry"]);
+    expect(model.inProgress[0]).toMatchObject({ primary: "remove", more: [] });
+    expect(model.toCheck[0]).toMatchObject({ primary: "retry", more: [] });
     expect(model.parallel).toBe(4);
     // Unknown statuses do not crash and do not land in a section.
     expect([...model.inProgress, ...model.toCheck, ...model.history].some((row) => row.jobId === "c")).toBe(false);

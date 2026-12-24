@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addedLater, libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { addedLater, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import type { Job } from "../../rpc";
 import { deriveToday, type TodayModel } from "./model";
 
@@ -32,6 +32,15 @@ describe("a lesson the recorder missed", () => {
     for (const session of ["MISSED", "FAILED", null]) expect(await seen(session, {})).toEqual({ chip: { kind: "recording", status: "COMPLETED" }, needs: [] });
   });
 
+  it("asks for nothing when its notes are written all the same", async () => {
+    const missed = addedLater("MISSED", null);
+    const [name, fixture] = Object.entries(missed).find(([key]) => key.startsWith("library.list")) as [string, { data: { lessons: Array<Record<string, unknown>> } }];
+    for (const lesson of fixture.data.lessons) if (lesson.course === "STAT" && lesson.number === 7) Object.assign(lesson, { in_course_word: true, notes_updated_at: null, course_word: "/srv/STAT.docx" });
+    const model = await modelFor("generate", AFTER, { fixtures: { ...missed, [name]: fixture, "job.list": { jobs: [] } } });
+    expect(model.lessons.find((lesson) => lesson.lessonNumber === 7)?.chip).toEqual({ kind: "notes", status: "COMPLETED" });
+    expect(model.needsYou.map((need) => need.reason)).not.toContain("recordingMissed");
+  });
+
   it("still asks while it has none, or only what a failed recording saved", async () => {
     expect(await seen("MISSED", null)).toEqual({ chip: { kind: "recording", status: "MISSED" }, needs: ["recordingMissed"] });
     expect(await seen("FAILED", { origin: "MyNotes" })).toEqual({ chip: { kind: "recording", status: "FAILED" }, needs: ["recordingFailed"] });
@@ -42,6 +51,79 @@ describe("a lesson the recorder missed", () => {
     const stat7 = { kind: "generate", lesson: { lessonNumber: 7 } };
     expect(await generateFor((library) => library.lessons.forEach((lesson) => (lesson.transcript_ids = [])))).toMatchObject(stat7);
     expect(await generateFor(({ lesson }) => Object.assign(lesson("STAT", 7), { revision_required: true }))).not.toMatchObject(stat7);
+  });
+});
+
+describe("notes written anywhere", () => {
+  const NOW = "2026-11-26T09:42:00Z";
+  const WORD = "/srv/STAT.docx";
+  const inWord = { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: WORD };
+  /** Statistics 7 alone, transcribed today, with what the engine says of its notes. */
+  const withStat7 = (notes: Record<string, unknown>, options: MockAppOptions = {}) => {
+    const library = libraryWith("generate", ({ lessons, lesson }) => lessons.splice(0, lessons.length, Object.assign(lesson("STAT", 7), notes)));
+    return modelFor("generate", NOW, { ...options, fixtures: { "job.list": { jobs: [] }, ...library, ...options.fixtures } });
+  };
+  const run = (state: string, more: Record<string, unknown> = {}) => ({
+    "job.list": { jobs: [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "7" }, state, startedAt: Date.parse("2026-11-26T09:20:00Z") / 1000, ...more }] },
+  });
+  const paused = run("FAILED", { finishedAt: Date.parse("2026-11-26T09:25:00Z") / 1000, exitCode: 3, result: { exitCode: 3, data: { status: "PAUSED_QUOTA", batch_id: "b1" } } });
+
+  it("shows a lesson written from a text file once, whether or not the library lists it yet", async () => {
+    const data = { status: "COMPLETED", notes: { status: "COMPLETED", publication: { status: "PUBLISHED", output: "/srv/Words/STAT.docx" } } };
+    const at = (iso: string) => Date.parse(iso) / 1000;
+    const job = { id: "j1", method: "lesson.process", params: { lectureId: "STAT-L12" }, state: "COMPLETED", startedAt: at("2026-11-26T09:29:00Z"), finishedAt: at("2026-11-26T09:30:13Z"), exitCode: 0, result: { exitCode: 0, data } };
+    for (const listed of [[], [writtenFromText("STAT", 12)]]) {
+      const library = libraryWith("generate", ({ lessons }) => lessons.splice(0, lessons.length, ...listed));
+      const { notes, hero } = await modelFor("generate", NOW, { fixtures: { ...library, "job.list": { jobs: [job] } } });
+      expect(notes.map((item) => [item.id, item.chip.status, item.word.path])).toEqual([["STAT-L12", "COMPLETED", "/srv/Words/STAT.docx"]]);
+      expect(hero.action.kind).not.toBe("generate");
+    }
+  });
+
+  it("are never offered again, and can be opened", async () => {
+    expect((await withStat7({ in_course_word: false })).hero.action).toMatchObject({ kind: "generate", lesson: { lectureId: "STAT-L07" } });
+    const model = await withStat7(inWord);
+    expect(model.hero.action).toEqual({ kind: "record" });
+    expect(model.lessons.find((lesson) => lesson.lessonNumber === 7)?.chip).toEqual({ kind: "notes", status: "COMPLETED" });
+    expect(model.notes).toMatchObject([{ id: "STAT-L07", running: false, updatedAt: new Date("2026-11-26T09:30:12Z"), word: { path: WORD, missing: false } }]);
+  });
+
+  it("are not offered again while their Word is away, only looked for", async () => {
+    const model = await withStat7({ ...inWord, course_word: null });
+    expect(model.hero.action).toEqual({ kind: "record" });
+    expect(model.notes).toMatchObject([{ chip: { status: "COURSE_WORD_MISSING" }, word: { path: null, missing: true } }]);
+  });
+
+  it("close what an earlier attempt in this app left open", async () => {
+    const reasons = (model: TodayModel) => model.needsYou.map((need) => need.reason);
+    expect(reasons(await withStat7({ in_course_word: false }, { fixtures: paused }))).toContain("notesPausedQuota");
+    expect(reasons(await withStat7(inWord, { fixtures: paused }))).not.toContain("notesPausedQuota");
+  });
+
+  it("show while they are being written, transcript first", async () => {
+    const live = async (stage: string) => (await withStat7({ in_course_word: false }, { fixtures: run("RUNNING", { lastProgress: { stage } }) })).notes;
+    expect(await live("GENERATING")).toMatchObject([{ id: "STAT-L07", running: true, chip: { kind: "notes", status: "GENERATING" }, updatedAt: null }]);
+    expect(await live("TRANSCRIBING")).toMatchObject([{ running: true, chip: { kind: "transcription", status: "RUNNING" } }]);
+  });
+
+  it("can be opened when they came from a TXT that no list of the library has", async () => {
+    const written = (finishedAt: string) => ({
+      "job.list": {
+        jobs: [
+          {
+            id: "j1", method: "lesson.process", params: { lectureId: "MICRO-L01", transcript: "/srv/lesson.txt" }, state: "COMPLETED", startedAt: 1, finishedAt: Date.parse(finishedAt) / 1000, exitCode: 0,
+            result: { exitCode: 0, data: { status: "COMPLETED", notes: { status: "COMPLETED", publication: { status: "PUBLISHED", output: "/srv/MICRO.docx" } } } },
+          },
+        ],
+      },
+    });
+    const model = await withStat7({ in_course_word: false }, { fixtures: written("2026-11-26T09:41:00Z") });
+    expect(model.notes).toMatchObject([{ id: "MICRO-L01", running: false, chip: { kind: "notes", status: "COMPLETED" }, word: { path: "/srv/MICRO.docx", missing: false } }]);
+    expect((await withStat7({ in_course_word: false }, { fixtures: written("2026-11-25T08:00:00Z") })).notes).toEqual([]);
+  });
+
+  it("leave Today after a day", async () => {
+    expect((await withStat7({ ...inWord, notes_updated_at: "2026-11-25T08:00:00Z" })).notes).toEqual([]);
   });
 });
 

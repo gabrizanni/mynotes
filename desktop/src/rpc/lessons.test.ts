@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFormatters } from "../i18n/format";
-import { backendDate, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst } from "./lessons";
+import { backendDate, courseWord, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst, publishedNotes, recordingFile } from "./lessons";
+import { librarySchema, type Job, type Library } from "./schema";
 
 /** As the screens show it. A formatter keeps the zone it was made in, so each call makes one. */
 const shown = (value: string | null) => {
@@ -87,4 +88,46 @@ describe("lecture ids", () => {
     expect(lectureIdOf("STAT", null)).toBeNull();
     expect(lectureIdOf(null, 7)).toBeNull();
   });
+});
+
+describe("the course Word", () => {
+  const row = (number: number, notes: Record<string, unknown>) => ({
+    id: `lesson-${number}`, course: "STAT", number, title: "", recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false, ...notes,
+  });
+  const library = (...lessons: Array<Record<string, unknown>>): Library => librarySchema.parse({ recordings: [], lessons });
+  const linked = "/srv/linked.docx";
+  const config = { onboarding: { status: "COMPLETE", completed_groups: [] }, courses: [{ code: "STAT", name: "Statistics", files: { handout: linked } }] };
+
+  it("is where the engine finds the newest notes, before the file the course is linked to", () => {
+    const old = row(1, { in_course_word: true, notes_updated_at: "2026-11-20T10:00:00Z", course_word: "/srv/old.docx" });
+    const current = row(2, { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: "/srv/new.docx" });
+    const moved = row(3, { in_course_word: true, notes_updated_at: null, course_word: null });
+    const none = row(4, { in_course_word: false, notes_updated_at: null, course_word: null });
+    expect(courseWord("STAT", { library: library(old, current, moved, none), config, jobs: [] })).toEqual({ path: "/srv/new.docx", missing: false });
+    expect(courseWord("STAT", { library: library(moved, none), config, jobs: [] })).toEqual({ path: null, missing: true });
+    for (const lessons of [[none], [row(5, {})]]) expect(courseWord("STAT", { library: library(...lessons), config, jobs: [] })).toEqual({ path: linked, missing: false });
+    expect(courseWord("MICRO", { library: library(current), config, jobs: [] })).toEqual({ path: null, missing: false });
+  });
+
+  it("is where this app's newest job put the notes, for a lesson the library does not list", () => {
+    const job = (day: number, word: string | null): Job => ({ jobId: `job-${day}`, kind: "lesson", state: "succeeded", startedAt: `2026-11-${day}T09:00:00Z`, finishedAt: `2026-11-${day}T09:01:00Z`, courseCode: "STAT", lectureIds: ["STAT-L01"], word });
+    const jobs = [job(20, "/srv/old.docx"), job(24, "/srv/new.docx"), job(25, null)];
+    expect(courseWord("STAT", { library: library(), config, jobs })).toEqual({ path: "/srv/new.docx", missing: false });
+    expect(courseWord("MICRO", { library: library(), config, jobs })).toEqual({ path: null, missing: false });
+    // The engine's own record comes first.
+    expect(courseWord("STAT", { library: library(row(1, { in_course_word: true, notes_updated_at: null, course_word: "/srv/real.docx" })), config, jobs }).path).toBe("/srv/real.docx");
+  });
+
+  it("says nothing for an engine that does not say", () => {
+    expect(publishedNotes({})).toBeNull();
+    expect(publishedNotes({ in_course_word: false })).toEqual({ inWord: false, updatedAt: null, word: null });
+  });
+});
+
+it("names a recording as the student does, never with the code of its copy", () => {
+  const copy = "/srv/processate/Lezione di prova--13ae1298c1e4.m4a";
+  expect(recordingFile({ path: copy, original_name: "Lezione di prova.m4a" })).toBe("Lezione di prova.m4a");
+  expect(recordingFile({ path: copy, original_name: "Lezione di prova--13ae1298c1e4.m4a" })).toBe("Lezione di prova.m4a");
+  expect(recordingFile({ path: copy })).toBe("Lezione di prova.m4a");
+  expect(recordingFile({ path: "C:\\Lessons\\STAT 1.wav" })).toBe("STAT 1.wav");
 });

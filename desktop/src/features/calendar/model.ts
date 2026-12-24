@@ -14,7 +14,7 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, Library } from "../../rpc";
-import { lectureIdOf, lessonOfEvent, pastRecording, recordingsOf } from "../../rpc/lessons";
+import { lectureIdOf, lessonOfEvent, pastRecording, publishedNotes, recordingsOf } from "../../rpc/lessons";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -423,7 +423,7 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
     else if (excluded) recording = { kind: "recording", status: "CANCELLED" };
     else if (session || end.getTime() <= now.getTime()) {
       const lesson = lessonOfEvent(event.id, library);
-      recording = { kind: "recording", status: pastRecording(session?.status, lesson ? recordingsOf(lesson, library) : []) };
+      recording = { kind: "recording", status: pastRecording(session?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? publishedNotes(lesson)?.inWord : false) };
     }
     else if (clash) recording = { kind: "recording", status: "CONFLICT" };
     else if (needsCourse) recording = { kind: "recording", status: "NEEDS_COURSE" };

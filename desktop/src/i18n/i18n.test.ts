@@ -35,6 +35,24 @@ describe("i18n catalogs", () => {
     expect(empty).toEqual([]);
   });
 
+  it("writes \"ad\" before a name that starts with a, wherever the name goes", () => {
+    const said: string[] = [];
+    const visit = (node: unknown) => {
+      if (typeof node === "function") {
+        try {
+          said.push(String((node as (...args: unknown[]) => unknown)(...Array.from({ length: node.length }, () => "Antigravity"))));
+        } catch {
+          // Takes a date or a list, not a name.
+        }
+      } else if (typeof node === "object" && node !== null) Object.values(node).forEach(visit);
+    };
+    visit(italian);
+    expect(said.filter((text) => /\ba Antigravity/.test(text))).toEqual([]);
+    expect(italian.onboarding.signIn.title("Antigravity")).toBe("Accedi ad Antigravity");
+    expect(italian.onboarding.signIn.title("Claude Code")).toBe("Accedi a Claude Code");
+    expect(italian.library.detail.assigned("Economia")).toBe("Aggiunta a Economia.");
+  });
+
   it("plurals go through Intl.PluralRules", () => {
     expect(plural("en", 1, { one: "1 lesson", other: "n lessons" })).toBe("1 lesson");
     expect(en.today.timeline.count(3)).toBe("3 lessons");
@@ -61,5 +79,7 @@ describe("formatters", () => {
     const now = new Date("2026-11-26T09:42:00Z");
     expect(format.relative(new Date("2026-11-26T10:00:00Z"), now)).toBe("in 18 min");
     expect(createFormatters("it-IT").relative(new Date("2026-11-26T10:00:00Z"), now)).toBe("tra 18 min");
+    expect(format.relative(new Date("2026-11-26T09:41:50Z"), now)).toBe("now");
+    expect(createFormatters("it-IT").relative(new Date("2026-11-26T09:41:50Z"), now)).toBe("ora");
   });
 });

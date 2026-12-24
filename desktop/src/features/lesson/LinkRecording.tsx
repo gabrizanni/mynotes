@@ -5,7 +5,7 @@ import { useT } from "../../i18n";
 import type { LibraryLesson } from "../../rpc";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import { fileName } from "../courses/model";
-import { audioPaths } from "../library/model";
+import { audioPaths, audioRefusal } from "../library/model";
 import { PathDropZone } from "../library/PathDropZone";
 import { useAudioExtensions } from "../library/useAudioExtensions";
 import { courseNameOf, type LessonDetail } from "./model";
@@ -48,7 +48,8 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     const result = await actions.library.linkRecording(path, lesson);
     if (!result.ok) {
       setStep({ kind: "choose" });
-      setError(l.error);
+      const refusal = audioRefusal(result.error);
+      setError(refusal ? l.refused(name, t.library.import.refusals[refusal]) : l.error);
     } else if (result.value.kind === "elsewhere") {
       setStep({ kind: "elsewhere", name, recordingId: result.value.recordingId, lesson: result.value.lesson, moving: false });
     } else {
@@ -72,9 +73,10 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     <div className={styles.dialogFields}>
       {step.kind === "choose" && <PathDropZone title={title} body={body} extensions={extensions} onPaths={(paths) => void link(paths)} />}
       {step.kind === "copying" && (
-        <p className={styles.muted} role="status" aria-busy="true">
-          {l.copying(step.name)}
-        </p>
+        <div className={styles.muted} role="status" aria-busy="true">
+          <p>{l.copying(step.name)}</p>
+          <p>{t.library.import.justSaved}</p>
+        </div>
       )}
       {step.kind === "elsewhere" && (
         <>

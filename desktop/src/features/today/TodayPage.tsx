@@ -5,11 +5,14 @@ import { Banner, PageHeader } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
+import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { assistantName } from "../lesson/platform";
 import { FinishSetup } from "./FinishSetup";
 import { deriveToday, type HeroAction } from "./model";
 import { NeedsYou } from "./NeedsYou";
 import { TodayHero } from "./TodayHero";
+import { TodayNotesList } from "./TodayNotesList";
 import { TodayTimeline } from "./TodayTimeline";
 import styles from "./Today.module.css";
 
@@ -95,7 +98,8 @@ export function TodayPage() {
         <TodayHero hero={model.hero} now={now} busy={input.pending !== null} onAction={onAction} />
         <div className={cx(styles.grid, !hasAside && styles.single)}>
           <div className={styles.column}>
-            <NeedsYou items={model.needsYou} total={model.needsYouTotal} />
+            <TodayNotesList items={model.notes} now={now} />
+            <NeedsYou items={model.needsYou} total={model.needsYouTotal} assistant={assistantName(roleProvider(input.config, "notes"))} />
             <TodayTimeline
               lessons={model.lessons}
               now={now}

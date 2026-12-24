@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import realLibrary from "../../tests/fixtures/rpc-real/library.list.json";
-import { loadAll, mockApp } from "../../tests/unit/helpers";
+import queueStatus from "../../tests/fixtures/rpc/queue.status@workspace.json";
+import { loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
 import { methods } from "../rpc/schema";
 import { StoreProvider, type AppStore } from "../state";
@@ -25,8 +26,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup(scenario: string, ui: (app: AppStore) => React.ReactNode, lang: "en" | "it" = "en") {
-  const { app } = mockApp(scenario, { now: new Date(NOW) });
+async function setup(scenario: string, ui: (app: AppStore) => React.ReactNode, lang: "en" | "it" = "en", fixtures?: MockAppOptions["fixtures"]) {
+  const { app } = mockApp(scenario, { now: new Date(NOW), fixtures });
   await loadAll(app);
   render(
     <StoreProvider value={app}>
@@ -130,6 +131,16 @@ describe("Activity", () => {
     await user.click(screen.getByRole("button", { name: "Resume all" }));
     expect(screen.queryByText(/Paused ·/)).toBeNull();
     expect(screen.getByRole("button", { name: "Pause all" })).toBeTruthy();
+  });
+
+  it("says once that a recording is transcribed, with the time it took when known", async () => {
+    const queue = structuredClone(queueStatus) as { data: { jobs: Array<{ id: string; elapsed_seconds: number | null }> } };
+    for (const job of queue.data.jobs) if (job.id === "q-micro-04") job.elapsed_seconds = null;
+    await setup("workspace", () => <ActivityPage />, "en", { "queue.status@workspace": queue });
+    const history = screen.getByRole("heading", { level: 2, name: "History" }).closest("section");
+    const row = (title: string) => within(history as HTMLElement).getByText(title).closest("li")?.textContent ?? "";
+    expect(row("Microeconomics · Lesson 4").match(/Transcribed/g)).toHaveLength(1);
+    expect(row("Corporate Finance · Lesson 3")).toContain("Transcribed in 31 min");
   });
 
   it("transcribes every ready recording with the one primary button", async () => {

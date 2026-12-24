@@ -1,5 +1,6 @@
 import type { Messages } from "../en";
 import { plural } from "../plural";
+import { to } from "./to";
 
 const n = (count: number, one: string, other: string) => plural("it", count, { one, other });
 
@@ -97,12 +98,13 @@ export const onboarding: Messages["onboarding"] = {
     which: "Quale scelgo?",
     whichBody: "Scegli l'account che paghi già. Funzionano tutti allo stesso modo. Puoi cambiarlo nelle Impostazioni.",
     startsSetup: "Continua avvia il download, circa 1 GB.",
+    installed: "MyNotes è già installato: non c'è nulla da scaricare.",
     required: "Scegli un assistente AI per continuare.",
     startFailed: "La configurazione non è partita. Riprova.",
   },
 
   signIn: {
-    title: (provider: string) => `Accedi a ${provider}`,
+    title: (provider: string) => `Accedi ${to(provider)}`,
     lede: "Ora si apre il browser. Torna qui quando hai finito.",
     ledeByHand: "Questo accesso si fa dal terminale, una volta sola.",
     byHand: (command: string) => `Apri il terminale, scrivi ${command} e premi Invio. Segui i passaggi, poi conferma qui.`,
@@ -117,7 +119,7 @@ export const onboarding: Messages["onboarding"] = {
     updateGuide: "Apri la guida all'aggiornamento",
     unverified: (provider: string) => `Completa l'accesso in ${provider}, poi conferma qui.`,
     confirm: "Ho effettuato l'accesso",
-    ready: (provider: string) => `Hai effettuato l'accesso a ${provider}.`,
+    ready: (provider: string) => `Hai effettuato l'accesso ${to(provider)}.`,
     timeout: "L'accesso non è stato completato. Riprova.",
     failed: "Impossibile avviare l'accesso. Riprova.",
     retry: "Riprova",
@@ -130,7 +132,7 @@ export const onboarding: Messages["onboarding"] = {
       items: ["Registrazioni", "Trascrizione", "Il tuo quaderno", "Impostazioni"],
     },
     sent: {
-      title: (provider: string) => `Inviato a ${provider} quando generi gli appunti`,
+      title: (provider: string) => `Inviato ${to(provider)} quando generi gli appunti`,
       items: ["Trascrizione", "Slide selezionate", "Immagini pertinenti"],
     },
     terms: (company: string) => `Valgono i termini di ${company} ed eventuali costi d'uso.`,
@@ -378,7 +380,7 @@ export const onboarding: Messages["onboarding"] = {
     finish: "Fine",
     running: "Scrivo gli appunti in background. Puoi proseguire.",
     failed: "Gli appunti non sono partiti. Riprova.",
-    sends: (provider: string) => `Genera invia la trascrizione a ${provider}.`,
+    sends: (provider: string) => `Genera invia la trascrizione ${to(provider)}.`,
     pickFile: "Aggiungi un file per generare gli appunti.",
   },
 
@@ -397,9 +399,14 @@ export const onboarding: Messages["onboarding"] = {
       "first-notes": "Primi appunti",
     },
     done: "Fatto",
+    running: "In corso",
     later: "Da completare",
-    laterHint: "Li trovi in Oggi, sotto Completa la configurazione.",
-    notesRunning: "Sto scrivendo i tuoi primi appunti.",
+    laterToday: (items: string) => `In Oggi, sotto Completa la configurazione: ${items}.`,
+    laterElsewhere: (items: string) => `In Corsi e nelle Impostazioni: ${items}.`,
+    notesTranscribing: "Trascrivo la tua prima lezione, poi scrivo gli appunti. Li segui in Oggi.",
+    notesRunning: "Sto scrivendo i tuoi primi appunti. Quando sono pronti, li apri in Word da Oggi.",
+    notesReady: "I tuoi primi appunti sono pronti. Li apri in Word da Oggi.",
+    notesStopped: "I tuoi primi appunti si sono fermati. In Attività trovi il motivo e come riprendere.",
     open: "Apri MyNotes",
   },
 };
