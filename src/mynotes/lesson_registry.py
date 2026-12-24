@@ -226,13 +226,35 @@ def project_events(ws, events):
     return events
 
 
+def _notes_lectures(rows):
+    """{lesson: the lecture whose notes it has}. A renumbered one has those of its old number until it is reviewed.
+
+    The same notes are never given to two lessons, unless both really have that number.
+    """
+    claims = {}
+    for row in rows:
+        review = row.get('revision_required')
+        old = {'course': row.get('review_course', row['course']), 'number': row.get('review_original')} if review else {}
+        weight = 3 if row['hidden'] else 0 if not review else 1 if old['number'] else 2
+        claims[row['id']] = lecture_key(old) or lecture_key(row), weight
+    strongest = {}
+    for lecture, weight in claims.values():
+        strongest[lecture] = min(weight, strongest.get(lecture, weight))
+    return {identifier: lecture for identifier, (lecture, weight) in claims.items() if weight == strongest[lecture]}
+
+
 def listing(ws, audio=None, transcripts=None):
     from .audio_sources import policy, shown_title
+    from .published_lessons import published_lessons
     rows = list(snapshot(ws, audio, transcripts)['lessons'].values())
     imports = policy(ws)['imports']
+    published, lectures = published_lessons(ws), _notes_lectures(rows)
     for row in rows:  # Lessons saved by earlier versions carry the name of the copied file.
         if not row.get('title_override'):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)
+        notes = published.get(lectures.get(row['id']))
+        updated, word = notes or (None, None)
+        row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word)
     return rows
 
 
