@@ -55,7 +55,7 @@ def plan(client, number, course=COURSE) -> dict:
 
 
 def refused(client, number, course=COURSE) -> bool:
-    return 'verifica i collegamenti' in plan(client, number, course).get('error', {}).get('message', '')
+    return plan(client, number, course).get('error', {}).get('data', {}).get('code') == 'LESSON_NEEDS_REVIEW'
 
 
 def add_audio(folder, name) -> str:
@@ -109,23 +109,29 @@ def test_the_first_number_of_a_lesson_does_not_ask_for_a_review(client):
     assert answer['lectures'] == [f'{COURSE}-L07'] and answer['provider_invoked'] is False
 
 
-def test_a_second_number_and_the_folder_of_other_notes_still_ask_for_a_review(client):
-    row = transcript(client)
-    edit(client, row['id'], number=7)
-    edit(client, row['id'], number=8)
-    assert lesson(client, row['id'])['revision_required'] is True
-    assert refused(client, 8)
+def write_notes(client, number, course=COURSE):
+    notes = client.workspace.runs_dir / f'{course}-L{number:02d}' / 'lecture_notes.candidate.json'
+    notes.parent.mkdir(parents=True, exist_ok=True)
+    notes.write_text('{}')
 
-    other = transcript(client, 'Another talk')
-    (client.workspace.runs_dir / f'{COURSE}-L09').mkdir(parents=True)
-    edit(client, other['id'], number=9)
-    assert lesson(client, other['id'])['revision_required'] is True
+
+def test_only_a_lesson_with_notes_asks_for_a_review_after_a_new_number(client):
+    row = transcript(client)
+    for number in (7, 8):
+        edit(client, row['id'], number=number)
+        assert lesson(client, row['id'])['revision_required'] is False
+        assert not refused(client, number)
+    write_notes(client, 8)
+    edit(client, row['id'], number=9)
+    assert lesson(client, row['id'])['revision_required'] is True
+    assert refused(client, 9)
 
 
 def test_a_new_course_asks_for_a_review_until_the_lesson_is_back_in_its_own(client):
     second = client.call('course.add', {'name': 'Other Subject', 'deferContext': True})['data']['course']['code']
     row = transcript(client)
     edit(client, row['id'], number=7)
+    write_notes(client, 7)
     edit(client, row['id'], course=second)
     assert lesson(client, row['id'])['revision_required'] is True
     assert refused(client, 7, second)

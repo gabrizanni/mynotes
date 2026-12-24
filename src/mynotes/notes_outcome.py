@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import errno
-import json
 from pathlib import Path
 
 from . import batch
@@ -33,6 +32,7 @@ CAUSES = {
     'no_lesson_in_answer': 'L’agente ha risposto, ma senza una lezione da mettere nel Word.',
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
+    'text_elsewhere': 'Il testo da cui sono scritti questi appunti ora è di un’altra lezione, perciò il Word non è stato toccato.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
     'course_word_missing': 'Gli appunti sono scritti, ma non trovo più il Word del corso. Se l’hai spostato, rimettilo dov’era oppure indica il file nelle impostazioni del corso.',
     'course_word_unreadable': 'Gli appunti sono scritti, ma il Word del corso non si apre: il file è rovinato, oppure protetto da una password.',
@@ -51,7 +51,6 @@ GONE = {'course_word_missing': 'Se non c’è più,',
         'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
 # The saved answer gives no lesson, whatever is done with it again.
-DENIED = {errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY}
 UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed'}
 
 
@@ -64,18 +63,9 @@ def cause(error: BaseException) -> str:
         return 'disk_full'
     if any(isinstance(link, BlockingIOError) for link in chain):
         return 'already_running'
-    return getattr(error, 'code', None) or next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
-
-
-def plain(error: BaseException) -> str:
-    """What a command says when the machine, not the lesson, is the problem. Other errors speak for themselves."""
-    if cause(error) == 'disk_full':
-        return CAUSES['disk_full'] + ' Quello che era già salvato è intatto: poi riprova.'
-    if isinstance(error, OSError) and error.errno in DENIED and error.filename:
-        return f'Non posso scrivere o leggere «{Path(error.filename).parent}»: se il file è aperto in un altro programma chiudilo, altrimenti controlla i permessi.'
-    if isinstance(error, json.JSONDecodeError):
-        return 'Un file di lavoro di MyNotes è rovinato, forse per una copia o una sincronizzazione interrotta. I tuoi Word non sono stati toccati.'
-    return str(error)
+    if (code := getattr(error, 'code', None)) in CAUSES:
+        return code
+    return next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
 
 
 def answer_saved(root: Path, style: dict) -> bool:
@@ -103,8 +93,8 @@ def _quota_returns(root, style):
     return quota_returns(f"{last['error']}\n{last.get('stderr') or ''}", datetime.fromisoformat(when)) if when else None
 
 
-def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None) -> dict:
-    """What an app needs to say about a stopped job and to offer the right button."""
+def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None) -> dict:
+    """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file."""
     root = workspace.runs_dir / '_batches' / batch_id
     try:
         job = batch.load_batch_manifest(workspace, batch_id)
@@ -121,7 +111,7 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
     if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
         price += ' Nel Word restano gli appunti di prima.'
-    more, what = {}, CAUSES[code]
+    more, what = {}, said or CAUSES[code]
     if code == 'quota_exhausted' and known:
         returns = _quota_returns(root, job['style'])
         more['retry_at'] = returns and f'{returns:%Y-%m-%dT%H:%M:%SZ}'

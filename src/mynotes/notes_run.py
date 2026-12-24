@@ -466,7 +466,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 state['problem']['batch_problem'] = current.get('problem')
             except (WorkflowError, OSError):
                 status = 'STOPPED'
-            state['stop'] = notes_outcome.stop(workspace, root.name, reason, lectures=state['lectures'])
+            state['stop'] = notes_outcome.stop(workspace, root.name, reason, lectures=state['lectures'],
+                                               said=str(error) if reason == 'text_elsewhere' else None)
             emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
             return deepcopy(state)
         except KeyboardInterrupt as error:

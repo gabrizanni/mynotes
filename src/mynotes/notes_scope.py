@@ -18,7 +18,8 @@ from .utils import file_sha256, set_aside
 from .workflow import WorkflowError
 
 AGAIN = {
-    'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word{files}: viene riscritta con quelli di adesso.',
+    'sources_changed': 'Gli appunti nel Word sono scritti prima che cambiassero i file di questa lezione{files}. Se li chiedi di nuovo vengono riscritti con quelli di adesso.',
+    'text_corrected': 'Gli appunti nel Word sono scritti prima della tua correzione a {files}. Se li chiedi di nuovo vengono riscritti con il testo di adesso.',
     'sources_unknown': 'Questa lezione è nel Word, ma MyNotes non sa da quali file è stata scritta: viene riscritta.',
     'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
 }
@@ -54,11 +55,13 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
         return False
 
 
-def _again(lecture, code, files):
+def rewrite(lecture, code, files):
+    """Why a lesson that is in the Word is written again: the same words in the plan and in the list of lessons."""
     words = {'new': 'nuovo', 'changed': 'modificato', 'gone': 'non c’è più'}
-    names = ', '.join(f'«{row["name"]}» {words[row["change"]]}' for row in files)
-    return {'lecture_id': lecture, 'code': code, 'reason': AGAIN[code].replace('{files}', f' ({names})' if names else ''),
-            **({'files': files} if files else {})}
+    corrected = code == 'sources_changed' and files and all(row.get('role') == 'transcript' and row['change'] == 'changed' for row in files)
+    names = ', '.join(f'«{row["name"]}»' + ('' if corrected else ' ' + words[row['change']]) for row in files)
+    reason = AGAIN['text_corrected' if corrected else code].replace('{files}', names if corrected else f' ({names})' if names else '')
+    return {'lecture_id': lecture, 'code': code, 'reason': reason, **({'files': files} if files else {})}
 
 
 def not_compared(lecture, files):
@@ -88,7 +91,49 @@ def _document(word, _changed):
     return Document(word)
 
 
-def scope(workspace, lectures, instructions=None, changed=None):
+def _former_notes(workspace, lecture, published):
+    """(number under which this lesson's notes are in a Word, True when another lesson has that number now)."""
+    from .lesson_registry import former_lectures
+    from .notes_sources import now_of
+    for old, taken in reversed(former_lectures(workspace, lecture).items()):
+        if old in published:
+            if not taken:
+                return old, False
+            try:  # The lesson that has the number now may have replaced them with its own.
+                pack = json.loads((workspace.runs_dir / old / 'source_pack.json').read_text())
+            except (OSError, ValueError):
+                continue
+            if now_of(workspace, old, pack):
+                return old, True
+    return None, False
+
+
+def renumbered(workspace, lectures, asked=()):
+    """Lessons whose notes are in a Word under the number they had before. They are written again: what an agent
+    returned, and which lesson has each slide, is recorded with the number of then."""
+    published, rows = published_lessons(workspace), []
+    for lecture in lectures:
+        old, taken = (None, False) if lecture in published else _former_notes(workspace, lecture, published)
+        if old:
+            course, number = old.rsplit('-L', 1)
+            here, number = course == lecture.rsplit('-L', 1)[0], int(number)
+            rows.append({'lecture_id': lecture, 'code': 'renumbered', 'was': old, 'reason': (
+                (f'Gli appunti di questa lezione sono nel Word come lezione {number}.' if here else
+                 f'Gli appunti di questa lezione sono nel Word di {course}, come lezione {number}.')
+                + ' Per il numero nuovo vengono riscritti, con una nuova richiesta all’agente.' + (
+                    ' La sezione nell’altro Word resta: se non ti serve più, toglila tu.' if not here else
+                    _old_section(old, asked) if taken else
+                    f' La sezione della lezione {number} esce dal Word, se non l’hai modificata a mano.'))})
+    return rows
+
+
+def _old_section(old, asked):
+    number = int(old.rsplit('-L', 1)[1])
+    return '' if old in asked else (f' Il numero {number} ora è di un’altra lezione: nel Word la sezione {number} ha ancora il testo di prima, '
+                                    f'finché non chiedi anche gli appunti della {number}.')
+
+
+def scope(workspace, lectures, instructions=None, changed=None, asked=()):
     """The requested lessons that are done, and those that are done but will be written again, with the reason.
 
     `changed` has the files that `notes_sources` finds new, changed or gone: the saved ones do not tell.
@@ -106,7 +151,12 @@ def scope(workspace, lectures, instructions=None, changed=None):
         # Asking again for finished lessons with instructions none of them had can only mean that they must change.
         if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
             done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
-    return done, [_again(lecture, code, changed.get(lecture, [])) for lecture, code in again]
+    rows = [rewrite(lecture, code, changed.get(lecture, [])) for lecture, code in again]
+    for row in rows:
+        old, taken = _former_notes(workspace, row['lecture_id'], published)
+        if taken and old.rsplit('-L', 1)[0] == row['lecture_id'].rsplit('-L', 1)[0]:
+            row['reason'] += _old_section(old, asked or lectures)
+    return done, rows + renumbered(workspace, lectures, asked or lectures)
 
 
 def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):

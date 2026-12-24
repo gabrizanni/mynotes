@@ -1287,13 +1287,15 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
         pack = json.loads(Path(candidate["source_pack"]).read_text(encoding="utf-8"))
     except (OSError, KeyError, json.JSONDecodeError) as error:
         raise PublicationError(f"Cannot load candidate/source pack for {lecture_id}: {error}") from error
-    from .lesson_registry import assert_generation_allowed
-    from .notes_sources import still_its_own
+    from .lesson_registry import assert_generation_allowed, named
+    from .notes_sources import now_of
     code, number = lecture_id.rsplit('-L', 1)
     assert_generation_allowed(workspace, code, int(number))
-    if not still_its_own(workspace, lecture_id, pack):
-        raise PublicationError(f"La trascrizione della lezione {int(number)} è cambiata mentre gli appunti erano in corso: il Word non è stato toccato. "
-                               "Chiedi di nuovo gli appunti di questa lezione.")
+    if other := now_of(workspace, lecture_id, pack):
+        error = PublicationError(f"Il testo da cui sono scritti gli appunti della lezione {int(number)} ora è {named(other)}, perciò il Word non è stato toccato. "
+                                 "Se l’hai spostato per errore, rimettilo in questa lezione e riprendi; altrimenti aggiungi qui la trascrizione giusta.")
+        error.code = 'text_elsewhere'
+        raise error
     if any(choice.get('status') == 'deferred' for choice in candidate.get('slide_ownership', {}).values()):
         raise PublicationError('Slide placement is deferred; review the next transcript and resume the batch before building or updating Word')
     if candidate.get('organization_receipt'):

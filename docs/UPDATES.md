@@ -133,6 +133,13 @@ Any pieces, in any order
 - Adding a transcript called “Lezione 1” to lesson 3 no longer moves everything lesson 1
   had into lesson 3. The lesson you choose wins over the number in the name of the file,
   and no other lesson changes, for audio files too.
+- The list of lessons says when the notes in the Word are older than your corrections, or
+  were written from a text that you then moved to another lesson. They used to look fine.
+- Correcting a word of the transcript while the agent writes no longer throws the answer
+  away: the notes go in the Word, and the lesson says that they come before the correction.
+- A lesson that was never written changes number with nothing to confirm. One that has
+  notes says which number it had; its section leaves the Word when the new one is
+  written, unless you edited it, and the request is announced before it starts.
 - Renaming or moving a transcript, saving it with another program or confirming it again
   never writes the lesson, and spends a request, a second time: only its words count.
 - Underlining the slides, or a cloud folder saving them again, does not write the lesson

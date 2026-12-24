@@ -11,7 +11,7 @@ import time
 from docx import Document
 import pytest
 
-from mynotes import notes_outcome, publication
+from mynotes import publication, refusals
 from mynotes.batch_recovery import batch_status
 from mynotes.cli import main
 from mynotes.course_restore import restore_course_word
@@ -128,4 +128,4 @@ def test_a_command_never_shows_an_errno(written, monkeypatch, capsys):
     assert main(['notes', 'OPS', '--lessons', '2', '--workspace', str(written.ws.root)]) == 2
     said = capsys.readouterr().out
     assert 'Lo spazio sul disco è finito' in said and 'Errno' not in said
-    assert 'controlla i permessi' in notes_outcome.plain(PermissionError(13, 'Permission denied', '/a/b.docx'))
+    assert 'controlla i permessi' in refusals.said(PermissionError(13, 'Permission denied', '/a/b.docx'))
