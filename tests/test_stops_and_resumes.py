@@ -65,8 +65,17 @@ class Desk:
 
 def still_running(desk):
     """{pid: command} of the stand-ins of this desk that nobody stopped, found by the folder only they are started from."""
-    rows = subprocess.run(['/bin/ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout.splitlines()
-    return {int(row.split()[0]): row for row in rows if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
+    rows = {}
+    if sys.platform == 'linux':  # Its `ps` reads the same options in another way, and showed none of them.
+        for folder in Path('/proc').glob('[0-9]*'):
+            try:
+                rows[int(folder.name)] = (folder / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
+            except OSError:  # It ended meanwhile.
+                pass
+    else:
+        listed = subprocess.run(['/bin/ps', '-axo', 'pid=,command='], capture_output=True, text=True, check=True).stdout
+        rows = {int(row.split()[0]): row for row in listed.splitlines()}
+    return {pid: row for pid, row in rows.items() if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
 
 
 def left_running(desk, seconds=15):

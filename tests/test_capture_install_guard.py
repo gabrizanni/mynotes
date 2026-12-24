@@ -25,6 +25,7 @@ spec.loader.exec_module(guard)
 
 @pytest.fixture
 def active_guard(tmp_path, monkeypatch):
+    monkeypatch.setattr(guard, "LINUX", False)  # The recorder of a Mac, also when Linux runs these tests.
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     home = tmp_path / "Library/Application Support/MyNotes/Capture"
     home.mkdir(parents=True)
