@@ -117,6 +117,27 @@ def test_a_lesson_deleted_by_hand_comes_back_free_where_it_was(student, damage):
     assert text.count(f'START {ONE}') == text.count(f'END {ONE}') == 1
 
 
+def test_a_deleted_lesson_comes_back_also_after_another_update(student):
+    edit(student, emptied, mine)
+    assert student.notes(student.code, 2, regenerate=True).status in DONE
+    assert student.notes(student.code, 1).status in DONE
+    assert 'versione 1' in words(student.path) and 'MIO' in words(student.path)
+
+
+def test_word_left_open_during_an_update_does_not_freeze_the_lesson(student):
+    """The student saves the text of before over the update: it is still a text of MyNotes, plus what the student wrote."""
+    left_open = Document(student.path)
+    paragraph(left_open, 'protegge').insert_paragraph_before('MIO')
+    student.import_audio(student.audio('3.wav', 13), student.code, 3)
+    assert student.notes(student.code, 1, regenerate=True).status in DONE and student.process(student.code, 3).status in DONE
+    left_open.save(student.path)
+    assert student.notes(student.code, 1, regenerate=True).status in DONE
+    text, paid = words(student.path), len(student.writer.requests)
+    assert 'MIO' in text and f'versione {paid} ' in text and 'versione 1 ' not in text and 'L03' not in text
+    assert student.notes(student.code, 3).status in DONE and len(student.writer.requests) == paid  # Free.
+    assert 'MIO' in words(student.path) and 'START GESTIONEOPER-L03' in words(student.path)
+
+
 def test_a_mark_that_word_cut_into_two_runs_is_still_a_mark(student):
     def cut(document):
         for row in document.paragraphs:

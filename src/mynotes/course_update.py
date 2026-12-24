@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from copy import deepcopy
 from difflib import SequenceMatcher
 import hashlib
-from itertools import takewhile
+from itertools import islice, takewhile
 import json
 import os
 from pathlib import Path
@@ -333,6 +333,12 @@ def own_text(workspace, code, lecture):
         if found := _found(workspace, record['path'], record['sha256']):
             return found
     # The index is lost: the journal of the last update that wrote this lesson says the same.
+    return next(_own_texts(workspace, code, lecture), None)
+
+
+def _own_texts(workspace, code, lecture):
+    """The same proof for each update that wrote this lesson, the last one first. None where a Word is gone."""
+    from . import publication as pub
     for transaction in pub._transactions(workspace, pub._target(pub._course(workspace.configuration_store().load(), code), workspace)):
         if transaction.get('status') != 'COMPLETED' or lecture not in transaction.get('lecture_ids', [transaction.get('lecture_id')]):
             continue
@@ -341,8 +347,7 @@ def own_text(workspace, code, lecture):
             candidate = _found(workspace, path, digest)
             validation = candidate and read_state(candidate.with_suffix('.validation.json')) or {}
             path, digest = validation.get('generated_baseline'), validation.get('generated_baseline_sha256')
-        return _found(workspace, path, digest)
-    return None
+        yield _found(workspace, path, digest)
 
 
 def holds_edits(workspace, code, lecture, word):
@@ -470,6 +475,13 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             merged = old
         else:
             merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated)
+            # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
+            for older in map(Document, filter(None, islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ())):
+                if _section(older, lecture):
+                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated)
+                    if again is not None:
+                        merged, details = again, added
+                        break
             if merged is None:
                 conflicts[lecture] = details; merged = old
             else:
@@ -661,8 +673,11 @@ def update_course(workspace, lectures, *, timeout_seconds=None, before_publish=N
         published = {r[0] for r in state.connection.execute("SELECT lecture_id FROM lesson_runs WHERE status='PUBLISHED'")}
     finally: state.close()
     if target.is_file() and expected == file_sha256(target) and all(l in published for l in lectures):
-        unchanged = True
+        unchanged, word = True, Document(target)
         for lecture in lectures:
+            # The records still say published for a lesson that the student deleted, or lost by saving an older copy over the Word.
+            _drop_empty_marks(word, lecture, lambda: own_text(workspace, code, lecture))
+            unchanged &= not _marked(word, lecture) or bool(_section(word, lecture))
             payload, _ = pub._load_candidate(workspace, lecture)
             previous = next((t for t in transactions if t.get('status') == 'COMPLETED'
                              and lecture in t.get('content_hashes', {t.get('lecture_id'): t.get('content_hash')})), {})
