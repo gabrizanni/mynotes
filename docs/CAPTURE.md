@@ -186,7 +186,9 @@ within the window resumes the latest interrupted attempt with the same times; th
 is marked partial because of its gap. A recorder that stops mid-lesson (headphones
 unplugged, device changed) or does not start is retried until the lesson ends and continues
 in the same attempt; a microphone permission that was refused is retried when it is granted.
-A lesson that the student stopped does not start again by itself. Startup reconciles stale in-progress state.
+This is for scheduled lessons: a recording started by hand is not retried, and what it holds is
+saved when its time ends. On Windows a lesson that the student stopped does not start again by
+itself, not even when its export fails. Startup reconciles stale in-progress state.
 Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
 Missing/corrupt segments fail the export of a recording reported as complete. In an
