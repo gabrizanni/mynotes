@@ -158,7 +158,9 @@ def _paid_before(root, request, plan, lectures, maps):
             requested = RequestedModel(**json.loads(path.read_text())['requested'])
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if _read(directory / 'request-intent.json').get('lectures') == lectures:
+        intent = _read(directory / 'request-intent.json')
+        # Notes written with other instructions answer another request: never delivered as if they followed these.
+        if intent.get('lectures') == lectures and intent.get('style', plan['style']) == plan['style']:
             found.append((path.stat().st_mtime, directory, requested))
     for _, directory, requested in sorted(found, key=lambda row: row[0], reverse=True):
         response = recovered_attempt(directory, replace(request, requested=requested))
@@ -174,10 +176,18 @@ def _paid_before(root, request, plan, lectures, maps):
 PAUSED = ('paused_quota', 'paused_auth', 'paused_network')
 
 
-def _spent(root, phase):
-    """True when a writing of this job was started and may have been paid, whatever its inputs were."""
-    return any(not _nothing_was_written(marker.parent, phase) and not any(_read(marker).get(key) for key in PAUSED)
-               for marker in (root / 'generation-checkpoints').glob(f'*/{phase}-started.json'))
+def _asked_with(root, style):
+    """The checkpoints of this job for the same instructions and style, whatever the other inputs were."""
+    for directory in (root / 'generation-checkpoints').glob('*'):
+        intent = directory / 'request-intent.json'
+        if not intent.is_file() or _read(intent).get('style', style) == style:
+            yield directory
+
+
+def _spent(root, phase, style):
+    """True when a writing of this request was started and may have been paid, whatever its sources were."""
+    return any((marker := directory / f'{phase}-started.json').is_file() and not _nothing_was_written(directory, phase)
+               and not any(_read(marker).get(key) for key in PAUSED) for directory in _asked_with(root, style))
 
 
 def _attempts(group_dir, phase):
@@ -1471,7 +1481,10 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     if response is None:
                         if reference_review is not None or reference_path.exists():
                             raise WorkflowError('Reference rectification needs saved writing; no model call permitted')
-                        if batch_id is not None and any(
+                        # New instructions for finished notes, stopped by a quota or a missing connection: resuming is what was asked.
+                        waiting = (progressive_protocol == 3 and not _spent(root, phase, plan['style'])
+                                   and any((directory / f'{phase}-started.json').is_file() for directory in _asked_with(root, plan['style'])))
+                        if batch_id is not None and not waiting and any(
                                 (workspace.runs_dir / lesson / 'lecture_notes.candidate.json').is_file()
                                 and json.loads((workspace.runs_dir / lesson / 'lecture_notes.candidate.json').read_text()).get('batch_id') == plan['batch_id']
                                 for lesson in lectures):
@@ -1491,7 +1504,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             and any(_read(guard).get(key) is True for key in PAUSED))
                         if ((guard.exists() or started_path.exists()) and not (resumable_parts or explicit_external_resume
                                                                                or _nothing_was_written(group_dir, phase))
-                                or progressive_protocol == 3 and batch_id is not None and _spent(root, phase)):
+                                or progressive_protocol == 3 and batch_id is not None and _spent(root, phase, plan['style'])):
                             raise NewGenerationNeeded('La scrittura di questa lezione era già partita e non ha lasciato una risposta utilizzabile. Non la ripeto da solo, per non consumare quota due volte: puoi generarla da capo.')
                         if progressive_protocol == 3:
                             atomic_json_write(group_dir / 'evidence-marks.json', _marks(active))

@@ -68,7 +68,15 @@ def scope(workspace, lectures, instructions=None):
     return done, [{'lecture_id': lecture, 'code': code, 'reason': AGAIN[code]} for lecture, code in again]
 
 
-def saved_work(workspace, lectures, provider=None, quality=None, instructions=None):
+def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):
+    """True when what is asked now names a model, instructions or images that this job did not have."""
+    model, style = job['requested_model'], job['style']
+    return (provider not in (None, model['provider']) or quality not in (None, model['quality'])
+            or (instructions or '').strip() not in ('', style.get('lesson_instructions', ''))
+            or image_limit not in (None, style.get('image_limit')))
+
+
+def saved_work(workspace, lectures, *wanted):
     """The newest job that is writing some of these lessons now, or whose paid answer has them as they are today."""
     from .lesson_registry import assert_generation_allowed
     from .workflow import parse_lecture_id
@@ -77,22 +85,27 @@ def saved_work(workspace, lectures, provider=None, quality=None, instructions=No
         try:
             job = batch.load_batch_manifest(workspace, root.name)
             covered = [l for l in job['lectures'] if l in lectures and l not in job.get('unwritten', {})]
-            model = job['requested_model']
             if not covered or job.get('progressive_protocol') != 3:
                 continue
-            if not held(root / '.notes.lock'):
-                if (provider not in (None, model['provider']) or quality not in (None, model['quality'])
-                        or (instructions or '').strip() not in ('', job['style'].get('lesson_instructions', ''))
-                        or not all(_same_sources(workspace, l, root.name) for l in covered) or not answer_saved(root)):
+            saved, running = answer_saved(root, job['style']), held(root / '.notes.lock')
+            if not running:
+                if not saved or not all(_same_sources(workspace, l, root.name) for l in covered):
                     continue
                 for lecture in job['lectures']:  # One of them may have been deleted since.
                     assert_generation_allowed(workspace, *parse_lecture_id(lecture))
                     if not (workspace.runs_dir / lecture / 'source_pack.json').is_file():
                         raise WorkflowError(f'{lecture} is not there')
-            return {'batch_id': root.name, 'lectures': job['lectures'], 'answer_saved': answer_saved(root)}
+            return {'batch_id': root.name, 'lectures': job['lectures'], 'answer_saved': saved,
+                    **({'other_request': True} if not running and other_request(job, *wanted) else {})}
         except (WorkflowError, OSError, ValueError, KeyError, TypeError):
             continue
     return None
+
+
+def delivered(workspace, batch_id):
+    """True when that job finished: a later try with other instructions may have reopened it and stopped."""
+    path = workspace.runs_dir / '_batches' / str(batch_id) / 'notes-run.json'
+    return path.is_file() and batch._read(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
 
 
 def all_done(workspace, code, lectures):

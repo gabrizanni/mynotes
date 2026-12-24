@@ -167,18 +167,29 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         if not numbers:
             return {'status': 'SOURCE_BOUNDARY', 'lectures': [], 'warnings': boundary_warnings,
                     'provider_invoked': False, 'published_to_word': False}
+    def ask_first(batch_id):
+        """Neither pay again nor pass off the ready answer as the one that was asked: the student chooses."""
+        return {'batch_id': batch_id, 'lectures': original_lectures, 'status': 'EARLIER_ANSWER', 'provider_invoked': False,
+                'published_to_word': False, 'warnings': boundary_warnings, 'stop': notes_outcome.stop(workspace, batch_id, 'earlier_answer'), **known}
     known = {}
+    if (resume and saved.get('progressive_protocol') == 3 and notes_scope.other_request(saved, None, None, instructions, image_limit)
+            and notes_outcome.answer_saved(workspace.runs_dir / '_batches' / resume, saved['style'])):
+        return ask_first(resume)
     if not saved and not regenerate and selection is None:
         # Pay only for what is missing: see notes_scope. A reviewed slide selection names its lessons on purpose.
         lectures = [f'{code}-L{n:02d}' for n in numbers]
         done, again = notes_scope.scope(workspace, lectures, instructions)
         known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again}
         if done == lectures:
-            if not plan_only and not _current_batch(workspace, done):
+            if not plan_only and not notes_scope.delivered(workspace, _current_batch(workspace, done)):
                 return {**notes_scope.all_done(workspace, code, done), **known}
         else:
             todo = [lecture for lecture in lectures if lecture not in done]
-            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions)):
+            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit)):
+                if work.pop('other_request', False):
+                    if any(row['code'] == 'instructions_changed' for row in again):
+                        break  # That answer is in the Word already: the new instructions are the whole request.
+                    return ask_first(work['batch_id'])
                 known.setdefault('saved_work', []).append(work)
                 if not plan_only:
                     result = run_notes(workspace, code, resume=work['batch_id'], provider_adapter=provider_adapter, progress=progress)

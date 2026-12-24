@@ -226,3 +226,45 @@ def test_a_request_pays_only_for_what_is_missing(desk, before, asked, options, c
         assert all(f'how OPS-L{n:02d} settles' in text for n in asked)
         assert ('Riscritta.' in text) == ('Riscritta' in str(before.__code__.co_consts))
         assert desk.notes(asked, **options)['status'] in DONE and desk.calls() - paid == calls  # Asked twice, paid once.
+
+
+def quota_on_new_instructions(desk):
+    """The notes are done; the student asks for them again in another way and the quota is finished."""
+    desk.notes([1], instructions='Brevi.')
+    desk.does('quota', 'write')
+    paused = desk.notes([1], instructions='Riscritta.')
+    assert 'Nel Word restano gli appunti di prima.' in paused['stop']['message']
+    assert paused['status'] == 'PAUSED_QUOTA' and (paused['stop']['next'], paused['stop']['cost']) == ('resume', 'one_request')
+    return paused['batch_id']
+
+
+def stopped_with_instructions(desk):
+    return stop_after_the_answer(desk, [1], instructions='Brevi.')
+
+
+# what happened before; the request made then; its status, its calls, which instructions the Word follows
+INSTRUCTIONS = [
+    ('quota, then Riprendi', quota_on_new_instructions, lambda d, job: d.notes(resume=job), DONE, 1, 'Riscritta.'),
+    ('quota, then the same request', quota_on_new_instructions, lambda d, job: d.notes([1], instructions='Riscritta.'), DONE, 1, 'Riscritta.'),
+    ('quota, then a request without instructions', quota_on_new_instructions, lambda d, job: d.notes([1]), DONE, 0, 'Brevi.'),
+    ('stopped after the answer, then Riprendi', stopped_with_instructions, lambda d, job: d.notes(resume=job), DONE, 0, 'Brevi.'),
+    ('the same, then new instructions', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
+    ('the same, Riprendi with new instructions', stopped_with_instructions, lambda d, job: d.notes(resume=job, instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
+    ('the same, then another agent', stopped_with_instructions, lambda d, job: d.notes([1], provider='claude'), {'EARLIER_ANSWER'}, 0, None),
+    ('the same, then Genera da capo', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.', regenerate=True), DONE, 1, 'Riscritta.'),
+]
+
+
+@pytest.mark.parametrize('before,ask,status,calls,follows', [row[1:] for row in INSTRUCTIONS], ids=[row[0] for row in INSTRUCTIONS])
+def test_an_answer_is_never_passed_off_as_what_was_asked(desk, before, ask, status, calls, follows):
+    job = before(desk)
+    paid = desk.calls()
+    result = ask(desk, job)
+    assert result['status'] in status and desk.calls() - paid == calls, (result['status'], result.get('problem'))
+    if follows:
+        text = desk.word(result)
+        assert follows in text and not ({'Brevi.', 'Riscritta.'} - {follows}).pop() in text
+    else:
+        assert (result['stop']['code'], result['stop']['next'], result['stop']['cost']) == ('earlier_answer', 'resume', 'free')
+        final = desk.notes(resume=result['stop']['batch_id'])  # The choice is still there, and it is the free one.
+        assert final['status'] in DONE and desk.calls() - paid == 0 and 'Brevi.' in desk.word(final)

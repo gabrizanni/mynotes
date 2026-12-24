@@ -253,6 +253,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
 | `no_lesson_in_answer` | The agent answered, but without a usable lesson |
+| `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
 | `word_failed` | The notes are written; the Word could not be built or updated |
 | `course_word_missing` | The course's Word is not where it was |
@@ -286,6 +287,9 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
 without the lessons of `saved_work`: none left means that running it is free.
+The answer of a job is delivered only for the instructions it was written with.
+`instructions` missing or empty means "those of the saved job", if there is one;
+with other ones the outcome is `EARLIER_ANSWER`, in the plan too.
 To write a finished lesson again, use `regenerate`. A saved job resumed after one
 of its lessons was written again leaves that lesson as it is.
 
