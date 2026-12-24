@@ -478,6 +478,8 @@ describe("an answer that ended before the last lessons", () => {
     expect(screen.getByText(/Mancano Lezioni 7 e 8: il modello si è fermato prima/)).toBeTruthy();
     await user.click(await button("Scrivi le altre 2…"));
     expect(within(await question()).getByText(/È una richiesta al tuo abbonamento/)).toBeTruthy();
+    // Lesson 6 is in the Word, and this request leaves it alone.
+    expect(within(await question()).queryByText(/Gli appunti che hai nel Word restano/)).toBeNull();
     expect(run).not.toHaveBeenCalled();
     await user.click(await within(await question()).findByRole("button", { name: "Crea gli appunti" }));
     await waitFor(() => expect(started(run)).toEqual([{ ...asked, lessons: "7,8" }]));
@@ -502,11 +504,13 @@ describe("slides", () => {
     const { run, user } = await openSheet({
       lang: "it",
       lessons: [6, 7],
+      edit: ({ lesson }) => Object.assign(lesson("STAT", 6), inWord(6)),
       answers: { "notes.plan": planOf({ already_in_word: ["STAT-L06"], lectures: ["STAT-L07"], not_compared: [{ lecture_id: "STAT-L06", reason: words, files: [{ name: "scansione.pdf", change: "unsure" }] }] }) },
     });
     expect(await screen.findByText(`Lezione 6: ${words}`)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     await user.click(await button("Genera da capo…"));
+    expect(within(await question()).getByText(/Gli appunti che hai nel Word restano finché non arrivano i nuovi/)).toBeTruthy();
     await user.click(await within(await question()).findByRole("button", { name: "Genera da capo" }));
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "6", quality: "standard", regenerate: true }]));
   });

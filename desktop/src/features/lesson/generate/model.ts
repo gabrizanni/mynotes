@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import type { Job, Library, LibraryLesson, MethodParams, MethodResult, NotesStop } from "../../../rpc";
 import { notesRunScopeSchema } from "../../../rpc/schema";
-import { backendDate, isTranscribed, lectureIdOfLesson, publishedNotes, recordingsOf } from "../../../rpc/lessons";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, publishedNotes, recordingsOf } from "../../../rpc/lessons";
 import type { StageTiming } from "../../../state/slices/jobs";
 
 const optionalText = z.string().nullish().catch(null);
@@ -449,6 +449,12 @@ export function sourceChecklist(plan: Plan | null, library: Library | null, lect
 /** Lessons whose notes are in the course Word already, whoever wrote them: writing them again is paid again. */
 export function alreadyWritten(library: Library | null, lectureIds: readonly string[]): string[] {
   return lectureIds.filter((lectureId) => library?.lessons?.some((lesson) => !lesson.hidden && lectureIdOfLesson(lesson) === lectureId && publishedNotes(lesson)?.inWord));
+}
+
+/** The lessons a request names, which can be fewer than those on the sheet; `others` when it names none. */
+export function askedLessons(params: MethodParams<"notes.run">, others: readonly string[]): readonly string[] {
+  const named = (params.lessons ?? "").split(",").flatMap((number) => lectureIdOf(params.course, Number(number)) ?? []);
+  return named.length > 0 ? named : others;
 }
 
 /** Changes whenever the texts of these lessons do: what the plan said of them is old then. */

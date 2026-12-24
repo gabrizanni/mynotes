@@ -21,6 +21,7 @@ import { useRpcData } from "../useRpcData";
 import { ConfirmRun } from "./ConfirmRun";
 import {
   alreadyWritten,
+  askedLessons,
   blocked,
   blocksOf,
   DEFAULT_OPTIONS,
@@ -373,7 +374,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           params={asking.params}
           assistant={assistant}
           reason={asking.reason}
-          inWord={alreadyWritten(library, askedKey.split(",")).length > 0}
+          inWord={alreadyWritten(library, askedLessons(asking.params, askedKey.split(","))).length > 0}
           onClose={() => setAsking(null)}
           onConfirm={() => void start(asking.params, asking.process)}
         />
