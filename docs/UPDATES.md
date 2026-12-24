@@ -59,10 +59,17 @@ Notes
   the complete notes. You read how far it goes and what is missing; the Word keeps the
   version it had, and the part is in the lesson's own Word. If there was nothing yet
   you get the part, marked as such. MyNotes never asks again without you.
-
 - A LibreOffice that crashes no longer holds the Word back: you get it, with the note
   that its layout was not checked.
 - With two windows open, each shows the jobs of the other and can stop them.
+- A damaged or very old list of what a lesson was read from no longer closes the library or
+  the plan. A finished lesson stays as it is, unless its text says something else today.
+- A job stopped at any point, by you, a crash, a full disk or a restart, says why it stopped,
+  whether the answer is saved and what going on costs. If the answer had arrived, resuming is
+  free: tried by stopping it at each of its two hundred or so writes to disk.
+- "Interrompi" also stops the agent, and so does a crash of the job: it could go on spending
+  by itself. Closing the app does not stop a job: it goes on, and the app finds it again.
+- An update that cannot be undone says why: there is none, or you edited the Word since.
 
 Recordings
 - An import that was interrupted no longer leaves a hidden copy of the recording, up to
@@ -77,7 +84,12 @@ Recordings
 - When MyNotes stops, the speech engine stops too.
 - Recordings from a dictaphone with the wrong date are no longer "still being copied"
   until that day comes.
-- A recordings folder on a disk without hard links, such as a USB stick, works.
+- A recordings folder on a disk without hard links, such as a USB stick, works, and a
+  file that is already there is never replaced.
+- There, and between two disks, transcripts can be renamed, given to another course and
+  taken along when you change the collection folder. It used to stop halfway.
+- When the text of a transcription cannot be saved in the collection, you read which folder
+  refuses it. "Completa il salvataggio" saves it without transcribing again.
 
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited

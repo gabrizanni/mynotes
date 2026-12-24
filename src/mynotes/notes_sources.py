@@ -117,18 +117,29 @@ def _known(workspace, lecture, **more):
     return known
 
 
+def files_read(pack):
+    """The files that a lesson was read from. None when its pack does not list them, because it is very old or damaged:
+    nothing can be compared with it, and it is no proof that something changed."""
+    rows = pack.get('sources') if isinstance(pack, dict) else None
+    listed = isinstance(rows, list) and all(isinstance(row, dict) and isinstance(row.get('path'), str) and row.get('sha256') for row in rows)
+    return rows if listed else None
+
+
 def _prior(workspace, lecture, keep=True):
+    """What the lesson was read from the last time; None when it never was, or when that is not known any more: it is read again, for free."""
     path = workspace.runs_dir / lecture / 'source_pack.json'
     if not path.is_file():
         return None
     now = _stat(path)
     header = _known(workspace, lecture).get('pack', {})
     if header.get('of') != now:
-        if (pack := read_state(path)) is None:
-            return None  # A damaged one is prepared again: it costs nothing.
+        if files_read(pack := read_state(path)) is None:
+            return None
         header = {'of': now, **{key: pack.get(key) for key in ('sources', 'availability', 'lesson_sources_revision')}}
         if keep:
             _known(workspace, lecture, pack=header)
+    if files_read(header) is None or not isinstance(header['availability'], dict):
+        return None
     return _Pack(path, {key: value for key, value in header.items() if key != 'of'})
 
 
@@ -388,7 +399,7 @@ def now_of(workspace, lecture, pack):
     """The other lesson that has the text of these notes now. Corrected, renamed or deleted, it is still of this one: None."""
     from .lesson_registry import lecture_key, load as lesson_registry
     from .transcript_library import scan
-    source = next((row for row in pack.get('sources', []) if row.get('role') == 'imported_transcript'), None)
+    source = next((row for row in files_read(pack) or [] if row.get('role') == 'imported_transcript'), None)
     if source is None:
         return None
     path = Path(source['path'])
@@ -530,7 +541,7 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     compared before anything is read again, and then left as it is: the answer is the same with `plan_only`.
     """
     from . import notes_scope
-    lectures = [f'{course.upper()}-L{number:02d}' for number in numbers]
+    lectures = every = [f'{course.upper()}-L{number:02d}' for number in numbers]
     if not plan_only:
         from .course_update import recover_interrupted
         from .workflow import settle_database
@@ -540,12 +551,17 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     if plan_only or not (resume or regenerate):
         stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume), unsure=unsure)
     if not resume and not regenerate and selection is None:
+        # Neither its text nor what it was read from is there any more: finished notes stay, and stop no other lesson.
+        alone = {row['lecture_id'] for row in stops if row['reason'] == 'MISSING_TRANSCRIPT' and not (instructions or '').strip()
+                 and _prior(workspace, row['lecture_id']) is None and notes_scope.finished(workspace, row['lecture_id'])}
+        stops, lectures = [row for row in stops if row['lecture_id'] not in alone], [lecture for lecture in lectures if lecture not in alone]
         stopped = {row['lecture_id'] for row in stops}
         changed = {**dict.fromkeys(stopped, []), **changed}
         # An answer that is paid for is delivered with the text it was written from: that text is not read again now.
         paid = {lecture for lecture in changed if notes_scope.saved_work(workspace, [lecture], changed=changed)}
         stops, stopped = [row for row in stops if row['lecture_id'] not in paid], stopped - paid
         done, again = notes_scope.scope(workspace, [lecture for lecture in lectures if lecture not in stopped], instructions, changed, lectures)
+        done = [lecture for lecture in every if lecture in alone or lecture in done]
         scope = {'done': done, 'again': again + notes_scope.renumbered(workspace, sorted(stopped), lectures),
                  'changed': changed,
                  'not_compared': [notes_scope.not_compared(lecture, unsure[lecture]) for lecture in done if lecture in unsure]}

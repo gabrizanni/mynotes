@@ -175,6 +175,9 @@ def validate_source_pack(pack: dict[str, Any]) -> None:
     missing = [key for key in required if key not in pack]
     if missing:
         raise SourcePackError(f"Source pack misses fields: {', '.join(missing)}")
+    from .notes_sources import files_read
+    if files_read(pack) is None:
+        raise SourcePackError("Source pack does not list the files it was read from")
     ids = [str(item.get("id", "")) for item in pack["evidence"]]
     if any(not EVIDENCE_ID_RE.fullmatch(value) for value in ids):
         raise SourcePackError("Every evidence row requires a valid T/S/H/W/K id")
@@ -274,13 +277,10 @@ def _import_transcript(path: Path, lecture_id: str, *, bound_recording_id: str |
 
 
 def _prior_hashes(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
+    from .notes_sources import files_read
     try:
-        import json
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        return {item["path"]: item["sha256"] for item in payload.get("sources", []) if item.get("path") and item.get("sha256")}
-    except (OSError, ValueError, KeyError):
+        return {item["path"]: item["sha256"] for item in files_read(json.loads(path.read_text(encoding="utf-8"))) or []}
+    except (OSError, ValueError):
         return {}
 
 

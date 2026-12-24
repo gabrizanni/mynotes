@@ -291,6 +291,12 @@ def job_state(path):
         return {}
 
 
+def finished(workspace, lecture):
+    """True when the lesson is in the Word with notes that MyNotes still has."""
+    published = published_lessons(workspace)
+    return lecture in published and _in_word(published[lecture][1], lecture) and bool(_candidate(workspace, lecture))
+
+
 def delivered(workspace, batch_id):
     """True when that job finished: a later try with other instructions may have reopened it and stopped."""
     path = workspace.runs_dir / '_batches' / str(batch_id) / 'notes-run.json'

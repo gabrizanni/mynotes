@@ -1,4 +1,5 @@
 """Folder truth, independent TXT lifecycle and nonblocking ASR completion."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -123,18 +124,33 @@ def test_rename_rejects_paths(setup,name):
 def test_export_write_failure_offers_save_retry_without_asr(setup,monkeypatch,capsys):
     from argparse import Namespace
     ws,folder,engine=setup;source=audio(folder);item=queue.library(ws)[0]
-    real=os.link
-    def denied(src,dst,*args,**kwargs):
-        if str(dst).endswith('.txt'):raise PermissionError('TXT destination denied')
-        return real(src,dst,*args,**kwargs)
-    monkeypatch.setattr(os,'link',denied)
-    result=transcribe(ws,item['id'])
-    assert result['status']=='FAILED' and source.exists()
-    assert queue.library(ws)[0]['actions']==['finish']
-    monkeypatch.setattr(os,'link',real)
+    closed=folder/'Trascrizioni'/'Dubbi';closed.mkdir(parents=True,exist_ok=True);closed.chmod(0o555)
+    try:
+        result=transcribe(ws,item['id'])
+        assert result['status']=='FAILED' and source.exists() and not list(closed.iterdir())
+        shown=queue.library(ws)[0]
+        assert shown['actions']==['finish'] and f'Non posso scrivere o leggere in «{closed}»' in json.dumps([shown,queue.status(ws)],ensure_ascii=False)
+    finally:closed.chmod(0o755)
     queue.run_cli(Namespace(workspace=str(ws.root),queue_command='finish',recording=item['id']))
     assert json.loads(capsys.readouterr().out)['archive_status']=='COMPLETED'
     assert engine.calls==1 and len(txt.scan(ws))==1
+
+
+@pytest.mark.parametrize('when',['before','at the last moment'])
+def test_a_disk_without_hard_links_never_replaces_a_txt_that_is_there(setup,monkeypatch,capsys,when):
+    from argparse import Namespace
+    ws,folder,engine=setup;audio(folder);item=queue.library(ws)[0]
+    mine=folder/'Trascrizioni/Dubbi/A lecture from my phone.txt'
+    if when=='before':external(folder,mine.name)
+    def no_links(src,dst,*args,**kwargs):
+        if Path(dst)==mine:external(folder,mine.name)  # Another program saves it in this very instant.
+        raise OSError(errno.ENOTSUP,'Operation not supported')
+    monkeypatch.setattr(os,'link',no_links)
+    if transcribe(ws,item['id'])['status']=='FAILED':
+        queue.run_cli(Namespace(workspace=str(ws.root),queue_command='finish',recording=item['id']));capsys.readouterr()
+    saved=Path(queue.library(ws)[0]['export_text'])
+    assert mine.read_text()=='My manually edited lecture text' and saved!=mine and saved.read_text().strip()
+    assert engine.calls==1 and {p.name for p in mine.parent.iterdir()}=={mine.name,saved.name}
 
 
 def test_agent_prompt_checks_all_txt_when_a_required_transcript_is_missing(setup,monkeypatch):
