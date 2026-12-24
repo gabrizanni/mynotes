@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from .recording_library import locked
 from .refusals import Refusal
-from .utils import atomic_json_write
+from .utils import atomic_json_write, read_bytes
 
 
 def path(ws):
@@ -41,6 +41,30 @@ def save(ws, value):
         backup = path(ws).parent / 'lesson-history' / (uuid.uuid4().hex + '.json')
         atomic_json_write(backup, previous)
     atomic_json_write(path(ws), value)
+
+
+def settle_older_reviews(ws):
+    """Up to 0.4.1 every lesson with a text that got a number asked for a review: no notes could be asked for it, even when
+    none had ever been written. Said once for each: `review_course` marks those already looked at."""
+    from .published_lessons import published_lessons
+    from .recording_library import at_leisure
+    def older(value):
+        return [row for row in value['lessons'].values() if row.get('revision_required') and 'review_course' not in row]
+    if b'"review_original"' not in (read_bytes(path(ws)) or b'') or not older(load(ws)):
+        return
+    with at_leisure(ws) as free:
+        if not free:
+            return
+        value, published = load(ws), published_lessons(ws)
+        for row in older(value):
+            before = {alias[7:] for alias in row['aliases'] if alias.startswith('lesson:')}
+            if any(lecture in published or (ws.runs_dir / lecture / 'lecture_notes.candidate.json').is_file() for lecture in before | {lecture_key(row)} - {None}):
+                old = next((lecture for lecture in sorted(before) if int(lecture.rsplit('-L', 1)[1]) == row.get('review_original')), None)
+                row['review_course'] = old.rsplit('-L', 1)[0] if old else row['course']
+            else:
+                row['revision_required'] = False
+                row.pop('review_original', None)
+        save(ws, value)
 
 
 def _legacy_key(item):

@@ -57,6 +57,24 @@ def temporary_copy(directory, kind='mynotes'):
     return tempfile.NamedTemporaryFile(dir=directory, prefix=f'.{kind}-{mark}-' if mark else f'.{kind}-', delete=False)
 
 
+@contextmanager
+def at_leisure(ws):
+    """True when this moment is good for something that can wait: the library is not working, and nobody starts meanwhile."""
+    if _in_operation.get():
+        yield False
+        return
+    directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (directory(ws) / 'operation.lock').open('a+') as lease:
+        try:
+            file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        token = _in_operation.set(_mark(ws))
+        try: yield True
+        finally: _in_operation.reset(token)
+
+
 def tidy(ws):
     """Remove the copies left behind by an import or a move that was stopped, often hundreds of MB. Returns the bytes freed.
 
