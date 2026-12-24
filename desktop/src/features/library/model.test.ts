@@ -43,6 +43,8 @@ describe("Library view-model", () => {
   it("knows the engine's reasons for refusing a file, and no others", () => {
     expect(audioRefusal("File audio non trovato: /srv/in/a.m4a")).toBe("missing");
     expect(audioRefusal("Il file è ancora in copia o è stato modificato da poco. Attendi e riprova.")).toBe("settling");
+    expect(audioRefusal("Il file è ancora in copia: Lezione 3.m4a sta cambiando. Aspetta che finisca e riprova.")).toBe("settling");
+    expect(audioRefusal("Il file è vuoto: Lezione 3.m4a. Aspetta la fine del download, oppure scegli un’altra copia.")).toBe("empty");
     expect(audioRefusal("Scegli un file audio, non una cartella")).toBe("folder");
     expect(audioRefusal("Scegli un file audio locale, non un collegamento")).toBe("link");
     expect(audioRefusal("Disco pieno")).toBeNull();

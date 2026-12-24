@@ -246,6 +246,7 @@ const REFUSALS = {
   format: "Formato audio non supportato",
   cloud: "Scarica il file dal cloud",
   settling: "Il file è ancora in copia",
+  empty: "Il file è vuoto",
   silent: "Il file non contiene una traccia audio",
 } as const;
 export type AudioRefusal = keyof typeof REFUSALS;
