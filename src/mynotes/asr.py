@@ -26,7 +26,6 @@ from typing import Any, Protocol
 
 from .asr_outcome import DAMAGED, FAILED, explain
 from .platform_paths import is_linux
-from .refusals import said
 from .provider_process import popen_leashed, release
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
@@ -1327,7 +1326,6 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             attempt_id = uuid.uuid4().hex
             attempt_dir = directory / "attempts" / attempt_id
             attempt_dir.mkdir(parents=True, mode=0o700)
-            state_path = directory / "status.json"
             from .asr_progress import AttemptProgress, continuous_time
             state = {"schema_version": 2, "lecture_id": lecture_id, "attempt_id": attempt_id, "pid": os.getpid(),
                      "started_at": time.time(), "started_clock": continuous_time(), "status": "RUNNING", **(queue_context or {})}

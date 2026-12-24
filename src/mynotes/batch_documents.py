@@ -7,7 +7,6 @@ from zipfile import is_zipfile
 from .utils import atomic_json_write,file_sha256
 from .publication import (PublicationError,_load_candidate,_new_document,_replace_or_append,
                           _docx_structure,_render_and_validate,word_renderer_hash,build_word_candidate)
-from .configuration import effective_style
 from .review_points import collecting,drain,summary
 from .workflow import _course,_generation_lock
 

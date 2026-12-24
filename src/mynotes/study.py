@@ -9,18 +9,14 @@ from __future__ import annotations
 from contextlib import ExitStack
 from copy import deepcopy
 import json
-import os
 from pathlib import Path
 import re
 import uuid
-import zipfile
 from typing import Any
 
-from docx import Document
-from docx.oxml.ns import qn
 
 from .configuration import effective_style
-from .publication import (PublicationError, _course, _docx_structure, _heading,
+from .publication import (_course, _docx_structure, _heading,
                           _marker, _new_document, _render_and_validate,
                           append_note_blocks)
 from .utils import atomic_json_write, file_sha256, give_name, now_compact_utc

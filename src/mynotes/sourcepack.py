@@ -12,10 +12,8 @@ from typing import Any, Iterable
 
 from .asr import SpeechEngine, speaker_role, transcribe_audio
 from .extraction import (
-    ExtractionError,
     NeedsConverter,
     UnreadableSource,
-    extract_material,
     linked_urls,
     source_descriptor,
     split_directives,

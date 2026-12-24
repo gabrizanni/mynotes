@@ -5,7 +5,6 @@ app owns runtime state; this module owns versioned configuration and schedules.
 """
 from __future__ import annotations
 
-import argparse
 import copy
 from . import file_lock
 import hashlib
@@ -13,7 +12,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -22,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo

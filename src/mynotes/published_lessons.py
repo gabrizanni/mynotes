@@ -8,7 +8,6 @@ from contextlib import closing
 from functools import lru_cache
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 import zipfile

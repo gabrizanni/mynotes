@@ -18,7 +18,6 @@ import time
 
 from . import batch, notes_outcome, notes_scope, whole_lesson
 from .note_files import missing_course_place
-from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .refusals import said
 from .review_points import summary
@@ -239,9 +238,6 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     import uuid
     generation_id = (regenerate if isinstance(regenerate, str) else uuid.uuid4().hex) if regenerate else saved.get('generation_id')
     options = saved.get('request_options', {})
-    from .workflow import resolve_model
-    selected_model = resolve_model(workspace.configuration_store().load(), provider or saved.get('requested_model',{}).get('provider'),
-                                   quality or saved.get('requested_model',{}).get('quality','standard'))
     kwargs = dict(provider=provider or saved.get('requested_model', {}).get('provider'),
                   quality=quality or saved.get('requested_model', {}).get('quality', 'standard'),
                   instructions=instructions if instructions is not None else options.get('instructions', ''),

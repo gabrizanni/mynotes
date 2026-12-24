@@ -19,7 +19,6 @@ import zipfile
 import time
 from typing import Any
 
-from .configuration import effective_style
 from .earlier_lessons import earlier_lessons
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
@@ -539,7 +538,7 @@ def _published_history(workspace: Workspace, code: str, selected: list[str], inv
             if not path.is_file() or file_sha256(path) != digest:
                 raise ValueError("published candidate changed")
             payload = json.loads(path.read_text())
-            prior_packs, prior_snapshots, prior_inventory = _packs(workspace, [lecture],paths={lecture:payload['source_pack']})
+            _, prior_snapshots, prior_inventory = _packs(workspace, [lecture],paths={lecture:payload['source_pack']})
             overlap = set(prior_inventory) & set(inventory)
             if not overlap:
                 continue

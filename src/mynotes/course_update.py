@@ -18,7 +18,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from . import whole_lesson
-from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
+from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, temporary_beside

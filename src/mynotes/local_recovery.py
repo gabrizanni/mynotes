@@ -222,7 +222,7 @@ def recover_batch(workspace,batch_id,*,apply=False):
         from .workflow import WorkflowError
         defects=group_defects(response,plan,lessons,maps)
         try:
-            validated=_validate_group(response,plan,lessons,maps,final_phase=True,continuity=continuity)
+            _validate_group(response,plan,lessons,maps,final_phase=True,continuity=continuity)
         except WorkflowError as error:
             defects = getattr(error, 'defects', defects)
             if not defects: defects.append({'phase':'CONTENT_VALIDATION','code':type(error).__name__,'message':str(error),
@@ -261,7 +261,7 @@ def recover_batch(workspace,batch_id,*,apply=False):
         class NoProvider:
             def generate(self,*_):raise ProviderError('Offline recovery cannot invoke a provider')
         options=manifest.get('request_options',{})
-        recovered=generate_batch(workspace,manifest['course_code'],[int(l.rsplit('-L',1)[1]) for l in manifest['lectures']],
+        generate_batch(workspace,manifest['course_code'],[int(l.rsplit('-L',1)[1]) for l in manifest['lectures']],
             provider=manifest['requested_model']['provider'],quality=manifest['requested_model']['quality'],
             selection=manifest.get('selection'),budgets=manifest.get('budgets'),instructions=options.get('instructions',''),
             image_limit=options.get('image_limit'),speaker_focus=options.get('speaker_focus'),

@@ -5,7 +5,6 @@ from dataclasses import asdict, replace
 import json
 import shutil
 from pathlib import Path
-import time
 
 from .providers import ProviderError, ProviderResponse, invoke_provider
 from .utils import atomic_json_write, file_sha256
@@ -110,7 +109,6 @@ def prompt_matches(directory,old,plan,lectures,continuity):
 
 def compatible_response(root, plan, lectures, continuity):
     from .batch import _hash, _read
-    expected=intent(plan,lectures,continuity)
     filename='returned-writing-'+_hash(continuity)[:12]+'.json'
     for manifest in sorted(root.glob('*/manifest.json')):
         old=_read(manifest)
@@ -153,7 +151,7 @@ def compatible_response(root, plan, lectures, continuity):
 
 def _historical_continuity(root, manifest, lectures):
     """Reconstruct the original chain from hash-bound completed candidates."""
-    from .batch import _read, _hash, _continuity
+    from .batch import _read, _continuity
     prior = deepcopy(manifest.get('prior_continuity', []))
     for index, group in enumerate(manifest['groups']):
         if group == lectures:
