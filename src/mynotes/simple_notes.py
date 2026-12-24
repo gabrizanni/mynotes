@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 from .generation_budget import ANSWER_SECONDS, invocation_timeout
-from .providers import (ProviderAnswerError, ProviderCancelledError, ProviderError, ProviderResponse, ProviderTimeoutError, ProviderUnavailableError, _decode_agy, _prompt, _save_attempt, failure_type,
+from .providers import (ProviderAnswerError, ProviderCancelledError, ProviderEndlessError, ProviderError, ProviderResponse, ProviderTimeoutError, ProviderUnavailableError, _decode_agy, _prompt, _save_attempt, failure_type,
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
     agy_writer_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
@@ -227,11 +227,22 @@ def generate(request):
     _stage_agy_writer(root,text=True)
     sheets=previews(request)
     request=replace(request,batch_context={**request.batch_context,'preview_sheets':sheets})
-    access=[]
+    access=[];said={}
     def observe(event):
         row=observed_access(event,root)
         if row:access.append(row)
+        step=event.get('step_update') or {}
+        if step.get('step_type')=='agent_response' and isinstance(step.get('text_delta'),str):
+            place=step.get('step_index')
+            said[place]=said.get(place,'')+step['text_delta']
+            if repeats(said[place]):
+                raise ProviderEndlessError('The answer went on repeating the same words')
     return _single(request,_stage_agy_context(request,root),sheets,access,observe)
+
+
+def repeats(text):
+    """True when the last lines come back again and again: the model is in a loop and will not reach the end."""
+    return len(text)>=1200 and text.count(text[-300:],-6000)>=4
 
 
 def _single(request,context,sheets,access,observe):

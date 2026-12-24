@@ -107,6 +107,10 @@ def main():
         event({'event': 'step_update', 'step_update': {'conversation_id': one, 'step_index': 1, 'state': 'ERROR', 'step_type': 'agent_response', 'usage': {'output_tokens': 262144}}})
         event({'event': 'step_update', 'step_update': {'conversation_id': one, 'step_index': 2, 'state': 'DONE', 'step_type': 'error_message', 'duration_seconds': 0}})
         time.sleep(600)  # It would write another one.
+    if mode == 'loops' and NAME == 'agy':
+        for _ in range(60):
+            event({'event': 'step_update', 'step_update': {'conversation_id': 'one', 'step_index': 1, 'state': 'ACTIVE', 'step_type': 'agent_response', 'text_delta': 'The orders are settled step by step. '}})
+        time.sleep(600)
     if mode == 'hang':
         time.sleep(600)
     if mode == 'suicide':
