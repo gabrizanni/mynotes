@@ -59,9 +59,12 @@ def give_name(temporary: Path, target: Path) -> None:
     except FileExistsError:
         raise
     except OSError:
-        if os.path.lexists(target):
-            raise FileExistsError(errno.EEXIST, "The file is already there", str(target))
-        os.replace(temporary, target)
+        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY))  # Takes the name only if it is free, even this instant.
+        try:
+            os.replace(temporary, target)
+        except BaseException:
+            os.unlink(target)
+            raise
 
 
 def temporary_beside(target: Path) -> Path:

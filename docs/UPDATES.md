@@ -76,7 +76,10 @@ Recordings
 - When MyNotes stops, the speech engine stops too.
 - Recordings from a dictaphone with the wrong date are no longer "still being copied"
   until that day comes.
-- A recordings folder on a disk without hard links, such as a USB stick, works.
+- A recordings folder on a disk without hard links, such as a USB stick, works, and a
+  file that is already there is never replaced.
+- When the text of a transcription cannot be saved in the collection, you read which folder
+  refuses it. "Completa il salvataggio" saves it without transcribing again.
 
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited

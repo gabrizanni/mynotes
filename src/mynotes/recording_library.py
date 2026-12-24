@@ -470,9 +470,10 @@ def finish(ws, item, manifest_path):
         scan(ws, persist=True)
         return {'current_audio_path': current['path'], 'export_text': str(target), 'archive_status': 'COMPLETED'}
     except (OSError, ValueError, KeyError) as e:
-        current.update(archive_status='PENDING', archive_error=str(e))
+        from .refusals import said
+        current.update(archive_status='PENDING', archive_error=said(e))
         save(ws, current)
-        return {'archive_status': 'PENDING', 'archive_error': str(e), 'current_audio_path': current['path'], **({'export_text': current['export_text']} if current.get('export_text') and Path(current['export_text']).is_file() else {})}
+        return {'archive_status': 'PENDING', 'archive_error': current['archive_error'], 'current_audio_path': current['path'], **({'export_text': current['export_text']} if current.get('export_text') and Path(current['export_text']).is_file() else {})}
 
 
 def finish_audio(ws, audio, manifest_path):
