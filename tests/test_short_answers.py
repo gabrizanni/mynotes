@@ -7,7 +7,7 @@ from docx import Document
 from PIL import Image
 import pytest
 
-from mynotes import agy_parts, agy_progressive, batch_documents, notes_run, providers, publication
+from mynotes import agy_parts, batch_documents, notes_run, providers, publication
 from mynotes.evidence_refs import spread
 from mynotes.providers import ProviderResponse, _codex_schema
 from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, ranges, staged_context
@@ -290,23 +290,6 @@ def test_ranges_are_read_back():
 def test_every_agent_is_asked_for_the_fields_of_each_block():
     blocks = answer_schema()['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']['anyOf']
     assert {row['properties']['kind']['enum'][0]: row['required'][1:] for row in blocks} == {kind: list(fields) for kind, fields in KINDS.items()}
-
-
-@pytest.mark.parametrize('model,effort,one', [('gemini-4-hydrogen-high', 'high', True), ('gemini-4-hydrogen', 'high', True), ('gemini-4-hydrogen-medium', 'medium', False)])
-def test_a_model_that_never_ends_a_choice_gets_one_shape_of_block(workspace, monkeypatch, model, effort, one):
-    store = workspace.configuration_store(); config = store.load()
-    config['providers']['configured']['agy'] = {'model': model, 'effort': effort}; store.save(config)
-    commands, session = [], agy_progressive.command
-    monkeypatch.setattr(agy_progressive, 'command', lambda *a: commands.append(session(*a)) or commands[-1])
-    _, prompt = deliver(workspace, monkeypatch, 'agy', FIRST, [1])
-    sent = json.loads(commands[0][commands[0].index('--json-schema') + 1])
-    block = sent['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']
-    if one:
-        assert 'anyOf' not in json.dumps(sent) and block['required'] == ['kind'] and block['properties']['kind']['enum'] == list(KINDS)
-        assert set(block['properties']) == {'kind', *(field for fields in KINDS.values() for field in fields)}
-    else:
-        assert len(block['anyOf']) == len(KINDS)
-    assert all((f"{kind}: {', '.join(fields)}" in prompt) == one for kind, fields in KINDS.items())
 
 
 def test_strict_outputs_have_no_field_to_leave_empty():

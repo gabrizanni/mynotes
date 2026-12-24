@@ -466,17 +466,7 @@ def _normalize_transport_notes(notes: dict[str, Any], schema: dict[str, Any] | N
     return _transport_normalization(notes, schema or notes_schema(), provider=provider)[0]
 
 
-def agy_one_shape(requested: RequestedModel) -> bool:
-    """Whether this model gets one kind of block with every field, instead of a choice between kinds.
-
-    With the choice, Gemini Hydrogen (High) never closed its answer: 262,144 output tokens in
-    one real lesson and 131,072 in another, stopped only by the clock. Hydrogen (Medium) wrote
-    three whole lessons with it, so there the choice stays: it is what keeps every field filled.
-    """
-    return "high" in (requested.effort, requested.model.rsplit("-", 1)[-1])
-
-
-def _agy_schema(schema: dict[str, Any], *, one_shape: bool = False) -> dict[str, Any]:
+def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """Adapt the contract to Agy's Gemini function-schema subset.
 
     Gemini currently rejects numeric enum values as empty declarations.  Keep
@@ -489,16 +479,6 @@ def _agy_schema(schema: dict[str, Any], *, one_shape: bool = False) -> dict[str,
         if not isinstance(value, dict):
             return value
         result = {key: visit(item) for key, item in value.items() if key != "$schema"}
-        choices = result.get("anyOf")
-        if one_shape and choices and all(isinstance(choice, dict) and choice.get("type") == "object" for choice in choices):
-            properties: dict[str, Any] = {}
-            for choice in choices:
-                for name, field in choice["properties"].items():
-                    known = properties.setdefault(name, dict(field))
-                    if "enum" in field:
-                        known["enum"] = list(dict.fromkeys([*known["enum"], *field["enum"]]))
-            common = set.intersection(*(set(choice.get("required", [])) for choice in choices))
-            return {"type": "object", "required": [name for name in properties if name in common], "properties": properties}
         if isinstance(result.get("enum"), list) and any(not isinstance(item, str) for item in result["enum"]):
             result.pop("enum")
         return result
