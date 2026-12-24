@@ -1,4 +1,6 @@
-import type { CaptureDashboard, CaptureSession } from "./schema";
+import type { RpcClient } from "./client";
+import { RpcCode, RpcError } from "./errors";
+import type { CaptureDashboard, CaptureSession, MethodParams, NotificationParams } from "./schema";
 
 /**
  * The recording under way, or null. `waiting`: its microphone went away; the recorder tries again by itself until
@@ -18,3 +20,47 @@ export function liveRecording(dashboard: CaptureDashboard | null): LiveRecording
 
 /** The recording chip of the lesson that `live` is about. */
 export const liveStatus = (live: LiveRecording): "RECORDING" | "MIC_WAITING" => (live.waiting ? "MIC_WAITING" : "RECORDING");
+
+type Answer = NotificationParams<"capture.requestCompleted">;
+
+/** The server gives up on the recorder after 70 seconds, and says so: longer than that, its word was lost. */
+const ANSWER_MS = 75_000;
+/** The recorder refuses at once; what it accepts, it answers when it is done. */
+const REFUSAL_MS = 5_000;
+
+/** What the recorder answered to a request: the call only says that it was asked. Undefined when it says nothing in time. */
+async function recorderAnswer(rpc: RpcClient, ask: () => Promise<{ data: { requestID?: string | null } }>, patienceMs: number): Promise<Answer | undefined> {
+  const heard = new Map<string, Answer>();
+  let wake: () => void = () => undefined;
+  const off = rpc.on("capture.requestCompleted", (event) => {
+    heard.set(event.requestId, event);
+    wake();
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const id = (await ask()).data.requestID ?? "";
+    return await new Promise<Answer | undefined>((resolve) => {
+      wake = () => {
+        if (heard.has(id)) resolve(heard.get(id));
+      };
+      timer = setTimeout(() => resolve(undefined), patienceMs);
+      wake();
+    });
+  } finally {
+    clearTimeout(timer);
+    off();
+  }
+}
+
+const refused = (answer: Answer | undefined) => answer?.response?.status === "REJECTED" || answer?.response?.status === "FAILED";
+
+/** Throws when the recorder refused, could not start, or never answered. */
+export async function startRecording(rpc: RpcClient, params: MethodParams<"capture.start">): Promise<void> {
+  const answer = await recorderAnswer(rpc, () => rpc.call("capture.start", params), ANSWER_MS);
+  if (!answer?.response || refused(answer)) throw new RpcError("capture.start", answer?.response ? RpcCode.NotDone : RpcCode.Timeout, "The recorder did not start");
+}
+
+/** Throws when the recorder has nothing it can recover, or is busy. */
+export async function recoverRecording(rpc: RpcClient): Promise<void> {
+  if (refused(await recorderAnswer(rpc, () => rpc.call("capture.recover"), REFUSAL_MS))) throw new RpcError("capture.recover", RpcCode.NotDone, "The recorder did not recover the audio");
+}

@@ -224,7 +224,9 @@ already skip non-main threads, and those paths are job methods anyway.
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted {requestId, response, expired}` when the
 recorder answers: `response` is its answer, `{requestID, status, message?}`. Without
-one in 70 s `response` is `null` and `expired` is `true`.
+one in 70 s `response` is `null` and `expired` is `true`. `PENDING` is not a success: a
+client says that a recording started only after that answer. With the recorder off
+`capture.start` and `capture.recover` fail at once (-32001).
 `doctor.get` is cached for 60 s per provider; `refresh: true` probes again. Its
 `last_success_at` (see Signing in to an agent) is read again each time.
 

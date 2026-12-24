@@ -27,7 +27,7 @@ export const today: Messages["today"] = {
     restartFailed: "Il registratore non è ripartito. Riprova, oppure riavvia il computer.",
     fixFailed: "Recupera l'audio salvato",
     fixFailedBody: "L'ultima registrazione non è riuscita. L'audio salvato resta.",
-    recoverFailed: "Ora non è stato possibile recuperare l'audio. È ancora su questo computer.",
+    recoverFailed: "Ora non è stato possibile recuperare l'audio. Quello che era stato registrato è ancora su questo computer.",
     review: "Rivedi gli appunti",
     reviewBody: (lesson: string) => `${lesson} è pronta. Rivedi le nuove pagine prima che entrino nella dispensa.`,
     generate: "Crea gli appunti",

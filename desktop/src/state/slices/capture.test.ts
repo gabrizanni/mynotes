@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { createRpcClient } from "../../rpc/client";
+import { createAppStore, initialAppState } from "../app";
 
 const SOURCE = { url: "https://timetable.example.edu/statistics.ics", timezone: "Europe/Rome", periodStart: "2026-09-01", periodEnd: "2027-01-31" };
 
@@ -31,5 +33,52 @@ describe("capture actions on the job lane", () => {
     const methods = (await app.rpc.call("job.list")).jobs.map((job) => job.method);
     expect(methods).toEqual(expect.arrayContaining(["capture.disable", "capture.enable", "capture.sync"]));
     app.rpc.close();
+  });
+});
+
+describe("what the recorder answers", () => {
+  const request = { unassigned: true, title: "Lecture", durationMinutes: 180 };
+  const completed = (status: string | null) => ({
+    requestId: "r1",
+    response: status && { requestID: "r1", status, message: "The recorder's own words" },
+    expired: status === null,
+  });
+  const appThatAnswers = (answer: unknown, early: boolean) => {
+    let push: (name: string, params: unknown) => void = () => undefined;
+    const say = () => push("capture.requestCompleted", answer);
+    const rpc = createRpcClient({
+      kind: "mock",
+      request: () => {
+        if (early) say();
+        else setTimeout(say, 1);
+        return Promise.resolve({ exitCode: 0, data: { status: "PENDING", requestID: "r1", message: null } });
+      },
+      subscribe: (listener) => {
+        push = listener;
+        return () => undefined;
+      },
+      close: () => undefined,
+    });
+    return createAppStore(rpc, initialAppState());
+  };
+
+  it.each([
+    ["RECORDING", true],
+    ["REJECTED", false],
+    ["FAILED", false],
+    [null, false],
+  ])("a recording has started only when the recorder says so: %s", async (status, ok) => {
+    for (const early of [true, false]) {
+      const app = appThatAnswers(completed(status), early);
+      const answer = app.actions.capture.start(request);
+      expect(app.store.getState().capture.pendingAction).toBe("start");
+      expect((await answer).ok).toBe(ok);
+      expect(app.store.getState().capture.pendingAction).toBeNull();
+    }
+  });
+
+  it("does not promise the audio that the recorder cannot recover", async () => {
+    expect((await appThatAnswers(completed("REJECTED"), false).actions.capture.recoverAudio()).ok).toBe(false);
+    expect((await appThatAnswers(completed("PARTIAL"), false).actions.capture.recoverAudio()).ok).toBe(true);
   });
 });

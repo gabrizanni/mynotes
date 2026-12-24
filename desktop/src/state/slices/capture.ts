@@ -1,6 +1,7 @@
 /** Recorder snapshot (`capture.dashboard`, pushed by `capture.changed`). */
 import type { CaptureDashboard, CaptureSettingsPatch, LessonInput, LessonPatch, MethodParams } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
+import { recoverRecording, startRecording } from "../../rpc/recorder";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
 import type { SliceContext } from "../types";
@@ -30,7 +31,7 @@ export function captureActions(ctx: SliceContext<"capture">) {
     },
     start: async (params: MethodParams<"capture.start">) => {
       ctx.set({ pendingAction: "start" });
-      const result = await attempt(() => ctx.rpc.call("capture.start", params));
+      const result = await attempt(() => startRecording(ctx.rpc, params));
       ctx.set({ pendingAction: null });
       return result;
     },
@@ -89,6 +90,6 @@ export function captureActions(ctx: SliceContext<"capture">) {
     testMicrophone: () => attempt(async () => (await ctx.rpc.call("capture.test")).data),
     /** The student heard the test: `capture.dashboard` has it as confirmed from now on. */
     confirmTest: (audio: string) => attempt(async () => (await ctx.rpc.call("capture.confirmTest", { audio, audibleConfirmed: true })).data),
-    recoverAudio: () => attempt(async () => (await ctx.rpc.call("capture.recover")).data),
+    recoverAudio: () => attempt(() => recoverRecording(ctx.rpc)),
   };
 }

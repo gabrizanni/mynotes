@@ -973,6 +973,8 @@ def run_cli(arguments) -> int:
             payload = {"event": event}
         elif action == "recover" and arguments.session:
             payload = {"sessionID": arguments.session}
+        if action in {"start", "recover"} and capture_status(store)["running"] is False:  # Nobody would answer.
+            raise CaptureError("Il registratore è spento: accendilo dalle Impostazioni, poi riprova. Non è partito nulla.")
         if not 0 <= arguments.wait_seconds <= 30:
             raise CaptureError("wait-seconds must be between zero and thirty")
         output = request(store, action, payload, wait_seconds=arguments.wait_seconds)

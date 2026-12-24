@@ -26,7 +26,7 @@ export const today = {
     restartFailed: "The recorder didn't restart. Try again, or restart the computer.",
     fixFailed: "Recover saved audio",
     fixFailedBody: "The last recording failed. The saved audio is kept.",
-    recoverFailed: "The audio couldn't be recovered now. It is still on this computer.",
+    recoverFailed: "The audio couldn't be recovered now. Anything that was recorded is still on this computer.",
     review: "Review notes",
     reviewBody: (lesson: string) => `${lesson} is ready. Review the new pages before they join your course notes.`,
     generate: "Generate notes",

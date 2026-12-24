@@ -318,3 +318,13 @@ def test_a_recorder_that_died_is_not_shown_as_recording(store):
     shown = dashboard.dashboard(store)
     assert shown['running'] is False and shown['runtime']['sessions'] == [session]
     assert not any(shown['runtime'][key] for key in ('recording', 'exporting', 'currentSession', 'waitingSession'))
+
+
+def test_a_recording_is_not_asked_to_a_recorder_that_is_off(store, monkeypatch, capsys):
+    """Nobody would answer: the student would believe that the lesson is being recorded."""
+    monkeypatch.setattr(capture, 'require_standalone', lambda _: None)
+    start = ['capture', 'start', '--workspace', str(store.workspace.root), '--unassigned', '--title', 'Lecture', '--duration-minutes', '60', '--wait-seconds', '0']
+    assert main(start) != 0 and 'spento' in capsys.readouterr().err
+    assert not list((store.directory / 'requests').glob('*.json'))
+    atomic_json_write(store.runtime_path, {'pid': os.getpid(), 'updatedAt': capture.iso(datetime.now(UTC))})
+    assert main(start) == 0 and json.loads(capsys.readouterr().out)['status'] == 'PENDING'
