@@ -4,8 +4,7 @@ import { useId, type ReactNode } from "react";
 import { Button, Card, Icon, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
-import { backendDate } from "../../rpc/lessons";
-import { fileName } from "../courses/model";
+import { backendDate, recordingFile } from "../../rpc/lessons";
 import { flowView, stageTimeline } from "./generate/model";
 import type { StageTiming } from "../../state/slices/jobs";
 import type { LessonDetail } from "./model";
@@ -174,7 +173,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
             </div>
             <div>
               <dt>{r.file}</dt>
-              <dd className={styles.fileName}>{fileName(recording.path) ?? recording.path}</dd>
+              <dd className={styles.fileName}>{recordingFile(recording)}</dd>
             </div>
           </dl>
         ) : (

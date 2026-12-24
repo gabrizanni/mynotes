@@ -412,3 +412,9 @@ describe("a removed lesson", () => {
     expect(screen.getByRole("button", { name: "Restore lesson" })).toBeTruthy();
   });
 });
+
+it("shows the recording under the name its file had", async () => {
+  await openEdited("STAT-L07", ({ recording }) => Object.assign(recording("rstat07aa71c2"), { path: "/srv/processate/Lesson seven--13ae1298c1e4.m4a", original_name: "Lesson seven.m4a" }));
+  expect(screen.getByText("Lesson seven.m4a")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("13ae1298c1e4");
+});

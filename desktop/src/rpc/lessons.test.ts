@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFormatters } from "../i18n/format";
-import { backendDate, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst } from "./lessons";
+import { backendDate, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst, recordingFile } from "./lessons";
 
 /** As the screens show it. A formatter keeps the zone it was made in, so each call makes one. */
 const shown = (value: string | null) => {
@@ -87,4 +87,12 @@ describe("lecture ids", () => {
     expect(lectureIdOf("STAT", null)).toBeNull();
     expect(lectureIdOf(null, 7)).toBeNull();
   });
+});
+
+it("names a recording as the student does, never with the code of its copy", () => {
+  const copy = "/srv/processate/Lezione di prova--13ae1298c1e4.m4a";
+  expect(recordingFile({ path: copy, original_name: "Lezione di prova.m4a" })).toBe("Lezione di prova.m4a");
+  expect(recordingFile({ path: copy, original_name: "Lezione di prova--13ae1298c1e4.m4a" })).toBe("Lezione di prova.m4a");
+  expect(recordingFile({ path: copy })).toBe("Lezione di prova.m4a");
+  expect(recordingFile({ path: "C:\\Lessons\\STAT 1.wav" })).toBe("STAT 1.wav");
 });

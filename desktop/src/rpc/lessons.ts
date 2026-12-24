@@ -37,6 +37,13 @@ export function lessonOfEvent(eventId: string, library: Library | null): Library
   return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
 }
 
+/** The file name the student knows, without the code an import adds to its copy (`--13ae1298c1e4`). */
+export function recordingFile(recording: Pick<LibraryRecording, "path" | "original_name">): string {
+  const copy = recording.path.split(/[\\/]/).filter(Boolean).pop() ?? recording.path;
+  // Without an import on record the engine repeats the copy's own name.
+  return recording.original_name && recording.original_name !== copy ? recording.original_name : copy.replace(/--[0-9a-f]{12}(?=\.[^.]+$)/i, "");
+}
+
 /** `origin` of a recording made by the MyNotes recorder (audio_sources.project); others were added. */
 export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boolean {
   return !recording.origin || recording.origin === "MyNotes";

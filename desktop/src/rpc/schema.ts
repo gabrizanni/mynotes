@@ -196,6 +196,8 @@ export const libraryRecordingSchema = z.looseObject({
   audio_available: optBool,
   association_state: optStr,
   origin: optStr,
+  /** The name the file had; the copy MyNotes keeps can carry a code (rpc/lessons.ts `recordingFile`). */
+  original_name: optStr,
   archive_status: optStr,
   /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
   actions: z.array(str).optional(),
