@@ -341,7 +341,8 @@ pub fn backend_path() -> Option<OsString> {
 /// `GIO_MODULE_DIR`…): with those, Python, the student's agent and LibreOffice may not start.
 pub fn outside_bundle(command: &mut std::process::Command) {
     let Some(bundle) = non_empty_env("APPDIR") else { return };
-    let vars = std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+    let vars =
+        std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
     for (name, value) in without_bundle(&bundle, vars) {
         match value {
             Some(value) => command.env(name, value),
