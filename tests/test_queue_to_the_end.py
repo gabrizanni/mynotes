@@ -14,6 +14,7 @@ import pytest
 
 from mynotes import asr, asr_progress, recording_library as library, transcription_queue as queue
 from mynotes.asr_outcome import explain
+from mynotes.capture import CaptureStore, configure
 from mynotes.refusals import told
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 from test_transcription_stops import POINTS, die
@@ -205,6 +206,43 @@ def test_what_is_missing_stops_the_queue_and_not_every_recording(coda, monkeypat
     assert [job['status'] for job in told[1]['jobs']] == ['QUEUED'] * 3 and told[1]['wait_code'] == code
     assert 'la coda riparte da sola' in told[1]['wait_reason']
     assert states(ws) == ['COMPLETED'] * 3 and len(heard()) == 3 and queue.status(ws)['wait_code'] is None
+
+
+@pytest.mark.parametrize('chosen', [True, False], ids=['chosen folder', 'folder of the first start'])
+def test_a_disk_that_is_not_connected_stops_the_queue_and_loses_nothing(coda, monkeypatch, tmp_path, chosen):
+    ws, folder, _, heard = coda
+    if not chosen:
+        configure(CaptureStore(ws), {'outputDirectory': str(tmp_path / 'Recordings')})
+        (library.directory(ws) / 'settings.json').write_text('{}')
+    for number in range(3):
+        lesson(folder, number)
+    queue.enqueue(ws)
+    known, away = library.records(ws), folder.with_name('away')
+    folder.rename(away)
+    if not chosen:
+        library.sync(ws)
+    assert library.records(ws) == known
+    told = []
+
+    def connected(seconds):
+        told.append(queue.status(ws))
+        if len(told) == 3:
+            away.rename(folder)
+    monkeypatch.setattr(queue.time, 'sleep', connected)
+    queue.run(ws)
+    assert [job['status'] for job in told[1]['jobs']] == ['QUEUED'] * 3 and told[1]['wait_code'] == 'FOLDER_AWAY'
+    assert states(ws) == ['COMPLETED'] * 3 and len(heard()) == 3 and queue.status(ws)['wait_code'] is None
+
+
+def test_a_full_disk_does_not_look_like_a_closed_window(coda, monkeypatch):
+    """The window that is open says so in a file every few seconds: with no space left it cannot."""
+    ws, folder, _, _ = coda
+    lesson(folder, 1); queue.enqueue(ws)
+    lease = queue.root(ws) / 'ui.json'
+    lease.write_text(json.dumps({**json.loads(lease.read_text()), 'expires_at': 0}))
+    assert queue.status(ws)['wait_code'] == 'WINDOW_CLOSED'
+    monkeypatch.setattr(queue.shutil, 'disk_usage', lambda _: type('Disk', (), {'free': 0}))
+    assert queue.status(ws)['wait_code'] == 'DISK_FULL'
 
 
 def test_half_a_model_is_no_model(tmp_path, monkeypatch, ready_argmax):

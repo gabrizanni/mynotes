@@ -879,8 +879,9 @@ when the queue has queued, running or cancelling jobs (or a recorded memory
 hold to re-check) and no runner holds `runner.lock`, so an idle open window
 starts no process. `queue.status` says why nothing starts in `wait_reason`
 (Italian) and `wait_code`: `PAUSED`, `WINDOW_CLOSED`, `BUSY`, `AUDIO_NOT_HERE`,
-or, for the whole queue, `MEMORY`, `DISK_FULL` and `ENGINE_MISSING`: with these
-three the recordings stay queued, and the queue goes on by itself when the
+or, for the whole queue, `MEMORY`, `DISK_FULL`, `FOLDER_AWAY` (the folder of the recordings
+cannot be read: its disk is not connected) and `ENGINE_MISSING`: with these
+four the recordings stay queued, and the queue goes on by itself when the
 obstacle is gone. A transcription cut by a shutdown or a killed process goes back
 in the queue once; the second time it is `INTERRUPTED`. `session.close`
 marks the window closed, which stops new queue jobs; send it when the window

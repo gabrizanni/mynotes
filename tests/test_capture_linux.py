@@ -430,6 +430,7 @@ def test_a_recording_started_by_hand_does_not_go_on_after_a_suspend(store):
         clock.advance(minutes=1)
         worker.tick()
     assert len(launches) == 1 and worker.current is None
+    assert dashboard(store)["runtime"]["waitingSession"] is None  # Nor does the app say that it tries again.
     worker.shutdown()
 
 
@@ -444,6 +445,26 @@ def test_resume_from_suspend_interrupts_the_recording(store):
     worker.tick()
     record = session(store, identity)
     assert record["status"] == "INTERRUPTED" and "sleep" in record["reason"]
+    worker.shutdown()
+
+
+def test_a_status_that_cannot_be_written_does_not_stop_the_recording(store, monkeypatch):
+    """A disk full for a moment: the app sees an old status, and the lesson goes on."""
+    clock = Clock()
+    worker = make_worker(store, clock)
+    capture.request(store, "start", {"event": standalone_event(clock.now)}, wait_seconds=0)
+    worker.tick()
+    write = capture_linux.atomic_json_write
+
+    def full(path, *_):
+        raise OSError(28, "No space left on device", str(path))
+    monkeypatch.setattr(capture_linux, "atomic_json_write", full)
+    clock.advance(seconds=5)
+    worker.tick()
+    monkeypatch.setattr(capture_linux, "atomic_json_write", write)
+    clock.advance(seconds=5)
+    worker.tick()
+    assert worker.current is not None and dashboard(store)["runtime"]["recording"]
     worker.shutdown()
 
 
@@ -557,6 +578,17 @@ def test_the_service_names_the_current_version_of_an_installed_runtime(tmp_path)
     assert capture_linux.stable_python(other) == other
     checkout = tmp_path / "checkout/.venv/bin/python"
     assert capture_linux.stable_python(checkout) == checkout
+
+
+def test_after_an_update_the_recorder_exports_with_the_new_version(store, monkeypatch, tmp_path):
+    app = installed_versions(tmp_path / "app", "0.4.1", "0.4.2")
+    monkeypatch.setattr(sys, "executable", str(app / "versions/0.4.1/venv/bin/python"))
+    store.save_config(store.config())
+    worker = make_worker(store, Clock())
+    (app / "current").unlink()
+    (app / "current").symlink_to(app / "versions/0.4.2")
+    assert Path(worker._python()[0]).resolve().is_relative_to(app / "versions/0.4.2")
+    worker.shutdown()
 
 
 def test_enable_rewrites_and_restarts_a_running_service_whose_unit_is_outdated(store, monkeypatch, tmp_path):

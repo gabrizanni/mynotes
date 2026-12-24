@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from . import capture_outcome, file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
-                      runtime_home, timestamp)
+                      runtime_home, stable_python, timestamp)
 from .execution import may_sleep, stay_awake
 from .platform_paths import linux_config_home
 from .refusals import said
@@ -593,6 +593,7 @@ class Worker:
             self.stop(now, "System sleep interrupted recording", interrupt=True)
             # The computer may wake up at home: only a lesson of the calendar goes on by itself.
             self.waiting = None
+            self.retry_at.clear()
         valid = self._reload()
         self.finish_exports()
         if self.current is not None:
@@ -742,7 +743,7 @@ class Worker:
     def persist_runtime(self, now: datetime, *, stopped: bool = False) -> None:
         self.next_status = now + timedelta(seconds=STATUS_SECONDS)
         events = self._events()
-        atomic_json_write(self.state_directory / "runtime.json", {
+        status = {
             "schemaVersion": 1, "pid": 0 if stopped else os.getpid(), "updatedAt": iso(now),
             "recording": self.current is not None, "exporting": bool(self.exports),
             "microphonePermission": self.permission, "title": self.title, "detail": self.detail,
@@ -752,7 +753,11 @@ class Worker:
             "capabilities": list(CAPABILITIES),
             "scheduleIssues": [f"{item['title']}: {self.blocked[item['id']]}" for item in events if item["id"] in self.blocked],
             "blockedEvents": dict(self.blocked),
-        })
+        }
+        try:
+            atomic_json_write(self.state_directory / "runtime.json", status)
+        except OSError as error:  # Only what is shown: never a reason to stop a recording.
+            _log("Status not written", error=error)
 
     # -- leases
 
@@ -1158,28 +1163,6 @@ def _systemd_quote(value: str) -> str:
         raise CaptureError("Capture paths cannot contain line breaks")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
     return f'"{escaped}"'
-
-
-def stable_python(python: Path) -> Path:
-    """`<app>/current/…/python` for an installed `<app>/versions/<v>/…/python` that `current` selects.
-
-    setup_runtime.py installs each version under `versions/<v>` and switches
-    the `current` symlink atomically, so a unit that names `current` runs the
-    new version after an update without being rewritten. A source checkout or
-    a version that `current` does not select keeps its own path.
-    """
-    for version in python.parents:
-        if version.parent.name != "versions":
-            continue
-        current = version.parent.parent / "current"
-        candidate = current / python.relative_to(version)
-        try:
-            if current.is_symlink() and current.resolve() == version.resolve() and candidate.is_file():
-                return candidate
-        except OSError:
-            pass
-        break
-    return python
 
 
 def recorder_environment(environment: dict[str, str] | None = None) -> dict[str, str]:

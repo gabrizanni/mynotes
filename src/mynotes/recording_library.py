@@ -161,6 +161,17 @@ def assert_reachable(base):
                          'Se l’hai spostata o rinominata, scegli di nuovo la cartella nelle impostazioni: le lezioni restano come sono.') from error
 
 
+def away(ws):
+    """The folders of the recordings that cannot be read now: what was in them is not gone."""
+    missing = []
+    for base in roots(ws):
+        try:
+            next(base.iterdir(), None)
+        except OSError:
+            missing.append(base)
+    return missing
+
+
 def records(ws):
     from .transcription_queue import database, root
     if not (root(ws) / 'queue.sqlite3').exists():
@@ -385,7 +396,8 @@ def sync(ws):
                 item['verified_audio'] = signature
         save(ws, item)
     from .transcription_queue import database, source_gone
-    live = {item['id'] for item in found}
+    live, missing = {item['id'] for item in found}, away(ws)
+    live |= {key for key, item in records(ws).items() if any(Path(item['path']).is_relative_to(base) for base in missing)}
     with database(ws) as conn:
         for row in conn.execute('SELECT id FROM recordings').fetchall():
             if row['id'] not in live:

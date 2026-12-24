@@ -224,6 +224,8 @@ foreach (var end in new[] { "the microphone is back", "the lesson ends", "the st
     await lab.Tick(1);
     await lab.Tick(1);
     Check(MicrophoneRecording.Live is null && StayAwake.Active == 0, $"It may sleep when {end}.");
+    await lab.Tick(2);
+    Check(lab.Status.WaitingSession is null, $"The app does not say that it tries again when {end}.");
 }
 using (var lab = new Lab())
 {
@@ -250,6 +252,21 @@ using (var lab = new Lab())
     await lab.FinishLesson();
     Check(lab.Session.Status == "COMPLETED" && lab.Audio == "recorded all the same|", "A refusal does not stop the recording.");
     Check(lab.Log.Split("Access is denied.").Length == 2, "The refusal is in the log, once.");
+}
+
+// A status that cannot be written, as on a full disk, does not stop the recording.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    File.Delete(lab.StatusFile);
+    Directory.CreateDirectory(lab.StatusFile);
+    await lab.Tick(5);
+    MicrophoneRecording.Live!.Write("the whole lesson");
+    Directory.Delete(lab.StatusFile);
+    await lab.Tick(5);
+    Check(lab.Title == "Recording", "The status is written again as soon as it can be.");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "COMPLETED" && lab.Audio == "the whole lesson|", "The lesson is whole.");
 }
 
 Console.WriteLine("Capture worker tests passed.");
@@ -290,7 +307,8 @@ internal sealed class Lab : IDisposable
     internal Worker Worker { get; private set; }
     internal string ExportFails => Path.Combine(folder, "export-fails");
     internal string Title => Status.Title;
-    internal Runtime Status => CaptureJson.Read<Runtime>(Path.Combine(folder, "state", "capture", "runtime.json"));
+    internal string StatusFile => Path.Combine(folder, "state", "capture", "runtime.json");
+    internal Runtime Status => CaptureJson.Read<Runtime>(StatusFile);
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
         Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
     internal string Log => File.ReadAllText(Path.Combine(folder, "home", "logs", "capture.err.log"));

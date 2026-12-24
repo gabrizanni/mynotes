@@ -527,7 +527,8 @@ def status(workspace):
     wait = _kept(workspace, 'wait.json', {}).get('reason')
     stuck = next((job['error'] for job in jobs if job['status'] == 'QUEUED' and job.get('error')), None)
     full = following and _no_room(workspace, following)  # Not from the runner: a full disk cannot keep its reason.
-    code = ('PAUSED' if current_settings['paused'] else 'WINDOW_CLOSED' if not ui_open else 'DISK_FULL' if full
+    # Before the window: with no space left the app cannot say that it is open.
+    code = ('PAUSED' if current_settings['paused'] else 'DISK_FULL' if full else 'WINDOW_CLOSED' if not ui_open
             else 'AUDIO_NOT_HERE' if stuck == NOT_HERE else 'BUSY' if stuck
             else next((code for code, sentence in HOLDS.items() if sentence == wait and code != 'DISK_FULL'), None))
     reason = {'PAUSED': 'In pausa', 'WINDOW_CLOSED': 'In attesa dell’apertura di MyNotes', 'AUDIO_NOT_HERE': NOT_HERE,
@@ -806,6 +807,7 @@ def runner_active(workspace):
 # What stops the whole queue, not one recording: the runner writes it, looks again and goes on by itself.
 HOLDS = {'MEMORY': 'In attesa di memoria disponibile',
          'DISK_FULL': 'Lo spazio sul disco non basta per la prossima registrazione: libera spazio e la coda riparte da sola.',
+         'FOLDER_AWAY': 'La cartella delle registrazioni non si apre: ricollega il disco, o rimettila dov’era. Poi la coda riparte da sola.',
          'ENGINE_MISSING': 'Il programma che trascrive non è completo su questo computer: apri le Impostazioni e installa o ripara i componenti. '
                            'Poi la coda riparte da sola.'}
 NOT_HERE = 'L’audio non è ancora pronto su questo computer: aspetta che finisca di essere salvato.'
@@ -827,7 +829,10 @@ def _obstacle(workspace, identifier):
     payload = json.loads(row['payload']) if row else {}
     if not payload.get('course_profile'):
         return None
-    return ('DISK_FULL' if _no_room(workspace, payload['recording'])
+    from .recording_library import away, options
+    missing = away(workspace)
+    return ('FOLDER_AWAY' if missing and (options(workspace).get('folder') or any(Path(payload['recording']['path']).is_relative_to(base) for base in missing))
+            else 'DISK_FULL' if _no_room(workspace, payload['recording'])
             else None if engine_ready(workspace, payload['course_profile']['transcription']) else 'ENGINE_MISSING')
 
 
@@ -887,8 +892,7 @@ def _start_worker(workspace, identifier):
 
 
 def run_job(workspace, identifier, *, engines=None):
-    from .execution import prevent_idle_sleep
-    with present(workspace), prevent_idle_sleep():  # A queue left alone for the night is done in the morning.
+    with present(workspace):
         return _run_job(workspace, identifier, engines=engines)
 
 

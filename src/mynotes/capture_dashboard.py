@@ -209,6 +209,8 @@ def dashboard(store) -> dict:
             runtime = {**runtime, "waitingSession": None}  # Paused, a lesson of the calendar is not tried again.
         if sessions := runtime.get("sessions"):
             runtime = {**runtime, "sessions": [{**session, "failure": capture_outcome.failure(session)} for session in sessions]}
+        if state["running"] is False:  # What a recorder that is gone wrote last is not under way.
+            runtime = {**runtime, "recording": False, "exporting": False, "currentSession": None, "waitingSession": None}
         courses = [{"code": c["code"], "name": c["name"], "contextPending": c.get("context_setup") == "pending"} for c in store.workspace.configuration_store().load()["courses"]]
         return {"schemaVersion": 1, "configured": store.config_path.exists(), "enabled": config["enabled"], "paused": config["paused"],
                 "running": state["running"], "processCheck": state["processCheck"], "runtime": runtime,

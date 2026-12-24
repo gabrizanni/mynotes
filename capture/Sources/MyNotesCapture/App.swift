@@ -636,6 +636,7 @@ final class CaptureEngine: NSObject {
         finish(interrupted: true, reason: "macOS sleeping or app terminating")
         // The Mac may wake up at home: only a lesson of the calendar goes on by itself.
         waiting = nil
+        retryAt.removeAll()
         keepAwake(false)
         persistRuntime()
     }

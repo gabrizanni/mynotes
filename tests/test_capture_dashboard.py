@@ -1,6 +1,8 @@
 """Real local persistence and CLI contracts for the Capture interface."""
 import json
 import os
+import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -33,7 +35,7 @@ def test_dashboard_does_not_configure_enable_sync_or_expose_link(store, monkeypa
 @pytest.mark.parametrize('source,paused,waits',[('calendar',False,True),('calendar',True,False),('manual',True,True)])
 def test_a_paused_recorder_waits_only_for_what_was_started_by_hand(store,source,paused,waits):
     config=store.config();config['paused']=paused;store.save_config(config)
-    atomic_json_write(store.directory/'runtime.json',{'recording':False,'waitingSession':{'id':'one','event':{'id':'lesson','sourceID':source}}})
+    atomic_json_write(store.directory/'runtime.json',{'pid':os.getpid(),'updatedAt':capture.iso(datetime.now(UTC)),'recording':False,'waitingSession':{'id':'one','event':{'id':'lesson','sourceID':source}}})
     assert bool(dashboard.dashboard(store)['runtime'].get('waitingSession')) is waits
 
 
@@ -312,3 +314,16 @@ def test_a_number_left_by_a_lesson_is_free_and_its_new_one_is_not(store):
     dashboard.add_lesson(store, future(startsAt=capture.iso(start), endsAt=capture.iso(start + timedelta(hours=1))))
     assert sorted(row['number'] for row in lessons.listing(ws)) == [5, 6]
     assert {e['eligibility'] for e in store.schedule()['events']} == {'SCHEDULED'}
+
+
+def test_a_recorder_that_died_is_not_shown_as_recording(store):
+    """Killed or without power in the middle of a lesson: what it wrote last is not under way any more."""
+    session = {'event': {'id': 'one', 'title': 'Lesson'}}
+    status = {'pid': os.getpid(), 'updatedAt': capture.iso(datetime.now(UTC)), 'recording': True, 'exporting': True, 'currentSession': session, 'sessions': [session]}
+    atomic_json_write(store.runtime_path, status)
+    assert dashboard.dashboard(store)['runtime']['recording']
+    ended = subprocess.Popen([sys.executable, '-c', '']); ended.wait()
+    atomic_json_write(store.runtime_path, {**status, 'pid': ended.pid})
+    shown = dashboard.dashboard(store)
+    assert shown['running'] is False and shown['runtime']['sessions'] == [session]
+    assert not any(shown['runtime'][key] for key in ('recording', 'exporting', 'currentSession', 'waitingSession'))
