@@ -134,8 +134,11 @@ def _generate_with_local_recovery(workspace, code, numbers, resume, kwargs, adap
 def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provider=None,
               quality=None, instructions=None, image_limit=None, selection=None,
               budgets=None, speaker_focus=None, context_lessons=None, plan_only=False,
-              contiguous_transcripts=False, provider_adapter=None, progress=None, review_defects=None, regenerate=False, reference_review=None):
-    """Run one explicit request; existing candidate-only commands are unchanged."""
+              contiguous_transcripts=False, provider_adapter=None, progress=None, review_defects=None, regenerate=False, reference_review=None, scope=None):
+    """Run one explicit request; existing candidate-only commands are unchanged.
+
+    `scope` is what `notes_sources.request` found before it read the files again.
+    """
     if regenerate and resume:
         raise WorkflowError('--regenerate and --resume are mutually exclusive')
     if review_defects is not None and (not resume or plan_only):
@@ -157,11 +160,13 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     from .lesson_registry import assert_generation_allowed
     for number in numbers: assert_generation_allowed(workspace, code, number)
     original_lectures = [f'{code}-L{n:02d}' for n in numbers]
-    boundary_warnings = []
+    from .notes_sources import PART_WARNINGS, left_out
+    boundary_warnings = left_out(workspace, original_lectures)
     if contiguous_transcripts:
         if numbers != list(range(numbers[0], numbers[-1] + 1)):
             raise WorkflowError('A contiguous transcript request cannot skip lesson numbers')
-        usable, boundary_warnings = _transcript_boundary(workspace, original_lectures)
+        usable, partial = _transcript_boundary(workspace, original_lectures)
+        boundary_warnings = boundary_warnings + partial
         if saved and usable != original_lectures:
             return {'status': 'SOURCE_BOUNDARY', 'batch_id': resume, 'lectures': usable,
                     'warnings': boundary_warnings, 'provider_invoked': False, 'published_to_word': False}
@@ -182,11 +187,14 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if not saved and not regenerate and selection is None:
         # Pay only for what is missing: see notes_scope. A reviewed slide selection names its lessons on purpose.
         lectures = [f'{code}-L{n:02d}' for n in numbers]
-        if not plan_only:
+        if not plan_only and scope is None:
             from .course_update import recover_interrupted
             recover_interrupted(workspace, code)  # The records say what is in the Word: settle them first.
-        done, again = notes_scope.scope(workspace, lectures, instructions)
-        known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again}
+        changed = scope['changed'] if scope else {}
+        done, again = (scope['done'], scope['again']) if scope else notes_scope.scope(workspace, lectures, instructions)
+        done, again = [l for l in done if l in lectures], [row for row in again if row['lecture_id'] in lectures]
+        known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again,
+                 'not_compared': scope.get('not_compared', []) if scope else []}
         if done and (halfway := notes_scope.incomplete(workspace, done)):
             known['incomplete'] = halfway
         if done == lectures:
@@ -194,7 +202,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 return {**notes_scope.all_done(workspace, code, done), **known}
         else:
             todo = [lecture for lecture in lectures if lecture not in done]
-            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit)):
+            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit, changed=changed)):
                 if work.pop('other_request', False):
                     if any(row['code'] == 'instructions_changed' for row in again):
                         break  # That answer is in the Word already: the new instructions are the whole request.
@@ -246,6 +254,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if plan_only:
         return {**plan, 'requested_lectures': original_lectures, 'warnings': boundary_warnings,
                 'provider_invoked': False, 'published_to_word': False, 'delivery': 'standalone_and_course_update', **known}
+    finished = known.get('already_in_word') == original_lectures  # Whatever has moved since, no agent is asked.
+    if plan['status'] != 'PLANNED' and finished:
+        return {**notes_scope.all_done(workspace, code, original_lectures), **known}
     if plan['status'] != 'PLANNED':
         return {**plan, 'warnings': boundary_warnings, 'published_to_word': False, **known}
     # Keep only the fields that define writing, not progress or source revisions.
@@ -272,7 +283,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             raise WorkflowError('Reference rectification is only for stopped jobs before delivery')
         state = {**previous, 'batch_id': resume or plan['batch_id'], 'lectures': plan['lectures'],
                  'requested_lectures': original_lectures, 'pid': os.getpid(),
-                 'warnings': list({batch._hash(w): w for w in previous.get('warnings', []) + boundary_warnings}.values()),
+                 'warnings': list({batch._hash(w): w for w in boundary_warnings + [row for row in previous.get('warnings', []) if row.get('code') not in PART_WARNINGS]}.values()),
                  'model': plan['requested_model'], 'scope_fingerprint': batch._hash({
                      'sources': plan['sources'], 'requested': plan['requested_model'], 'style': plan['style'],
                      'course': plan['course'], 'context_sources': plan.get('context_sources', {}),
@@ -286,7 +297,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             if notes_scope.writer(workspace, lecture) not in (before, root.name)}
         if newer:
             state['unwritten'] = {**state.get('unwritten', {}), **newer}
-        if previous and previous.get('scope_fingerprint') != state['scope_fingerprint']:
+        if previous and previous.get('scope_fingerprint') != state['scope_fingerprint'] and not finished:
             # A newly reviewed selection is legitimate, but the old completion
             # cannot certify it; batch resume must revalidate retained writing.
             state.pop('generation_complete', None)
@@ -350,7 +361,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     previous.setdefault('resolved_problems', []).append({
                         **previous.pop('problem'), 'resolved_at_epoch': time.time()})
                     batch._save(state_path, previous)
-                return {**previous, **known, 'reused': True, 'provider_invoked': False}
+                return {**previous, 'warnings': state['warnings'], **known, 'reused': True, 'provider_invoked': False}
             reusable = review_defects is None and bool(state.get('generation_complete')) and not newer
             if review_defects is not None:
                 state.pop('delivery', None)
@@ -364,6 +375,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 reusable = path.is_file() and _candidate_hash(path) == state.get('candidate_hashes', {}).get(lecture)
                 if reusable:
                     _load_candidate(workspace, lecture)
+            if not reusable and finished:
+                return {**notes_scope.all_done(workspace, code, original_lectures), **known}
             if not reusable:
                 if review_defects is not None and plan.get('progressive_protocol')==2:
                     emit('REVIEWING_OBSERVED_DEFECTS', {'whole_writing_restarted':False})
@@ -455,7 +468,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 if worse and len(worse) == len(result.get('conflicts') or {}) and result['status'] == 'PERSONAL_CONTENT_CONFLICT':
                     result['status'] = 'INCOMPLETE_ANSWER'
                     state['stop'] = notes_outcome.stop(workspace, root.name, whole_lesson.CODE, lectures=worse,
-                                                       detail=' ' + ' '.join(whole_lesson.said(_load_candidate(workspace, l)[0]['notes']) for l in worse) + ' ' + whole_lesson.KEPT)
+                                                       said=' '.join([notes_outcome.CAUSES[whole_lesson.CODE],
+                                                           *(whole_lesson.said(_load_candidate(workspace, l)[0]['notes']) for l in worse), whole_lesson.KEPT]))
                 for lecture in worse if result['status'] != 'AWAITING_APPROVAL' else ():  # An approval checks the notes it was built from.
                     whole_lesson.bring_back(workspace, lecture)
                 emit(result['status'], {'published_to_word': result.get('published_to_word', False)})
@@ -478,7 +492,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 state['problem']['batch_problem'] = current.get('problem')
             except (WorkflowError, OSError):
                 status = 'STOPPED'
-            state['stop'] = notes_outcome.stop(workspace, root.name, reason, lectures=state['lectures'])
+            state['stop'] = notes_outcome.stop(workspace, root.name, reason, lectures=state['lectures'],
+                                               said=str(error) if reason == 'text_elsewhere' else None)
             emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
             return deepcopy(state)
         except KeyboardInterrupt as error:

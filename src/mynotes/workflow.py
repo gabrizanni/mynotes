@@ -982,8 +982,9 @@ def lesson_name(workspace: Workspace, lecture_id: str) -> str:
     title = ''
     try:
         from .lesson_registry import _notes_lectures, listing
+        from .published_lessons import published_lessons
         rows = listing(workspace)
-        lectures = _notes_lectures(rows)
+        lectures = _notes_lectures(workspace, rows, published_lessons(workspace))
         title = next((row['title'] for row in rows if lectures.get(row['id']) == lecture_id and row.get('title')), '')
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         pass
@@ -1067,9 +1068,10 @@ def _generate_candidate_locked(
         raise WorkflowError(f"Invalid source pack: {error}") from error
     if pack.get("lecture_id") != lecture_id:
         raise WorkflowError("Source pack lecture id does not match the requested lecture")
-    from .lesson_registry import source_revision
-    if pack.get("lesson_sources_revision") != source_revision(workspace, lecture_id):
-        raise WorkflowError("I collegamenti della lezione sono cambiati. Prepara nuovamente le fonti.")
+    from .lesson_registry import named
+    from .notes_sources import now_of
+    if other := now_of(workspace, lecture_id, pack):
+        raise WorkflowError(f"Il testo letto per questa lezione ora è {named(other)}. Aggiungi la trascrizione giusta, poi chiedi di nuovo gli appunti.")
     stale_path = workspace.runs_dir / lecture_id / "source_pack-stale.json"
     if stale_path.exists():
         try:

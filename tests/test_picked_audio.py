@@ -194,16 +194,16 @@ def test_the_message_counts_in_plain_italian(duplicates, message):
 
 def test_notes_find_the_text_of_an_imported_lesson_when_no_collection_was_chosen(picked):
     """On a new installation nobody has chosen a collection yet, so no TXT is exported."""
-    from mynotes.cli import _notes_preparation
+    from mynotes.notes_sources import prepare
     from mynotes.capture import read_json
     ws, _, engine, downloads = picked
     (library.directory(ws) / 'settings.json').unlink()
     code = add_course(ws, 'Mathematics')['course']['code']
     lesson = f'{code}-L03'
     imported = sources.import_audio(ws, [str(audio(downloads))], course=code, lesson=3)['imported'][0]['recording_id']
-    assert _notes_preparation(ws, [lesson])[0]['reason'] == 'MISSING_TRANSCRIPT'  # Never transcribes by itself.
+    assert prepare(ws, [lesson])[0][0]['reason'] == 'MISSING_TRANSCRIPT'  # Never transcribes by itself.
     assert engine.calls == 0
     run_transcription(ws, recording_id=imported, engines={'argmax': engine})
-    assert _notes_preparation(ws, [lesson]) == [] and engine.calls == 1
+    assert prepare(ws, [lesson])[0] == [] and engine.calls == 1
     pack = read_json(ws.runs_dir / lesson / 'source_pack.json')
     assert pack['transcription']['capture_recording_id'] == imported and pack['availability']['transcript']

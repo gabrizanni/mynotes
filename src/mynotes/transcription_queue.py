@@ -299,10 +299,9 @@ def library(workspace, *, query=None, date=None, course=None):
                 item['transcription_status'] = state = 'FAILED'
         item['actions'] = actions
         item['review_summary'] = job.get('review_summary') if job and state == 'NEEDS_REVIEW' else None
-        from .recording_library import options as library_options
-        if library_options(workspace).get('folder') and (not item.get('export_text') or not Path(item['export_text']).is_file()):
-            item.pop('export_text', None)
-            item.pop('transcript_text', None)
+        # The TXT in the collection is a copy: without it, the text kept beside the recording still counts.
+        if item.get('export_text') and not Path(item['export_text']).is_file():
+            item.pop('export_text')
         item['queue_position'] = job.get('queue_position') if job else None
         item['wait_reason'] = queue_state.get('wait_reason') if state == 'QUEUED' else None
         item['status'] = state if state != 'NOT_STARTED' else item['status']
@@ -343,7 +342,7 @@ def show_titles(workspace, items, key="id"):
 def library_view(workspace, *, query=None, date=None, course=None):
     """The `transcription-queue library` answer, shared with mynotes serve."""
     from .recording_library import folder, options
-    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id") if options(workspace).get("folder") else []}
+    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id")}
 
 
 def queue_has_work(workspace):
@@ -519,8 +518,10 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
         configure(workspace, parallel=parallel)
     for item in recordings:
         state = item["transcription_status"]
-        if not item.get('source_selected', True):
-            skipped.append({"recording_id": item["id"], "reason": "SOURCE_SELECTION", "blocking_reasons": item["blocking_reasons"]})
+        named = recording_id is not None or ready_recording_ids is not None  # Two copies of a lesson are transcribed only if asked by name.
+        if not item.get('source_selected', True) and not (named and item['source_selection_required'] and not item['source_excluded']):
+            skipped.append({"recording_id": item["id"], "reason": "SOURCE_SELECTION", "blocking_reasons": item["blocking_reasons"]
+                            or [row for row in item['warnings'] if row['code'] == 'SOURCE_SELECTION']})
             continue
         if ready_recording_ids is not None and (state != "NOT_STARTED" or "enqueue" not in item["actions"]):
             skipped.append({"recording_id": item["id"], "reason": state, "blocking_reasons": item["blocking_reasons"]})
@@ -1109,6 +1110,9 @@ def run_cli(args):
             value = renumber(ws, payload.get('changes'), preview=payload.get('preview') is True, expected=payload.get('token'))
         elif payload.get('action') == 'move-audio':
             value = move_audio(ws, payload.get('recording'), payload.get('target'), preview=payload.get('preview') is True, expected=payload.get('token'))
+        elif payload.get('action') == 'join-transcripts':
+            from .transcript_library import join_transcripts
+            value = join_transcripts(ws, payload.get('id'), payload.get('transcripts'))
         elif payload.get('action') == 'trash-completed':
             value = trash_completed(ws, payload['id'], payload.get('completed', []))
         else: value = edit(ws, payload)

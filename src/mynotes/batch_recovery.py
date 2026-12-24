@@ -738,7 +738,7 @@ def batch_status(workspace,batch_id):
         row['active_seconds']=max([v for v in [*budgets,row.get('active_seconds')] if v is not None],default=None)
     notes_request=_notes_request_status(root)
     stopped=(notes_request or {}).get('stop') or ({'code':'interrupted'} if (notes_request or {}).get('status')=='INTERRUPTED' else None)
-    if stopped and stopped['code']!='lesson_incomplete':
+    if stopped and stopped['code'] not in {'lesson_incomplete','text_elsewhere'}:
         # Said again from what is on disk now: files may have come back, or another window may have finished.
         from .notes_outcome import stop
         stopped=stop(workspace,batch_id,stopped['code'],lectures=manifest['lectures'])

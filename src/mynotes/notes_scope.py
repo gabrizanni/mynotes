@@ -19,7 +19,8 @@ from .whole_lesson import CODE, said
 from .workflow import WorkflowError
 
 AGAIN = {
-    'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word: viene riscritta con quelli di adesso.',
+    'sources_changed': 'Gli appunti nel Word sono scritti prima che cambiassero i file di questa lezione{files}. Se li chiedi di nuovo vengono riscritti con quelli di adesso.',
+    'text_corrected': 'Gli appunti nel Word sono scritti prima della tua correzione a {files}. Se li chiedi di nuovo vengono riscritti con il testo di adesso.',
     'sources_unknown': 'Questa lezione è nel Word, ma MyNotes non sa da quali file è stata scritta: viene riscritta.',
     'not_ours': 'Questa lezione è già nel Word del corso, ma MyNotes non può distinguere il suo testo dal tuo: '
                 'lì resta com’è, e la versione nuova va nel Word della singola lezione.',
@@ -57,7 +58,69 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
         return False
 
 
-def _still_there(word, lecture):
+def rewrite(workspace, lecture, code, files):
+    """Why a lesson that is in the Word is written again: the same words in the plan and in the list of lessons."""
+    words = {'new': 'nuovo', 'changed': 'modificato', 'gone': 'non c’è più'}
+    corrected = code == 'sources_changed' and files and all(row.get('role') == 'transcript' and row['change'] == 'changed' for row in files)
+    names = ', '.join(f'«{row["name"]}»' + ('' if corrected else ' ' + words[row['change']]) for row in files)
+    reason = AGAIN['text_corrected' if corrected else code].replace('{files}', names if corrected else f' ({names})' if names else '')
+    reason = reason if _ours(workspace, lecture) else AGAIN['not_ours']
+    return {'lecture_id': lecture, 'code': code, 'reason': reason, **({'files': files} if files else {})}
+
+
+def not_compared(lecture, files):
+    """A lesson that stays as it is although a file of it may say something else: only the student can tell."""
+    names = lambda change: ', '.join(f'«{row["name"]}»' for row in files if row['change'] == change)
+    unsure, unreadable = names('unsure'), names('unreadable')
+    return {'lecture_id': lecture, 'files': files, 'reason': ' '.join(filter(None, (
+        unsure and f'{unsure}: il file è diverso, ma ha pagine senza testo che MyNotes non può confrontare con quelle di prima.',
+        unreadable and f'{unreadable}: il file è cambiato e non si riesce ad aprirlo.',
+        'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
+
+
+def _former_notes(workspace, lecture, published):
+    """(number under which this lesson's notes are in a Word, True when another lesson has that number now)."""
+    from .lesson_registry import former_lectures
+    from .notes_sources import now_of
+    for old, taken in reversed(former_lectures(workspace, lecture).items()):
+        if old in published and _in_word(published[old][1], old):
+            if not taken:
+                return old, False
+            try:  # The lesson that has the number now may have replaced them with its own.
+                pack = json.loads((workspace.runs_dir / old / 'source_pack.json').read_text())
+            except (OSError, ValueError):
+                continue
+            if now_of(workspace, old, pack):
+                return old, True
+    return None, False
+
+
+def renumbered(workspace, lectures, asked=()):
+    """Lessons whose notes are in a Word under the number they had before. They are written again: what an agent
+    returned, and which lesson has each slide, is recorded with the number of then."""
+    published, rows = published_lessons(workspace), []
+    for lecture in lectures:
+        old, taken = (None, False) if lecture in published else _former_notes(workspace, lecture, published)
+        if old:
+            course, number = old.rsplit('-L', 1)
+            here, number = course == lecture.rsplit('-L', 1)[0], int(number)
+            rows.append({'lecture_id': lecture, 'code': 'renumbered', 'was': old, 'reason': (
+                (f'Gli appunti di questa lezione sono nel Word come lezione {number}.' if here else
+                 f'Gli appunti di questa lezione sono nel Word di {course}, come lezione {number}.')
+                + ' Per il numero nuovo vengono riscritti, con una nuova richiesta all’agente.' + (
+                    ' La sezione nell’altro Word resta: se non ti serve più, toglila tu.' if not here else
+                    _old_section(old, asked) if taken else
+                    f' La sezione della lezione {number} esce dal Word, se non l’hai modificata a mano.'))})
+    return rows
+
+
+def _old_section(old, asked):
+    number = int(old.rsplit('-L', 1)[1])
+    return '' if old in asked else (f' Il numero {number} ora è di un’altra lezione: nel Word la sezione {number} ha ancora il testo di prima, '
+                                    f'finché non chiedi anche gli appunti della {number}.')
+
+
+def _in_word(word, lecture):
     """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
     if word is None or not opens_as_word(word):
         return True
@@ -74,13 +137,17 @@ def _document(word, _changed):
     return Document(word)
 
 
-def scope(workspace, lectures, instructions=None):
-    """The requested lessons that are done, and those that are done but will be written again, with the reason."""
+def scope(workspace, lectures, instructions=None, changed=None, asked=()):
+    """The requested lessons that are done, and those that are done but will be written again, with the reason.
+
+    `changed` has the files that `notes_sources` finds new, changed or gone: the saved ones do not tell.
+    """
+    changed = changed or {}
     published, recorded, done, again = published_lessons(workspace), recorded_lessons(workspace), [], []
     for lecture in lectures:
-        if lecture in published and _still_there(published[lecture][1], lecture):
+        if lecture in published and _in_word(published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
-            if (_same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
+            if (not changed.get(lecture) and _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
                     and (lecture in recorded or delivered(workspace, notes.get('batch_id')))):
                 done.append(lecture)
             else:
@@ -89,8 +156,12 @@ def scope(workspace, lectures, instructions=None):
         # Asking again for finished lessons with instructions none of them had can only mean that they must change.
         if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
             done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
-    return done, [{'lecture_id': lecture, 'code': code, 'reason': AGAIN[code] if _ours(workspace, lecture) else AGAIN['not_ours']}
-                  for lecture, code in again]
+    rows = [rewrite(workspace, lecture, code, changed.get(lecture, [])) for lecture, code in again]
+    for row in rows:
+        old, taken = _former_notes(workspace, row['lecture_id'], published)
+        if taken and old.rsplit('-L', 1)[0] == row['lecture_id'].rsplit('-L', 1)[0]:
+            row['reason'] += _old_section(old, asked or lectures)
+    return done, rows + renumbered(workspace, lectures, asked or lectures)
 
 
 def _ours(workspace, lecture):
@@ -106,7 +177,7 @@ def kept_as_it_is(workspace, lectures):
     """The lessons whose text in the Word will not be replaced, not even by a new writing."""
     published = published_lessons(workspace)
     return [{'lecture_id': lecture, 'code': 'sources_unknown', 'reason': AGAIN['not_ours']} for lecture in lectures
-            if lecture in published and _still_there(published[lecture][1], lecture) and not _ours(workspace, lecture)]
+            if lecture in published and _in_word(published[lecture][1], lecture) and not _ours(workspace, lecture)]
 
 
 def incomplete(workspace, lectures):
@@ -124,7 +195,7 @@ def other_request(job, provider=None, quality=None, instructions=None, image_lim
             or image_limit not in (None, style.get('image_limit')))
 
 
-def saved_work(workspace, lectures, *wanted):
+def saved_work(workspace, lectures, *wanted, changed=()):
     """The newest job that is writing some of these lessons now, or whose paid answer has them as they are today."""
     from .lesson_registry import assert_generation_allowed
     from .workflow import parse_lecture_id
@@ -137,7 +208,7 @@ def saved_work(workspace, lectures, *wanted):
                 continue
             saved, running = answer_saved(root, job['style']), held(root / '.notes.lock')
             if not running:
-                if not saved or not all(_same_sources(workspace, l, root.name) for l in covered):
+                if not saved or not all(l not in changed and _same_sources(workspace, l, root.name) for l in covered):
                     continue
                 for lecture in job['lectures']:  # One of them may have been deleted since.
                     assert_generation_allowed(workspace, *parse_lecture_id(lecture))
@@ -167,6 +238,7 @@ def delivered(workspace, batch_id):
 
 def all_done(workspace, code, lectures):
     """The result of a request whose lessons were all delivered, each by its own job."""
+    from .notes_sources import PART_WARNINGS, left_out
     published, files, warnings = published_lessons(workspace), [], []
     names = {lecture: writer(workspace, lecture) for lecture in lectures}
     for name in sorted(filter(None, set(names.values()))):
@@ -174,7 +246,8 @@ def all_done(workspace, code, lectures):
         state = job_state(path)
         mine = {lecture for lecture in lectures if names[lecture] == name}
         files += [row for row in state.get('delivery', {}).get('files', []) if row.get('lecture_id') in mine]
-        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine]
+        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine and row.get('code') not in PART_WARNINGS]
+    warnings += left_out(workspace, lectures)  # As it is now: the student may have settled it.
     missing = [lecture for lecture in lectures if published[lecture][1] is None]
     last = names[(missing or lectures)[-1]]
     return {'batch_id': last, 'course_code': code, 'lectures': lectures, 'reused': True, 'provider_invoked': False, 'warnings': warnings,

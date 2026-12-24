@@ -132,6 +132,69 @@ Apps
 - No assistant panel can use the user's own MCP servers. Codex keeps them only when
   no model is chosen in MyNotes.
 
+Any pieces, in any order
+- Choosing the collection folder after transcribing no longer hides the transcripts that
+  were already there. Notes start from them, and their TXT copies are written in the new
+  folder. The lesson used to say "Transcribed" and then ask for a transcript.
+- Changing the collection folder moves the transcribed recordings and the TXT too, and the
+  lessons keep their course, number and notes. They used to come back as new lessons
+  without a number, even after returning to the first folder.
+- A collection renamed in the Finder, or on a disk that is not connected, no longer blocks
+  the app for ever: choose its new place and the lessons are the same as before.
+- A folder that MyNotes cannot write to is refused before anything is moved.
+- A transcript you already have can be given to a lesson from any folder: TXT, DOCX, PDF
+  with text, SRT or VTT, in any common encoding. MyNotes keeps a copy in the collection
+  and leaves your file where it is. A collection folder does not have to exist yet.
+- A TXT dropped in the collection folder itself is in the library. It used to be ignored,
+  although the app said that added files appear there. In a course folder, a name such as
+  `Lezione 4.txt` also gives the lesson its number.
+- When a second transcript arrives for a lesson, MyNotes says so and asks which one to
+  use. It used to go on with the old text, or to replace the notes, without a word.
+- "Use for the notes" now decides the text of the notes even when a lesson has several.
+- A transcript corrected by hand after the notes is the one the next notes use, also when
+  it came from a recording.
+- Deleting an audio after its transcription no longer takes the transcription away: you can
+  read it, search it and write the notes. This also brings back texts made by earlier
+  versions whose audio is already gone.
+- Slides added after the notes are used: ask for that lesson again and MyNotes says which
+  files are new or changed before it writes. They used to be ignored for ever, even when
+  writing from scratch, and the lesson was called ready although nothing had changed.
+- A finished lesson is not written, and paid for, again because a slide file was renamed
+  or deleted, or because the course notebook has a new page about another lesson.
+- Adding a transcript called “Lezione 1” to lesson 3 no longer moves everything lesson 1
+  had into lesson 3. The lesson you choose wins over the number in the name of the file,
+  and no other lesson changes, for audio files too.
+- The list of lessons says when the notes in the Word are older than your corrections, or
+  were written from a text that you then moved to another lesson. They used to look fine.
+- Correcting a word of the transcript while the agent writes no longer throws the answer
+  away: the notes go in the Word, and the lesson says that they come before the correction.
+- Title, course, number and date of a lesson can be changed while its audio is being
+  transcribed: the text finds the right lesson when it is ready. Only moving, renaming
+  or removing that audio waits, and the message says why.
+- A time zone or a date typed wrong is explained, and nothing changes.
+- An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
+  the notes: the lesson is written, and it says which pictures could not be seen.
+- A lesson recorded or saved in two parts can be joined: both recordings can be
+  transcribed, and the lesson offers one text with the parts in order, for one request.
+  Notes that use only one of the parts say which one is left out, before they start.
+- Two copies of the same transcript no longer ask which one to use.
+- A lesson that was never written changes number with nothing to confirm. One that has
+  notes says which number it had; its section leaves the Word when the new one is
+  written, unless you edited it, and the request is announced before it starts.
+- Renaming or moving a transcript, saving it with another program or confirming it again
+  never writes the lesson, and spends a request, a second time: only its words count.
+- Underlining the slides, or a cloud folder saving them again, does not write the lesson
+  again either: MyNotes compares the words of each page. If it cannot tell, as with a scan,
+  it keeps your notes, says so and leaves the choice to you.
+- The list of sources before writing names the slides even if the transcript is missing.
+- Adding a course with a name you already have changes nothing and says so. From the first
+  setup and the terminal it used to overwrite the language, style and folders of the
+  real course.
+- A new course can be told which language is spoken in class (`course add
+  --lesson-language`), for the transcription and the notes. If only the language of the
+  notes is given, the lessons are taken to be in it. Every course created by the apps
+  used to be English.
+
 Not certified: Windows and Linux recording on real computers, and Codex or
 Antigravity confined to the workspace. One real 18,000-word lecture was written
 with Hydrogen, Luna and Terra; other long lectures were only replayed from saved

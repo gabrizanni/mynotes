@@ -237,6 +237,29 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
     return result, preserved
 
 
+def _retire_old_numbers(workspace, lectures, code, current, generated):
+    """Take out of the Word the sections these lessons had under another number. One edited by hand stays, and it is said."""
+    from . import publication as pub
+    from .lesson_registry import former_lectures
+    from .published_lessons import published_lessons
+    published, retired = published_lessons(workspace), []
+    for lecture, old in [(lecture, old) for lecture in lectures for old, taken in former_lectures(workspace, lecture).items() if not taken]:
+        if old not in published or not old.startswith(code + '-L'):
+            continue
+        if _section(current, old):
+            if _edited(workspace, code, old, current):
+                number = parse_lecture_id(old)[1]
+                degrade(pub.PublicationError('The section of the former number has personal edits: ' + old), 'old_number_kept',
+                        f'La sezione della lezione {number} ha modifiche tue, o MyNotes non può escluderlo, ed è rimasta nel Word: '
+                        'copia ciò che ti serve e poi toglila.')
+                continue
+            bounds = pub._boundaries(generated, old)
+            body = generated._body._element
+            for node in list(body)[bounds[0]:bounds[1]+1]: body.remove(node)
+        retired.append(old)
+    return retired
+
+
 def _found(workspace, path, digest):
     """The saved Word with that content, also when the whole workspace was moved since. None when it is not there."""
     path = Path(path or '.')
@@ -285,7 +308,10 @@ def own_text(workspace, code, lecture):
 
 def holds_edits(workspace, code, lecture, word):
     """True when the lesson in this Word is not exactly the text that MyNotes can prove it wrote."""
-    current = Document(word)
+    return _edited(workspace, code, lecture, Document(word))
+
+
+def _edited(workspace, code, lecture, current):
     if not (now := _section(current, lecture)):
         return False
     if (proof := own_text(workspace, code, lecture)) is None:
@@ -409,6 +435,10 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         for offset, node in enumerate(merged): body.insert(bounds[0]+offset, deepcopy(node))
     if not applied:
         return {'status': 'PERSONAL_CONTENT_CONFLICT', 'lectures': lectures, 'conflicts': conflicts, 'output': str(target), 'published_to_word': False}
+    retired = []
+    for lecture in applied:
+        retired += _retire_old_numbers(workspace, [lecture], code, current, generated)
+        points += drain(lecture)
     output = directory / 'course.candidate.docx'; generated.save(output)
     structure = {}
     for lecture in applied:
@@ -425,7 +455,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     validation = {'lecture_id': lectures[0], 'lecture_ids': applied, 'requested_lectures': lectures, 'mode': 'course_update', 'target': str(target),
         'candidate': str(output), 'candidate_hash': file_sha256(output), 'baseline_hash': baseline_hash,
         'source_candidate_hashes': sources, 'generated_baseline': str(raw), 'generated_baseline_sha256': file_sha256(raw),
-        'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
+        'retired': retired, 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
         'content_hashes': {l: pub._content_fingerprint(payloads[l][0]) for l in applied},
         'renderer_hash': pub.word_renderer_hash(), 'validated_at': now_compact_utc()}
     atomic_json_write(output.with_suffix('.validation.json'), validation)
@@ -490,6 +520,9 @@ def publish_course_revision(workspace, candidate_path):
                     connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', values)
                     connection.execute("UPDATE candidate_runs SET status='PUBLISHED',candidate_hash=?,updated_at=? WHERE lecture_id=?", (file_sha256(path), now_compact_utc(), lecture))
                     index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256']}
+                for lecture in validation.get('retired', []):
+                    connection.execute("UPDATE lesson_runs SET status='RENUMBERED',updated_at=? WHERE lecture_id=?", (now_compact_utc(), lecture))
+                    index.pop(lecture, None)
             atomic_json_write(_index_path(workspace, code), index)
             state = WorkflowState(workspace.database_path)
             try:

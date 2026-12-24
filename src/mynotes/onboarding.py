@@ -145,8 +145,9 @@ def course_setup_questions(language: str) -> str:
     )
 
 
-def add_first_course(workspace: Workspace, name: str, notes_language: str = "en", materials: str | None = None, recordings: str | None = None,
-                     context_answer: str | None = None, course_settings: dict | None = None) -> dict:
+def add_first_course(workspace: Workspace, name: str, notes_language: str | None = None, materials: str | None = None, recordings: str | None = None,
+                     context_answer: str | None = None, course_settings: dict | None = None, lesson_language: str | None = None) -> dict:
+    from .capture_courses import added, course_languages, named, new_code, spoken_language
     from .configuration import ConfigurationError, clean_path, merge_course, normalize_course, normalize_style_profile
     from .path_links import PathLinkError, resolve_course_directory
     patch = copy.deepcopy(course_settings) if course_settings is not None else {}
@@ -175,35 +176,23 @@ def add_first_course(workspace: Workspace, name: str, notes_language: str = "en"
         from .configuration import ConfigurationError
         raise ConfigurationError(str(error)) from error
     workspace.initialize()
-    selected_code = []
+    selected = []
     def edit(settings):
-        settings = _prepare_defaults(settings)
-        existing = next((c for c in settings["courses"] if c["name"].casefold() == name.strip().casefold()), None)
-        if existing:
-            if patch:
-                existing.update(apply_answer(existing))
-            if materials:
-                existing['folders']['materials'] = materials
-            if recordings:
-                existing['folders']['recordings'] = recordings
-                if recordings not in settings['paths']['recording_dirs']:
-                    settings['paths']['recording_dirs'].append(recordings)
-            selected_code.append(existing["code"])
+        if existing := named(settings, name):
+            selected.append((existing["code"], False))
             return settings
-        base = re.sub(r"[^A-Z0-9]", "", name.upper())[:12] or "COURSE"
-        used = {c["code"] for c in settings["courses"]}
-        used.update(alias.upper() for course in settings["courses"] for alias in course["aliases"])
-        code, suffix = base, 2
-        while code in used:
-            code, suffix = f"{base}{suffix}", suffix + 1
+        settings = _prepare_defaults(settings)
+        code = new_code(settings, name)
         root = documents_root() / code
         material_dir = Path(clean_path(materials)) if materials else root / "Materials"
         note_dir = root / "Personal Notes"
         material_dir.mkdir(parents=True, exist_ok=True)
         note_dir.mkdir(parents=True, exist_ok=True)
         (root / "Handouts").mkdir(parents=True, exist_ok=True)
-        course = normalize_course({"code": code, "name": name, "languages": {"lesson": "en", "notes": notes_language},
+        course = normalize_course({"code": code, "name": name, "languages": course_languages(lesson_language, notes_language),
                                    "folders": {"materials": str(material_dir), "personal_notes": str(note_dir), "handout": str(root / "Handouts")}})
+        if lesson_language or notes_language:
+            course["transcription"]["language"] = spoken_language(lesson_language)
         course = apply_answer(course)
         if recordings:
             course['folders']['recordings'] = recordings
@@ -222,10 +211,11 @@ def add_first_course(workspace: Workspace, name: str, notes_language: str = "en"
             completed.append("courses")
         remaining = [g for g in ("personal", "courses", "providers") if g not in completed]
         settings["onboarding"].update(status="in_progress" if remaining else "complete", next_group=remaining[0] if remaining else None)
-        selected_code.append(code)
+        selected.append((code, True))
         return settings
     updated = workspace.configuration_store().update(edit)
-    return next(course for course in updated["courses"] if course["code"] == selected_code[0])
+    code, created = selected[0]
+    return added(next(course for course in updated["courses"] if course["code"] == code), created)
 
 
 def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):

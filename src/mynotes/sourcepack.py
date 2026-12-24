@@ -181,12 +181,12 @@ def validate_source_pack(pack: dict[str, Any]) -> None:
 
 def _recording_coverage(workspace, transcript_path):
     """Read known coverage without altering transcripts or the catalogue."""
-    from .recording_library import records as audio_records, options as library_options
+    from .recording_library import records as audio_records
     known_recordings = audio_records(workspace)
     coverage_recording = next((row for row in known_recordings.values() if any(
         value and Path(value).resolve() == transcript_path.resolve()
         for value in (row.get('export_text'), row.get('transcript_json')))), None)
-    if coverage_recording is None and transcript_path.suffix.casefold() == '.txt' and library_options(workspace).get('folder'):
+    if coverage_recording is None and transcript_path.suffix.casefold() == '.txt':
         from .transcript_library import scan as scan_transcripts
         match = next((row for row in scan_transcripts(workspace, persist=False)
                       if Path(row['path']).resolve() == transcript_path.resolve()), None)
@@ -197,11 +197,10 @@ def _recording_coverage(workspace, transcript_path):
 def _import_transcript(path: Path, lecture_id: str, *, bound_recording_id: str | None = None) -> dict[str, Any]:
     """Import a normalized transcript without running ASR or changing its source."""
     if not path.is_file():
-        raise SourcePackError(f"Transcript does not exist: {path}")
-    if path.suffix.casefold() == '.txt':
-        text = path.read_text(encoding='utf-8').strip()
-        if not text:
-            raise SourcePackError('Transcript text is empty')
+        raise SourcePackError(f'La trascrizione «{path.name}» non si trova più: forse è stata spostata, rinominata o eliminata. Sceglila di nuovo.')
+    if path.suffix.casefold() != '.json':
+        from .transcript_text import read_transcript
+        text = read_transcript(path)
         return {'schema_version': 3, 'lecture_id': lecture_id, 'imported': True,
                 'source_path': str(path), 'source_sha256': file_sha256(path),
                 'timestamp_quality': 'unavailable', 'human_verified': False,
@@ -351,36 +350,38 @@ def _build_source_pack_locked(
     transcription_course["transcription"]["vocabulary"] = _glossary(course, glossary_chunks)
     transcript_manifest: dict[str, Any] | None = None
     bound_recording_id = None
+    transcribed_now = False
     if transcript_path is None:
+        from .recording_library import records as audio_records
         from .transcript_library import scan as scan_transcripts
-        from .recording_library import options as library_options
-        if library_options(workspace).get('folder'):
-            matches = [t for t in scan_transcripts(workspace) if t.get('lecture_id') == lecture_id]
-            from .lesson_registry import load as lesson_registry, lecture_key, selected_transcript
-            row = next((row for row in lesson_registry(workspace)['lessons'].values()
-                        if not row['hidden'] and lecture_key(row) == lecture_id), None)
-            chosen_text = selected_transcript(workspace, row) if row else None
-            if row and row.get('preferred_transcript') and chosen_text is None:
-                raise SourcePackError('Il TXT scelto per gli appunti non è disponibile')
-            if chosen_text:
-                matches = [chosen_text]
-            from .audio_sources import policy
-            from .transcription_queue import library as audio_library
-            preferred_ids = set(policy(workspace)['preferred'].values())
-            preferred = [r for r in audio_library(workspace) if r.get('lecture_id') == lecture_id and r['id'] in preferred_ids and r.get('source_selected')] if preferred_ids else []
-            if len(preferred) == 1 and not chosen_text:
-                matches = [t for t in matches if t.get('recording_id') == preferred[0]['id']]
-            if len(matches) > 1:
-                raise SourcePackError('Più trascrizioni per questa lezione: seleziona il TXT da usare')
-            if matches:
-                transcript_path = Path(matches[0]['path'])
-                from .recording_library import records as audio_records
-                recording = audio_records(workspace).get(matches[0].get('recording_id'))
-                if recording and recording.get('transcript_json') and recording.get('export_sha256') == file_sha256(transcript_path):
-                    existing = Path(recording['transcript_json'])
-                    if existing.is_file():
-                        transcript_path = existing
-                        bound_recording_id = recording['id']
+        matches = [t for t in scan_transcripts(workspace) if t.get('lecture_id') == lecture_id]
+        if audio is not None:  # The recording named by the caller: never the text of another one.
+            known = audio_records(workspace)
+            matches = [t for t in matches if Path(known.get(t.get('recording_id'), {}).get('path', '')).resolve() == Path(audio).resolve()]
+        from .lesson_registry import load as lesson_registry, lecture_key, selected_transcript
+        row = next((row for row in lesson_registry(workspace)['lessons'].values()
+                    if not row['hidden'] and lecture_key(row) == lecture_id), None)
+        chosen_text = selected_transcript(workspace, row) if row else None
+        if row and row.get('preferred_transcript') and chosen_text is None:
+            raise SourcePackError('Il TXT scelto per gli appunti non è disponibile')
+        if chosen_text and audio is None:
+            matches = [chosen_text]
+        from .audio_sources import policy
+        from .transcription_queue import library as audio_library
+        preferred_ids = set(policy(workspace)['preferred'].values())
+        preferred = [r for r in audio_library(workspace) if r.get('lecture_id') == lecture_id and r['id'] in preferred_ids and r.get('source_selected')] if preferred_ids else []
+        if len(preferred) == 1 and not chosen_text:
+            matches = [t for t in matches if t.get('recording_id') == preferred[0]['id']]
+        if len(matches) > 1:
+            raise SourcePackError('Più trascrizioni per questa lezione: seleziona il TXT da usare')
+        if matches:
+            transcript_path = Path(matches[0]['path'])
+            recording = audio_records(workspace).get(matches[0].get('recording_id'))
+            if recording and recording.get('transcript_json') and recording.get('export_sha256') == file_sha256(transcript_path):
+                existing = Path(recording['transcript_json'])
+                if existing.is_file():
+                    transcript_path = existing
+                    bound_recording_id = recording['id']
     if transcript_path is None:
         from .capture_associations import linked_recording, validated_transcript
         recording = linked_recording(workspace, lecture_id)
@@ -394,6 +395,7 @@ def _build_source_pack_locked(
                 # requests, so it must never fall through to lecture ASR.
                 from .transcription import run_transcription
                 result = run_transcription(workspace, recording_id=recording["id"], engines=engines)
+                transcribed_now = not result.get('cache_reused')
                 existing = validated_transcript(workspace, {**recording, "path": result.get('current_audio_path', recording['path']), "transcript_json": result["transcript_json"]})
                 if not existing:
                     raise SourcePackError("Capture transcription completed without a validated transcript")
@@ -426,6 +428,7 @@ def _build_source_pack_locked(
                 coverage_warning=coverage_recording.get('capture_reason') or 'Recording has partial coverage',
                 coverage_recording_id=coverage_recording['id'])
         if bound_recording_id:
+            transcript_manifest["cache_reused"] = not transcribed_now
             transcript_manifest["capture_recording_id"] = bound_recording_id
             transcript_manifest['association'] = {key:recording.get(key) for key in
                 ('association_state', 'association_reason', 'association_alternatives', 'association_conflict')}
