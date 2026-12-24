@@ -109,11 +109,11 @@ jobs:
 
       - name: The first launch
         if: ${{ !cancelled() }}
-        run: node desktop/tests/wdio/tour.ts --part first --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent desktop/tests/wdio/agent.py
+        run: node desktop/tests/wdio/tour.ts --part first --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py
       - name: A recording in the collection
         if: ${{ !cancelled() }}
         run: |
-          course=$(~/.local/share/mynotes/app/current/venv/bin/python -I -X utf8 desktop/tests/wdio/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
+          course=$(~/.local/share/mynotes/app/current/venv/bin/python -I -X utf8 tests/installed_app/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
           echo "COURSE=$course" >> "$GITHUB_ENV"
       - name: Its transcript and its notes
         if: ${{ !cancelled() }}
@@ -149,7 +149,7 @@ jobs:
         run: node desktop/tests/wdio/tour.ts --part recorded --app "$APP" --out "$RUNNER_TEMP/tour/6-recorded" --course "$COURSE"
       - name: Opened, closed and asked from outside
         if: ${{ !cancelled() }}
-        run: bash desktop/tests/wdio/window.sh "$(find /usr/share/applications -iname '*mynotes*.desktop')" "$RUNNER_TEMP/tour/7-window" "$HOME/$RUNTIME"
+        run: bash tests/installed_app/window.sh "$(find /usr/share/applications -iname '*mynotes*.desktop')" "$RUNNER_TEMP/tour/7-window" "$HOME/$RUNTIME"
       - name: Every page, in English
         if: ${{ !cancelled() }}
         run: node desktop/tests/wdio/tour.ts --part pages --app "$APP" --out "$RUNNER_TEMP/tour/8-pages-en" --course "$COURSE"
