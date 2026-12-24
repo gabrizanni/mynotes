@@ -1148,6 +1148,15 @@ def test_two_copies_of_a_text_are_one_text(student, same):
     assert (done.code == 0) == same and len(student.writer.requests) == int(same)
 
 
+def test_a_transcript_changed_to_another_encoding_is_shown_as_it_is(student):
+    course = student.course()
+    student.call('library.folder', path=str(student.root / 'Raccolta'))
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=1)
+    copy, = (student.root / 'Raccolta').rglob('*.txt')
+    copy.write_bytes('Perché 🎓 costa 5 €'.encode('utf-16'))
+    assert student.call('library.transcript', lectureId=f'{course}-L01').data['text'] == 'Perché 🎓 costa 5 €'
+
+
 # --- The student goes on while an audio is being transcribed ------------------------------------
 
 DURING = {
