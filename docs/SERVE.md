@@ -623,9 +623,18 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 | `MISSING` | It is neither there nor here. `course.restoreWord` puts the last copy in the new folder |
 | `NOT_YET` | The course has no Word yet: `path` is where it will be |
 
-`recordings_found`, in the same answers, says whose the recordings of the linked folder are by their names, because one
-folder may hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder.
-The ones of no course wait in the library, where the student says which lesson they are.
+`recordings_found`, in the same answers, says whose the recordings of the linked folder are, because one folder may
+hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder. They are
+the ones the library shows once the folder is linked, with the same types of file and the same rules; nothing is read
+from the audio. The ones of no course wait in the library, where the student says which lesson they are.
+
+- The folder and the ones just inside it count: `Audio/Storia/lez 1.m4a` is lesson 1 of the course named "Storia". A name
+  that goes on is another course: "Storia dell'arte 4" is not of "Storia".
+- An original that was already imported is not counted again: its copy is in the library.
+- Linking starts no transcription, and no file of a linked folder is moved or renamed, not even after its transcription or
+  when the library folder is chosen. A linked folder stays watched together with the library folder.
+- `recordings_detached` is the previous folder when no course uses it any more, otherwise `null`: its recordings leave the
+  library, its files and the texts already transcribed stay, and `action` says so. Linking it again brings them back.
 
 To change one thing, send `path` with the course folder already in use and only that thing (`recordings`, `notesFile` or
 `handoutFile`): the others stay as they were chosen, wherever they are, and never become a question. A course without a

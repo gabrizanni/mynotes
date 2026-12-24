@@ -202,23 +202,21 @@ class Watcher:
     def _extra_paths(self, topic: Topic) -> list[Path]:
         if topic.name != "library":
             return []
-        config = signature(self._library_config)
+        # Again also when one of them changes: a folder may have appeared inside.
+        config = signature([*self._library_config, *self._library_dirs[1]])
         if config != self._library_dirs[0]:
-            self._library_dirs = (config, self._recording_dirs())
+            dirs = self._recording_dirs()
+            self._library_dirs = (signature([*self._library_config, *dirs]), dirs)
         return self._library_dirs[1]
 
     def _recording_dirs(self) -> list[Path]:
         """Folders whose entries change when recordings or transcripts appear."""
         try:
-            from .capture import CaptureStore
-            from .recording_library import folder
+            from .ingestion import recording_folders
+            from .recording_library import folder, roots
             workspace = _workspace(self.workspace)
-            settings = workspace.configuration_store().load()
-            dirs = {Path(p).expanduser() for p in settings["paths"]["recording_dirs"]}
-            dirs.add(Path(CaptureStore(workspace).config()["outputDirectory"]))
-            managed = folder(workspace)
-            dirs.update({managed, managed / "Trascrizioni"})
-            return sorted(dirs)
+            dirs = {place for base, inside in roots(workspace).items() for place in recording_folders(base, inside)}
+            return sorted({*dirs, folder(workspace) / "Trascrizioni"})
         except Exception:
             return []
 

@@ -139,10 +139,7 @@ def _checked(path, _stamp):
 def library(workspace, *, query=None, date=None, course=None, audio=None):
     """Read configured folders only; no renames, ASR, hashing large audio or writes. `audio` is what `discover` just found."""
     from .capture import CaptureStore, read_json
-    settings = workspace.configuration_store().load()
     store = CaptureStore(workspace)
-    dirs = {Path(p).expanduser() for p in settings["paths"]["recording_dirs"]}
-    dirs.add(Path(store.config()["outputDirectory"]))
     items = {}
     runtime = read_json(store.runtime_path, {})
     active_ids = set()
@@ -188,7 +185,7 @@ def library(workspace, *, query=None, date=None, course=None, audio=None):
             item["blocking_reasons"].append({"code": "AMBIGUOUS_LEGACY_LECTURE", "message": "Più file hanno il posto di questa lezione: scegli quale registrazione usare, poi trascrivi."})
         state = "NOT_STARTED" if item["stable"] else "WAITING"
         if not item["audio_available"]:
-            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "L’audio è ancora nel cloud: scaricalo sul computer, poi trascrivi." if Path(item['path']).is_file() else "Non trovo il file audio: rimettilo dov’era, oppure sceglilo di nuovo."})
+            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "L’audio è ancora nel cloud: scaricalo sul computer, poi trascrivi." if os.path.isfile(item['path']) else "Non trovo il file audio: rimettilo dov’era, oppure sceglilo di nuovo."})
         elif not item["stable"] and item["id"] not in active_ids and _left_empty(Path(item["path"])):
             item["blocking_reasons"].append({"code": "AUDIO_EMPTY", "message": "Il file audio è vuoto e aspettare non serve: copialo di nuovo dal registratore o dal telefono."})
         elif not item["stable"]:
@@ -315,7 +312,7 @@ def library(workspace, *, query=None, date=None, course=None, audio=None):
         if item.get('job_id') and state == 'QUEUED': actions.append('remove')
         if item.get('job_id') and state == 'RUNNING': actions.append('cancel')
         if state == 'COMPLETED': actions.append('finish')
-        if not item['audio_available']: actions.append('download' if Path(item['path']).is_file() else 'relink')
+        if not item['audio_available']: actions.append('download' if os.path.isfile(item['path']) else 'relink')
         if usable and state not in {'QUEUED', 'RUNNING', 'CANCELLING'} and item.get('storage_recording_id'):
             actions.append('associate')
         if item.get('archive_status') == 'PENDING':
@@ -505,7 +502,7 @@ def status(workspace):
                 current_recording = catalogue.get(job['recording_id'], {})
                 current_path = Path(current_recording.get('path') or item['recording']['path'])
                 bases = bases or roots(workspace)
-                job['source_present'] = current_path.is_file() and allowed(workspace, current_path, bases)
+                job['source_present'] = os.path.isfile(current_path) and allowed(workspace, current_path, bases)
                 for key in ('export_text', 'archive_status', 'archive_error'):
                     if key in current_recording: job[key] = current_recording[key]
                 if job.get('archive_status') == 'PENDING': job['actions'] = ['finish']
@@ -829,9 +826,9 @@ def _obstacle(workspace, identifier):
     payload = json.loads(row['payload']) if row else {}
     if not payload.get('course_profile'):
         return None
-    from .recording_library import away, options
+    from .recording_library import away, folder, options
     missing = away(workspace)
-    return ('FOLDER_AWAY' if missing and (options(workspace).get('folder') or any(Path(payload['recording']['path']).is_relative_to(base) for base in missing))
+    return ('FOLDER_AWAY' if missing and (options(workspace).get('folder') and folder(workspace).resolve() in missing or any(Path(payload['recording']['path']).is_relative_to(base) for base in missing))
             else 'DISK_FULL' if _no_room(workspace, payload['recording'])
             else None if engine_ready(workspace, payload['course_profile']['transcription']) else 'ENGINE_MISSING')
 
@@ -1043,7 +1040,9 @@ def run(workspace, *, tick=1):
                     pressure_hold = False
             pending = None
             if ready and len(children) < snapshot["parallel"]:
-                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)), None)
+                waiting = [j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)]
+                # One on a disk that is not connected waits without stopping the others.
+                pending = next((j for j in waiting if j["source_present"]), next(iter(waiting), None))
             hold = 'MEMORY' if pressure_hold else pending and _obstacle(workspace, pending['id'])
             reason = HOLDS.get(hold) or ("In pausa" if snapshot["paused"] else "In attesa dell’apertura di MyNotes" if not snapshot["ui_open"] else None)
             if _kept(workspace, 'wait.json', {'reason': ''}) != {'reason': reason}:
