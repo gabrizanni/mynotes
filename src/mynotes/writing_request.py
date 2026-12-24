@@ -260,7 +260,7 @@ def instructions(request):
         'WHAT TO RETURN',
         'lessons: one entry for each id in settings.lessons, in that order, with title and blocks. The blocks are the whole lesson, in reading order.',
         'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, comparison and warning, also when no slide shows it or when the professor '
-        'reviews an earlier topic. Keep every threshold, figure, rule of choice and final decision the lecturer states, together with its reason. Write out every formula printed on the slides you explain, '
+        'reviews an earlier topic. Keep every threshold, number, rule of choice and final decision the lecturer states, together with its reason. Write out every formula printed on the slides you explain, '
         'and say how each metric you report is calculated. The length follows the content: skip only greetings, logistics and talk that has nothing to do with the subject.',
         'Give every paragraph, bullets, table, formula and qa block its evidence_ids: the ids, exactly as written in SOURCES, of what that passage explains. Consecutive ids can be a range such as T012-T018. '
         'Cite a slide where you explain it, together with the speech about it: the program reads from these citations which slides are done, and labels a passage that cites slides alone as something the professor did not say. Never write ids in the text.',
