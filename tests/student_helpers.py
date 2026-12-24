@@ -95,7 +95,8 @@ class Writer:
             words = sorted({word for row in evidence for word in KEYWORD.findall(str(row.get('text') or row.get('content') or ''))})
             turns = [row['id'] for row in evidence if row['id'].startswith('T')]
             rows.append({'lecture_id': lecture, 'notes': {'title': f'Titolo {lecture}', 'blocks': [
-                {'kind': 'paragraph', 'text': f'Appunti di {lecture}: ' + ' '.join(words), 'evidence_ids': turns[:1]}]}})
+                {'kind': 'paragraph', 'text': f'Appunti di {lecture}: ' + ' '.join(words), 'evidence_ids': turns[:1]},
+                {'kind': 'recap', 'text': f'In breve, {lecture}.'}]}})
         answer = {'type': 'result', 'subtype': 'success', 'is_error': False, 'model': 'claude-sonnet-5', 'usage': {},
                   'structured_output': {'lessons': rows, 'slides_not_explained': []}}
         return subprocess.CompletedProcess(command, 0, json.dumps(answer), '')

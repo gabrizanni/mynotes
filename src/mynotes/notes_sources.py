@@ -541,11 +541,17 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
         stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume), unsure=unsure)
     if not resume and not regenerate and selection is None:
         stopped = {row['lecture_id'] for row in stops}
+        changed = {**dict.fromkeys(stopped, []), **changed}
+        # An answer that is paid for is delivered with the text it was written from: that text is not read again now.
+        paid = {lecture for lecture in changed if notes_scope.saved_work(workspace, [lecture], changed=changed)}
+        stops, stopped = [row for row in stops if row['lecture_id'] not in paid], stopped - paid
         done, again = notes_scope.scope(workspace, [lecture for lecture in lectures if lecture not in stopped], instructions, changed, lectures)
         scope = {'done': done, 'again': again + notes_scope.renumbered(workspace, sorted(stopped), lectures),
-                 'changed': {**dict.fromkeys(stopped, []), **changed},
+                 'changed': changed,
                  'not_compared': [notes_scope.not_compared(lecture, unsure[lecture]) for lecture in done if lecture in unsure]}
-        lectures = [lecture for lecture in lectures if lecture not in done]
+        lectures = [lecture for lecture in lectures if lecture not in done and lecture not in paid]
+    if resume and notes_scope.answered(workspace, resume):  # The same, when it is asked by name.
+        lectures = [lecture for lecture in lectures if not notes_scope.reads_the_same(workspace, lecture, resume)]
     if not plan_only:
         stops, _ = prepare(workspace, lectures, contiguous=contiguous, resuming=bool(resume), again=regenerate)
     return stops, scope

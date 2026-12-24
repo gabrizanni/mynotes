@@ -231,9 +231,8 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
 
 def _write_notes(workspace: Workspace, course: str, number: int, result: dict[str, Any], *, provider, quality,
                  instructions, resume, regenerate, emit: Progress, provider_adapter, scope=None) -> tuple[int, dict[str, Any]]:
-    from .notes_run import run_notes
-    notes = run_notes(workspace, course, [number], provider=provider, quality=quality, instructions=instructions,
-                      resume=resume, regenerate=regenerate, progress=emit, **({"scope": scope} if scope else {}),
-                      **({"provider_adapter": provider_adapter} if provider_adapter is not None else {}))
+    from .notes_chain import run
+    notes = run(workspace, course, [number], provider=provider, quality=quality, instructions=instructions, resume=resume,
+                regenerate=regenerate, progress=emit, prepared=True, scope=scope, provider_adapter=provider_adapter)
     result.update(status=notes["status"], notes=notes, provider_invoked=notes.get("provider_invoked"))
     return (0 if notes["status"] in NOTES_DONE else 2), result

@@ -932,6 +932,58 @@ def test_notes_whose_text_went_to_another_lesson_while_the_agent_wrote_stay_out_
     assert 'TEXTONE' in section(student.notes(course, 1).word, f'{course}-L01') and len(student.writer.requests) == 1
 
 
+def stopped_after_the_answer(student, course, *lessons):
+    """The computer goes off once the notes are written and paid for, before they reach the Word."""
+    from mynotes import batch_documents
+    def off(*_, **__): raise KeyboardInterrupt
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(batch_documents, 'build_batch_documents', off)
+        with pytest.raises(KeyboardInterrupt) as stopped:
+            student.notes(course, *lessons)
+    assert stopped.value.notes_stop['answer_saved'] and stopped.value.notes_stop['cost'] == 'free'
+    return stopped.value.notes_stop['batch_id']
+
+
+def another_text(student, course):
+    """The TXT that was read is still there: only its lesson has another."""
+    assert not student.call('library.importTranscript', path=str(student.text('Altro.txt', 'TEXTTWO')), course=course, lesson=3, replace=True).error
+
+
+# what the student did meanwhile; what the plan calls it
+@pytest.mark.parametrize('resumed', [False, True], ids=['asked again', 'Riprendi'])
+@pytest.mark.parametrize('change,said', [(corrected, 'prima della tua correzione a «'), (another_text, 'prima che cambiassero i file della lezione (')])
+def test_an_answer_paid_before_the_text_was_replaced_is_delivered_and_says_so(student, change, said, resumed):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    job = stopped_after_the_answer(student, course, 3)
+    change(student, course)
+    plan = student.call('notes.plan', course=course, lessons='3').data
+    row, = plan['saved_work'][0]['outdated']
+    assert plan['requests'] == 0 and row['code'] == 'notes_outdated' and plain(row['reason']) and said in row['reason']
+    assert not plan['rewritten'] and [w['reason'] for w in plan['warnings'] if w['code'] == 'notes_outdated'] == [row['reason']]
+    done = student.call('notes.run', course=course, resume=job) if resumed else student.notes(course, 3)
+    assert 'TEXTONE' in section(done.word, f'{course}-L03') and len(student.writer.requests) == 1
+    assert resumed or [w['reason'] for w in done.data['warnings'] if w['code'] in {'notes_outdated', 'source_changed'}] == [row['reason']]
+    assert plain(row_of(student, course)['notes_outdated']['reason'])  # And the list goes on saying it.
+    plan = student.call('notes.plan', course=course, lessons='3').data
+    assert plan['requests'] == 1 and [row['code'] for row in plan['rewritten']] == ['sources_changed'] and 'saved_work' not in plan
+    student.notes(course, 3)
+    assert len(student.writer.requests) == 2 and row_of(student, course)['notes_outdated'] is None
+
+
+def test_an_answer_paid_before_the_text_went_to_another_lesson_stays_out_of_the_word(student):
+    course = student.course()
+    for number, word in ((3, 'TEXTONE'), (4, 'TEXTTWO')):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', word)), course=course, lesson=number)
+    stopped_after_the_answer(student, course, 3)
+    first, second = row_of(student, course), student.lesson(course, 4)
+    assert not student.call('library.editLesson', edit={'action': 'move-transcript', 'id': first['id'], 'transcript': first['transcript_ids'][0], 'target': second['id']}).error
+    plan = student.call('notes.plan', course=course, lessons='3').data
+    assert 'saved_work' not in plan and plan['requests'] == 0 and plain(plan['lessons_needing_preparation'][0]['reason'])
+    stopped = student.notes(course, 3)
+    assert stopped.status == 'NEEDS_TRANSCRIPT' and not row_of(student, course)['in_course_word'] and len(student.writer.requests) == 1
+
+
 # --- A lesson changes number, before or after its notes -----------------------------------------
 
 MOVES = {
@@ -980,7 +1032,7 @@ def test_a_lesson_that_changes_number_has_its_own_notes_there(student, written, 
     plan = student.call('notes.plan', course=course, lessons=lessons).data
     assert all(plain(row['reason']) for row in plan['rewritten']) and not plan['already_in_word']
     done = student.notes(course, *asked)
-    assert done.code == 0 and len(student.writer.requests) == paid + 1
+    assert done.code == 0 and len(student.writer.requests) == paid + len(asked)
     for old, new in numbers.items():
         assert f'TEXT{old}X' in section(done.word, f'{course}-L{new:02d}')
         assert words(done.word).count(f'TEXT{old}X') == 1  # Not under the old number too.

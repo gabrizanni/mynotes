@@ -28,8 +28,14 @@ Notes
   76 seconds instead of 107; GPT-6.1 Terra Medium wrote 55% more words with 21%
   fewer tokens. One run each: a direction, not a benchmark.
 - Slides that no passage cites stay available for the next lesson.
-- When a request covers several lessons and the model leaves one out, the others are
-  delivered and the missing one is named.
+- Several lessons are written one at a time, and each knows the notes of the ones
+  before it: it builds on them and does not explain the same things again. The Word
+  grows after each. If one stops (quota, network, the computer), the earlier ones are
+  already in the Word and one «Riprendi» writes all the rest. Nothing is paid twice.
+- A lesson has at most 20 minutes, then it stops and says so. Sleep does not count.
+- Notes that were paid for before you replaced the text reach the Word at no cost, and
+  say that they are older than your correction. They used to be paid for again.
+- A lesson without a text no longer holds back the others of the same request.
 - Figures opened by Codex 0.179 are recognised.
 - A transcript or audio file named from the current folder is saved with its full
   path. It used to be reported as changed right after being imported.

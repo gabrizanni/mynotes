@@ -242,10 +242,12 @@ not work either out from `status`, `problem` or the text of an error. When
 | --- | --- |
 | `code` | Why, from the table below |
 | `message` | What happened, what it costs to go on: plain Italian, ready to show |
-| `batch_id`, `lectures` | The saved work, and the lessons it covers |
-| `answer_saved` | `true`: the notes were already returned and paid for |
-| `next` | `resume`: `notes.run {course, resume: batch_id}`. `regenerate`: `notes.run {course, lessons, regenerate: true}`. `wait`: nothing to do |
-| `cost` | `free`: the agent is not called. `one_request`: it is called once |
+| `batch_id` | The saved work of the lesson that stopped |
+| `lectures` | The lessons that are still missing: the one that stopped and those that were asked with it and come after |
+| `answer_saved` | `true`: the notes of the lesson that stopped were already returned and paid for |
+| `next` | `resume`: `notes.run {course, resume: batch_id}`. `regenerate`: `notes.run {course, lessons, regenerate: true}`, with all of `lectures` and the same choices (model, instructions). `wait`: nothing to do |
+| `requests`, `cost` | How many times `next` calls the agent, for all of `lectures`: `cost` is `free` (0), `one_request` (1) or `several_requests` |
+| `lecture_id`, `written` | The lesson that stopped, and those of the same request that are already done. Absent for a job of an older version |
 
 | `code` | When |
 | --- | --- |
@@ -253,7 +255,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `sign_in_needed` | The agent is not signed in, or the sign-in expired |
 | `offline` | The agent's service could not be reached, or the line dropped |
 | `computer_slept` | The computer slept while the agent was writing |
-| `agent_timeout` | The agent did not finish within the time the caller set |
+| `agent_timeout` | The agent did not finish the lesson in 20 minutes. The time the computer sleeps does not count, and what had arrived is kept |
 | `agent_unavailable` | Not installed, or the chosen model is no longer offered |
 | `agent_error` | The agent stopped with any other error |
 | `interrupted` | Cancelled, killed, or the computer restarted |
@@ -276,6 +278,41 @@ answer is `resume`/`free`; when the agent certainly had not written a word it is
 `resume`/`one_request`; otherwise it is `regenerate`/`one_request`, because that
 attempt may have been charged and is never repeated as if it had not.
 
+## Several lessons in one request
+
+`notes.run {lessons: "2,3,4"}` calls the agent once for each lesson, in the order
+of their numbers, and updates the course Word after each. Every request can read
+the notes of the earlier lessons of the course, whenever and with whatever model
+they were written, so that it does not explain the same things again. That is
+context, not a source: writing lesson 2 again leaves lesson 3 as it is.
+
+- **Progress.** `lecture_id` is the lesson in progress, `position` and `total` where
+  it is among those to write (`2` of `3`). `batch_id` and `lectures` are of that
+  lesson. The stages repeat for each: `PREPARING`, `GENERATING`, `BUILDING_WORD`,
+  `UPDATING_WORD`, `COMPLETED`. Only the end of the job ends the request.
+- **Order.** Answers that are already paid for come first: they cost nothing.
+- **Result.** The fields of one lesson, about all of them: `lectures`, `warnings`,
+  `delivery.files`, `incomplete`; `publication` is the last update of the Word.
+- **When a lesson stops**, the request stops there. The lessons before it are in the
+  Word (`stop.written`), `status` is that of the lesson that stopped, and
+  `stop.lectures` are those still missing. One `resume` writes them all. To write
+  from the start use `stop.lectures`, never `requested_lectures`, which has the
+  lessons that are done too and would pay for them again.
+- **A lesson that came out incomplete** (`lesson_incomplete`) stops the request too,
+  because the next one would leave out what it never explained. `next` is
+  `regenerate`: this lesson again and then the others. `resume` is also there:
+  it leaves this lesson as it is and writes only the others.
+- **A lesson without a text** does not stop the others. It is in
+  `lessons_needing_preparation`, with the fields below, and in `warnings` with the
+  code `not_ready`. When no lesson can be written `status` is `NEEDS_TRANSCRIPT`.
+- **Courses that ask for approval.** `status` is `AWAITING_APPROVAL` once, at the end,
+  and `publication.candidate` has all the lessons of the request. If it stops
+  halfway, `publication` is the candidate with those written so far.
+- **Undo** takes back the last update, so the last lesson written; again, the one before.
+- `notes.plan` has `requests`: how many times the run will call the agent. In a plan
+  `EARLIER_ANSWER` only announces the question: `notes.run` asks it before it pays
+  for anything, and its `stop` remembers the other lessons.
+
 Every `job.progress` of a notes job carries `batch_id` and `lectures`.
 `notes.batchStatus` adds `lectures`, `stop` and `answer_saved` (`null` when the
 job did not stop).
@@ -294,7 +331,7 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 | `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
 | `rewritten` | In the Word, and written again: `[{lecture_id, code, reason, files?}]`, `reason` in plain Italian. `files`, with `sources_changed`: `[{path, name, change, role?}]`, `change` is `new`, `changed` or `gone`, `role: "transcript"` marks the text. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new), `renumbered` (its notes are in a Word under another number: `was` is that lecture. They are written again, one request; the notes already paid for do not follow the new number: a known limit, because what the agent returned is recorded with the number of then. The old section leaves the Word in the same update, unless the student edited it, another lesson has that number now, or it is another course's Word: `reason` says which) |
 | `not_compared` | Left out as well, but the student should know: `[{lecture_id, reason, files}]`, `reason` in plain Italian. A slide file is different and its pages have no text to compare (`change: "unsure"`: a scan), or it cannot be opened (`"unreadable"`). The notes stay as they are; `regenerate` writes them again. `[]` if none |
-| `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+| `saved_work` | Absent, or `[{batch_id, lectures, answer_saved, outdated?}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now. `outdated`: `[{lecture_id, code: "notes_outdated", reason, files}]`, the lessons whose files changed after that answer. It was paid for, so it goes in the Word as it is, and `reason` says so and what a new writing costs; the same sentence is in the `warnings` of the run, and the lesson then has `notes_outdated`. Only the answer from a text that is now of another lesson is left out |
 
 **One rule for plan and run.** A lesson that is asked for is written again when its
 own files are not those of its notes: a new or changed slide file, a corrected or
@@ -330,7 +367,8 @@ the earlier version, and those are again the notes of the lesson; without it the
 was nothing better and the part was delivered, with a comment in the Word.
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
-without the lessons of `saved_work`: none left means that running it is free.
+without the lessons of `saved_work`, one request each: `requests` counts them, and 0
+means that running it is free.
 The answer of a job is delivered only for the instructions it was written with.
 `instructions` missing or empty means "those of the saved job", if there is one;
 with other ones the outcome is `EARLIER_ANSWER`, in the plan too.
@@ -687,8 +725,9 @@ sources by itself. A lesson of `already_in_word` is never here. Each row of `les
 | `materials`, `personal_notes` | The slides and files, and the notebook, that a run would read for this lesson |
 | `problem` | Why the materials could not be listed, or absent |
 
-`notes.run` stops with `NEEDS_TRANSCRIPT` and the same rows, where `reason` is the
-code and `message` the sentence; the result has a `message` too.
+`notes.run` has the same rows in its result, where `reason` is the code and `message`
+the sentence. If no lesson can be written it stops with `NEEDS_TRANSCRIPT`, and the
+result has a `message` too.
 
 ## Watching instead of polling
 

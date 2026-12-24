@@ -20,6 +20,7 @@ import time
 from typing import Any
 
 from .configuration import effective_style
+from .earlier_lessons import earlier_lessons
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
@@ -144,6 +145,12 @@ def _as_read(request, directory, lectures, plan, maps):
     kinds = {kind for kind in {i[0] for i in now} if same(kind)}
     known = set(now) if intent['maps'] == maps else own
     return {i for i in known if i[0] in kinds}, any(i[0] not in kinds for i in own)
+
+
+def _answered(workspace, batch_id, style):
+    """True when the agent has answered this job: its lessons stay as that answer read them, whatever their files say now."""
+    from .notes_outcome import answer_saved
+    return answer_saved(workspace.runs_dir / '_batches' / batch_id, style)
 
 
 def _paid_before(root, request, plan, lectures, maps):
@@ -386,10 +393,10 @@ def _drop_blank_pages(pack, reviewed):
     pack['visuals'] = [row for row in pack.get('visuals', []) if row.get('evidence_id') not in gone]
 
 
-def _prepared_context(workspace, lectures, context_lessons=None, selection=None, autonomous_organization=False, joint_speech=False, carry_pending=False, gone=None):
+def _prepared_context(workspace, lectures, context_lessons=None, selection=None, autonomous_organization=False, joint_speech=False, carry_pending=False, gone=None, recorded=False):
     """Import explicitly relevant other lessons with stable local IDs/provenance."""
     context_lessons = sorted(set(context_lessons or []) - set(lectures))
-    packs, snapshots, _ = _packs(workspace, lectures + context_lessons, gone=gone)
+    packs, snapshots, _ = _packs(workspace, lectures + context_lessons, gone=gone, recorded=recorded)
     for pack in packs.values():
         _drop_blank_pages(pack, selection or {})
     pending_snapshots = {}
@@ -777,6 +784,7 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
     joint=plan.get('progressive_protocol')==3  # writing_request states the task; the engine settles the pages.
     if joint:
         context['autonomous_organization']=bool(plan.get('autonomous_organization'))
+        context['earlier_lessons']=plan.get('earlier_lessons',[])
     elif plan.get('autonomous_organization'):
         context.update(autonomous_organization=True, final_selected_lesson=lectures[-1] == plan['lectures'][-1],
             organization_instructions=("Read all selected complete transcripts and the unique shared deck. While writing, assign each unresolved page an explicit owner lecture_id from the selected lessons. "
@@ -828,8 +836,10 @@ def _launch_check(request: ProviderRequest) -> dict:
     context = _stage_agy_context(request, request.run_dir.resolve(), write=False) if request.requested.provider == "agy" else None
     prompt = _prompt(request, context=context)
     command = [request.requested.provider, *provider_override_flags(request.requested)]
+    if (request.batch_context or {}).get("progressive_protocol") == 3:
+        prompt = "-"  # On stdin, for every provider.
     if request.requested.provider == "codex":
-        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), "-" if (request.batch_context or {}).get("progressive_protocol")==3 else prompt]
+        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), prompt]
     else:
         schema = _agy_schema(request.response_schema) if request.requested.provider == "agy" else request.response_schema
         # Claude Code reads the prompt on stdin, so it never counts here.
@@ -857,6 +867,11 @@ def _fits(request: ProviderRequest, count: int, budget: BatchBudget) -> bool:
     if not verified or (images and budget.visual_tokens_per_image is None):
         return count == 1 or joint
     return True
+
+
+def job_name(lectures: list[str], generation_id: str | None = None) -> str:
+    """The same lessons always have the same job; writing them from the start makes another one."""
+    return lectures[0].rsplit('-L', 1)[0] + '-' + _hash([lectures, generation_id] if generation_id else lectures)[:12]
 
 
 def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int], *, provider: str | None = None,
@@ -902,7 +917,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
         old_model = writing_snapshot["requested_model"]
         if provider in (None, old_model["provider"]) and quality in (None, old_model["quality"]):
             requested = RequestedModel(**old_model)
-    batch_id = code + "-" + _hash([lectures,generation_id] if generation_id else lectures)[:12]
+    batch_id = job_name(lectures, generation_id)
     historical = workspace.runs_dir / '_batches' / batch_id / 'manifest.json'
     if historical.is_file():
         old_course = _read(historical).get('course')
@@ -918,7 +933,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     budget = budgets if isinstance(budgets, BatchBudget) else BatchBudget(**(budgets or {}))
     gone = [] if progressive_protocol == 3 else None
     try:
-        packs, snapshots, inventory, context_sources = _prepared_context(workspace, lectures, context_lessons, selection, autonomous_organization, progressive_protocol==3,style.get('slide_scope')=='lecture', gone)
+        packs, snapshots, inventory, context_sources = _prepared_context(workspace, lectures, context_lessons, selection, autonomous_organization, progressive_protocol==3,style.get('slide_scope')=='lecture', gone, progressive_protocol==3 and _answered(workspace, batch_id, style))
     except WorkflowError:
         pending = []
         for lecture in lectures + context_lessons:
@@ -991,6 +1006,8 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if unresolved:
         return plan
     runtime = {**plan, "packs": packs, "inventory": inventory, "requested": requested, "workspace_state":str(workspace.state_dir)}
+    if progressive_protocol == 3:
+        runtime['earlier_lessons'] = earlier_lessons(workspace, lectures[0])
     remaining = list(lectures)
     prior_count = 0
     while remaining:
@@ -1272,7 +1289,7 @@ def _unchanged(plan: dict, *, written=False) -> None:
         error = WorkflowError(f"Sources changed during batch generation for {lecture}; prior candidates were preserved")
         originals = changed({**snapshot['sources'], **snapshot['assets']})
         if originals and written:
-            degrade(error, 'source_changed', 'Un file della lezione è cambiato durante la scrittura; gli appunti usano la versione '
+            degrade(error, 'source_changed', 'Un file della lezione è cambiato da quando è cominciata la scrittura; gli appunti usano la versione '
                     f"precedente: {', '.join(sorted({Path(path).name for path in originals}))}.")
             originals = []
         if originals or changed({snapshot['path']: snapshot['sha256'], **snapshot.get('candidate', {}),
@@ -1343,11 +1360,13 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
         if plan["status"] != "PLANNED":
             _save(workspace.runs_dir / "_batches" / plan["batch_id"] / "manifest.json", plan)
             return plan
-        packs, snapshots, inventory, context_sources = _prepared_context(workspace, plan["lectures"], context_lessons, selection, autonomous_organization, progressive_protocol==3,plan['style'].get('slide_scope')=='lecture', [] if progressive_protocol==3 else None)
+        packs, snapshots, inventory, context_sources = _prepared_context(workspace, plan["lectures"], context_lessons, selection, autonomous_organization, progressive_protocol==3,plan['style'].get('slide_scope')=='lecture', [] if progressive_protocol==3 else None, progressive_protocol==3 and _answered(workspace, plan['batch_id'], plan['style']))
         if snapshots != plan["sources"]:
             raise WorkflowError("Sources changed while preparing the batch request; no provider was invoked")
         _published_history(workspace, plan["course_code"], plan["lectures"], inventory, as_saved=progressive_protocol == 3)
         runtime = {**plan, "packs": packs, "sources": snapshots, "inventory": inventory, "requested": RequestedModel(**plan["requested_model"]), "workspace_state":str(workspace.state_dir)}
+        if progressive_protocol == 3:
+            runtime['earlier_lessons'] = earlier_lessons(workspace, plan['lectures'][0])  # Not in the plan: see that module.
         root = workspace.runs_dir / "_batches" / plan["batch_id"]
         reference_path = root / 'reference-review.json'
         if reference_review is not None and progressive_protocol != 2:
