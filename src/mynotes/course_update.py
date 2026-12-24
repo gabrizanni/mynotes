@@ -6,7 +6,6 @@ from copy import deepcopy
 from difflib import SequenceMatcher
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -21,7 +20,7 @@ from . import whole_lesson
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
-from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, temporary_beside
+from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_file, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 
@@ -503,7 +502,7 @@ def publish_course_revision(workspace, candidate_path):
             temporary.write_bytes(candidate_path.read_bytes())
             if file_sha256(temporary) != validation['candidate_hash'] or (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
                 raise pub.PublicationError('Cumulative Word changed during publication')
-            os.replace(temporary, target)
+            replace_file(temporary, target)
         finally: temporary.unlink(missing_ok=True)
         transaction['status'] = 'PUBLISHED'; transaction['target_hash'] = file_sha256(target); pub._journal(workspace, transaction)
         originals = {lecture: (workspace.runs_dir/lecture/'lecture_notes.candidate.json').read_bytes() for lecture in lectures}
@@ -538,7 +537,7 @@ def publish_course_revision(workspace, candidate_path):
                     transaction['status'] = 'RECOVERY_REQUIRED'; pub._journal(workspace, transaction); raise
                 temporary = temporary_beside(target)
                 try:
-                    temporary.write_bytes(saved.read_bytes()); os.replace(temporary, target)
+                    temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
                 finally: temporary.unlink(missing_ok=True)
             else:
                 target.unlink(missing_ok=True)
@@ -581,7 +580,7 @@ def recover_course_revision(workspace, transaction):
                 raise pub.PublicationError('Interrupted update backup is missing or changed')
             temporary = temporary_beside(target)
             try:
-                temporary.write_bytes(saved.read_bytes()); os.replace(temporary, target)
+                temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
             finally: temporary.unlink(missing_ok=True)
         elif transaction.get('baseline_hash') is None:
             target.unlink(missing_ok=True)

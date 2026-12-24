@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from .providers import ProviderError, ProviderResponse, invoke_provider
-from .utils import atomic_json_write, file_sha256
+from .utils import SHORT_HASH, atomic_json_write, checkpoint_folder, file_sha256
 from .workflow import WorkflowError, _load_generation_phase
 
 
@@ -119,7 +119,7 @@ def compatible_response(root, plan, lectures, continuity):
         try: same = equivalent_intent(old,plan,lectures,continuity)
         except KeyError: continue
         if not same: continue
-        directory=root/'generation-checkpoints'/_hash(intent(old,lectures,continuity,reviewed=True))
+        directory=checkpoint_folder(root,_hash(intent(old,lectures,continuity,reviewed=True)))
         path=directory/filename
         if not prompt_matches(directory,old,plan,lectures,continuity):continue
         if not path.is_file():
@@ -220,7 +220,7 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
             from .batch import _hash
             historical = _historical_continuity(root, old, lectures)
             saved_continuities = [historical] if historical is not None else []
-            if not any(path.parent.name == _hash(intent(runtime, lectures, prior, reviewed=True)) for prior in saved_continuities):
+            if not any(path.parent == checkpoint_folder(root, _hash(intent(runtime, lectures, prior, reviewed=True))) for prior in saved_continuities):
                 continue
             record = json.loads(attempt.read_text())
             if record.get('requested') != plan['requested_model']:
@@ -228,7 +228,7 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
             response = certify_response(response, current, root)
             retained = manifest
             if preserve_manifest:
-                retained = root/'revisions'/plan['fingerprint']/'original-manifests'/manifest.parent.name/'manifest.json'
+                retained = root/'revisions'/plan['fingerprint']/'original-manifests'/manifest.parent.name[:SHORT_HASH]/'manifest.json'
                 retained.parent.mkdir(parents=True, exist_ok=True)
                 if not retained.exists(): retained.write_bytes(manifest.read_bytes())
                 if file_sha256(retained) != file_sha256(manifest):
@@ -343,7 +343,7 @@ def historical_active_seconds(root,plan,lectures,continuity):
         try: same = equivalent_intent(old,plan,lectures,continuity)
         except KeyError: continue
         if same:
-            directory=root/'generation-checkpoints'/_hash(intent(old,lectures,continuity,reviewed=True))
+            directory=checkpoint_folder(root,_hash(intent(old,lectures,continuity,reviewed=True)))
             if prompt_matches(directory,old,plan,lectures,continuity):directories.add(directory)
     total=0.
     for directory in directories:
@@ -370,7 +370,7 @@ def bound_budget_checkpoints(root, plan, lectures):
                 continue  # A legacy aggregate without receipts will fail closed.
             try:
                 runtime = {**old, 'inventory': plan['inventory']}
-                directory = root/'generation-checkpoints'/_hash(intent(runtime, group, prior, reviewed=True))
+                directory = checkpoint_folder(root, _hash(intent(runtime, group, prior, reviewed=True)))
             except KeyError:
                 continue
             if directory.is_dir():

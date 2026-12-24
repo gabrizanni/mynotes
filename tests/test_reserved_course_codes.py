@@ -5,7 +5,7 @@ import pytest
 
 from mynotes.capture_courses import add_course
 from mynotes.cli import main
-from mynotes.configuration import RESERVED_CODES
+from mynotes.utils import DEVICE
 from test_providers_quality import configured_workspace
 
 
@@ -17,7 +17,7 @@ def codes(workspace):
 def test_a_name_that_windows_reserves_gives_another_code(tmp_path, name):
     workspace = configured_workspace(tmp_path)
     code = add_course(workspace, name)["course"]["code"]
-    assert code not in RESERVED_CODES and code in codes(workspace)
+    assert not DEVICE.fullmatch(code) and code in codes(workspace)
 
 
 def test_a_reserved_code_is_refused_for_a_new_course_and_kept_for_an_old_one(tmp_path, capsys):

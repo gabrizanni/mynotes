@@ -159,7 +159,7 @@ def library(workspace, *, query=None, date=None, course=None):
             item["blocking_reasons"].append({"code": "AMBIGUOUS_LEGACY_LECTURE", "message": "Più file usano la stessa destinazione storica: scegli la sorgente prima di trascrivere."})
         state = "NOT_STARTED" if item["stable"] else "WAITING"
         if not item["audio_available"]:
-            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul Mac prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
+            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul computer prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
         elif not item["stable"] and item["id"] not in active_ids and _left_empty(Path(item["path"])):
             item["blocking_reasons"].append({"code": "AUDIO_EMPTY", "message": "Il file audio è vuoto e aspettare non serve: copialo di nuovo dal registratore o dal telefono."})
         elif not item["stable"]:
@@ -616,7 +616,7 @@ def refresh_queued_association(workspace, identifier):
         return True
     if not current['audio_available'] or not current['stable']:
         with database(workspace) as conn:
-            conn.execute("UPDATE jobs SET error='Audio non ancora disponibile sul Mac o in aggiornamento',updated=? WHERE id=? AND status='QUEUED' AND payload=?", (time.time(), identifier, row['payload']))
+            conn.execute("UPDATE jobs SET error='Audio non ancora disponibile sul computer o in aggiornamento',updated=? WHERE id=? AND status='QUEUED' AND payload=?", (time.time(), identifier, row['payload']))
         return False
     association_changed = current.get('association_source') == 'filename' and (old.get('course_code'), old.get('lecture_id')) != (current.get('course_code'), current.get('lecture_id'))
     course = profile(workspace, current) if association_changed else payload.get('course_profile') or profile(workspace, current)
@@ -1187,7 +1187,7 @@ def run_cli(args):
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
         if not item or not Path(item['path']).is_file(): raise ValueError('Non trovo più questo audio: rimettilo dov’era, oppure aggiungilo di nuovo.')
         hydrate(Path(item['path'])); sync(ws)
-        value = {'status': 'OK', 'message': 'Audio disponibile sul Mac.'}
+        value = {'status': 'OK', 'message': 'Audio disponibile sul computer.'}
     elif action == 'associate':
         from .capture_associations import assign
         from .capture import CaptureStore

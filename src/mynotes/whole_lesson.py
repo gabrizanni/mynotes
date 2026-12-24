@@ -99,7 +99,7 @@ def _before(workspace, lecture, payload):
     """The notes that this answer replaced: its job kept them as they were."""
     root = workspace.runs_dir / '_batches' / str(payload.get('batch_id')) / str(payload.get('batch_fingerprint'))
     kept = sorted((root / 'previous-candidates').glob(f'{lecture}-*.json'), key=lambda path: path.stat().st_mtime_ns)
-    return kept[-1] if kept and kept[-1].stem.endswith(file_sha256(kept[-1])) else None
+    return kept[-1] if kept and file_sha256(kept[-1]).startswith(kept[-1].stem.rpartition('-')[2]) else None
 
 
 def worse(workspace, lecture, payload, words_there, words_new):

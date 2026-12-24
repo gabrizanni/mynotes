@@ -31,6 +31,12 @@ AppMutex=MyNotes.Windows.Desktop.Running
 UninstallDisplayIcon={app}\desktop\MyNotes.Desktop.exe
 LicenseFile={#StageDir}\LICENSE
 
+[InstallDelete]
+; An update writes over the installed version: without this, what a new version no longer has stays importable,
+; and the version of the old one stays beside the new.
+Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\mynotes"
+Type: filesandordirs; Name: "{app}\runtime\Lib\site-packages\*.dist-info"
+
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -40,6 +46,7 @@ Name: "{group}\MyNotes"; Filename: "{app}\desktop\MyNotes.Desktop.exe"; WorkingD
 [Code]
 const
   InvalidHandle = -1;
+  EngineBusyMessage = 'MyNotes is still transcribing or writing notes, also with its window closed. Wait for it to finish and try again.';
   BusyMessage = 'MyNotes Capture is recording or exporting audio, or another installer is running. Wait for it to finish and try again.';
 
 var
@@ -104,6 +111,23 @@ begin
   Result := ExitCode = 0;
 end;
 
+{ Windows never opens a running program for writing. Transcriptions and notes go on when the
+  window is closed: replacing their Python halfway would leave an installation that does not start. }
+function EngineIsRunning: Boolean;
+var
+  Python: String;
+  Handle: Int64;
+begin
+  Python := ExpandConstant('{app}\runtime\python.exe');
+  Result := FileExists(Python);
+  if not Result then
+    Exit;
+  Handle := OpenCaptureLease(Python, $40000000, 7, 0, 3, $80, 0);
+  Result := Handle = InvalidHandle;
+  if not Result then
+    CloseCaptureLease(Handle);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   State: String;
@@ -124,6 +148,11 @@ begin
       Exit;
     end;
     RestartCapture := State = 'ENABLED';
+  end;
+  if EngineIsRunning then
+  begin
+    ReleaseCaptureLease;
+    Result := EngineBusyMessage;
   end;
 end;
 
