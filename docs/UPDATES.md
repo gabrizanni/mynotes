@@ -54,6 +54,10 @@ Notes
   version it had, and the part is in the lesson's own Word. If there was nothing yet
   you get the part, marked as such. MyNotes never asks again without you.
 
+- A LibreOffice that crashes no longer holds the Word back: you get it, with the note
+  that its layout was not checked.
+- With two windows open, each shows the jobs of the other and can stop them.
+
 Recordings
 - An import that was interrupted no longer leaves a hidden copy of the recording, up to
   hundreds of MB: it goes away at the next import, or when the app opens. The same for
