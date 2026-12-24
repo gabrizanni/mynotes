@@ -14,6 +14,17 @@ Notes
 - Personal edits in the course Word stay. The new notes of those lessons are in
   the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
 - Notes in Italian have Italian labels.
+- Gemini 4 Hydrogen Medium is the default for Agy, which no longer offers Gemini
+  3.8 Flash. A saved model that Agy has dropped stops before any request and asks
+  for another one.
+- Long lessons no longer fail with Claude: the request travels on standard input
+  instead of the command line.
+- A request that stopped before writing anything can start again. It is no longer
+  treated as already paid.
+- Codex and Claude write notes without the user's own configuration, plugins and
+  MCP servers. Agy still loads its configured MCP servers.
+- More math symbols become native Word equations, and a figure caption never
+  shows the model's internal notes.
 
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited
@@ -36,8 +47,11 @@ Apps
   refused and asks to reload.
 - The Claude panel starts without the user's own plugins and MCP servers.
 
-Not certified: Windows and Linux recording on real computers, long lectures with
-the new engine, and Codex or Antigravity confined to the workspace.
+Not certified: Windows and Linux recording on real computers, and Codex or
+Antigravity confined to the workspace. One real 18,000-word lecture was written
+with Hydrogen, Luna and Terra; other long lectures were only replayed from saved
+answers. When a request covers two lessons and the answer returns only one, no
+Word is produced: the apps ask for one lesson at a time.
 
 
 ## 0.4.1 · Separate chat/writing models and Codex lesson recovery
