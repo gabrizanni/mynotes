@@ -434,6 +434,7 @@ export const lesson: Messages["lesson"] = {
       lesson_not_written: "Il modello non ha scritto questa lezione. Le altre sono pronte: chiedi di nuovo gli appunti solo per questa.",
       course_word_missing: "Il Word del corso ora non si può usare: gli appunti sono nel Word della lezione. Rimetti il file al suo posto e premi Riprendi.",
       old_number_kept: "La sezione con il vecchio numero della lezione è rimasta nel Word, perché può avere modifiche tue: copia ciò che ti serve e poi toglila.",
+      old_course_kept: "Questi appunti sono ancora anche nel Word del corso in cui era prima la lezione. Se lì non ti servono, cancellali da quel Word.",
       related_lessons: "Alcune slide sono passate da una lezione all'altra: gli appunti delle due possono ripetersi.",
       repeated_passage: "Un passaggio compare anche negli appunti di un'altra lezione.",
       cross_lesson_recall: "Un passaggio riguarda un argomento spiegato in un'altra lezione, ed è rimasto come richiamo: può ripeterla.",
@@ -477,6 +478,7 @@ export const lesson: Messages["lesson"] = {
       file_unreadable: (files: string) => `${files} non si apre: è rovinato, vuoto o protetto da password. Gli appunti ne fanno a meno. Sostituiscilo con uno che si apre, poi puoi chiederli di nuovo.`,
       file_unreadable_closed: (files: string) => `Il computer non lascia aprire ${files}: forse è ancora nel cloud o mancano i permessi. Gli appunti ne fanno a meno. Aprilo una volta per controllare, poi puoi chiederli di nuovo.`,
       file_unreadable_old_format: (files: string) => `${files}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti ne fanno a meno. Salvalo come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.`,
+      file_unreadable_other_format: (files: string) => `${files}: MyNotes non apre questo formato. Gli appunti ne fanno a meno. Esportalo in PDF nella stessa cartella, poi puoi chiederli di nuovo.`,
     },
     quoted: (name: string) => `«${name}»`,
     /** Two lessons with the same content, asked for as if they were two. */

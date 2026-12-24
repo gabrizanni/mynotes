@@ -436,6 +436,7 @@ export const lesson = {
       lesson_not_written: "The model didn't write this lesson. The others are ready: ask for the notes of this one again.",
       course_word_missing: "The course Word can't be used now, so the notes are in the lesson's own Word. Put the file back, then choose Resume.",
       old_number_kept: "The section with the lesson's former number stays in the Word, because it may have edits of yours: copy what you need, then delete it.",
+      old_course_kept: "These notes are still in the Word of the course the lesson was in before, too. If you don't need them there, delete them from that Word.",
       related_lessons: "Some slides moved from one lesson to another: the notes of the two may repeat each other.",
       repeated_passage: "A passage is also in the notes of another lesson.",
       cross_lesson_recall: "A passage is about a topic explained in another lesson, and stays as a reminder: it may repeat it.",
@@ -479,6 +480,7 @@ export const lesson = {
       file_unreadable: (files: string) => `${files} can't be opened: damaged, empty or protected by a password. The notes do without it. Replace it with a file that opens, then you can ask for the notes again.`,
       file_unreadable_closed: (files: string) => `This computer doesn't let MyNotes open ${files}: it may still be in the cloud, or the permissions are missing. The notes do without it. Open it once to check, then you can ask for the notes again.`,
       file_unreadable_old_format: (files: string) => `${files}: this is the old PowerPoint format, which MyNotes opens only with LibreOffice. The notes do without it. Save it as .pptx or PDF in the same folder, then you can ask for the notes again.`,
+      file_unreadable_other_format: (files: string) => `${files}: MyNotes doesn't open this format. The notes do without it. Export it as a PDF in the same folder, then you can ask for the notes again.`,
     },
     quoted: (name: string) => `“${name}”`,
     /** Two lessons with the same content, asked for as if they were two. */

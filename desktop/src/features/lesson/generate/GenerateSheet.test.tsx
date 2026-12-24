@@ -739,13 +739,14 @@ describe("what the plan warns of", () => {
 
   it("names the files in English too, and what is wrong with them", async () => {
     const row = (code: string, names: string[], why?: string) => ({ lecture_id: "STAT-L07", code, names, ...(why ? { why } : {}), reason: `In italiano: ${names.join(", ")}.` });
-    const files = [row("file_missing", ["slides.pdf"]), row("file_unreadable", ["a.pdf", "b.pdf"], "damaged"), row("file_unreadable", ["c.pdf"], "closed"), row("file_unreadable", ["d.ppt"], "old_format"), row("part_left_out", ["Second half"])];
+    const files = [row("file_missing", ["slides.pdf"]), row("file_unreadable", ["a.pdf", "b.pdf"], "damaged"), row("file_unreadable", ["c.pdf"], "closed"), row("file_unreadable", ["d.ppt"], "old_format"), row("file_unreadable", ["e.key"], "other_format"), row("part_left_out", ["Second half"])];
     const { user } = await openSheet({ jobs: [stoppedJob(stop("no_answer", "regenerate", "one_request"))], answers: { "notes.plan": planOf({ warnings: files }) } });
     await user.click(await button("Write from scratch…"));
     const said = (await within(await question()).findByText(/can't find or open “slides\.pdf”/)).textContent;
     expect(said).toContain("“a.pdf”, “b.pdf” can't be opened: damaged");
     expect(said).toContain("doesn't let MyNotes open “c.pdf”");
     expect(said).toContain("“d.ppt”: this is the old PowerPoint format");
+    expect(said).toContain("“e.key”: MyNotes doesn't open this format");
     expect(said).toContain("“Second half” stays out of the notes");
     expect(said).not.toContain("italiano");
   });
