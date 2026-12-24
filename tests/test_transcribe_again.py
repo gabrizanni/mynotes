@@ -60,6 +60,20 @@ def test_the_new_text_is_used_and_the_corrections_of_before_are_kept(lesson):
     assert engine.calls == 3 and not row_of(ws)['revision_required'] and len(used(ws)) == 1
 
 
+@pytest.mark.parametrize('stop', [KeyboardInterrupt(), RuntimeError('boom')])
+def test_a_second_hearing_that_stops_takes_nothing_away(lesson, stop):
+    ws, engine, lecture, _ = lesson
+    before = used(ws)
+
+    def stopped(*args, **options):
+        raise stop
+    engine.transcribe = stopped
+    with pytest.raises(type(stop)):
+        run_transcription(ws, lecture, again=True)
+    assert queue.library(ws)[0]['transcription_status'] == 'COMPLETED'  # So the student can ask again.
+    assert used(ws) == before and len(row_of(ws)['transcript_ids']) == 1
+
+
 @pytest.mark.parametrize('chosen', ['theirs', 'its own'])
 def test_beside_a_text_of_another_source_the_choice_of_the_student_decides(lesson, tmp_path, chosen):
     ws, engine, lecture, other_words = lesson
