@@ -2,9 +2,9 @@
 
 New Codex notes requests use one structured writing pass. Complete source text
 travels on stdin; contact sheets travel as native image attachments. The strict
-transport schema uses short registered page aliases and leaves the duplicated
-coverage register empty for local derivation. Model and reasoning settings are
-preserved. No automatic reviewer or second full writing pass is added.
+transport schema has one shape per kind of block and no register to fill: see
+[the short answer](NOTES_FLOW.md#the-short-answer). Model and reasoning settings
+are preserved. No automatic reviewer or second full writing pass is added.
 
 Notebook cells and document paragraphs can share the S evidence namespace with
 PDF pages. Only the explicit ownership registry identifies assignable pages.

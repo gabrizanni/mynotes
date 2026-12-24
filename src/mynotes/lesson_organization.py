@@ -130,11 +130,14 @@ UNASSIGNED_PAGE = 'The answer neither explains nor assigns this page.'
 def settle_pages(response, plan, lectures, mappings):
     """One usable decision for every open page, from the answer or its citations.
 
-    A returned decision that cannot be read, or that contradicts pages settled by
-    earlier lessons, never changes them and never discards the written lesson.
+    The citations say which pages a lesson explains; the writer only lists the
+    pages left out. Older answers also decide every page: a decision that cannot
+    be read, or that contradicts pages settled by earlier lessons, never changes
+    them and never discards the written lesson.
     """
     from dataclasses import replace
     from .batch import _structural_review
+    from .evidence_refs import known_reference, reference_index, spread
     inventory, ownership = plan['inventory'], plan['ownership']
     lecture_scope = plan.get('style', {}).get('slide_scope') == 'lecture'
     aliases, turns, cited = {}, {}, {}
@@ -156,6 +159,11 @@ def settle_pages(response, plan, lectures, mappings):
         canonical = aliases.get(row['canonical_slide_id'], row['canonical_slide_id'])
         if row['owner'] in lectures and row['owner'] in inventory.get(canonical, {}).get('occurrences', {}):
             returned.setdefault(canonical, {**row, 'canonical_slide_id': canonical})
+    index = reference_index(aliases)
+    for value in response.notes.get('slides_not_explained') or []:
+        for identifier in filter(None, (known_reference(reference, index) for reference in spread(value))):
+            returned[aliases[identifier]] = {'canonical_slide_id': aliases[identifier], 'owner': lectures[-1], 'status': 'pending',
+                                             'reason': 'The writer left this page for a later lesson.', 'evidence_ids': []}
     result = []
     for canonical, item in inventory.items():
         prior = ownership[canonical]
@@ -167,10 +175,10 @@ def settle_pages(response, plan, lectures, mappings):
         if row is not None and row['status'] == 'pending':
             row = {**row, 'owner': present[-1]} if set(explained) <= {row['owner']} else None
         if row is None:
-            owner = next((lecture for lecture in lectures if lecture in explained), present[-1])
+            # The main explanation is where most of the speech about the page is.
+            owner = max(explained, key=lambda lecture: len(explained[lecture]), default=present[-1])
             row = {'canonical_slide_id': canonical, 'owner': owner, 'status': 'taught' if explained else 'pending', 'evidence_ids': [],
-                   'reason': ('Derived from the citations of the written notes; the answer had no usable decision for this page.'
-                              if explained else UNASSIGNED_PAGE)}
+                   'reason': 'Derived from the citations of the written notes.' if explained else UNASSIGNED_PAGE}
         owner, status = row['owner'], row['status']
         ids = [i for i in row['evidence_ids'] if i in turns[owner]]
         if status == 'taught':
@@ -193,7 +201,23 @@ def settle_pages(response, plan, lectures, mappings):
         if status != 'material':
             row = {key: value for key, value in row.items() if key != 'structural_review'}
         result.append({**row, 'status': status, 'evidence_ids': ids})
-    return replace(response, notes={**response.notes, 'organization': result})
+    owners = {canonical: choice['owner'] for canonical, choice in ownership.items()}
+    owners.update({row['canonical_slide_id']: None if row['status'] == 'pending' else row['owner'] for row in result})
+    lessons = [{**row, 'notes': {**row['notes'], 'blocks': [
+        block if 'coverage_role' in block else {**block, **_role(block, row['lecture_id'], aliases, owners, turns[row['lecture_id']])}
+        for block in row['notes']['blocks']]}} for row in response.notes['lessons']]
+    notes = {key: value for key, value in response.notes.items() if key != 'slides_not_explained'}
+    return replace(response, notes={**notes, 'lessons': lessons, 'organization': result})
+
+
+def _role(block, lecture, aliases, owners, turns):
+    """Whether a passage is a main explanation, news about a page of another lesson, or a mention."""
+    linked = [owners[aliases[i]] for i in block['evidence_ids'] if i in aliases]
+    if not linked or lecture in linked:
+        return {'coverage_role': 'full'}
+    main = next(filter(None, linked), None)
+    role = 'new_insight' if main and set(turns) & set(block['evidence_ids']) else 'reference'
+    return {'coverage_role': role, **({'prior_lecture_id': main} if main else {})}
 
 
 def integrate_decisions(response, plan, lecture, mapping, *, scope=None):

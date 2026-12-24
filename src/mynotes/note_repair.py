@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from .evidence_refs import known_reference, reference_index
+from .evidence_refs import known_reference, reference_index, spread
 from .review_points import MISSING_FIGURE, attach, collecting, comment, degrade
 from .workflow import WRITTEN_NUMBER, NewGenerationNeeded, WorkflowError
 
@@ -97,6 +97,15 @@ def _shown(text, blocks):
     return flat([text]) in flat(_words(blocks))
 
 
+def _source(reference, index):
+    """The one source a reference can mean. When the whole recording is one passage, every T is that passage."""
+    found = known_reference(reference, index)
+    if found is None and isinstance(reference, str) and re.fullmatch(r'T\d+', reference):
+        turns = [identifier for identifier in index[0] if identifier.startswith('T')]
+        found = turns[0] if len(turns) == 1 else None
+    return found
+
+
 def _blocks(raw, index, formulas):
     """One returned block as one or more renderable blocks, in reading order."""
     if isinstance(raw, list):
@@ -116,11 +125,9 @@ def _blocks(raw, index, formulas):
                 'qa' if question else 'paragraph')
     ids, unknown = [], False
     for value in _many(raw.get('evidence_ids')):
-        identifier = known_reference(value, index)
-        if identifier is None:
-            unknown = True
-        elif identifier not in ids:
-            ids.append(identifier)
+        known = [i for i in (_source(reference, index) for reference in spread(value)) if i]
+        unknown |= not known
+        ids += [i for i in dict.fromkeys(known) if i not in ids]
     kept = {}
     if isinstance(raw.get('prior_lecture_id'), str) and raw['prior_lecture_id']:
         kept['prior_lecture_id'] = raw['prior_lecture_id']
@@ -132,11 +139,11 @@ def _blocks(raw, index, formulas):
     if isinstance(derivation, dict) and derivation.get('source_evidence_id') in index[0]:
         kept['source_derivation'] = derivation
     role = raw.get('coverage_role')
-    if not isinstance(role, str) or role not in MAIN_ROLES | {'reference'}:
-        role = 'full'
+    if isinstance(role, str) and role in MAIN_ROLES | {'reference'}:
+        kept['coverage_role'] = role  # Otherwise settle_pages derives it from the cited slides.
 
     def block(kind, **fields):
-        return {**kept, 'kind': kind, 'evidence_ids': list(ids), 'coverage_role': role, **fields}
+        return {**kept, 'kind': kind, 'evidence_ids': list(ids), **fields}
 
     result, named = [], ''
     if kind == 'heading':
@@ -237,7 +244,7 @@ def _missing(blocks, outside):
         passages += found
         ids += [i for i in block['evidence_ids'] if found and i not in ids]
     if passages:
-        formulas.insert(0, {'kind': 'bullets', 'items': passages, 'evidence_ids': ids, 'coverage_role': 'full'})
+        formulas.insert(0, {'kind': 'bullets', 'items': passages, 'evidence_ids': ids})
     return formulas
 
 
@@ -434,7 +441,7 @@ def settle_figures(note, pack, style, source_root):
     for identifier in images:
         row = decisions.get(identifier) or {'evidence_id': identifier, 'inspected': False, 'reason': UNSTATED}
         if identifier in placed and row['reason'] == UNSTATED:
-            row = {**row, 'reason': 'Relevant course visual'}  # The reason can become the caption in the Word.
+            row = {**row, 'reason': 'Relevant course visual'}
         note['visual_decisions'].append({**row, 'decision': 'include' if identifier in placed else 'exclude'})
     return note
 

@@ -14,8 +14,8 @@ automatic model correction or whole-writing retry.
   It does not independently reread the full sources or perfect usable notes.
 - The writer reads complete selected transcripts and one copy of each shared
   slide page. It writes structured content, chooses figures and assigns the
-  main explanation of each topic to one lesson in the shared task. It records
-  actual transcript evidence for the lecture boundary and pending pages.
+  main explanation of each topic to one lesson in the shared task. It lists the
+  slides that no passage explains.
 - The program preserves responses, checks existing source links, resolves demonstrable
   metadata, assembles Word, validates its rendering and handles publication.
 
@@ -51,15 +51,48 @@ not a semantic guarantee that no repetition remains.
 
 Grouped previews support figure selection. Included figures and details needing
 verification require observed access to the actual source;
-preview access is recorded separately. Verified image decisions are reusable
-only while their fingerprints match. A claimed `inspected=true` alone is not
-proof. Required figures cannot silently disappear.
+preview access is recorded separately. With Codex and Agy the program reads the
+opened files from the transport; Claude Code does not report them, so there a
+placed figure stands for the writer's own statement. Required figures cannot
+silently disappear.
 
 The program controls Word styles, margins, technical-term emphasis, native tables
 and formulas. Two requested lessons produce two standalone Word files and a
 fresh cumulative document from the same retained representation. A matching
 content, format and destination can reuse validated artifacts. Personal edits
 on the cumulative document retain their conflict protection and backups.
+
+## The short answer
+
+The writer returns only what the program cannot work out:
+
+```json
+{"lessons": [{"lecture_id": "OPS-L03", "notes": {"title": "...", "blocks": [
+   {"kind": "paragraph", "text": "...", "evidence_ids": ["S003", "T012-T018"]},
+   {"kind": "visual", "visual_id": "S004", "text": "What the figure shows"}]}}],
+ "slides_not_explained": ["S001", "S006-S007"]}
+```
+
+`writing_request.py` holds the whole contract: the answer schema, the prompt and
+the layout of the sources. `evidence_ids` accept ranges. The program derives the
+rest, in `lesson_organization.settle_pages` and `source_inspection.register`:
+
+| Derived | From |
+| --- | --- |
+| Lesson that explains a slide | The passages that cite the slide together with speech; between two lessons, the one with more speech about it. |
+| Slides left for the next lesson | `slides_not_explained`. It wins over a passage that only announces the slide. |
+| `slides_not_mentioned` point | A slide that is neither cited nor listed. |
+| Main explanation, return to an earlier slide, simple mention | Which lesson explains the slide, and which lesson is writing. |
+| Slide material the professor never mentioned | A cited slide without speech. |
+| Figure register and coverage | Placed figures, opened files and citations. |
+
+Codex receives one schema per kind of block, so its strict output writes no empty
+fields. Each one starts with `kind` and the file keeps that order: with sorted keys
+a small model could only continue with a heading, and wrote a lesson of headings.
+Agy and Claude receive one flat block.
+
+An imported transcript can be a single source of a whole hour. It reaches the
+writer in several rows with the same id, and any T reference means that source.
 
 ## Checks and severity
 
@@ -126,18 +159,18 @@ of earlier contracts keep their original behavior.
   lecture imports pending pages from the verified preceding publication, without
   extracting the deck again or rewriting its raw source pack. Explicit
   `all_supplied` keeps full-deck behavior; old frozen styles are not reinterpreted.
-- Historical topic jobs preserve their successful checkpoints and original
-  contract. New requests use a single joint writing pass, not a section queue.
+- New requests use a single joint writing pass, not a section queue. A finished
+  historical topic job can still be delivered; an interrupted one cannot be
+  continued and needs a new request.
 - New single-pass jobs let the native task finish and evaluate its terminal
   envelope. Diagnostic log messages do not cancel a progressing task. Provider
   internal recoveries may occur; the application records them and starts no
   second whole-writing request. Historical progressive jobs keep their original
   error-step handling and checkpoints.
-- New joint requests return short source aliases and keep duplicate coverage and
-  organization-reference registers empty. The program derives those registers
-  from existing block citations without adding citations, teaching claims or
-  semantic certification. Narrative, source text and visual decisions stay intact;
-  retained historical registers remain unchanged.
+- New joint requests ask only for the lesson (see [the short
+  answer](#the-short-answer)). The program derives the registers from the block
+  citations without adding citations, teaching claims or semantic certification.
+  Registers returned by older answers are still read as they were.
 - Full-source inspection follows the reference selection rule: included figures and
   items that need verification from the previews. Excluded or pending figures
   do not require a full-source read. A full inspection
@@ -146,8 +179,7 @@ of earlier contracts keep their original behavior.
 - `--regenerate` is an explicit new revision, incompatible with `--resume`.
   Historical jobs retain their original schema, checkpoints and correction
   allowances; reopening does not reset attempts.
-- New writing has no six/twelve-block cap, word target or page target. Historical
-  topic-checkpoint requests retain their recorded boundaries and safety guard.
+- New writing has no six/twelve-block cap, word target or page target.
 - Verified context/output limits are enforced before invocation. If Agy does
   not expose them, the request reports `UNVERIFIED_MODEL_LIMITS`; it does not
   invent a limit or silently split/repeat the deck. The notice is dropped once

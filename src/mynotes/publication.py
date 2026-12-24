@@ -1363,6 +1363,7 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
                 pack['_render_reference_ids'] = sorted(set(pack.get('_render_reference_ids', [])) | set(references(verified_notes)))
                 envelope = record['envelope']
             elif record.get("envelope", {}).get("transport") == "agy_joint_v1":
+                from .evidence_refs import spread
                 from .simple_notes import certified
                 from .providers import ProviderRequest, RequestedModel
                 from .batch import batch_notes_schema
@@ -1373,7 +1374,7 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
                 def joint_references(value):
                     if isinstance(value,dict):
                         return [i for key,item in value.items() for i in
-                            (item if key=='evidence_ids' and isinstance(item,list) else joint_references(item))]
+                            ([i for one in item for i in spread(one)] if key=='evidence_ids' and isinstance(item,list) else joint_references(item))]
                     if isinstance(value,list):return [i for item in value for i in joint_references(item)]
                     return []
                 pack['_render_reference_ids']=sorted(set(pack.get('_render_reference_ids',[]))|set(joint_references(verified_notes)))

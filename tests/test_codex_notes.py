@@ -46,11 +46,12 @@ def test_joint_transport_uses_stdin_compact_schema_previews_and_requested_settin
     calls = []
     def run(command, **kwargs):
         calls.append(command)
-        assert command[-1] == '-' and kwargs['input'].endswith(codex_notes.instructions())
+        assert command[-1] == '-'
         assert '--image' in command
         assert req.source_pack['evidence'][0].get('content', req.source_pack['evidence'][0].get('text','')) in kwargs['input']
         schema = json.loads(Path(command[command.index('--output-schema')+1]).read_text())
-        assert schema['properties']['lessons']['items']['properties']['notes']['properties']['evidence_coverage']['maxItems']==0
+        blocks = schema['properties']['lessons']['items']['properties']['notes']['properties']['blocks']
+        assert all(set(kind['required']) == set(kind['properties']) for kind in blocks['items']['anyOf'])  # No null fields to write.
         result = IntegratedWriter().generate(req).notes
         Path(command[command.index('--output-last-message')+1]).write_text(json.dumps(result))
         stdout = '\n'.join(json.dumps(e) for e in [dict(type='item.completed',item=dict(type='agent_message',text=json.dumps(result))),dict(type='turn.completed')])
@@ -70,6 +71,23 @@ def test_image_access_never_confuses_previews_or_failed_events_with_full_images(
               dict(type='item.completed',item=dict(type='image_view',path=image,status='failed')),
               dict(type='item.completed',item=dict(type='image_view',path=str(tmp_path/'preview.png')))]
     assert len(codex_notes.source_access(events,req))==1
+
+
+@pytest.mark.parametrize('views,opened', [(1, True), (0, False)])
+def test_codex_openings_without_a_path_cover_as_many_placed_figures(tmp_path, views, opened):
+    req = request(tmp_path); figure = req.source_pack['visuals'][0]['evidence_id']
+    events = [dict(type='item.started',item=dict(type='tool_call',tool='view_image')), dict(type='item.completed',item=dict(type='tool_call',tool='exec'))]
+    access = codex_notes.source_access([*events, *[dict(type='item.completed',item=dict(type='tool_call',tool='view_image'))]*views], req)
+    assert [row['sha256'] for row in access] == [None]*views
+    notes = IntegratedWriter().generate(req).notes
+    for row in notes['lessons']:
+        row['notes']['visual_decisions'] = []
+    first = notes['lessons'][0]['notes']
+    first['blocks'] = [b for b in first['blocks'] if b['kind'] != 'visual'] + [dict(kind='visual',visual_id=figure,text='A figure',evidence_ids=[figure],coverage_role='full')]
+    from mynotes.review_points import collecting
+    with collecting():
+        result = codex_notes.project(req, notes, access=access)
+    assert next(v['inspected'] for v in result['lessons'][0]['notes']['visual_decisions'] if v['evidence_id'] == figure) is opened
 
 
 def test_launch_denial_is_saved_and_not_retried(tmp_path, monkeypatch):

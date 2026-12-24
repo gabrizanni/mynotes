@@ -1,0 +1,270 @@
+"""The writer returns the lesson; MyNotes works out pages, figures and coverage. No provider is contacted."""
+import json
+from pathlib import Path
+import subprocess
+
+from docx import Document
+from PIL import Image
+import pytest
+
+from mynotes import agy_parts, batch_documents, notes_run, providers, publication
+from mynotes.evidence_refs import spread
+from mynotes.providers import ProviderResponse, _codex_schema
+from mynotes.writing_request import FIELDS, KINDS, _rows, answer_schema, ranges, staged_context
+from test_autonomous_organization import IntegratedWriter, prepared
+from test_publication import fake_render
+
+CLIS = ['codex', 'agy', 'claude']
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setattr(publication, '_render_and_validate', fake_render)
+    monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
+    ws = prepared(tmp_path)
+    store = ws.configuration_store(); config = store.load()
+    config['providers']['configured'] = {name: {'model': 'test-model', 'effort': 'medium'} for name in CLIS}
+    store.save(config)
+    path = ws.runs_dir / 'OPS-L01/source_pack.json'
+    pack = json.loads(path.read_text())
+    image = ws.runs_dir / 'OPS-L01/visuals/page.png'; image.parent.mkdir(exist_ok=True)
+    Image.new('RGB', (200, 100), 'white').save(image)
+    slide = next(row for row in pack['evidence'] if row['id'] == 'S002')
+    pack['visuals'] = [{'evidence_id': 'S002', 'source_file': slide['source_file'], 'page': slide['page'], 'image_path': str(image),
+                        'visual_decision': 'review', 'reason': 'Raster image'}]
+    path.write_text(json.dumps(pack))
+    return ws
+
+
+def lesson(lecture, *blocks, turn='T001'):
+    return {'lecture_id': lecture, 'notes': {'title': f'Title of {lecture}', 'blocks': [
+        {'kind': 'overview', 'items': ['Queues']}, {'kind': 'heading', 'level': 3, 'text': 'Queues'}, *blocks,
+        {'kind': 'qa', 'question': 'Why do queues form?', 'answer': 'Because demand varies.', 'evidence_ids': [turn]},
+        {'kind': 'recap', 'text': f'In breve, {lecture} spiega le code.'}]}}
+
+
+def passage(text, *sources):
+    return {'kind': 'paragraph', 'text': text, 'evidence_ids': list(sources)}
+
+
+FIRST = {'lessons': [lesson('OPS-L01', passage('Queues form when demand varies.', 'S001', 'T001'),
+                            {'kind': 'visual', 'visual_id': 'S002', 'text': 'Waiting time grows with use.'},
+                            passage('The chart shows waiting time.', 'S002', 'T001'))],
+         'slides_not_explained': ['S003-S004']}
+
+
+def deliver(workspace, monkeypatch, provider, answer, lessons, *, opens=()):
+    """One real job through the provider's own adapter, with a synthetic process."""
+    requests, prompts, real = [], [], subprocess.run
+    monkeypatch.setattr(providers, 'provider_executable', lambda name, **_: '/synthetic/' + name)
+    monkeypatch.setattr('mynotes.agy_progressive.provider_executable', lambda name, **_: '/synthetic/' + name)
+    adapter = {'codex': providers.CodexAdapter, 'agy': providers.AgyAdapter, 'claude': providers.ClaudeAdapter}[provider]
+    generate = adapter.generate
+    monkeypatch.setattr(adapter, 'generate', lambda self, request: requests.append(request) or generate(self, request))
+    def images(request):
+        return [visual['image_path'] for visual in request.source_pack['visuals'] if visual['evidence_id'] in opens]
+    def run(command, **options):
+        if not str(command[0]).startswith('/synthetic/'):
+            return real(command, **options)
+        prompts.append(options['input'])
+        if provider == 'claude':
+            return subprocess.CompletedProcess(command, 0, json.dumps({'subtype': 'success', 'structured_output': answer}), '')
+        sent = json.loads(Path(command[command.index('--output-schema') + 1]).read_text())
+        blocks = sent['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']['anyOf']
+        assert len(blocks) == len(KINDS) and all(next(iter(kind['properties'])) == 'kind' for kind in blocks)  # Choose first, then write.
+        Path(command[command.index('--output-last-message') + 1]).write_text(json.dumps(answer))
+        events = [{'type': 'item.completed', 'item': {'type': 'image_view', 'path': path}} for path in images(requests[-1])]
+        events += [{'type': 'item.completed', 'item': {'type': 'agent_message', 'text': json.dumps(answer)}}, {'type': 'turn.completed'}]
+        return subprocess.CompletedProcess(command, 0, '\n'.join(map(json.dumps, events)), '')
+    def session(command, prompt, accept, *, on_event, **_):
+        prompts.append(prompt)
+        events = [{'event': 'step_update', 'step_update': {'state': 'DONE', 'tool_name': 'view_file', 'tool_info': {'parameters': {'Path': path}, 'output': 'image'}}}
+                  for path in images(requests[-1])]
+        for event in events:
+            on_event(event)
+        result = {'status': 'SUCCESS', 'response': json.dumps(answer)}
+        accept(result)
+        return subprocess.CompletedProcess(command, 0, '\n'.join(map(json.dumps, [*events, {'event': 'result', 'result': result}])), '')
+    monkeypatch.setattr(providers.subprocess, 'run', run)
+    monkeypatch.setattr(agy_parts, 'run_session', session)
+    result = notes_run.run_notes(workspace, 'OPS', lessons, provider=provider)
+    assert result['status'].startswith('COMPLETED'), result.get('problem')
+    assert notes_run.run_notes(workspace, 'OPS', resume=result['batch_id'])['reused'] and len(prompts) == 1
+    monkeypatch.undo()
+    return result, prompts[0]
+
+
+def candidate(workspace, lecture):
+    return json.loads((workspace.runs_dir / lecture / 'lecture_notes.candidate.json').read_text())
+
+
+def pages(keys):
+    return sorted(int(key.rsplit(':', 1)[1]) for key in keys)
+
+
+@pytest.mark.parametrize('provider', CLIS)
+def test_a_short_answer_becomes_the_whole_lesson(workspace, monkeypatch, provider):
+    monkeypatch.setattr(publication, '_render_and_validate', fake_render)
+    monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
+    result, prompt = deliver(workspace, monkeypatch, provider, FIRST, [1], opens=['S002'])
+    assert result['status'] == 'COMPLETED' and not result['warnings']
+    text = '\n'.join(p.text for p in Document(result['publication']['output']).paragraphs)
+    assert 'Queues form when demand varies.' in text and 'Waiting time grows with use.' in text
+    assert len(Document(result['publication']['output']).inline_shapes) == 1
+    saved = candidate(workspace, 'OPS-L01')
+    # Explained pages are settled with their speech; the others wait for the next lesson.
+    assert pages(saved['slide_ownership']) == [1, 2] and pages(saved['pending_course_slides']) == [3, 4]
+    assert all(choice['status'] == 'taught' and choice['uses']['OPS-L01']['evidence_ids'] == ['T001'] for choice in saved['slide_ownership'].values())
+    assert [row for row in saved['notes']['visual_decisions'] if row['decision'] == 'include'][0]['inspected'] is True
+    for register in ('organization', 'evidence_coverage', 'visual_decisions', 'coverage_role', 'sha256:'):
+        assert register not in prompt
+
+
+@pytest.mark.parametrize('provider', CLIS)
+def test_the_next_lesson_takes_the_open_slides_and_does_not_repeat_the_others(workspace, monkeypatch, provider):
+    def render():
+        monkeypatch.setattr(publication, '_render_and_validate', fake_render)
+        monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
+    render(); deliver(workspace, monkeypatch, provider, FIRST, [1], opens=['S002'])
+    before = candidate(workspace, 'OPS-L01')['slide_ownership']
+    requests = []
+    class Reader:
+        def generate(self, request):
+            requests.append(request); names = {item['content']: item['id'] for item in request.source_pack['evidence'] if item['id'].startswith('S')}
+            ids = [names[text] for text in sorted(names)]
+            return ProviderResponse({'lessons': [lesson('OPS-L02', *(passage(f'Topic of {name}.', name, 'T001') for name in ids))],
+                                     'slides_not_explained': []}, provider, 'test-model', 'medium')
+    render(); result = notes_run.run_notes(workspace, 'OPS', [2], provider=provider, provider_adapter=Reader())
+    assert result['status'].startswith('COMPLETED'), result.get('problem')
+    saved = candidate(workspace, 'OPS-L02')
+    assert pages(saved['slide_ownership']) == [3, 4] and not saved['pending_course_slides']
+    assert candidate(workspace, 'OPS-L01')['slide_ownership'] == before
+
+
+def write(workspace, answer, lessons=(1,), provider='codex'):
+    class Writer:
+        def generate(self, request):
+            return ProviderResponse(json.loads(json.dumps(answer)), provider, 'test-model', 'high')
+    result = notes_run.run_notes(workspace, 'OPS', list(lessons), provider=provider, provider_adapter=Writer(), regenerate=True)
+    assert result['status'].startswith('COMPLETED'), result.get('problem')
+    return {row['code']: row['reason'] for row in result['warnings']}
+
+
+def test_only_a_slide_nobody_mentions_is_a_point(workspace):
+    points = write(workspace, {**FIRST, 'slides_not_explained': ['S004']})
+    assert '(1)' in points['slides_not_mentioned'] and 'p. 3' in points['slides_not_mentioned']
+    assert 'slides_not_mentioned' not in write(workspace, FIRST)
+
+
+def test_a_slide_that_is_only_announced_stays_open(workspace):
+    announced = passage('Priority rules are left for the next lesson.', 'S003', 'T001')
+    first = json.loads(json.dumps(FIRST)); first['lessons'][0]['notes']['blocks'].insert(3, announced)
+    write(workspace, first)
+    saved = candidate(workspace, 'OPS-L01')
+    assert pages(saved['pending_course_slides']) == [3, 4]
+    assert next(b for b in saved['notes']['blocks'] if b.get('text') == announced['text'])['coverage_role'] == 'reference'
+
+
+def test_an_imported_transcript_is_one_source_on_several_rows(workspace):
+    text = '\n'.join(f'[00:{n // 60:02d}:{n % 60:02d}] The professor explains queues, step {n}.' for n in range(900))
+    rows = _rows({'id': 'T001', 'text': text})
+    assert len(rows) > 10 and {row[0] for row in rows} == {'T001'} and ''.join(row[2] for row in rows) == text
+    assert all(len(row[2]) <= 2001 and row[2].startswith('[00:') for row in rows)
+    assert ''.join(row[2] for row in _rows({'id': 'S001', 'text': 'word ' * 3000})) == 'word ' * 3000
+    # With one passage for the whole recording, an invented turn can only mean that one.
+    first = json.loads(json.dumps(FIRST)); first['lessons'][0]['notes']['blocks'][2]['evidence_ids'] = ['S001', 'T031-T032']
+    assert not {'unknown_reference', 'no_source'} & set(write(workspace, first))
+    assert next(iter(candidate(workspace, 'OPS-L01')['slide_ownership'].values()))['status'] == 'taught'
+
+
+def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):
+    requests = []
+    class Reader:
+        def generate(self, request):
+            requests.append(request); return ProviderResponse(json.loads(json.dumps(FIRST)), 'agy', 'test-model', 'medium')
+    notes_run.run_notes(workspace, 'OPS', [1], provider='agy', provider_adapter=Reader())
+    request = requests[0]; text = 'A sentence of the lecture. ' * 4000
+    next(row for row in request.source_pack['evidence'] if row['id'] == 'T001').update(text=text, content=text)
+    prompt = staged_context(request, tmp_path)
+    files = sorted((tmp_path / 'request-inputs').rglob('*.jsonl'))
+    assert len(prompt.encode()) < 32000 and all(str(path) in prompt and path.stat().st_size <= 20000 for path in files)
+    rows = [json.loads(line) for path in files for line in path.read_text().splitlines()]
+    assert ''.join(row[2] for row in rows if row[0] == 'T001') == text
+    assert {row[0] for row in rows} == {row['id'] for row in request.source_pack['evidence']}
+
+
+def test_a_return_to_an_earlier_slide_is_news_not_a_second_explanation(workspace):
+    second = workspace.runs_dir / 'OPS-L02/source_pack.json'  # The same deck is attached to both lessons.
+    first, pack = json.loads((workspace.runs_dir / 'OPS-L01/source_pack.json').read_text()), json.loads(second.read_text())
+    pack.update(evidence=[row for row in first['evidence'] if row['id'].startswith('S')] + pack['evidence'], sources=first['sources'])
+    second.write_text(json.dumps(pack))
+    write(workspace, FIRST)
+    points = write(workspace, {'lessons': [lesson('OPS-L02', passage('A second case about queues.', 'S001', 'T001'), passage('Priority rules.', 'S003', 'T001'),
+                                                  passage('An unspoken detail.', 'S004'))], 'slides_not_explained': []}, [2])
+    assert not points
+    saved = candidate(workspace, 'OPS-L02')
+    roles = {b['text']: (b.get('coverage_role'), b.get('prior_lecture_id')) for b in saved['notes']['blocks'] if b['kind'] == 'paragraph'}
+    assert roles['A second case about queues.'] == ('new_insight', 'OPS-L01') and roles['Priority rules.'] == ('full', None)
+    assert any(text.endswith('An unspoken detail.') and text != 'An unspoken detail.' for text in roles)  # Labelled as slide material.
+    assert pages(saved['slide_ownership']) == [3, 4]
+
+
+@pytest.mark.parametrize('provider', ['codex', 'agy'])
+def test_a_placed_figure_nobody_opened_is_a_point(workspace, monkeypatch, provider):
+    monkeypatch.setattr(publication, '_render_and_validate', fake_render)
+    monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
+    result, _ = deliver(workspace, monkeypatch, provider, FIRST, [1])
+    assert [row['code'] for row in result['warnings']] == ['figure_not_inspected']
+
+
+def test_a_full_answer_and_its_short_form_settle_the_same_pages(workspace):
+    full = {}
+    class Writer(IntegratedWriter):
+        def generate(self, request):
+            response = super().generate(request); full.update(json.loads(json.dumps(response.notes)))
+            return response
+    def settled():
+        return {lecture: {key: (choice['owner'], choice['status']) for key, choice in candidate(workspace, lecture)['slide_ownership'].items()} for lecture in ('OPS-L01', 'OPS-L02')}
+    def text(result):
+        return [p.text for p in Document(result['publication']['output']).paragraphs]
+    def supported(result, request):
+        for row in result['lessons']:  # The page and the speech about it stand together, as both contracts ask.
+            turns = [i for i in request.batch_context['lesson_evidence'][row['lecture_id']] if i.startswith('T')]
+            for block in row['notes']['blocks']:
+                if block['kind'] == 'paragraph': block['evidence_ids'] += turns
+    first = notes_run.run_notes(workspace, 'OPS', [1, 2], provider='codex', provider_adapter=Writer(supported))
+    before, words = settled(), text(first)
+    keep = {'kind', 'evidence_ids', *FIELDS}
+    short = {'slides_not_explained': [], 'lessons': [{'lecture_id': row['lecture_id'], 'notes': {
+        'title': row['notes']['title'], 'blocks': [{k: v for k, v in block.items() if k in keep} for block in row['notes']['blocks']]}} for row in full['lessons']]}
+    class Short:
+        def generate(self, request): return ProviderResponse(short, 'codex', 'test-model', 'high')
+    second = notes_run.run_notes(workspace, 'OPS', [1, 2], provider='codex', provider_adapter=Short(), regenerate=True)
+    assert (settled(), text(second)) == (before, words)
+
+
+@pytest.mark.parametrize('written,read', [('S003', ['S003']), ('T012-T014', ['T012', 'T013', 'T014']), ('T8..T10', ['T008', 'T009', 'T010']),
+                                          ('S001, T002 – T003', ['S001', 'T002', 'T003']), ('T009-T007', ['T009-T007'])])
+def test_written_references(written, read):
+    assert spread(written) == read
+
+
+def test_ranges_are_read_back():
+    ids = ['S001', 'S002', 'S003', 'S007', 'T009', 'T010']
+    assert ranges(ids) == 'S001-S003, S007, T009-T010' and [i for i in spread(ranges(ids))] == ids
+
+
+def test_strict_outputs_have_no_field_to_leave_empty():
+    schema = _codex_schema(answer_schema(by_kind=True))
+    notes = schema['properties']['lessons']['items']['properties']['notes']['properties']
+    kinds = {kind['properties']['kind']['enum'][0]: kind for kind in notes['blocks']['items']['anyOf']}
+    assert set(kinds) == set(KINDS) and notes['blocks']['minItems'] == 1
+    for kind in kinds.values():
+        assert set(kind['required']) == set(kind['properties']) and '"null"' not in json.dumps(kind)
+    def objects(node):
+        if isinstance(node, dict):
+            if node.get('type') == 'object': yield node
+            for value in node.values(): yield from objects(value)
+        elif isinstance(node, list):
+            for value in node: yield from objects(value)
+    assert all(node['additionalProperties'] is False and set(node['required']) == set(node['properties']) for node in objects(schema))
