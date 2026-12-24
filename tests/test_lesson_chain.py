@@ -593,6 +593,7 @@ def hide(student, number):
 MEANWHILE = [
     ('removes 3', lambda s: hide(s, 3), 2, {1: 1, 2: 2, 4: 4}, (3, 'è stata tolta dal corso')),
     ('removes 2, which stopped', lambda s: hide(s, 2), 2, {1: 1, 3: 3, 4: 4}, (2, 'è stata tolta dal corso')),
+    ('removes 4, the last', lambda s: hide(s, 4), 2, {1: 1, 2: 2, 3: 3}, (4, 'è stata tolta dal corso')),
     ('gives 7 to 3', lambda s: s.edit_lesson(s.lesson(s.code, 3)['id'], number=7), 2, {1: 1, 2: 2, 4: 4}, (3, 'non ha ancora una trascrizione')),
     ('gives 7 to 2, which stopped', lambda s: s.edit_lesson(s.lesson(s.code, 2)['id'], number=7), 2, {1: 1, 3: 3, 4: 4}, (2, 'non ha ancora una trascrizione')),
     ('removes 1, which is written', lambda s: hide(s, 1), 3, {1: 1, 2: 2, 3: 3, 4: 4}, None),
@@ -609,7 +610,7 @@ def test_a_lesson_that_is_not_there_any_more_does_not_hold_the_others(library, d
         assert now['requests'] == spent and f'{code}-L{left_out[0]:02d}' not in now['lectures'] + now['written']
     final = library.call('notes.run', course=code, lessons='2,3,4', resume=stop['batch_id'])
     assert final.status == 'COMPLETED_WITH_WARNINGS' and not final.error and 'stop' not in final.data
-    assert len(library.writer.requests) == 2 + spent
+    assert len(library.writer.requests) == 2 + spent and final.data['batch_id'] and 'message' not in final.data
     assert {number: f'TEXT{text}' in section(final.word, f'{code}-L{number:02d}') for number, text in word.items()} == dict.fromkeys(word, True)
     rows = final.data.get('lessons_needing_preparation', [])
     assert [row['lecture_id'] for row in rows] == [f'{code}-L{left_out[0]:02d}'] * len(rows) if left_out else not rows

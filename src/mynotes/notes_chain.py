@@ -218,7 +218,7 @@ def _go_on(workspace, path, record, progress, way, *, resume=None, scope=None, f
     """Every lesson that is left, until one stops. The one of `resume` comes first. `chosen`: what is asked now, and was not before."""
     mine, todo, several, last = fresh, sorted(_left(workspace, record), key=lambda lecture: record['jobs'][lecture] != resume), len(record['lectures']) > 1, None
     while todo:
-        lecture, job = todo[0], record['jobs'][todo[0]]
+        lecture, job, earlier = todo[0], record['jobs'][todo[0]], last
 
         def observer(stage, detail=None, where={'lecture_id': lecture, 'position': record['lectures'].index(lecture) + 1, 'total': len(record['lectures'])}):
             if progress:
@@ -245,6 +245,7 @@ def _go_on(workspace, path, record, progress, way, *, resume=None, scope=None, f
         if last['status'] == 'NEEDS_TRANSCRIPT' and several:  # Its text has gone away since: the others do not wait for it.
             record['waiting'] += last['lessons_needing_preparation']
             todo.remove(lecture)
+            last = earlier if record['done'] else _not_ready(record['waiting'], {})
             continue
         if last['status'] == 'SOURCE_BOUNDARY' and record['done']:
             record.update(boundary=last['warnings'], lectures=list(record['done']))
