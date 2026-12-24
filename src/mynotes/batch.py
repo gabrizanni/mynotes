@@ -1548,11 +1548,12 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                 if completed_path.exists():
                     notes = [(workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json", saved["sha256"])
                              for saved in completed["candidates"] if saved["lecture_id"] not in (leave_out or {})]
-                    if any(path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
+                    changed = [path for path, digest in notes if path.is_file() and _candidate_digest(path) != digest]
+                    if any(progressive_protocol != 3 or json.loads(path.read_text())["batch_id"] != root.name for path in changed):
                         raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
-                    if all(path.is_file() and receipt_intact(path) for path, _ in notes):
+                    if not changed and all(path.is_file() and receipt_intact(path) for path, _ in notes):
                         repair_lineage = completed.get("repair_lineage")
-                    else:  # A lost file is made again from the saved answer.
+                    else:  # A lost file, or one this job wrote since with other instructions, is made again from the saved answer.
                         set_aside(completed_path)
                         group_reused = False
                 phases_to_run = (("writing", "thorough"),) if progressive_protocol == 2 else QUALITY_PHASES[runtime["requested"].quality]
@@ -1850,7 +1851,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         history.write_bytes(old_complete)
                 if not completed_path.exists() or review_defects is not None:
                     _save(completed_path, completed_payload)
-                if not (version_group / "complete.json").exists() or review_defects is not None:
+                if not group_reused or not (version_group / "complete.json").exists() or review_defects is not None:
                     _save(version_group / "complete.json", completed_payload)
                 shared_attempts.extend({**entry, "group": group_index, "lessons": lectures} for entry in phases)
                 if repair_lineage:
