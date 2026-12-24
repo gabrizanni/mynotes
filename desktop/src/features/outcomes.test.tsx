@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
+import { RpcCode, RpcError } from "../rpc";
 import { StoreProvider } from "../state";
 import { startSync } from "../state/sync";
 import { ActivityPage } from "./activity";
@@ -157,6 +158,16 @@ describe("Approve & update Word", () => {
     const { toasts } = await approve("PARTIALLY_PUBLISHED");
     expect(await screen.findByText(/^The course Word is partly updated/)).toBeTruthy();
     expect(toasts()).toEqual([]);
+  });
+
+  it("builds the preview again when the Word moved on, because trying again never works", async () => {
+    const outdated = () => Promise.reject(new RpcError("notes.publish", RpcCode.CliError, "Premi «Riprendi».", { exitCode: 2, code: "PREVIEW_OUTDATED" }));
+    const { app } = await approve("PUBLISHED", 0, { "notes.publish": outdated });
+    const call = vi.spyOn(app.rpc, "call");
+    const toast = await waitFor(() => app.store.getState().ui.toasts.find((one) => one.message.includes("changed in the meantime")) ?? Promise.reject(new Error("not said yet")));
+    expect(toast.action?.label).toBe("Resume");
+    act(() => toast.action?.run());
+    await waitFor(() => expect(call).toHaveBeenCalledWith("notes.run", expect.objectContaining({ course: "STAT", resume: expect.any(String) as string })));
   });
 
   it("keeps the approval open when publishing failed", async () => {

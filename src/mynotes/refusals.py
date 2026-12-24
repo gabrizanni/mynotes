@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -61,7 +62,7 @@ def told(error: BaseException) -> tuple[str, str]:
     if isinstance(error, OSError) and error.errno:
         path = Path(str(error.filename)) if error.filename else None
         if error.errno in DENIED and path:
-            return 'NO_PERMISSION', (f'Non posso scrivere o leggere in «{path.parent}»: se il file è aperto in un altro programma chiudilo, '
+            return 'NO_PERMISSION', (f'Non posso scrivere o leggere in «{path if os.path.isdir(path) else path.parent}»: se il file è aperto in un altro programma chiudilo, '
                                      'altrimenti controlla i permessi della cartella.')
         if error.errno == errno.ENOENT and path and path.suffix.casefold() not in PROGRAM_FILES:
             return 'FILE_GONE', f'Non trovo «{path.name}»: forse è stato spostato, rinominato o cancellato. Rimettilo dov’era, oppure sceglilo di nuovo.'

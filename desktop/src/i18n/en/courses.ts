@@ -92,7 +92,7 @@ export const courses = {
     tipHeadings: "Use headings like “Lesson 3” so each lesson finds its part.",
     undoTitle: "Undo last update?",
     undoBody: (lessons: string | null) => `The Word goes back to how it was before the last update${lessons ? ` (${lessons})` : ""}. Today's Word stays in History, and the notes stay saved: putting them back costs nothing.`,
-    undoOnly: "It holds nothing else: if it was made for these notes, the file leaves the folder.",
+    undoOnly: "If the Word was made for these notes, the file leaves the folder; if it was yours already, it stays with what it had.",
     undoKeep: "Leave it as it is",
     undoConfirm: "Undo update",
     undone: "Update undone. A safety copy is saved.",

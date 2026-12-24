@@ -65,6 +65,8 @@ export function WordStep() {
     setTried(true);
     setFailed(null);
     if (missing || chosen.error || check.error) {
+      if (chosen.error) chosen.again();
+      if (check.error) check.again();
       setTimeout(() => problems.current?.scrollIntoView?.({ block: "nearest" }));
       return;
     }
@@ -75,6 +77,15 @@ export function WordStep() {
     }
     setConnecting(true);
     try {
+      if (draft.word) {
+        // Moved since it was chosen: the engine would begin an empty one in its place.
+        const { data } = await rpc.call("course.link", { ...params, dryRun: true });
+        const status = linkedWord(data)?.status;
+        if (status === "NOT_YET" || status === "MISSING") {
+          setFailed(w.gone(baseName(draft.word)));
+          return;
+        }
+      }
       await rpc.call("course.link", { ...params, publicationMode: draft.reviewFirst ? "review" : "automatic" });
       await Promise.all([actions.config.refresh(), actions.library.refresh()]);
       complete("word");

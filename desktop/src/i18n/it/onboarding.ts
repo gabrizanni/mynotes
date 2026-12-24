@@ -345,6 +345,7 @@ export const onboarding: Messages["onboarding"] = {
     needsWord: "Scegli il Word da continuare, oppure «Un Word nuovo».",
     needsCopy: "Scegli quale copia usare.",
     unusable: "Questo Word non si può usare: forse ha una password, o è già quello di un altro corso. Scegline un altro.",
+    gone: (name: string) => `«${name}» non è più dov'era. Rimettilo al suo posto, oppure scegline un altro.`,
     linkFailed: "I file non sono stati collegati. Riprova.",
   },
 
