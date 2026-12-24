@@ -254,9 +254,11 @@ class Server:
     def _require_workspace(self) -> None:
         from .workspace import Workspace
         try:
-            Workspace.from_value(self.workspace).check()
+            workspace = Workspace.from_value(self.workspace)
+            workspace.check()
         except Refusal as error:
             raise refused(error) from error
+        workspace.mend()
 
     def run_command(self, spec, params: dict) -> dict:
         from .workspace import Workspace

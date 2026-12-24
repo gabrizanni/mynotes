@@ -634,7 +634,10 @@ def apply_correction(original,patch,task):
 
 def _candidate_completion_digest(path):
     """Publication markers are mutable; the certified academic payload is not."""
-    value=json.loads(Path(path).read_text())
+    try:
+        value=json.loads(Path(path).read_text())
+    except ValueError:  # Half a file is not the one that was completed: it is made again from the saved answer.
+        return None
     value['published_to_word']=False
     value.pop('published_path',None);value.pop('published_hash',None)
     encoded=(json.dumps(value,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode()

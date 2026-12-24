@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
@@ -13,15 +14,25 @@ from typing import Iterable
 from . import file_lock
 from .refusals import Refusal
 from .resources import default_configuration
-from .utils import atomic_json_write
+from .utils import atomic_json_write, atomic_write, read_bytes, set_aside
 
 WORKSPACE_SCHEMA_VERSION = 2
 WORKSPACE_ENVIRONMENT_VARIABLE = "MYNOTES_WORKSPACE"
 _seen: set[Path] = set()  # The workspaces this process has used.
+# What the student chose: titles, numbers, folders, calendars. Nothing else can tell it again.
+CHOICES = ("config/capture.json", *(f"state/capture/{name}.json" for name in ("schedule", "source-events", "associations", "overrides", "sync")),
+           *(f"state/recording-library/{name}.json" for name in ("lessons", "audio-sources", "transcripts", "settings", "verified-audio")))
 
 
 class WorkspaceError(RuntimeError):
     """Raised when a requested workspace is invalid."""
+
+
+def _is_record(content: bytes | None) -> bool:
+    try:
+        return isinstance(json.loads(content or b""), dict)
+    except ValueError:
+        return False
 
 
 @dataclass(frozen=True)
@@ -99,6 +110,33 @@ class Workspace:
                           "Se l’hai spostata o è nel cestino, rimettila lì e riprova: ritrovi tutto. Altrimenti puoi ricominciare con una "
                           "cartella nuova. Non ho cancellato nulla.")
 
+    def mend(self) -> None:
+        """Keep a copy of the student's choices, and bring it back when a broken copy or sync spoiled or lost the file."""
+        for name in CHOICES:
+            path, copy = self.root / name, self.state_dir / "last-good" / name
+            with suppress(OSError):  # Without space or permissions nothing is worse than before.
+                content, kept = read_bytes(path), read_bytes(copy)
+                if content == kept:
+                    continue
+                if _is_record(content):
+                    atomic_write(copy, content)
+                else:
+                    self._bring_back(path, kept)
+        from .workflow import settle_database
+        for database in (self.database_path, self.state_dir / "transcription-queue/queue.sqlite3"):
+            settle_database(database)  # What these two know is worked out again from the files.
+
+    def _bring_back(self, path: Path, kept: bytes | None) -> None:
+        with (self.state_dir / "last-good.lock").open("a+") as lock:
+            file_lock.flock(lock.fileno(), file_lock.LOCK_EX)
+            content = read_bytes(path)
+            if _is_record(content):  # Another window did it.
+                return
+            if content is not None:
+                set_aside(path)
+            if kept is not None:
+                atomic_write(path, kept)
+
     def _was_set_up(self) -> bool:
         """Setup records, outside the workspace, the one it prepared."""
         from .onboarding import runtime_home
@@ -112,6 +150,7 @@ class Workspace:
         """This workspace, prepared if it is new; a Refusal if it is gone."""
         self.check()
         self.initialize()
+        self.mend()
         return self
 
     def initialize(self) -> None:

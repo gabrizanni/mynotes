@@ -106,6 +106,8 @@ def settle_database(path: Path) -> None:
     if not path.is_file():
         return
     try:
+        if not path.stat().st_size:
+            raise sqlite3.DatabaseError("empty")
         with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
             if connection.execute("PRAGMA quick_check(1)").fetchone() == ("ok",):
                 return
@@ -113,7 +115,9 @@ def settle_database(path: Path) -> None:
         return
     except sqlite3.DatabaseError:
         pass
-    set_aside(path)
+    for part in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if part.exists():
+            set_aside(part)
 
 
 class WorkflowState:
