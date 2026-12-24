@@ -17,6 +17,8 @@
 
 Non servono Python, Homebrew o Xcode.
 
+Per Windows 11 non c'è ancora una versione pubblica. [Che cosa resta da provare](https://github.com/gabrizanni/mynotes/blob/main/windows/PARITY.md) (in inglese)
+
 ## Prima installazione
 
 1. Scarica il `.dmg` da [Releases](https://github.com/gabrizanni/mynotes/releases).

@@ -99,13 +99,12 @@ def resolve_model(configuration: dict[str, Any], provider: str | None, quality: 
 def settle_database(path: Path) -> None:
     """Set a damaged database aside and start another: what is in the Word is also in the index and in the journals.
 
-    One that is only busy, or that this computer may not open now, is left alone.
+    One that is only busy, or that this computer may not open now, is left alone. So is an empty one: it is a new one,
+    maybe of a process that is making it now.
     """
     if not path.is_file():
         return
     try:
-        if not path.stat().st_size:
-            raise sqlite3.DatabaseError("empty")
         with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
             if connection.execute("PRAGMA quick_check(1)").fetchone() == ("ok",):
                 return

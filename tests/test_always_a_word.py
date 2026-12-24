@@ -215,7 +215,7 @@ def test_unusable_page_decisions_never_stop_the_lesson(run, defect):
                            structural_review={'kind': 'title', 'reason': 'Title page', 'image_sha256': '0' * 64})
         if defect == 'not_a_list': result['organization'] = 'none'
     result = run(wrong)
-    assert 'source slide S001' in result['text']['OPS-L01']
+    assert 'source slide 1' in result['text']['OPS-L01']
     assert 'slides_not_explained' not in codes(result)  # The passage is there, whatever the ledger says.
 
 

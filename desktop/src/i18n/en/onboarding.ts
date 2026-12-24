@@ -69,7 +69,7 @@ export const onboarding = {
       DAMAGED: "This copy of MyNotes is incomplete. Download it again, then reopen it.",
       PAYLOAD_MISSING: "This copy of the app does not contain the parts of MyNotes. Download the latest version, then reopen it.",
       PAYLOAD_INVALID: "This copy of MyNotes is incomplete. Download it again, then reopen it.",
-      EXTERNAL_INSTALLER: "On Windows, download and run the latest MyNotes for Windows, then reopen this app.",
+      EXTERNAL_INSTALLER: "A part of MyNotes is missing. Close the app and install it again: your lessons stay where they are.",
       PYTHON_MISSING: "Python 3.11 or later is needed. Install it from your system, then choose Retry.",
     } as Readonly<Partial<Record<string, string>>>,
     retry: "Retry",

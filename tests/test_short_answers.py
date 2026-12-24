@@ -49,7 +49,7 @@ def passage(text, *sources):
 
 FIRST = {'lessons': [lesson('OPS-L01', passage('Queues form when demand varies.', 'S001', 'T001'),
                             {'kind': 'visual', 'visual_id': 'S002', 'text': 'Waiting time grows with use.'},
-                            passage('The chart shows waiting time.', 'S002', 'T001'))],
+                            passage('The chart of slide S002 shows waiting time.', 'S002', 'T001'))],
          'slides_not_explained': ['S003-S004']}
 
 

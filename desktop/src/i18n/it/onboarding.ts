@@ -71,7 +71,7 @@ export const onboarding: Messages["onboarding"] = {
       DAMAGED: "Questa copia di MyNotes è incompleta. Scaricala di nuovo, poi riaprila.",
       PAYLOAD_MISSING: "Questa copia dell'app non contiene i componenti di MyNotes. Scarica l'ultima versione, poi riaprila.",
       PAYLOAD_INVALID: "Questa copia di MyNotes è incompleta. Scaricala di nuovo, poi riaprila.",
-      EXTERNAL_INSTALLER: "Su Windows scarica ed esegui l'ultima versione di MyNotes per Windows, poi riapri questa app.",
+      EXTERNAL_INSTALLER: "Manca una parte di MyNotes. Chiudi l'app e installala di nuovo: le tue lezioni restano dove sono.",
       PYTHON_MISSING: "Serve Python 3.11 o più recente. Installalo dal tuo sistema, poi premi Riprova.",
     },
     retry: "Riprova",

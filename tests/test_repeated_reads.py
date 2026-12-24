@@ -98,12 +98,12 @@ def test_a_lesson_taken_out_of_the_word_is_noticed(student):
     from docx import Document
     code = lessons(student, 1)
     word = student.notes(code, 1).word
-    assert notes_scope._in_word(str(word), f'{code}-L01')
+    assert notes_scope._in_word(student.workspace, str(word), f'{code}-L01')
     document = Document(word)
     for paragraph in list(document.paragraphs):
         paragraph._element.getparent().remove(paragraph._element)
     document.save(word)
-    assert not notes_scope._in_word(str(word), f'{code}-L01')
+    assert not notes_scope._in_word(student.workspace, str(word), f'{code}-L01')
 
 
 def test_a_finished_lesson_is_not_planned_again(student, monkeypatch):

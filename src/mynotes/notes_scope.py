@@ -124,7 +124,7 @@ def _former_notes(workspace, lecture, published):
     from .lesson_registry import former_lectures
     from .notes_sources import now_of
     for old, taken in reversed(former_lectures(workspace, lecture).items()):
-        if old in published and _in_word(published[old][1], old):
+        if old in published and _in_word(workspace, published[old][1], old):
             if not taken:
                 return old, False
             try:  # The lesson that has the number now may have replaced them with its own.
@@ -161,21 +161,25 @@ def _old_section(old, asked):
                                     f'finché non chiedi anche gli appunti della {number}.')
 
 
-def _in_word(word, lecture):
+def _in_word(workspace, word, lecture):
     """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
     if word is None or not opens_as_word(word):
         return True
     from .publication import PublicationError
     try:
-        return _holds(word, file_stamp(Path(word).stat()), lecture)
+        return _holds(workspace.root, word, file_stamp(Path(word).stat()), lecture)
     except (PublicationError, OSError, ValueError, KeyError):
         return True  # Unreadable or ambiguous: the update itself says so.
 
 
 @lru_cache(4096)
-def _holds(word, stamp, lecture):
+def _holds(root, word, stamp, lecture):
+    from .course_update import _drop_empty_marks, own_text
     from .publication import _boundaries
-    return _boundaries(_document(word, stamp), lecture) is not None
+    from .workspace import Workspace
+    document = _document(word, stamp)  # Who deletes a lesson cannot see its marks: they stay, and hold nothing.
+    _drop_empty_marks(document, lecture, lambda: own_text(Workspace.from_value(root), lecture.rsplit('-L', 1)[0], lecture))
+    return _boundaries(document, lecture) is not None
 
 
 @lru_cache(1)
@@ -192,7 +196,7 @@ def scope(workspace, lectures, instructions=None, changed=None, asked=()):
     changed = changed or {}
     published, recorded, done, again = published_lessons(workspace), recorded_lessons(workspace), [], []
     for lecture in lectures:
-        if lecture in published and _in_word(published[lecture][1], lecture):
+        if lecture in published and _in_word(workspace, published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
             if (not changed.get(lecture) and reads_the_same(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
                     and (lecture in recorded or delivered(workspace, notes.get('batch_id')))):
@@ -245,7 +249,7 @@ def kept_as_it_is(workspace, lectures):
     """The lessons whose text in the Word will not be replaced, not even by a new writing."""
     published = published_lessons(workspace)
     return [{'lecture_id': lecture, 'code': 'sources_unknown', 'reason': AGAIN['not_ours']} for lecture in lectures
-            if lecture in published and _in_word(published[lecture][1], lecture) and not _ours(workspace, lecture)]
+            if lecture in published and _in_word(workspace, published[lecture][1], lecture) and not _ours(workspace, lecture)]
 
 
 def incomplete(workspace, lectures):
@@ -326,7 +330,7 @@ def approved(workspace, lectures, publication):
 def finished(workspace, lecture):
     """True when the lesson is in the Word with notes that MyNotes still has."""
     published = published_lessons(workspace)
-    return lecture in published and _in_word(published[lecture][1], lecture) and bool(_candidate(workspace, lecture))
+    return lecture in published and _in_word(workspace, published[lecture][1], lecture) and bool(_candidate(workspace, lecture))
 
 
 def delivered(workspace, batch_id):

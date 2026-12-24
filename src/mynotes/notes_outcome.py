@@ -35,6 +35,7 @@ CAUSES = {
     'lesson_incomplete': 'L’assistente AI ha scritto solo una parte della lezione.',
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
+    'older_version': 'Questo lavoro è di una versione di MyNotes molto vecchia, e questa non può finirlo. Quello che era salvato resta conservato.',
     'changed_meanwhile': 'I file della lezione sono cambiati durante il lavoro.',
     'text_elsewhere': 'Il testo da cui sono scritti questi appunti ora è di un’altra lezione, perciò il Word non è stato toccato.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
@@ -56,7 +57,7 @@ GONE = {'course_word_missing': 'Se non c’è più,',
         'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
 # The saved answer gives no lesson, whatever is done with it again.
-UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed', 'lesson_incomplete'}
+UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed', 'older_version', 'lesson_incomplete'}
 
 
 def cause(error: BaseException) -> str:
@@ -148,12 +149,13 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
     stopped = [lecture for lecture in lectures or place['mine'] if lecture not in place['away']] if place else lectures or job['lectures']
     saved = known and code not in UNUSABLE and answer_saved(root, job['style'])
     again = not saved and (code in UNUSABLE or (batch._spent(root, 'writing', job['style']) if known else not place))
+    many = len(stopped) if again and not place else 1  # Up to 0.4.1 one request had several lessons; now each has its own.
     price = ('' if code == 'already_running' else
              ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’assistente AI.'
              if code == 'earlier_answer' else
              ' ' + WHOLE if code == 'lesson_incomplete' else
              ' Riprendere non costa nulla: la risposta è già salvata.' if saved else
-             ' Per avere gli appunti serve «Genera da capo», che costa una richiesta all’assistente AI.' if again else
+             f' Per avere gli appunti serve «Genera da capo», che costa {"una richiesta" if many == 1 else f"{many} richieste"} all’assistente AI.' if again else
              ' Riprendere costa una richiesta all’assistente AI: la risposta non era arrivata.')
     if not saved and price and code != 'lesson_incomplete' and any(lecture in published_lessons(workspace) for lecture in stopped):
         price += ' Nel Word restano gli appunti di prima.'
@@ -172,7 +174,7 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
         else:
             price = (f' {GONE[code]} «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
                      if more['can_restore'] else ' MyNotes non ne ha una copia.') if saved else price
-    own = 0 if saved or code == 'already_running' or not stopped else 1
+    own = 0 if saved or code == 'already_running' or not stopped else many
     requests, message, missing = own, what + price, stopped
     if place:
         place['written'] = [lecture for lecture in place['written'] if lecture not in stopped]

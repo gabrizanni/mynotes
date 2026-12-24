@@ -595,7 +595,8 @@ def _inline_math_tokens(line: str) -> list[str]:
         # "$x + $y$" opens again there; in "$R =$ revenue" the sentence goes on with words.
         incomplete = bool(re.search(r"(?<!\^)[+*/=<>_-]\s*$", body)) and not (
             re.match(r"[^\s\d].*[=<>]$", line[content:closing]) and not re.match(r"[\w\\({$]", next_character))
-        currency = numeric and (next_character.isalnum() or not (mathematics or simple))
+        # "$250$M" is a number and its unit; in "$5 and $10M" the second sign opens another price.
+        currency = numeric and (next_character.isalnum() and not (simple and next_character.isalpha()) or not (mathematics or simple))
         if delimiter == "$" and (not body or currency or incomplete or prose or "\n" in body or _TEX_PAIR.search(body)):
             cursor = opening + 1
             continue
@@ -2087,7 +2088,7 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
         else:
             if file_sha256(target) != current:
                 raise PublicationError('WORD_CHANGED: Il Word è cambiato mentre annullavo: chiudilo e riprova. Non ho cambiato nulla.')
-            target.unlink()  # The removed first creation remains in the verified safety backup.
+            target.resolve().unlink()  # The removed first creation remains in the verified safety backup.
         _restore_publication_state(workspace, target, record.get('publication_state'))
         record['status'] = 'UNDONE'
         record['undo']['status'] = 'COMPLETED'

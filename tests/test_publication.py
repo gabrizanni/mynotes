@@ -110,6 +110,8 @@ def test_inline_math_delimiters_never_reach_the_page() -> None:
     ("La condizione $p \\geq$ costo marginale.", "La condizione  costo marginale.", 1),
     ("Somma $x + $y$ e basta.", "Somma $x +  e basta.", 1),
     ("Costa $5 = $10 meno lo sconto.", "Costa $5 = $10 meno lo sconto.", 0),
+    ("Un modello da $250$M parametri.", "Un modello da M parametri.", 1),
+    ("Tra $5 e $10M di ricavi, o $5-$10M.", "Tra $5 e $10M di ricavi, o $5-$10M.", 0),
     ("Vale $a=$b oppure no.", "Vale $a=$b oppure no.", 0),
 ])
 def test_a_formula_that_goes_on_in_words_is_a_formula(text, plain, formulas):

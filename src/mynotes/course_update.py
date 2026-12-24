@@ -605,7 +605,7 @@ def publish_course_revision(workspace, candidate_path):
                     temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
                 finally: temporary.unlink(missing_ok=True)
             else:
-                target.unlink(missing_ok=True)
+                target.resolve().unlink(missing_ok=True)
             for lecture, content in originals.items():
                 atomic_bytes_write(workspace.runs_dir/lecture/'lecture_notes.candidate.json', content)
             with sqlite3.connect(workspace.database_path) as connection:
@@ -648,7 +648,7 @@ def recover_course_revision(workspace, transaction):
                 temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
             finally: temporary.unlink(missing_ok=True)
         elif transaction.get('baseline_hash') is None:
-            target.unlink(missing_ok=True)
+            target.resolve().unlink(missing_ok=True)
         for path, content in originals.items(): atomic_bytes_write(path, content)
         with sqlite3.connect(workspace.database_path) as connection:
             for path in originals:
