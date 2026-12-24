@@ -334,7 +334,7 @@ def test_final_list_is_short():
     assert summary([lesson, dict(lesson), {'code': 'layout_margin', 'reason': 'Page 40'}, {'code': 'limits', 'message': 'Limits'}]) == [
         lesson, {'code': 'limits', 'message': 'Limits', 'reason': 'Limits'}]
     assert page_list([{'source_file': '/x/deck.pdf', 'page': p} for p in (9, 1, 2, 3)] + [{'source_file': 'b.pdf', 'page': 1}]) == 'b.pdf p. 1; deck.pdf p. 1–3, 9'
-    assert page_list([{'source_file': 'deck.pdf', 'page': p} for p in range(1, 40, 2)]) == 'deck.pdf p. 1, 3, 5, 7, 9, 11 e altre'
+    assert page_list([{'source_file': 'deck.pdf', 'page': p} for p in range(1, 40, 2)]) == 'deck.pdf p. 1, 3, 5, 7, 9, 11…'
 
 
 @pytest.mark.parametrize('x,text,code', [(540, 'Outside the margin', 'layout_margin'), (50, '', 'layout_empty_page')])

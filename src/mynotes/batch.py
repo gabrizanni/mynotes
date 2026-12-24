@@ -36,6 +36,7 @@ from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGeneratio
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
                        _save_generation_phase, _validate_candidate_notes, parse_lecture_id,
                        resolve_model)
+from .word_language import LABELS, label, supplement
 from .workspace import Workspace
 
 BATCH_CONTRACT_VERSION = 4
@@ -1056,11 +1057,11 @@ def _remap_notes(notes: dict, mapping: dict) -> dict:
 def _normalized(block: dict) -> str:
     if block["kind"] == "visual":
         return ""
-    if block.get("text") in {"Supplementary slide material.", "Integrazione dalle slide."}:
+    if block.get("text") in {words["supplement"] + "." for words in LABELS.values()}:
         return ""
     content = {key: block[key] for key in ("text", "items", "rows", "expression") if key in block}
     if "text" in content:
-        content["text"] = re.sub(r"^(?:Supplementary slide material: |Integrazione dalle slide: )", "", content["text"])
+        content["text"] = next((content["text"].removeprefix(start) for start in map(supplement, LABELS) if content["text"].startswith(start)), content["text"])
     text = json.dumps(content, ensure_ascii=False)
     return " ".join(re.sub(r"\[\[term:([^\]]+)\]\]|\*\*", lambda match: match.group(1) or "", text).casefold().split())
 
@@ -1082,7 +1083,7 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
             note=next(row['notes'] for row in normalized['lessons'] if row['lecture_id']==defect['lecture_id'])
             block=note['blocks'][int(defect['path'][7:-1])]
             attach_comments(note,[{'block_sha256':digest(block),'issue_code':'minor_editorial',
-                'reason':'Il riepilogo sembra in inglese anziché nella lingua italiana richiesta. Segnalazione locale; testo conservato senza riscrittura automatica.'}])
+                'reason':'Il riepilogo sembra in inglese anziché in italiano, come avevi chiesto. Il testo è rimasto com’era.'}])
         language_defects=[]
     if language_defects:
         first = language_defects[0]
@@ -1190,7 +1191,7 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
                     if not editorial_coverage and role!='reference' and not str(local_evidence[slide_id].get("content", "")).strip() and block["kind"] != "visual" and decisions.get(slide_id, {}).get("inspected") is not True:
                         degrade(WorkflowError("A textless slide explanation requires confirmed source image inspection"), 'slide_not_inspected', UNOPENED_SLIDE, block=block)
                     if use and use["role"] == "supplement" and block["kind"] == "paragraph" and not block.get("supplement_labelled"):
-                        prefix = "Integrazione dalle slide: " if plan["course"].get("languages", {}).get("notes") == "it" else "Supplementary slide material: "
+                        prefix = supplement(plan["course"].get("languages", {}).get("notes"))
                         block["text"] = prefix + block["text"]
                         block["supplement_labelled"] = True
             text = _normalized(block)
@@ -1247,7 +1248,7 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
             for index in positions:
                 block = notes["blocks"][index]
                 if block["kind"] == "paragraph" and not block.get("supplement_labelled"):
-                    prefix = "Integrazione dalle slide: " if plan["course"].get("languages", {}).get("notes") == "it" else "Supplementary slide material: "
+                    prefix = supplement(plan["course"].get("languages", {}).get("notes"))
                     if not block["text"].startswith(prefix):
                         block["text"] = prefix + block["text"]
                     block["supplement_labelled"] = True
@@ -1257,7 +1258,7 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
         # Anchors were validated above; placing a label immediately before its
         # first substantive block preserves their relative ordering.
         for index in sorted(supplement_labels, reverse=True):
-            text = "Integrazione dalle slide." if plan["course"].get("languages", {}).get("notes") == "it" else "Supplementary slide material."
+            text = label("supplement", plan["course"].get("languages", {}).get("notes")) + "."
             notes["blocks"].insert(index, {"kind": "paragraph", "text": text,
                                           "evidence_ids": supplement_labels[index], "coverage_role": "supplement",
                                           "supplement_labelled": True})

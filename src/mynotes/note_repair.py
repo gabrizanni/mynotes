@@ -491,5 +491,5 @@ def page_list(rows, most=6):
                 start = page
             last = page
         shown = ranges[:max(1, most // len(files))]
-        parts.append(f'{name} p. ' + ', '.join(shown) + (' e altre' if len(shown) < len(ranges) else ''))
+        parts.append(f'{name} p. ' + ', '.join(shown) + ('…' if len(shown) < len(ranges) else ''))
     return '; '.join(parts)

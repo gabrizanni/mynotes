@@ -145,7 +145,7 @@ def project(request, notes, *, access=None, preview_sheets=None, eligible_pages=
                 selected=risks(block,evidence,request.style,'standard',policy=5)
                 if 'source_uncertainty' in selected:
                     attach_comments(row['notes'],[{'block_sha256':digest(block),'issue_code':'source_uncertainty',
-                        'reason':'Le fonti collegate contengono un’incertezza pertinente. Standard esegue controlli locali, senza verifica semantica del modello.'}])
+                        'reason':'Qui la trascrizione è incerta: riascolta questo punto della registrazione prima di fidarti.'}])
     result['organization']=[{**c,'canonical_slide_id':rows.get(c['canonical_slide_id'],c['canonical_slide_id'])} for c in result['organization']]
     return result
 

@@ -19,7 +19,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import file_lock
+from . import file_lock, word_language
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 from docx import Document
@@ -35,6 +35,7 @@ from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .refusals import no_course
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
 from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, temporary_beside
+from .word_language import comment_in, label
 from .workspace import Workspace
 
 
@@ -61,7 +62,7 @@ class CourseWordUnreadable(CourseWordMissing):
 
 def word_renderer_hash() -> str:
     template = Path(str(files('mynotes').joinpath('resources/base-template.docx')))
-    return hashlib.sha256((file_sha256(Path(__file__)) + file_sha256(template)).encode()).hexdigest()
+    return hashlib.sha256((file_sha256(Path(__file__)) + file_sha256(Path(word_language.__file__)) + file_sha256(template)).encode()).hexdigest()
 
 
 _GREEK = {
@@ -428,7 +429,7 @@ def _slide_title(pack: dict[str, Any], identifier: str) -> str:
     return next((line for line in lines if 3 < len(line) <= 90 and re.search(r'[^\W\d_]{3}', line)), '')
 
 
-def _append_visual(document: Document, visual: dict[str, Any], decision: dict[str, Any], *, italian: bool = False) -> None:
+def _append_visual(document: Document, visual: dict[str, Any], decision: dict[str, Any], *, language: str = "en") -> None:
     image = Path(str(visual.get("image_path", ""))).expanduser()
     if not image.is_file():
         raise PublicationError(f"Selected visual is missing: {image}")
@@ -438,10 +439,10 @@ def _append_visual(document: Document, visual: dict[str, Any], decision: dict[st
     paragraph.add_run().add_picture(str(image), width=Inches(5.4))
     caption = document.add_paragraph(style="MyNotes Caption")
     caption.paragraph_format.keep_with_next = False
-    page = f", {'pagina' if italian else 'page'} {visual['page']}" if visual.get("page") is not None else ""
+    page = f", {label('page', language)} {visual['page']}" if visual.get("page") is not None else ""
     source_name = Path(str(visual.get("source_file") or image.name)).name
-    reason = decision.get('reason') or ('Figura del corso' if italian else 'Relevant course visual')
-    caption.add_run(f"{'Figura' if italian else 'Figure'} — {reason} ({source_name}{page})")
+    reason = decision.get('reason') or label('course_figure', language)
+    caption.add_run(f"{label('figure', language)} — {reason} ({source_name}{page})")
 
 
 def _append_rows(document: Document, rows: list[list[str]]) -> None:
@@ -797,22 +798,14 @@ def _set_numbered_item(paragraph: Any, number_id: int) -> None:
     numbering.append(level); numbering.append(number); properties.append(numbering)
 
 
-def _lesson_heading(lecture_id: str, title: str, *, italian: bool = False) -> str:
+def _lesson_heading(lecture_id: str, title: str, *, language: str = "en") -> str:
     match = re.search(r"-L0*(\d+)$", lecture_id, flags=re.IGNORECASE)
     if not match:
         return title.strip()
     lesson_number = int(match.group(1))
-    clean_title = re.sub(r"^\s*(?:lecture|lezione)\s+\d+\s*[:\-–—]\s*", "", title, flags=re.IGNORECASE).strip()
-    label = f"{'Lezione' if italian else 'Lecture'} {lesson_number}"
-    return f"{label}: {clean_title}" if clean_title else label
-
-
-def _recap_heading(italian: bool, recap_language: str) -> str:
-    """Name the recap's language only when it differs from the notes'."""
-    recap_italian = italian if recap_language == "same_as_notes" else recap_language == "it"
-    if recap_italian == italian:
-        return "Riepilogo" if italian else "Recap"
-    return "Riepilogo in italiano" if recap_italian else "Recap in English"
+    clean_title = re.sub(r"^\s*(?:lecture|lezione|cours|clase|vorlesung)\s+\d+\s*[:\-–—]\s*", "", title, flags=re.IGNORECASE).strip()
+    name = f"{label('lesson', language)} {lesson_number}"
+    return f"{name}{' : ' if word_language.language_of(language) == 'fr' else ': '}{clean_title}" if clean_title else name
 
 
 def _display_source_citations(text: str, evidence_ids: list[str]) -> str:
@@ -834,7 +827,6 @@ def _append_plain(document: Document, block: dict[str, Any]) -> None:
 
 def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, language: str = "en", recap_language: str = "it") -> None:
     """Shared native Word narrative renderer for lectures and standalone study guides."""
-    italian = language.lower().startswith("it")
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
     decisions = {str(item.get("evidence_id")): item for item in notes.get("visual_decisions", [])}
     blocks = notes.get("blocks") or []
@@ -848,7 +840,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 _append_text(document, block["text"], key_terms)  # The writer's own introduction.
                 document.paragraphs[-1].paragraph_format.keep_with_next = True
             if kind == "overview":
-                _heading(document, "Argomenti della lezione" if italian else "Lecture overview", 3)
+                _heading(document, label('overview', language), 3)
                 number_id = _new_numbered_list(document)
                 for item in block["items"]:
                     paragraph = document.add_paragraph(style="MyNotes List Number")
@@ -861,7 +853,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 _heading(document, block["text"], int(block["level"]))
             elif kind in {"paragraph", "recap"}:
                 if kind == "recap":
-                    _heading(document, _recap_heading(italian, recap_language), 3)
+                    _heading(document, word_language.recap_heading(language, recap_language), 3)
                 first_paragraph = len(document.paragraphs)
                 _append_text(document, block["text"], key_terms)
                 if kind == "recap":
@@ -875,7 +867,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                     _append_text(document, f"- {item}", key_terms)
             elif kind == "qa":
                 if not qa_heading_added:
-                    _heading(document, "Risposte alle mie domande" if italian else "Answers to my questions", 3)
+                    _heading(document, label('questions', language), 3)
                     qa_heading_added = True
                 question = document.add_paragraph(style="MyNotes Question")
                 question.paragraph_format.keep_with_next = True
@@ -898,7 +890,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 # The decision's reason is a note between the model and MyNotes, never a
                 # caption: without one, the title written on the slide says what it is.
                 _append_visual(document, visuals[identifier], {**decisions[identifier],
-                    'reason': block.get('text') or _slide_title(pack, identifier)}, italian=italian)
+                    'reason': block.get('text') or _slide_title(pack, identifier)}, language=language)
         for original_block in blocks:
             first_rendered_paragraph=len(document.paragraphs)
             rendered_before = len(document._body._element)
@@ -931,14 +923,13 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 paragraph=paragraphs[0]
                 anchor=paragraph.runs[0] if paragraph.runs else paragraph.add_run('')
                 for reason in comments:
-                    document.add_comment(runs=[anchor],text=str(reason),author='MyNotes',initials='MN')
+                    document.add_comment(runs=[anchor],text=comment_in(language, str(reason)),author='MyNotes',initials='MN')
 
 
 def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, page_break_before: bool = False, language: str = "en", recap_language: str = "it") -> None:
     lecture_id = notes["lecture_id"]
     _marker(document, f"MYNOTES START {lecture_id}", page_break_before=page_break_before)
-    italian = language.lower().startswith("it")
-    _heading(document, _lesson_heading(lecture_id, str(notes["title"]), italian=italian), 2)
+    _heading(document, _lesson_heading(lecture_id, str(notes["title"]), language=language), 2)
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
     decisions = {str(item.get("evidence_id")): item for item in notes.get("visual_decisions", [])}
     if notes.get("blocks"):
@@ -947,7 +938,7 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
         if notes.get("summary"):
             _append_text(document, notes["summary"])
         if notes.get("bullets"):
-            _heading(document, "Punti chiave" if italian else "Key takeaways", 3)
+            _heading(document, label('key_points', language), 3)
             for bullet in notes["bullets"]:
                 _append_text(document, f"- {bullet}")
         for section in notes.get("sections", []):
@@ -961,7 +952,7 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
         if notes.get("formula") and all(item.get("expression") != notes["formula"] for item in formulas):
             formulas.insert(0, {"label": "Formula", "expression": notes["formula"]})
         if formulas:
-            _heading(document, "Formule" if italian else "Formulas", 3)
+            _heading(document, label('formulas', language), 3)
             for item in formulas:
                 if item.get("label"):
                     _append_text(document, str(item["label"]))
@@ -971,7 +962,7 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
                 visual = visuals.get(identifier)
                 if not visual:
                     raise PublicationError("Selected visual does not exist in the source pack")
-                _append_visual(document, visual, decision, italian=italian)
+                _append_visual(document, visual, decision, language=language)
     _marker(document, f"MYNOTES END {lecture_id}")
 
 
