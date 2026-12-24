@@ -6,6 +6,13 @@ export const common = {
   back: "Back",
   continue: "Continue",
   retry: "Try again",
+  unsaved: {
+    title: "Save before you go?",
+    body: "You changed something on this page and it isn't saved yet.",
+    stay: "Stay here",
+    discard: "Leave without saving",
+    save: "Save and leave",
+  },
   dismiss: "Dismiss",
   open: "Open",
   more: "More",

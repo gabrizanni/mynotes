@@ -1,6 +1,7 @@
 import { KeyRound, RefreshCw, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Card, Segmented, Select, StatusChip, Toggle } from "../../components";
 import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
@@ -162,6 +163,7 @@ export function AssistantSection() {
     const result = await actions.settings.saveModels({ default: { ...draft.main }, notes: draft.separate ? { ...draft.notes } : null, language: lang });
     setBusy(null);
     actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: t.settings.saveFailed, tone: "danger" });
+    return result.ok;
   };
 
   const readAt = backendDate(mainCatalog?.value?.fetched_at);
@@ -174,6 +176,7 @@ export function AssistantSection() {
 
   return (
     <div className={styles.stack}>
+      <UnsavedChanges dirty={dirty} onSave={save} />
       <Card>
         <div className={styles.cardStack}>
           <div className={styles.statusLine}>

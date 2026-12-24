@@ -2,6 +2,7 @@ import { CircleCheck, ClipboardCopy, FileCheck, FolderOpen, RotateCw } from "luc
 import { useEffect, useState } from "react";
 
 import { version } from "../../../package.json";
+import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Card, Icon, List, ListRow, Segmented, StatusChip, TextArea } from "../../components";
 import type { ThemePreference } from "../../design/theme";
 import { useI18n } from "../../i18n";
@@ -108,17 +109,20 @@ export function ProfileSection() {
   const save = async () => {
     if (!text.trim()) {
       setError(p.empty);
-      return;
+      return false;
     }
     setError(null);
     setBusy(true);
     const result = await actions.settings.saveProfile(text.trim());
+    if (result.ok) await actions.config.refresh();
     setBusy(false);
     actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: t.settings.saveFailed, tone: "danger" });
+    return result.ok;
   };
 
   return (
     <div className={styles.stack}>
+      <UnsavedChanges dirty={text.trim() !== saved.trim()} onSave={save} />
       <Card>
         <div className={styles.cardStack}>
           <TextArea label={p.background} hint={p.backgroundHint} placeholder={p.placeholder} value={text} rows={5} maxLength={2000} error={error ?? undefined} onChange={(event) => setText(event.target.value)} />

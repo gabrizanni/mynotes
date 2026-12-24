@@ -8,6 +8,13 @@ export const common: Messages["common"] = {
   back: "Indietro",
   continue: "Continua",
   retry: "Riprova",
+  unsaved: {
+    title: "Vuoi salvare prima di uscire?",
+    body: "Hai cambiato qualcosa in questa pagina e non è ancora salvato.",
+    stay: "Resta qui",
+    discard: "Esci senza salvare",
+    save: "Salva ed esci",
+  },
   dismiss: "Ignora",
   open: "Apri",
   more: "Altro",

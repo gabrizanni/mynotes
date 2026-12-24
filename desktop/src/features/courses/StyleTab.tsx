@@ -1,6 +1,7 @@
 import { FileText, Image as ImageIcon, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Card, Dialog, Icon, Segmented, Select, Stepper, Toggle } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
@@ -42,8 +43,10 @@ export function StyleTab({ code }: { code: string }) {
       await rpc.call("style.edit", { course: code, style: changes });
       shown.reload();
       actions.ui.toast({ message: s.saved, tone: "success" });
+      return true;
     } catch {
       actions.ui.toast({ message: s.saveError, tone: "danger" });
+      return false;
     } finally {
       setBusy(null);
     }
@@ -80,6 +83,7 @@ export function StyleTab({ code }: { code: string }) {
 
   return (
     <div className={styles.styleGrid}>
+      <UnsavedChanges dirty={dirty} onSave={save} />
       <div className={styles.form}>
         <p className={styles.bodyText}>{s.intro}</p>
         <Segmented

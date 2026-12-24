@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 
+import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Select, TagInput, TextArea, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import { saveCourse } from "../../rpc/courses";
@@ -49,11 +50,10 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
     context: p.context,
   };
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async (): Promise<boolean> => {
     if (error) {
       setShowError(true);
-      return;
+      return false;
     }
     setBusy(true);
     try {
@@ -63,11 +63,17 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
       if (result === "saved") setForm((current) => ({ ...current, base: draft, clashes: [] }));
       await actions.config.refresh();
       if (result === "saved") actions.ui.toast({ message: p.saved, tone: "success" });
+      return result === "saved";
     } catch {
       actions.ui.toast({ message: p.saveError, tone: "danger" });
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void save();
   };
 
   const useOther = () => {
@@ -76,7 +82,8 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   };
 
   return (
-    <form className={styles.form} onSubmit={(event) => void submit(event)} noValidate aria-label={`${t.courses.tabs.profile} · ${code}`}>
+    <form className={styles.form} onSubmit={submit} noValidate aria-label={`${t.courses.tabs.profile} · ${code}`}>
+      <UnsavedChanges dirty={dirty} onSave={save} />
       <p className={styles.bodyText}>{p.intro}</p>
       <TextField label={p.name} required value={draft.name} error={showError && error === "nameRequired" ? p.nameError : undefined} onChange={(event) => set("name", event.target.value)} />
       <div className={styles.formRow}>
