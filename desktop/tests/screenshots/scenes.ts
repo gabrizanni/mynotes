@@ -75,7 +75,7 @@ export const WORKSPACE_SCENES: Scene[] = [
     time: "2026-11-26T09:42:00Z",
     act: async (page) => {
       const chooser = page.waitForEvent("filechooser");
-      await page.getByRole("button", { name: /^(Import audio|Importa audio)$/ }).click();
+      await page.getByRole("button", { name: /^(Import audio or text|Importa audio o testi)$/ }).click();
       const files = ["Statistics 17 Nov.m4a", "Statistics review session.mp3", "STAT-L06 copy.m4a"];
       await (await chooser).setFiles(files.map((name) => ({ name, mimeType: "audio/mp4", buffer: Buffer.from("demo") })));
       await page.getByRole("dialog").getByRole("combobox").first().waitFor();

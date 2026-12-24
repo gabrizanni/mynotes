@@ -14,7 +14,7 @@ import styles from "./Lesson.module.css";
 
 type Open = "edit" | "recording" | "remove" | null;
 
-/** The ⋯ menu of the lesson header and its dialogs (Edit, Link recording, Remove). */
+/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Remove). */
 export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const { t } = useI18n();
   const m = t.lesson.menu;

@@ -16,7 +16,7 @@ export const palette = {
   settingsSection: (section: string) => `Settings · ${section}`,
   recordNow: "Record now",
   stopRecording: "Stop recording",
-  importAudio: "Import audio",
+  importAudio: "Import audio or text",
   scheduleLesson: "Schedule lesson",
   openCourseNotes: (course: string) => `Open course notes · ${course}`,
   undoLastUpdate: "Undo last update…",

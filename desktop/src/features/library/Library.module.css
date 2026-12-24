@@ -262,6 +262,21 @@
   min-width: 0;
 }
 
+.importPlace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.importTaken {
+  grid-column: 2 / -1;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  font: var(--text-small);
+}
+
 .formError {
   font: var(--text-small);
   color: var(--color-danger);

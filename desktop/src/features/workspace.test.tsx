@@ -82,7 +82,7 @@ describe("Library", () => {
 
   it("filters to Needs a course and shows the details with Choose a course", async () => {
     const { user } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />);
-    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Import audio"]);
+    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Import audio or text"]);
     await user.click(screen.getByRole("button", { name: /Needs a course/, pressed: false }));
     const rows = screen.getAllByRole("listitem").filter((item) => item.closest("ul")?.getAttribute("role") === "list");
     expect(rows.some((row) => row.textContent?.includes("Recording 19 Nov 14:02"))).toBe(true);

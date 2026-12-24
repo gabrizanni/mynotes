@@ -8,11 +8,13 @@ import { useI18n } from "../../i18n";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import type { Route } from "../../state/routes";
+import { courseList } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
 import { deriveLibrary, followItem, type LibraryItem } from "./model";
+import { TRANSCRIPT_EXTENSIONS } from "./transcripts";
 import { useAudioExtensions } from "./useAudioExtensions";
 import { usePathDrop } from "./usePathDrop";
 import styles from "./Library.module.css";
@@ -24,7 +26,6 @@ const select = (state: AppState) => ({
   config: state.config.config,
   jobsById: state.jobs.byId,
   jobOrder: state.jobs.order,
-  courses: state.capture.dashboard?.courses ?? state.config.config?.courses ?? null,
 });
 
 /** The split view needs room for both columns (UX-SPEC §1: split at ≥ 1100 px). */
@@ -50,13 +51,13 @@ function rowChip(item: LibraryItem) {
   return <StatusChip kind="transcription" status={item.transcription} />;
 }
 
-/** Library (UX-SPEC §3): search, filters, list and details, drag audio anywhere to import. */
+/** Library (UX-SPEC §3): search, filters, list and details, drag files anywhere to import. */
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
-  const { library, load, dashboard, config, jobsById, jobOrder, courses: rawCourses } = useAppState(select, shallowEqual);
+  const { library, load, dashboard, config, jobsById, jobOrder } = useAppState(select, shallowEqual);
   const jobs = useMemo(() => jobOrder.flatMap((id) => jobsById[id] ?? []), [jobOrder, jobsById]);
-  const courses = useMemo(() => rawCourses ?? [], [rawCourses]);
+  const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
   const wide = useWide();
   const now = useNow();
 
@@ -98,7 +99,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
       return;
     }
     try {
-      startImport(await pickFiles({ title: t.library.importAudio, multiple: true, extensions }));
+      startImport(await pickFiles({ title: t.library.importAudio, multiple: true, extensions: [...extensions, ...TRANSCRIPT_EXTENSIONS] }));
     } catch {
       actions.ui.toast({ message: t.common.chooseError, tone: "danger" });
     }
@@ -133,7 +134,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
           <input
             ref={fileInput}
             type="file"
-            accept="audio/*"
+            accept={["audio/*", ...TRANSCRIPT_EXTENSIONS.map((extension) => `.${extension}`)].join(",")}
             multiple
             hidden
             data-testid="library-file-input"

@@ -19,7 +19,7 @@ export const palette: Messages["palette"] = {
   settingsSection: (section: string) => `Impostazioni · ${section}`,
   recordNow: "Registra ora",
   stopRecording: "Ferma la registrazione",
-  importAudio: "Importa audio",
+  importAudio: "Importa audio o testi",
   scheduleLesson: "Programma una lezione",
   openCourseNotes: (course: string) => `Apri la dispensa · ${course}`,
   undoLastUpdate: "Annulla l'ultimo aggiornamento…",

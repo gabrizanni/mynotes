@@ -212,7 +212,7 @@ describe("what the page shows for the files a lesson has", () => {
     await openEdited("STAT-L07", away(["relink"]));
     expect(screen.getByRole("region", { name: "The audio file is missing" }).textContent).toMatch(/STAT-L07\.m4a/);
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
-    expect(screen.getByText("Or add the recording again")).toBeTruthy();
+    expect(screen.getByText("Or add the recording again, or its text")).toBeTruthy();
   });
 });
 
@@ -413,7 +413,7 @@ describe("Remove and menu", () => {
   it("offers only what works: no TXT, and no edit for a lesson only the calendar knows", async () => {
     const { user } = await openLesson("STAT-L08", "default");
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Link recording"]);
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Add audio or transcript"]);
   });
 });
 
@@ -488,7 +488,7 @@ describe("a lesson written from a text file", () => {
     const { app, user } = await open();
     expect(within(screen.getByRole("list", { name: "Lesson status" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Notes ready"]);
     expect(screen.getByText("The notes of this lesson are in the course Word.")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/Missed|Scheduled|No recording|Not transcribed|Add this lesson's recording/);
+    expect(document.body.textContent).not.toMatch(/Missed|Scheduled|No recording|Not transcribed|Add its recording/);
     expect(screen.queryByRole("button", { name: /Generate/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("STAT.docx")]));
@@ -497,7 +497,7 @@ describe("a lesson written from a text file", () => {
   it("can still be given its recording", async () => {
     const { user } = await open();
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
-    expect(screen.getByRole("menuitem", { name: "Link recording" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "Add audio or transcript" })).toBeTruthy();
   });
 });
 

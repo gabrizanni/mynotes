@@ -1,17 +1,18 @@
 import { useState } from "react";
 
 import { Banner, Button } from "../../components";
-import { useT } from "../../i18n";
+import { useI18n } from "../../i18n";
 import type { LibraryLesson } from "../../rpc";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import { fileName } from "../courses/model";
-import { audioPaths, audioRefusal } from "../library/model";
+import { audioRefusal } from "../library/model";
 import { PathDropZone } from "../library/PathDropZone";
+import { lessonFileKind, takenWords, TRANSCRIPT_EXTENSIONS } from "../library/transcripts";
 import { useAudioExtensions } from "../library/useAudioExtensions";
 import { courseNameOf, type LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
 
-type Step = { kind: "choose" } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean };
+type Step = { kind: "choose" } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean } | { kind: "taken"; name: string; path: string; words: string };
 
 export interface LinkRecordingProps {
   lesson: LessonDetail;
@@ -20,9 +21,9 @@ export interface LinkRecordingProps {
   onLinked?: () => void;
 }
 
-/** Adds an audio file to this lesson: the empty lesson's drop zone and the "Link recording" dialog. */
+/** Adds an audio file or a transcript to this lesson: the empty lesson's drop zone and the dialog of the ⋯ menu. */
 export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingProps) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const l = t.lesson.link;
   const actions = useActions();
   const extensions = useAudioExtensions();
@@ -36,10 +37,36 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     onLinked?.();
   };
 
+  /** `replace`: the student wants this text in place of what the lesson has. */
+  const addText = async (path: string, name: string, replace = false) => {
+    setError(null);
+    if (!lesson.courseCode || !lesson.number) {
+      setError(l.textNeedsNumber);
+      return;
+    }
+    setStep({ kind: "copying", name });
+    const result = await actions.library.importTranscript({ path, course: lesson.courseCode, lesson: lesson.number, ...(replace ? { replace } : {}) });
+    if (result.ok && result.value.kind === "taken") {
+      setStep({ kind: "taken", name, path, words: takenWords(t, lang, result.value, lesson.number) });
+      return;
+    }
+    if (result.ok && result.value.kind !== "refused") {
+      done(result.value.kind === "already" ? l.already(name) : l.textAdded(name));
+      return;
+    }
+    setStep({ kind: "choose" });
+    if (!result.ok) setError(l.textError);
+    else if (result.value.kind === "refused") setError(l.refused(name, lang === "it" ? result.value.message : t.library.transcript.unreadable));
+  };
+
   const link = async (paths: string[]) => {
-    const [path] = audioPaths(paths, extensions);
+    const path = paths.find((candidate) => lessonFileKind(candidate, extensions) !== null);
     if (!path) {
       setError(l.notAudio);
+      return;
+    }
+    if (lessonFileKind(path, extensions) === "transcript") {
+      await addText(path, fileName(path) ?? path);
       return;
     }
     const name = fileName(path) ?? path;
@@ -71,7 +98,7 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
 
   return (
     <div className={styles.dialogFields}>
-      {step.kind === "choose" && <PathDropZone title={title} body={body} extensions={extensions} onPaths={(paths) => void link(paths)} />}
+      {step.kind === "choose" && <PathDropZone title={title} body={body} extensions={[...extensions, ...TRANSCRIPT_EXTENSIONS]} onPaths={(paths) => void link(paths)} />}
       {step.kind === "copying" && (
         <div className={styles.muted} role="status" aria-busy="true">
           <p>{l.copying(step.name)}</p>
@@ -92,6 +119,19 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
             </Button>
             <Button variant="soft" loading={step.moving} onClick={() => void move(step)}>
               {l.move}
+            </Button>
+          </div>
+        </>
+      )}
+      {step.kind === "taken" && (
+        <>
+          <p>{step.words}</p>
+          <div className={styles.stateActions}>
+            <Button variant="ghost" onClick={() => setStep({ kind: "choose" })}>
+              {t.common.cancel}
+            </Button>
+            <Button variant="soft" onClick={() => void addText(step.path, step.name, true)}>
+              {t.library.transcript.useThis}
             </Button>
           </div>
         </>

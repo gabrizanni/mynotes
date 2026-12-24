@@ -61,7 +61,7 @@ const PENDING_METHODS: readonly MethodName[] = [];
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.editLesson", "library.associate", "library.download", "library.finish"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -465,7 +465,10 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(finished).toMatchObject({ state: "FAILED", error: { code: RpcCode.CliError } });
       expect((finished?.error as { message?: string } | undefined)?.message).toMatch(/^No provider is selected/);
       const { data } = await rpc.call("library.transcript", { lectureId });
-      expect(data).toMatchObject({ path, text: "Lesson two, from a text file.\n" });
+      expect(data.text).toBe("Lesson two, from a text file.\n");
+      // The library keeps a copy of its own; the student's file is where it was.
+      expect(data.path).toMatch(/Trascrizioni/);
+      expect(existsSync(path)).toBe(true);
     }, 120_000);
 
     it("lesson.process: regenerate reaches the notes step; resume with regenerate is refused", async () => {
@@ -693,6 +696,25 @@ describe("mynotes serve contract (protocol 1)", () => {
       ]);
     }, 60_000);
 
+    it("library.importTranscript: a second text for a lesson waits for the student, and an empty file is refused in words", async () => {
+      const [first, second, empty] = [incoming("Lezione 31.md"), incoming("altra.srt"), incoming("vuoto.txt")];
+      writeFileSync(first, "# Scorte\n\nLa scorta di sicurezza copre la domanda incerta.");
+      writeFileSync(second, "1\n00:00:01,000 --> 00:00:04,000\nUn testo diverso.\n");
+      writeFileSync(empty, "");
+      const add = (path: string, change: object = {}) => app.actions.library.importTranscript({ path, course: courseCode, lesson: 31, ...change });
+      const texts = () => app.store.getState().library.library?.lessons?.find((row) => row.course === courseCode && row.number === 31 && !row.hidden)?.transcript_ids.length;
+
+      expect(await add(first)).toEqual({ ok: true, value: { kind: "added" } });
+      expect(texts()).toBe(1);
+      expect(await add(first)).toEqual({ ok: true, value: { kind: "already" } });
+      expect(await add(second)).toEqual({ ok: true, value: { kind: "taken", written: false, message: expect.stringMatching(/^La lezione 31 ha già una trascrizione, «Lezione 31»\. Non ho aggiunto nulla/) as string } });
+      expect(await add(empty)).toMatchObject({ ok: true, value: { kind: "refused" } });
+      expect(texts()).toBe(1);
+      expect(await add(second, { replace: true })).toEqual({ ok: true, value: { kind: "added" } });
+      expect(texts()).toBe(2);
+      expect(existsSync(first) && existsSync(second)).toBe(true);
+    });
+
     it("course.link: links nothing until the notebook is chosen, then links that one", async () => {
       const path = join(fixture.root, "course folder");
       mkdirSync(path);
@@ -747,11 +769,11 @@ describe("mynotes serve contract (protocol 1)", () => {
     };
     const tableRow = (id: string | null) => courseLessons(code, { library: app.store.getState().library.library, dashboard: null, queue: null, config: null, backups: [], jobs: [], now: new Date() }).find((row) => row.id === id);
 
-    it("shows a transcribed lesson as transcribed, though no transcript is listed", async () => {
+    it("shows a transcribed lesson as transcribed, though no folder was chosen", async () => {
       const detail = await lesson(`${code}-L05`);
       const { library } = app.store.getState().library;
-      expect(library).toMatchObject({ folder_configured: false, transcripts: [] });
-      expect(library?.lessons?.[0]?.transcript_ids).toEqual([]);
+      expect(library).toMatchObject({ folder_configured: false, transcripts: [{ lecture_id: `${code}-L05` }] });
+      expect(library?.lessons?.[0]?.transcript_ids).toHaveLength(1);
       expect(detail).toMatchObject({ state: "ready", notesBlock: null, transcriptSource: { lectureId: `${code}-L05` }, chips: { transcript: { status: "COMPLETED" } } });
       expect(tableRow(detail.registryId)?.notesNeed).toBeNull();
       if (!detail.transcriptSource) throw new Error("nothing to read");
