@@ -179,6 +179,8 @@ export const queueStatusSchema = z.looseObject({
   ui_open: z.boolean(),
   jobs: z.array(queueJobSchema),
   wait_reason: optStr,
+  /** Why nothing starts: `PAUSED`, `WINDOW_CLOSED`, `BUSY`, `AUDIO_NOT_HERE`, `MEMORY`, `DISK_FULL`, `ENGINE_MISSING`. */
+  wait_code: optStr,
   activity_counts: z.record(str, z.number()).optional(),
   history_events: z.array(z.looseObject({ id: str })).optional(),
 });
@@ -204,6 +206,10 @@ export const libraryRecordingSchema = z.looseObject({
   /** The name the file had; the copy MyNotes keeps can carry a code (rpc/lessons.ts `recordingFile`). */
   original_name: optStr,
   archive_status: optStr,
+  /** The student left it out of the lesson. */
+  source_excluded: optBool,
+  /** The one its lesson uses, when it has several. */
+  source_selected: optBool,
   /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
   actions: z.array(str).optional(),
   warnings: recordingNotes,
@@ -220,6 +226,8 @@ export const libraryTranscriptSchema = z.looseObject({
   recording_id: optStr,
   lecture_id: optStr,
   created_at: str,
+  /** Made by joining others: their titles, in order. */
+  parts_titles: z.array(str).optional(),
 });
 
 /**
@@ -267,6 +275,8 @@ export const libraryLessonSchema = z.looseObject({
   revision_required: z.boolean(),
   /** `event:…`, `audio:…` and, after a new number, `lesson:STAT-L07` for the one it had. */
   aliases: z.array(str).optional(),
+  /** The text the student chose among several; absent when nobody had to. */
+  preferred_transcript: optStr,
   /** The number its files were made for, while `revision_required`. */
   review_original: optNum,
   /**
@@ -284,6 +294,10 @@ export const libraryLessonSchema = z.looseObject({
   notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
   /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
   notes_to_check: optBool,
+  /** Marked as cancelled, here or elsewhere: the engine neither records nor transcribes it. Absent when it never was. */
+  cancelled: optBool,
+  /** It had a recording whose file is gone: that one is in `recording_ids`, and no longer in `recordings`. */
+  audio_missing: optBool,
 });
 
 export const librarySchema = z.looseObject({
@@ -710,10 +724,17 @@ export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), dat
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
-  z.strictObject({ action: z.enum(["hide", "restore", "inventory"]), id: str }),
+  /** `uncancelled`, `recorded`: the lesson takes place, or has an audio, after all. */
+  z.strictObject({ action: z.enum(["hide", "restore", "inventory", "uncancelled", "recorded"]), id: str }),
   /** `files`: exactly what `inventory` lists. The app only deletes a lesson that has none. */
   z.strictObject({ action: z.literal("delete"), id: str, files: z.array(str) }),
-  z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),
+  /** `target: null` takes it out of its lesson. The preview says which transcripts follow it. */
+  z.strictObject({ action: z.literal("move-audio"), recording: str, target: str.nullable(), preview: z.literal(true).optional(), token: str.optional() }),
+  z.strictObject({ action: z.literal("prefer-transcript"), id: str, transcript: str }),
+  /** Only a text without an audio of its own: the others follow theirs. */
+  z.strictObject({ action: z.literal("move-transcript"), id: str, transcript: str, target: str }),
+  /** One text from several, in this order; they stay in the collection. */
+  z.strictObject({ action: z.literal("join-transcripts"), id: str, transcripts: z.array(str).min(2) }),
   /** Confirms the lesson's files after a new number (`revision_required`), by one of its own. */
   z
     .strictObject({ action: z.literal("review-sources"), id: str, transcript: str.optional(), recording: str.optional() })
@@ -733,6 +754,10 @@ export const lessonEditResultSchema = z.looseObject({
   renames: z.array(lessonRenameSchema).optional(),
   files: z.array(str).optional(),
   conflicts: z.array(libraryLessonSchema).optional(),
+  /** `move-audio`, preview: the titles of the texts that follow the audio. */
+  transcripts: z.array(str).optional(),
+  /** `join-transcripts`: the titles, in the order of the joined text. */
+  parts: z.array(str).optional(),
 });
 
 /**
@@ -1074,8 +1099,13 @@ export const methods = {
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** Job lane: brings a recording that is only in the cloud onto this computer. */
   "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },
+  /** The file of this recording is at `path` now. The engine takes only the same audio, in the folder of the recordings. */
+  "library.relink": { params: z.object({ recordingId: str, path: str }), result: cli(okSchema) },
   /** `prefer-audio`: use this recording for the lesson's transcription. */
   "library.preferAudio": { params: z.object({ recordingId: str }), result: cli(okSchema) },
+  /** Left out of its lesson, or back in it: the file stays where it is. */
+  "library.excludeAudio": { params: z.object({ recordingId: str }), result: cli(okSchema) },
+  "library.restoreAudio": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   "library.editLesson": { params: z.object({ edit: lessonEditSchema }), result: cli(lessonEditResultSchema) },
   /** The transcript text of one lesson or recording; the server picks the file, never the app. */
   "library.transcript": {

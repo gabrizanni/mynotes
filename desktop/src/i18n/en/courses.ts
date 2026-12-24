@@ -148,6 +148,7 @@ export const courses = {
     saved: "Style saved. The next notes use it.",
     saveError: "The style couldn't be saved. Try again.",
     sample: "Open sample in Word",
+    saveAndSample: "Save and open sample in Word",
     sampleError: "The sample couldn't be built. Try again.",
     reset: "Reset to defaults",
     resetTitle: "Reset this course's style?",

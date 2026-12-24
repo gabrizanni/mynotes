@@ -184,9 +184,11 @@ Export/archive failures can be retried without running speech recognition again.
 Sleep/termination closes the current segment and preserves the attempt. A wake
 within the window resumes the latest interrupted attempt with the same times; the result
 is marked partial because of its gap. A recorder that stops mid-lesson (headphones
-unplugged, device changed) or does not start is retried, on macOS and Linux, until the
-lesson ends and continues in the same attempt; a microphone permission that was refused is retried when it is
-granted. Startup reconciles stale in-progress state.
+unplugged, device changed) or does not start is retried until the lesson ends and continues
+in the same attempt; a microphone permission that was refused is retried when it is granted.
+This is for scheduled lessons: a recording started by hand is not retried, and what it holds is
+saved when its time ends. On Windows a lesson that the student stopped does not start again by
+itself, not even when its export fails. Startup reconciles stale in-progress state.
 Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
 Missing/corrupt segments fail the export of a recording reported as complete. In an
@@ -337,3 +339,9 @@ uv run python scripts/build_capture.py --native-only
 macOS may ask for the microphone again after an update. `MYNOTES_CAPTURE_APP` selects a development
 bundle and `MYNOTES_CAPTURE_HOME` isolates its files, but not the macOS login service: there is one
 per user, and launchd starts it without that variable.
+
+The Windows recorder has a check that needs no microphone and also runs on a Mac with the .NET SDK:
+
+```sh
+dotnet run --project windows/capture/tests/MyNotes.Capture.Tests.csproj
+```

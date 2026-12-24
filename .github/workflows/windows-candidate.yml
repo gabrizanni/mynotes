@@ -74,6 +74,9 @@ jobs:
       - name: Test the desktop bridge
         run: dotnet run --project windows/desktop/tests/MyNotes.Desktop.BridgeTests.csproj --configuration Release
 
+      - name: Test the recorder without a microphone
+        run: dotnet run --project windows/capture/tests/MyNotes.Capture.Tests.csproj --configuration Release
+
       - name: Install checked Inno Setup compiler
         shell: pwsh
         run: |

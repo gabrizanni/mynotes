@@ -156,7 +156,7 @@ def test_queue_recovery_is_explicit_and_single_admission(tmp_path,monkeypatch):
     with q.database(ws) as c:c.execute("UPDATE jobs SET status='NEEDS_REVIEW' WHERE id=?",(job['id'],))
     assert 'recover' in q.status(ws)['jobs'][0]['actions'] and 'recover' in q.library(ws)[0]['actions']
     q.change_job(ws,job['id'],'recover')
-    with pytest.raises(ValueError,match='Attendi'):q.change_job(ws,job['id'],'recover')
+    with pytest.raises(ValueError,match='aspetta'):q.change_job(ws,job['id'],'recover')
     with q.database(ws) as c:c.execute("UPDATE jobs SET status='RUNNING',pid=? WHERE id=?",(os.getpid(),job['id']))
     result=q.run_job(ws,job['id'])
     assert result['status']=='COMPLETED' and primary.calls==0 and secondary.calls==1

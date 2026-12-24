@@ -368,6 +368,11 @@ context, not a source: writing lesson 2 again leaves lesson 3 as it is.
 - **A lesson without a text** does not stop the others. It is in
   `lessons_needing_preparation`, with the fields below, and in `warnings` with the
   code `not_ready`. When no lesson can be written `status` is `NEEDS_TRANSCRIPT`.
+  So is, when the request goes on, a lesson that the student removed meanwhile, or
+  whose text is of another lesson now: nothing is paid for it.
+- **Going on with other choices.** `notes.run {course, resume, provider, instructions, ...}`
+  uses them for all the lessons still to write. If the lesson that stopped has its
+  answer already, `EARLIER_ANSWER` asks first.
 - **Courses that ask for approval.** `status` is `AWAITING_APPROVAL` once, at the end,
   and `publication.candidate` has all the lessons of the request. If it stops
   halfway, `publication` is the candidate with those written so far.
@@ -577,7 +582,7 @@ of the calendar is never in it.
 
 | `suggestedAction` | `code` |
 | --- | --- |
-| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT` |
+| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT`, `APP_ONLY` |
 | `use_ical` | `GOOGLE_MULTIPLE_CALENDARS`, `GOOGLE_LINK_UNSUPPORTED`, `WEBPAGE_NOT_CALENDAR`, `ACCESS_DENIED`, `INVALID_CALENDAR` |
 | `use_private_ical` | `GOOGLE_FEED_UNAVAILABLE` |
 | `retry` | `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` (`retryable: true`) |
@@ -861,7 +866,12 @@ that lease every 5 s with a new session UUID (the 15 s lease the native apps
 renew with `transcription-queue heartbeat`). A queue runner is started only
 when the queue has queued, running or cancelling jobs (or a recorded memory
 hold to re-check) and no runner holds `runner.lock`, so an idle open window
-starts no process. `session.close`
+starts no process. `queue.status` says why nothing starts in `wait_reason`
+(Italian) and `wait_code`: `PAUSED`, `WINDOW_CLOSED`, `BUSY`, `AUDIO_NOT_HERE`,
+or, for the whole queue, `MEMORY`, `DISK_FULL` and `ENGINE_MISSING`: with these
+three the recordings stay queued, and the queue goes on by itself when the
+obstacle is gone. A transcription cut by a shutdown or a killed process goes back
+in the queue once; the second time it is `INTERRUPTED`. `session.close`
 marks the window closed, which stops new queue jobs; send it when the window
 closes to the tray, unless the user chose background transcription
 (`release: false` only stops renewing). If the server dies, the lease lapses

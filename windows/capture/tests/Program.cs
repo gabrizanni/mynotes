@@ -1,0 +1,295 @@
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using MyNotes.Capture;
+
+// The worker starts its own Python for the export: this program answers in its place,
+// joining the staged segments, so that the real session files and renames are exercised.
+if (args is ["-I", "-X", "utf8", "-m", "mynotes.capture_windows", "export", "--workspace", var root, "--session", var id])
+{
+    if (File.Exists(Path.Combine(root, "export-fails")))
+        return 1;
+    var receipt = CaptureJson.Read<CaptureSession>(Path.Combine(root, "state", "capture", "sessions", id + ".json"));
+    var staged = Directory.GetFiles(receipt.Directory, "*.wav").Order(StringComparer.Ordinal).ToArray();
+    File.WriteAllText(receipt.ExportTemporaryPath!, string.Concat(staged.Select(path => File.ReadAllText(path).Trim())));
+    Console.WriteLine(staged.Length);
+    return 0;
+}
+
+// Headphones unplugged mid-lesson: the same attempt goes on, and one file holds both halves.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Lose("first half");
+    MicrophoneRecording.Missing = true;
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is null && lab.Title == "Recording failed", "A lost microphone is reported, not shown as recording.");
+    await lab.Tick(4);
+    Check(MicrophoneRecording.Attempts == 1, "The first retry waits five seconds.");
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Attempts == 2 && lab.Title == "Recording failed", "The first retry finds no microphone yet.");
+    MicrophoneRecording.Missing = false;
+    await lab.Tick(29);
+    Check(MicrophoneRecording.Attempts == 2, "After a failed start the next retry waits thirty seconds.");
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is not null && lab.Title == "Recording", "The lesson goes on when the microphone is back.");
+    MicrophoneRecording.Live!.Write("second half");
+    await lab.FinishLesson();
+    Check(lab.Session is { Status: "PARTIAL", Partial: true } && lab.Audio == "first half|second half|", "One partial file holds both halves.");
+}
+
+// The audio library throws on its own thread when the device is gone: the recorder survives and goes on.
+Worker? watched = null;
+ExceptionHandling.SetUnhandledExceptionHandler(error => watched?.MicrophoneFailed(error) == true);
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    watched = lab.Worker;
+    MicrophoneRecording.Live!.Write("before");
+    var audio = new Thread(() => throw new COMException("The audio device was disconnected", unchecked((int)0x88890004)));
+    audio.Start();
+    audio.Join();
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is null && lab.Title == "Recording failed", "The loss is noticed.");
+    await lab.Tick(5);
+    MicrophoneRecording.Live!.Write("after");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|after|", "The lesson goes on after the library failed.");
+    watched = null;
+}
+
+// A microphone that keeps dying is retried slowly, always in the same attempt.
+using (var lab = new Lab())
+{
+    for (var second = 0; second <= 125; second++)
+    {
+        await lab.Tick(second == 0 ? 0 : 1);
+        MicrophoneRecording.Live?.Lose("x");
+    }
+    // Started at once, then again at 6, 37, 68 and 99 s.
+    Check(MicrophoneRecording.Attempts == 5, $"A failing microphone is not hammered ({MicrophoneRecording.Attempts} attempts).");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "x|x|x|x|x|", "Every attempt ends in the one file.");
+}
+
+// No microphone at the start: retries do not pile up, and what comes later is recorded.
+using (var lab = new Lab())
+{
+    MicrophoneRecording.Missing = true;
+    for (var retry = 0; retry < 3; retry++)
+        await lab.Tick(30);
+    Check(MicrophoneRecording.Attempts == 3 && lab.Session.Status == "FAILED", "Failed starts share one attempt.");
+    MicrophoneRecording.Missing = false;
+    await lab.Tick(30);
+    MicrophoneRecording.Live!.Write("late");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "late|", "A late start is saved and marked partial.");
+}
+
+// The student stops: nothing starts again by itself, even when the export or the microphone fails.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("stopped");
+    File.WriteAllText(lab.ExportFails, "");
+    lab.Request("stop");
+    await lab.Settle();
+    Check(lab.Session.Status == "FAILED", "The export failed.");
+    await lab.Tick(60);
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 1, "A failed export does not restart a lesson that the student stopped.");
+    File.Delete(lab.ExportFails);
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "Its audio is recovered when the lesson ends.");
+}
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("stopped");
+    MicrophoneRecording.Live!.StopError = new COMException("device lost");
+    lab.Request("stop");
+    await lab.Tick(1);
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "INTERRUPTED", "An error while stopping does not restart the lesson.");
+    lab.Request("start");
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is not null, "The student can start it again.");
+    MicrophoneRecording.Live!.Lose("again");
+    await lab.Tick(1);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is not null, "Started again, it is protected again.");
+}
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Lose("before");
+    await lab.Tick(1);
+    lab.Request("stop");
+    await lab.Tick(1);
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 1, "A stop between two attempts is a stop.");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|", "What was recorded before the stop is saved.");
+}
+
+// The recorder is killed: the segments on disk are found and the lesson goes on in the same attempt.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("before the crash");
+    Check(lab.Session.Segments.Length == 0, "The open segment is not in the session file.");
+    lab.Restart();
+    Check(lab.Session is { Status: "INTERRUPTED", Segments.Length: 1 }, "The segment on disk is found.");
+    await lab.Tick(1);
+    MicrophoneRecording.Live!.Write("after");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before the crash|after|", "A restart costs a gap.");
+}
+
+// A repeated weekly title takes the unique file name chosen by the engine.
+using (var lab = new Lab(uniqueName: true))
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("weekly");
+    await lab.FinishLesson();
+    Check(Path.GetFileName(lab.Session.OutputPath) == "1791792000-FISICA-2-0123456789abcdef0123456789abcdef.m4a", "The unique name is the engine's.");
+}
+
+Console.WriteLine("Capture worker tests passed.");
+return 0;
+
+static void Check(bool result, string message)
+{
+    if (!result)
+        throw new InvalidOperationException(message);
+}
+
+/// <summary>One scheduled lesson, a clock that only moves when told, and a private folder.</summary>
+internal sealed class Lab : IDisposable
+{
+    private readonly string folder = Directory.CreateTempSubdirectory("MyNotes capture à ").FullName;
+    private readonly Lesson lesson;
+    private DateTimeOffset now = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
+
+    internal Lab(bool uniqueName = false)
+    {
+        MicrophoneRecording.Reset();
+        // A link gives this program the name the worker requires; on Windows it already ends in .exe.
+        var python = Environment.ProcessPath!;
+        if (!OperatingSystem.IsWindows())
+            python = File.CreateSymbolicLink(Path.Combine(folder, "python.exe"), python).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(folder, "output")).FullName;
+        lesson = new Lesson("lesson", "calendar", null, null, now, now.AddHours(1), now, now.AddMinutes(62), "UTC",
+            "FISICA 2", "SCHEDULED", "", "0123456789abcdef0123456789abcdef", UniqueName: uniqueName);
+        CaptureJson.Write(Path.Combine(folder, "config", "capture.json"),
+            new CaptureConfig(1, 1, true, false, output, Path.Combine(folder, "stage"), python, [], null));
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"), new Schedule(1, 1, [lesson]));
+        Worker = new Worker(folder, Path.Combine(folder, "home"));
+    }
+
+    internal Worker Worker { get; private set; }
+    internal string ExportFails => Path.Combine(folder, "export-fails");
+    internal string Title => CaptureJson.Read<Runtime>(Path.Combine(folder, "state", "capture", "runtime.json")).Title;
+    internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
+        Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
+    internal string Audio => File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "output")).Single());
+
+    internal async Task Tick(int seconds = 0)
+    {
+        now = now.AddSeconds(seconds);
+        await Worker.TickAsync(now);
+    }
+
+    /// <summary>Lets the export that was just queued finish; the clock stands still.</summary>
+    internal async Task Settle()
+    {
+        await Tick();
+        for (var wait = 0; Session.Status == "EXPORTING" && wait < 300; wait++)
+        {
+            await Task.Delay(50);
+            await Tick();
+        }
+    }
+
+    internal async Task FinishLesson()
+    {
+        now = lesson.StopAt;
+        await Settle();
+    }
+
+    internal void Request(string action)
+    {
+        var id = Guid.NewGuid().ToString();
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "requests", id + ".json"),
+            new ControlRequest(1, id, action, now, now.AddSeconds(60), new RequestPayload(action == "start" ? lesson : null, null)));
+    }
+
+    /// <summary>A new worker on the same files, without a clean stop.</summary>
+    internal void Restart()
+    {
+        Worker.Dispose();
+        Worker = new Worker(folder, Path.Combine(folder, "home"));
+    }
+
+    public void Dispose()
+    {
+        Worker.Dispose();
+        Directory.Delete(folder, recursive: true);
+    }
+
+    private sealed record Runtime(string Title);
+}
+
+namespace MyNotes.Capture
+{
+    /// <summary>Stands in for Audio.cs, with the same members the worker uses.</summary>
+    internal sealed class MicrophoneRecording : IDisposable
+    {
+        private readonly string folder;
+        private readonly TaskCompletionSource<Exception?> completed = new();
+        private static int written;
+
+        internal static bool Missing;
+        internal static int Attempts;
+        internal static MicrophoneRecording? Live;
+        internal Exception? StopError;
+
+        internal MicrophoneRecording(string folder)
+        {
+            Attempts++;
+            this.folder = folder;
+            Directory.CreateDirectory(folder);
+        }
+
+        internal Task<Exception?> Completed => completed.Task;
+
+        internal static void Reset() => (Missing, Attempts, Live) = (false, 0, null);
+
+        internal static string Permission() => "NOT_DETERMINED";
+
+        internal void Start()
+        {
+            if (Missing)
+                throw new COMException("Element not found", unchecked((int)0x80070490));
+            Live = this;
+        }
+
+        /// <summary>The worker counts a segment only when it is longer than a WAV header.</summary>
+        internal void Write(string audio) => File.WriteAllText(Path.Combine(folder, $"{++written:0000000000000000000}.wav"), (audio + "|").PadRight(45));
+
+        internal void Lose(string audio)
+        {
+            Write(audio);
+            completed.TrySetResult(new COMException("The audio device was disconnected", unchecked((int)0x88890004)));
+        }
+
+        internal void Fail(Exception error) => completed.TrySetResult(error);
+
+        internal Task<Exception?> StopAsync()
+        {
+            completed.TrySetResult(StopError);
+            return completed.Task;
+        }
+
+        public void Dispose() => Live = null;
+    }
+}

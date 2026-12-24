@@ -5,6 +5,7 @@ import { GalleryPage } from "../features/gallery";
 import { OnboardingWindow, useOnboardingLaunch } from "../features/onboarding";
 import { detectLang, I18nProvider } from "../i18n";
 import { storeLang } from "../i18n/lang";
+import { isTauriRuntime } from "../rpc/transports/tauri";
 import { StoreProvider, useAppState, type AppStore } from "../state";
 import { BackendFailure } from "./BackendFailure";
 import { shownFailure } from "./backendFailureModel";
@@ -35,6 +36,11 @@ function Themed() {
       storeLang(window.localStorage, lang, detectLang(navigator.languages));
     } catch {
       // Storage blocked (private window): the choice lasts for this session only.
+    }
+    if (isTauriRuntime()) {
+      void import("../rpc/native")
+        .then((native) => native.setNativeLanguage(lang))
+        .catch(() => undefined); // The tray keeps its English words.
     }
   }, [lang]);
   // A supervisor that gave up (crash loop, protocol mismatch) replaces every page: no call works.

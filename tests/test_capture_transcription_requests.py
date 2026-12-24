@@ -125,7 +125,7 @@ def test_selected_enqueue_does_not_enqueue_other_recordings_and_missing_id_is_re
     second, other = audio(ws)
     second.write_bytes(second.read_bytes() + b'distinct')
     before = {str(p) for p in ws.root.rglob('*')}
-    with pytest.raises(ValueError, match='non trovata'):
+    with pytest.raises(ValueError, match='aggiorna la pagina'):
         queue.enqueue(ws, recording_id=uuid.uuid4().hex)
     assert {str(p) for p in ws.root.rglob('*')} == before
     assert queue.enqueue(ws, recording_id=identifier)['added'] == 1

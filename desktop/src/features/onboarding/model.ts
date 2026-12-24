@@ -743,7 +743,11 @@ export interface CaptureSessionLike {
   isTest?: unknown;
 }
 
-export type MicPhase = "intro" | "denied" | "starting" | "recording" | "saving" | "recorded";
+/** `late`: asked for, and nothing was recorded in time: it did not start. */
+export type MicPhase = "intro" | "denied" | "starting" | "late" | "recording" | "saving" | "recorded";
+
+/** Long enough to answer the system's question about the microphone. */
+const MIC_START_MS = 90_000;
 
 export function micPhase(input: {
   permission: string | null | undefined;
@@ -752,6 +756,7 @@ export function micPhase(input: {
   exporting: boolean;
   sessions: readonly CaptureSessionLike[];
   requestedAt: number | null;
+  now: number;
 }): { phase: MicPhase; audio: string | null; startedAt: string | null } {
   if (input.permission === "DENIED" || input.permission === "RESTRICTED") return { phase: "denied", audio: null, startedAt: null };
   if (!input.requested) return { phase: "intro", audio: null, startedAt: null };
@@ -760,9 +765,11 @@ export function micPhase(input: {
   if (input.exporting) return { phase: "saving", audio: null, startedAt: null };
   const done = [...input.sessions]
     .reverse()
-    .find((session) => session.isTest === true && session.status === "COMPLETED" && session.outputPath && (input.requestedAt === null || Date.parse(session.actualStart ?? "") >= input.requestedAt - 120_000));
+    .find((session) => session.isTest === true && session.status === "COMPLETED" && session.outputPath && (input.requestedAt === null || Date.parse(session.actualStart ?? "") >= input.requestedAt - 2_000));
   if (done?.outputPath) return { phase: "recorded", audio: done.outputPath, startedAt: done.actualStart ?? null };
-  return { phase: "starting", audio: null, startedAt: null };
+  // The recording and a second to save it are not a start that never came.
+  const late = input.requestedAt !== null && input.now - input.requestedAt > MIC_START_MS && !(current?.isTest === true);
+  return { phase: late ? "late" : "starting", audio: null, startedAt: null };
 }
 
 /** ⌥⇧R / Alt+Shift+R, matched on the physical key so layouts with dead keys still work. */

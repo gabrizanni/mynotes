@@ -1,5 +1,5 @@
 /** The Generate notes sheet: nothing is paid without a yes, and it always says what the Word has now. */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -171,17 +171,34 @@ describe("undoing the update", () => {
       expect(within(await question()).getByText(/before the last update \(Lesson 8\)/)).toBeTruthy();
     });
 
-    it("says which lesson is out of the Word, and puts back that one after the plan has said the cost", async () => {
-      const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([8]), answers: { "notes.plan": planOf({ requests: 0 }) } });
+    it("says which lesson is out of the Word, and puts back that one at once", async () => {
+      const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([8]) });
       expect(await screen.findByText("The last update was undone: Lesson 8 is no longer in your course notes.")).toBeTruthy();
       expect(screen.queryByText(/are in your course notes/)).toBeNull();
       expect(await button("Open in Word")).toBeTruthy();
       await user.click(await button("Put back in the Word"));
+      await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "8", resume: "b8" }]));
+    });
+
+    it("lets the plan say the cost of putting back more than one", async () => {
+      const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([7, 8]), answers: { "notes.plan": planOf({ requests: 0 }) } });
+      expect(await screen.findByText("The last update was undone: Lessons 7 and 8 are no longer in your course notes.")).toBeTruthy();
+      await user.click(await button("Put back in the Word"));
       const dialog = within(await question());
       expect(dialog.getByText(/Resuming uses no requests/)).toBeTruthy();
+      expect(run).not.toHaveBeenCalled();
       await user.click(await dialog.findByRole("button", { name: "Resume" }));
-      // As it was asked: other choices would be another writing.
-      await waitFor(() => expect(started(run)).toEqual([{ ...three, lessons: "8" }]));
+      // As they were asked: other choices would be another writing.
+      await waitFor(() => expect(started(run)).toEqual([{ ...three, lessons: "7,8" }]));
+    });
+
+    it("does not call added a lesson that went back to its earlier version", async () => {
+      const data = { status: "COMPLETED", batch_id: "b8", publication: { status: "PUBLISHED", lectures: ["STAT-L08"] } };
+      const before = (library: LibraryEdit) => { written([])(library); Object.assign(library.lesson("STAT", 8), { notes_updated_at: "2026-11-20T09:00:00Z" }); };
+      const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [{ ...record, result: { exitCode: 0, data } }], edit: before });
+      expect(await screen.findByText("L'ultimo aggiornamento è stato annullato: nella dispensa Lezione 8 è tornata alla versione di prima.")).toBeTruthy();
+      await user.click(await button("Rimetti nel Word"));
+      await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "8", resume: "b8" }]));
     });
 
     it("is not offered when the last update is of a later run", async () => {
@@ -581,19 +598,29 @@ describe("three lessons asked for together", () => {
   const counts = (requests: number) => ({ "notes.plan": planOf({ requests }) });
 
   it("says in one line what is in the Word, where it stopped and what is left, and goes on with one button", async () => {
-    const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord, answers: counts(2) });
-    expect(await screen.findByText("Già nel Word: Lezione 6. Ferma alla Lezione 7. Da scrivere: Lezioni 7 e 8, con 2 richieste.")).toBeTruthy();
-    await user.click(await button("Riprendi"));
+    const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord, answers: counts(2) });
+    expect(await screen.findByText("Already in the Word: Lesson 6. Stopped at Lesson 7. Still to write: Lessons 7 and 8, with 2 requests.")).toBeTruthy();
+    await user.click(await button("Resume"));
     const dialog = within(await question());
-    expect(await dialog.findByText(/Riprendere usa 2 richieste/)).toBeTruthy();
+    expect(await dialog.findByText(/Resuming uses 2 requests/)).toBeTruthy();
     expect(run).not.toHaveBeenCalled();
-    await user.click(await dialog.findByRole("button", { name: "Riprendi" }));
+    await user.click(await dialog.findByRole("button", { name: "Resume" }));
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7,8", resume: "b7" }]));
   });
 
   it("does not say that a lesson is in the Word when the engine does not have it there", async () => {
-    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()] });
-    expect(await screen.findByText(/^Già scritte: Lezione 6\. Ferma alla Lezione 7\./)).toBeTruthy();
+    await openSheet({ lessons: [6, 7, 8], jobs: [halfway()] });
+    expect(await screen.findByText(/^Already written: Lesson 6\. Stopped at Lesson 7\./)).toBeTruthy();
+  });
+
+  it("does not repeat what the engine says in Italian, but for what waits for a yes", async () => {
+    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord });
+    expect(await screen.findByText("Il motore spiega.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Già nel Word|Ferma alla|Da scrivere/);
+    cleanup();
+    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway({}, { publication: { status: "AWAITING_APPROVAL", candidate: "/srv/c.docx" } })] });
+    expect(await screen.findByText("Pronte da approvare: Lezione 6.")).toBeTruthy();
+    expect(await button("Apri l'anteprima")).toBeTruthy();
   });
 
   it("writes from scratch only the lessons that are missing", async () => {
@@ -654,11 +681,11 @@ describe("three lessons asked for together", () => {
 });
 
 describe("what the plan warns of", () => {
-  const SAME = "Le lezioni 6 e 7 contengono la stessa lezione: controlla prima di chiedere gli appunti.";
+  const SAME = "Le lezioni 6 e 7 contengono la stessa lezione: controlla il testo della 6.";
   const MISSING = "Non trovo la cartella delle slide: può essere su un disco scollegato.";
   const warnings = [
     { lecture_id: "STAT-L06", code: "same_lecture", same_as: "STAT-L07", reason: SAME },
-    { lecture_id: "STAT-L07", code: "same_lecture", same_as: "STAT-L06", reason: SAME },
+    { lecture_id: "STAT-L07", code: "same_lecture", same_as: "STAT-L06", reason: "Le lezioni 6 e 7 contengono la stessa lezione: controlla il testo della 7." },
     { lecture_id: "STAT-L07", code: "file_missing", reason: MISSING },
     { lecture_id: "STAT-L06", code: "file_missing", reason: MISSING },
     { lecture_id: "STAT-L07", code: "never_seen_before", reason: "Una cosa nuova." },
@@ -669,6 +696,7 @@ describe("what the plan warns of", () => {
   it("is read before paying, whatever its code, once for all the lessons it is about", async () => {
     await openSheet({ lang: "it", lessons: [6, 7], answers: { "notes.plan": planOf({ warnings }) } });
     expect(await screen.findByText(SAME)).toBeTruthy();
+    expect(screen.getAllByText(/contengono la stessa lezione/)).toHaveLength(1);
     expect(screen.getByText(`Lezioni 6 e 7: ${MISSING}`)).toBeTruthy();
     expect(screen.getByText("Lezione 7: Una cosa nuova.")).toBeTruthy();
     // It has its own place, and a code is never shown.

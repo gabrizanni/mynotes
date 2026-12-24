@@ -125,6 +125,17 @@ describe("AssistantPanel", () => {
     expect(screen.getByText(/I checked the sources for/)).toBeTruthy();
   });
 
+  it("says so when the reply could not be stopped", async () => {
+    const user = userEvent.setup();
+    const { app, rpc } = renderPanel({ latencyMs: 100 });
+    await user.type(await screen.findByRole("textbox", { name: "Message" }), "Long task{Enter}");
+    await screen.findByText(/I checked the sources for/, undefined, { timeout: 3000 });
+    const real = rpc.call.bind(rpc);
+    vi.spyOn(rpc, "call").mockImplementation(((method, ...rest) => (method === "assistant.cancel" ? Promise.reject(new Error("closed")) : real(method, ...rest))));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe(en.assistant.stopFailed));
+  });
+
   it("restores the last conversation with its error as one problem and one fix", async () => {
     renderPanel({ scenario: "assistant-error", simulate: false });
     expect(await screen.findByText("You're signed out of Claude Code.")).toBeTruthy();

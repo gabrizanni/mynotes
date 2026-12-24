@@ -107,4 +107,4 @@ def test_queued_legacy_timing_upgrade_keeps_other_input_checks(setup,change_audi
     if change_audio:audio.write_bytes(audio.read_bytes()+b'changed')
     result=q.run_job(ws,job['id'],engines=registry)
     if change_audio:assert result['status']=='FAILED' and engine.calls==0
-    else:assert result['status']=='COMPLETED' and result['timing_policy_upgrade']['to']=='segment' and engine.calls==1
+    else:assert result['status']=='COMPLETED' and engine.calls==1

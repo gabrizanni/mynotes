@@ -22,6 +22,7 @@ pub mod installer;
 pub mod paths;
 pub mod selfcheck;
 pub mod tray;
+pub mod words;
 
 use std::sync::{Arc, Mutex};
 
@@ -152,6 +153,7 @@ pub fn run() {
             commands::audio_source,
             commands::open_external,
             commands::open_system_settings,
+            commands::ui_language,
         ])
         .build(tauri::generate_context!())
         .expect("error while building MyNotes Desktop");

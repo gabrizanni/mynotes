@@ -13,24 +13,26 @@ import { useAudioExtensions } from "../library/useAudioExtensions";
 import { courseNameOf, type LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
 
-type Step = { kind: "choose" } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean } | { kind: "taken"; name: string; path: string; words: string; hasText: boolean };
+type Step = { kind: "choose" } | { kind: "offer"; path: string } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean } | { kind: "taken"; name: string; path: string; words: string; hasText: boolean };
 
 export interface LinkRecordingProps {
   lesson: LessonDetail;
   title: string;
   body: string;
+  /** A file the student chose already: it is copied once they agree. */
+  offer?: { path: string; onCancel: () => void };
   onLinked?: () => void;
 }
 
 /** Adds an audio file or a transcript to this lesson: the empty lesson's drop zone and the dialog of the ⋯ menu. */
-export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingProps) {
+export function LinkRecording({ lesson, title, body, offer, onLinked }: LinkRecordingProps) {
   const { t, lang } = useI18n();
   const l = t.lesson.link;
   const actions = useActions();
   const why = useWhy();
   const extensions = useAudioExtensions();
   const names = useAppState((state) => ({ config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
-  const [step, setStep] = useState<Step>({ kind: "choose" });
+  const [step, setStep] = useState<Step>(offer ? { kind: "offer", path: offer.path } : { kind: "choose" });
   const [error, setError] = useState<string | null>(null);
   // The window can be closed while the file is copied, and the copy goes on: what comes of it is said anyway.
   const open = useRef(true);
@@ -126,6 +128,16 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
   return (
     <div className={styles.dialogFields}>
       {step.kind === "choose" && <PathDropZone title={title} body={body} extensions={[...extensions, ...TRANSCRIPT_EXTENSIONS]} onPaths={(paths) => void link(paths)} />}
+      {step.kind === "offer" && (
+        <div className={styles.stateActions}>
+          <Button variant="ghost" onClick={offer?.onCancel}>
+            {t.common.cancel}
+          </Button>
+          <Button variant="soft" onClick={() => void link([step.path])}>
+            {l.addCopy}
+          </Button>
+        </div>
+      )}
       {step.kind === "copying" && (
         <div className={styles.muted} role="status" aria-busy="true">
           <p>{l.copying(step.name)}</p>

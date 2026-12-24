@@ -144,7 +144,9 @@ internal static class CaptureLease
         try
         {
             // Uses the same first-byte range as MyNotes' Python LockFileEx wrapper.
-            stream.Lock(0, 1);
+            // .NET has no range locks on macOS, where only the tests run.
+            if (!OperatingSystem.IsMacOS())
+                stream.Lock(0, 1);
             return stream;
         }
         catch

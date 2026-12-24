@@ -1332,7 +1332,8 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
         pass
     if candidate.get("source_pack_hash") != file_sha256(Path(candidate["source_pack"])):
         raise PublicationError("Source pack changed after candidate generation")
-    if candidate.get('batch_id') and candidate.get('batch_fingerprint') and candidate.get('batch_group') is not None:
+    accepted = bool(candidate.get('batch_id') and candidate.get('batch_fingerprint') and candidate.get('batch_group') is not None)
+    if accepted:
         from .batch import _read
         completion = workspace.runs_dir/'_batches'/candidate['batch_id']/candidate['batch_fingerprint']/f"group-{candidate['batch_group']:03d}"/'complete.json'
         before_publish = deepcopy(candidate)
@@ -1374,7 +1375,11 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
         if not attempt.resolve().is_relative_to(workspace.root.resolve()):
             raise PublicationError("Candidate transport is outside its private workspace")
         try:
-            record = json.loads(attempt.read_text())
+            from .batch_recovery import attempt_record
+            if not (record := attempt_record(attempt)):
+                if accepted:
+                    continue  # These notes are the ones accepted when the answer arrived: a lost or spoiled copy of it does not undo them.
+                raise ValueError("Attempt is missing or unreadable")
             if record.get("transport") == "agy_local_recovery_v1":
                 from .local_recovery import verify_local_receipt
                 verify_local_receipt(attempt, workspace.root)

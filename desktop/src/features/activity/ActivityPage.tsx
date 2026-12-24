@@ -100,6 +100,7 @@ export function ActivityPage() {
 
   const togglePause = () =>
     void run("pause", () => actions.queue.setPaused(!model.paused), model.paused ? t.activity.done.resumed : t.activity.done.paused);
+  const hold = (t.activity.holds as Readonly<Record<string, string>>)[model.hold ?? ""];
   const readyIds = model.readyToTranscribe.map((row) => row.recordingId);
 
   const queueRow = (row: QueueRow, extra?: ReactNode) => {
@@ -227,6 +228,7 @@ export function ActivityPage() {
             <strong className={styles.bannerStrong}>{t.activity.paused(model.waiting, model.finishing)}</strong> {t.activity.pausedBody}
           </Banner>
         )}
+        {hold && <Banner tone="warning">{hold}</Banner>}
 
         {nothing && (
           <div className={styles.emptyCard}>

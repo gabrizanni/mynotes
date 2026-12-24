@@ -3,6 +3,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import dashboard from "../../../tests/fixtures/rpc/capture.dashboard.json";
+import config from "../../../tests/fixtures/rpc/config.get.json";
 import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
@@ -43,6 +45,28 @@ async function open(options: MockAppOptions = {}, unassigned = true) {
 
 const add = () => screen.getByRole("button", { name: "Add to course" });
 const numberField = () => screen.getByRole<HTMLInputElement>("textbox", { name: /Lesson number/ });
+
+describe("without courses", () => {
+  const noCourses = { "config.get": { exitCode: 0, data: { ...config.data, courses: [] } } };
+
+  it("asks for the first one, where the student needs it", async () => {
+    const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
+    const { user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
+    const form = screen.getByRole("region", { name: "Choose a course" });
+    expect(within(form).queryByRole("combobox")).toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Add course" }));
+    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+  });
+
+  it("invites to add one when there is nothing at all", async () => {
+    const empty = { exitCode: 0, data: { lessons: [], recordings: [], transcripts: [], folder: "/srv" } };
+    const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
+    const { user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
+    expect(screen.getByText(/^Add your first course/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add course" }));
+    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+  });
+});
 
 describe("Add to course", () => {
   it("says so once the recording is in the course", async () => {

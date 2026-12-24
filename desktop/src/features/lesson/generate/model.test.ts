@@ -275,6 +275,12 @@ describe("three lessons asked for together", () => {
     expect(latestNotesJob([job], "STAT-L05")?.jobId).toBe("j1");
   });
 
+  it("is about all of them also when it was resumed for the last one", () => {
+    // The engine names the last job in `requested_lectures`, and every lesson in `lectures`.
+    const done = ended("COMPLETED", { status: "COMPLETED", batch_id: "b7", requested_lectures: ["STAT-L07"], lectures: all }, { params: { course: "STAT", lessons: "7", resume: "b7" } });
+    expect(writtenBy(done)).toEqual(all);
+  });
+
   it("goes on without a lesson that has no text yet, and says so among the points", () => {
     const row = { lecture_id: "STAT-L06", code: "NO_TRANSCRIPT", reason: "Manca la trascrizione." };
     const data = { requested_lectures: all, lectures: ["STAT-L05", "STAT-L07"], batch_id: "b", lessons_needing_preparation: [row], warnings: [{ lecture_id: "STAT-L06", code: "not_ready", reason: "Manca la trascrizione." }] };

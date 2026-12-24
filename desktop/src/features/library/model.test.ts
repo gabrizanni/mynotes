@@ -47,6 +47,8 @@ describe("Library view-model", () => {
     expect(audioRefusal("Il file è vuoto: Lezione 3.m4a. Aspetta la fine del download, oppure scegli un’altra copia.")).toBe("empty");
     expect(audioRefusal("Scegli un file audio, non una cartella")).toBe("folder");
     expect(audioRefusal("Scegli un file audio locale, non un collegamento")).toBe("link");
+    expect(audioRefusal("Formato audio non supportato: «nota.ogg». Convertilo in M4A, MP3 o WAV, poi aggiungi quello.")).toBe("format");
+    expect(audioRefusal("Scarica il file dal cloud, poi aggiungilo di nuovo: «Lezione 3.m4a» non è ancora su questo computer.")).toBe("cloud");
     expect(audioRefusal("Disco pieno")).toBeNull();
   });
 
