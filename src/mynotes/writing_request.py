@@ -253,7 +253,8 @@ def instructions(request):
         'Say only what the sources support, and attribute to the professor only what the transcript or the slides show. A student who speaks is not the professor; an UNKNOWN speaker is not certain. '
         'Names of products, models and datasets, and numbers, must be in the sources too.',
         'The transcript is automatic and mishears words. Settle a doubtful term, number or claim with the slides and the context and write only the right form: the student does not need to know what the transcript wrote. '
-        'Keep every rule and number that the context makes clear. Leave out only a detail that stays doubtful and that the topic does not need; when it matters, add a few words such as "(value unclear in the recording)" in the notes language. Never guess.',
+        'Keep every rule and number that the context makes clear. Leave out only a detail that stays doubtful and that the topic does not need; when it matters, add a few words such as "(value unclear in the recording)" in the notes language. '
+        'If two values the lecturer compares come out equal or contradict each other, say that the recording is unclear there instead of presenting them as a comparison. Never guess.',
         *(['Speaker focus: the professor. Give priority to what the professor verifiably says; if the voices are not verified, say that the professor was not isolated.']
           if request.course.get('speaker_focus') == 'professor' else []),
         '',
