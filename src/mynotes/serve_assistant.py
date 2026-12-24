@@ -949,7 +949,7 @@ class Assistant:
             command = TurnCommand(agy_argv(executable, workspace.root, overrides, previous), agy_message(prompt), keep_stdin=True)
         environment = agy_environment("mynotes") if provider == "agy" else provider_environment()
         environment.pop("MYNOTES_GENERATION_WORKER", None)
-        environment.update(MYNOTES_WORKSPACE=str(workspace.root), MYNOTES_CHAT_ACTIVE="1")
+        environment.update(MYNOTES_WORKSPACE=str(workspace.root), MYNOTES_CHAT_ACTIVE="1", MYNOTES_ASSISTANT_PANEL="1")
         return command, environment, str(workspace.root)
 
     def _launch(self, session: Session) -> None:

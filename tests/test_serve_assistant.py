@@ -47,7 +47,7 @@ def note(**row):
     with log.open("a") as handle:
         handle.write(json.dumps(row) + "\\n")
 note(kind="start", name=name, argv=argv, stdin=data.decode("utf-8"), pid=os.getpid(), pgid=os.getpgid(0), cwd=os.getcwd(),
-     env={{key: os.environ.get(key) for key in ("MYNOTES_WORKSPACE", "MYNOTES_CHAT_ACTIVE")}})
+     env={{key: os.environ.get(key) for key in ("MYNOTES_WORKSPACE", "MYNOTES_CHAT_ACTIVE", "MYNOTES_ASSISTANT_PANEL")}})
 code = 0
 for step in steps:
     if "out" in step:
@@ -299,7 +299,7 @@ def test_claude_argv_prompt_tools_and_resume(fakes):
                              "--model", "haiku", "--effort", "low"]
     assert not any("dangerously" in part or "bypass" in part for part in first["argv"])
     assert first["cwd"] == str(workspace.root)
-    assert first["env"] == {"MYNOTES_WORKSPACE": str(workspace.root), "MYNOTES_CHAT_ACTIVE": "1"}
+    assert first["env"] == {"MYNOTES_WORKSPACE": str(workspace.root), "MYNOTES_CHAT_ACTIVE": "1", "MYNOTES_ASSISTANT_PANEL": "1"}
     prompt = first["stdin"]
     assert prompt.startswith("MyNotes startup context: workspace=")
     assert "User request: Prepare notes for lesson 3" in prompt
