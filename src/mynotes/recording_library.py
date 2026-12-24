@@ -431,7 +431,7 @@ def finish(ws, item, manifest_path):
         codes = {c['code'] for c in ws.configuration_store().load()['courses']}
         course = current.get('course_code') if current.get('course_code') in codes else 'Dubbi'
         if not re.fullmatch(r'[A-Z0-9]+|Dubbi', course):
-            raise ValueError('Questo corso non c’è più: scegline un altro dall’elenco.')
+            raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
         from .transcript_library import unique
         previous = current.get('export_text')
         name = current.get('transcript_name') or (Path(current['path']).stem + '.txt')

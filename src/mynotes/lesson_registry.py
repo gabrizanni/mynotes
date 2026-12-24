@@ -851,7 +851,7 @@ def profile(ws, code):
 
     settings = ws.configuration_store().load()
     course = next((c for c in settings['courses'] if c['code'] == code), None)
-    if not course: raise ValueError('Questo corso non c’è più: scegline un altro dall’elenco.')
+    if not course: raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
     return {'status': 'OK', 'course': course,
             'notes': preference_snapshot(settings, scope='course', area='notes', course=code)}
 
@@ -880,7 +880,7 @@ def _import_items(ws, items, ready):
             if not target or target['hidden']: raise ValueError('La lezione che hai scelto non c’è più: aggiorna la pagina e scegline un’altra.')
             _idle(ws, [target])
         if item.get('event_id') and item['event_id'] not in events: raise ValueError('Questa lezione non c’è più: aggiorna la pagina e scegline un’altra.')
-        if item.get('course') and item['course'] not in codes: raise ValueError('Questo corso non c’è più: scegline un altro dall’elenco.')
+        if item.get('course') and item['course'] not in codes: raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
         number = item.get('lesson')
         if number is not None and (not item.get('course') or type(number) is not int or not 1 <= number <= 999):
             raise ValueError('Il numero della lezione deve essere da 1 a 999.')
