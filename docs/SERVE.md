@@ -164,6 +164,7 @@ A command prints the same record as one line of JSON on stderr,
 | `AGENT_NOT_CHOSEN` | No agent was chosen: `notes.plan` says it before anything else | The settings of the agent |
 | `ENGINE_MISSING` | The program that transcribes, or its model, is not complete on this computer | Install or repair the components |
 | `WORD_CHANGED` | The course Word is not the one of the last update | Undo and restore are refused; nothing was written |
+| `PREVIEW_OUTDATED` | `notes.publish`: the course Word or the notes changed after this candidate was built | `notes.run` with `resume`: a new candidate from the saved notes, at no cost |
 | `NOTHING_TO_UNDO`, `BACKUP_GONE` | There is no update to undo; the saved copy is missing or damaged | Read the history again |
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |

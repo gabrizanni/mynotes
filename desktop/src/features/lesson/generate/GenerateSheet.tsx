@@ -582,7 +582,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   };
 
   // Nothing is approved unseen. Resuming builds the Word again from the saved notes.
-  const noPreview = () => actions.ui.toast({ message: o.previewMissing, tone: "warning", ...(job?.batchId ? { action: { label: o.resume, run: () => void run("resume") } } : {}) });
+  const needsPreview = (message: string) => actions.ui.toast({ message, tone: "warning", ...(job?.batchId ? { action: { label: o.resume, run: () => void run("resume") } } : {}) });
+  const noPreview = () => needsPreview(o.previewMissing);
 
   // The assistant panel opens beside the sheet's screen with the message prefilled; nothing is sent.
   const ask = (text: string) => {
@@ -682,7 +683,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           const refused = refusalOf(error)?.status;
           // The new pages meet the student's own edits: closing Word and trying again won't help,
           // and the run now shows why (settleApprovals).
-          if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: why(error, o.approveError), tone: "danger" });
+          if (refusalCode(error) === "PREVIEW_OUTDATED") needsPreview(why(error, o.previewMissing));
+          else if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: why(error, o.approveError), tone: "danger" });
         } finally {
           setBusy(false);
         }

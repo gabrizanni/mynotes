@@ -24,6 +24,10 @@ from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_file, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
+# Another lesson was approved first, or the student wrote in the Word: trying again never works, resuming does.
+OUTDATED = ('PREVIEW_OUTDATED: Intanto il Word del corso o gli appunti sono cambiati. Premi «Riprendi» per preparare di nuovo le pagine: '
+            'gli appunti sono salvati e non costa nulla. Il Word è rimasto com’era.')
+
 
 def _section(document, lecture):
     from .publication import _boundaries
@@ -539,11 +543,11 @@ def publish_course_revision(workspace, candidate_path):
         if file_sha256(candidate_path) != validation['candidate_hash'] or file_sha256(Path(validation['generated_baseline'])) != validation['generated_baseline_sha256']:
             raise pub.PublicationError('Validated cumulative candidate or generated baseline changed')
         if (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
-            raise pub.PublicationError('Cumulative Word changed after validation; rebuild from the current file')
+            raise pub.PublicationError(OUTDATED)
         payloads = {}
         for lecture, digest in validation['source_candidate_hashes'].items():
             if file_sha256(workspace.runs_dir/lecture/'lecture_notes.candidate.json') != digest:
-                raise pub.PublicationError('Notes changed after cumulative validation')
+                raise pub.PublicationError(OUTDATED)
             payloads[lecture] = pub._load_candidate(workspace, lecture)
         transaction = {'transaction_id': uuid.uuid4().hex, 'lecture_id': lectures[0], 'lecture_ids': lectures,
             'target': str(target), 'candidate': str(candidate_path), 'candidate_hash': validation['candidate_hash'],
@@ -566,7 +570,7 @@ def publish_course_revision(workspace, candidate_path):
         try:
             temporary.write_bytes(candidate_path.read_bytes())
             if file_sha256(temporary) != validation['candidate_hash'] or (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
-                raise pub.PublicationError('Cumulative Word changed during publication')
+                raise pub.PublicationError(OUTDATED)
             replace_file(temporary, target)
         finally: temporary.unlink(missing_ok=True)
         transaction['status'] = 'PUBLISHED'; transaction['target_hash'] = file_sha256(target); pub._journal(workspace, transaction)
