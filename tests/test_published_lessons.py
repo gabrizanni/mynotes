@@ -36,6 +36,14 @@ def lesson(ws, number, course='OPS7', *, first=True):
             aside.rename(runs)
 
 
+def before_the_word(ws, target, *numbers):
+    """Lessons created before their old Word was put in its place: once it is there, they are in the list already."""
+    aside = target.rename(target.with_suffix('.aside'))
+    rows = [lesson(ws, number) for number in numbers]
+    aside.rename(target)
+    return rows
+
+
 def write(ws, number, publish=pub.update_course_notes):
     """Notes prepared from the lesson as it is now, then put in the course Word."""
     lecture = f'OPS7-L{number:02d}'
@@ -116,7 +124,9 @@ def test_an_undo_reaches_a_word_known_by_two_paths(tmp_path):
 
 def test_lessons_adopted_from_an_existing_word_have_notes_without_a_date(tmp_path):
     ws, target, source, journal = legacy_fixture(tmp_path)
-    first, second = lesson(ws, 1), lesson(ws, 2)
+    first, second = before_the_word(ws, target, 1, 2)
+    # The Word says it by itself; importing its baseline lets MyNotes tell the student's words from its own.
+    assert shown(ws, first) == (True, None, str(target)) and shown(ws, second) == ABSENT
     import_generated_baseline(ws, 'OPS7', journal=journal, document=source)
     assert shown(ws, first) == (True, None, str(target)) and shown(ws, second) == ABSENT
     write(ws, 2)
@@ -273,10 +283,12 @@ def test_an_open_app_sees_notes_written_undone_and_restored_elsewhere(tmp_path, 
 
 def test_an_open_app_sees_lessons_adopted_from_an_existing_word(tmp_path):
     ws, target, source, journal = legacy_fixture(tmp_path)
-    first = lesson(ws, 1)
+    first, = before_the_word(ws, target, 1)
+    aside = target.rename(target.with_suffix('.aside'))
     client = Client(ws.root, environment(tmp_path))
     try:
         client.call('watch.subscribe', {'topics': ['library']})
+        aside.rename(target)
         import_generated_baseline(ws, 'OPS7', journal=journal, document=source)
         client.notification('library.changed', timeout=8, where=lambda params: any(
             row['id'] == first and row['in_course_word'] for row in params['data']['lessons']))
