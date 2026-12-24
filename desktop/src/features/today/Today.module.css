@@ -401,3 +401,19 @@
   flex: 1;
   min-width: 0;
 }
+
+/* The Word goes under its lesson, aligned with the title. */
+@container (max-width: 480px) {
+  .notesRow {
+    flex-wrap: wrap;
+    padding: 0 0 var(--space-3);
+  }
+
+  .notesRow > a {
+    flex-basis: 100%;
+  }
+
+  .notesRow > a + * {
+    margin-left: var(--space-4);
+  }
+}

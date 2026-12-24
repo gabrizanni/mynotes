@@ -355,8 +355,15 @@
 }
 
 /* Small window: the full range no longer fits a block, the start time stays (the popover has both). */
-@container lesson (max-width: 90px) {
+@container lesson (max-width: 104px) {
   .blockTimeEnd {
+    display: none;
+  }
+}
+
+/* Beside the assistant in a small window: that it was edited is said by the popover. */
+@container lesson (max-width: 60px) {
+  .blockEdited {
     display: none;
   }
 }
@@ -478,6 +485,7 @@
 }
 
 .cell {
+  container: day / inline-size;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -573,6 +581,13 @@
   flex: none;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
+}
+
+/* A narrow day keeps the name: the time is in the tooltip and in the popover. */
+@container day (max-width: 96px) {
+  .chipLessonTime {
+    display: none;
+  }
 }
 
 .chipLessonTitle {

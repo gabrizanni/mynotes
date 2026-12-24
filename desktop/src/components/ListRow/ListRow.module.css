@@ -85,10 +85,15 @@
   color: var(--color-text-muted);
 }
 
+/* Several chips go one under the other before they leave the title without room. */
 .meta {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: min-content;
+  max-width: 60%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 

@@ -48,6 +48,7 @@ export function MonthView({ cells, fmt, openId, onOpen, onShowDay }: MonthViewPr
                         type="button"
                         className={cx(styles.chipLesson, styles[`tint${lesson.tint}`], lesson.clash && styles.clash, lesson.excluded && styles.excluded)}
                         aria-label={lessonSummary(t, fmt, lesson)}
+                        title={lessonSummary(t, fmt, lesson)}
                         aria-haspopup="dialog"
                         aria-expanded={openId === lesson.id}
                         onClick={(event) => onOpen(lesson, event.currentTarget)}

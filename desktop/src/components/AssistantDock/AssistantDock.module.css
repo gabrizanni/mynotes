@@ -1,9 +1,7 @@
 .dock {
   display: flex;
   flex-direction: column;
-  width: min(var(--dock-width), 100vw);
-  min-width: var(--dock-min);
-  max-width: var(--dock-max);
+  width: clamp(var(--dock-min), 36vw, var(--dock-width));
   height: 100%;
   background: var(--color-bg-card);
   border-left: 1px solid var(--color-border-hairline);
@@ -56,6 +54,7 @@
   overflow-y: auto;
   padding: var(--space-5);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-3);
 }
@@ -152,6 +151,13 @@
 
 .more:hover {
   color: var(--color-text-primary);
+}
+
+/* In place of the page (Shell.module.css). */
+@media (max-width: 823px) {
+  .dock {
+    width: 100%;
+  }
 }
 
 @keyframes dock-in {
