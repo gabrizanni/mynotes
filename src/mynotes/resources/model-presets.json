@@ -33,10 +33,23 @@
         "xhigh",
         "max"
       ]
+    },
+    {
+      "id": "claude-sonnet-medium",
+      "provider": "claude",
+      "label": "Claude Sonnet Medium",
+      "model": "sonnet",
+      "default_effort": "medium",
+      "supported_efforts": [
+        "low",
+        "medium",
+        "high"
+      ]
     }
   ],
   "defaults": {
     "codex": "gpt-terra-high",
-    "agy": "gemini-hydrogen-4-medium"
+    "agy": "gemini-hydrogen-4-medium",
+    "claude": "claude-sonnet-medium"
   }
 }
