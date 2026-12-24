@@ -1,4 +1,4 @@
-"""Portable deterministic helpers shared by later MyNotes workflows."""
+"""Small helpers for files, hashes and times, shared by the whole engine."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from typing import Any
 
 
 def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Return the content hash used to protect future migration artifacts."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(chunk_size):
