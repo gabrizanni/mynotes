@@ -80,7 +80,7 @@ export const settings: Messages["settings"] = {
     recorderBody: "Spegni per fermare ogni registrazione, programmata o no.",
     automatic: "Registra in automatico le lezioni in programma",
     automaticBody: "Il computer deve essere acceso, con lo schermo aperto.",
-    margins: "Margini",
+    margins: "Margini, in minuti",
     before: "Inizia prima",
     after: "Continua dopo la fine",
     minutes: (n: number) => (n === 1 ? "1 minuto" : `${n} minuti`),

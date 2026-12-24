@@ -78,7 +78,7 @@ export const settings = {
     recorderBody: "Turn off to stop every recording, scheduled or not.",
     automatic: "Record scheduled lessons automatically",
     automaticBody: "Your computer must be awake, with the lid open.",
-    margins: "Margins",
+    margins: "Margins, in minutes",
     before: "Start early",
     after: "Keep recording after the end",
     minutes: (n: number) => (n === 1 ? "1 minute" : `${n} minutes`),
