@@ -22,7 +22,7 @@ from typing import Any
 from .configuration import effective_style
 from .earlier_lessons import earlier_lessons
 from .provider_limits import CommandSizeError, validate_command_size
-from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
+from .providers import (CODEX_OFFLINE, ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
                         _jsonl_events, _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
@@ -839,7 +839,7 @@ def _launch_check(request: ProviderRequest) -> dict:
     if (request.batch_context or {}).get("progressive_protocol") == 3:
         prompt = "-"  # On stdin, for every provider.
     if request.requested.provider == "codex":
-        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), prompt]
+        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", *CODEX_OFFLINE, "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), prompt]
     else:
         schema = _agy_schema(request.response_schema) if request.requested.provider == "agy" else request.response_schema
         # Claude Code reads the prompt on stdin, so it never counts here.

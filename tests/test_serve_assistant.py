@@ -22,7 +22,7 @@ import pytest
 
 from mynotes import serve_assistant
 from mynotes.providers import agy_denied
-from mynotes.serve_assistant import (AGY_DENIED, CLAUDE_ALLOWED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
+from mynotes.serve_assistant import (AGY_DENIED, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
                                      TURN_RUNNING, Assistant, TurnOutput, parse_agy, parse_codex, provider_failure)
 from mynotes.providers import RequestedModel, provider_override_flags
 from mynotes.serve_methods import INVALID_PARAMS, RpcError
@@ -293,6 +293,7 @@ def test_claude_argv_prompt_tools_and_resume(fakes):
     executable = str(workspace.root.parent / "bin" / "claude")
     assert first["argv"] == ["--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                              "--permission-mode", "dontAsk", "--tools", CLAUDE_TOOLS, "--allowedTools", CLAUDE_ALLOWED,
+                             "--disallowedTools", CLAUDE_DENIED,
                              # The user's own settings may allow more commands, or add hooks and MCP servers: load none.
                              "--setting-sources=", "--strict-mcp-config", "--append-system-prompt-file", str(workspace.root / "AGENTS.md"),
                              "--model", "haiku", "--effort", "low"]
@@ -360,7 +361,8 @@ def test_codex_exec_json_and_resume(fakes):
     assert "--model" in overrides
     assert first["argv"] == ["exec", "--ignore-user-config", "--json", "--skip-git-repo-check", "-C", str(workspace.root), "--sandbox", "workspace-write",
                              "-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
-                             "-c", "sandbox_workspace_write.writable_roots=[]", *overrides, "-"]
+                             "-c", "sandbox_workspace_write.writable_roots=[]",
+                             "-c", 'web_search="disabled"', "-c", "features.apps=false", *overrides, "-"]
     assert "CODEX_LAUNCH_DENIED" in first["stdin"] and "User request: Check my setup" in first["stdin"]
     tool = recorder.of("assistant.tool", started["turnId"])[-1]
     assert tool == {**tool, "toolId": "item_0", "name": "shell", "status": "completed", "command": "bash -lc 'mynotes status'"}
@@ -419,7 +421,16 @@ def test_codex_limits_are_valid_overrides_that_only_narrow():
     assert set(CODEX_LIMITS[::2]) == {"-c"}
     assert [tomllib.loads(value) for value in CODEX_LIMITS[1::2]] == [
         {"approval_policy": "never"}, {"sandbox_workspace_write": {"network_access": False}},
-        {"sandbox_workspace_write": {"writable_roots": []}}]
+        {"sandbox_workspace_write": {"writable_roots": []}}, {"web_search": "disabled"}, {"features": {"apps": False}}]
+
+
+def test_claude_cannot_read_keys_and_sign_ins_whatever_a_source_asks():
+    """Reading is open for course folders, so what is never lesson material is denied by name."""
+    denied = CLAUDE_DENIED.split(",")
+    for place in ("~/.ssh/**", "~/.aws/**", "~/.codex/**", "~/.claude/.credentials.json", "~/.netrc", "~/Library/Keychains/**", "//**/.env"):
+        assert f"Read({place})" in denied
+    assert all(rule.startswith("Read(") and rule.endswith(")") for rule in denied)
+    assert "Read(~/.claude/**)" not in denied, "Claude Code reads its own long command outputs back from there"
 
 
 def test_without_a_provider_session_the_next_turn_replays_a_bounded_transcript(fakes):

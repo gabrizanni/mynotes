@@ -873,8 +873,8 @@ nobody can approve a permission request there, and HTML is not rendered.
 
 | Agent | First turn | Next turns |
 | --- | --- | --- |
-| Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --setting-sources= --strict-mcp-config --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
-| Codex | `codex exec --ignore-user-config --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
+| Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --disallowedTools <keys, passwords and sign-ins> --setting-sources= --strict-mcp-config --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
+| Codex | `codex exec --ignore-user-config --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c web_search="disabled" -c features.apps=false [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
 | Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> --settings <denied actions> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
 
 - **Permissions.** Only Claude Code is limited to MyNotes. Each conversation

@@ -756,6 +756,11 @@ def _run_structured_worker(command, request, environment, timeout, prompt):
         return run_leashed(command, timeout=limit, cwd=cwd, env=environment, **({"input": prompt} if command[-1] != prompt else {}))
 
 
+# The read-only sandbox closes the network for commands, not for what OpenAI runs outside it: web
+# search and the apps the user connected to ChatGPT (mail, files). A source could reach both.
+CODEX_OFFLINE = ("-c", 'web_search="disabled"', "-c", "features.apps=false")
+
+
 class CodexAdapter:
     executable = "codex"
 
@@ -777,7 +782,7 @@ class CodexAdapter:
         # Strict output writes the fields in this order. Sorted, a block that starts with its kind
         # could only be a heading, a figure or a recap, and a small model wrote a lesson of headings.
         atomic_json_write(schema_path, _codex_schema(request.response_schema or notes_schema(compact=True)), sort_keys=not joint)
-        command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only"]
+        command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", *CODEX_OFFLINE]
         if request.requested.model:
             # The user's own MCP servers and settings are not for reading lessons: they cost
             # tokens and time, and a source could reach them. Sign-in is not affected. With no

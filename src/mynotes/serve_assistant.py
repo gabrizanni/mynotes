@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .providers import (ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
+from .providers import (CODEX_OFFLINE, ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
                         agy_denied, agy_environment, failure_type, provider_environment, provider_executable,
                         provider_override_flags)
@@ -77,10 +77,21 @@ CLAUDE_ALLOWED = "Bash(mynotes:*),Read,Glob,Grep"
 # Load no user, project or local settings and no MCP servers: a broad `allow` rule or a hook there would
 # run other commands, and nobody can approve them here. Rules managed by an organization still apply.
 CLAUDE_LIMITS = ("--setting-sources=", "--strict-mcp-config")
+# Reading is open because course folders can be anywhere. Keys, passwords and sign-ins never are lesson
+# material, and a slide could ask for them: a denial wins over the list above.
+# `~/.claude` itself stays readable: Claude Code keeps its own long command outputs there.
+CLAUDE_DENIED = ",".join(f"Read({place})" for place in (
+    "~/.ssh/**", "~/.gnupg/**", "~/.aws/**", "~/.azure/**", "~/.kube/**", "~/.docker/**", "~/.config/**",
+    "~/.claude.json", "~/.claude/.credentials.json", "~/.claude/history.jsonl", "~/.codex/**", "~/.gemini/**",
+    "~/.netrc", "~/.npmrc", "~/.pypirc", "~/.git-credentials", "~/.zsh_history", "~/.bash_history",
+    "~/Library/Keychains/**", "~/Library/Cookies/**", "~/Library/Mail/**", "~/Library/Messages/**",
+    "~/Library/Application Support/Google/**", "~/Library/Application Support/Firefox/**",
+    "~/AppData/Roaming/Microsoft/**", "~/AppData/Roaming/Mozilla/**", "~/AppData/Local/Google/**",
+    "~/AppData/Local/Microsoft/**", "//**/.env", "//**/.env.*"))
 # Codex has no list of allowed commands, only a sandbox around all of them. Keep it closed
 # whatever the user's own config.toml opens: nobody can review an escalation here.
 CODEX_LIMITS = ("-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
-                "-c", "sandbox_workspace_write.writable_roots=[]")
+                "-c", "sandbox_workspace_write.writable_roots=[]", *CODEX_OFFLINE)
 # Antigravity cannot allow `mynotes` alone, so commands stay open. The user's own MCP servers,
 # direct file edits and web pages do not.
 AGY_DENIED = ("mcp", "write_file", "read_url", "execute_url")
@@ -236,6 +247,7 @@ class TurnCommand:
 def claude_argv(executable: str, instructions: Path, overrides: list[str], provider_session: str | None) -> list[str]:
     command = [executable, "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                "--permission-mode", "dontAsk", "--tools", CLAUDE_TOOLS, "--allowedTools", CLAUDE_ALLOWED,
+               "--disallowedTools", CLAUDE_DENIED,
                *CLAUDE_LIMITS, "--append-system-prompt-file", str(instructions), *overrides]
     if provider_session:
         command += ["--resume", provider_session]
