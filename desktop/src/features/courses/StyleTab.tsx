@@ -7,6 +7,8 @@ import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { saveCourse } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { openPath } from "../lesson/platform";
 import { useRpcData } from "../lesson/useRpcData";
@@ -38,6 +40,7 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
   const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState<"save" | "sample" | "reset" | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [failed, place] = usePlacedError();
   const course = useRef({ record, revision });
   course.current = { record, revision };
   const known = record !== null;
@@ -84,12 +87,13 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
 
   const save = async () => {
     setBusy("save");
+    place(null);
     try {
       const saved = await write();
       if (saved) actions.ui.toast({ message: s.saved, tone: "success" });
       return saved;
     } catch (error) {
-      actions.ui.toast({ message: why(error, s.saveError), tone: "danger" });
+      place(why(error, s.saveError));
       return false;
     } finally {
       setBusy(null);
@@ -98,13 +102,14 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
 
   const sample = async () => {
     setBusy("sample");
+    place(null);
     try {
       if (dirty && !(await write())) return;
       const { data } = await rpc.call("style.preview", { course: code });
       const result = await openPath(data.preview);
       if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(fileName(data.preview) ?? data.preview), tone: "neutral" });
     } catch (error) {
-      actions.ui.toast({ message: why(error, s.sampleError), tone: "danger" });
+      place(why(error, s.sampleError));
     } finally {
       setBusy(null);
     }
@@ -112,6 +117,7 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
 
   const reset = async () => {
     setBusy("reset");
+    place(null);
     try {
       await rpc.call("style.edit", { course: code, reset: true });
       // The choices not saved yet go too; the words stay, saved or not.
@@ -120,7 +126,7 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
       setResetOpen(false);
       actions.ui.toast({ message: s.resetDone, tone: "neutral" });
     } catch (error) {
-      actions.ui.toast({ message: why(error, s.saveError), tone: "danger" });
+      place(why(error, s.saveError));
     } finally {
       setBusy(null);
     }
@@ -205,6 +211,7 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
             {[p.changedElsewhere, clashes.length > 0 ? p.clashes(clashes.map((field) => labels[field]).join(", ")) : null].filter(Boolean).join(" ")}
           </Banner>
         )}
+        {!resetOpen && <PlacedError>{failed}</PlacedError>}
         <div className={styles.formActions}>
           <Button variant="primary" loading={busy === "save"} disabled={!dirty} onClick={() => void save()}>
             {s.save}
@@ -212,7 +219,14 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
           <Button variant="soft" icon={FileText} loading={busy === "sample"} onClick={() => void sample()}>
             {dirty ? s.saveAndSample : s.sample}
           </Button>
-          <Button variant="ghost" icon={RotateCcw} onClick={() => setResetOpen(true)}>
+          <Button
+            variant="ghost"
+            icon={RotateCcw}
+            onClick={() => {
+              place(null);
+              setResetOpen(true);
+            }}
+          >
             {s.reset}
           </Button>
         </div>
@@ -235,7 +249,9 @@ export function StyleTab({ code, record, revision }: StyleTabProps) {
             </Button>
           </>
         }
-      />
+      >
+        <PlacedError>{failed}</PlacedError>
+      </Dialog>
     </div>
   );
 }

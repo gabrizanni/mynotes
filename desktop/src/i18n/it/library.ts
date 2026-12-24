@@ -30,6 +30,8 @@ export const library: Messages["library"] = {
   noResultsBody: "Prova un'altra parola o togli i filtri.",
   clearFilters: "Togli i filtri",
   loadError: "Impossibile leggere la raccolta. Riprova.",
+  /** A linked folder on a disk that is not there: the engine says why, in Italian. */
+  away: (folder: string) => `Non riesco ad aprire «${folder}»: le sue registrazioni torneranno qui quando la ricolleghi. MyNotes non ha cancellato nulla.`,
   row: {
     dateUnknown: "Data sconosciuta",
     imported: "Importata",

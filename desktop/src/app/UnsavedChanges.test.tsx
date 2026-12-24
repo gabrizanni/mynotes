@@ -83,6 +83,8 @@ describe("leaving with changes not saved", () => {
   });
 
   it("stays when the save fails, with the reason in sight", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
     const page = await open(STYLE, {
       "course.edit": () => {
         throw new Error("disk full");
@@ -91,7 +93,9 @@ describe("leaving with changes not saved", () => {
     await change(page.user);
     act(() => page.app.actions.ui.navigate({ name: "today" }));
     await page.user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save and leave" }));
-    await waitFor(() => expect(page.app.store.getState().ui.toasts.at(-1)?.tone).toBe("danger"));
+    const reason = await screen.findByRole("alert");
+    expect(reason.textContent).not.toBe("");
+    expect(scrolled.mock.contexts.some((element) => (element as HTMLElement).contains(reason))).toBe(true);
     expect(page.route()).toEqual(STYLE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("radio", { name: "Concise" }).getAttribute("aria-checked")).toBe("true");

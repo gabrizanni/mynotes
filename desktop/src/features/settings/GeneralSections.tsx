@@ -8,6 +8,7 @@ import type { ThemePreference } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import type { Lang } from "../../i18n/lang";
 import { useActions, useAppState } from "../../state";
+import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
@@ -63,7 +64,7 @@ export function GeneralSection() {
             ]}
             onChange={setLang}
           />
-          {failed && <Banner tone="danger">{failed}</Banner>}
+          <PlacedError>{failed}</PlacedError>
           <div className={styles.divider} />
           <Segmented<ThemePreference>
             label={t.settings.theme}

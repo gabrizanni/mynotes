@@ -474,6 +474,15 @@
     position: static;
     grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   }
+
+  /* Its button is what the page is for: not under an hour of transcript. */
+  .rail[data-first] {
+    display: contents;
+  }
+
+  .rail[data-first] > :first-child {
+    order: -1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

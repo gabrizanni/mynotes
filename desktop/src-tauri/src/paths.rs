@@ -29,8 +29,11 @@ pub const OPENABLE_EXTENSIONS: &[&str] =
     &["docx", "pdf", "txt", "md", "m4a", "mp3", "wav", "ppt", "pptx", "xlsx", "png", "jpg", "jpeg"];
 
 /// Audio the webview may play through the asset protocol (`allow_audio`): the recording types
-/// MyNotes imports (`course_links.AUDIO_TYPES` and the ingestion defaults).
-pub const PLAYABLE_EXTENSIONS: &[&str] = &["m4a", "mp3", "wav", "aac", "aiff", "flac", "ogg", "caf"];
+/// MyNotes imports. The same list as `resources/defaults.json`: `tests/test_audio_types.py` compares them.
+pub const PLAYABLE_EXTENSIONS: &[&str] = &[
+    "m4a", "mp3", "wav", "aac", "aif", "aiff", "amr", "caf", "flac", "m4b", "mka", "mp2", "oga", "ogg", "opus", "wma",
+    "3ga", "3gp", "avi", "m4v", "mkv", "mov", "mp4", "webm", "wmv",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PathError {

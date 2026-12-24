@@ -314,3 +314,12 @@ describe("what a row says and what its details say", () => {
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Statistics.docx")]));
   });
 });
+
+it("says that a linked folder is on a disk that is not there", async () => {
+  const { app } = await open();
+  const library = app.store.getState().library.library!;
+  act(() => app.actions.library.apply({ ...library, unavailable: [{ folder: "/Volumes/Registratore/Audio", message: "Il disco «Registratore» non è collegato." }] }));
+  expect(screen.getByText(/Couldn't open “\/Volumes\/Registratore\/Audio”/)).toBeTruthy();
+  act(() => app.actions.library.apply({ ...library, unavailable: [] }));
+  expect(screen.queryByText(/Couldn't open/)).toBeNull();
+});

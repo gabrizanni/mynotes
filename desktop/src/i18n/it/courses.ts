@@ -252,6 +252,8 @@ export const courses: Messages["courses"] = {
           ]
             .filter(Boolean)
             .join(", ")}.`,
+    unread: (count: number, types: string) =>
+      `MyNotes non legge ${plural("it", count, { one: `un file audio di questa cartella (${types}): convertilo`, other: `${count} file audio di questa cartella (${types}): convertili` })} in M4A o MP3.`,
     heardUnknown: (course: string) => `MyNotes le riconosce dal nome del file, per esempio «${course} 3.m4a». Le altre le assegni tu in Raccolta: restano dove sono.`,
     openLibrary: "Apri Raccolta",
     notebookFile: (name: string, isNew: boolean) => (isNew ? `I tuoi appunti presi a lezione: MyNotes crea «${name}», vuoto, dove puoi scriverli.` : `I tuoi appunti presi a lezione: ${name}`),

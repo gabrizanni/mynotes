@@ -40,13 +40,19 @@ export async function pickFolder(title: string): Promise<string | null> {
   return typeof chosen === "string" ? chosen : null;
 }
 
+/** What Windows and Linux show next to the file name: a few types, not a line as long as the window. */
+function typeNames(extensions: readonly string[]): string {
+  const names = extensions.map((extension) => extension.toUpperCase());
+  return names.length > 10 ? `${names.slice(0, 5).join(", ")}…` : names.join(", ");
+}
+
 /**
  * Real paths of the files chosen in the native dialog; empty when cancelled. Only for the app: a
  * page's `<input type="file">` hides the path, and the backend cannot find a file by its name.
  */
 export async function pickFiles({ title, multiple, extensions }: { title: string; multiple: boolean; extensions: readonly string[] }): Promise<string[]> {
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const chosen: string | string[] | null = await open({ directory: false, multiple, title, filters: [{ name: extensions.map((extension) => extension.toUpperCase()).join(", "), extensions: [...extensions] }] });
+  const chosen: string | string[] | null = await open({ directory: false, multiple, title, filters: [{ name: typeNames(extensions), extensions: [...extensions] }] });
   return chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen];
 }
 

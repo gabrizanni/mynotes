@@ -172,6 +172,17 @@ def away(ws, bases=None):
     return missing
 
 
+def unavailable(ws):
+    """The linked folders that cannot be read now, each with what to tell the student: their recordings are missing from the library."""
+    from .note_files import missing_disk
+    ours, bases = our_folders(ws), roots(ws)
+    return [{'folder': str(base), 'message': (missing_disk(base) or (
+        f'Non riesco ad aprire la cartella «{base.name}»: controlla i suoi permessi.' if os.path.isdir(base) else
+        f'Non trovo la cartella «{base.name}»: se è su un disco ricollegalo, se l’hai spostata sceglila di nuovo nei file del corso.'))
+        + ' Le registrazioni che contiene torneranno in Raccolta: non ho cancellato nulla.'}
+        for base in away(ws, bases) if bases[base] or base not in ours]
+
+
 def records(ws):
     from .transcription_queue import database, root
     if not (root(ws) / 'queue.sqlite3').exists():

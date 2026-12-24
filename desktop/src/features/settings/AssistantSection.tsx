@@ -7,6 +7,7 @@ import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
+import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { chosenModel, proposedModel } from "../../state/slices/settings";
@@ -244,7 +245,7 @@ export function AssistantSection() {
         </div>
       </Card>
 
-      {failed && <Banner tone="danger">{failed}</Banner>}
+      <PlacedError>{failed}</PlacedError>
       <div className={styles.footer}>
         <p className={styles.muted}>{a.privacy(draft.separate ? (a.providers[draft.notes.provider] ?? draft.notes.provider) : providerName)}</p>
         <Button variant="primary" disabled={!dirty} loading={busy === "save"} onClick={() => void save()}>
