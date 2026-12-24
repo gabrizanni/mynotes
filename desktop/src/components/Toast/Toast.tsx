@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { cx } from "../../design/cx";
@@ -24,12 +24,23 @@ export const TOAST_MS = 6000;
 
 function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
   const t = useT();
+  // Under the pointer or the focus it stays: its button must not vanish while the student reaches for it.
+  const [pointed, setPointed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const held = pointed || focused;
   useEffect(() => {
+    if (held) return undefined;
     const timer = setTimeout(() => onDismiss(toast.id), TOAST_MS);
     return () => clearTimeout(timer);
-  }, [toast.id, onDismiss]);
+  }, [toast.id, held, onDismiss]);
   return (
-    <div className={cx(styles.toast, styles[toast.tone])}>
+    <div
+      className={cx(styles.toast, styles[toast.tone])}
+      onPointerEnter={() => setPointed(true)}
+      onPointerLeave={() => setPointed(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
       <Icon icon={icons[toast.tone]} size={20} className={styles.icon} />
       <p className={styles.message}>{toast.message}</p>
       {toast.action && (

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
@@ -7,7 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n";
 import { IconButton } from "./Button";
 import { Dialog } from "./Dialog";
+import { ChoiceList } from "./ChoiceList";
 import { ProgressBar } from "./ProgressBar";
+import { RecordingCapsule } from "./RecordingCapsule";
 import { Segmented } from "./Segmented";
 import { Sheet } from "./Sheet";
 import { StageStepper } from "./StageStepper";
@@ -15,7 +17,7 @@ import { StatusChip, knownStatuses } from "./StatusChip";
 import { Stepper } from "./Stepper";
 import { TagInput } from "./TagInput";
 import { TextField } from "./TextField";
-import { ToastRegion } from "./Toast";
+import { TOAST_MS, ToastRegion } from "./Toast";
 import { Toggle } from "./Toggle";
 
 describe("StatusChip", () => {
@@ -79,6 +81,15 @@ describe("inputs", () => {
     await user.keyboard("{End}");
     expect(screen.getByRole("radio", { name: "Detailed" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("radiogroup", { name: "Detail" })).toBeTruthy();
+  });
+
+  it.each([
+    ["ChoiceList", <ChoiceList key="list" label="Word" value="" onChange={() => {}} choices={[{ value: "a", label: "Old.docx", disabled: true }, { value: "b", label: "New.docx" }]} />],
+    ["Segmented", <Segmented key="segmented" label="Word" value="" onChange={() => {}} options={[{ value: "a", label: "Old.docx", disabled: true }, { value: "b", label: "New.docx" }]} />],
+  ])("lets the keyboard into a %s with nothing chosen", async (_name, control) => {
+    render(control);
+    await userEvent.setup().tab();
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "New.docx" }));
   });
 
   it("is a spinbutton with one tab stop and bounded values", async () => {
@@ -159,7 +170,41 @@ describe("feedback", () => {
   });
 });
 
+describe("RecordingCapsule", () => {
+  it("announces its state, never the running clock", () => {
+    const at = (elapsed: string) => <RecordingCapsule state={{ kind: "recording", elapsed, title: "Statistics · 5" }} />;
+    const { rerender } = render(at("1:05"));
+    const announced = screen.getByRole("status");
+    expect(announced.textContent).toBe("Recording: Statistics · 5");
+    rerender(at("1:06"));
+    expect(screen.getByText("1:06").closest("[role=status], [aria-live]")).toBeNull();
+    rerender(<RecordingCapsule state={{ kind: "saving" }} />);
+    expect(announced.textContent).toBe("Saving audio…");
+  });
+});
+
 describe("Toast", () => {
+  it("waits while the student is on it, then leaves", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const onDismiss = vi.fn();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<ToastRegion toasts={[{ id: "a", message: "Lesson removed.", tone: "neutral", action: { label: "Undo", run: () => {} } }]} onDismiss={onDismiss} />);
+      await user.hover(screen.getByRole("button", { name: "Undo" }));
+      act(() => vi.advanceTimersByTime(TOAST_MS * 2));
+      expect(onDismiss).not.toHaveBeenCalled();
+      await user.unhover(screen.getByText("Lesson removed."));
+      act(() => screen.getByRole("button", { name: "Undo" }).focus());
+      act(() => vi.advanceTimersByTime(TOAST_MS * 2));
+      expect(onDismiss).not.toHaveBeenCalled();
+      act(() => screen.getByRole("button", { name: "Undo" }).blur());
+      act(() => vi.advanceTimersByTime(TOAST_MS));
+      expect(onDismiss).toHaveBeenCalledWith("a");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /** A modal makes everything outside it inert: a notice there can be neither read nor clicked. */
   const app = (sheet: boolean, dialog: boolean, run = () => {}) => (
     <I18nProvider lang="en">

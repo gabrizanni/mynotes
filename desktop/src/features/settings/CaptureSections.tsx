@@ -178,7 +178,8 @@ function MicrophoneTest() {
   return (
     <>
       {live && (
-        <p className={styles.muted} role="status">
+        // The seconds left are not read out: the test would record the screen reader.
+        <p className={styles.muted} role={phase === "recording" ? "timer" : "status"}>
           {phase === "recording" ? r.testLive(format.clock(left)) : phase === "saving" ? m.saving : m.starting}
         </p>
       )}
