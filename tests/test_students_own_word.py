@@ -348,7 +348,7 @@ def test_course_words_reach_writer_and_current_style_takes_precedence(course, jo
     prompt = _prompt(request)
     assert context in prompt
     assert "Write detailed" in prompt
-    assert ("how_i_want_my_notes; the rules under HOW TO WRITE; course_in_the_students_words" if joint
+    assert ("how_i_want_my_notes; every other rule above; course_in_the_students_words" if joint
             else "Resolved writing preferences override older original answers") in prompt
     coordinator = task_context(settings, "notes", "OPS7", workspace=workspace)
     assert coordinator["course_in_the_students_words"] == words

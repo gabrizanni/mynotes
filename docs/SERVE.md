@@ -938,7 +938,8 @@ same MyNotes skills. Each message is one non-interactive turn of the agent
 CLI, started in the workspace with `MYNOTES_WORKSPACE` and
 `MYNOTES_CHAT_ACTIVE=1` and `MYNOTES_ASSISTANT_PANEL=1` (with it `mynotes` refuses
 a new calendar address: `APP_ONLY`); the prompt goes to stdin. The first prompt adds the
-page the user is on (`context`, as data) and one paragraph about the panel:
+page the user is on (`context`, as data), the course of that page as the student described it (the first
+time in a conversation) and one paragraph about the panel:
 nobody can approve a permission request there, and HTML is not rendered.
 
 | Agent | First turn | Next turns |

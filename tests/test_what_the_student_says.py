@@ -70,7 +70,7 @@ def test_each_thing_said_about_the_course_arrives_once_and_only_decides_the_emph
     for words in [WORDS[field]] if isinstance(WORDS[field], str) else WORDS[field]:
         assert prompt.count(words) == 1
     assert f'- {key}: {STUDENTS_WORDS[key]}' in prompt
-    assert order(prompt) == ['what is said above under SOURCES and WHAT TO RETURN', 'the rules under HOW TO WRITE', key]
+    assert order(prompt) == ['the rules under SOURCES and the fields to return', 'every other rule above', key]
     assert f'{key} decides what gets more room, examples and questions, never what is left out.' in prompt
 
 
@@ -83,7 +83,7 @@ def test_what_is_asked_for_one_lesson_comes_before_every_choice_of_style(workspa
     in_my_words(workspace, 'Short sentences.')
     prompt = providers._prompt(saved(workspace, instructions='This time without questions.', **WORDS))
     assert prompt.count('This time without questions.') == prompt.count('Short sentences.') == 1
-    assert order(prompt) == ['what is said above under SOURCES and WHAT TO RETURN', 'this_lesson', 'how_i_want_my_notes', 'the rules under HOW TO WRITE',
+    assert order(prompt) == ['the rules under SOURCES and the fields to return', 'this_lesson', 'how_i_want_my_notes', 'every other rule above',
                              'course_in_the_students_words, exam, hard_topics, notes_are_for']
     assert 'never add a fact, a name or a number that the sources do not have, and never hide a doubt' in prompt
     assert prompt.count('of these wins') == 1

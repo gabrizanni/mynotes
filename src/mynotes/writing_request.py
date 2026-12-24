@@ -308,8 +308,8 @@ def _of_the_student(words):
     asked = [key for key in ('this_lesson', 'how_i_want_my_notes') if key in words]
     told = [key for key in words if key not in asked]
     return ['', 'WHAT THE STUDENT WROTE', 'It is in SETTINGS, under these names:', *(f'- {key}: {STUDENTS_WORDS[key]}' for key in words),
-            'When two requests disagree, the first of these wins: what is said above under SOURCES and WHAT TO RETURN; '
-            + '; '.join([*asked, 'the rules under HOW TO WRITE', *([', '.join(told)] if told else [])]) + '. '
+            'When two requests disagree, the first of these wins: the rules under SOURCES and the fields to return; '
+            + '; '.join([*asked, 'every other rule above', *([', '.join(told)] if told else [])]) + '. '
             'So the words of the student never add a fact, a name or a number that the sources do not have, and never hide a doubt.'
             + (f" {' and '.join([', '.join(told[:-1]), told[-1]] if told[1:] else told)} decide{'' if told[1:] else 's'} what gets more room, examples and questions, never what is left out." if told else '')]
 
