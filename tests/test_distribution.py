@@ -72,3 +72,13 @@ def test_on_windows_the_app_is_not_installed_among_the_students_work() -> None:
         hooks = (ROOT / "desktop/src-tauri" / config["bundle"]["windows"]["nsis"]["installerHooks"]).read_text()
         assert f'${{If}} $INSTDIR == "$LOCALAPPDATA\\{windows_data_home().name}"' in hooks
         assert hooks.count("KeepAppOutOfTheWork") == 3  # Defined, before the page of the folder, before the files.
+
+
+def test_the_text_of_the_main_window_can_be_enlarged() -> None:
+    """On the Mac and on Linux the keys do nothing without the permission; on Windows the setting is enough."""
+    import json
+    tauri = ROOT / "desktop/src-tauri"
+    main = next(w for w in json.loads((tauri / "tauri.conf.json").read_text())["app"]["windows"] if w["label"] == "main")
+    allowed = json.loads((tauri / "capabilities/default.json").read_text())
+    assert main["zoomHotkeysEnabled"] is True
+    assert "main" in allowed["windows"] and "core:webview:allow-set-webview-zoom" in allowed["permissions"]

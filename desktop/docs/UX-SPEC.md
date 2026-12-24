@@ -197,7 +197,7 @@
 **Keyboard**
 - **Cmd/Ctrl+K palette:** navigate, Generate notes for…, Record now, Open course notes, Undo last update, toggle theme.
 - **⌥⇧R / Alt+Shift+R (global, rebindable):** starts the current scheduled lesson, otherwise `capture start --unassigned --title "Recording 26 Nov 10:15" --duration-minutes 180`; pressed again, it stops.
-- **Other:** ⌘J (Assistant), ⌘, (Settings), Esc.
+- **Other:** ⌘J (Assistant), ⌘, (Settings), ⌘+ ⌘− ⌘0 (size of the text, from the webview: `zoomHotkeysEnabled`), Esc.
 
 ## 4. Design system
 
