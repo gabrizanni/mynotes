@@ -559,6 +559,9 @@ def build_parser() -> argparse.ArgumentParser:
     lesson_process.add_argument("--provider", choices=("codex", "agy", "claude"))
     lesson_process.add_argument("--quality", help="saved quality or standard")
     lesson_process.add_argument("--instructions", help="temporary instructions; preserves saved course preferences")
+    lesson_process.add_argument("--image-limit", type=int, help="as notes --image-limit")
+    lesson_process.add_argument("--speaker-focus", choices=("lecture", "professor"), help="as notes --speaker-focus")
+    lesson_process.add_argument("--context-lessons", help="as notes --context-lessons")
     lesson_process.add_argument("--json", action="store_true", help="structured result on stdout; progress on stderr")
     lesson_text = lesson_commands.add_parser("import-transcript", help="copy the text of a TXT, DOCX, PDF, SRT or VTT into the collection, as a lesson's transcript")
     lesson_text.add_argument("path", help="transcript file; it stays where it is")
@@ -1086,14 +1089,17 @@ def _lesson(arguments: argparse.Namespace) -> int:
                                            lesson=arguments.lesson, replace=arguments.replace, join=arguments.join), ensure_ascii=False, indent=2))
         return 0
     from .lesson_pipeline import process_lesson
+    from .workflow import parse_lecture_id
+    context = arguments.context_lessons and [f'{parse_lecture_id(arguments.lecture_id.upper())[0]}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)]
     def progress(stage, detail):
         print(json.dumps({'stage': stage, **detail}, ensure_ascii=False), file=sys.stderr, flush=True)
     code, result = process_lesson(_workspace(arguments), arguments.lecture_id,
                                   audio=Path(arguments.audio).expanduser() if arguments.audio else None,
                                   transcript=Path(arguments.transcript).expanduser() if arguments.transcript else None,
                                   provider=arguments.provider, quality=arguments.quality,
-                                  instructions=arguments.instructions, resume=arguments.resume,
-                                  regenerate=arguments.regenerate, progress=progress)
+                                  instructions=arguments.instructions, image_limit=arguments.image_limit,
+                                  speaker_focus=arguments.speaker_focus, context_lessons=context or None,
+                                  resume=arguments.resume, regenerate=arguments.regenerate, progress=progress)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return code
 
