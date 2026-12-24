@@ -16,7 +16,7 @@ import sqlite3
 from docx import Document
 
 from . import publication as pub
-from .course_update import build_course_revision, publish_course_revision, recover_interrupted
+from .course_update import _marked, build_course_revision, publish_course_revision, recover_interrupted
 from .note_files import missing_place, opens_as_word
 from .published_lessons import baseline_index, index_path
 from .utils import atomic_json_write, file_sha256, give_name, iso_utc, read_state, temporary_beside
@@ -210,7 +210,7 @@ def _settle(workspace, code, target, records):
 
 def _inside(target, lectures):
     document = Document(target)
-    return sorted((lecture for lecture in lectures if pub._boundaries(document, lecture)), key=lambda lecture: parse_lecture_id(lecture)[1])
+    return sorted((lecture for lecture in lectures if not _marked(document, lecture) or pub._boundaries(document, lecture)), key=lambda lecture: parse_lecture_id(lecture)[1])
 
 
 def _add(workspace, code, lost, waiting):

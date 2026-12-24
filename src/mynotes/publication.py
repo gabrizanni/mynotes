@@ -1555,8 +1555,9 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         document_xml = archive.read("word/document.xml")
         _validate_comment_links(archive,document_xml)
         media = [name for name in archive.namelist() if name.startswith("word/media/")]
-    start = document_xml.count(f"MYNOTES START {lecture_id}".encode())
-    end = document_xml.count(f"MYNOTES END {lecture_id}".encode())
+    document = Document(path)
+    # Word may cut the text of a mark into several runs.
+    start, end = (sum(f"MYNOTES {side} {lecture_id}" in "".join(item.itertext()) for item in document._body._element) for side in ("START", "END"))
     if (start, end) != (1, 1):
         raise PublicationError("Candidate Word does not contain exactly one lecture boundary pair")
     equations = document_xml.count(b"<m:oMath")
@@ -1564,7 +1565,6 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         degrade(PublicationError("Formula was not written as a native Word equation"))
     if len(media) < expected_visuals:
         degrade(PublicationError("One or more selected visuals were not embedded in Word"))
-    document = Document(path)
     in_lesson = False
     tables: list[list[list[str]]] = []
     for element in document._body._element:
