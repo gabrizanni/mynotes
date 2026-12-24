@@ -18,6 +18,15 @@ enum CaptureDates {
     }
 }
 
+/// The engine's own words: without the command-line prefix and whatever was printed before it.
+enum EngineMessage {
+    static func plain(_ value: String) -> String {
+        let text = "\n" + value
+        guard let prefix = text.range(of: "\nmynotes: ", options: .backwards) else { return value }
+        return text[prefix.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 // Foundation formatters are expensive to construct. Serialize their use and bound
 // both caches; background decoding and main-thread rendering share the same dates.
 private final class CaptureDateCache: @unchecked Sendable {

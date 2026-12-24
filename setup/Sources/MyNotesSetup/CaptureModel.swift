@@ -142,13 +142,19 @@ func recycleLibraryFile(at path: String) async throws {
     }
 
     nonisolated private static func queueMessage(_ value: String?) -> String? {
-        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        guard let text = value.map(EngineMessage.plain)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         if text.contains("Lecture id must use COURSE-LNN") {
             return "Associazione della lezione non valida. Premi Aggiorna e riprova: l’audio è conservato."
         }
         let sensitive = #"(?i)https?://|webcal://|group\.calendar\.google\.com|token\s*[=:]|authorization\s*[=:]|password\s*[=:]|secret\s*[=:]|Traceback"#
         guard text.range(of: sensitive, options: .regularExpression) == nil else { return nil }
         return String(text.prefix(600))
+    }
+    nonisolated static func importNotice(_ files: [[String: Any]]) -> String {
+        let known = files.filter { $0["duplicate"] as? Bool == true }.count, added = files.count - known
+        return [added == 0 ? nil : added == 1 ? "Audio importato nella raccolta." : "\(added) audio importati nella raccolta.",
+                known == 0 ? nil : known == 1 ? "Un audio era già nella raccolta: non è stato copiato di nuovo." : "\(known) audio erano già nella raccolta: non sono stati copiati di nuovo."]
+            .compactMap { $0 }.joined(separator: " ")
     }
     private func fetch() async throws -> CaptureSnapshot {
         if let preview { return try await Task.detached { try CaptureSnapshot.decode(Data(contentsOf: preview)) }.value }
@@ -385,7 +391,8 @@ func recycleLibraryFile(at path: String) async throws {
                     notice = (added == 1 ? "1 registrazione aggiunta alla coda." : "\(added) registrazioni aggiunte alla coda.") + (details.isEmpty ? "" : " Registrazioni escluse: " + details)
                 }
             } else if ["OK", "ASSIGNED", "PAUSED", "RESUMED", "CANCELLED", "STOPPED", "RUNNING", "COMPLETED"].contains(status) {
-                notice = Self.queueMessage(result["message"] as? String) ?? "Operazione completata."
+                notice = (action == "import-audio" ? (result["imported"] as? [[String: Any]]).map(Self.importNotice) : nil)
+                    ?? Self.queueMessage(result["message"] as? String) ?? "Operazione completata."
             } else {
                 error = "Risposta della coda non riconosciuta. Aggiorna MyNotes e riprova."
             }

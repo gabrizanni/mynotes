@@ -28,7 +28,7 @@ private func command(_ executable: URL, _ arguments: [String], environment: [Str
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     let result = CommandResult(code: process.terminationStatus, output: String(data: data, encoding: .utf8) ?? "")
-    if result.code != 0 && !allowFailure { throw NSError(domain: "MyNotes", code: Int(result.code), userInfo: [NSLocalizedDescriptionKey: String(result.output.suffix(2500))]) }
+    if result.code != 0 && !allowFailure { throw NSError(domain: "MyNotes", code: Int(result.code), userInfo: [NSLocalizedDescriptionKey: EngineMessage.plain(String(result.output.suffix(2500)))]) }
     return result
 }
 

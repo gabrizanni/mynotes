@@ -307,8 +307,5 @@ struct NotesRun: Equatable, Sendable {
     }
 
     static func numbers(_ lessons: [NotesLessonChoice]) -> String { lessons.compactMap(\.number).sorted().map(String.init).joined(separator: ",") }
-    static func text(_ error: Error) -> String {
-        let message = error.localizedDescription
-        return message.hasPrefix("mynotes: ") ? String(message.dropFirst(9)) : message
-    }
+    static func text(_ error: Error) -> String { EngineMessage.plain(error.localizedDescription) }
 }

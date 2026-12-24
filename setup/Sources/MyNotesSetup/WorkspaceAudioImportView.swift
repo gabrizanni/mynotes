@@ -25,11 +25,28 @@ struct WorkspaceAudioImportView: View {
     private func binding(_ path: String) -> Binding<AudioDestination> {
         Binding(get: { destinations[path] ?? AudioDestination() }, set: { destinations[path] = $0 })
     }
-    private var valid: Bool {
-        files.allSatisfy { file in
+    /// Why the files cannot be imported as described, in one line; nil when they can.
+    private var missing: String? {
+        for file in files {
             let choice = destinations[file.path] ?? AudioDestination()
-            return choice.number.isEmpty || (!choice.course.isEmpty && Int(choice.number).map { (1...999).contains($0) } == true)
+            guard choice.target.isEmpty, !choice.number.isEmpty else { continue }
+            let subject = files.count == 1 ? "" : "«\(file.name)»: "
+            if Int(choice.number).map({ (1...999).contains($0) }) != true { return subject + "il numero della lezione va da 1 a 999." }
+            if choice.course.isEmpty { return subject + "hai scritto il numero della lezione, ora scegli anche il corso." }
         }
+        return nil
+    }
+    private func inspect() async {
+        inspecting = true; failure = nil; model.error = nil
+        do {
+            files = try await model.inspectAudio(urls)
+            let target = model.libraryLessons.first { lesson in
+                initialEventID.map { lesson.eventIDs.contains($0) } == true
+                    || initialLectureID.map { raw in lesson.course == initialCourse && lesson.number == Int(raw.components(separatedBy: "-L").last ?? "") } == true
+            }
+            for file in files { destinations[file.path] = AudioDestination(target: target?.id ?? "", course: initialCourse ?? target?.course ?? "", number: "") }
+        } catch { failure = error.localizedDescription }
+        inspecting = false
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -77,8 +94,15 @@ struct WorkspaceAudioImportView: View {
                     }
                 }
             }.frame(maxHeight: 430)
-            if let failure { Text(failure).foregroundStyle(.red).font(.callout) }
+            if let failure {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(failure).foregroundStyle(.red).font(.callout).textSelection(.enabled)
+                    Spacer(minLength: 0)
+                    Button("Riprova") { Task { await inspect() } }
+                }
+            }
             if let error = model.error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
+            if let missing { Label(missing.prefix(1).uppercased() + missing.dropFirst(), systemImage: "info.circle").font(.callout) }
             HStack {
                 Button("Annulla") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
@@ -97,20 +121,12 @@ struct WorkspaceAudioImportView: View {
                     }
                     await model.queueAction("import-audio", payload: ["items": items])
                     if model.error == nil { dismiss() }
-                } }.buttonStyle(.borderedProminent).disabled(inspecting || failure != nil || files.count != urls.count || !valid || model.queueBusy || model.isPreview)
+                } }.buttonStyle(.borderedProminent).disabled(inspecting || failure != nil || files.count != urls.count || missing != nil || model.queueBusy || model.isPreview)
             }
         }.padding(28).frame(width: 680)
             .task {
                 scoped = urls.filter { $0.startAccessingSecurityScopedResource() }
-                do {
-                    files = try await model.inspectAudio(urls)
-                    let target = model.libraryLessons.first { lesson in
-                        initialEventID.map { lesson.eventIDs.contains($0) } == true
-                            || initialLectureID.map { raw in lesson.course == initialCourse && lesson.number == Int(raw.components(separatedBy: "-L").last ?? "") } == true
-                    }
-                    for file in files { destinations[file.path] = AudioDestination(target: target?.id ?? "", course: initialCourse ?? target?.course ?? "", number: "") }
-                } catch { failure = error.localizedDescription }
-                inspecting = false
+                await inspect()
             }
             .onDisappear { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
     }
