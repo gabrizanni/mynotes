@@ -108,17 +108,21 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
   const { openFile, openWord } = useOpenFile();
 
+  const [starting, setStarting] = useState(false);
   const transcribe = async (recording?: LibraryRecording) => {
-    if (!lesson) return;
+    if (!lesson || starting) return;
     // A numbered lesson uses the recording just preferred; the engine takes one id or the other.
     const source = lessonSource(lesson, recording);
     if (!source) return;
+    setStarting(true);
     try {
       if (recording) await rpc.call("library.preferAudio", { recordingId: recording.id });
       await rpc.call("transcription.run", source);
       actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
     } catch (error) {
       actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -238,6 +242,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             transcript={transcript}
             position={player.position}
             onSeek={(to) => dispatch({ type: "seek", to })}
+            starting={starting}
             onTranscribe={(recording) => void transcribe(recording)}
             onRecheck={() => void actions.library.refresh()}
             onEngine={() => actions.ui.navigate({ name: "settings", section: "transcription" })}
@@ -282,6 +287,8 @@ interface MainStateProps {
   transcript: ReturnType<typeof useRpcData<"library.transcript">>;
   position: number;
   onSeek: (seconds: number) => void;
+  /** The transcription was asked for, and has not answered yet. */
+  starting: boolean;
   onTranscribe: (recording?: LibraryRecording) => void;
   /** Reads the library again: the audio could not be used yet. */
   onRecheck: () => void;
@@ -291,7 +298,7 @@ interface MainStateProps {
   onNumber: (() => void) | null;
 }
 
-function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onRecheck, onEngine, onOpenFull, onNumber }: MainStateProps) {
+function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, starting, onTranscribe, onRecheck, onEngine, onOpenFull, onNumber }: MainStateProps) {
   const { t, format, lang } = useI18n();
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
@@ -420,7 +427,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
           />
           <p className={styles.muted}>{s.chooseBody}</p>
           <div className={styles.stateActions}>
-            <Button variant="primary" onClick={() => onTranscribe(lesson.recordings.find((recording) => recording.id === choice))}>
+            <Button variant="primary" loading={starting} onClick={() => onTranscribe(lesson.recordings.find((recording) => recording.id === choice))}>
               {s.transcribeThis}
             </Button>
           </div>
@@ -448,7 +455,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
               {t.lesson.outcome.settings}
             </Button>
           )}
-          <Button variant={waiting ? "soft" : "primary"} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
+          <Button variant={waiting ? "soft" : "primary"} loading={starting} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
             {waiting ? t.lesson.generate.checkFiles : problem ? s.transcribeAgain : s.transcribeNow}
           </Button>
         </Card>

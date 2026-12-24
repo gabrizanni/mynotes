@@ -18,7 +18,12 @@ export function useHashRoute(): void {
   useEffect(() => {
     if (window.location.pathname.replace(/\/+$/, "") === "/__gallery") return;
     const hash = routeToHash(route);
-    if (window.location.hash !== hash) window.history.pushState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+    if (window.location.hash === hash) return;
+    const url = `${window.location.pathname}${window.location.search}${hash}`;
+    // Another search in the library is the same place: Back leaves it, it does not take letters away.
+    const same = route.name === "library" && parseRoute(window.location.hash, window.location.pathname).name === "library";
+    if (same) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
     // A link followed from a page that holds the student back has changed the URL already.
   }, [route, leaveTo]);
 }

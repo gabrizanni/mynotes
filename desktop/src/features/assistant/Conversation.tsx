@@ -167,8 +167,21 @@ export function Conversation({ turns, provider, onFix, openTools = [] }: Convers
   const last = turns.at(-1);
   const busy = last?.state === "sending" || last?.state === "running";
   const size = turns.reduce((total, turn) => total + turn.text.length + turn.tools.length, 0);
+  // Follows the reply while its end is in view; a student who scrolled up to read is left there.
+  const following = useRef(true);
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: "end" });
+    if (!end.current || typeof IntersectionObserver === "undefined") return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      following.current = entry?.isIntersecting === true;
+    }, { rootMargin: "0px 0px 96px 0px" });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    following.current = true;
+  }, [turns.length]);
+  useEffect(() => {
+    if (following.current) end.current?.scrollIntoView?.({ block: "end" });
   }, [size, turns.length]);
   return (
     <div className={styles.conversation} role="log" aria-label={t.assistant.conversationLabel} aria-busy={busy}>

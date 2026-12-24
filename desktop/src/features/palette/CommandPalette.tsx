@@ -104,6 +104,12 @@ export function CommandPalette() {
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
   const current = Math.min(active, Math.max(0, results.length - 1));
 
+  // The arrows go past what the list shows: the chosen command is brought into view.
+  const activeId = open && results.length > 0 ? optionId(current) : null;
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
+
   const run = (action: PaletteAction) => {
     switch (action.kind) {
       case "pickUndo":

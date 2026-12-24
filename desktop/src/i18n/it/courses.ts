@@ -47,6 +47,7 @@ export const courses: Messages["courses"] = {
     transcript: "Trascrizione",
     notes: "Appunti",
     selectAll: "Seleziona tutte le lezioni",
+    selectNamed: (title: string) => `Seleziona ${title}`,
     selectRow: (n: number) => `Seleziona la lezione ${n}`,
     selected: (n: number) => plural("it", n, { one: "1 lezione selezionata", other: `${n} lezioni selezionate` }),
     generateFor: (n: number) => plural("it", n, { one: "Crea gli appunti di 1 lezione", other: `Crea gli appunti di ${n} lezioni` }),
