@@ -75,8 +75,8 @@ export function FilesStep() {
     set({ recordings: source === "record" ? "" : (found?.recordings[0]?.folder ?? places.shared) });
   };
   const counted = check.data?.recordings_found;
-  // While another folder is being read, the count of the one before is not said of it.
-  const owners = check.data && recordings && (!check.loading || counted?.folder === recordings) ? recordingOwners(check.data, code) : null;
+  // While another folder is being read, or when it cannot be, the count of the one before is not said of it.
+  const owners = check.data && !check.error && recordings && (!check.loading || counted?.folder === recordings) ? recordingOwners(check.data, code) : null;
   const unread = owners && unreadWords(t, counted?.unsupported);
   const heard = found?.recordings ?? [];
 
@@ -95,6 +95,8 @@ export function FilesStep() {
   const onContinue = () => {
     setTried(true);
     if (failure || missing) {
+      // The disk may be connected by now, or the folder open: the same choice is worth another look.
+      if (failure) check.again();
       setTimeout(() => problems.current?.scrollIntoView?.({ block: "nearest" }));
       return;
     }

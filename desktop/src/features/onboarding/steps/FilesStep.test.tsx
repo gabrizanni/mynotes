@@ -147,6 +147,30 @@ describe("a new course", () => {
     expect(await screen.findByText("2 of Econometrics")).toBeTruthy();
   });
 
+  it("asks again about a folder that was put right, and until then counts nothing in it", async () => {
+    let closed = true;
+    const page = await open(NEW, {
+      folder: { path: "", reviewFirst: false, recordings: "/srv/All" },
+      answers: {
+        "course.link": (params) => {
+          const { recordings: folder } = params as { recordings: string };
+          if (folder !== "/srv/All" && closed) return Promise.reject(new RpcError("course.link", RpcCode.CliError, "Non posso leggere.", { exitCode: 2, code: "NO_PERMISSION" }));
+          return folderWith({}, { recordings_found: { folder, total: 1, by_course: {}, unknown: folder === "/srv/All" ? 1 : 3 } })(params);
+        },
+      },
+    });
+    expect(await screen.findByText("1 to assign")).toBeTruthy();
+    await page.user.click(within(screen.getByText("srv/All").closest("div") as HTMLElement).getByRole("button", { name: "Change folder" }));
+    expect(await screen.findByText(/^MyNotes can't read or write/)).toBeTruthy();
+    expect(screen.queryByText("1 to assign")).toBeNull();
+    closed = false;
+    await page.next();
+    expect(await screen.findByText("3 to assign")).toBeTruthy();
+    expect(page.step()).toBe("files");
+    await page.next();
+    await waitFor(() => expect(page.step()).toBe("word"));
+  });
+
   it("proposes the only Word there is, and can go back to a new one", async () => {
     const page = await open(NEW, { folder: { path: PATH, reviewFirst: false }, answers: { "course.link": folderWith({ personal_notes: [`${PATH}/Old.docx`] }) } });
     await page.next();

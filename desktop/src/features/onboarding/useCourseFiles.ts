@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { CourseLink } from "../../rpc";
 import { shallowEqual, useAppState, useRpc } from "../../state";
@@ -10,12 +10,19 @@ export interface LinkCheck {
   data: CourseLink | null;
   loading: boolean;
   error: unknown;
+  /** Asks the same thing once more: what kept the folder from being read may be over. */
+  again: () => void;
 }
 
 /** What `course.link` would do, asked again at every change. It writes nothing. */
 export function useLinkCheck(next: (data: CourseLink | null) => LinkParams | null, folder: string): LinkCheck {
   const rpc = useRpc();
   const [state, setState] = useState<{ asked: string | null; folder: string; data: CourseLink | null; error: unknown }>({ asked: null, folder, data: null, error: null });
+  const [tries, setTries] = useState(0);
+  const again = useCallback(() => {
+    setState((before) => ({ ...before, asked: null, error: null }));
+    setTries((count) => count + 1);
+  }, []);
   const data = state.folder === folder ? state.data : null;
   const params = next(data);
   const asked = params ? JSON.stringify(params) : null;
@@ -33,9 +40,9 @@ export function useLinkCheck(next: (data: CourseLink | null) => LinkParams | nul
     return () => {
       current = false;
     };
-  }, [rpc, asked, folder]);
+  }, [rpc, asked, folder, tries]);
   const answered = state.asked === asked;
-  return { data: asked ? data : null, loading: asked !== null && !answered, error: asked !== null && answered ? state.error : null };
+  return { data: asked ? data : null, loading: asked !== null && !answered, error: asked !== null && answered ? state.error : null, again };
 }
 
 /** The choices of the two pages about files, and what is in the folders they name. */

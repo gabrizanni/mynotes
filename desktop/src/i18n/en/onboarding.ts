@@ -343,6 +343,7 @@ export const onboarding = {
     needsWord: "Choose the Word to go on with, or “A new Word”.",
     needsCopy: "Choose which copy to use.",
     unusable: "This Word can't be used: it may have a password, or be the one of another course. Choose another one.",
+    gone: (name: string) => `“${name}” isn't where it was. Put it back, or choose another one.`,
     linkFailed: "The files weren't linked. Try again.",
   },
 
