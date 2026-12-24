@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from .configuration import ConfigurationError, clean_path
+from .utils import give_name, temporary_beside
 
 NOTE_FORMATS = {'.docx', '.txt', '.md'}
 
@@ -89,13 +89,11 @@ def create_notebook(path, course):
     document.add_heading(course['name'], level=1)
     document.add_heading('Lezione 1', level=2)
     document.add_paragraph('')
-    fd, name = tempfile.mkstemp(suffix='.docx', dir=path.parent)
-    os.close(fd)
-    temporary = Path(name)
+    temporary = temporary_beside(path)
     try:
         document.save(temporary)
         try:
-            os.link(temporary, path)  # Exclusive creation: never replace a concurrent user's file.
+            give_name(temporary, path)  # Exclusive creation: never replace a concurrent user's file.
         except FileExistsError:
             return False
     finally:

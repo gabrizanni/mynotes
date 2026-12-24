@@ -9,11 +9,9 @@ from __future__ import annotations
 from contextlib import closing
 from datetime import datetime
 import errno
-import os
 from pathlib import Path
 import shutil
 import sqlite3
-import tempfile
 
 from docx import Document
 
@@ -21,7 +19,7 @@ from . import publication as pub
 from .course_update import build_course_revision, publish_course_revision, recover_interrupted
 from .note_files import missing_place, opens_as_word
 from .published_lessons import baseline_index, index_path
-from .utils import atomic_json_write, file_sha256, iso_utc, read_state
+from .utils import atomic_json_write, file_sha256, give_name, iso_utc, read_state, temporary_beside
 from .workflow import WorkflowState, parse_lecture_id, settle_database
 
 
@@ -107,21 +105,12 @@ def _waiting(workspace, code):
 def _place(source, digest, target):
     """Copy beside the target, verify, then give it its name: never over a file that came back meanwhile."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, name = tempfile.mkstemp(prefix='.mynotes-', suffix='.docx', dir=target.parent)
-    os.close(descriptor)
-    temporary = Path(name)
+    temporary = temporary_beside(target)
     try:
         shutil.copyfile(source, temporary)
         if file_sha256(temporary) != digest:
             raise pub.PublicationError('La copia conservata è cambiata mentre la rimettevo al suo posto: riprova.')
-        try:
-            os.link(temporary, target)
-        except FileExistsError:
-            raise
-        except OSError:  # Some cloud and external disks have no hard links.
-            if target.exists():
-                raise FileExistsError(errno.EEXIST, 'The course Word is there again', str(target))
-            os.replace(temporary, target)
+        give_name(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
 

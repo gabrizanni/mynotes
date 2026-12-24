@@ -93,6 +93,8 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
             raise OfficeUnavailable("LibreOffice non ha risposto in tempo: chiudilo se è aperto, poi riprova.") from error
         except OSError as error:
             raise OfficeUnavailable("LibreOffice non si avvia: reinstallalo dalle Impostazioni, poi riprova.") from error
+        if completed.returncode < 0 or completed.returncode in {134, 139}:  # It died: that says nothing about the document.
+            raise OfficeUnavailable("LibreOffice si è chiuso da solo mentre apriva il Word: riprova.") from RuntimeError(f"exit {completed.returncode}")
         fresh_pdf = converted / f"{source.stem}.pdf"
         if completed.returncode != 0 or not fresh_pdf.is_file() or fresh_pdf.stat().st_size == 0:
             detail = (completed.stderr or completed.stdout or "No fresh PDF was produced").strip()

@@ -347,8 +347,20 @@ class Server:
 
     def m_session_open(self, params: dict) -> dict:
         session = self.lease.open()
+        threading.Thread(target=self._tidy, name="serve-tidy", daemon=True).start()
         self.watcher.set_visible(params.get("visible", True) is not False)
         return {"sessionId": session}
+
+    def _tidy(self) -> None:
+        """The app was opened: remove the copies of recordings that a stopped import left behind."""
+        from .recording_library import tidy
+        from .workspace import Workspace
+        workspace = Workspace.from_value(self.workspace)
+        try:
+            if workspace.is_initialized():
+                tidy(workspace)
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"tidy: {error}", file=sys.stderr)
 
     def m_session_close(self, params: dict) -> dict:
         self.lease.close(release=params.get("release", True) is not False)

@@ -122,7 +122,9 @@ def settle(paths: list[Path], stable_seconds: int) -> dict[Path, tuple[int, int,
             # A clock that is wrong in the file does not matter: this wait counts too.
             elif max(time.time() - now[1] / 1e9, time.monotonic() - since) >= SETTLE_SECONDS:
                 if not now[0]:
-                    raise ValueError(f"Il file è vuoto: {path.name}. Aspetta la fine del download, oppure scegli un’altra copia.")
+                    old = time.time() - now[1] / 1e9 > 60
+                    raise ValueError(f"Il file è vuoto: {path.name}. " + ("Aspettare non serve: copialo di nuovo dal registratore o dal telefono." if old else
+                                     "Se lo stai ancora scaricando aspetta la fine, altrimenti copialo di nuovo dal registratore o dal telefono."))
                 waiting.remove(path)
         if waiting and time.monotonic() >= deadline:
             raise ValueError(f"Il file è ancora in copia: {waiting[0].name} sta cambiando. Aspetta che finisca e riprova.")

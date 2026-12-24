@@ -63,6 +63,11 @@ def told(error: BaseException) -> tuple[str, str]:
     if isinstance(error, (json.JSONDecodeError, UnicodeError, sqlite3.DatabaseError)):
         return 'FILE_DAMAGED', DAMAGED
     code, text = getattr(error, 'code', None), str(error)
+    from .asr import ASRError
+    if isinstance(error, ASRError):
+        from .asr_outcome import CAUSES, explain
+        if (cause := explain(error))[0] in {row[0] for row in CAUSES}:
+            return cause
     if prefix := CODE.match(text):
         code, text = prefix[1], text[prefix.end():]
         text = text[0].upper() + text[1:]

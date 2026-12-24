@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 
 from .utils import atomic_json_write
 from .recording_library import assert_reachable, directory, folder, keep_texts, locked, records, save
@@ -293,14 +294,79 @@ def occupied(ws, course, lesson, name, *, but=None):
     if texts:
         what = f'ha già una trascrizione, «{shown_title(texts[0]["title"], [texts[0].get("recording_id")], policy(ws)["imports"])}»'
     return {'status': 'CONFLICT', 'code': 'LESSON_HAS_TRANSCRIPT', 'lecture_id': lecture, 'existing': texts, 'in_course_word': written,
-            'message': f'La lezione {lesson} {what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «{name}» al suo posto. Quello che c’è resta conservato.'}
+            'message': f'La lezione {lesson} {what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «{name}» al suo posto, o come seguito se è un’altra parte della lezione. Quello che c’è resta conservato.'}
 
 
-def import_transcript(ws, path, *, course=None, lesson=None, replace=False, prefer=True, name=None):
+def different(texts):
+    """These transcripts without those that only repeat the words of an earlier one."""
+    from .notes_sources import spoken_words
+    from .transcript_text import read_transcript
+    kept, seen = [], []
+    for item in texts:
+        try:
+            said = spoken_words(read_transcript(Path(item['path'])))
+        except ValueError:  # Empty or damaged: the student has to see it.
+            said = None
+        if said is None or said not in seen:
+            kept.append(item)
+            seen.append(said)
+    return kept
+
+
+def join_transcripts(ws, identifier, chosen=None):
+    """One text from the parts of a lesson, in the given order or in that of the recordings: the notes use it, the parts stay."""
+    from .audio_sources import policy, shown_title
+    from .lesson_registry import _idle, lecture_key, save as save_lessons, snapshot
+    from .notes_sources import collect, prepare
+    from .transcript_text import read_transcript
+    row = snapshot(ws)['lessons'].get(identifier)
+    if row is None or row['hidden'] or not row['course'] or not row['number']:
+        raise ValueError('Per unire le trascrizioni la lezione deve avere un corso e un numero.')
+    lecture = lecture_key(row)
+    if chosen is None and any(stop['reason'] == 'AMBIGUOUS_TRANSCRIPT' for stop in prepare(ws, [lecture], inspect=True)[0]) and len(row['transcript_ids']) < 2:
+        collect(ws, lecture)  # The other part is known only to the notes.
+        row = snapshot(ws)['lessons'][identifier]
+    texts, heard = {item['id']: item for item in scan(ws) if item['id'] in row['transcript_ids']}, records(ws)
+    if chosen is None:  # A text that was joined before is not a part of itself.
+        chosen = sorted((key for key, item in texts.items() if not item.get('parts')), key=lambda key: _spoken_at(texts[key], heard))
+        if not all(_spoken_at(texts[key], heard)[0] for key in chosen):
+            chosen.sort(key=lambda key: _spoken_at(texts[key], heard)[1])
+        chosen = [item['id'] for item in different([texts[key] for key in chosen])]
+    if len(set(chosen)) < 2 or len(set(chosen)) != len(chosen) or not set(chosen) <= set(texts):
+        raise ValueError('Per unirle servono almeno due trascrizioni diverse di questa lezione.')
+    _idle(ws, [row], allow_queued=True)
+    pages, titles, imports = [], [], policy(ws)['imports']
+    for key in chosen:
+        item, text = texts[key], read_transcript(Path(texts[key]['path']))
+        if item.get('parts') and not pages:  # Another part after a joined text: what the student corrected there stays.
+            pages, titles = [text], list(item['parts_titles'])
+            continue
+        titles.append(shown_title(item['title'], [item.get('recording_id')], imports))
+        pages.append(f'Parte {len(titles)}\n\n{text}')
+    done = _import_text(ws, f'Lezione {row["number"]} unita.txt', None, '\n\n'.join(pages), row['course'], row['number'], True, True)
+    joined, known, value = done['transcript']['id'], index(ws), snapshot(ws)
+    from .utils import file_sha256
+    known[joined].update(parts={key: file_sha256(Path(texts[key]['path'])) for key in chosen}, parts_titles=titles)
+    atomic_json_write(directory(ws) / 'transcripts.json', known)
+    value['lessons'][identifier]['preferred_transcript'] = joined
+    save_lessons(ws, value)
+    return {'status': 'OK', 'transcript': known[joined], 'parts': titles, 'duplicate': done['duplicate'],
+            'message': f'Le trascrizioni della lezione {row["number"]} sono unite in quest’ordine: {", ".join(f"«{title}»" for title in titles)}. '
+                       'Gli appunti usano il testo unito; quelli di partenza restano nella raccolta.'}
+
+
+def _spoken_at(item, heard):
+    """(when the recording began or '', its name as a person sorts it: 2 before 10)."""
+    return (str(heard.get(item.get('recording_id'), {}).get('recorded_at') or ''),
+            [(not part.isdigit(), int(part) if part.isdigit() else 0, part.casefold()) for part in re.split(r'(\d+)', item['title'])])
+
+
+def import_transcript(ws, path, *, course=None, lesson=None, replace=False, prefer=True, name=None, join=False):
     """Copy the text of a file from anywhere into the collection, as the transcript of a lesson.
 
     The original stays where it is. A lesson that already has another text, or notes, is never
-    changed in silence: the answer is CONFLICT, and `replace` is the student's choice of this one.
+    changed in silence: the answer is CONFLICT, and `replace` is the student's choice of this one,
+    `join` of both, the new one as the next part.
     """
     from .transcript_text import read_transcript
     source = Path(path).expanduser()
@@ -309,7 +375,19 @@ def import_transcript(ws, path, *, course=None, lesson=None, replace=False, pref
         raise ValueError('Questo corso non c’è più. Scegli un corso dall’elenco, oppure creane uno nuovo.')
     if lesson is not None and (not course or type(lesson) is not int or not 1 <= lesson <= 999):
         raise ValueError('Scegli il corso e un numero di lezione da 1 a 999.')
-    return _import_text(ws, name or source.name, source, text, course.upper() if course else None, lesson, replace, prefer)
+    if not join or not lesson:
+        return _import_text(ws, name or source.name, source, text, course.upper() if course else None, lesson, replace, prefer)
+    from .audio_sources import policy
+    from .lesson_registry import lesson_texts
+    row, texts = _of_lesson(ws, f'{course.upper()}-L{lesson:02d}')
+    before = lesson_texts(row, texts, policy(ws))
+    if len(before) > 1:
+        raise ValueError(f'La lezione {lesson} ha già più trascrizioni: scegli quale usare, oppure uniscile, e poi aggiungi questa.')
+    done = _import_text(ws, name or source.name, source, text, course.upper(), lesson, True, False)
+    if not before or before[0]['id'] == done['transcript']['id']:
+        return done
+    row, _ = _of_lesson(ws, done['lecture_id'])
+    return {**done, **join_transcripts(ws, row['id'], [before[0]['id'], done['transcript']['id']])}
 
 
 def _same_text(item, text):
@@ -342,9 +420,9 @@ def _import_text(ws, name, source, text, course, lesson, replace, prefer):
     if same is None:
         copy = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (_copy_stem(name) + '.txt'))
         copy.parent.mkdir(parents=True, exist_ok=True)
-        content = source.read_bytes()
+        content = source.read_bytes() if source else b''
         with copy.open('xb') as handle:
-            handle.write(content if source.suffix.casefold() == '.txt' and _is_utf8(content) else (text + '\n').encode())
+            handle.write(content if source and source.suffix.casefold() == '.txt' and _is_utf8(content) else (text + '\n').encode())
         identifier = next(item['id'] for item in scan(ws, persist=True) if item['path'] == str(copy))
         # Said before any lesson is looked for: by its name alone the file would enter another one.
         known = index(ws)

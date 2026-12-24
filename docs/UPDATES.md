@@ -13,6 +13,14 @@ Notes
   the current contract. Jobs of earlier contracts keep their original rules.
 - Personal edits in the course Word stay. The new notes of those lessons are in
   the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
+- A course folder that was moved, renamed or taken to another disk: choose it again
+  and the course finds its Word there, with your edits, undo and the lessons that
+  were waiting for it. A copy never takes the place of the Word in use, and the
+  folder of another course is refused by name.
+- A remark written by hand in the course Word is no longer lost after a new
+  computer, a workspace made again or a damaged record. MyNotes replaces only text
+  it can prove it wrote; a lesson it finds already in the Word stays as it is. The
+  list shows it as present, and the plan says what will happen before you pay.
 - Notes in Italian have Italian labels.
 - The model returns only the lesson; MyNotes works out page owners, coverage and
   figure registers from its citations. On one real 18,000-word lecture Gemini 4
@@ -41,6 +49,27 @@ Notes
 - A new lesson is converted to PDF once for its layout checks, not up to three times.
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
+- An answer that covers only the beginning of the lesson no longer takes the place of
+  the complete notes. You read how far it goes and what is missing; the Word keeps the
+  version it had, and the part is in the lesson's own Word. If there was nothing yet
+  you get the part, marked as such. MyNotes never asks again without you.
+
+- A LibreOffice that crashes no longer holds the Word back: you get it, with the note
+  that its layout was not checked.
+- With two windows open, each shows the jobs of the other and can stop them.
+
+Recordings
+- An import that was interrupted no longer leaves a hidden copy of the recording, up to
+  hundreds of MB: it goes away at the next import, or when the app opens. The same for
+  a stopped transcription, a stopped reading of the slides and a Word being saved.
+- A recording that is incomplete or damaged is recognised when you choose it, and an
+  empty one says that waiting is useless. When a transcription fails you read one
+  sentence that says what to do, no longer the message of the engine.
+- After a power cut a transcription is shown as interrupted and tries again from
+  what the engine had written. It no longer stays "in progress" because another
+  program has taken its process number, and "Interrompi" never touches that program.
+- When MyNotes stops, the speech engine stops too.
+- A recordings folder on a disk without hard links, such as a USB stick, works.
 
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited
@@ -137,6 +166,16 @@ Any pieces, in any order
   were written from a text that you then moved to another lesson. They used to look fine.
 - Correcting a word of the transcript while the agent writes no longer throws the answer
   away: the notes go in the Word, and the lesson says that they come before the correction.
+- Title, course, number and date of a lesson can be changed while its audio is being
+  transcribed: the text finds the right lesson when it is ready. Only moving, renaming
+  or removing that audio waits, and the message says why.
+- A time zone or a date typed wrong is explained, and nothing changes.
+- An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
+  the notes: the lesson is written, and it says which pictures could not be seen.
+- A lesson recorded or saved in two parts can be joined: both recordings can be
+  transcribed, and the lesson offers one text with the parts in order, for one request.
+  Notes that use only one of the parts say which one is left out, before they start.
+- Two copies of the same transcript no longer ask which one to use.
 - A lesson that was never written changes number with nothing to confirm. One that has
   notes says which number it had; its section leaves the Word when the new one is
   written, unless you edited it, and the request is announced before it starts.

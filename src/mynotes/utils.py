@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -45,6 +46,38 @@ def read_bytes(path: Path) -> bytes | None:
         return path.read_bytes()
     except FileNotFoundError:
         return None
+
+
+def give_name(temporary: Path, target: Path) -> None:
+    """Give a finished temporary file its name, never over a file that is there. Some cloud and external disks have no hard links."""
+    try:
+        os.link(temporary, target)
+    except FileExistsError:
+        raise
+    except OSError:
+        if os.path.lexists(target):
+            raise FileExistsError(errno.EEXIST, "The file is already there", str(target))
+        os.replace(temporary, target)
+
+
+def temporary_beside(target: Path) -> Path:
+    """An empty hidden file next to `target`, for its next version. Under the lock of `target`, see `forget_temporaries`."""
+    descriptor, name = tempfile.mkstemp(prefix=_own_prefix(target), suffix=target.suffix, dir=target.parent)
+    os.close(descriptor)
+    return Path(name)
+
+
+def _own_prefix(target: Path) -> str:
+    return f".mynotes-{hashlib.sha256(target.name.encode()).hexdigest()[:8]}-"
+
+
+def forget_temporaries(target: Path) -> None:
+    """Remove what a stopped process left while it wrote `target`. Whoever calls this holds the lock of `target`: nobody is writing it."""
+    try:
+        for path in target.parent.glob(f"{_own_prefix(target)}????????{target.suffix}"):
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass  # Only untidy: never a reason to stop.
 
 
 def set_aside(path: Path) -> Path:

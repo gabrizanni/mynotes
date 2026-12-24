@@ -16,9 +16,12 @@ from .utils import atomic_json_write, file_sha256, read_state
 
 STOPS = {
     'MISSING_TRANSCRIPT': 'La lezione {number} non ha ancora una trascrizione. Trascrivi il suo audio, oppure aggiungi il testo che hai già.',
-    'AMBIGUOUS_TRANSCRIPT': 'La lezione {number} ha più trascrizioni: {names}. Apri la lezione e scegli quale usare per gli appunti.',
+    'AMBIGUOUS_TRANSCRIPT': 'La lezione {number} ha più trascrizioni: {names}. Apri la lezione e scegli quale usare per gli appunti, oppure uniscile se sono parti della stessa lezione.',
+    'SEVERAL_RECORDINGS': 'La lezione {number} ha più audio e nessuna trascrizione: {names}. Se sono parti della stessa lezione trascrivili tutti e poi unisci i testi, altrimenti scegli quale usare e trascrivi quello.',
     'UNBOUND_CACHED_TRANSCRIPT': 'La trascrizione della lezione {number} non corrisponde più al suo audio. Trascrivi di nuovo l’audio, oppure aggiungi il testo che hai già.',
 }
+
+PART_WARNINGS = {'part_left_out', 'part_corrected'}  # About the lesson as it is now, never remembered from an earlier job.
 
 
 def _recording_transcript(workspace, lecture):
@@ -51,7 +54,7 @@ def _same_notes(workspace, path, lecture, prior):
         [row['content'] for row in prior['evidence'] if row.get('kind') == 'personal_note'], prior.get('directives', []))
 
 
-def _words(text):
+def spoken_words(text):
     return re.findall(r'\w+|[^\w\s]', unicodedata.normalize('NFKC', text).casefold().translate({0xAD: None, 0xFFFE: None, 0xFEFF: None}))
 
 
@@ -59,7 +62,7 @@ def _pages(rows):
     """The words of each page, in any order: a deck exported again, or with its pages moved, says the same."""
     pages = {}
     for row in rows:
-        pages.setdefault(row.get('page'), []).extend(_words(row['content']))
+        pages.setdefault(row.get('page'), []).extend(spoken_words(row['content']))
     return sorted(map(sorted, pages.values()))
 
 
@@ -69,8 +72,8 @@ def _said(prior, used):
         from .asr import write_transcript_text
         with tempfile.TemporaryDirectory() as directory:
             write_transcript_text(copy := Path(directory) / 'text.txt', json.loads(used.read_text(encoding='utf-8')))
-            return _words(copy.read_text(encoding='utf-8'))
-    return _words(' '.join(row['text'] for row in prior['evidence'] if row.get('kind') == 'transcript'))
+            return spoken_words(copy.read_text(encoding='utf-8'))
+    return spoken_words(' '.join(row['text'] for row in prior['evidence'] if row.get('kind') == 'transcript'))
 
 
 def _same_slides(workspace, path, before, prior):
@@ -116,8 +119,7 @@ def _prior(workspace, lecture):
     now = _stat(path)
     header = _known(workspace, lecture).get('pack', {})
     if header.get('of') != now:
-        pack = read_state(path)
-        if not pack:
+        if not (pack := read_state(path)):
             return None  # A damaged one is prepared again: it costs nothing.
         header = {'of': now, **{key: pack.get(key) for key in ('sources', 'availability', 'lesson_sources_revision')}}
         _known(workspace, lecture, pack=header)
@@ -230,6 +232,24 @@ def _is_syllabus(configuration, lecture, path):
     return bool(value) and Path(value) == path
 
 
+def _outside(pack):
+    """(text these notes were read from, its name) as a file that can enter the collection."""
+    rows = {source.get('role'): Path(source['path']) for source in reversed(pack['sources'])}
+    if text := rows.get('imported_transcript'):
+        return (text, text.name) if text.suffix != '.json' else (text.with_suffix('.txt'), 'Trascrizione.txt')
+    return pack.path.parent / 'asr/transcript.txt', rows['recording'].stem + '.txt'
+
+
+def collect(workspace, lecture):
+    """Bring in the collection the text of a lesson that was written from elsewhere, beside the others it has; its name."""
+    from .transcript_library import import_transcript
+    text, name = _outside(_prior(workspace, lecture))
+    if text.is_file():
+        code, number = lecture.rsplit('-L', 1)
+        import_transcript(workspace, text, course=code, lesson=int(number), replace=True, prefer=False, name=name)
+    return name
+
+
 def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=False, again=False, saved=False, unsure=None, transcripts=None):
     """Prepare from existing text only. A notes request never implicitly starts ASR.
 
@@ -242,7 +262,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     from .lesson_registry import lecture_key, lesson_texts, load as lesson_registry, source_revision
     from .recording_library import folder, records
     from .sourcepack import build_source_pack
-    from .transcript_library import heard_from, import_transcript, scan
+    from .transcript_library import heard_from, scan
     configuration, choices = workspace.configuration_store().load(), policy(workspace)
     rows = {lecture_key(row): row for row in lesson_registry(workspace)['lessons'].values() if not row['hidden']}
     recordings, home, away = records(workspace), folder(workspace) / 'Trascrizioni', None
@@ -252,9 +272,9 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     except ValueError as error:  # The collection is away: what was already read still works.
         transcripts, away = [], error
     pending, changed = [], {}
-    def stop(lecture, reason, texts=(), names=()):
+    def stop(lecture, reason, texts=(), names=(), sentence=None):
         names = ', '.join(f'«{name}»' for name in [*names, *(shown_title(Path(row['path']).stem, [row.get('recording_id')], choices['imports']) for row in texts)])
-        pending.append({'lecture_id': lecture, 'reason': reason, 'message': STOPS[reason].format(number=int(lecture.rsplit('-L', 1)[1]), names=names),
+        pending.append({'lecture_id': lecture, 'reason': reason, 'message': STOPS[sentence or reason].format(number=int(lecture.rsplit('-L', 1)[1]), names=names),
                         **({'paths': [row['path'] for row in texts]} if texts else {}), 'provider_invoked': False, 'asr_started': False})
     def same_audio(used, match):
         heard = recordings.get(match.get('recording_id'), {}).get('transcript_json') or match.get('transcript_json')
@@ -268,7 +288,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             return True
         from .transcript_text import read_transcript
         then = read[0] if read else file_sha256(used)
-        return _compared(workspace, lecture, then, digest, lambda: _words(read_transcript(path)) == _said(prior, used))
+        return _compared(workspace, lecture, then, digest, lambda: spoken_words(read_transcript(path)) == _said(prior, used))
     for lecture in lectures:
         if contiguous and pending: break
         prior = _prior(workspace, lecture)
@@ -293,10 +313,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         corrected = replaced and used and same_audio(used, matches[0])  # The student edited the TXT of the same recording.
         if replaced and not (decided or corrected) and used and used.is_file() and str(used) not in ours and not used.is_relative_to(home):
             # Notes written from a file outside the collection, and now another text: both are shown, neither is chosen.
-            heard = next((path.stem for path in heard_here), 'Trascrizione')
-            text, name = (used, used.name) if used.suffix != '.json' else (used.with_suffix('.txt'), heard + '.txt')
-            if not inspect and text.is_file():
-                import_transcript(workspace, text, course=code, lesson=int(number), replace=True, prefer=False, name=name)
+            name = _outside(prior)[1] if inspect else collect(workspace, lecture)
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches, [Path(name).stem])
             continue
         materials, notebook, files, lost, doubts = _files(workspace, lecture, prior, saved, configuration) if prior and not resuming else ([], None, [], [], [])
@@ -345,7 +362,9 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             if prior and intact and not relinked and not files:
                 continue  # Nothing to add, and the text would be lost: what was read stays.
             if not prior or relinked or prior['availability'].get('transcript'):
-                stop(lecture, 'MISSING_TRANSCRIPT')
+                audio = [recordings[key] for key in rows.get(lecture, {}).get('recording_ids', []) if key in recordings and key not in choices['excluded']]
+                stop(lecture, 'MISSING_TRANSCRIPT', names=[shown_title(item.get('title') or Path(item['path']).stem, [item['id']], choices['imports']) for item in audio],
+                     sentence='SEVERAL_RECORDINGS' if len(audio) > 1 else None)
                 continue
         if inspect:
             continue
@@ -379,6 +398,53 @@ def written_for(workspace, lecture, row):
                                  or any(source.get('role') == 'imported_transcript' for source in pack['sources']) and not now_of(workspace, lecture, pack))
 
 
+def left_out(workspace, lectures):
+    """Warnings for the lessons whose notes use only one of the parts that the student has: half a lesson is never written in silence.
+
+    A recording that the student excluded is not a part, nor is a text when the student said which one to use.
+    """
+    from .audio_sources import policy, shown_title
+    from .lesson_registry import lecture_key, lesson_texts, snapshot
+    from .recording_library import discover
+    from .transcript_library import scan
+    try:
+        texts, heard = {row['id']: row for row in scan(workspace)}, {row['id']: row for row in discover(workspace)}
+        rows = {lecture_key(row): row for row in snapshot(workspace, list(heard.values()), list(texts.values()))['lessons'].values() if not row['hidden']}
+    except ValueError:  # The collection is away, and says so by itself.
+        return []
+    choices = policy(workspace)
+    warnings, title = [], lambda name, recording: f'«{shown_title(name, [recording], choices["imports"])}»'
+    for lecture in lectures:
+        row = rows.get(lecture)
+        if row is None:
+            continue
+        mine = [texts[key] for key in row['transcript_ids'] if key in texts]
+        chosen, number = lesson_texts(row, mine, choices), int(lecture.rsplit('-L', 1)[1])
+        prior = _prior(workspace, lecture) if not chosen else None
+        spoken = {source['sha256']: Path(source['path']).stem for source in prior['sources'] if source.get('role') == 'recording'} if prior else {}
+        if len(chosen) != 1 and not spoken:
+            continue
+        used = chosen[0] if chosen else None
+        parts = {used['id'], *used.get('parts', {})} if used else set()
+        inside = {texts[key].get('recording_id') for key in parts if key in texts} | {key for key in row['recording_ids'] if heard.get(key, {}).get('audio_sha256') in spoken}
+        written = {text['recording_id'] for text in mine if text.get('recording_id')}
+        decided = used and row.get('preferred_transcript') == used['id']
+        out = [key for key in row['recording_ids'] if key in heard and key not in inside and key not in choices['excluded'] and not (key in written and decided)]
+        name = title(used['title'], used.get('recording_id')) if used else f'«{next(iter(spoken.values()))}»'
+        if out:
+            names = ', '.join(title(heard[key]['title'], key) + ('' if key in written else ' (non ancora trascritto)') for key in out)
+            warnings.append({'lecture_id': lecture, 'code': 'part_left_out', 'recordings': out, 'reason': (
+                f'Gli appunti della lezione {number} usano solo {name}: resta fuori {names}. Se è un’altra parte della lezione, '
+                + ('unisci i testi' if set(out) <= written else 'riammettilo, trascrivilo e poi unisci i testi' if set(choices['preferred'].values()) & set(row['recording_ids'])
+                   else 'trascrivilo e poi unisci i testi') + '; se non serve, escludilo.')})
+        old = [texts[key]['title'] for key, sha in (used or {}).get('parts', {}).items() if key in texts and file_sha256(Path(texts[key]['path'])) != sha]
+        if old:
+            warnings.append({'lecture_id': lecture, 'code': 'part_corrected', 'reason': (
+                f'Hai corretto {", ".join(f"«{name}»" for name in old)} dopo aver unito le trascrizioni della lezione {number}: '
+                'gli appunti usano ancora il testo unito di prima. Uniscile di nuovo per usare la correzione.')})
+    return warnings
+
+
 def outdated(workspace, lectures, transcripts=None):
     """{lesson: {notes_outdated, notes_to_check}} for lessons in a Word, from what is already known: the judgement of the plan.
 
@@ -395,7 +461,7 @@ def outdated(workspace, lectures, transcripts=None):
         pack, found = workspace.runs_dir / lecture / 'source_pack.json', None
         if pack.is_file():
             if changed.get(lecture):
-                found = notes_scope.rewrite(lecture, 'sources_changed', changed[lecture])
+                found = notes_scope.rewrite(workspace, lecture, 'sources_changed', changed[lecture])
             elif lecture not in have and (other := now_of(workspace, lecture, _prior(workspace, lecture))):
                 found = {'reason': f'Gli appunti nel Word sono scritti da un testo che ora è {named(other)}. Aggiungi la trascrizione giusta e chiedili di nuovo.'}
             elif _stat(pack)[0] > _written(workspace, lecture):  # Read again, and then not written.
@@ -420,6 +486,11 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     """
     from . import notes_scope
     lectures = [f'{course.upper()}-L{number:02d}' for number in numbers]
+    if not plan_only:
+        from .course_update import recover_interrupted
+        from .workflow import settle_database
+        settle_database(workspace.database_path)
+        recover_interrupted(workspace, course.upper())  # The records say what is in the Word: settle them first.
     scope, stops, changed, unsure = None, [], {}, {}
     if plan_only or not (resume or regenerate):
         stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume), unsure=unsure)

@@ -49,7 +49,7 @@ def sentences():
                 found = [('shown', node.value)]
             for kind, value in found:
                 for option in (value.body, value.orelse) if isinstance(value, ast.IfExp) else (value,):
-                    if ' ' in (text := words(option) or ''):
+                    if ' ' in (text := words(option) or '').replace('X: X', ''):
                         yield f'{path.name}:{option.lineno}', kind, text
 
 

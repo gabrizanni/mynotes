@@ -7,13 +7,13 @@ import time
 from pathlib import Path
 
 from .asr import ASRError, ASRBusyError, transcribe_audio
+from .asr_outcome import explain
 from .ingestion import discover_recordings, hydrate, recording_for_lecture, settle
 from .refusals import said
 from .sourcepack import transcription_course_context
 from .utils import atomic_json_write
 from .workflow import _generation_lock, parse_lecture_id, WorkflowError
 from .workspace import Workspace
-from .process_status import probe_process
 
 
 def transcription_status(workspace: Workspace, lecture_id: str | None = None, *, recording_id: str | None = None) -> dict:
@@ -51,12 +51,11 @@ def transcription_status(workspace: Workspace, lecture_id: str | None = None, *,
     except (OSError, ValueError):
         return {"lecture_id": identity, **({"recording_id": recording_id} if recording_id else {}), "status": "NEEDS_REVIEW", "error": "Non riesco a leggere a che punto era questa trascrizione: avviala di nuovo."}
     if state.get("status") == "RUNNING":
-        try:
-            probe_process(int(state["pid"]))
-        except (ProcessLookupError, ValueError, KeyError, TypeError):
-            state = {**state, "status": "INTERRUPTED", "error": "La trascrizione è stata interrotta prima della fine: avviala di nuovo."}
-        except PermissionError:
-            pass
+        from .transcription_queue import _alive
+        if not _alive(state.get("pid"), workspace):
+            state = {**state, "status": "INTERRUPTED", "error": "La trascrizione si è interrotta prima di finire: riprova. La registrazione è conservata."}
+    if state.get("error"):
+        state["error_code"], state["error"] = explain(state["error"])
     return {**state, **({"recording_id": recording_id} if recording_id else {})}
 
 
@@ -141,7 +140,7 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
         messages = "; ".join(row["message"] for row in item.get("blocking_reasons", []))
         raise ASRError("AUDIO_UNAVAILABLE: " + (messages or "Audio non ancora disponibile"))
     state = transcription_status(workspace, recording_id=item["id"])
-    if state.get("status") == "RUNNING" and queue._alive(state.get("pid")):
+    if state.get("status") == "RUNNING" and queue._alive(state.get("pid"), workspace):
         raise ASRBusyError("BUSY: la registrazione è già in trascrizione", state)
     existing = validated_transcript(workspace, item)
     if existing:
@@ -171,9 +170,9 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
             queued = conn.execute("SELECT * FROM jobs WHERE recording_id=? ORDER BY created DESC LIMIT 1", (item["id"],)).fetchone()
             if queued is None:
                 queued = conn.execute("SELECT j.* FROM recording_aliases a JOIN jobs j ON j.id=a.job_id WHERE a.recording_id=?", (item["id"],)).fetchone()
-            if queued and queued["status"] == "RUNNING" and queue._alive(queued["pid"]):
+            if queued and queued["status"] == "RUNNING" and queue._alive(queued["pid"], workspace):
                 raise ASRBusyError("BUSY: una trascrizione attiva possiede già questa registrazione", {"job": queued["id"], "status": "RUNNING"})
-            if queued and (queued["status"] in {"QUEUED", "FAILED", "INTERRUPTED"} or queued["status"] == "RUNNING" and not queue._alive(queued["pid"])):
+            if queued and (queued["status"] in {"QUEUED", "FAILED", "INTERRUPTED"} or queued["status"] == "RUNNING" and not queue._alive(queued["pid"], workspace)):
                 conn.execute("UPDATE jobs SET status='RUNNING',pid=?,updated=?,error=NULL WHERE id=?", (os.getpid(), time.time(), queued["id"]))
             else:
                 queued = None
@@ -225,7 +224,7 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
         if options(workspace).get('folder'):
             matches = [r for r in records if r.get('lecture_id') == lecture_id]
             if len(matches) > 1: raise ASRError('AMBIGUOUS_RECORDING: seleziona una registrazione per questa lezione')
-    if matches and not matches[0].get('source_selected', True):
+    if matches and not matches[0].get('source_selected', True) and (matches[0]['source_excluded'] or not matches[0]['source_selection_required']):
         raise ASRError("SOURCE_SELECTION: scegli questa sorgente audio prima di trascriverla")
     if matches and (matches[0].get("storage_recording_id") or recording_id is not None or audio is None):
         return _run_recording_transcription(workspace, matches[0], engines=engines, progress=progress)

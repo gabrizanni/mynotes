@@ -152,7 +152,10 @@ def extract_cached(source: Path, cache_dir: Path, *, visual_dir: Path | None = N
             if file_sha256(source) != source_hash:
                 raise extraction.ExtractionError("Source changed during cache materialization; retry preparation")
             return observed(result, True)
-        with tempfile.TemporaryDirectory(dir=cache_dir, prefix=".extract-") as temporary:
+        # The pictures of these same slides, from an extraction that was stopped: nobody else holds this lock.
+        for abandoned in cache_dir.glob(f".extract-{key[:16]}-*"):
+            shutil.rmtree(abandoned, ignore_errors=True)
+        with tempfile.TemporaryDirectory(dir=cache_dir, prefix=f".extract-{key[:16]}-") as temporary:
             staging = Path(temporary)
             chunks, visuals = extraction.extract_material(source, visual_dir=staging / "visuals" if visual_dir is not None else None, lesson_number=lesson_number)
             if file_sha256(source) != source_hash or extractor_identity(source.suffix.casefold(), render_visuals=visual_dir is not None) != identity:
