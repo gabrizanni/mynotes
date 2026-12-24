@@ -2,17 +2,20 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n";
 import { IconButton } from "./Button";
+import { Dialog } from "./Dialog";
 import { ProgressBar } from "./ProgressBar";
 import { Segmented } from "./Segmented";
+import { Sheet } from "./Sheet";
 import { StageStepper } from "./StageStepper";
 import { StatusChip, knownStatuses } from "./StatusChip";
 import { Stepper } from "./Stepper";
 import { TagInput } from "./TagInput";
 import { TextField } from "./TextField";
+import { ToastRegion } from "./Toast";
 import { Toggle } from "./Toggle";
 
 describe("StatusChip", () => {
@@ -153,5 +156,37 @@ describe("feedback", () => {
     expect(current?.getAttribute("aria-current")).toBe("step");
     expect(current?.textContent).toContain("01:30");
     expect(document.body.textContent).not.toContain("%");
+  });
+});
+
+describe("Toast", () => {
+  /** A modal makes everything outside it inert: a notice there can be neither read nor clicked. */
+  const app = (sheet: boolean, dialog: boolean, run = () => {}) => (
+    <I18nProvider lang="en">
+      <Sheet open={sheet} onClose={() => {}} title="Notes">
+        <Dialog open={dialog} onClose={() => {}} title="Sure?" />
+      </Sheet>
+      <ToastRegion toasts={[{ id: "a", message: "It could not start.", tone: "danger", action: { label: "Retry", run } }]} onDismiss={() => {}} />
+    </I18nProvider>
+  );
+  const place = () => screen.getByText("It could not start.").closest("dialog")?.getAttribute("aria-labelledby") ?? null;
+  const titled = (name: string) => screen.getByRole("heading", { name }).id;
+
+  it("is in front of whatever dialog is open, and works there", async () => {
+    const run = vi.fn();
+    const { rerender } = render(app(false, false, run));
+    expect(place()).toBeNull();
+    rerender(app(true, false, run));
+    expect(place()).toBe(titled("Notes"));
+    rerender(app(true, true, run));
+    expect(place()).toBe(titled("Sure?"));
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(run).toHaveBeenCalledOnce();
+    rerender(app(true, false, run));
+    expect(place()).toBe(titled("Notes"));
+    // A dialog that goes away with its screen leaves the notice behind.
+    rerender(app(false, false, run));
+    expect(place()).toBeNull();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 });

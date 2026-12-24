@@ -1,2 +1,2 @@
 export { Dialog, type DialogProps } from "./Dialog";
-export { useNativeDialog } from "./useNativeDialog";
+export { useNativeDialog, useTopModal } from "./useNativeDialog";

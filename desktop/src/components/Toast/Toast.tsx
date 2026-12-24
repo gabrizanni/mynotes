@@ -1,8 +1,10 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 import { cx } from "../../design/cx";
 import { useT } from "../../i18n";
+import { useTopModal } from "../Dialog";
 import { Icon } from "../Icon";
 import styles from "./Toast.module.css";
 
@@ -49,13 +51,18 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
   );
 }
 
-/** Always mounted so screen readers hear new toasts (aria-live polite). */
+/**
+ * Always mounted so screen readers hear new toasts (aria-live polite). While a dialog or a sheet is
+ * open it moves inside: anywhere else a notice is behind the scrim, and its button cannot be clicked.
+ */
 export function ToastRegion({ toasts, onDismiss, inline = false }: { toasts: readonly ToastItem[]; onDismiss: (id: string) => void; inline?: boolean }) {
-  return (
+  const modal = useTopModal();
+  const region = (
     <div className={inline ? undefined : styles.region} role="status" aria-live="polite" aria-atomic="false">
       {toasts.map((toast) => (
         <ToastView key={toast.id} toast={toast} onDismiss={onDismiss} />
       ))}
     </div>
   );
+  return modal && !inline ? createPortal(region, modal) : region;
 }
