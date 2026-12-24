@@ -106,7 +106,7 @@ def test_one_local_repair_preserves_good_text_and_reuses_valid_clips(tmp_path):
 def test_extensive_repairs_never_start_second_engine(tmp_path):
     data=rows()
     for s in data:s['end']=s['start']
-    directory=tmp_path/'a';directory.mkdir();engine=Local(rows(),0)
+    directory=tmp_path/'asr/attempts/a';directory.mkdir(parents=True);engine=Local(rows(),0)
     with pytest.raises(asr.ASRReviewError,match='limit 30%'):
         repair(asr.EngineResult('argmax','x','x',data),audio=wav(tmp_path/'input.wav'),duration=35,engine=engine,
                settings={},directory=directory,update=lambda *a,**k:None)
@@ -114,7 +114,7 @@ def test_extensive_repairs_never_start_second_engine(tmp_path):
 
 
 def test_disagreement_completes_with_alternatives_and_real_replacement_timing(tmp_path):
-    data=rows();data[5]['end']-=1.02;directory=tmp_path/'a';directory.mkdir()
+    data=rows();data[5]['end']-=1.02;directory=tmp_path/'asr/attempts/a';directory.mkdir(parents=True)
     fixed, report = repair(asr.EngineResult('argmax','x','x',data),audio=wav(tmp_path/'input.wav'),duration=100,
         engine=Local(rows(),9,bad=True),settings={'language':'en','vocabulary':[]},directory=directory,update=lambda *a,**k:None)
     assert 'MATERIAL_DISAGREEMENT' in {w['code'] for w in report['warnings']}
@@ -170,7 +170,7 @@ def test_uncertain_boundary_retains_valid_primary_after_second_check(tmp_path):
             result=super().transcribe(*a,**kw)
             result.segments[5]['text']='Lost boundary.'
             return result
-    directory=tmp_path/'a';directory.mkdir();engine=MissingBoundary(rows(),9)
+    directory=tmp_path/'asr/attempts/a';directory.mkdir(parents=True);engine=MissingBoundary(rows(),9)
     fixed,report=repair(asr.EngineResult('argmax','x','x',original),audio=wav(tmp_path/'input.wav'),duration=100,
         engine=engine,settings={'language':'en','vocabulary':[]},directory=directory,update=lambda *a,**k:None)
     assert engine.calls==1 and fixed.segments[5]['text']=='foxtrot.'
@@ -238,7 +238,7 @@ def test_independent_pass_continues_after_disagreement_and_final_timing_still_bl
     original=rows(); original += [{**s,'start':s['start']+40,'end':s['end']+40} for s in rows()]
     original[5]['avg_logprob']=-1.2;original[25]['avg_logprob']=-1.2
     engine=Local(rows()+[{**s,'start':s['start']+40,'end':s['end']+40} for s in rows()],0,bad=True)
-    d=tmp_path/'attempt';d.mkdir()
+    d=tmp_path/'asr/attempts/a';d.mkdir(parents=True)
     fixed,plan=repair(asr.EngineResult('argmax','x','x',original),audio=wav(tmp_path/'a.wav',seconds=150),duration=150,
         engine=engine,settings={'language':'en','vocabulary':[],'_force_fresh':True},directory=d,update=lambda *a,**k:None)
     assert engine.calls==2 and len(plan['attempted_clips'])==2
