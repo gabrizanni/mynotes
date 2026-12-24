@@ -90,7 +90,8 @@ def project(ws, items):
         key = 'event:' + event_id if event_id else ('lesson:' + item['lecture_id'] if item.get('lecture_id') and len(matches) < 2 else 'audio:' + item['id'])
         item['lesson_key'] = key
         item['source_excluded'] = item['id'] in value['excluded']
-        project_audio(ws, [item])
+    project_audio(ws, items)
+    for item in items:
         groups[item['lesson_key']].append(item)
     for key, group in groups.items():
         candidates = [i for i in group if not i['source_excluded']]

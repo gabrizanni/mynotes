@@ -213,3 +213,24 @@ def test_readonly_poll_does_not_hash_audio_with_changed_metadata(setup, monkeypa
     observed = queue.library(ws)[0]
     assert observed['transcription_status'] == 'OUTDATED'
     assert Path(observed['export_text']).is_file() and path.is_file()
+
+
+def test_a_larger_library_does_not_read_the_same_records_again(setup, monkeypatch):
+    """The apps ask every few seconds: one read per recording, in a cloud folder, was most of the wait."""
+    from mynotes import lesson_registry
+    ws, folder, _ = setup
+    counts = {'lessons': 0, 'folders': 0}
+    def counted(name, function):
+        def run(*args):
+            counts[name] += 1
+            return function(*args)
+        return run
+    monkeypatch.setattr(lesson_registry, 'load', counted('lessons', lesson_registry.load))
+    monkeypatch.setattr(library, 'roots', counted('folders', library.roots))
+    seen = []
+    for amount in (2, 6):
+        for number in range(amount): audio(folder, f'Audio {number}.wav')
+        counts.update(lessons=0, folders=0)
+        assert len(queue.library_view(ws)['recordings']) == amount
+        seen.append(dict(counts))
+    assert seen[0] == seen[1]
