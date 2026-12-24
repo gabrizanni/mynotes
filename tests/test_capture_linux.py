@@ -177,7 +177,7 @@ def test_recording_rotates_segments_and_keeps_every_frame(tmp_path):
     assert all(count == 2400 for count in frames[:-1]) and 0 < frames[-1] <= 2400
 
 
-def test_lost_recorder_is_reported_as_completed_with_an_error(tmp_path):
+def test_lost_recorder_is_reported_as_completed_with_an_error(tmp_path, capsys):
     # 200 chunks of 5 ms: the device is lost after the startup check (0.5 s).
     recording = fake_recorder("200")(tmp_path / "stage")
     recording.start()
@@ -185,7 +185,8 @@ def test_lost_recorder_is_reported_as_completed_with_an_error(tmp_path):
     while not recording.completed and time.monotonic() < deadline:
         time.sleep(0.02)
     assert recording.completed
-    assert "status 3" in str(recording.stop())
+    assert str(recording.stop()) == capture_linux.MICROPHONE_STOPPED  # The student's words; the status is for the log.
+    assert "status 3" in capsys.readouterr().err
     recording.dispose()
 
 
@@ -253,6 +254,16 @@ def test_lost_device_interrupts_then_recovers_after_the_window(store):
     worker.shutdown()
 
 
+def test_a_recovery_with_nothing_to_recover_says_so(store):
+    from mynotes.capture_outcome import NOTHING_THERE, recovery
+    worker = make_worker(store, Clock())
+    asked = capture.request(store, "recover", wait_seconds=0)
+    worker.tick()
+    answer = response(store, asked["requestID"])
+    assert answer["status"] == "REJECTED" and answer["message"] == NOTHING_THERE[1] and recovery(answer)["code"] == NOTHING_THERE[0]
+    worker.shutdown()
+
+
 def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch, tmp_path, capsys):
     """No device or PipeWire session: one attempt and a clear error, not a relaunch every 500 ms."""
     monkeypatch.setenv("MYNOTES_USER_HOME", str(tmp_path / "user"))
@@ -284,6 +295,7 @@ def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch,
     assert failed["reason"].startswith("Il microfono non si è avviato")
     assert f"The recorder {Path(sys.executable).name} exited at once with status 1: Connection refused: no PipeWire session" in capsys.readouterr().err
     assert worker.detail == failed["reason"] and worker.permission == "UNAVAILABLE"
+    assert dashboard(store)["runtime"]["title"] == "Recording failed"  # What the app looks for, to offer the saved audio.
     worker.shutdown()
 
 
@@ -331,6 +343,7 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
     clock.advance(seconds=4)
     worker.tick()
     assert len(launches) == 1 and waiting() == (False, event["id"])  # Not relaunched on every tick.
+    assert worker.title == "Recording failed"
     clock.advance(seconds=1)
     worker.tick()
     assert len(launches) == 2 and worker.current is None
@@ -419,6 +432,7 @@ def test_a_recording_started_by_hand_does_not_go_on_after_a_suspend(store):
         clock.advance(minutes=1)
         worker.tick()
     assert len(launches) == 1 and worker.current is None
+    assert dashboard(store)["runtime"]["waitingSession"] is None  # Nor does the app say that it tries again.
     worker.shutdown()
 
 
@@ -433,6 +447,26 @@ def test_resume_from_suspend_interrupts_the_recording(store):
     worker.tick()
     record = session(store, identity)
     assert record["status"] == "INTERRUPTED" and "sleep" in record["reason"]
+    worker.shutdown()
+
+
+def test_a_status_that_cannot_be_written_does_not_stop_the_recording(store, monkeypatch):
+    """A disk full for a moment: the app sees an old status, and the lesson goes on."""
+    clock = Clock()
+    worker = make_worker(store, clock)
+    capture.request(store, "start", {"event": standalone_event(clock.now)}, wait_seconds=0)
+    worker.tick()
+    write = capture_linux.atomic_json_write
+
+    def full(path, *_):
+        raise OSError(28, "No space left on device", str(path))
+    monkeypatch.setattr(capture_linux, "atomic_json_write", full)
+    clock.advance(seconds=5)
+    worker.tick()
+    monkeypatch.setattr(capture_linux, "atomic_json_write", write)
+    clock.advance(seconds=5)
+    worker.tick()
+    assert worker.current is not None and dashboard(store)["runtime"]["recording"]
     worker.shutdown()
 
 
@@ -546,6 +580,17 @@ def test_the_service_names_the_current_version_of_an_installed_runtime(tmp_path)
     assert capture_linux.stable_python(other) == other
     checkout = tmp_path / "checkout/.venv/bin/python"
     assert capture_linux.stable_python(checkout) == checkout
+
+
+def test_after_an_update_the_recorder_exports_with_the_new_version(store, monkeypatch, tmp_path):
+    app = installed_versions(tmp_path / "app", "0.4.1", "0.4.2")
+    monkeypatch.setattr(sys, "executable", str(app / "versions/0.4.1/venv/bin/python"))
+    store.save_config(store.config())
+    worker = make_worker(store, Clock())
+    (app / "current").unlink()
+    (app / "current").symlink_to(app / "versions/0.4.2")
+    assert Path(worker._python()[0]).resolve().is_relative_to(app / "versions/0.4.2")
+    worker.shutdown()
 
 
 def test_enable_rewrites_and_restarts_a_running_service_whose_unit_is_outdated(store, monkeypatch, tmp_path):

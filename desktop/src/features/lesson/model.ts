@@ -6,11 +6,11 @@
  * - transcript search (accent- and case-insensitive, Italian-friendly) and match stepping;
  * - the audio player state machine (play, ±15 s, speed, keys).
  */
-import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
+import type { CaptureDashboard, CaptureEvent, CaptureSession, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
 import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, needsAudio, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
-import { liveRecording, liveStatus } from "../../rpc/recorder";
+import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
 import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
@@ -80,6 +80,8 @@ export interface LessonDetail {
   transcription: QueueJob | null;
   /** A `transcription.run` job this app started and that still runs. */
   transcriptionJob: Job | null;
+  /** The attempt at recording it that failed, while it has no audio. */
+  failed: CaptureSession | null;
   /** The student left all its audio out: nothing is transcribed until one is taken back. */
   leftOut: boolean;
   /** Marked as cancelled, or as not recorded while it has an audio: the engine leaves its audio alone. */
@@ -200,6 +202,8 @@ export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dash
   const live = liveRecording(dashboard);
   if (event && live?.session.event.id === event.id) return liveStatus(live);
   if (lesson.cancelled || event?.eligibility === "CANCELLED") return "CANCELLED";
+  const failed = failedAttempt(lesson.event_ids, dashboard);
+  if (failed) return failed.status;
   return { ahead: "SCHEDULED", over: "MISSED", undated: "NONE" }[lessonPhase(lessonTimes(lesson, event), now)];
 }
 
@@ -227,7 +231,7 @@ function lessonChips({ lesson, recordings, transcription, notes, input }: ChipIn
     : { kind: "recording", status: lesson.recording_ids.length > 0 && !lesson.not_recorded ? "PARTIAL" : noAudioStatus(lesson, input) };
   const transcribed = isTranscribed(lesson, recordings);
   // A lesson with a transcript took place, whatever the day of its file says, and one not recorded missed nothing.
-  if ((transcribed && recording.status === "SCHEDULED") || (recording.status === "MISSED" && !needsAudio(lesson, recordings))) recording.status = "NONE";
+  if ((transcribed && recording.status === "SCHEDULED") || (["MISSED", "FAILED", "INTERRUPTED"].includes(recording.status) && !needsAudio(lesson, recordings))) recording.status = "NONE";
   let transcriptStatus = transcribed ? "COMPLETED" : (transcription?.status ?? recordings.find((r) => r.transcription_status)?.transcription_status ?? "NOT_STARTED");
   if (!transcribed && transcriptStatus === "COMPLETED") transcriptStatus = "NOT_STARTED";
   return {
@@ -393,6 +397,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     trouble,
     recording: preferred,
     lostAudio,
+    failed: chips.recording?.status === "FAILED" || chips.recording?.status === "INTERRUPTED" ? failedAttempt(lesson.event_ids, input.dashboard) : null,
     leftOut: hasAudio && usable.length === 0,
     setAside: lesson.cancelled ? "cancelled" : lesson.not_recorded && (hasAudio || state === "noAudio") ? "notRecorded" : null,
     transcriptId,

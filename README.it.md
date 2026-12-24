@@ -1,9 +1,9 @@
 # MyNotes
 
-MyNotes trasforma le tue lezioni in una dispensa Word su cui studiare. Registra la lezione,
+MyNotes trasforma le tue lezioni in appunti Word su cui studiare. Registra la lezione,
 oppure aggiungi audio, trascrizione, slide e appunti a mano che hai già: MyNotes trascrive sul
-tuo computer, fa scrivere gli appunti all'assistente AI che paghi già e li aggiunge a un solo
-Word per corso, con le formule modificabili e le tue modifiche conservate.
+tuo computer, fa scrivere gli appunti all'assistente AI che paghi già e li aggiunge al Word
+del corso, uno solo per corso, con le formule modificabili e le tue modifiche conservate.
 
 [English](README.md) | Italiano
 

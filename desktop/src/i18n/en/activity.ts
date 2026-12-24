@@ -42,6 +42,7 @@ export const activity = {
   holds: {
     MEMORY: "The queue is waiting for free memory: close the programs you aren't using. Then it goes on by itself.",
     DISK_FULL: "There isn't enough disk space for the next recording: free some, and the queue goes on by itself.",
+    FOLDER_AWAY: "The folder of the recordings can't be opened: connect its disk again, or put it back where it was. Then the queue goes on by itself.",
     ENGINE_MISSING: "The transcription engine isn't complete on this computer: check Transcription in Settings. Then the queue goes on by itself.",
   },
   causes: {

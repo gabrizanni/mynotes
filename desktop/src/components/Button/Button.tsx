@@ -1,5 +1,5 @@
 import { LoaderCircle, type LucideIcon } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { useId, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 
 import { cx } from "../../design/cx";
 import { Icon } from "../Icon";
@@ -17,6 +17,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   /** Shows a spinner, keeps the label for screen readers and blocks repeat clicks. */
   loading?: boolean;
   fullWidth?: boolean;
+  /** Id of the text that names the row: a screen reader says it after the label, which the other rows have too. */
+  about?: string;
   ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
 }
@@ -28,6 +30,7 @@ export function Button({
   trailingIcon,
   loading = false,
   fullWidth = false,
+  about,
   className,
   type = "button",
   disabled,
@@ -35,6 +38,7 @@ export function Button({
   ref,
   ...rest
 }: ButtonProps) {
+  const labelId = useId();
   const iconSize = size === "sm" ? 16 : 20;
   return (
     <button
@@ -43,10 +47,11 @@ export function Button({
       className={cx(styles.button, styles[variant], size === "sm" && styles.sm, fullWidth && styles.full, className)}
       disabled={disabled === true || loading}
       aria-busy={loading || undefined}
+      aria-labelledby={about && `${labelId} ${about}`}
       {...rest}
     >
       {loading ? <Icon icon={LoaderCircle} size={iconSize} className={styles.spinner} /> : icon && <Icon icon={icon} size={iconSize} />}
-      <span>{children}</span>
+      <span id={about && labelId}>{children}</span>
       {trailingIcon && <Icon icon={trailingIcon} size={iconSize} />}
     </button>
   );

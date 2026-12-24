@@ -1045,7 +1045,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if (autonomous_organization and len(lectures) > 1 and plan['organization_mode'] == 'joint'
             and plan['budget_basis'] == 'cli_only_model_limits_unknown'):
         plan['warnings'] = [{'code': 'UNVERIFIED_MODEL_LIMITS',
-            'message': 'L’agente non dichiara quanto testo può leggere: provo con tutti i file, senza tagliare nulla. Se si ferma, il lavoro fatto resta salvato.'}]
+            'message': 'L’assistente AI non dichiara quanto testo può leggere: provo con tutti i file, senza tagliare nulla. Se si ferma, il lavoro fatto resta salvato.'}]
     moved = {lecture: sorted({row['name'] for row in gone if row['lecture_id'] == lecture}) for lecture in lectures} if gone else {}
     notices = [{'lecture_id': lecture, 'code': 'source_missing', 'reason': f"Questi file sono stati spostati o modificati: {', '.join(names)}. Ho usato il testo e le immagini già letti."}
                for lecture, names in moved.items() if names]

@@ -72,7 +72,7 @@ test("palette: primary modifier finds a course's notes and opens settings", asyn
   await expect(page.getByRole("heading", { level: 2, name: "Needs you" })).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   await page.getByRole("combobox", { name: "Type a command or a course" }).fill("micro");
-  await expect(page.getByRole("option", { name: "Open course notes · Microeconomics" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("option", { name: "Open course Word · Microeconomics" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("combobox")).toBeHidden();
   await page.keyboard.press("ControlOrMeta+,");

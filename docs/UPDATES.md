@@ -43,9 +43,11 @@ Notes
 - Figures opened by Codex 0.179 are recognised.
 - A transcript or audio file named from the current folder is saved with its full
   path. It used to be reported as changed right after being imported.
-- Gemini 4 Hydrogen Medium is the default for Agy, which no longer offers Gemini
-  3.8 Flash. A saved model that Agy has dropped stops before any request and asks
-  for another one.
+- Gemini 4 Hydrogen High is the default for Agy, which no longer offers Gemini
+  3.8 Flash. It writes more complete notes than Medium: about two minutes a lesson
+  instead of a little over one, and about 1.6 times the output tokens. An account
+  without it gets Medium. A model you saved stays: to change it, open Settings. One
+  that Agy has dropped stops before any request and asks for another.
 - Long lessons no longer fail with Claude: the request travels on standard input
   instead of the command line.
 - A request that stopped before writing anything can start again. It is no longer
@@ -102,6 +104,9 @@ Lessons and calendar
   be transcribed and written, and never uses the removed one's text.
 
 Recorder
+- A recording that failed says why, with the way out, on its lesson, in the calendar and in
+  Today; a cause MyNotes does not recognise is said to be unknown. "Recover saved audio"
+  says how it ended.
 - The installed service says whose recorder it is, on macOS and Linux. Another
   installation neither stops nor replaces it, and a workspace that was moved or
   deleted no longer blocks it, on Windows too.

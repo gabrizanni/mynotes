@@ -257,7 +257,7 @@ def test_normal_cli_has_no_simulated_provider_fallback(tmp_path, capsys, monkeyp
     )
     assert exit_code == 2
     said = capsys.readouterr()
-    assert "L’agente non è installato" in said.out and "Codex CLI is not installed" in said.err
+    assert "L’assistente AI non è installato" in said.out and "Codex CLI is not installed" in said.err
     assert not list((tmp_path / "handouts").glob("*.docx"))
 
 

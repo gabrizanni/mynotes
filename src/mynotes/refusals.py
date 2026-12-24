@@ -17,7 +17,7 @@ ITALIAN = re.compile(r"\b(?:il|lo|la|le|gli|un|una|di|del|dello|della|dei|degli|
                      r"sono|già|più|da|con|se|si|ancora|prima|dopo|puoi|questo|questa|questi|nessun|nessuna|scegli|riprova|hai|ha)\b|\b(?:l|un|d|c|dell|all|nell|dall|sull|quest)’", re.I)
 TECHNICAL = re.compile(r"Traceback|Errno|\b\w+(?:Error|Exception)\b|\bJSON\b|0x[0-9a-f]{4}|(?:^|\s)--[a-z]")
 CODE = re.compile(r"([A-Z][A-Z_]{3,}): (?=\S)")
-NO_AGENT = 'AGENT_NOT_CHOSEN: Non hai ancora scelto l’agente che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova. Le lezioni sono al loro posto.'
+NO_AGENT = 'AGENT_NOT_CHOSEN: Non hai ancora scelto l’assistente AI che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova. Le lezioni sono al loro posto.'
 TOO_HIGH = ('MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: '
             'trascrizione e file restano dove sono.')
 DAMAGED = 'Un file di lavoro di MyNotes è rovinato, forse per una copia o una sincronizzazione interrotta. I tuoi Word non sono stati toccati.'
@@ -38,7 +38,13 @@ def no_course(code: str) -> str:
     return f'COURSE_NOT_FOUND: Non trovo il corso «{code}»: forse è stato tolto. Aggiungilo di nuovo con lo stesso nome e ritrovi le sue lezioni.'
 
 
+def without_names(text: str) -> str:
+    """The sentence alone: a folder of the student may well be called "JSON" or "0x30c1"."""
+    return re.sub(r"«[^«»]*»|(?:\b[A-Za-z]:)?[\\/][^\s»)]+", "", text)
+
+
 def for_students(text: str) -> bool:
+    text = without_names(text)
     return bool(ITALIAN.search(text)) and not TECHNICAL.search(text)
 
 

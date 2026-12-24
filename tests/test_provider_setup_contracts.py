@@ -151,7 +151,7 @@ def test_chat_launches_defaults_in_private_workspace_with_managed_instructions(t
     assert options["cwd"] == workspace.root
     assert options["env"]["MYNOTES_WORKSPACE"] == str(workspace.root)
     assert str(Path.home() / ".local/bin") in options["env"]["PATH"]
-    expected_model = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium", "claude": "sonnet"}[provider]
+    expected_model = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-high", "claude": "sonnet"}[provider]
     assert command[command.index("--model") + 1] == expected_model
     if provider == "codex":
         assert 'model_reasoning_effort="high"' in command

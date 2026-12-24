@@ -26,9 +26,9 @@ export const courses: Messages["courses"] = {
   list: {
     subtitle: (n: number) => plural("it", n, { one: "1 corso", other: `${n} corsi` }),
     lessons: (n: number) => plural("it", n, { one: "1 lezione", other: `${n} lezioni` }),
-    noNotes: "Ancora nessuna dispensa",
+    noNotes: "Ancora nessun Word del corso",
     hasNotes: (n: number) => plural("it", n, { one: "Appunti di 1 lezione", other: `Appunti di ${n} lezioni` }),
-    wordMissing: "Il Word della dispensa non è al suo posto",
+    wordMissing: "Il Word del corso non è al suo posto",
     noNext: "Nessuna lezione in arrivo",
     attention: (n: number) => plural("it", n, { one: "1 lezione ti aspetta", other: `${n} lezioni ti aspettano` }),
     empty: "Ancora nessun corso.",
@@ -65,10 +65,10 @@ export const courses: Messages["courses"] = {
   },
   restoreWord: {
     open: "Ripristina il Word…",
-    title: "Ripristinare il Word della dispensa?",
+    title: "Ripristinare il Word del corso?",
     body: "MyNotes rimette al suo posto l'ultima copia che ha conservato e ci aggiunge le lezioni scritte dopo. Ciò che avevi scritto a mano dopo quella copia non c'è più. Non costa nulla.",
     confirm: "Ripristina il Word",
-    doneTitle: "Il Word della dispensa",
+    doneTitle: "Il Word del corso",
     restored: "Il Word è di nuovo al suo posto, dall'ultima copia conservata.",
     rebuilt: "Il Word è di nuovo al suo posto, ricreato dagli appunti salvati.",
     alreadyThere: "Il Word è già al suo posto: non è cambiato nulla.",
@@ -76,15 +76,15 @@ export const courses: Messages["courses"] = {
     failed: "Il Word non è stato ripristinato. Puoi riprovare: un file che è già al suo posto non viene mai toccato.",
   },
   notes: {
-    courseNotes: "Dispensa del corso",
+    courseNotes: "Word del corso",
     updated: (relative: string, lesson: string) => `Aggiornata ${relative} · ${lesson}`,
     never: "Ancora nessuna lezione aggiunta.",
     holds: (n: number) => plural("it", n, { one: "Contiene 1 lezione", other: `Contiene ${n} lezioni` }),
     reviewMode: "Rivedi le nuove pagine prima che entrino.",
     automaticMode: "Le nuove lezioni entrano da sole.",
-    wordMissing: "Il Word della dispensa non è dove MyNotes l'ha salvato. Gli appunti sono lì dentro: rimetti il file al suo posto.",
-    wordRestorable: "Il Word della dispensa non è dove MyNotes l'ha salvato. Se l'hai spostato, rimettilo al suo posto; se non c'è più, MyNotes può ripristinarlo.",
-    noFile: "Questo corso non ha ancora una dispensa: nasce con i primi appunti.",
+    wordMissing: "Il Word del corso non è dove MyNotes l'ha salvato. Gli appunti sono lì dentro: rimetti il file al suo posto.",
+    wordRestorable: "Il Word del corso non è dove MyNotes l'ha salvato. Se l'hai spostato, rimettilo al suo posto; se non c'è più, MyNotes può ripristinarlo.",
+    noFile: "Questo corso non ha ancora il suo Word: nasce con i primi appunti.",
     notebook: "Il tuo quaderno",
     notebookBody: "I tuoi appunti personali. MyNotes li legge e non li cambia mai.",
     openNotebook: "Apri il quaderno",
@@ -217,7 +217,7 @@ export const courses: Messages["courses"] = {
     previewCounts: (pdfs: number, recordings: number) =>
       `${plural("it", pdfs, { one: "1 PDF", other: `${pdfs} PDF` })} · ${plural("it", recordings, { one: "1 registrazione", other: `${recordings} registrazioni` })}`,
     notebookFile: (name: string, isNew: boolean) => `Quaderno: ${name}${isNew ? " (nuovo)" : ""}`,
-    handoutFile: (name: string) => `Dispensa: ${name}`,
+    handoutFile: (name: string) => `Word del corso: ${name}`,
     choose: (role: string) => `Scegli ${role.toLocaleLowerCase("it")}`,
     /** Italian has the engine's own words. */
     courseWord: {

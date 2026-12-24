@@ -8,7 +8,7 @@ import type { ModelCatalog, ModelSelection } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
 import { useWhy } from "../useWhy";
-import { chosenModel } from "../../state/slices/settings";
+import { chosenModel, proposedModel } from "../../state/slices/settings";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
 import styles from "./Settings.module.css";
 
@@ -41,6 +41,13 @@ function sameDraft(a: Draft, b: Draft): boolean {
 function ChoiceFields({ value, onChange, catalog, idPrefix }: { value: Choice; onChange: (next: Choice) => void; catalog: ModelCatalog | null; idPrefix: string }) {
   const t = useT();
   const a = t.settings.assistant;
+  // Another agent: its list may still have to arrive, and with it the model that MyNotes proposes.
+  const [changedTo, setChangedTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (changedTo === null || catalog?.provider !== changedTo) return;
+    setChangedTo(null);
+    if (value.provider === changedTo && value.model === "") onChange(pick(proposedModel(catalog), value));
+  }, [changedTo, catalog, value, onChange]);
   const choices = catalog?.choices ?? [];
   const options = choices.map((choice) => ({
     value: choice.model,
@@ -62,7 +69,10 @@ function ChoiceFields({ value, onChange, catalog, idPrefix }: { value: Choice; o
           value={value.provider}
           hint={a.account(a.companies[value.provider] ?? value.provider)}
           options={PROVIDERS.map((provider) => ({ value: provider, label: a.providers[provider] ?? provider }))}
-          onChange={(event) => onChange({ provider: event.target.value, model: "", effort: "" })}
+          onChange={(event) => {
+            setChangedTo(event.target.value);
+            onChange({ provider: event.target.value, model: "", effort: "" });
+          }}
         />
         <Select
           id={`${idPrefix}-model`}

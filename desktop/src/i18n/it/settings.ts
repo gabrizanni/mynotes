@@ -99,6 +99,7 @@ export const settings: Messages["settings"] = {
     recover: "Recupera l'audio salvato",
     recoverBody: "Completa il salvataggio di una registrazione interrotta da un arresto.",
     recoverStarted: "Recupero in corso. L'audio comparirà nella Raccolta.",
+    recoverFailed: "Ora non è stato possibile recuperare l'audio. Quello che era stato registrato è ancora su questo computer.",
     shortcut: "Scorciatoia Registra ora",
     shortcutBody: "Avvia la lezione in corso o una nuova registrazione. Ripremi per fermare.",
   },

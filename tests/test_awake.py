@@ -6,8 +6,9 @@ import time
 
 import pytest
 
-from mynotes import execution, transcription_queue
-from mynotes.workspace import Workspace
+from mynotes import execution, recording_library as library, transcription_queue
+from mynotes.transcription import run_transcription
+from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="Windows has a call of its own")
 
@@ -41,15 +42,20 @@ def test_on_linux_logind_is_asked_and_nothing_is_left_behind(tmp_path, monkeypat
     assert not alive(int(child))
 
 
-def test_a_transcription_keeps_the_computer_awake(tmp_path, monkeypatch):
-    seen = []
-    workspace = Workspace.from_value(tmp_path / "corsi")
-    workspace.initialize()
+@pytest.mark.parametrize("asked", ["from the queue", "from the lesson"])
+def test_a_transcription_keeps_the_computer_awake(setup, monkeypatch, asked):
+    workspace, folder, engine = setup
+    seen, listen = [], engine.transcribe
     monkeypatch.setattr(execution, "stay_awake", lambda why: seen.append("awake"))
     monkeypatch.setattr(execution, "may_sleep", lambda process: seen.append("sleep"))
-    monkeypatch.setattr(transcription_queue, "_run_job", lambda *_, **__: seen.append("job"))
-    transcription_queue.run_job(workspace, "one")
-    assert seen == ["awake", "job", "sleep"]
+    engine.transcribe = lambda *args, **options: (seen.append("listens"), listen(*args, **options))[1]
+    audio(folder); library.sync(workspace)
+    item, = transcription_queue.library(workspace)
+    if asked == "from the queue":
+        transcribe(workspace, item["id"])
+    else:
+        run_transcription(workspace, recording_id=item["id"])
+    assert seen == ["awake", "listens", "sleep"]
 
 
 def test_without_it_the_job_goes_on(monkeypatch):

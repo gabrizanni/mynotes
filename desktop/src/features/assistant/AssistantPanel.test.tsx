@@ -163,7 +163,7 @@ describe("AssistantPanel", () => {
       </StoreProvider>,
     );
     const input = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
-    expect(input.value).toMatch(/^My edits in the Statistics \(STAT\) course notes overlap the new notes for Lesson 3/);
+    expect(input.value).toMatch(/^My edits in the Statistics \(STAT\) course Word overlap the new notes for Lesson 3/);
     expect(document.activeElement).toBe(input);
   });
 });

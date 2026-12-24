@@ -29,6 +29,17 @@ export const uiInitial: UiState = { route: DEFAULT_ROUTE, unsaved: false, leaveT
 
 let toastCounter = 0;
 
+/** At most this many at once; an error does not count, because only the student takes it away. */
+const TOASTS = 3;
+
+/** The same words are there once, as the last ones. When there are too many, the oldest leave: never an error. */
+function withToast(toasts: readonly Toast[], toast: Toast): Toast[] {
+  const others = toasts.filter((other) => other.message !== toast.message);
+  const passing = others.filter((other) => other.tone !== "danger");
+  const leaving = new Set(passing.slice(0, Math.max(0, passing.length - (TOASTS - 1))));
+  return [...others.filter((other) => !leaving.has(other)), toast];
+}
+
 export function uiActions(ctx: SliceContext<"ui">) {
   const go = (route: Route) => {
     const { route: here, unsaved } = ctx.get();
@@ -63,11 +74,11 @@ export function uiActions(ctx: SliceContext<"ui">) {
     toggleAssistant: () => {
       ctx.set((state) => ({ assistantOpen: !state.assistantOpen }));
     },
-    /** Toasts stay 6 s (UX-SPEC §4); returns the id so callers can dismiss early. */
+    /** Toasts stay 6 s, errors until they are closed (UX-SPEC §4); returns the id so callers can dismiss early. */
     toast: (toast: Omit<Toast, "id">): string => {
       toastCounter += 1;
       const id = `toast-${toastCounter}`;
-      ctx.set((state) => ({ toasts: [...state.toasts.slice(-2), { ...toast, id }] }));
+      ctx.set((state) => ({ toasts: withToast(state.toasts, { ...toast, id }) }));
       return id;
     },
     dismissToast: (id: string) => {

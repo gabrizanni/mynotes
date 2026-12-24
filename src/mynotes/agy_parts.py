@@ -306,8 +306,11 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
             write_windows_pipe(process.stdin, _wire(text), command=command,
                                deadline=started + total_seconds, check_cancelled=_check_worker_cancelled)
         else:
-            process.stdin.write(_wire(text))
-            process.stdin.flush()
+            try:
+                process.stdin.write(_wire(text))
+                process.stdin.flush()
+            except BrokenPipeError:  # It ended without listening: why is in what it said, read below.
+                pass
 
     try:
         send(prompt)

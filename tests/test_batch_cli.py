@@ -88,4 +88,4 @@ def test_batch_provider_quota_is_actionable_cli_error(tmp_path, monkeypatch, cap
         raise ProviderQuotaError("Batch paused: provider quota exhausted")
     monkeypatch.setattr("mynotes.batch.generate_batch", paused)
     assert main(["generate-batch", "OPS", "--workspace", str(workspace.root), "--lessons", "1-2"]) == 2
-    assert "La quota dell’agente è finita" in capsys.readouterr().out
+    assert "La quota dell’assistente AI è finita" in capsys.readouterr().out

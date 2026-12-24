@@ -30,9 +30,9 @@ from pathlib import Path
 from typing import Any, Callable, NotRequired, TypedDict
 from zoneinfo import ZoneInfo
 
-from . import file_lock
+from . import capture_outcome, file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
-                      runtime_home, timestamp)
+                      runtime_home, stable_python, timestamp)
 from .execution import may_sleep, stay_awake
 from .platform_paths import linux_config_home
 from .refusals import said
@@ -41,6 +41,7 @@ from .workspace import Workspace
 
 UNIT_NAME = "mynotes-capture.service"
 CAPABILITIES = ("standalone-recordings-v1", "calendar-recordings-v1")
+FAILED_TITLE = "Recording failed"  # The app looks for these words, the same on the three systems, and says it in its own.
 SAMPLE_RATE = 48_000
 CHANNELS = 1
 SAMPLE_WIDTH = 2
@@ -55,6 +56,7 @@ STOP_TIMEOUT_SECONDS = 10
 # instead of being relaunched on every tick for the rest of the lesson.
 STARTUP_CHECK_SECONDS = 0.5
 STDERR_TAIL_BYTES = 2048
+MICROPHONE_STOPPED = "Il microfono ha smesso di registrare: controlla che sia collegato."
 EXPORT_TIMEOUT_SECONDS = 30 * 60
 SUSPEND_GAP_SECONDS = 2.0
 # A microphone lost or busy for a moment must not cost the rest of the lesson.
@@ -364,7 +366,8 @@ class MicrophoneRecording:
                     self.error = self.error or error
         code = self._process.wait()
         if code and not self._stopping and self.error is None:
-            self.error = OSError(f"Recorder exited with status {code}")
+            _log(f"The recorder exited with status {code}")
+            self.error = OSError(MICROPHONE_STOPPED)
 
     def _close_segment(self) -> None:
         segment, self._writer = self._writer, None
@@ -392,7 +395,7 @@ class MicrophoneRecording:
         if self._reader.is_alive():
             self._terminate()
             self._reader.join(timeout)
-            self.error = self.error or TimeoutError("The recorder did not stop in time")
+            self.error = self.error or TimeoutError(MICROPHONE_STOPPED)
         return self.error
 
     def dispose(self) -> None:
@@ -591,6 +594,7 @@ class Worker:
             self.stop(now, "System sleep interrupted recording", interrupt=True)
             # The computer may wake up at home: only a lesson of the calendar goes on by itself.
             self.waiting = None
+            self.retry_at.clear()
         valid = self._reload()
         self.finish_exports()
         if self.current is not None:
@@ -602,7 +606,7 @@ class Worker:
                 if lost["sourceID"] == "manual":
                     self.waiting = lost
                 self.stop(now, "Microphone recording interrupted", interrupt=True)
-                self.announce("La registrazione si è interrotta", "Il microfono non risponde: riprovo fino alla fine della lezione.")
+                self.announce(FAILED_TITLE, "Il microfono non risponde: riprovo fino alla fine della lezione.")
             elif now >= timestamp(self.current["event"]["stopAt"]):
                 self.stop(now, "Scheduled end")
         if valid and not self.config["enabled"] and self.current is None and not self.exports:
@@ -740,7 +744,7 @@ class Worker:
     def persist_runtime(self, now: datetime, *, stopped: bool = False) -> None:
         self.next_status = now + timedelta(seconds=STATUS_SECONDS)
         events = self._events()
-        atomic_json_write(self.state_directory / "runtime.json", {
+        status = {
             "schemaVersion": 1, "pid": 0 if stopped else os.getpid(), "updatedAt": iso(now),
             "recording": self.current is not None, "exporting": bool(self.exports),
             "microphonePermission": self.permission, "title": self.title, "detail": self.detail,
@@ -750,7 +754,11 @@ class Worker:
             "capabilities": list(CAPABILITIES),
             "scheduleIssues": [f"{item['title']}: {self.blocked[item['id']]}" for item in events if item["id"] in self.blocked],
             "blockedEvents": dict(self.blocked),
-        })
+        }
+        try:
+            atomic_json_write(self.state_directory / "runtime.json", status)
+        except OSError as error:  # Only what is shown: never a reason to stop a recording.
+            _log("Status not written", error=error)
 
     # -- leases
 
@@ -805,7 +813,7 @@ class Worker:
             # The installer holds the lease only briefly; retry once it is released.
             if not isinstance(error, CaptureBusyError):
                 self.retry_at[item["id"]] = now + RETRY_AFTER
-            self.announce("La registrazione non è partita", said(error))
+            self.announce(FAILED_TITLE, said(error))
 
     def _stopped(self, item: Lesson) -> bool:
         attempts = [s for s in self.sessions.values() if s["event"]["id"] == item["id"]]
@@ -1056,12 +1064,12 @@ class Worker:
 
     def recover_requested(self, requested: str | None, request_id: str) -> None:
         if self.current is not None:
-            raise RuntimeError("Stop the recording before recovering staged audio")
+            raise RuntimeError(capture_outcome.RECORDING_NOW[1])
         eligible = [s for s in self.recovery_candidates() if requested is None or s["id"] == requested]
         if not eligible:
-            raise RuntimeError("No eligible staged session")
+            raise RuntimeError(capture_outcome.NOTHING_THERE[1])
         if requested is None and any(len(group) != 1 for group in self._by_stem(eligible).values()):
-            raise RuntimeError("Multiple attempts exist; specify --session")
+            raise RuntimeError(capture_outcome.SEVERAL_THERE[1])
         state = {"remaining": len(eligible), "successes": 0}
 
         def finished(session_id: str) -> Callable[[bool], None]:
@@ -1156,28 +1164,6 @@ def _systemd_quote(value: str) -> str:
         raise CaptureError("Capture paths cannot contain line breaks")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
     return f'"{escaped}"'
-
-
-def stable_python(python: Path) -> Path:
-    """`<app>/current/…/python` for an installed `<app>/versions/<v>/…/python` that `current` selects.
-
-    setup_runtime.py installs each version under `versions/<v>` and switches
-    the `current` symlink atomically, so a unit that names `current` runs the
-    new version after an update without being rewritten. A source checkout or
-    a version that `current` does not select keeps its own path.
-    """
-    for version in python.parents:
-        if version.parent.name != "versions":
-            continue
-        current = version.parent.parent / "current"
-        candidate = current / python.relative_to(version)
-        try:
-            if current.is_symlink() and current.resolve() == version.resolve() and candidate.is_file():
-                return candidate
-        except OSError:
-            pass
-        break
-    return python
 
 
 def recorder_environment(environment: dict[str, str] | None = None) -> dict[str, str]:

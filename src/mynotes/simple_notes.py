@@ -49,7 +49,7 @@ def usable_answer(results):
     """The last complete structured answer, even when the provider then failed.
 
     A quota or network error after the final object does not undo the text that
-    was already written and paid for. An incomplete object is never patched.
+    was already written and paid for. An object cut before its end is never patched.
     """
     for result in reversed(results):
         try:
@@ -70,14 +70,20 @@ _ENDS={'{':re.compile(r'"\s*(?:\}|,\s*"\w+"\s*:)'),'[':re.compile(r'"\s*(?:\]|,\
 
 
 def _escaped(text):
-    """An object typed by hand, with the backslashes and the quotes the model forgot to escape. No word changes."""
+    """An object typed by hand, with the backslashes and the quotes the model forgot to escape. No word changes.
+
+    One brace forgotten at the end of a list is put back too. A second one would be a guess.
+    """
     if not isinstance(text,str) or '{' not in text:return None
-    result,around,begun,position=[],[],None,text.index('{')
+    result,around,begun,forgotten,position=[],[],None,False,text.index('{')
     while position<len(text):
         character=text[position];step=1
         if begun is None:
             if character in '{[':around.append(character)
-            elif character in '}]':around=around[:-1]
+            elif character in '}]':
+                if character==']' and around[-2:]==['[','{'] and not forgotten:
+                    forgotten=True;result.append('}');around.pop()
+                around=around[:-1]
             elif character=='"':begun=position
         elif character=='\\':
             whole=_WHOLE.match(text,position)

@@ -21,18 +21,18 @@ from .utils import iso_utc
 from .workflow import NewGenerationNeeded, WorkflowError
 
 CAUSES = {
-    'quota_exhausted': 'La quota dell’agente è finita.',
-    'sign_in_needed': 'L’agente non è collegato al tuo account: accedi dalle Impostazioni.',
-    'offline': 'L’agente non era raggiungibile: controlla la connessione.',
-    'computer_slept': 'Il computer è andato in stop mentre l’agente scriveva.',
-    'agent_unavailable': 'L’agente non è installato, va aggiornato, oppure non offre più il modello scelto: controlla le Impostazioni.',
-    'agent_timeout': 'L’agente non ha risposto in tempo.',
-    'answer_endless': 'L’agente continuava a scrivere senza arrivare alla fine, e l’ho fermato. Gli altri appunti sono salvi. Puoi riprovare; se ricapita, conviene scegliere un altro modello.',
-    'agent_error': 'L’agente si è fermato con un errore.',
+    'quota_exhausted': 'La quota dell’assistente AI è finita.',
+    'sign_in_needed': 'L’assistente AI non è collegato al tuo account: accedi dalle Impostazioni.',
+    'offline': 'L’assistente AI non era raggiungibile: controlla la connessione.',
+    'computer_slept': 'Il computer è andato in stop mentre l’assistente AI scriveva.',
+    'agent_unavailable': 'L’assistente AI non è installato, va aggiornato, oppure non offre più il modello scelto: controlla le Impostazioni.',
+    'agent_timeout': 'L’assistente AI non ha risposto in tempo.',
+    'answer_endless': 'L’assistente AI continuava a scrivere senza arrivare alla fine, e l’ho fermato. Gli altri appunti sono salvi. Puoi riprovare; se ricapita, conviene scegliere un altro modello.',
+    'agent_error': 'L’assistente AI si è fermato con un errore.',
     'interrupted': 'Il lavoro è stato interrotto.',
-    'no_answer': 'L’agente aveva iniziato a scrivere, ma non ha consegnato gli appunti.',
-    'no_lesson_in_answer': 'L’agente ha risposto, ma senza una lezione da mettere nel Word.',
-    'lesson_incomplete': 'L’agente ha scritto solo una parte della lezione.',
+    'no_answer': 'L’assistente AI aveva iniziato a scrivere, ma non ha consegnato gli appunti.',
+    'no_lesson_in_answer': 'L’assistente AI ha risposto, ma senza una lezione da mettere nel Word.',
+    'lesson_incomplete': 'L’assistente AI ha scritto solo una parte della lezione.',
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
     'older_version': 'Questo lavoro è di una versione di MyNotes molto vecchia, e questa non può finirlo. Quello che era salvato resta conservato.',
@@ -52,7 +52,7 @@ KINDS = ((ProviderAnswerError, 'no_lesson_in_answer'), (ProviderQuotaError, 'quo
          (NewGenerationNeeded, 'no_answer'), (PublicationError, 'word_failed'))
 
 
-WHOLE = 'Per averne una versione completa serve un’altra richiesta all’agente.'  # No button: each app has its own two.
+WHOLE = 'Per averne una versione completa serve un’altra richiesta all’assistente AI.'  # No button: each app has its own two.
 GONE = {'course_word_missing': 'Se non c’è più,',
         'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
@@ -126,8 +126,8 @@ def _others(place, stopped, code, again, own):
     if left:
         many = len(left) > 1
         names, them = f'{"le" if many else "la"} {_numbers(left)}', 'le' if many else 'la'
-        price = ('senza altri costi' if not paid else 'con un’altra richiesta all’agente' if own and paid == 1 else 'con una richiesta all’agente' if paid == 1 else
-                 f'con {"altre " if own else ""}{paid} richieste all’agente')
+        price = ('senza altri costi' if not paid else 'con un’altra richiesta all’assistente AI' if own and paid == 1 else 'con una richiesta all’assistente AI' if paid == 1 else
+                 f'con {"altre " if own else ""}{paid} richieste all’assistente AI')
         words.append(f'Poi chiedi di nuovo {names}.' if code == 'already_running' else
                      f'{"Restano" if many else "Resta"} anche {names}, {price}: puoi scriver{them} dopo aver rifatto questa, oppure lasciando questa com’è.'
                      if code == 'lesson_incomplete' else
@@ -151,12 +151,12 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
     again = not saved and (code in UNUSABLE or (batch._spent(root, 'writing', job['style']) if known else not place))
     many = len(stopped) if again and not place else 1  # Up to 0.4.1 one request had several lessons; now each has its own.
     price = ('' if code == 'already_running' else
-             ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’agente.'
+             ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’assistente AI.'
              if code == 'earlier_answer' else
              ' ' + WHOLE if code == 'lesson_incomplete' else
              ' Riprendere non costa nulla: la risposta è già salvata.' if saved else
-             f' Per avere gli appunti serve «Genera da capo», che costa {"una richiesta" if many == 1 else f"{many} richieste"} all’agente.' if again else
-             ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
+             f' Per avere gli appunti serve «Genera da capo», che costa {"una richiesta" if many == 1 else f"{many} richieste"} all’assistente AI.' if again else
+             ' Riprendere costa una richiesta all’assistente AI: la risposta non era arrivata.')
     if not saved and price and code != 'lesson_incomplete' and any(lecture in published_lessons(workspace) for lecture in stopped):
         price += ' Nel Word restano gli appunti di prima.'
     more, what = {}, said or CAUSES[code]

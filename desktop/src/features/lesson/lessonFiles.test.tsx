@@ -47,7 +47,7 @@ describe("Lesson transcripts", () => {
     const dialog = await menu("Lesson transcripts");
     const [first, second] = within(dialog).getAllByRole("listitem");
     expect([first?.textContent, second?.textContent]).toEqual([expect.not.stringContaining("used for the notes"), expect.stringContaining("used for the notes")]);
-    await user.click(within(dialog).getByRole("button", { name: "Use this one" }));
+    await user.click(within(dialog).getByRole("button", { name: "Use this one Lecture 10 min.txt" }));
     await waitFor(() => expect(toast()).toBe("The notes will be written from Lecture 10 min.txt."));
     expect(edits()).toEqual([{ action: "prefer-transcript", id: row("STAT", 7)?.id, transcript: "part10" }]);
     expect(within(dialog).getAllByRole("listitem")[0]?.textContent).toContain("used for the notes");
@@ -80,8 +80,8 @@ describe("Lesson transcripts", () => {
     const [first, , heard] = within(dialog).getAllByRole("listitem");
     if (!first || !heard) throw new Error("three texts expected");
     expect(heard.textContent).toContain("goes with its audio");
-    expect(within(heard).queryByRole("button", { name: "Move…" })).toBeNull();
-    await user.click(within(first).getByRole("button", { name: "Move…" }));
+    expect(within(heard).queryByRole("button", { name: /^Move…/ })).toBeNull();
+    await user.click(within(first).getByRole("button", { name: "Move… Lecture 10 min.txt" }));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Move it" }).disabled).toBe(true);
     await user.selectOptions(screen.getByRole("combobox", { name: "The lesson it belongs to" }), target);
     await user.click(screen.getByRole("button", { name: "Move it" }));
@@ -133,7 +133,7 @@ describe("Lesson audio", () => {
       Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true, audio_available: true });
     });
     const dialog = await menu("Lesson audio");
-    await user.click(within(dialog).getByRole("button", { name: "Leave out" }));
+    await user.click(within(dialog).getByRole("button", { name: "Leave out STAT-L07.m4a" }));
     await waitFor(() => expect(toast()).toMatch(/is left out of this lesson\. The file stays where it is\.$/));
     expect(within(dialog).getByRole("listitem").textContent).toContain("left out");
     await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
@@ -151,7 +151,7 @@ describe("Lesson audio", () => {
     });
     const target = row("STAT", 6)?.id ?? "";
     const dialog = await menu("Lesson audio");
-    await user.click(within(dialog).getByRole("button", { name: "Move…" }));
+    await user.click(within(dialog).getByRole("button", { name: "Move… STAT-L07.m4a" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "The lesson it belongs to" }), target);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     const question = await screen.findByRole("dialog", { name: "Move the audio?" });
@@ -181,7 +181,7 @@ describe("Lesson audio", () => {
   it("takes an audio out of the lesson, back among the files to sort", async () => {
     const { user, menu, row, toast } = await open("STAT-L07", () => undefined);
     const dialog = await menu("Lesson audio");
-    await user.click(within(dialog).getByRole("button", { name: "Move…" }));
+    await user.click(within(dialog).getByRole("button", { name: "Move… STAT-L07.m4a" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "The lesson it belongs to" }), "none");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Take it out" }));

@@ -227,7 +227,7 @@ def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):
 
 def provider_check(provider: str | None) -> dict:
     if not provider:
-        return {"status": "missing", "action": "Scegli l’agente che scrive gli appunti nelle Impostazioni."}
+        return {"status": "missing", "action": "Scegli l’assistente AI che scrive gli appunti nelle Impostazioni."}
     from .providers import provider_executable, provider_environment
     executable = provider_executable(provider)
     if not executable:
@@ -340,7 +340,9 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
     else:
         asr_executable = managed_tool("argmax") or shutil.which("argmax-cli")
         model_cache = Path(tools.get("model_cache", workspace.root / "local-models"))
-        model_ready = any(model_cache.glob("whisperkit/**/AudioEncoder.mlmodelc"))
+        from .asr import _ready_model
+        from .configuration import course_template
+        model_ready = _ready_model(model_cache / "whisperkit", model_cache / "tokenizers", course_template()["transcription"]["primary_model"]) is not None
         asr_verified = bool(asr_executable and proof.get("transcription") is True
                             and proof.get("model_cache") == str(model_cache)
                             and proof.get("argmax_sha256") == file_sha256(Path(asr_executable)))
@@ -414,7 +416,7 @@ APP_IDENTIFIER = "io.github.gabrizanni.mynotes.desktop"
 
 def setup_cli(workspace: Workspace, provider: str | None = None) -> int:
     if os.name == "nt" or is_linux():
-        raise ValueError("Da qui non posso aprire la preparazione guidata: è nell’app di MyNotes. Nel Terminale scegli l’agente con «mynotes codex», "
+        raise ValueError("Da qui non posso aprire la preparazione guidata: è nell’app di MyNotes. Nel Terminale scegli l’assistente AI con «mynotes codex», "
                          "«mynotes agy» o «mynotes claude»; «mynotes doctor» dice che cosa manca.")
     settings = prepare_conversation(workspace, provider)
     selected = provider or settings["providers"]["default"]

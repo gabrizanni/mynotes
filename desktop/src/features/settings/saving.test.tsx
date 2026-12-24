@@ -95,7 +95,7 @@ describe("the assistant's choices", () => {
     await userEvent.click(separate);
     await userEvent.click(save());
     await waitFor(() => expect(saved).toHaveLength(2));
-    expect(toasts()).toEqual(["Saved.", "Saved."]);
+    expect(toasts()).toEqual(["Saved."]);
   });
 
   it("stay as the student set them when the saved ones are read again", async () => {

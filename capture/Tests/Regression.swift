@@ -324,6 +324,7 @@ struct Regression {
         if scenario.hasSuffix("closed") {
             engine!.shutdown()
             precondition(!engine!.staysAwake, "A closed recorder must not keep the Mac awake")
+            precondition(engine!.waitingSession == nil, "Closed or asleep, it must not say that it tries again")
             continue
         }
         if scenario == "the export fails" { try Data().write(to: output) }  // A file where the folder should be.

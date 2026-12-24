@@ -81,6 +81,28 @@ def service_home() -> Path:
     return Path.home() / "Library/Application Support/MyNotes/Capture"
 
 
+def stable_python(python: Path) -> Path:
+    """`<app>/current/…/python` for an installed `<app>/versions/<v>/…/python` that `current` selects.
+
+    setup_runtime.py installs each version under `versions/<v>` and switches
+    the `current` symlink atomically, so a unit that names `current` runs the
+    new version after an update without being rewritten. A source checkout or
+    a version that `current` does not select keeps its own path.
+    """
+    for version in python.parents:
+        if version.parent.name != "versions":
+            continue
+        current = version.parent.parent / "current"
+        candidate = current / python.relative_to(version)
+        try:
+            if current.is_symlink() and current.resolve() == version.resolve() and candidate.is_file():
+                return candidate
+        except OSError:
+            pass
+        break
+    return python
+
+
 class CaptureStore:
     def __init__(self, workspace: Workspace):
         self.workspace = workspace.require()
@@ -121,7 +143,7 @@ class CaptureStore:
 
     def save_config(self, config: dict) -> None:
         config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
-        config["pythonExecutable"] = sys.executable
+        config["pythonExecutable"] = str(stable_python(Path(sys.executable)))  # The recorder goes on with the new version after an update.
         self.save(self.config_path, config)
 
     def effective(self, events: list[dict], changes: dict, config: dict) -> list[dict]:
@@ -951,6 +973,8 @@ def run_cli(arguments) -> int:
             payload = {"event": event}
         elif action == "recover" and arguments.session:
             payload = {"sessionID": arguments.session}
+        if action in {"start", "recover"} and capture_status(store)["running"] is False:  # Nobody would answer.
+            raise CaptureError("Il registratore è spento: accendilo dalle Impostazioni, poi riprova. Non è partito nulla.")
         if not 0 <= arguments.wait_seconds <= 30:
             raise CaptureError("wait-seconds must be between zero and thirty")
         output = request(store, action, payload, wait_seconds=arguments.wait_seconds)

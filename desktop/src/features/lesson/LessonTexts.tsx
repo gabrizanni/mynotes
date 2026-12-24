@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, X } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Banner, Button, Dialog, IconButton } from "../../components";
 import { useI18n } from "../../i18n";
@@ -33,6 +33,7 @@ export function LessonTexts({ lesson, registryId, joining = false, onClose }: Le
   const { openFile } = useOpenFile();
   const { library, config, dashboard } = useAppState((state) => ({ library: state.library.library, config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
   const { busy, failed, run, forget } = useChange(x.error);
+  const rowId = useId();
   const row = registryLesson(registryId, library);
   const recordings = row ? recordingsOf(row, library) : [];
   const texts = (library?.transcripts ?? []).filter((transcript) => row?.transcript_ids.includes(transcript.id));
@@ -134,20 +135,22 @@ export function LessonTexts({ lesson, registryId, joining = false, onClose }: Le
             return (
               <li key={transcript.id} className={styles.fileRow}>
                 <span className={styles.fileRowText}>
-                  <span className={styles.fileName}>{recordingFile(transcript)}</span>
+                  <span id={`${rowId}${transcript.id}`} className={styles.fileName}>
+                    {recordingFile(transcript)}
+                  </span>
                   <span className={styles.muted}>{facts.filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className={styles.fileRowActions}>
                   {texts.length > 1 && transcript.id !== used && (
-                    <Button variant="soft" size="sm" loading={busy === transcript.id} disabled={busy !== null} onClick={() => void run(transcript.id, () => actions.library.preferTranscript(registryId, transcript.id), () => x.chosen(recordingFile(transcript)))}>
+                    <Button variant="soft" size="sm" about={`${rowId}${transcript.id}`} loading={busy === transcript.id} disabled={busy !== null} onClick={() => void run(transcript.id, () => actions.library.preferTranscript(registryId, transcript.id), () => x.chosen(recordingFile(transcript)))}>
                       {x.use}
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" onClick={() => void openFile(transcript.path)}>
+                  <Button variant="ghost" size="sm" about={`${rowId}${transcript.id}`} onClick={() => void openFile(transcript.path)}>
                     {x.open}
                   </Button>
                   {!transcript.recording_id && (
-                    <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => go({ kind: "move", transcript, target: "" })}>
+                    <Button variant="ghost" size="sm" about={`${rowId}${transcript.id}`} disabled={busy !== null} onClick={() => go({ kind: "move", transcript, target: "" })}>
                       {t.lesson.files.move}
                     </Button>
                   )}

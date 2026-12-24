@@ -54,6 +54,6 @@ def _read(said, when):
 def in_words(returns: datetime, now: datetime) -> str:
     here, today = returns.astimezone(), now.astimezone().date()
     if returns <= now:
-        return 'La quota dell’agente era finita: a quest’ora dovrebbe essere tornata.'
+        return 'La quota dell’assistente AI era finita: a quest’ora dovrebbe essere tornata.'
     day = {0: '', 1: 'domani '}.get((here.date() - today).days, f'il {here:%d/%m} ')
-    return f'La quota dell’agente è finita: torna {day}alle {here:%H:%M}.'
+    return f'La quota dell’assistente AI è finita: torna {day}alle {here:%H:%M}.'

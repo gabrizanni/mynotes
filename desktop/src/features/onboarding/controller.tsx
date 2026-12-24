@@ -10,7 +10,7 @@ import { setupDetailSchema, type Config, type RpcClient } from "../../rpc";
 import { refusalReason } from "../../rpc/setup";
 import { courseNamed, courseRevision, saveCourse } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "../../state";
-import { chosenModel } from "../../state/slices/settings";
+import { chosenModel, proposedModel } from "../../state/slices/settings";
 import {
   applySaved,
   markStep,
@@ -123,7 +123,7 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
   switch (op.id) {
     case "language": {
       const { data } = await rpc.call("preferences.get");
-      const shared = chosenModel(data.default) ?? (provider ? { provider, model: "", effort: "" } : null);
+      const shared = chosenModel(data.default) ?? (provider ? proposedModel((await rpc.call("models.catalog", { provider })).data) : null);
       await rpc.call("preferences.saveModels", {
         models: {
           default: shared,

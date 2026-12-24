@@ -838,9 +838,11 @@ class WhisperCppEngine:
 
 
 def default_engines(workspace: Workspace, settings: dict[str, Any]) -> dict[str, SpeechEngine]:
-    tools = settings.get("tools", {})
     from .onboarding import managed_tools, managed_tool
     managed = managed_tools()
+    # A course keeps the places of the computer where it was made: after a restore on another one, those of this one count.
+    tools = {key: value for key, value in settings.get("tools", {}).items()
+             if not managed.get(key) or Path(value).expanduser().exists() or shutil.which(value)}
     data_root = Path(tools.get("model_cache") or managed.get("model_cache") or workspace.root / "local-models").expanduser()
     result: dict[str, SpeechEngine] = {}
     if "whispercpp" in (settings.get("primary_engine"), settings.get("secondary_engine"), settings.get("extra_pass_engine")):
@@ -1361,8 +1363,9 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             raise ASRError("Invalid standalone recording ID")
         lecture_id = "_recordings/" + recording_id
     try:
+        from .execution import prevent_idle_sleep
         from .transcription_queue import present
-        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace):
+        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace), prevent_idle_sleep():
             directory = workspace.runs_dir / lecture_id / "asr"
             drop_files(spare_audio(directory, Path(audio), finished=False))
             attempt_id = uuid.uuid4().hex

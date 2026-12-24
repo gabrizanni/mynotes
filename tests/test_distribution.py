@@ -71,3 +71,13 @@ def test_on_windows_the_app_is_not_installed_among_the_students_work() -> None:
     assert not {"all", "msi", "nsis"} & set(config["bundle"]["targets"])
     installer = (ROOT / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
     assert "DefaultDirName={localappdata}\\Programs\\MyNotes\n" in installer and "DisableDirPage=yes" in installer
+
+
+def test_the_text_of_the_main_window_can_be_enlarged() -> None:
+    """On the Mac and on Linux the keys do nothing without the permission; on Windows the setting is enough."""
+    import json
+    tauri = ROOT / "desktop/src-tauri"
+    main = next(w for w in json.loads((tauri / "tauri.conf.json").read_text())["app"]["windows"] if w["label"] == "main")
+    allowed = json.loads((tauri / "capabilities/default.json").read_text())
+    assert main["zoomHotkeysEnabled"] is True
+    assert "main" in allowed["windows"] and "core:webview:allow-set-webview-zoom" in allowed["permissions"]

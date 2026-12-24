@@ -20,7 +20,7 @@ from docx import Document
 
 from mynotes import asr, cli_invoke, ingestion, providers, serve_methods
 from mynotes.asr import EngineResult
-from mynotes.refusals import for_students
+from mynotes.refusals import for_students, without_names
 from mynotes.workspace import Workspace
 
 KEYWORD = re.compile(r'\b(?:VOICE|TEXT|SLIDE|MINE)[A-Z0-9]+\b')
@@ -242,4 +242,4 @@ def section(path: Path, lecture: str) -> str:
 
 def plain(message: str) -> bool:
     """A sentence in Italian without developers' words."""
-    return for_students(message) and not TECHNICAL.search(message)
+    return for_students(message) and not TECHNICAL.search(without_names(message))

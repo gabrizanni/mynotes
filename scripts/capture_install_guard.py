@@ -173,13 +173,15 @@ def main() -> int:
                         try:
                             process.wait(timeout=5)
                         except subprocess.TimeoutExpired:
-                            try:
-                                os.killpg(process.pid, signal.SIGKILL)
-                            except PermissionError:
-                                process.kill()
-                            except ProcessLookupError:
-                                pass
-                            process.wait(timeout=5)
+                            pass
+                    # Also when the setup has ended: a signal can miss a child that was just starting.
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except PermissionError:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                    process.wait(timeout=5)
                     raise
         finally:
             # A second Ctrl-C must not interrupt the short recovery operation.

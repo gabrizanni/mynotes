@@ -399,7 +399,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     return pending, changed
 
 
-def now_of(workspace, lecture, pack):
+def now_of(workspace, lecture, pack, transcripts=None):
     """The other lesson that has the text of these notes now. Corrected, renamed or deleted, it is still of this one: None."""
     from .lesson_registry import lecture_key, load as lesson_registry
     from .transcript_library import scan
@@ -409,7 +409,7 @@ def now_of(workspace, lecture, pack):
     path = Path(source['path'])
     first = hashlib.sha256(str(path).encode()).hexdigest()[:32]  # The id of a text that was moved after these notes.
     try:
-        texts = {row['id'] for row in scan(workspace) if row['path'] == str(path) or row['id'] == first or row.get('transcript_json') == str(path)}
+        texts = {row['id'] for row in (scan(workspace) if transcripts is None else transcripts) if row['path'] == str(path) or row['id'] == first or row.get('transcript_json') == str(path)}
     except ValueError:  # The collection is away.
         return None
     owners = [row for row in lesson_registry(workspace)['lessons'].values() if texts.intersection(row['transcript_ids'])
@@ -556,7 +556,7 @@ def outdated(workspace, lectures, transcripts=None):
         if pack.is_file():
             if changed.get(lecture):
                 found = notes_scope.rewrite(workspace, lecture, 'sources_changed', changed[lecture])
-            elif lecture not in have and (other := now_of(workspace, lecture, _prior(workspace, lecture))):
+            elif lecture not in have and (other := now_of(workspace, lecture, _prior(workspace, lecture), transcripts)):
                 found = {'reason': f'Gli appunti nel Word sono scritti da un testo che ora è {named(other)}. Aggiungi la trascrizione giusta e chiedili di nuovo.'}
             elif _stat(pack)[0] > _written(workspace, lecture):  # Read again, and then not written.
                 found = next((row for row in notes_scope.scope(workspace, [lecture])[1] if row['code'] == 'sources_changed'), None)

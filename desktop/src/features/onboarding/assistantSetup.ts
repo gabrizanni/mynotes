@@ -1,4 +1,5 @@
 import type { RpcClient } from "../../rpc";
+import { proposedModel } from "../../state/slices/settings";
 import type { Provider } from "./model";
 
 /** An installed runtime needs a provider preference, not another runtime download. */
@@ -11,7 +12,7 @@ export async function prepareAssistant(rpc: RpcClient, provider: Provider): Prom
   const { data } = await rpc.call("preferences.get");
   const selection = data.default.provider === provider
     ? { provider, model: data.default.model, effort: data.default.effort }
-    : { provider, model: "", effort: "" };
+    : proposedModel((await rpc.call("models.catalog", { provider })).data);
   await rpc.call("preferences.saveModels", {
     models: {
       default: selection,

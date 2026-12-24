@@ -9,7 +9,7 @@ export const palette = {
   groups: {
     actions: "Actions",
     navigate: "Go to",
-    courses: "Course notes",
+    courses: "Course Word files",
     undo: "Undo last update",
   },
   goTo: (place: string) => `Go to ${place}`,
@@ -18,7 +18,7 @@ export const palette = {
   stopRecording: "Stop recording",
   importAudio: "Import audio or text",
   scheduleLesson: "Schedule lesson",
-  openCourseNotes: (course: string) => `Open course notes · ${course}`,
+  openCourseNotes: (course: string) => `Open course Word · ${course}`,
   undoLastUpdate: "Undo last update…",
   undoFor: (course: string) => `Undo last update · ${course}`,
   themeDark: "Switch to dark theme",

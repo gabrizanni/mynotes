@@ -42,6 +42,13 @@
   }
 }
 
+/* Narrower than the smallest window: only enlarged text gets here (⌘/Ctrl +), and the page keeps the room. */
+@media (max-width: 799px) {
+  .content {
+    padding-inline: var(--space-5);
+  }
+}
+
 .skip {
   position: fixed;
   z-index: 100;

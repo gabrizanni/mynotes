@@ -6,7 +6,7 @@ import pytest
 
 from mynotes import models, model_discovery as discovery
 from mynotes.configuration import ConfigurationError
-from mynotes.preferences import save_preferences
+from mynotes.preferences import model_preferences, save_model_preferences, save_preferences
 from mynotes.workspace import Workspace
 
 
@@ -154,11 +154,47 @@ def test_defaults_and_explicit_preferences_remain_compatible():
     settings={'providers':{'configured':{'codex':{},'agy':{},'claude':{}}}}
     before=json.dumps(settings)
     assert models.resolve_provider_options(settings,'codex')==('gpt-6.1-terra','high')
-    assert models.resolve_provider_options(settings,'agy')==('gemini-4-hydrogen-medium','medium')
+    assert models.resolve_provider_options(settings,'agy')==('gemini-4-hydrogen-high','high')
     assert models.resolve_provider_options(settings,'claude')==('sonnet','medium')
     assert json.dumps(settings)==before
     settings['providers']['configured']['codex']={'model':'older-model'}
     assert models.resolve_provider_options(settings,'codex')==('older-model','')
+
+
+@pytest.mark.parametrize('offered,saved,used',[
+    (['gemini-4-hydrogen-medium','gemini-4-hydrogen-high'],None,('gemini-4-hydrogen-high','high')),
+    (['gemini-4-hydrogen-medium'],None,('gemini-4-hydrogen-medium','medium')),
+    (['another-model'],None,('gemini-4-hydrogen-high','high')),  # Neither: the agent's own refusal says what to do.
+    (None,None,('gemini-4-hydrogen-high','high')),
+    (['gemini-4-hydrogen-medium'],'gemini-4-hydrogen-high',('gemini-4-hydrogen-high','high')),
+    (['gemini-4-hydrogen-high'],'gemini-4-hydrogen-medium',('gemini-4-hydrogen-medium','medium')),
+])
+def test_without_a_choice_an_account_without_high_writes_with_medium(tmp_path,monkeypatch,offered,saved,used):
+    monkeypatch.setenv('MYNOTES_HOME',str(tmp_path/'runtime'))
+    asked=[]
+    def discover(provider,timeout):
+        asked.append(provider)
+        if offered is None:raise discovery.DiscoveryError('error','offline')
+        return {**report([row(name,[name.rsplit('-',1)[1]]) for name in offered]),'source':'agy_models'}
+    monkeypatch.setattr(discovery,'discover',discover)
+    settings={'providers':{'default':'agy','configured':{'agy':{'model':saved,'effort':saved.rsplit('-',1)[1]} if saved else {}}}}
+    before=json.dumps(settings)
+    models.learn_default(settings);models.learn_default(settings)
+    assert len(asked)==(0 if saved else 1 if offered else 2) and json.dumps(settings)==before
+    assert models.resolve_provider_options(settings,'agy')==used
+    if saved is None and offered:assert models.catalog('agy')['default_preset'].endswith(used[1])
+
+
+def test_changing_only_the_language_does_not_choose_a_model(tmp_path):
+    workspace=Workspace(tmp_path/'private');workspace.initialize()
+    workspace.configuration_store().update(lambda s:{**s,'providers':{**s['providers'],'default':'agy','configured':{'agy':{}}}})
+    def save(**default):
+        now=model_preferences(workspace)
+        save_model_preferences(workspace,{'default':{**now['default'],**default},'overrides':now['overrides'],'language':'en'},now['revision'])
+        return workspace.configuration_store().load()['providers']['configured']['agy']
+    assert 'model' not in save()
+    assert save(model='gemini-4-hydrogen-medium',effort='medium')['model']=='gemini-4-hydrogen-medium'
+    assert save(model='gemini-4-hydrogen-high',effort='high')['model']=='gemini-4-hydrogen-high'  # From here on, their own.
 
 
 def test_atomic_presets_and_provider_default(tmp_path):
