@@ -165,7 +165,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
   const recording = lesson.recording;
   const recorded = backendDate(recording?.recorded_at);
   return (
-    <aside className={styles.rail} aria-label={t.lesson.title}>
+    <aside className={styles.rail} data-first={action ? "" : undefined} aria-label={t.lesson.title}>
       <Card as="section" aria-labelledby={notesId} className={styles.railCard}>
         <h2 id={notesId} className={styles.cardTitle}>
           {r.notesTitle}

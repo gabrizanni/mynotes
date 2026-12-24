@@ -9,6 +9,8 @@ import { canRestoreWord, courseWord } from "../../rpc/lessons";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { useActions, useRpc } from "../../state";
 import { usePathDrop } from "../library/usePathDrop";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { pickFiles, pickFolder, revealPath } from "../lesson/platform";
 import { linkedWord, linkedWordWords } from "./linkedWord";
@@ -42,6 +44,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [choices, setChoices] = useState<Choices>({});
   const [busy, setBusy] = useState<FileRow | "save" | null>(null);
+  const [failed, place] = usePlacedError();
   /** The folder was linked without the course Word in it. */
   const [absent, setAbsent] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -72,6 +75,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
   const change = async (row: FileRow, dropped?: string) => {
     if (busy !== null) return;
     setBusy(row);
+    place(null);
     try {
       const path =
         dropped ??
@@ -86,7 +90,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
       const { data } = await rpc.call("course.link", { code, path: folder, dryRun: true, ...selectionParams(chosen) });
       ask(row, folder, data, chosen);
     } catch (error) {
-      actions.ui.toast({ message: why(error, row === "materials" || row === "recordings" ? f.previewError : f.fileError), tone: "danger" });
+      place(why(error, row === "materials" || row === "recordings" ? f.previewError : f.fileError));
     } finally {
       setBusy(null);
     }
@@ -102,6 +106,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
     if (!proposal) return;
     const { row, folder, result } = proposal;
     setBusy("save");
+    place(null);
     try {
       const { data } = await rpc.call("course.link", { code, path: folder, ...selectionParams(choices) });
       await Promise.all([actions.config.refresh(), actions.library.refresh()]);
@@ -119,7 +124,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
       const more = refusal?.status === "NEEDS_SELECTION" ? (refusal as CourseLink) : null;
       // One answer can open another question (the notes of the folder just chosen).
       if (more && linkPreview(more).choices.some((choice) => !choices[choice.role])) ask(row, folder, more, choices);
-      else actions.ui.toast({ message: why(error, f.connectError), tone: "danger" });
+      else place(why(error, f.connectError));
     } finally {
       setBusy(null);
     }
@@ -179,6 +184,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
         </List>
       </Card>
 
+      {!proposal && <PlacedError>{failed}</PlacedError>}
       {absent && (
         <Banner tone="warning" action={canRestore ? { label: t.courses.restoreWord.open, onSelect: () => setRestoring(true) } : undefined} onDismiss={() => setAbsent(null)}>
           {absent}
@@ -208,6 +214,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
               />
             ))}
             {stuck && <Banner tone="warning">{f.selectionImpossible}</Banner>}
+            <PlacedError>{failed}</PlacedError>
             <div className={styles.formActions}>
               <Button variant="primary" loading={busy === "save"} disabled={stuck || unanswered} onClick={() => void save()}>
                 {f.save[proposal.row]}

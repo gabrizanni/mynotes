@@ -157,7 +157,7 @@ describe("a save that failed", () => {
     await open("recording", { "capture.configure": down });
     await userEvent.click(screen.getAllByRole("button", { name: "Increase" })[0]!);
     const alert = await screen.findByRole("alert");
-    expect(alert.closest("section, div")?.parentElement?.contains(screen.getByRole("spinbutton", { name: "Start early" }))).toBe(true);
+    expect(alert.closest("section, div")?.parentElement?.parentElement?.contains(screen.getByRole("spinbutton", { name: "Start early" }))).toBe(true);
   });
 
   it("is a notice when the student is already on another page", async () => {

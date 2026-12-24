@@ -6,6 +6,7 @@ import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, T
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useRecoverAudio } from "../useRecoverAudio";
 import { useWhy } from "../useWhy";
@@ -38,7 +39,7 @@ function useRun() {
     else place(why(result, failure));
     return result.ok;
   };
-  const trouble = (...keys: string[]) => (failed && tried && keys.includes(tried) ? <Banner tone="danger">{failed}</Banner> : null);
+  const trouble = (...keys: string[]) => (failed && tried && keys.includes(tried) ? <PlacedError>{failed}</PlacedError> : null);
   return { busy, run, trouble };
 }
 
@@ -294,7 +295,7 @@ export function RecordingSection() {
               {r.recover}
             </Button>
           </div>
-          {failed && <Banner tone="danger">{failed}</Banner>}
+          <PlacedError>{failed}</PlacedError>
         </div>
       </Card>
 

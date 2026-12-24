@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import config from "../../../tests/fixtures/rpc/config.get.json";
 import { dashboardWith, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { en } from "../../i18n/en";
 import { RpcCode, RpcError } from "../../rpc/errors";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
@@ -512,8 +513,45 @@ describe("the sample of the style", () => {
     await user.click(screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "false") as HTMLElement);
     expect(sent("course.edit")).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Save and open sample in Word" }));
-    await waitFor(() => expect(toasts()).toHaveLength(1));
+    // Beside the button, until the next try: a notice would go away by itself.
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.style.sampleError);
+    expect(toasts()).toEqual([]);
     expect(sent("course.edit")).toHaveLength(1);
     expect(await screen.findByRole("button", { name: "Open sample in Word" })).toBeTruthy();
+  });
+});
+
+describe("a save that failed", () => {
+  const down = () => {
+    throw new Error("connection closed");
+  };
+
+  it("stays over the button of the profile, with what was written, until the next try", async () => {
+    let works = false;
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "profile" }} />, "course", "en", {
+      answers: { "course.edit": () => (works ? undefined : down()) },
+    });
+    const name = await screen.findByRole("textbox", { name: /Course name/ });
+    await user.clear(name);
+    await user.type(name, "Statistics II");
+    await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.profile.saveError);
+    expect((name as HTMLInputElement).value).toBe("Statistics II");
+    expect(toasts()).toEqual([]);
+    works = true;
+    await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
+    await waitFor(() => expect(toasts()).toEqual([en.courses.profile.saved]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is said with the proposal of the Files tab, which stays to be tried again", async () => {
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "files" }} />, "course", "en", {
+      answers: { "course.link": (params) => ((params as { dryRun?: boolean }).dryRun ? undefined : down()) },
+    });
+    await user.click(await screen.findByRole("button", { name: "Change the file of your notes" }));
+    await user.click(await screen.findByRole("button", { name: "Use this file" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.files.connectError);
+    expect(screen.getByRole("button", { name: "Use this file" })).toBeTruthy();
+    expect(toasts()).toEqual([]);
   });
 });
