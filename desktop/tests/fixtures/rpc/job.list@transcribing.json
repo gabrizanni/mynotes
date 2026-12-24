@@ -5,7 +5,7 @@
       "method": "lesson.process",
       "params": {
         "lectureId": "STAT-L06",
-        "audio": "/Users/student/Recordings/Statistica 6.m4a"
+        "audio": "/Volumes/Audio/Statistica 6.m4a"
       },
       "state": "RUNNING",
       "pid": 4242,
