@@ -297,7 +297,13 @@ export const doctorSchema = z.looseObject({
 });
 
 /** missing · incompatible · login_required · unverified · ready */
-export const providerStatusSchema = z.looseObject({ provider: str, status: str, version: optStr });
+export const providerStatusSchema = z.looseObject({
+  provider: str,
+  status: str,
+  version: optStr,
+  /** Its last good answer, in any app. Null: none on record. Absent: an older engine. */
+  last_success_at: optStr,
+});
 
 export const setupStatusSchema = z.looseObject({
   /** idle · running · paused · failed · complete */
@@ -452,7 +458,7 @@ export const modelCatalogSchema = z.looseObject({
 });
 
 /** `doctor --json` checks carry an `action` (onboarding.doctor). */
-export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr });
+export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr, last_success_at: optStr });
 export const doctorReportSchema = z.looseObject({ ready: optBool, status: optStr, checks: z.record(str, doctorCheckSchema) });
 
 export const courseAddSchema = z.looseObject({ status: str.optional(), code: optStr, course: z.looseObject({ code: str }).nullable().optional() });

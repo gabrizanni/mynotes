@@ -1,0 +1,94 @@
+/** Settings › AI assistant with one that nobody can check (Antigravity): what it did is the proof. */
+import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import doctorFixture from "../../../tests/fixtures/rpc/doctor.get.json";
+import preferencesFixture from "../../../tests/fixtures/rpc/preferences.get.json";
+import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { I18nProvider, type Lang } from "../../i18n";
+import { StoreProvider } from "../../state";
+import type { SettingsSection } from "../../state/routes";
+import { SettingsPage } from ".";
+
+// Local noon and morning, whatever the zone the tests run in.
+const NOW = new Date(2026, 10, 26, 12, 0);
+const at = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).toISOString();
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function open(section: SettingsSection, status: object, efforts: string[] = ["medium"], lang: Lang = "it") {
+  const preferences = structuredClone(preferencesFixture) as { data: Record<string, unknown> };
+  preferences.data.default = { provider: "agy", model: "gemini-4-hydrogen", effort: "medium" };
+  const doctor = structuredClone(doctorFixture) as { data: { checks: Record<string, unknown> } };
+  doctor.data.checks = { agent: { provider: "agy", ...status } };
+  const saved = { id: "gemini-4-hydrogen", model: "gemini-4-hydrogen", provider: "agy", label: "gemini-4-hydrogen", default_effort: "", supported_efforts: efforts, availability: "assumed", selectable: true, source: "saved_preference" };
+  const { app } = mockApp("default", {
+    now: NOW,
+    fixtures: { "preferences.get": preferences, "doctor.get": doctor },
+    answers: {
+      "provider.status": () => ({ exitCode: 0, data: { provider: "agy", ...status } }),
+      "models.catalog": () => ({ exitCode: 0, data: { provider: "agy", status: "stale", choices: [saved] } }),
+    },
+  });
+  await loadAll(app);
+  render(
+    <StoreProvider value={app}>
+      <I18nProvider lang={lang}>
+        <SettingsPage route={{ name: "settings", section }} />
+      </I18nProvider>
+    </StoreProvider>,
+  );
+}
+
+describe("the assistant's state", () => {
+  it("says when it last answered instead of 'not verified'", async () => {
+    await open("assistant", { status: "unverified", last_success_at: at(26, 8, 55) });
+    expect(await screen.findByText("Ha risposto oggi alle 08:55")).toBeTruthy();
+    expect(screen.queryByText("Non verificato")).toBeNull();
+    expect(screen.queryByText(/MyNotes non può controllarlo/)).toBeNull();
+  });
+
+  it("names the day of an older answer", async () => {
+    await open("assistant", { status: "unverified", last_success_at: at(24, 18, 5) });
+    expect(await screen.findByText("Ultima risposta mar 24 nov alle 18:05")).toBeTruthy();
+  });
+
+  it("stays 'not verified' with no answer on record, or with an engine that does not say", async () => {
+    await open("assistant", { status: "unverified", last_success_at: null });
+    expect(await screen.findByText(/MyNotes non può controllarlo/)).toBeTruthy();
+    expect(screen.getByText("Non verificato")).toBeTruthy();
+  });
+
+  it("asks to sign in even if it answered earlier today", async () => {
+    await open("assistant", { status: "login_required", last_success_at: at(26, 8, 55) });
+    expect(await screen.findByRole("button", { name: "Accedi" })).toBeTruthy();
+    expect(screen.queryByText(/Ha risposto/)).toBeNull();
+  });
+
+  it("does not count as a problem in Check setup once it has answered", async () => {
+    await open("diagnostics", { status: "unverified", last_success_at: at(26, 8, 55) });
+    expect(await screen.findByText("Ha risposto oggi alle 08:55")).toBeTruthy();
+    expect(screen.getByText("È tutto pronto.")).toBeTruthy();
+  });
+});
+
+describe("thinking depth", () => {
+  it("states the only level of a model, without a control that cannot change anything", async () => {
+    await open("assistant", { status: "unverified" });
+    expect(await screen.findByText("Questo modello ha solo questo livello. Per cambiarlo scegli un altro modello.")).toBeTruthy();
+    expect(screen.getByText("Standard")).toBeTruthy();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("offers a choice when the model has more levels, on the saved one", async () => {
+    await open("assistant", { status: "unverified" }, ["low", "medium", "high"]);
+    expect((await screen.findByRole("radio", { name: "Standard" })).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+  });
+});
