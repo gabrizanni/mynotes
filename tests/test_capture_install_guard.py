@@ -103,7 +103,7 @@ def test_targeted_sigterm_forwarded_and_recovered(active_guard, monkeypatch):
     with pytest.raises(SystemExit) as ended:
         guard.main()
     assert ended.value.code == 143
-    assert received and all(signum == signal.SIGTERM for signum in received)
+    assert received[0] == signal.SIGTERM and received[-1] == signal.SIGKILL  # Asked first; then whoever is left is ended.
     assert [command[1] for command in calls] == ["bootout", "bootstrap"]
 
 
@@ -186,6 +186,17 @@ def test_real_targeted_termination_stops_child_and_releases_lease(tmp_path):
     with (home / "update.lock").open("a+") as lease:
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+
+
+def test_a_step_that_did_not_hear_the_end_is_ended_too(tmp_path):
+    """A signal can miss a process that is starting, and the step it leaves would go on writing while the recorder starts again."""
+    deaf = "import signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(60)"
+    installer = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {deaf!r}])"
+    environment = dict(os.environ, HOME=str(tmp_path), MYNOTES_CAPTURE_HOME=str(tmp_path / "capture"))
+    with subprocess.Popen([sys.executable, str(Path(guard.__file__)), sys.executable, "-c", installer], env=environment, stdout=subprocess.PIPE, text=True) as process:
+        assert process.stdout.readline() == "ready\n"
+        process.send_signal(signal.SIGTERM)
+        assert process.communicate(timeout=20)[0] == ""  # Nobody holds the output any more.
 
 
 def test_uncheckable_recording_process_defers_update(active_guard, monkeypatch):

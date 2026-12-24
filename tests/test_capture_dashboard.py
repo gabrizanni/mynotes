@@ -325,5 +325,5 @@ def test_a_recorder_that_died_is_not_shown_as_recording(store):
     ended = subprocess.Popen([sys.executable, '-c', '']); ended.wait()
     atomic_json_write(store.runtime_path, {**status, 'pid': ended.pid})
     shown = dashboard.dashboard(store)
-    assert shown['running'] is False and shown['runtime']['sessions'] == [session]
+    assert shown['running'] is False and shown['runtime']['sessions'] == [{**session, 'failure': None}]
     assert not any(shown['runtime'][key] for key in ('recording', 'exporting', 'currentSession', 'waitingSession'))
