@@ -68,10 +68,32 @@ describe("the recorder", () => {
     await waitFor(() => expect(toasts()).toEqual(["The recording didn't stop: it may still be running. Try again."]));
   });
 
-  it("says when a recording did not start", async () => {
-    const { user, toasts } = await open(<TodayPage />, "default", { answers: { "capture.start": offline } });
+  const NOT_STARTED = "Recording didn't start. Check the recorder in Settings, then try again.";
+
+  it("says next to the button that a recording did not start, until the next try", async () => {
+    let works = false;
+    const { user, toasts } = await open(<TodayPage />, "default", {
+      answers: { "capture.start": () => (works ? { exitCode: 0, data: { status: "PENDING", requestID: "r1", message: null } } : offline()) },
+    });
     await user.click(await button("Record now"));
-    await waitFor(() => expect(toasts()).toEqual(["Recording didn't start. Check the recorder in Settings, then try again."]));
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_STARTED);
+    expect(toasts()).toEqual([]);
+    works = true;
+    await user.click(await button("Record now"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("asked for from another page, says it there and leads to where it stays", async () => {
+    const { app, user, toasts } = await open(<CommandPalette />, "default", { answers: { "capture.start": offline } });
+    act(() => app.actions.ui.navigate({ name: "courses" }));
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(screen.getByRole("combobox"), "record");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(toasts()).toEqual([NOT_STARTED]));
+    const [toast] = app.store.getState().ui.toasts;
+    act(() => toast?.action?.run());
+    expect(app.store.getState().ui.route.name).toBe("today");
+    expect(app.store.getState().capture.startFailure).not.toBeNull();
   });
 
   it("does the same from the palette", async () => {

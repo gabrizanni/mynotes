@@ -259,7 +259,7 @@ Full palette, measured contrast and token notes: [`DESIGN-TOKENS.md`](DESIGN-TOK
 - **Buttons:** primary, soft, ghost, destructive, icon (40 px target).
 - **Inputs:** text field, textarea, select, segmented control, stepper, tag input, toggle, drop zone.
 - **Containers:** card (with a deep-cream variant), list row (48 px), table, popover, dialog, sheet.
-- **Feedback:** toast (in its own row under the page, `aria-live=polite`; 6 s, or 12 s for an error or when it has an action, then it fades; the time stops under the pointer, with the focus inside and while the window is not seen; the same words are there once; an error that matters is also said in its place in the page), banner, empty state (icon, one line, one action), progress (determinate only with real bytes; a stage stepper otherwise).
+- **Feedback:** toast (in its own row under the page, `aria-live=polite`; 6 s, or 12 s for an error or when it has an action, then it fades; the time stops under the pointer, with the focus inside and while the window is not seen; the same words are there once; an error that matters, such as a save that failed or a recording that did not start, is said next to its control instead, until the next try: `usePlacedError`), banner, empty state (icon, one line, one action), progress (determinate only with real bytes; a stage stepper otherwise).
 - **Chips** (icon + label, never color alone):
 
 | Area | Status → label | Tone |

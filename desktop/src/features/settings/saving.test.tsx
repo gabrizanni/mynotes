@@ -1,5 +1,5 @@
 /** Settings that are saved: twice in a row, while they are read again, and faster than the engine answers. */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +131,43 @@ describe("the recording margins", () => {
     release();
     await waitFor(() => expect(sent.at(-1)).toBe(start + 3));
     await waitFor(() => expect(value()).toBe(start + 3));
+  });
+});
+
+describe("a save that failed", () => {
+  const down = () => {
+    throw new Error("connection closed");
+  };
+
+  it("is said over the Save button, with no notice that goes away, until the next try", async () => {
+    let works = false;
+    const { answers } = engine();
+    const { toasts } = await open("assistant", { ...answers, "preferences.saveModels": (params) => (works ? (answers["preferences.saveModels"] as (given: unknown) => unknown)(params) : down()) });
+    await userEvent.click(await screen.findByRole("switch", { name: /different assistant for notes/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.settings.saveFailed);
+    expect(toasts()).toEqual([]);
+    works = true;
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(toasts()).toEqual([en.settings.saved]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is said in the card of the setting", async () => {
+    await open("recording", { "capture.configure": down });
+    await userEvent.click(screen.getAllByRole("button", { name: "Increase" })[0]!);
+    const alert = await screen.findByRole("alert");
+    expect(alert.closest("section, div")?.parentElement?.contains(screen.getByRole("spinbutton", { name: "Start early" }))).toBe(true);
+  });
+
+  it("is a notice when the student is already on another page", async () => {
+    let fail = () => {};
+    const { app, toasts } = await open("general", { "preferences.saveModels": () => new Promise((_resolve, reject) => (fail = () => reject(new Error("connection closed")))) });
+    await userEvent.click(screen.getByRole("radio", { name: "Italiano" }));
+    await waitFor(() => expect(app.store.getState().ui.lang).toBe("it"));
+    cleanup();
+    fail();
+    await waitFor(() => expect(toasts()).toHaveLength(1));
   });
 });
 

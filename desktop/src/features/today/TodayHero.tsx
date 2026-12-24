@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck, FilePen, FileSearch, HardDrive, LifeBuoy, Mic, MicOff, Settings, Square, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
-import { Button, Icon, StatusChip } from "../../components";
+import { Banner, Button, Icon, StatusChip } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n, type Lang, type Messages } from "../../i18n";
 import { recordingWords } from "../useRecoverAudio";
@@ -54,11 +54,13 @@ export interface TodayHeroProps {
   hero: Hero;
   now: Date;
   busy: boolean;
+  /** Why the last thing the button did went wrong. */
+  failed: string | null;
   onAction: (action: HeroAction) => void;
 }
 
 /** Light paper panel with the coral bookmark: the next (or live) lesson and the screen's one primary action. */
-export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
+export function TodayHero({ hero, now, busy, failed, onAction }: TodayHeroProps) {
   const { t, lang, format } = useI18n();
   const titleId = useId();
   const copy = actionCopy(t, lang, hero.action);
@@ -129,6 +131,7 @@ export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
           {copy.label}
         </Button>
       </div>
+      {failed && <Banner tone="danger">{failed}</Banner>}
     </section>
   );
 }
