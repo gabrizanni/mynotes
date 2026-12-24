@@ -184,6 +184,20 @@ describe("RecordingCapsule", () => {
 });
 
 describe("Toast", () => {
+  it("keeps an error until the student closes it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const onDismiss = vi.fn();
+      render(<ToastRegion toasts={[{ id: "a", message: "Couldn't save.", tone: "danger" }, { id: "b", message: "Saved.", tone: "success" }]} onDismiss={onDismiss} />);
+      act(() => void vi.advanceTimersByTime(TOAST_MS * 10));
+      expect(onDismiss.mock.calls).toEqual([["b"]]);
+      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getAllByRole("button", { name: "Dismiss" })[0] as HTMLElement);
+      expect(onDismiss).toHaveBeenLastCalledWith("a");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("waits while the student is on it, then leaves", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

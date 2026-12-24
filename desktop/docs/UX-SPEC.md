@@ -258,7 +258,7 @@ Full palette, measured contrast and token notes: [`DESIGN-TOKENS.md`](DESIGN-TOK
 - **Buttons:** primary, soft, ghost, destructive, icon (40 px target).
 - **Inputs:** text field, textarea, select, segmented control, stepper, tag input, toggle, drop zone.
 - **Containers:** card (with a deep-cream variant), list row (48 px), table, popover, dialog, sheet.
-- **Feedback:** toast (bottom-left, 6 s, with an action, `aria-live=polite`), banner, empty state (icon, one line, one action), progress (determinate only with real bytes; a stage stepper otherwise).
+- **Feedback:** toast (bottom-left, 6 s, with an action, `aria-live=polite`; an error stays until the student closes it, and the same words are there once), banner, empty state (icon, one line, one action), progress (determinate only with real bytes; a stage stepper otherwise).
 - **Chips** (icon + label, never color alone):
 
 | Area | Status → label | Tone |
