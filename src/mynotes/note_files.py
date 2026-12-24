@@ -80,7 +80,8 @@ def file_path(value, *, handout=False):
     path = Path(clean_path(str(value))).resolve()
     allowed = {'.docx'} if handout else NOTE_FORMATS
     if path.suffix.casefold() not in allowed or path.is_dir():
-        raise ConfigurationError('Choose a .docx handout or a .docx, .txt or .md personal notebook.')
+        raise ConfigurationError('Il Word del corso deve essere un file .docx: se è un .doc o un .pages, aprilo e salvalo come .docx.' if handout
+                                 else 'I tuoi appunti possono essere un file .docx, .txt o .md.')
     return path
 
 

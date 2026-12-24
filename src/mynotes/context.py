@@ -111,7 +111,7 @@ def task_context(settings, activity, course=None, *, include_core=False, workspa
     if course:
         item = next(c for c in settings["courses"] if c["code"] == course.upper())
         result["course"] = {key: item[key] for key in ("code", "name", "kind", "languages", "assessment", "preparation", "difficult_topics", "folders", "files", "publication")}
-        result["original_answer_provenance_not_current_preferences"] = item.get("context", "")
+        result["course_in_the_students_words"] = item.get("context", "")
     return result
 
 
@@ -121,7 +121,7 @@ def render_context(data):
         parts.append(data["common_instructions"])
     parts.append(data["instructions"])
     parts.extend(render_markdown(memory) for memory in data["memory"].values())
-    for key in ("model_roles", "model_role_guidance", "source_paths", "course", "original_answer_provenance_not_current_preferences", "lesson_states", "lesson_state_guidance"):
+    for key in ("model_roles", "model_role_guidance", "source_paths", "course", "course_in_the_students_words", "lesson_states", "lesson_state_guidance"):
         if key in data:
             parts += [f"## {key}", json.dumps(data[key], ensure_ascii=False, indent=2)]
     return "\n\n".join(parts)

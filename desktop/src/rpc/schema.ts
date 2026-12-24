@@ -604,6 +604,8 @@ export const courseLinkSchema = z.looseObject({
   note_files: notePair.nullable().optional(),
   proposed_files: notePair.nullable().optional(),
   course_word: linkedWordSchema.nullable().optional(),
+  /** Whose the recordings of the linked folder are, by their names: one folder may hold those of several courses. */
+  recordings_found: z.looseObject({ folder: str, total: z.number(), by_course: z.record(str, z.number()), unknown: z.number() }).nullable().optional(),
   ambiguities: z.record(str, z.array(str)).nullable().optional(),
   inventory: z
     .looseObject({ resolved_folder: optStr, file_counts: z.record(str, z.number()).optional(), files: z.record(str, z.array(str)).optional() })

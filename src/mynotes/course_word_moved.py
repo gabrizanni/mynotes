@@ -6,6 +6,7 @@ that can be the right one is opened.
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from . import publication as pub
 from .course_restore import _copies, _rows, can_restore
@@ -13,13 +14,19 @@ from .note_files import handout_path, missing_place, opens_as_word
 from .utils import atomic_json_write, file_sha256, read_state
 
 
-def _belongs_to(path, code):
-    """True for a Word that holds lessons of this course."""
+def _courses_in(path):
+    """The codes of the courses with lessons in this Word."""
     from docx import Document
     try:
-        return opens_as_word(path) and any(f'MYNOTES START {code}-L' in ''.join(node.itertext()) for node in Document(path)._body._element)
+        body = Document(path)._body._element if opens_as_word(path) else ()
+        return {code for node in body for code in re.findall(r'MYNOTES START ([A-Z0-9]+)-L', ''.join(node.itertext()))}
     except (OSError, ValueError, KeyError):
-        return False
+        return set()
+
+
+def _belongs_to(path, code):
+    """True for a Word that holds lessons of this course."""
+    return code in _courses_in(path)
 
 
 def _here(workspace, code, words, old):
@@ -50,6 +57,13 @@ def owner(workspace, courses, code, root, words):
     return None
 
 
+def word_of_another(workspace, courses, code, chosen):
+    """The other course whose lessons go in this file. Two courses in one Word could not be undone one at a time."""
+    inside = _courses_in(chosen)
+    return next((other for other in courses if other['code'] != code and (
+        other['code'] in inside or handout_path(other, workspace).resolve() == chosen)), None)
+
+
 def look(workspace, course, root, words, chosen=None):
     """(the Word to use, several to choose from, what to tell the student) for the folder just chosen. Changes nothing."""
     code, old = course['code'], handout_path(course, workspace).resolve()
@@ -68,6 +82,9 @@ def look(workspace, course, root, words, chosen=None):
         if word == old:
             return word, [], {**answer, 'status': 'IN_USE', 'edited_since': _edited(word, rows), 'message': f'Il Word del corso resta quello in uso: {word}.'}
         edited = _edited(word, rows)
+        if not _belongs_to(word, code):
+            return word, [], {**answer, 'path': str(word), 'status': 'CONTINUES', 'previous': str(old) if rows else None, 'message':
+                              f'Le nuove lezioni si aggiungono in fondo a «{word.name}». Quello che c’è già resta com’è, e prima di ogni aggiornamento ne salvo una copia.'}
         return word, [], {**answer, 'path': str(word), 'status': 'RELINKED', 'previous': str(old), 'edited_since': edited, 'message':
                           f'Il Word del corso è in questa posizione: {word}. MyNotes usa questo.' + (' Le modifiche che ci hai fatto restano.' if edited else '')}
     if not rows or chosen and old.is_file():

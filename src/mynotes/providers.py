@@ -224,7 +224,7 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
         f"After the narrative, provide between one and {count} qa blocks, each with one specific question on one topic and a source-supported answer. Prefer application and decision questions grounded in the lecturer's examples over generic definition recall. Prioritize explicit user questions: retain their original wording and language, and answer in that language. Write any additional question and answer in {question_language}. Do not add a 'Question 1' prefix or invent an answer to reach the count.",
         "Put any explicit user question that cannot be answered from the evidence or does not fit the configured question count in review_questions; never silently discard it.",
         f"End with exactly one concise recap block written entirely in {recap_language} after the qa blocks: the points to remember in about 100 words, not a list of everything the lesson did." if recap else "Do not add a recap block.",
-        f"Additional saved user writing preferences: {legacy_preferences}" if legacy_preferences else "",
+        f"How the student wants the notes, in their own words; follow it also where it differs from the choices above, but never to add what the sources do not say: {legacy_preferences}" if legacy_preferences else "",
         "Use global_note_style.learner_background only to adapt explanation depth and terminology to the learner; it is user context, not evidence of lecture content. Never replace the lecture sources with that background." if style.get("learner_background") else "",
         "Use saved course context, assessment, preparation, difficult_topics and note preferences to tailor explanations and practice. They are user context, not lecture evidence; a requested number of images is a maximum, not a quota to fill.",
     ]
@@ -243,7 +243,7 @@ def _context(request: ProviderRequest) -> str:
     derived_source_data = {}
     configuration = {
         "course": {key: request.course.get(key) for key in ("name", "kind", "languages", "instructors", "modules", "assessment", "preparation", "difficult_topics", "style", "preferences")},
-        "original_course_answer_provenance_not_current_preferences": request.course.get("context", ""),
+        "course_in_the_students_words": request.course.get("context", ""),
         "global_note_style": request.style,
     }
     if request.batch_context is not None:

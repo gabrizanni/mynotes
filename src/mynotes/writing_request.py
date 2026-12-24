@@ -147,7 +147,7 @@ def parts(request):
     before = [_briefly(entry) for entry in before[:-WHOLE_EARLIER]] + before[-WHOLE_EARLIER:]
     settings = _filled({
         'lessons': batch['lessons'], 'course': _filled(course),
-        'original_course_answer_provenance_not_current_preferences': request.course.get('context'),
+        'course_in_the_students_words': request.course.get('context'),
         'style': _filled({key: value for key, value in request.style.items() if not LAYOUT.search(key)}),
         'speech_of_each_lesson': {lesson: ranges(i for i in identifiers if i.startswith('T'))
                                   for lesson, identifiers in batch['lesson_evidence'].items()} if len(batch['lessons']) > 1 else None,
@@ -281,6 +281,8 @@ def instructions(request):
         '',
         'HOW TO WRITE',
         *filter(None, _editorial_instructions(style, str(request.course.get('languages', {}).get('notes', 'en')))),
+        *(['course_in_the_students_words says how the professor teaches, what counts and what is hard: let it decide what to explain most and in what order of importance. '
+           'Where it disagrees with course.style or course.preferences, those win. It is not a source of facts about the subject.'] if request.course.get('context') else []),
         'The document title is added separately. Tables have rows of text with the same number of cells; never fill a cell you cannot read. Every formula is a formula block; variables and short expressions in the text go between $ signs, plain numbers do not. '
         'Use real line breaks, no Markdown tables or code fences. A price such as $1 is ordinary text.',
         'Check the arithmetic: totals, ratios, percentages, and the denominator of every rate you name (precision counts the predicted positives, the false-positive rate the actual negatives); the dimensions of a matrix product. If the source contradicts itself, say so instead of repeating it as correct.',

@@ -480,13 +480,18 @@ def _append_visual(document: Document, visual: dict[str, Any], decision: dict[st
     paragraph = document.add_paragraph(style="MyNotes Body"); paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     paragraph.paragraph_format.space_before = Pt(6)
     paragraph.paragraph_format.keep_with_next = True
-    paragraph.add_run().add_picture(str(image), width=Inches(5.4))
+    paragraph.add_run().add_picture(str(image), width=min(Inches(5.4), _usable_width(document)))
     caption = document.add_paragraph(style="MyNotes Caption")
     caption.paragraph_format.keep_with_next = False
     page = f", {label('page', language)} {visual['page']}" if visual.get("page") is not None else ""
     source_name = Path(str(visual.get("source_file") or image.name)).name
     reason = decision.get('reason') or label('course_figure', language)
     caption.add_run(f"{label('figure', language)} — {reason} ({source_name}{page})")
+
+
+def _usable_width(document: Document) -> int:
+    """What fits in every section: a lesson is written at the end and then moved to its place."""
+    return min(int(section.page_width - section.left_margin - section.right_margin) for section in document.sections)
 
 
 def _append_rows(document: Document, rows: list[list[str]]) -> None:
@@ -504,10 +509,7 @@ def _append_rows(document: Document, rows: list[list[str]]) -> None:
     table = document.add_table(rows=len(rows), cols=width)
     table.style = "Table Grid"
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    # A cumulative candidate can have several sections. Fit the table within
-    # every section before its lesson block is moved into its final position.
-    available = min(int(section.page_width - section.left_margin - section.right_margin)
-                    for section in document.sections)
+    available = _usable_width(document)
     if available <= 0:
         raise PublicationError("Word section has no usable width for a table")
     table.autofit = False
@@ -1126,8 +1128,27 @@ def _ensure_template_styles(document: Document) -> None:
             ppr.append(source)
 
 
+GUEST = "MyNotes Guest"
+_LESSON_MARK = re.compile(r"MYNOTES START [A-Z0-9]+-L\d|\[[A-Z][A-Z0-9-]*-START course=")
+
+
+def is_students(document: Document) -> bool:
+    """A Word the student had before MyNotes, which adds its lessons to it: the pages, titles and lists keep their look.
+
+    The answer stays in the file, as an unused hidden style: it is the same after an undo, a copy or a move.
+    """
+    names = {style.name for style in document.styles}
+    if GUEST in names or "MyNotes Body" in names:
+        return GUEST in names
+    body = document._body._element
+    written = next(body.iter(qn("w:drawing"), qn("w:pict"), qn("m:oMath")), None) is not None or bool(_plain(body).strip())
+    return written and not any(_LESSON_MARK.search(_marker_text(_plain(item), item) or _plain(item)) for item in body)
+
+
 def _configure_document(document: Document, profile: dict[str, Any], *, set_page_layout: bool = False) -> None:
     """Apply the selected study design and native Word heading hierarchy."""
+    guest = not set_page_layout and is_students(document)
+    theirs = {style.name for style in document.styles} if guest else set()
     _ensure_template_styles(document)
     def named_style(name: str, base: str) -> Any:
         if name in document.styles:
@@ -1142,6 +1163,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
         return document.styles.add_style(name, WD_STYLE_TYPE.CHARACTER)
 
     def set_font_family(style: Any, family: str) -> None:
+        if guest:
+            return  # The lessons are written in the font of the document they join.
         style.font.name = family
         fonts = style._element.get_or_add_rPr().rFonts
         if fonts is not None:
@@ -1152,9 +1175,13 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
 
     body_font = str(profile.get("body_font", "Aptos"))
     heading_font = str(profile.get("heading_font", "Aptos Display"))
+    if guest and GUEST not in theirs:
+        mark = document.styles.add_style(GUEST, WD_STYLE_TYPE.PARAGRAPH)
+        mark.hidden, mark.quick_style = True, False
     body = named_style("MyNotes Body", "Normal")
     set_font_family(body, body_font)
-    body.font.size = Pt(float(profile.get("body_pt", 11)))
+    if not guest:
+        body.font.size = Pt(float(profile.get("body_pt", 11)))
     body.paragraph_format.space_after = Pt(float(profile.get("body_after_pt", 3)))
     body.paragraph_format.line_spacing = float(profile.get("body_line_spacing", 1.15))
     term = named_character_style("Termine tecnico")
@@ -1168,6 +1195,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     heading_color = _profile_color(str(profile.get("heading_color", "0F4761")), "0F4761")
     for level, point_size in ((2, "lesson_heading_pt"), (3, "section_heading_pt"), (4, "subsection_heading_pt")):
         style = document.styles[f"Heading {level - 1}"]
+        if style.name in theirs:
+            continue
         set_font_family(style, heading_font)
         style.font.size = Pt(float(profile.get(point_size, {2: 16, 3: 14, 4: 12}[level])))
         style.font.bold = True
@@ -1188,9 +1217,10 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     for name in ("List Number", "List Bullet"):
         style = named_style(f"MyNotes {name}", name)
         set_font_family(style, body_font)
-        style.font.size = Pt(float(profile.get("body_pt", 11)))
+        if not guest:
+            style.font.size = Pt(float(profile.get("body_pt", 11)))
         style.paragraph_format.space_after = Pt(3)
-        if name == "List Bullet":
+        if name == "List Bullet" and name not in theirs:
             # Unicode bullets avoid a private-use Symbol glyph disappearing in PDF.
             numbering = document.part.numbering_part.element
             num_id = document.styles[name]._element.pPr.numPr.numId.val
@@ -1216,7 +1246,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     question = named_style("MyNotes Question", "Intense Quote")
     question.base_style = document.styles["Intense Quote"]
     set_font_family(question, body_font)
-    question.font.size = Pt(float(profile.get("body_pt", 11)))
+    if not guest:
+        question.font.size = Pt(float(profile.get("body_pt", 11)))
     question.font.color.rgb = _profile_color(str(profile.get("question_color", "4F81BD")), "4F81BD")
     question.font.bold = True
     question.font.italic = True
@@ -1225,6 +1256,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     question.paragraph_format.space_before = Pt(10)
     question.paragraph_format.space_after = Pt(14)
     question.paragraph_format.keep_with_next = True
+    if guest:
+        return
     for section in document.sections:
         # New outputs use the product's fixed margins even when their baseline
         # comes from an older cumulative Word. This never edits that baseline.
@@ -1576,7 +1609,7 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
         pdf = output_dir / f"{docx.stem}.pdf"
         if pdf != Path(last["pdf"]):
             shutil.copyfile(last["pdf"], pdf)
-        return _layout_report(pdf, *deepcopy(last["measures"]), soffice)
+        return _layout_report(pdf, *deepcopy(last["measures"]), soffice, docx)
     try:
         if not soffice:
             raise OfficeUnavailable("LibreOffice/soffice is required to validate Word rendering before publication")
@@ -1629,11 +1662,13 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
         raise PublicationError("Rendered Word has no pages")
     _LAST_RENDER.clear()
     _LAST_RENDER.update(content=content, pdf=str(pdf), measures=deepcopy((pages, clipped, empty)))
-    return _layout_report(pdf, pages, clipped, empty, soffice)
+    return _layout_report(pdf, pages, clipped, empty, soffice, docx)
 
 
-def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str) -> dict[str, Any]:
+def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str, docx: Path) -> dict[str, Any]:
     def numbers(values): return ', '.join(map(str, sorted(set(values))))
+    if (clipped or empty) and is_students(Document(docx)):
+        clipped = empty = []  # Their margins and their blank pages.
     if clipped:
         degrade(PublicationError(f'Rendered Word has {clipped[0][0]} outside the printable area at page {clipped[0][1]}'), 'layout_margin',
                 f'Nel Word qualcosa esce dal margine di stampa (pagina {numbers(page for _, page in clipped)}).')
@@ -1701,7 +1736,7 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
             degrade(PublicationError("Candidate Word is missing an expected native table"))
             continue
         unmatched.pop(match)
-    for section in document.sections:
+    for section in () if is_students(document) else document.sections:
         if any(abs(margin.cm - 1.5) >= 0.01 for margin in
                (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin)):
             degrade(PublicationError("Candidate Word must use 1.5 cm margins in every section"))

@@ -617,10 +617,15 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 | `status` | Meaning |
 | --- | --- |
 | `RELINKED` | It was found (or named with `handoutFile`): the course, its records and undo now use it. `edited_since`: the student wrote in it after MyNotes did; that text stays |
+| `CONTINUES` | `handoutFile` names a Word the student already had: the lessons are added at its end, its text, pages and styles stay as they are, and a copy is saved before every update |
 | `IN_USE` | The Word is still where it was, and stays the one in use. `also_here`: copies in the chosen folder, not used |
 | `NEEDS_SELECTION` | Several files can be it: `ambiguities.handout_file` lists them, the answer goes in `handoutFile` |
 | `MISSING` | It is neither there nor here. `course.restoreWord` puts the last copy in the new folder |
 | `NOT_YET` | The course has no Word yet: `path` is where it will be |
+
+`recordings_found`, in the same answers, says whose the recordings of the linked folder are by their names, because one
+folder may hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder.
+The ones of no course wait in the library, where the student says which lesson they are.
 
 `message` is ready to show. Jobs that stopped for `course_word_missing` finish for
 free when they are resumed. The folder of another course is refused with an error

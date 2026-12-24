@@ -61,3 +61,18 @@ export async function saveCourse(rpc: RpcClient, code: string, course: Record<st
 export function roleProvider(config: Config | null, role: "chat" | "notes"): string | null {
   return config?.providers?.roles?.[role]?.provider ?? config?.providers?.default ?? null;
 }
+
+/** How the student wants the notes, in their own words: one named rule among the note preferences of the course. */
+const OWN_STYLE = "style-in-my-words";
+
+const mapOf = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+
+export function ownStyle(course: Readonly<Record<string, unknown>> | null): string {
+  const text = mapOf(mapOf(course?.preferences).note_instructions)[OWN_STYLE];
+  return typeof text === "string" ? text : "";
+}
+
+/** `preferences` to send with `course.add` or `course.edit`. Empty words are sent too: that is how the engine forgets a rule. */
+export function ownStylePreferences(text: string): { note_instructions: Record<string, string> } {
+  return { note_instructions: { [OWN_STYLE]: text.trim() } };
+}

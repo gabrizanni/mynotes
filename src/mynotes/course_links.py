@@ -103,12 +103,25 @@ def inspect_course_folder(path: Path, *, max_entries: int = 1000, max_files_per_
             'entries_scanned': scanned, 'inventory_truncated': truncated, 'warnings': warnings}
 
 
+def recordings_found(folder: str | None, settings: dict[str, Any]) -> dict[str, Any] | None:
+    """Whose the recordings of a folder are, by their names: one folder may hold those of several courses."""
+    if not folder:
+        return None
+    from .ingestion import recording_name_association
+    try:
+        names = [entry.name for entry in os.scandir(folder) if entry.is_file() and not entry.name.startswith('.') and Path(entry.name).suffix.casefold() in AUDIO_TYPES]
+    except OSError:
+        return None
+    codes = [recording_name_association(Path(name), settings)[0] for name in names]
+    return {'folder': str(folder), 'total': len(names), 'by_course': {code: codes.count(code) for code in sorted(filter(None, set(codes)))}, 'unknown': codes.count(None)}
+
+
 def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: bool = False,
                        notes: Path | None = None, recordings: Path | None = None,
                        notes_file: Path | None = None, handout_file: Path | None = None,
                        publication_mode: str | None = None) -> dict[str, Any]:
     """Pin one notebook and handout; inspect existing source files by metadata only."""
-    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
+    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS, opens_as_word
     code = code.upper()
     if not workspace.is_initialized():
         raise ConfigurationError(no_course(code))
@@ -131,7 +144,13 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         words = [Path(value) for value in inspect_course_folder(path, max_files_per_role=1000)['files']['personal_notes'] if value.casefold().endswith('.docx')]
         if other := course_word_moved.owner(workspace, settings['courses'], code, root, words):
             raise ConfigurationError(f"COURSE_FOLDER_TAKEN: Questa è la cartella del corso «{other['name']}». Scegli quella di «{course['name']}»: non ho cambiato nulla.")
-        final, several, course_word = course_word_moved.look(workspace, course, root, words, file_path(handout_file, handout=True) if handout_file is not None else None)
+        chosen = file_path(handout_file, handout=True) if handout_file is not None else None
+        if chosen and chosen.is_file():
+            if not opens_as_word(chosen):
+                raise ConfigurationError(f'«{chosen.name}» non si apre come Word: forse è protetto da una password o non è completo. Scegline un altro.')
+            if other := course_word_moved.word_of_another(workspace, settings['courses'], code, chosen):
+                raise ConfigurationError(f"«{chosen.name}» è già il Word del corso «{other['name']}»: scegline un altro.")
+        final, several, course_word = course_word_moved.look(workspace, course, root, words, chosen)
         if several:
             ambiguity['handout_file'] = [str(item) for item in several]
 
@@ -182,12 +201,13 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
     except (PathLinkError, OSError) as error:
         raise ConfigurationError(said(error)) from error
     planned_files = {'personal_notes': str(notebook), 'handout': str(final)}
+    heard = recordings_found(selected.get('recordings'), settings)
     if ambiguity or incomplete or inventory['warnings']:
-        return {'status': 'NEEDS_SELECTION', 'course': code, 'saved': False, 'proposed_connections': selected,
+        return {'status': 'NEEDS_SELECTION', 'recordings_found': heard, 'course': code, 'saved': False, 'proposed_connections': selected,
                 'proposed_files': planned_files, 'course_word': course_word, 'ambiguities': ambiguity, 'inventory': inventory,
                 'action': 'Scegli quale file o quale cartella usare. Un quaderno che non c’è più non viene ricreato da solo.'}
     if dry_run:
-        return {'status': 'READY', 'course': code, 'saved': False, 'connections': selected,
+        return {'status': 'READY', 'recordings_found': heard, 'course': code, 'saved': False, 'connections': selected,
                 'note_files': planned_files, 'course_word': course_word, 'inventory': inventory}
 
     explanation = []
@@ -218,7 +238,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         course_word_moved.follow(workspace, code, final)
     except (OSError, ValueError, RuntimeError):
         pass  # Something is being written: the next request settles the records.
-    return {'status': 'LINKED', 'course': code, 'saved': True, 'connections': selected,
+    return {'status': 'LINKED', 'recordings_found': heard, 'course': code, 'saved': True, 'connections': selected,
             'course_folders': course['folders'], 'note_files': course['files'], 'course_word': course_word, 'notebook_created': created[0],
             'publication_mode': course['publication']['mode'], 'guidance': explanation[0] if explanation else None,
             'inventory': inventory, 'action': 'La cartella è collegata: le slide e gli appunti che contiene saranno usati per le lezioni di questo corso.'}
