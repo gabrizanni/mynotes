@@ -128,7 +128,7 @@ type OutcomeSpec = Pick<Outcome, "kind" | "tone" | "fix"> & { others?: readonly 
 /** The runs that ended with an answer, by its status. */
 const ANSWERS: Record<string, OutcomeSpec> = {
   COMPLETED: { kind: "completed", tone: "success", fix: "openWord", others: ["undo"] },
-  COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "viewWarnings", others: ["openWord"] },
+  COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "viewWarnings", others: ["openWord", "undo"] },
   NEEDS_TRANSCRIPT: { kind: "needsTranscript", tone: "warning", fix: "transcribe" },
   AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview" },
   // Some lessons met the student's own edits, which stay: their new notes are in a Word of their own (`lessonWords`).
@@ -353,7 +353,7 @@ function incomplete(job: Job): Outcome | null {
   const missing = numbersOf(left);
   if (missing.length === 0) return null;
   const written = writtenBy(job).filter((id) => !left.includes(id)).length;
-  return { kind: "incomplete", status: "COMPLETED_WITH_WARNINGS", tone: "warning", fix: "writeOthers", others: ["openWord"], cost: null, message: null, short: { written, asked: written + missing.length, missing } };
+  return { kind: "incomplete", status: "COMPLETED_WITH_WARNINGS", tone: "warning", fix: "writeOthers", others: ["openWord", "undo"], cost: null, message: null, short: { written, asked: written + missing.length, missing } };
 }
 
 /** Outcome of a finished notes job; `null` while it runs. Why it stopped is the engine's to say (`job.stop`). */
@@ -382,7 +382,7 @@ export function outcomeOf(job: Job): Outcome | null {
   }
   // The student's own edits, met by another lesson of the run, come first: the list says of the halves too.
   const met = Object.keys(publicationOf(runAnswer(job))).filter((id) => !halves.some((half) => half.kept && half.lectureId === id));
-  if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord"], cost: "rewrite", message: null, halves };
+  if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord", ...(halves.every((half) => half.kept) ? [] : (["undo"] as const))], cost: "rewrite", message: null, halves };
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
   if (spec?.kind === "warnings" && blocks.length > 0) return { ...spec, others: ["openLesson", ...(spec.others ?? [])], status, cost: null, message: null };
   if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };

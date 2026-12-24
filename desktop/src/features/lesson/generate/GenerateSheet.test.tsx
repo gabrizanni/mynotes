@@ -158,6 +158,20 @@ describe("undoing the update", () => {
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
   });
 
+  const short = { lecture_id: "STAT-L07", code: "lesson_incomplete", reason: "Si fermano al minuto 9 di 80.", next: "regenerate", cost: "one_request" };
+  it.each([
+    ["with things to look at", { status: "COMPLETED_WITH_WARNINGS", batch_id: "b7", warnings: ["Una formula è da controllare."] }, true],
+    ["in part", { status: "COMPLETED_WITH_WARNINGS", batch_id: "b7", incomplete: [short] }, true],
+    // The Word kept the fuller notes of before: the last update is not of this run.
+    ["in part, and not used", { status: "PARTIALLY_PUBLISHED", batch_id: "b7", incomplete: [{ ...short, kept: true }], publication: { conflicts: { "STAT-L07": [{ code: "lesson_incomplete" }] } } }, false],
+  ])("is offered for notes that came out %s", async (_name, data, offered) => {
+    const { user } = await openSheet({ jobs: [{ ...doneJob(), result: { exitCode: 0, data } }], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await button("Open in Word")).toBeTruthy();
+    if (!offered) return expect(screen.queryByRole("button", { name: "Undo this update…" })).toBeNull();
+    await user.click(await button("Undo this update…"));
+    expect(within(await question()).getByText(/before the last update \(Lesson 7\)/)).toBeTruthy();
+  });
+
   describe("of several lessons, each its own update", () => {
     const three = { ...asked, lessons: "6,7,8" };
     const record = { ...doneJob("6,7,8"), startedAt: Date.parse("2026-11-26T09:10:00Z") / 1000, finishedAt: Date.parse("2026-11-26T09:35:00Z") / 1000, lastProgress: { stage: "COMPLETED", batch_id: "b8", lecture_id: "STAT-L08", position: 3, total: 3 } };
