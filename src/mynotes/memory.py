@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 import hashlib
 import json
+from pathlib import Path
 
 from .configuration import ConfigurationError, effective_style, instruction_map, normalize_style_profile
 from .refusals import no_course
@@ -28,8 +29,11 @@ def course_revisions(settings) -> dict[str, str]:
 
 
 def config_view(settings) -> dict:
-    """`config show --json`: the saved settings plus each course's revision (derived, never stored)."""
-    return {**settings, "courseRevisions": course_revisions(settings)}
+    """`config show --json`: the saved settings plus what is derived and never stored: each course's
+    revision, and whether the Word it is linked to is there. Until the first notes it is only a name."""
+    linked = {course["code"]: course.get("files", {}).get("handout") for course in settings["courses"]}
+    return {**settings, "courseRevisions": course_revisions(settings),
+            "courseWordExists": {code: bool(word) and Path(word).is_file() for code, word in linked.items()}}
 
 
 def _course(settings, code):
