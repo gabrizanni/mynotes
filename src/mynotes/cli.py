@@ -667,7 +667,17 @@ def _course(arguments: argparse.Namespace) -> int:
             before = current["courses"][positions[0]]
             if revision is not None and fingerprint(before) != revision:
                 raise ConfigurationError("COURSE_CONFLICT: this course changed; reread it before saving")
-            current["courses"][positions[0]] = merge_course(before, course)
+            from . import lesson_registry
+            from .capture_courses import named
+            after = merge_course(before, course)
+            if after["code"] != code and (any(row["course"] == code for row in lesson_registry.load(workspace)["lessons"].values())
+                                          or any(workspace.runs_dir.glob(f"{code}-L*"))):
+                raise ConfigurationError(f"Il codice di un corso non si cambia: le lezioni e il Word di «{before['name']}» sono salvati con {code}. "
+                                         "Puoi cambiare il nome. Non ho cambiato nulla.")
+            twin = named(current, after["name"]) if after["name"] != before["name"] else None
+            if twin and twin["code"] != code:
+                raise ConfigurationError(f"Hai già il corso «{twin['name']}» ({twin['code']}): scegli un altro nome. Non ho cambiato nulla.")
+            current["courses"][positions[0]] = after
             edited["position"] = positions[0]
         return current
     # A course revision, checked under the settings lock, is more precise than the whole file.

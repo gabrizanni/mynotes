@@ -92,7 +92,9 @@ nothing.
 A refusal is error `-32001` whose `message` starts with the word above. Keep
 what the user typed, read again, apply it again and save.
 
-`course.edit` merges: top-level fields of `course` replace the saved ones,
+`course.edit` refuses a new `code` for a course that has lessons, and the name of
+another course.
+It merges: top-level fields of `course` replace the saved ones,
 objects such as `style` and `folders` are merged key by key, and new
 `persistent_instructions` are added to the saved ones. A client that sends back
 the whole record it read therefore also writes every field it did not change:

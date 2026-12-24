@@ -1148,6 +1148,17 @@ def test_two_copies_of_a_text_are_one_text(student, same):
     assert (done.code == 0) == same and len(student.writer.requests) == int(same)
 
 
+def test_a_course_keeps_its_code_and_a_name_of_its_own(student):
+    course, other = student.course('Gestione operativa'), student.course('Diritto privato')
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=1)
+    student.notes(course, 1)
+    for change in ({'code': 'ALTRO'}, {'name': 'DIRITTO  privato'}):
+        assert plain(student.call('course.edit', code=course, course=change).error)
+    assert not student.call('course.edit', code=course, course={'name': 'Gestione nuova'}).error
+    again = student.notes(course, 1)
+    assert 'TEXTONE' in section(again.word, f'{course}-L01') and len(student.writer.requests) == 1
+
+
 def test_a_transcript_changed_to_another_encoding_is_shown_as_it_is(student):
     course = student.course()
     student.call('library.folder', path=str(student.root / 'Raccolta'))

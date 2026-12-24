@@ -141,6 +141,8 @@ Any pieces, in any order
   transcribed: the text finds the right lesson when it is ready. Only moving, renaming
   or removing that audio waits, and the message says why.
 - A time zone or a date typed wrong is explained, and nothing changes.
+- Renaming a course to the name of another one, or changing the code of a course that has
+  lessons, is refused.
 - An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
   the notes: the lesson is written, and it says which pictures could not be seen.
 - A lesson recorded or saved in two parts can be joined: both recordings can be
