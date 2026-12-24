@@ -359,10 +359,10 @@ def test_codex_exec_json_and_resume(fakes):
     overrides = provider_override_flags(RequestedModel("codex", record["model"], record["effort"], "standard"))
     assert overrides, "the configured Codex model is passed as in `mynotes chat`"
     assert "--model" in overrides
-    assert first["argv"] == ["exec", "--ignore-user-config", "--json", "--skip-git-repo-check", "-C", str(workspace.root), "--sandbox", "workspace-write",
+    assert first["argv"] == ["exec", "--json", "--skip-git-repo-check", "-C", str(workspace.root), "--sandbox", "workspace-write",
                              "-c", 'approval_policy="never"', "-c", "sandbox_workspace_write.network_access=false",
                              "-c", "sandbox_workspace_write.writable_roots=[]",
-                             "-c", 'web_search="disabled"', "-c", "features.apps=false", *overrides, "-"]
+                             "-c", 'web_search="disabled"', "-c", "features.apps=false", "--ignore-user-config", *overrides, "-"]
     assert "CODEX_LAUNCH_DENIED" in first["stdin"] and "User request: Check my setup" in first["stdin"]
     tool = recorder.of("assistant.tool", started["turnId"])[-1]
     assert tool == {**tool, "toolId": "item_0", "name": "shell", "status": "completed", "command": "bash -lc 'mynotes status'"}

@@ -44,7 +44,7 @@ from typing import Any
 
 from .providers import (CODEX_OFFLINE, ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
-                        agy_denied, agy_environment, failure_type, provider_environment, provider_executable,
+                        agy_denied, agy_environment, codex_settings, failure_type, provider_environment, provider_executable,
                         provider_override_flags)
 from .refusals import NO_AGENT, said
 from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError, refused
@@ -254,13 +254,9 @@ def claude_argv(executable: str, instructions: Path, overrides: list[str], provi
     return command  # The prompt goes to stdin.
 
 
-def codex_argv(executable: str, workspace_root: Path, overrides: list[str], provider_session: str | None) -> list[str]:
+def codex_argv(executable: str, workspace_root: Path, settings: list[str], provider_session: str | None) -> list[str]:
     command = [executable, "exec", "--json", "--skip-git-repo-check", "-C", str(workspace_root),
-               "--sandbox", "workspace-write", *CODEX_LIMITS, *overrides]
-    if "--model" in overrides:
-        # The user's MCP servers and plugins would act outside the sandbox. Sign-in is not affected.
-        # With no chosen model the file stays, because it holds the user's default one.
-        command.insert(2, "--ignore-user-config")
+               "--sandbox", "workspace-write", *CODEX_LIMITS, *settings]
     if provider_session:
         command += ["resume", provider_session]
     return command + ["-"]  # "-": the prompt is read from stdin.
@@ -938,13 +934,14 @@ class Assistant:
         integration = install_integration(provider, workspace.root, shared_chat_rules=shared_rules)
         inputs = {"shared_rules": shared_rules, "data_path": write_startup_data(workspace, configuration)}
         prompt = self._prompt(session, workspace, configuration, inputs)
-        overrides = provider_override_flags(RequestedModel(provider, record["model"], record["effort"], "standard"))
+        requested = RequestedModel(provider, record["model"], record["effort"], "standard")
+        overrides = provider_override_flags(requested)
         previous = record.get("providerSession")
         if provider == "claude":
             instructions = chat_instructions(workspace, integration, shared_rules=shared_rules)
             command = TurnCommand(claude_argv(executable, instructions, overrides, previous), prompt.encode("utf-8"))
         elif provider == "codex":
-            command = TurnCommand(codex_argv(executable, workspace.root, overrides, previous), prompt.encode("utf-8"))
+            command = TurnCommand(codex_argv(executable, workspace.root, codex_settings(requested), previous), prompt.encode("utf-8"))
         else:
             command = TurnCommand(agy_argv(executable, workspace.root, overrides, previous), agy_message(prompt), keep_stdin=True)
         environment = agy_environment("mynotes") if provider == "agy" else provider_environment()

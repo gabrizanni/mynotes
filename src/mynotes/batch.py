@@ -24,7 +24,7 @@ from .earlier_lessons import earlier_lessons
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (CODEX_WRITER, ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
-                        _jsonl_events, _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
+                        _jsonl_events, _prompt, codex_settings, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
@@ -835,7 +835,8 @@ def _launch_check(request: ProviderRequest) -> dict:
     # Same argument payloads as adapters, with conservatively longer file names.
     context = _stage_agy_context(request, request.run_dir.resolve(), write=False) if request.requested.provider == "agy" else None
     prompt = _prompt(request, context=context)
-    command = [request.requested.provider, *provider_override_flags(request.requested)]
+    settings = codex_settings if request.requested.provider == "codex" else provider_override_flags
+    command = [request.requested.provider, *settings(request.requested)]
     if (request.batch_context or {}).get("progressive_protocol") == 3:
         prompt = "-"  # On stdin, for every provider.
     if request.requested.provider == "codex":
