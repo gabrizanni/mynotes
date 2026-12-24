@@ -18,6 +18,7 @@ export const assistant = {
   composerPlaceholder: "Ask about your courses…",
   send: "Send",
   stop: "Stop",
+  stopFailed: "The reply couldn't be stopped: it goes on. Try again.",
   conversationLabel: "Conversation",
   you: "You",
   working: "Working…",

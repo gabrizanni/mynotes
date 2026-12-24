@@ -21,6 +21,7 @@ export const assistant: Messages["assistant"] = {
   composerPlaceholder: "Chiedi qualcosa sui tuoi corsi…",
   send: "Invia",
   stop: "Ferma",
+  stopFailed: "La risposta non si è fermata: continua. Riprova.",
   conversationLabel: "Conversazione",
   you: "Tu",
   working: "Al lavoro…",
