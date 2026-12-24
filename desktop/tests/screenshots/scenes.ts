@@ -98,7 +98,7 @@ export const WORKSPACE_SCENES: Scene[] = [
     scenario: "default",
     time: "2026-11-26T09:42:00Z",
     act: async (page) => {
-      await page.keyboard.press("Control+k");
+      await page.keyboard.press("ControlOrMeta+k");
       await page.getByRole("dialog").waitFor();
       await page.keyboard.type("stat");
     },

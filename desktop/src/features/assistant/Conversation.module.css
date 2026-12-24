@@ -1,3 +1,12 @@
+.conversation,
+.turn,
+.reply,
+.text,
+.tools,
+.tool {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .conversation {
   display: grid;
   gap: var(--space-6);
@@ -55,6 +64,26 @@
   font: var(--text-mono);
 }
 
+/* It wraps like the words around it. */
+.link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.host {
+  color: var(--color-text-muted);
+  font: var(--text-small);
+}
+
 .code,
 .command {
   margin: 0;
@@ -66,6 +95,12 @@
   color: var(--color-text-primary);
   white-space: pre;
   overflow-x: auto;
+}
+
+/* A command is one long line: it is read whole, without scrolling sideways. */
+.command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .tools {

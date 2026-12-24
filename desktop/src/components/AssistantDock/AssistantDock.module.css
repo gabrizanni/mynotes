@@ -140,6 +140,20 @@
   color: var(--color-text-muted);
 }
 
+.more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.more:hover {
+  color: var(--color-text-primary);
+}
+
 @keyframes dock-in {
   from {
     opacity: 0;

@@ -12,7 +12,7 @@ const { openPath } = vi.hoisted(() => ({ openPath: vi.fn() }));
 vi.mock("./platform", () => ({ openPath, revealPath: vi.fn() }));
 afterEach(() => openPath.mockReset());
 
-const PATH = "/Users/student/Library/CloudStorage/OneDrive-Università/Supply Chain/L11 Slide.pptx";
+const PATH = "/srv/student/Library/CloudStorage/OneDrive-Università/Supply Chain/L11 Slide.pptx";
 
 it.each([
   [{ code: -32602, message: "the file no longer exists", data: { reason: "missing" } }, "«L11 Slide.pptx» non è più dov'era: forse è stato spostato o rinominato."],
