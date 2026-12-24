@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import os
+import shutil
 import subprocess
 import zipfile
 
@@ -13,7 +14,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import pytest
 
-from mynotes import providers, publication
+from mynotes import note_files, providers, publication
 from student_helpers import Student, Writer, words
 
 DONE = {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
@@ -148,6 +149,27 @@ def test_a_word_kept_elsewhere_is_updated_where_it_is(student, tmp_path):
     assert student.notes(student.code, 1, regenerate=True).status in DONE
     assert student.path.is_symlink() and 'versione 3' in words(shared)
     assert shared.stat().st_mode & 0o777 == 0o664 and [path.name for path in shared.parent.iterdir()] == [shared.name]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='links of Unix')
+def test_a_word_kept_elsewhere_is_restored_and_undone_where_it_is(student, tmp_path, monkeypatch):
+    """The link stays: what is put back, or taken away, is the shared file and not the link to it."""
+    shared = tmp_path / 'disks' / 'Stick' / 'Economia' / 'Appunti.docx'
+    shared.parent.mkdir(parents=True)
+    student.path.rename(shared); student.path.symlink_to(shared)
+    shutil.rmtree(shared.parent)
+    assert [row['can_restore_word'] for row in student.library()['lessons']] == [True, True]
+    assert student.call('course.restoreWord', code=student.code).status == 'RESTORED'
+    assert student.path.is_symlink() and 'START GESTIONEOPER-L02' in words(shared)
+    assert [student.call('notes.undo', course=student.code).status for _ in range(2)] == ['UNDONE'] * 2
+    assert not shared.exists() and student.path.is_symlink()  # The first update made this Word: undone, it is gone.
+    assert student.notes(student.code, 1).status in DONE
+    assert student.path.is_symlink() and 'START GESTIONEOPER-L01' in words(shared)
+    # The disk of the Word is not connected: it is said, and no second Word is born.
+    shutil.rmtree(shared.parent.parent)
+    monkeypatch.setattr(note_files, 'VOLUMES', tmp_path / 'disks')
+    assert 'Il disco «Stick» non è collegato' in student.call('course.restoreWord', code=student.code).message
+    assert student.path.is_symlink() and not shared.parent.exists()
 
 
 def test_a_mark_that_word_cut_into_two_runs_is_still_a_mark(student):
