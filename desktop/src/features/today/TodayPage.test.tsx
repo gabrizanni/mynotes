@@ -2,7 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import config from "../../../tests/fixtures/rpc/config.get.json";
+import { dashboardWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
 import { TodayPage } from "./TodayPage";
@@ -14,9 +15,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function renderToday(scenario: string, iso: string, lang: "en" | "it" = "en") {
+async function renderToday(scenario: string, iso: string, lang: "en" | "it" = "en", options: MockAppOptions = {}) {
   vi.setSystemTime(new Date(iso));
-  const { app } = mockApp(scenario, { now: new Date(iso) });
+  const { app } = mockApp(scenario, { now: new Date(iso), ...options });
   await loadAll(app);
   render(
     <StoreProvider value={app}>
@@ -45,6 +46,18 @@ describe("TodayPage", () => {
   ])("hero action for %s", async (scenario, iso, label) => {
     await renderToday(scenario, iso);
     expect(screen.getByRole("button", { name: label })).toBeTruthy();
+  });
+
+  it("says once that nothing is scheduled", async () => {
+    await renderToday("default", "2026-11-26T09:42:00Z", "it", { fixtures: dashboardWith((dashboard) => (dashboard.events = [])) });
+    expect(screen.getAllByText("Nessuna lezione in programma")).toHaveLength(1);
+  });
+
+  it("names the assistant that writes the notes, not always the same one", async () => {
+    const fixture = structuredClone(config) as { data: { providers: Record<string, unknown> } };
+    fixture.data.providers = { default: "agy" };
+    await renderToday("default", "2026-11-26T09:42:00Z", "en", { fixtures: { "config.get": fixture } });
+    expect(screen.getByText("Antigravity's usage limit is reached. Progress is saved.")).toBeTruthy();
   });
 
   it("shows the empty day with an import action", async () => {
