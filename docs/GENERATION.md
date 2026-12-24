@@ -15,7 +15,7 @@ mynotes provider-login --provider codex
 ```
 
 - MyNotes is built for fast, mid-priced models. Without a saved choice it uses **Gemini 4 Hydrogen
-  Medium** with Agy and **GPT Terra High** with Codex. A saved choice always wins.
+  Medium** with Agy and **GPT-6.1 Terra High** with Codex. A saved choice always wins.
 - Models and efforts come from the CLI, so new ones appear without a new MyNotes. Only an explicit
   refresh asks for them: it starts no generation, reads no token and stops after 20 seconds. If it
   fails, the last list stays. Being on the list does not prove that your plan includes a model.

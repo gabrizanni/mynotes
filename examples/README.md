@@ -1,10 +1,6 @@
 # Synthetic examples
 
-`demo-course.json`, `demo-transcript.txt`, `demo-materials.txt`, and
-`demo-personal-notes.txt` are original synthetic development fixtures.
-They are safe to ship and do not contain course material, recordings, private
-transcripts, or private output.
-
-They do not activate a fallback provider through the production CLI. Automated
-tests inject their own fake provider; normal processing remains blocked until
-the production adapters are implemented.
+Three made-up courses to try MyNotes and its checks: `demo`, `quantitative` (formulas and exercises)
+and `discursive` (text). Each has a course file and a transcript; some have materials and personal
+notes. `python-about-web-snapshot.txt` is a public page used as material. Nothing here comes from a
+real lecture or a private document.
