@@ -314,13 +314,13 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
         weights = whisper.model_dir / f"ggml-{DEFAULT_MODEL}.bin" if whisper else None
         model_ready = bool(weights and weights.is_file())
         asr_verified = bool(weights and current_proof(asr_executable, weights))
-        asr_action = "Repair the Windows installation to restore the speech runtime."
+        asr_action = "Manca il programma che trascrive: installa di nuovo MyNotes. Corsi e lezioni restano."
         if asr_executable:
-            asr_action = ("Verify local transcription from MyNotes Settings." if model_ready
-                          else "Download the local speech model from MyNotes Settings.")
+            asr_action = ("Il programma che trascrive c’è: provalo dalle Impostazioni." if model_ready
+                          else "Manca il modello che trascrive: scaricalo dalle Impostazioni.")
         soffice = find_soffice(managed_soffice)
         word_verified = bool(soffice and _current_word_proof(soffice))
-        word_action = "Verify the Word renderer." if soffice else "Install LibreOffice for Word validation."
+        word_action = "LibreOffice c’è: provalo dalle Impostazioni." if soffice else "Installa LibreOffice: serve a controllare l’impaginazione del Word."
     elif is_linux():
         from .asr import default_engines
         from .windows_speech import DEFAULT_MODEL, current_proof
@@ -329,14 +329,14 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
         weights = whisper.model_dir / f"ggml-{DEFAULT_MODEL}.bin" if whisper else None
         model_ready = bool(weights and weights.is_file())
         asr_verified = bool(weights and current_proof(asr_executable, weights))
-        asr_action = "Install whisper-cli as described in docs/LINUX.md."
+        asr_action = "Manca il programma che trascrive: installa whisper-cli, come spiega la guida per Linux."
         if asr_executable:
-            asr_action = ("Run mynotes verify-transcription --audio with a short spoken sample." if model_ready
-                          else "Run mynotes install-speech-model to download the local speech model.")
+            asr_action = ("Il programma che trascrive c’è: provalo dalle Impostazioni." if model_ready
+                          else "Manca il modello che trascrive: scaricalo dalle Impostazioni.")
         soffice = find_soffice(managed_soffice)
         word_verified = bool(soffice and _current_word_proof(soffice))
-        word_action = ("Run mynotes verify-word-renderer." if soffice
-                       else "Install LibreOffice Writer (for example pacman -S libreoffice-fresh or apt install libreoffice-writer).")
+        word_action = ("LibreOffice c’è: provalo dalle Impostazioni." if soffice
+                       else "Installa LibreOffice Writer dal programma dei pacchetti del computer: serve a controllare l’impaginazione del Word.")
     else:
         asr_executable = managed_tool("argmax") or shutil.which("argmax-cli")
         model_cache = Path(tools.get("model_cache", workspace.root / "local-models"))
@@ -346,11 +346,11 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
                             and proof.get("argmax_sha256") == file_sha256(Path(asr_executable)))
         soffice = managed_soffice or shutil.which("soffice")
         word_verified = bool(soffice and proof.get("word") is True and proof.get("soffice_sha256") == file_sha256(Path(soffice)))
-        word_action = "Open MyNotes setup to install the Word renderer."
-        asr_action = "Open MyNotes setup to download local transcription components."
+        word_action = "Apri le Impostazioni e installa LibreOffice: serve a controllare l’impaginazione del Word."
+        asr_action = "Apri le Impostazioni e installa il programma che trascrive: serve per le registrazioni."
     from .models import resolve_role_selection
     checks = {
-        "installation": _check(workspace.is_initialized() and not problem, problem.get("message", "Open MyNotes setup."), workspace=str(workspace.root),
+        "installation": _check(workspace.is_initialized() and not problem, problem.get("message", "Completa la configurazione iniziale di MyNotes."), workspace=str(workspace.root),
                                configuration_error=problem.get("message"), **({"code": problem["code"]} if "code" in problem else {})),
         "agent": agent_check(workspace, resolve_role_selection(settings, 'chat', provider)['provider']),
         "transcription": _check(bool(asr_executable and model_ready and asr_verified), asr_action, executable=asr_executable, model_present=model_ready, execution_verified=asr_verified),

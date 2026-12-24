@@ -4,10 +4,11 @@ After that step the same request goes on, with everything that was done before i
 """
 import itertools
 import json
+import subprocess
 
 import pytest
 
-from mynotes import asr
+from mynotes import asr, providers
 from student_helpers import Student, plain, section
 
 
@@ -24,6 +25,7 @@ def bring_a_text(student):
 
 
 COURSE = 'GESTIONEOPER'
+MODEL_GONE = "There's an issue with the selected model (claude-x). It may not exist or you may not have access to it."
 STEPS = {'agent': choose_agent, 'course': add_course, 'text': bring_a_text}
 
 
@@ -70,9 +72,22 @@ def locked_folder(student, monkeypatch):
     return lambda: folder.chmod(0o700)
 
 
+def refused_model(text):
+    def hole(student, monkeypatch):
+        answer = json.dumps({'type': 'result', 'subtype': 'success', 'is_error': True, 'result': text})
+        monkeypatch.setattr(providers, '_run_structured_worker', lambda command, *_: subprocess.CompletedProcess(command, 1, answer, ''))
+
+        def choose_another():
+            student.cli('preferences', '--provider', 'claude', '--model', 'claude-opus-5', '--effort', 'medium')
+            monkeypatch.setattr(providers, '_run_structured_worker', student.writer.run)
+        return choose_another
+    return hole
+
+
 HOLES = {
     'no speech engine': (no_engine, 'ENGINE_MISSING'),
     'no agent program': (no_agent_program, 'agent_unavailable'),
+    'the agent does not offer the model any more': (refused_model(MODEL_GONE), 'agent_unavailable'),
     'the agent is not chosen any more': (agent_forgotten, 'AGENT_NOT_CHOSEN'),
     'the folder of the Word cannot be written': (locked_folder, 'course_word_not_writable'),
 }
@@ -87,9 +102,17 @@ def test_after_the_missing_step_the_same_request_goes_on(tmp_path, monkeypatch, 
     result = reply.data or {}
     told = result.get('stop') or (result.get('notes') or {}).get('stop') or {'message': reply.message, 'code': reply.detail.get('code') or (result.get('transcription') or {}).get('code')}
     assert not reply.word and told['code'] == code and plain(told['message']) and plain(reply.message), (reply, told)
+    if code == 'agent_unavailable':  # Going on costs the one request that was never answered, and the student knows it before.
+        assert told['next'] == 'resume' and told['cost'] == 'one_request' and 'Riprendere costa una richiesta' in told['message']
     repair()
     assert 'VOICE2' in section(student.process(COURSE, 1).word, f'{COURSE}-L01')
     assert (student.voice.calls, len(student.writer.requests)) == (1, 1)  # Nothing done before was asked again.
+
+
+@pytest.mark.parametrize('text', ['API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"file: slide-3"}}',
+                                  'The model selected for the regression is not found in the table', 'Error 404: page not found'])
+def test_only_the_words_of_the_agent_mean_that_a_model_is_gone(text):
+    assert providers.failure_type(text) is providers.ProviderError
 
 
 @pytest.mark.parametrize('name', ['Anna Maria', 'Nicolò Università', 'studente 🎓', "D'Angelo & figli (2)"])

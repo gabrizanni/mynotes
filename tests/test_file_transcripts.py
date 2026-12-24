@@ -90,7 +90,8 @@ def test_failed_secondary_saves_primary_and_empty_primary_still_fails(setup,monk
     ws,folder,engine=setup;audio(folder);item=queue.library(ws)[0]
     monkeypatch.setattr('mynotes.asr_recovery.repair',lambda *a,**k:(_ for _ in ()).throw(asr.ASRError('secondary unavailable')))
     result=transcribe(ws,item['id']);assert result['status']=='COMPLETED'
-    assert 'secondary unavailable' in json.loads(Path(result['transcript_json']).read_text())['quality_warnings'][0]['message']
+    warning=json.loads(Path(result['transcript_json']).read_text())['quality_warnings'][0]
+    assert 'La trascrizione è salvata' in warning['message'] and warning['detail']=='secondary unavailable'
     other=audio(folder,'No text.wav');other.write_bytes(other.read_bytes()+b'new source')
     engine.transcribe=lambda *a,**k:asr.EngineResult('argmax','fake','1',[])
     other_item=next(x for x in queue.library(ws) if x['path']==str(other))

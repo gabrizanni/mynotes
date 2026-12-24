@@ -1823,8 +1823,8 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
         # This candidate replaces the whole lesson: only text that is MyNotes' own may go.
         from .course_update import holds_edits
         if not accept_current_word and current is not None and holds_edits(workspace, code, lecture_id, target):
-            raise PublicationError(f"Nel Word del corso la lezione {lecture_id} contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: "
-                                   f"non l'ho sostituita. «mynotes update {lecture_id}» aggiorna la lezione e conserva le tue aggiunte.")
+            raise PublicationError("Nel Word del corso questa lezione contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: non l’ho sostituita. "
+                                   "Genera di nuovo gli appunti per aggiornarla: le tue aggiunte restano.")
         source_candidate = workspace.runs_dir / lecture_id / "lecture_notes.candidate.json"
         source_candidate_hash = validation.get("source_candidate_hash")
         if not source_candidate_hash:

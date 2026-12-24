@@ -586,8 +586,14 @@ NETWORK_TEXT = re.compile(r"network|connection (?:refused|reset|error|closed)|ec
                           r"no such host|dial tcp|name resolution|error sending request", re.I)
 
 
+# The words of Claude Code 2.1, read in the program itself. It stops there, before any answer: another model is the way out.
+MODEL_GONE = "There's an issue with the selected model ("
+
+
 def failure_type(message: str) -> type[ProviderError]:
     """The kind of failure an agent's own error text describes: each one has a different way out."""
+    if MODEL_GONE in message:
+        return ProviderUnavailableError
     if _quota_error(message):
         return ProviderQuotaError
     if AUTH_TEXT.search(message):

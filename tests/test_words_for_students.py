@@ -26,11 +26,11 @@ NOT_SHOWN = {'evidence_refs.py', 'local_recovery.py', 'serve_methods.py'}
 
 
 def words(node):
-    """The literal text of a node; the values put in it are an X."""
+    """The literal text of a node; the values put in it are an X, and a lesson is its code."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.JoinedStr):
-        return ''.join(part.value if isinstance(part, ast.Constant) else 'X' for part in node.values)
+        return ''.join(part.value if isinstance(part, ast.Constant) else 'CORSO-L1' if ast.unparse(part.value) in {'lecture', 'lecture_id'} else 'X' for part in node.values)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return (words(node.left) or 'X') + (words(node.right) or 'X')
     return None
@@ -45,8 +45,12 @@ def sentences():
                 found = [('raised', argument) for argument in node.exc.args]
             elif isinstance(node, ast.Dict):
                 found = [('shown', value) for key, value in zip(node.keys, node.values) if isinstance(key, ast.Constant) and key.value in {'message', 'action'}]
+            elif isinstance(node, ast.Assign) and ast.unparse(node.targets[0]).endswith('_action'):  # What to do about a missing component.
+                found = [('shown', node.value)]
             elif isinstance(node, ast.keyword) and node.arg in {'message', 'action'}:
                 found = [('shown', node.value)]
+            elif isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'degrade':  # What to check in a Word that came out.
+                found = [('shown', reason) for reason in node.args[2:3]]
             for kind, value in found:
                 for option in (value.body, value.orelse) if isinstance(value, ast.IfExp) else (value,):
                     if ' ' in (text := words(option) or '').replace('X: X', ''):
