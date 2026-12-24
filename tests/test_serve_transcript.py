@@ -89,7 +89,7 @@ def test_callers_name_lessons_and_recordings_never_files(served, params, code):
 def test_a_lesson_without_transcript_is_not_found(served):
     client, _, _ = served
     error = client.request("library.transcript", {"lectureId": f"{COURSE}-L09"})["error"]
-    assert error == {"code": -32009, "message": "No transcript yet", "data": {"lectureId": f"{COURSE}-L09"}}
+    assert error == {"code": -32009, "message": "Questa lezione non ha ancora una trascrizione.", "data": {"lectureId": f"{COURSE}-L09"}}
 
 
 def test_library_transcript_is_a_fast_server_method_without_command():
@@ -129,7 +129,7 @@ def test_notes_publish_runs_the_publish_command_as_a_job(served):
     # The real command, unchanged: a lesson without a validated Word candidate is a plain failure.
     assert finished["state"] == "FAILED" and finished["exitCode"] == 2
     assert finished["error"]["code"] == -32001
-    assert finished["error"]["message"] == "No validated Word candidate exists; run mynotes build first"
+    assert finished["error"]["message"] == ("Non è stato possibile creare o aggiornare il Word. Quello di prima è intatto: riprova.")
     assert client.request("notes.publish", {})["error"]["code"] == -32602
 
 
@@ -145,7 +145,7 @@ def test_lesson_process_imports_a_transcript_through_the_job_lane(served):
     finished = client.notification("job.finished", timeout=60, where=lambda params: params["jobId"] == started["jobId"])
     # No agent is configured in the test workspace: the notes step stops before any provider call.
     assert finished["state"] == "FAILED" and finished["error"]["code"] == -32001
-    assert finished["error"]["message"].startswith("No provider is selected")
+    assert finished["error"]["message"].startswith("Non hai ancora scelto l’agente")
     shown = client.call("library.transcript", {"lectureId": f"{COURSE}-L04"})["data"]
     assert shown["text"] == text.read_text() and shown["path"].endswith(f"Trascrizioni/{COURSE}/lesson four.txt") and text.is_file()
     refused = client.request("lesson.process", {"lectureId": f"{COURSE}-L04", "transcript": str(text), "audio": "a.wav"})

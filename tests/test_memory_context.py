@@ -178,7 +178,7 @@ def test_cli_markdown_json_edits_context_and_reset_are_local(workspace, monkeypa
     context = json.loads(capsys.readouterr().out)
     assert context["memory"]["dialogue"]["effective"]["questions"] == "One at a time."
     assert main(["memory", "reset", *base, "--expected-revision", initial["revision"]]) == 2
-    assert "MEMORY_CONFLICT" in capsys.readouterr().out
+    assert '"code": "MEMORY_CONFLICT"' in capsys.readouterr().err
     assert main(["memory", "reset", *base, "--expected-revision", saved["revision"], "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["effective"] == {}
 

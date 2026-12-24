@@ -660,7 +660,7 @@ def _notes_request_status(root):
     value['publication_file_valid']=target.is_file() and file_sha256(target)==publication.get('output_hash')
     if value.get('status') in {'COMPLETED','COMPLETED_WITH_WARNINGS'} and not (value['delivery_files_valid'] and value['publication_file_valid']):
         value={**value,'reported_status':value['status'],'status':'DELIVERY_CHANGED','problem':{
-            'kind':'DELIVERY_CHANGED','message':'A delivered document is missing or changed since completion; no generation was started.'}}
+            'kind':'DELIVERY_CHANGED','message':'Un Word di questo lavoro non è più al suo posto, oppure è cambiato dopo la consegna. Non è stato chiesto nulla all’agente.'}}
     return value
 
 

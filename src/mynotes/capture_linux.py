@@ -34,6 +34,7 @@ from . import file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
                       runtime_home, timestamp)
 from .platform_paths import linux_config_home
+from .refusals import said
 from .utils import atomic_json_write
 from .workspace import Workspace
 
@@ -629,7 +630,7 @@ class Worker:
             self.config, self.schedule = config, schedule
             return True
         except (OSError, ValueError) as error:
-            self.announce("Capture configuration unavailable", str(error))
+            self.announce("Le impostazioni della registrazione non si leggono", said(error))
             return False
 
     def _events(self, schedule: dict | None = None) -> list[Lesson]:
@@ -687,7 +688,7 @@ class Worker:
                                 "reason": "Capture restarted during recording or export; staged audio retained",
                                 "segments": stage_segments(session)})
             except (OSError, ValueError, KeyError, TypeError) as error:
-                self.announce("A Capture session could not be restored", str(error))
+                self.announce("Una registrazione interrotta non si recupera", said(error))
 
     def _save(self, session: CaptureSession) -> CaptureSession:
         atomic_json_write(self.session_directory / f"{session['id']}.json", session)
@@ -763,7 +764,7 @@ class Worker:
             # The installer holds the lease only briefly; retry once it is released.
             if not isinstance(error, CaptureBusyError):
                 self.attempted.add(item["id"])
-            self.announce("Recording could not start", str(error))
+            self.announce("La registrazione non è partita", said(error))
 
     def begin(self, item: Lesson, now: datetime, request_id: str | None = None, *, is_test: bool = False) -> None:
         if self.current is not None:
@@ -795,8 +796,8 @@ class Worker:
             self._save(self.current)
             self.recorder = self.recorder_factory(Path(self.current["directory"]))
             self.recorder.start()
-            self.announce("Microphone test" if is_test else "Recording", item["title"])
-            _log("Recording started", session=self.current["id"], test=is_test)
+            self.announce("Prova del microfono" if is_test else "Sto registrando", item["title"])
+            _log("La registrazione è iniziata.", session=self.current["id"], test=is_test)
             notify("Test del microfono" if is_test else "Registrazione in corso", item["title"])
             self.persist_runtime(now)
         except (OSError, ValueError, CaptureError) as error:
@@ -808,7 +809,7 @@ class Worker:
                 self.permission = "UNAVAILABLE"
             try:
                 if failed is not None:
-                    self._save({**failed, "status": "FAILED", "actualStop": iso(now), "partial": True, "reason": str(error)})
+                    self._save({**failed, "status": "FAILED", "actualStop": iso(now), "partial": True, "reason": said(error)})
             finally:
                 self._release_update_lease()
             raise
@@ -817,12 +818,12 @@ class Worker:
         session, microphone = self.current, self.recorder
         if session is None or microphone is None:
             if request_id is not None:
-                self.respond(request_id, "REJECTED", "No active recording")
+                self.respond(request_id, "REJECTED", "Non c’è una registrazione in corso.")
             return
         try:
             error = microphone.stop()
             if error is not None:
-                interrupt, reason = True, str(error)
+                interrupt, reason = True, said(error)
         finally:
             microphone.dispose()
             self.recorder = self.current = None
@@ -840,17 +841,17 @@ class Worker:
             self._release_update_lease()
             notify("Registrazione interrotta", session["event"]["title"])
             if request_id is not None:
-                self.respond(request_id, session["status"], "No microphone audio was captured" if not segments else reason, session)
+                self.respond(request_id, session["status"], "Il microfono non ha dato audio: controlla che sia collegato e permesso, poi riprova." if not segments else reason, session)
             return
         notify("Registrazione terminata", session["event"]["title"])
         try:
             self.queue_export(session, request_id)
         except OSError as error:
-            session = self._save({**session, "status": "FAILED", "partial": True, "reason": str(error)})
+            session = self._save({**session, "status": "FAILED", "partial": True, "reason": said(error)})
             self._release_update_lease()
             if request_id is not None:
-                self.respond(request_id, session["status"], str(error), session)
-            self.announce("Audio export unavailable", str(error))
+                self.respond(request_id, session["status"], said(error), session)
+            self.announce("L’audio non è stato salvato", said(error))
 
     # -- export
 
@@ -869,7 +870,7 @@ class Worker:
                                   "exportSHA256": None, "exportTemporaryPath": str(temporary)})
             self.exports[session["id"]] = (session, self._start_export(session["id"]), done)
             if self.current is None:
-                self.announce("Saving audio", value["event"]["title"])
+                self.announce("Salvo l’audio", value["event"]["title"])
             self.persist_runtime(self.clock())
         except BaseException:
             self._release_update_lease()
@@ -900,17 +901,17 @@ class Worker:
                 success = True
             except (OSError, ValueError) as error:
                 # Keep the digest: startup reconciles a move whose metadata write failed.
-                session = self._save({**session, "status": "FAILED", "partial": True, "reason": str(error)})
+                session = self._save({**session, "status": "FAILED", "partial": True, "reason": said(error)})
             finally:
                 del self.exports[key]
                 self._release_update_lease()
             _log("Export finished", session=session["id"], success=success)
             if session["requestID"] and done is None:
-                self.respond(session["requestID"], session["status"], "Audio saved" if success else session["reason"], session)
+                self.respond(session["requestID"], session["status"], "Audio salvato." if success else session["reason"], session)
             if done is not None:
                 done(success)
             if self.current is None:
-                self.announce("Audio saved" if success else "Audio export failed",
+                self.announce("Audio salvato" if success else "L’audio non è stato salvato",
                               session["event"]["title"] if success else session["reason"])
 
     def _finalize_export(self, session: CaptureSession) -> CaptureSession:
@@ -934,7 +935,7 @@ class Worker:
             try:
                 self._handle_request(path, request_id, now)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError, CaptureError) as error:
-                self.respond(request_id, "REJECTED", str(error))
+                self.respond(request_id, "REJECTED", said(error))
 
     def _handle_request(self, path: Path, request_id: str, now: datetime) -> None:
         request = read_json(path)
@@ -947,7 +948,7 @@ class Worker:
             raise ValueError("Expired or invalid request")
         previous = next((s for s in self.sessions.values() if s["requestID"] == request_id), None)
         if previous is not None:
-            self.respond(request_id, previous["status"], "Previously accepted action", previous)
+            self.respond(request_id, previous["status"], "Questa richiesta era già stata accettata.", previous)
             return
         payload = request.get("payload") or {}
         action = request.get("action")
@@ -955,7 +956,7 @@ class Worker:
             item = lesson(payload["event"])
             if timestamp(item["stopAt"]) <= now + timedelta(hours=12):
                 self.begin(item, now, request_id)
-                self.respond(request_id, "RECORDING", "Recording started", self.current)
+                self.respond(request_id, "RECORDING", "La registrazione è iniziata.", self.current)
                 return
         elif action == "test":
             end = iso(now + timedelta(minutes=1))
@@ -964,7 +965,7 @@ class Worker:
                             "title": "Microphone test", "eligibility": "SCHEDULED", "reason": "",
                             "recordingID": None, "transcriptionLanguage": None}
             self.begin(test, now, request_id, is_test=True)
-            self.respond(request_id, "RECORDING", "60-second microphone test started", self.current)
+            self.respond(request_id, "RECORDING", "La prova del microfono è iniziata: dura un minuto.", self.current)
             return
         elif action == "stop":
             self.stop(now, "Stopped manually", request_id=request_id)
@@ -972,7 +973,7 @@ class Worker:
         elif action == "recover":
             self.recover_requested(payload.get("sessionID"), request_id)
             return
-        self.respond(request_id, "REJECTED", "Unknown action or invalid recording details")
+        self.respond(request_id, "REJECTED", "Questa registrazione non ha i dati che servono: aggiorna la pagina e riprova.")
 
     # -- recovery
 
@@ -1015,12 +1016,12 @@ class Worker:
                 self.queue_export({**session, "partial": True, "reason": "Recovered staged audio; verify coverage", "requestID": None},
                                   request_id if len(eligible) == 1 else None, done)
             except OSError as error:
-                self.announce("Recovery failed", str(error))
+                self.announce("L’audio interrotto non si recupera", said(error))
                 done(False)
         # A grouped request stays in flight until the export callbacks answer it.
         if len(eligible) > 1 and state["remaining"] > 0:
             atomic_json_write(self.response_directory / f"{request_id}.json", {
-                "status": "EXPORTING", "requestID": request_id, "message": "Recovering staged audio",
+                "status": "EXPORTING", "requestID": request_id, "message": "Recupero l’audio della registrazione interrotta.",
                 "sessionID": None, "outputPath": None})
             (self.request_directory / f"{request_id}.json").unlink(missing_ok=True)
 
@@ -1038,7 +1039,7 @@ class Worker:
             except OSError as error:
                 if not isinstance(error, CaptureBusyError):
                     self.automatic_recovery_attempted.add(session["id"])
-                self.announce("Recovery unavailable", str(error))
+                self.announce("L’audio interrotto non si recupera", said(error))
 
     def reconcile_elapsed(self, now: datetime) -> None:
         for item in self._events():
@@ -1060,7 +1061,7 @@ class Worker:
         if self.calendar_sync is not None and self.calendar_sync.done:
             result = self.calendar_sync.result
             if self.calendar_sync.error is not None or result is None or result.returncode != 0:
-                self.announce("Calendar update unsuccessful", "Check the calendar source in MyNotes")
+                self.announce("Il calendario non è aggiornato", "Controlla il collegamento del calendario in MyNotes.")
             self.calendar_sync = None
         if self.calendar_sync is not None or now < self.next_sync or not self.config.get("sources"):
             return
@@ -1069,7 +1070,7 @@ class Worker:
             command = [*self._python(), "mynotes", "capture", "sync", "--workspace", str(self.workspace), "--if-due", "--json"]
             self.calendar_sync = BackgroundCommand(command, self._child_env())
         except OSError as error:
-            self.announce("Calendar sync unavailable", str(error))
+            self.announce("Il calendario non è aggiornato", said(error))
 
 
 # --------------------------------------------------------- systemd service

@@ -136,7 +136,7 @@ def hydrate(path: Path) -> None:
             while handle.read(1024 * 1024):
                 pass
     except OSError as error:
-        raise IngestionError(f"Recording is not locally readable: {path}") from error
+        raise IngestionError(f"Non riesco ad aprire «{path.name}»: se è su un cloud scaricalo sul computer, poi riprova.") from error
 
 
 def discover_recordings(
@@ -166,7 +166,7 @@ def discover_recordings(
         directory = Path(raw_directory)
         if not directory.is_dir():
             if raw_directory in configuration["paths"]["recording_dirs"]:
-                results.append(Recording(str(directory), "MISSING_DIRECTORY", reason="Configured recording folder does not exist"))
+                results.append(Recording(str(directory), "MISSING_DIRECTORY", reason="Non trovo la cartella delle registrazioni: ricollegala o scegline un’altra."))
             continue
         for path in sorted(directory.iterdir()):
             if not path.is_file() or path.name.startswith(".") or path.suffix.casefold() not in extensions:
@@ -187,14 +187,14 @@ def discover_recordings(
             if selected_lecture is not None and (resolved is None or f"{resolved[0]}-L{resolved[1]:02d}" != selected_lecture):
                 continue
             if resolved is None:
-                results.append(Recording(str(path), "NEEDS_REVIEW", reason="Filename does not identify exactly one configured course and lesson"))
+                results.append(Recording(str(path), "NEEDS_REVIEW", reason="Dal nome non si capisce di quale corso e lezione sia: associala tu."))
                 continue
             course_code, lesson_number = resolved
             lecture_id = f"{course_code}-L{lesson_number:02d}"
             target = path if managed_recording else path.with_name(f"{course_code}_L{lesson_number:02d}{path.suffix.casefold()}")
             if lecture_id in claimed:
                 duplicates.add(lecture_id)
-                results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason=f"Duplicate recording also found at {claimed[lecture_id]}"))
+                results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason=f"C’è un’altra registrazione della stessa lezione, «{claimed[lecture_id].name}»: scegli quale usare."))
                 continue
             claimed[lecture_id] = path
             candidates.append((path, course_code, lesson_number, target))
@@ -202,13 +202,13 @@ def discover_recordings(
     for path, course_code, lesson_number, target in candidates:
         lecture_id = f"{course_code}-L{lesson_number:02d}"
         if lecture_id in duplicates:
-            results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason="More than one recording resolves to this lecture"))
+            results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason="Questa lezione ha più di una registrazione: scegli quale usare."))
             continue
         if not is_stable(path, stable_seconds, now=now):
-            results.append(Recording(str(path), "WAITING_DOWNLOAD", lecture_id, course_code, lesson_number, target.name, reason=f"File must remain unchanged for {stable_seconds} seconds"))
+            results.append(Recording(str(path), "WAITING_DOWNLOAD", lecture_id, course_code, lesson_number, target.name, reason="Il file è ancora in copia: riprova tra qualche secondo."))
             continue
         if path != target and target.exists():
-            results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason="Canonical target already exists"))
+            results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason="C’è già un file con il nome che spetta a questa registrazione: scegli quale usare."))
             continue
         accepted = path
         status = "DISCOVERED"
@@ -225,9 +225,9 @@ def discover_recordings(
             try:
                 metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                metadata = {"partial": True, "reason": "Capture metadata is unreadable; verify audio coverage"}
+                metadata = {"partial": True, "reason": "ascoltala prima di usarla"}
         partial = metadata.get("partial") if metadata else None
-        reason = ("Partial Capture audio: " + str(metadata.get("reason", "verify coverage"))) if partial else None
+        reason = ("La registrazione potrebbe essere incompleta: " + str(metadata.get("reason", "ascoltala prima di usarla"))) if partial else None
         results.append(Recording(str(accepted), status, lecture_id, course_code, lesson_number, target.name, file_sha256(accepted), reason=reason, partial=partial))
 
     payload = [item.payload() for item in sorted(results, key=lambda item: (item.lecture_id or "", item.path))]
@@ -243,5 +243,5 @@ def recording_for_lecture(inventory: list[dict[str, Any]], lecture_id: str) -> P
         if item.get("lecture_id") == lecture_id and item.get("status") in {"DISCOVERED", "RENAMED", "RENAME_AVAILABLE"}
     ]
     if len(accepted) > 1:
-        raise IngestionError(f"More than one accepted recording exists for {lecture_id}")
+        raise IngestionError("Questa lezione ha più di una registrazione: scegli quale usare.")
     return accepted[0] if accepted else None

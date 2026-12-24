@@ -167,7 +167,7 @@ def assign_recordings(ws, rows):
                 if event is None:
                     event = next((e for e in events if e['id']==identifier),None)
                 if event is None:
-                    raise capture.CaptureError('Recording or event not found')
+                    raise capture.CaptureError('Questa registrazione non c’è più: aggiorna la pagina.')
                 key = event.get('recordingID') or event['id']
                 asr_state = capture.read_json(queue.asr_directory(ws, {'id':key, 'storage_recording_id':event.get('recordingID'), 'lecture_id':None})/'status.json', {})
                 direct_running = asr_state.get('status') == 'RUNNING' and queue._alive(asr_state.get('pid'))
@@ -180,9 +180,9 @@ def assign_recordings(ws, rows):
                     detail = next((c for c in ws.configuration_store().load()['courses'] if c['code'] == code),None)
                     number = official_number(event.get('title',''), detail)
                 if not isinstance(code, str) or code not in courses or (number is not None and (type(number) is not int or not 1<=number<=999)):
-                    raise capture.CaptureError('Choose a configured course and an optional valid lesson number')
+                    raise capture.CaptureError('Scegli un corso dall’elenco e un numero di lezione da 1 a 999.')
                 if not event.get('recordingID') and (code,number)!=(event.get('courseCode'),event.get('lessonNumber')):
-                    raise capture.CaptureError('Legacy lesson destinations cannot be reassigned; use an independent recording')
+                    raise capture.CaptureError('Questa registrazione è già legata alla sua lezione: per spostarla apri la lezione e scegli «Modifica lezione».')
                 association_state = row.get('associationState', 'resolved')
                 if association_state not in {'resolved', 'estimated'}:
                     raise capture.CaptureError('Choose resolved or estimated associationState')
@@ -213,7 +213,7 @@ def assign_recordings(ws, rows):
                 if conflict:
                     notices.append(conflict)
                 elif number is not None and (code, number) in {(c['courseCode'], c['lessonNumber']) for c in changes.values()}:
-                    raise capture.CaptureError('Another recording already identifies this course and lesson')
+                    raise capture.CaptureError('Questa lezione ha già un’altra registrazione: scegli un altro numero, oppure sposta prima quella.')
                 link = {'courseCode':code,'lessonNumber':None if conflict else number,
                         'associationState':association_state, 'reason':reason, 'alternatives':alternatives}
                 if conflict:
@@ -273,9 +273,9 @@ def linked_recording(workspace, lecture_id):
     candidates=[r for r in library(workspace) if r.get('lecture_id')==lecture_id]
     matches=[r for r in candidates if r.get('source_selected', True)]
     if candidates and not matches:
-        raise capture.CaptureError('More than one recording identifies this lecture; scegli una sorgente in MyNotes' if len(candidates) > 1 else 'Scegli la sorgente audio della lezione prima di preparare gli appunti')
+        raise capture.CaptureError('Questa lezione ha più di una registrazione: scegli quale usare.' if len(candidates) > 1 else 'Scegli la sorgente audio della lezione prima di preparare gli appunti')
     if len(matches)>1:
-        raise capture.CaptureError('More than one recording identifies this lecture')
+        raise capture.CaptureError('Questa lezione ha più di una registrazione: scegli quale usare.')
     return matches[0] if matches else None
 
 
@@ -290,5 +290,5 @@ def validated_transcript(workspace, recording):
     if (saved.get('status')!='COMPLETED' or validate_transcript(saved,saved.get('audio_duration_seconds'))
         or saved.get('segments_sha256')!=segments_digest(saved.get('segments'))
         or saved.get('audio_sha256')!=file_sha256(Path(recording['path']))):
-        raise capture.CaptureError('Existing transcript does not match this audio or failed validation')
+        raise capture.CaptureError('La trascrizione salvata non corrisponde a questo audio: trascrivilo di nuovo.')
     return path,saved

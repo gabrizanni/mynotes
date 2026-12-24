@@ -109,7 +109,7 @@ def test_invalid_event_rejected(store, raw):
 
 def test_dst_offset_and_ambiguous_local_time(store):
     raw = event(start="2026-10-25T02:30:00", end="2026-10-25T03:30:00", timezone="Europe/Rome")
-    with pytest.raises(capture.CaptureError, match="Ambiguous"):
+    with pytest.raises(capture.CaptureError, match="cambio dell’ora"):
         capture.import_schedule(store, [raw])
     capture.import_schedule(store, [event(start="2026-10-25T02:30:00+02:00", end="2026-10-25T03:30:00+01:00")])
     assert store.schedule()["events"][0]["startsAt"] == "2026-10-25T00:30:00Z"

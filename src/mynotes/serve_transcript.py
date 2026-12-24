@@ -156,7 +156,7 @@ def transcript(workspace: str, params: dict) -> dict[str, Any]:
             raise RpcError(INVALID_PARAMS, "recordingId is too long")
         paths = recording_candidates(_library(workspace), recording_id)
         if paths is None:
-            raise RpcError(NOT_FOUND, "Recording not found", {"recordingId": recording_id})
+            raise RpcError(NOT_FOUND, "Questa registrazione non c’è più: aggiorna l’elenco.", {"recordingId": recording_id})
         subject = {"recordingId": recording_id}
     else:
         lecture, code, number = _lecture(params["lectureId"])
@@ -171,4 +171,4 @@ def transcript(workspace: str, params: dict) -> dict[str, Any]:
             return read_text(path, limit)
         except OSError:
             continue  # Moved or unreadable since the library listed it: try the next record.
-    raise RpcError(NOT_FOUND, "No transcript yet", subject)
+    raise RpcError(NOT_FOUND, "Questa lezione non ha ancora una trascrizione.", subject)

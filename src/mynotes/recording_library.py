@@ -21,6 +21,7 @@ import shutil
 import sys
 import tempfile
 
+from .refusals import said
 from .utils import atomic_json_write, file_sha256
 
 
@@ -332,7 +333,7 @@ def _move_original(source, destination, digest):
             finally:
                 temporary.unlink(missing_ok=True)
     if file_sha256(destination) != digest or (source.exists() and file_sha256(source) != digest):
-        raise ValueError('Audio modificato: spostamento sospeso, originali conservati')
+        raise ValueError('L’audio è cambiato mentre lo spostavo: è rimasto dov’era. Riprova quando non lo usa nessun altro programma.')
     if source != destination:
         source.unlink(missing_ok=True)
 
@@ -427,9 +428,9 @@ def finish(ws, item, manifest_path):
         scan(ws, persist=True)
         return {'current_audio_path': current['path'], 'export_text': str(target), 'archive_status': 'COMPLETED'}
     except (OSError, ValueError, KeyError) as e:
-        current.update(archive_status='PENDING', archive_error=str(e))
+        current.update(archive_status='PENDING', archive_error=said(e))
         save(ws, current)
-        return {'archive_status': 'PENDING', 'archive_error': str(e), 'current_audio_path': current['path'], **({'export_text': current['export_text']} if current.get('export_text') and Path(current['export_text']).is_file() else {})}
+        return {'archive_status': 'PENDING', 'archive_error': said(e), 'current_audio_path': current['path'], **({'export_text': current['export_text']} if current.get('export_text') and Path(current['export_text']).is_file() else {})}
 
 
 def finish_audio(ws, audio, manifest_path):
@@ -456,7 +457,7 @@ def set_folder(ws, path):
             raise ValueError('Attendi la fine della trascrizione prima di cambiare cartella')
     path = Path(path).expanduser().resolve()
     if path == ws.root or path.is_relative_to(ws.root):
-        raise ValueError('Scegli una cartella utente esterna al workspace privato')
+        raise ValueError('Questa cartella è di MyNotes: scegline una tua, per esempio in Documenti.')
     _writable(path)
     old_folder = folder(ws)
     try:
@@ -490,7 +491,7 @@ def set_folder(ws, path):
         source = Path(item['path']); digest = file_sha256(source)
         destination = path / source.name
         if destination.exists(): destination = path / (source.stem + '-' + item['id'] + source.suffix)
-        if destination.exists(): raise ValueError('Destinazione occupata; audio e backup conservati')
+        if destination.exists(): raise ValueError('Nella cartella c’è già un altro audio con questo nome: rinominane uno, poi riprova. Non ho cancellato nulla.')
         item.update(pending_destination=str(destination), move_source=str(source), move_sha256=digest)
         save(ws, item)
         _move_original(source, destination, digest)

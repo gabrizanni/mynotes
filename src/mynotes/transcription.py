@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .asr import ASRError, ASRBusyError, transcribe_audio
 from .ingestion import discover_recordings, hydrate, recording_for_lecture, settle
+from .refusals import said
 from .sourcepack import transcription_course_context
 from .utils import atomic_json_write
 from .workflow import _generation_lock, parse_lecture_id, WorkflowError
@@ -48,12 +49,12 @@ def transcription_status(workspace: Workspace, lecture_id: str | None = None, *,
     except FileNotFoundError:
         return {"lecture_id": identity, **({"recording_id": recording_id} if recording_id else {}), "status": item["transcription_status"] if recording_id else "NOT_STARTED"}
     except (OSError, ValueError):
-        return {"lecture_id": identity, **({"recording_id": recording_id} if recording_id else {}), "status": "NEEDS_REVIEW", "error": "Unreadable transcription checkpoint"}
+        return {"lecture_id": identity, **({"recording_id": recording_id} if recording_id else {}), "status": "NEEDS_REVIEW", "error": "Non riesco a leggere a che punto era questa trascrizione: avviala di nuovo."}
     if state.get("status") == "RUNNING":
         try:
             probe_process(int(state["pid"]))
         except (ProcessLookupError, ValueError, KeyError, TypeError):
-            state = {**state, "status": "INTERRUPTED", "error": "Transcription process no longer exists"}
+            state = {**state, "status": "INTERRUPTED", "error": "La trascrizione è stata interrotta prima della fine: avviala di nuovo."}
         except PermissionError:
             pass
     return {**state, **({"recording_id": recording_id} if recording_id else {})}
@@ -78,15 +79,15 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                 audio = recording_for_lecture(inventory, lecture_id)
                 if audio is None:
                     reasons = "; ".join(item.get("reason", item.get("status", "")) for item in inventory)
-                    raise ASRError(f"AUDIO_UNAVAILABLE: no unambiguous stable audio for {lecture_id}. {reasons}")
+                    raise ASRError(f"AUDIO_UNAVAILABLE: Non trovo un audio da trascrivere per questa lezione. {reasons}".strip())
             else:
                 audio = Path(audio).expanduser()
                 if not audio.is_file():
-                    raise ASRError(f"AUDIO_UNAVAILABLE: File audio non trovato: {audio}")
+                    raise ASRError(f"AUDIO_UNAVAILABLE: File audio non trovato: «{audio.name}». Rimettilo dov’era, oppure sceglilo di nuovo.")
                 try:
                     settle([audio], int(configuration["ingestion"]["stable_seconds"]))
                 except (OSError, ValueError) as error:
-                    raise ASRError(f"AUDIO_UNAVAILABLE: {error}") from error
+                    raise ASRError(f"AUDIO_UNAVAILABLE: {said(error)}") from error
                 hydrate(audio)
             from .transcription_queue import profile
             course = profile(workspace, {'course_code': parse_lecture_id(lecture_id)[0], 'lecture_id': lecture_id, 'title': lecture_id})
@@ -111,12 +112,12 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                     "transcript_text": str(directory / "transcript.txt"),
                     "segments": len(manifest["segments"]), "audio_duration_seconds": manifest.get("audio_duration_seconds")}
     except WorkflowError as error:
-        raise ASRBusyError(f"BUSY: {error}", transcription_status(workspace, lecture_id)) from error
+        raise ASRBusyError(f"BUSY: {said(error)}", transcription_status(workspace, lecture_id)) from error
     except BaseException as error:
         if preparation_state is not None:
             current = transcription_status(workspace, lecture_id)
             if current.get("phase") == "preparing_context":
-                preparation_state.update(status="BUSY" if isinstance(error, ASRBusyError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED", phase="stopped", updated_at=time.time(), error=str(error))
+                preparation_state.update(status="BUSY" if isinstance(error, ASRBusyError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED", phase="stopped", updated_at=time.time(), error=said(error) if isinstance(error, Exception) else str(error))
                 atomic_json_write(workspace.runs_dir / lecture_id / "asr" / "status.json", preparation_state)
         raise
 

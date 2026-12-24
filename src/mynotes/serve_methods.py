@@ -460,11 +460,10 @@ def cli_result(invocation: Invocation) -> dict:
     if invocation.exit_code == 0:
         return {"exitCode": 0, "data": None, "text": invocation.stdout}
     failure = next((line for line in reversed(invocation.stdout.splitlines()) if line.startswith("mynotes: ")), None)
-    code = shown(invocation.stderr).get("code")
     # Without its own last words the command crashed or was refused by the parser: what it printed is for the log.
     raise RpcError(COMMAND_FAILED, failure[len("mynotes: "):] if failure else UNEXPECTED,
                    {"exitCode": invocation.exit_code, "stdout": invocation.stdout, "stderr": invocation.stderr,
-                    **({"code": code} if code else {})})
+                    "code": shown(invocation.stderr).get("code") or ("REFUSED" if failure else "UNEXPECTED")})
 
 
 _NOT_JSON = object()

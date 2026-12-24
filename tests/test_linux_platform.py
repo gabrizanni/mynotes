@@ -163,7 +163,8 @@ def test_linux_cli_runs_speech_setup_commands(home, monkeypatch, tmp_path, capsy
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     assert main(["verify-transcription", "--workspace", str(tmp_path / "workspace"), "--json"]) == 2
-    assert "docs/LINUX.md" in capsys.readouterr().out
+    said = capsys.readouterr()
+    assert "Impostazioni" in said.out and "docs/LINUX.md" in said.err
     monkeypatch.setattr(windows_speech, "install_default_model", lambda: tmp_path / "ggml-large-v3-turbo.bin")
     assert main(["install-speech-model", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "INSTALLED"
@@ -172,7 +173,7 @@ def test_linux_cli_runs_speech_setup_commands(home, monkeypatch, tmp_path, capsy
 def test_macos_cli_still_rejects_speech_setup_commands(monkeypatch, capsys):
     monkeypatch.setattr(sys, "platform", "darwin")
     assert main(["install-speech-model"]) == 2
-    assert capsys.readouterr().out.strip() == "mynotes: This local speech setup command is available on Windows."
+    assert capsys.readouterr().out.strip() == "mynotes: Questo comando serve solo su Windows."
 
 
 def test_audio_probe_accepts_decodable_audio_only(tmp_path):

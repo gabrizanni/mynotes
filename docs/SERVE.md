@@ -84,14 +84,14 @@ Two windows, the CLI or the assistant can edit the same settings. Read, change
 and save with the revision you read; a stale save is refused and writes
 nothing.
 
-| Save | Revision to send as `expectedRevision` | Where to read it | Refused with |
+| Save | Revision to send as `expectedRevision` | Where to read it | Refused with `data.code` |
 | --- | --- | --- | --- |
-| `course.edit` | optional | `config.get` (or the `config` topic): `data.courseRevisions[CODE]` | `COURSE_CONFLICT: ...` |
-| `memory.update`, `memory.reset` | required | `memory.show`: `data.revision` | `MEMORY_CONFLICT: ...` |
-| `preferences.saveModels` | required | `preferences.get`: `data.revision` | `CONFIGURATION_CONFLICT: ...` |
+| `course.edit` | optional | `config.get` (or the `config` topic): `data.courseRevisions[CODE]` | `COURSE_CONFLICT` |
+| `memory.update`, `memory.reset` | required | `memory.show`: `data.revision` | `MEMORY_CONFLICT` |
+| `preferences.saveModels` | required | `preferences.get`: `data.revision` | `CONFIGURATION_CONFLICT` |
 
-A refusal is error `-32001` whose `message` starts with the word above. Keep
-what the user typed, read again, apply it again and save.
+A refusal is error `-32001` with that `data.code`. Keep what the user typed,
+read again, apply it again and save.
 
 `course.edit` merges: top-level fields of `course` replace the saved ones,
 objects such as `style` and `folders` are merged key by key, and new
@@ -119,7 +119,7 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 | -32601 | Unknown method | — |
 | -32602 | Invalid parameters: unknown, missing, wrong type or choice, or a positional or `object<string>` value that starts with `-` | sometimes `topics` |
 | -32603 | Internal server error; `message` is a sentence for the student, the traceback is in the log (stderr) | `{exitCode, code?, detail?}` |
-| -32001 | The command failed; `message` is a sentence for the student | `{exitCode, code?, detail?, stdout?, stderr?}` |
+| -32001 | The command failed; `message` is a sentence for the student | `{exitCode, code, detail?, stdout?, stderr?}` |
 | -32002 | BUSY: exit 3 with `status: BUSY` | `{exitCode, data}` |
 | -32003 | NEEDS_REVIEW: exit 4 with `status: NEEDS_REVIEW` | `{exitCode, data}` |
 | -32004 | Unknown job id | — |
@@ -135,8 +135,9 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 `message` is always one sentence in Italian: what happened, what is safe, what
 to do. Show it as it is. When an app has something to offer, it reads
 `error.data.code`, never the words; the technical detail is for the log only.
+Every `-32001` has a code.
 A command prints the same record as one line of JSON on stderr,
-`{"code"?, "message", "detail"?}`, when its output is not a terminal.
+`{"code", "message", "detail"?}`, when its output is not a terminal.
 
 | `data.code` | What happened | What an app can offer |
 | --- | --- | --- |
@@ -146,9 +147,22 @@ A command prints the same record as one line of JSON on stderr,
 | `SETTINGS_UNREADABLE` | The computer does not let MyNotes read them | Try again |
 | `WORKSPACE_GONE` | A workspace that was in use is not there | Try again, or `workspace.create` after a confirmation |
 | `WORKSPACE_UNREACHABLE` | It is on a disk or a cloud that is not connected | Try again |
+| `COURSE_NOT_FOUND` | The course was removed | Read the courses again |
+| `AGENT_NOT_CHOSEN` | No agent was chosen: `notes.plan` says it before anything else | The settings of the agent |
+| `ENGINE_MISSING` | The program that transcribes, or its model, is not complete on this computer | Install or repair the components |
+| `WORD_CHANGED` | The course Word is not the one of the last update | Undo and restore are refused; nothing was written |
+| `NOTHING_TO_UNDO`, `BACKUP_GONE` | There is no update to undo; the saved copy is missing or damaged | Read the history again |
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
 | `LESSON_REMOVED` | The lesson was removed from the list | `library.editLesson` with `restore` |
+| `DISK_FULL`, `NO_PERMISSION`, `FILE_GONE` | No space left; a file or folder that cannot be read or written; a file of the student that was moved | `message` says which: try again |
+| `SAVING_ELSEWHERE` | Another window is saving | Try again |
+| `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |
+| `JOB_INTERRUPTED` | The job was killed, or the computer restarted | Try again |
+| `UNEXPECTED` | An error nobody foresaw: `message` is general, `detail` says the rest to the log | Try again |
+| `REFUSED` | Anything else | `message` says it all |
+
+An error that starts in the agent has a code of the table of stopped jobs (`offline`, `quota_exhausted`…).
 
 With a `SETTINGS_` or `WORKSPACE_` code every method that needs the workspace
 answers the same error and nothing is written. `doctor.get` still answers: the same `code` is in

@@ -86,7 +86,7 @@ def _transcript_boundary(workspace, lectures):
             or row.get('coverage_warning') or row.get('coverage_warnings')) for row in descriptors)
         if partial:
             return usable, warnings + [{'lecture_id': lecture, 'code': 'PARTIAL_TRANSCRIPT',
-                                       'message': 'Source metadata declares incomplete coverage; stop before this lesson.'}]
+                                       'message': 'La registrazione di questa lezione è incompleta: mi fermo alla precedente.'}]
         usable.append(lecture)
     return usable, warnings
 

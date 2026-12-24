@@ -3,53 +3,91 @@ from __future__ import annotations
 
 import errno
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
+DENIED = {errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY}
 PROGRAM_FILES = {'.json', '.sqlite3', '.lock', '.tmp', '.pid'}
 UNEXPECTED = ('MyNotes si è fermato per un errore imprevisto. Quello che era già salvato è intatto: riprova. '
               'Se succede di nuovo, chiudi e riapri MyNotes.')
+# In Italian it is for the student; in English, or with the words of a program, it is a check for who develops MyNotes.
+ITALIAN = re.compile(r"\b(?:il|lo|la|le|gli|un|una|di|del|dello|della|dei|degli|delle|dal|dalla|al|alla|ai|agli|alle|nel|nella|nei|sul|sulla|che|non(?!-)|è|"
+                     r"sono|già|più|da|con|se|si|ancora|prima|dopo|puoi|questo|questa|questi|nessun|nessuna|scegli|riprova|hai|ha)\b|\b(?:l|un|d|c|dell|all|nell|dall|sull|quest)’", re.I)
+TECHNICAL = re.compile(r"Traceback|Errno|\b\w+(?:Error|Exception)\b|\bJSON\b|0x[0-9a-f]{4}|(?:^|\s)--[a-z]")
+CODE = re.compile(r"([A-Z][A-Z_]{3,}): (?=\S)")
+NO_AGENT = 'AGENT_NOT_CHOSEN: Non hai ancora scelto l’agente che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova. Le lezioni sono al loro posto.'
 DAMAGED = 'Un file di lavoro di MyNotes è rovinato, forse per una copia o una sincronizzazione interrotta. I tuoi Word non sono stati toccati.'
 
 
 class Refusal(ValueError):
-    """The message says what happened, that nothing was lost and what to do. The code never changes with the wording."""
+    """The message says what happened, that nothing was lost and what to do. The code never changes with the wording.
+
+    An error of another class can start with the code instead: `ASRError('ENGINE_MISSING: Il motore…')`.
+    """
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
 
 
-def said(error: BaseException) -> str:
-    """The sentence for the student. MyNotes' own errors speak for themselves; those of Python and of the computer do not."""
+def no_course(code: str) -> str:
+    return f'COURSE_NOT_FOUND: Non trovo il corso «{code}»: forse è stato tolto. Aggiungilo di nuovo con lo stesso nome e ritrovi le sue lezioni.'
+
+
+def for_students(text: str) -> bool:
+    return bool(ITALIAN.search(text)) and not TECHNICAL.search(text)
+
+
+def told(error: BaseException) -> tuple[str, str]:
+    """The code for the apps and the sentence for the student. MyNotes' own errors in Italian speak for themselves, the others are for the log.
+
+    An error class can have `in_plain_words`: what to say in place of its English.
+    """
     chain = [error]
     while (chain[-1].__cause__ or chain[-1].__context__) and len(chain) < 10:
         chain.append(chain[-1].__cause__ or chain[-1].__context__)
     if any(isinstance(link, OSError) and link.errno in {errno.ENOSPC, errno.EDQUOT} for link in chain):
-        return 'Lo spazio sul disco è finito: libera spazio. Quello che era già salvato è intatto: poi riprova.'
-    if isinstance(error, OSError):
+        return 'DISK_FULL', 'Lo spazio sul disco è finito: libera spazio. Quello che era già salvato è intatto: poi riprova.'
+    if isinstance(error, OSError) and error.errno:
         path = Path(str(error.filename)) if error.filename else None
-        if error.errno in {errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY} and path:
-            return (f'Non posso scrivere o leggere in «{path.parent}»: se il file è aperto in un altro programma chiudilo, '
-                    'altrimenti controlla i permessi della cartella.')
+        if error.errno in DENIED and path:
+            return 'NO_PERMISSION', (f'Non posso scrivere o leggere in «{path.parent}»: se il file è aperto in un altro programma chiudilo, '
+                                     'altrimenti controlla i permessi della cartella.')
         if error.errno == errno.ENOENT and path and path.suffix.casefold() not in PROGRAM_FILES:
-            return f'Non trovo «{path.name}»: forse è stato spostato, rinominato o cancellato. Rimettilo dov’era, oppure sceglilo di nuovo.'
-        return UNEXPECTED if error.errno or not str(error) else str(error)
+            return 'FILE_GONE', f'Non trovo «{path.name}»: forse è stato spostato, rinominato o cancellato. Rimettilo dov’era, oppure sceglilo di nuovo.'
+        return 'UNEXPECTED', UNEXPECTED
     if isinstance(error, sqlite3.OperationalError) and 'locked' in str(error):
-        return 'Un’altra finestra di MyNotes sta salvando: riprova tra qualche secondo.'
+        return 'SAVING_ELSEWHERE', 'Un’altra finestra di MyNotes sta salvando: riprova tra qualche secondo.'
     if isinstance(error, (json.JSONDecodeError, UnicodeError, sqlite3.DatabaseError)):
-        return DAMAGED
-    # Python's own errors carry a word of the program, never a sentence.
-    return str(error) if isinstance(error, (ValueError, RuntimeError)) and str(error) else UNEXPECTED
+        return 'FILE_DAMAGED', DAMAGED
+    code, text = getattr(error, 'code', None), str(error)
+    if prefix := CODE.match(text):
+        code, text = prefix[1], text[prefix.end():]
+        text = text[0].upper() + text[1:]
+    code = code if isinstance(code, str) else 'REFUSED'
+    if for_students(text):
+        return code, text
+    from .providers import ProviderError
+    if isinstance(error, ProviderError):
+        from .notes_outcome import CAUSES, cause
+        return cause(error), CAUSES[cause(error)]
+    if words := getattr(error, 'in_plain_words', None):
+        return code, words
+    return 'UNEXPECTED', UNEXPECTED
+
+
+def said(error: BaseException) -> str:
+    return told(error)[1]
 
 
 def record(error: BaseException) -> dict:
     """The sentence and the code for the apps, the technical words for the log."""
-    code, message = getattr(error, 'code', None), said(error)
+    code, message = told(error)
     cause = error.__cause__ or error
     detail = f'{type(cause).__name__}: {cause}'
-    return {**({'code': code} if isinstance(code, str) else {}), 'message': message, **({'detail': detail} if message not in detail else {})}
+    return {'code': code, 'message': message, **({'detail': detail} if message not in detail else {})}
 
 
 def show(error: BaseException) -> None:

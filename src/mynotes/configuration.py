@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable
 
 from . import file_lock
 from .platform_paths import is_linux
-from .refusals import Refusal
+from .refusals import Refusal, no_course
 from .resources import default_configuration
 from .utils import atomic_json_write, iso_utc, now_compact_utc, set_aside
 
@@ -173,13 +173,13 @@ def normalize_style_profile(value: dict[str, Any], *, partial: bool = False) -> 
     if "question_count" in result and (
         type(result["question_count"]) is not int or not 1 <= result["question_count"] <= 5
     ):
-        raise ConfigurationError("Style question_count must be an integer between 1 and 5")
+        raise ConfigurationError("Le domande di ripasso possono essere da 1 a 5.")
     if "recap" in result and type(result["recap"]) is not bool:
         raise ConfigurationError("Style recap must be true or false")
     if "image_limit" in result and result["image_limit"] is not None and (
         type(result["image_limit"]) is not int or result["image_limit"] < 0
     ):
-        raise ConfigurationError("Style image_limit must be a non-negative integer or null")
+        raise ConfigurationError("Il numero massimo di immagini deve essere zero o più.")
     return result
 
 
@@ -192,7 +192,7 @@ def effective_style(configuration: dict[str, Any], course_code: str | None = Non
         code = course_code.upper()
         course = next((item for item in configuration.get("courses", []) if item["code"] == code), None)
         if course is None:
-            raise ConfigurationError(f"Course not found: {code}")
+            raise ConfigurationError(no_course(code))
         overrides = {key: value for key, value in course.get("style", {}).items()
                      if key in EDITABLE_STYLE_FIELDS or key in {"question_count", "recap", "image_limit"}}
         profile.update(normalize_style_profile(overrides, partial=True))
@@ -210,10 +210,10 @@ def normalize_course(value: dict[str, Any]) -> dict[str, Any]:
             course[key] = item
     course["code"] = str(course["code"]).upper().strip()
     if not COURSE_CODE_RE.fullmatch(course["code"]):
-        raise ConfigurationError("Course code must contain only uppercase letters and numbers")
+        raise ConfigurationError("La sigla del corso può avere solo lettere maiuscole e numeri, senza spazi.")
     course["name"] = str(course["name"]).strip()
     if not course["name"]:
-        raise ConfigurationError("Course name is required")
+        raise ConfigurationError("Dai un nome al corso.")
     if not isinstance(course["context"], str):
         raise ConfigurationError("Course context must be text")
     if course["context_setup"] not in {"not_requested", "pending", "deferred", "complete"}:
@@ -256,7 +256,7 @@ def normalize_course(value: dict[str, Any]) -> dict[str, Any]:
         else:
             file_settings[role] = ""
     if file_settings["personal_notes"] and file_settings["personal_notes"] == file_settings["handout"]:
-        raise ConfigurationError("Personal notebook and final handout must be different files")
+        raise ConfigurationError("Il quaderno personale e il Word del corso devono essere due file diversi: scegline un altro per uno dei due.")
     if type(course.get("files_explained")) is not bool:
         raise ConfigurationError("Course files_explained must be boolean")
     if not isinstance(course.get("publication"), dict) or course["publication"].get("mode") not in {"automatic", "review"}:
@@ -456,11 +456,11 @@ def validate_configuration(raw: dict[str, Any]) -> dict[str, Any]:
     normalized_courses = [normalize_course(course) for course in courses]
     codes = [course["code"] for course in normalized_courses]
     if len(codes) != len(set(codes)):
-        raise ConfigurationError("Course codes must be unique")
+        raise ConfigurationError("Un altro corso usa già questa sigla: scegline un’altra.")
     names = [course["code"].casefold() for course in normalized_courses]
     names.extend(alias.casefold() for course in normalized_courses for alias in course["aliases"])
     if len(names) != len(set(names)):
-        raise ConfigurationError("Course aliases must not collide with any code or alias")
+        raise ConfigurationError("Un altro corso usa già questa sigla o questo soprannome: scegline un altro.")
     configuration["courses"] = normalized_courses
     return configuration
 
@@ -485,7 +485,7 @@ def merge_group_answers(configuration: dict[str, Any], group: str, answers: dict
                 raise ConfigurationError("Course style code must be text")
             target = next((item for item in updated["courses"] if item["code"] == code.upper()), None)
             if target is None:
-                raise ConfigurationError(f"Course not found: {code}")
+                raise ConfigurationError(no_course(code))
             target["style"].update(normalize_style_profile(patch, partial=True))
     else:
         updated[group].update(answers)
@@ -581,7 +581,7 @@ class ConfigurationStore:
             try:
                 current = self.load()
                 if expected_configuration is not None and current != expected_configuration:
-                    raise ConfigurationError("CONFIGURATION_CONFLICT: settings changed; reread before saving")
+                    raise ConfigurationError("CONFIGURATION_CONFLICT: Le impostazioni sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.")
                 edited = transform(copy.deepcopy(current))
                 normalized = self._resolve_relative_paths(validate_configuration(edited))
                 if normalized != current:
@@ -620,7 +620,7 @@ class ConfigurationStore:
     def restore(self, name: str) -> dict[str, Any]:
         candidate = self.history_dir / Path(name).name
         if candidate.parent != self.history_dir or not candidate.is_file():
-            raise ConfigurationError("Configuration history entry not found")
+            raise ConfigurationError("Non trovo questa copia delle impostazioni: scegline un’altra dall’elenco.")
         self._set_unusable_aside()
         with candidate.open(encoding="utf-8") as handle:
             return self.save(json.load(handle))

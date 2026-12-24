@@ -365,7 +365,7 @@ class JobManager:
             record.update(finishedAt=time.time(), exitCode=code)
             if code is None or not record.get("cancelRequested") and not job.sibling(".exit").exists():
                 record["state"] = "INTERRUPTED"  # Every job writes its exit file last: this one was killed.
-                record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire."}
+                record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire: quello che era già salvato è intatto. Riprova.", "data": {"code": "JOB_INTERRUPTED"}}
             else:
                 try:
                     record["result"] = cli_result(Invocation(code, stdout, stderr))

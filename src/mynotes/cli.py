@@ -121,7 +121,7 @@ def _prompt_style_profile(current: dict[str, Any], *, changed_only: bool = False
             try:
                 value: Any = int(raw)
             except ValueError as error:
-                raise ConfigurationError("Maximum study questions must be 1 to 5") from error
+                raise ConfigurationError("Le domande di ripasso possono essere da 1 a 5.") from error
         elif key == "recap":
             if raw.casefold() not in {"yes", "y", "no", "n", "si", "sì"}:
                 raise ConfigurationError("Recap must be yes or no")
@@ -198,7 +198,7 @@ def _apply_instruction(configuration: dict[str, Any], instruction: str, course_c
     """Persist only clearly persistent preferences; lesson requests stay scoped."""
     normalized = instruction.strip()
     if not normalized:
-        raise ConfigurationError("Instruction cannot be empty")
+        raise ConfigurationError("Scrivi l’istruzione prima di salvarla.")
     lower = normalized.casefold()
     if "questa lezione" in lower or "this lesson" in lower:
         return configuration, "Saved nowhere: this is a lesson-scoped instruction for a future run."
@@ -675,10 +675,10 @@ def _course(arguments: argparse.Namespace) -> int:
             code = arguments.code.upper()
             positions = [i for i, item in enumerate(current["courses"]) if item["code"] == code]
             if not positions:
-                raise ConfigurationError(f"Course not found: {code}")
+                raise ConfigurationError(refusals.no_course(code))
             before = current["courses"][positions[0]]
             if revision is not None and fingerprint(before) != revision:
-                raise ConfigurationError("COURSE_CONFLICT: this course changed; reread it before saving")
+                raise ConfigurationError("COURSE_CONFLICT: Questo corso è cambiato in un’altra finestra. Riaprilo e ripeti la modifica: non ho salvato nulla.")
             current["courses"][positions[0]] = merge_course(before, course)
             edited["position"] = positions[0]
         return current
@@ -876,15 +876,15 @@ def _transcription(arguments: argparse.Namespace) -> int:
                                        audio=Path(arguments.audio).expanduser() if arguments.audio else None,
                                        progress=True)
     except ASRBusyError as error:
-        result = {"status": "BUSY", **identity, "message": str(error), "current": getattr(error, "state", {})}
+        result = {"status": "BUSY", **identity, "message": refusals.said(error), "current": getattr(error, "state", {})}
         print(json.dumps(result, ensure_ascii=False))
         return 3
     except ASRReviewError as error:
-        result = {"status": "NEEDS_REVIEW", **identity, "message": str(error), "issues": getattr(error, "issues", []), "raw_path": str(getattr(error, "path", ""))}
+        result = {"status": "NEEDS_REVIEW", **identity, "message": refusals.said(error), "issues": getattr(error, "issues", []), "raw_path": str(getattr(error, "path", ""))}
         print(json.dumps(result, ensure_ascii=False))
         return 4
     except (ASRError, ConfigurationError, *_deferred_errors("SourcePackError"), IngestionError, WorkflowError, OSError, ValueError) as error:
-        result = {"status": "FAILED", **identity, "message": str(error)}
+        result = {"status": "FAILED", **identity, **refusals.record(error)}
         print(json.dumps(result, ensure_ascii=False))
         return 2
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
@@ -924,10 +924,10 @@ def _lesson_numbers(value: str) -> list[int]:
     for part in value.split(","):
         match = re.fullmatch(r"\s*(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s*", part)
         if not match:
-            raise WorkflowError("Use lesson numbers such as 1-6 or 1,3-5")
+            raise WorkflowError("Scrivi i numeri delle lezioni così: 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
         if not 1 <= start <= end <= 99:
-            raise WorkflowError("Lesson ranges must be increasing and within 1-99")
+            raise WorkflowError("Scrivi i numeri delle lezioni dal più piccolo al più grande, da 1 a 99: per esempio 1-6.")
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 
@@ -1352,8 +1352,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if arguments.command in {"install-speech-model", "verify-transcription"}:
             from .platform_paths import is_linux
             if os.name != "nt" and not is_linux():
-                raise ValueError("This local speech setup command is available on Windows.")
-            from .asr import default_engines
+                raise ValueError("Questo comando serve solo su Windows.")
+            from .asr import ENGINE_MISSING, default_engines
             from .windows_speech import install_default_model, verify_transcription
             if arguments.command == "install-speech-model":
                 model = install_default_model()
@@ -1363,8 +1363,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 workspace = _workspace(arguments)
                 engine = default_engines(workspace, {"primary_engine": "whispercpp"}).get("whispercpp")
                 if not engine:
-                    repair = "Install whisper-cli as described in docs/LINUX.md." if is_linux() else "Repair the Windows installation."
-                    raise ValueError("The native Whisper.cpp runtime is missing. " + repair)
+                    raise ValueError(ENGINE_MISSING) from LookupError("whisper-cli: see docs/LINUX.md" if is_linux() else "whisper-cli.exe")
                 proof = verify_transcription(engine.executable, engine.model_dir,
                                              audio=arguments.audio, language=arguments.language)
                 report = {"status": "VERIFIED", **proof}
@@ -1383,7 +1382,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Onboarding paused. Saved groups can be resumed with mynotes configure.")
         return 1
     except ASRBusyError as error:
-        print(json.dumps({"status": "BUSY", "message": str(error), "current": error.state}, ensure_ascii=False))
+        print(json.dumps({"status": "BUSY", "message": refusals.said(error), "current": error.state}, ensure_ascii=False))
         return 3
     except (ConfigurationError, WorkflowError, ProviderError, *_deferred_errors("PublicationError"), ChatError, MigrationError, IntegrationError, IngestionError, ASRError, *_deferred_errors("ExtractionError", "SourcePackError"), OSError, ValueError) as error:
         refusals.show(error)

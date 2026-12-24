@@ -20,7 +20,7 @@ from typing import Any, BinaryIO
 
 from . import __version__
 from . import cli_invoke
-from .refusals import Refusal
+from .refusals import Refusal, said
 from .serve_methods import (BY_NAME, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, METHODS,
                             PARSE_ERROR, PROTOCOL, PROTOCOL_MISMATCH, REQUEST_CANCELLED, SHUTTING_DOWN, RpcError,
                             build_argv, cli_result, describe, lane, refused, remove, validate)
@@ -312,7 +312,7 @@ class Server:
             try:
                 state = agent_check(Workspace.from_value(self.workspace), provider)
             except Exception as error:
-                state = {"status": "unverified", "error": str(error)}
+                state = {"status": "unverified", "error": said(error)}
             if state.get("status") != previous:
                 previous = state.get("status")
                 self.notify("provider.authChanged", {"provider": provider, "jobId": job_id, "status": state})

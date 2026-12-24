@@ -250,7 +250,7 @@ def test_doctor_provider_override_does_not_change_saved_selection(tmp_path, monk
     observed = []
     def check(provider):
         observed.append(provider)
-        return {"status": "ready", "provider": provider, "action": "Open the chat."}
+        return {"status": "ready", "provider": provider, "action": "Tutto pronto."}
     monkeypatch.setattr("mynotes.onboarding.provider_check", check)
     assert main(["doctor", "--json", "--workspace", str(workspace.root), "--provider", "claude"]) == 1
     report = json.loads(capsys.readouterr().out)

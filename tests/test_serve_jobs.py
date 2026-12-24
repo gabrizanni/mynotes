@@ -124,7 +124,7 @@ def test_job_that_ended_while_no_server_watched_is_finalized(setup, tmp_path):
     try:
         job = second.call("job.get", {"jobId": job_id})
         assert job["state"] == "COMPLETED" and job["exitCode"] == 0
-        assert job["result"] == {"exitCode": 0, "data": {"provider": "claude", "status": "ready", "message": "Signed in to claude."}}
+        assert job["result"] == {"exitCode": 0, "data": {"provider": "claude", "status": "ready", "message": "Hai effettuato l’accesso a claude."}}
     finally:
         second.close()
 

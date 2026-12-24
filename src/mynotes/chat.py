@@ -12,12 +12,17 @@ from typing import Any
 
 from .provider_limits import CommandSizeError, validate_command_size
 from .provider_process import run_windows_job
+from .refusals import NO_AGENT
 from .workspace import Workspace
 from .providers import PROVIDER_INSTALL_URLS, RequestedModel, provider_environment, provider_executable, provider_override_flags
 
 
 class ChatError(RuntimeError):
     pass
+
+
+def not_installed(provider: str) -> str:
+    return f"{provider} non è installato su questo computer: installalo da {PROVIDER_INSTALL_URLS[provider]}, accedi con il tuo account, poi riprova."
 
 
 def login_provider(provider: str, *, terminal: bool = True) -> dict[str, str]:
@@ -33,12 +38,12 @@ def login_provider(provider: str, *, terminal: bool = True) -> dict[str, str]:
     environment = provider_environment()
     executable = provider_executable(provider)
     if not executable:
-        raise ChatError(f"Install {provider}: {PROVIDER_INSTALL_URLS[provider]}")
-    by_hand = f"Open Terminal, type `{' '.join([provider, *login_arguments[provider]])}`, press Return and follow the steps"
+        raise ChatError(not_installed(provider))
+    by_hand = f"apri il Terminale, scrivi «{' '.join([provider, *login_arguments[provider]])}», premi Invio e segui i passaggi"
     if provider == "agy" and not terminal:
         # Its sign-in is its own full-screen app: it cannot even start here.
         return {"provider": provider, "status": "unverified", "reason": "terminal_required",
-                "message": f"{provider} can only sign in from a terminal window. {by_hand}, then come back to MyNotes."}
+                "message": f"Per accedere a {provider} serve il Terminale: {by_hand}, poi torna in MyNotes."}
     environment.pop("MYNOTES_WORKSPACE", None)
     # Agy starts its interactive app to authenticate. Give it an empty root.
     with tempfile.TemporaryDirectory(prefix="mynotes-login-", ignore_cleanup_errors=True) as directory:
@@ -46,9 +51,9 @@ def login_provider(provider: str, *, terminal: bool = True) -> dict[str, str]:
     from .onboarding import provider_check
     check = provider_check(provider)
     message = {
-        "ready": f"Signed in to {provider}.",
-        "login_required": f"The sign-in to {provider} was not completed. Try again. If it stops again: {by_hand}.",
-        "unverified": f"MyNotes cannot check whether {provider} is signed in. The first message in the chat will show it.",
+        "ready": f"Hai effettuato l’accesso a {provider}.",
+        "login_required": f"L’accesso a {provider} non è stato completato: riprova. Se si ferma di nuovo, {by_hand}.",
+        "unverified": f"MyNotes non può controllare l’accesso a {provider}: lo vedrai dal primo messaggio nella chat.",
     }.get(check["status"]) or check["action"]
     return {"provider": provider, "status": check["status"], "message": message}
 
@@ -60,7 +65,7 @@ def _run_interactive(provider: str, command: list[str], environment: dict[str, s
             validate_command_size(command, environment)
             return run_windows_job(command, timeout=None, env=environment, cwd=directory, console=True).returncode
         except (CommandSizeError, OSError) as error:
-            raise ChatError(f"Unable to launch {provider}: {error}") from error
+            raise ChatError(f"Non riesco ad avviare {provider}: aggiornalo o reinstallalo, poi riprova.") from error
     return subprocess.run(command, env=environment, cwd=directory, check=False, stdout=None if terminal else 2).returncode
 
 
@@ -166,18 +171,18 @@ def write_startup_data(workspace: Workspace, configuration: dict[str, Any]) -> P
 
 def launch_chat(workspace: Workspace, configuration: dict[str, Any], provider: str | None, message: str | None = None) -> int:
     if os.environ.get("MYNOTES_CHAT_ACTIVE") == "1":
-        raise ChatError("A MyNotes provider chat is already active; recursive launch is blocked")
+        raise ChatError("La chat di MyNotes è già aperta in questa finestra: continua lì.")
     from .models import resolve_role_selection
     selection = resolve_role_selection(configuration, 'chat', provider)
     selected, model, effort = (selection[key] for key in ('provider', 'model', 'effort'))
     if selected not in {"codex", "agy", "claude"}:
-        raise ChatError("Choose an agent in MyNotes Setup: codex, agy or claude")
+        raise ChatError(NO_AGENT)
     environment = provider_environment()
     executable = provider_executable(selected) if os.name == "nt" else (
         shutil.which(selected) or shutil.which(selected, path=environment["PATH"])
     )
     if not executable:
-        raise ChatError(f"Install {selected}: {PROVIDER_INSTALL_URLS[selected]}. Then reopen MyNotes Setup and click Check again.")
+        raise ChatError(not_installed(selected))
     # Instructions belong to this private workspace, never the application source.
     from .integrations import install_integration, install_shared_chat_rules
     shared_rules = install_shared_chat_rules(workspace.root)

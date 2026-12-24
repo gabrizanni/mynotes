@@ -175,7 +175,7 @@ def add_first_course(workspace: Workspace, name: str, notes_language: str | None
         recordings = str(resolve_course_directory(Path(clean_path(recordings)))) if recordings else None
     except PathLinkError as error:
         from .configuration import ConfigurationError
-        raise ConfigurationError(str(error)) from error
+        raise ConfigurationError(refusals.said(error)) from error
     workspace.initialize()
     selected = []
     def edit(settings):
@@ -227,17 +227,17 @@ def _provider_probe(command: list[str], *, timeout: float, env: dict[str, str]):
 
 def provider_check(provider: str | None) -> dict:
     if not provider:
-        return {"status": "missing", "action": "Open MyNotes setup and choose an AI agent."}
+        return {"status": "missing", "action": "Scegli l’agente che scrive gli appunti nelle Impostazioni."}
     from .providers import provider_executable, provider_environment
     executable = provider_executable(provider)
     if not executable:
-        return {"status": "missing", "provider": provider, "action": f"Install {provider}, sign in, then recheck.", "install_url": INSTALL_URLS.get(provider)}
+        return {"status": "missing", "provider": provider, "action": f"Installa {provider}, accedi con il tuo account, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
     result = {"status": "unverified", "provider": provider, "executable": executable,
-              "action": f"Open {provider} and sign in; then recheck. No paid generation was performed."}
+              "action": f"Apri {provider} e accedi con il tuo account, poi controlla di nuovo. Il controllo non costa nulla."}
     try:
         version = _provider_probe([executable, "--version"], timeout=10, env=provider_environment())
         if version.returncode:
-            return {**result, "status": "incompatible", "action": f"Update {provider} using its official installer.", "install_url": INSTALL_URLS.get(provider)}
+            return {**result, "status": "incompatible", "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
         result["version"] = (version.stdout or version.stderr).strip()[:200]
         # Help probes verify the interfaces actually used by chat/generation.
         # A successful --version alone establishes neither API compatibility nor auth.
@@ -266,7 +266,7 @@ def provider_check(provider: str | None) -> dict:
                         missing.append(flag)
         if missing:
             return {**result, "status": "incompatible", "missing_capabilities": sorted(set(missing)),
-                    "action": f"Update {provider} using its official installer, then recheck.", "install_url": INSTALL_URLS.get(provider)}
+                    "action": f"Aggiorna {provider} dal suo sito, poi controlla di nuovo.", "install_url": INSTALL_URLS.get(provider)}
         result["compatibility_verified"] = True
         command = {"codex": ["login", "status"], "claude": ["auth", "status"]}.get(provider)
         if command:
@@ -274,11 +274,11 @@ def provider_check(provider: str | None) -> dict:
             if provider == "claude":
                 payload = json.loads(auth.stdout)
                 if not isinstance(payload, dict) or type(payload.get("loggedIn")) is not bool:
-                    return {**result, "authentication_error": "Agent returned an invalid authentication status.", "action": f"Open {provider}, check sign-in, then recheck. Authentication is unverified."}
+                    return {**result, "authentication_error": "Agent returned an invalid authentication status.", "action": f"Non riesco a capire se hai fatto l’accesso: apri {provider}, controlla, poi riprova."}
                 ready = auth.returncode == 0 and payload.get("loggedIn") is True
             else:
                 ready = auth.returncode == 0 and "logged in" in (auth.stdout + auth.stderr).lower()
-            result.update(status="ready" if ready else "login_required", action="Open the chat." if ready else f"Sign in using {provider}, then recheck.")
+            result.update(status="ready" if ready else "login_required", action="Tutto pronto." if ready else f"Accedi a {provider} con il tuo account, poi controlla di nuovo.")
     except (OSError, subprocess.TimeoutExpired, ValueError):
         pass
     return result
@@ -355,24 +355,24 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
         "agent": agent_check(workspace, resolve_role_selection(settings, 'chat', provider)['provider']),
         "transcription": _check(bool(asr_executable and model_ready and asr_verified), asr_action, executable=asr_executable, model_present=model_ready, execution_verified=asr_verified),
         "word": _check(bool(soffice and word_verified), word_action, executable=soffice, execution_verified=word_verified),
-        "capture": {"status": "optional", "action": "Configure Capture, record a microphone test, listen to it and confirm audibility."},
+        "capture": {"status": "optional", "action": "Prova il microfono: registra qualche secondo, riascolta e conferma che si sente."},
     }
     if registry_error:
         for component in ("transcription", "word"):
-            checks[component].update(status="missing", execution_verified=False, registry_error=registry_error, action="Open MyNotes setup to repair its component registry. The original registry was preserved.")
+            checks[component].update(status="missing", execution_verified=False, registry_error=registry_error, action="L’elenco dei componenti installati è rovinato: apri le Impostazioni e ripara i componenti. Il file rovinato è conservato.")
     evidence = workspace.state_dir / "capture/audio-readiness.json"
     try:
         record = json.loads(evidence.read_text())
         if not isinstance(record, dict) or not isinstance(record.get("path"), str):
-            raise ValueError("Invalid Capture microphone test evidence; run and confirm a new test.")
+            raise ValueError("La prova del microfono salvata non si legge: ripetila.")
         audio = Path(record["path"])
         from .capture import capture_executable
         binary = capture_executable()
         if record.get("audible_confirmed") is True and record.get("validated") is True and audio.is_file() and record.get("sha256") == file_sha256(audio) and record.get("capture_binary_sha256") == file_sha256(binary):
-            checks["capture"] = {"status": "ready", "action": "Capture microphone test verified and audibility confirmed.", "path": str(audio)}
+            checks["capture"] = {"status": "ready", "action": "Il microfono è stato provato e si sente.", "path": str(audio)}
     except (OSError, ValueError, KeyError, TypeError) as error:
         if evidence.exists():
-            checks["capture"]["evidence_error"] = str(error)
+            checks["capture"]["evidence_error"] = refusals.said(error)
     ready = all(checks[k]["status"] == "ready" for k in ("installation", "agent", "transcription", "word"))
     return {"ready": ready, "checks": checks, "capture_optional": True, "managed_registry_error": registry_error}
 
@@ -380,7 +380,7 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
 def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -> dict:
     """Store explicit listening acknowledgement only after native audio validation."""
     if not audible:
-        raise ValueError("Listen to the microphone test before confirming audibility.")
+        raise ValueError("Ascolta la prova del microfono prima di confermare che si sente.")
     audio = audio.expanduser().resolve()
     sessions = workspace.state_dir / "capture/sessions"
     verified_session = False
@@ -393,7 +393,7 @@ def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -
         except (OSError, ValueError):
             continue
     if not verified_session:
-        raise ValueError("Select the completed microphone test from Capture status; ordinary recordings cannot confirm readiness.")
+        raise ValueError("Per confermare serve una prova del microfono finita: ripetila dalle Impostazioni.")
     if os.name == "nt" or is_linux():
         from .audio_probe import valid_audio
         audio_is_valid = valid_audio(audio)
@@ -401,7 +401,7 @@ def confirm_capture_audio(workspace: Workspace, audio: Path, *, audible: bool) -
         checked = subprocess.run(["/usr/bin/afinfo", str(audio)], capture_output=True, text=True, timeout=15)
         audio_is_valid = checked.returncode == 0 and audio.is_file() and audio.stat().st_size > 0
     if not audio_is_valid:
-        raise ValueError("Microphone test is missing or is not valid audio.")
+        raise ValueError("La prova del microfono non contiene audio: ripetila.")
     from .capture import capture_executable
     binary = capture_executable()
     evidence = {"path": str(audio), "validated": True, "audible_confirmed": True, "sha256": file_sha256(audio), "capture_binary_sha256": file_sha256(binary)}
@@ -416,7 +416,7 @@ def setup_cli(workspace: Workspace, provider: str | None = None) -> int:
     try:
         subprocess.run(["open", "-a", os.environ.get("MYNOTES_SETUP_APP", "/Applications/MyNotes.app"), "--env", f"MYNOTES_WORKSPACE={workspace.root}", "--env", f"MYNOTES_HOME={runtime_home()}", *native_env], check=True)
     except subprocess.CalledProcessError as error:
-        raise ValueError("Install MyNotes.app in Applications, then open it to complete setup.") from error
+        raise ValueError("Metti MyNotes nella cartella Applicazioni, poi aprilo per completare la preparazione.") from error
     return 0
 
 
@@ -454,7 +454,7 @@ def verify_word_renderer() -> dict:
 
     executable = find_soffice(managed_tool("soffice"))
     if not executable:
-        raise ValueError("Install LibreOffice for Word validation, then retry.")
+        raise ValueError("Per controllare il Word serve LibreOffice: installalo dalle Impostazioni, poi riprova.")
     existing = _current_word_proof(executable)
     if existing:
         return existing
@@ -468,7 +468,7 @@ def verify_word_renderer() -> dict:
         document.save(root / "check.docx")
         rendered = _render_and_validate(root / "check.docx", root / "render")
         if _word_renderer_identity(executable) != signature:
-            raise ValueError("LibreOffice changed during validation. Retry the Word check.")
+            raise ValueError("LibreOffice è stato aggiornato durante il controllo: riprova.")
     proof = {**signature, "word": True, "word_pages": len(rendered["pages"])}
     atomic_json_write(_word_proof_path(), proof)
     return proof
@@ -480,7 +480,7 @@ def _verify_linux_components(workspace: Workspace, sample: Path | None) -> dict:
     from .windows_speech import DEFAULT_MODEL, current_proof, verify_transcription
     whisper = default_engines(workspace, {"primary_engine": "whispercpp"}).get("whispercpp")
     if not whisper or not find_soffice(managed_tool("soffice")):
-        raise ValueError("Setup components are missing; retry component installation.")
+        raise ValueError("Mancano dei componenti: installali di nuovo dalle Impostazioni.")
     transcription = current_proof(whisper.executable, whisper.model_dir / f"ggml-{DEFAULT_MODEL}.bin")
     if transcription is None:
         if sample is None:
@@ -501,7 +501,7 @@ def verify_local_components(workspace: Workspace, sample: Path | None = None) ->
     tools = managed_tools()
     argmax, soffice = managed_tool("argmax"), managed_tool("soffice")
     if not argmax or not soffice or not tools.get("model_cache"):
-        raise ValueError("Setup components are missing; retry component installation.")
+        raise ValueError("Mancano dei componenti: installali di nuovo dalle Impostazioni.")
     signature = {"argmax_sha256": file_sha256(Path(argmax)), "soffice_sha256": file_sha256(Path(soffice)), "model_cache": tools["model_cache"]}
     proof = tools.get("execution_proof", {})
     if all(proof.get(k) == v for k, v in signature.items()) and proof.get("transcription") is True and proof.get("word") is True:
@@ -516,7 +516,7 @@ def verify_local_components(workspace: Workspace, sample: Path | None = None) ->
         engine = ArgmaxEngine(argmax, cache / "whisperkit", cache / "tokenizers")
         result = engine.transcribe(audio, root / "transcript", model="large-v3-v20240930_626MB", language="en", vocabulary=[], prompt="")
         if not result.segments or not any(segment.get("text", "").strip() for segment in result.segments):
-            raise ValueError("Local transcription test produced no text; retry setup.")
+            raise ValueError("La prova di trascrizione non ha dato testo: ripara i componenti dalle Impostazioni.")
         document = Document()
         document.add_heading("MyNotes setup test", 0)
         document.add_paragraph("Your local Word renderer is working.")

@@ -24,6 +24,7 @@ AGY_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _PRESET_DATA = json.loads((Path(__file__).parent / "resources" / "model-presets.json").read_text())
 PRESETS = tuple(_PRESET_DATA["presets"])
 DEFAULT_PRESET = _PRESET_DATA["defaults"]
+NO_EFFORT = "Il modello scelto non offre questo livello di ragionamento: scegline un altro, oppure aggiorna l’elenco dei modelli."
 
 
 def valid_model(value: str) -> bool:
@@ -146,18 +147,18 @@ def catalog(provider: str, *, saved: str = "", saved_effort: str = "", refresh: 
             fresh["removed_models"] = sorted(previous_models - {entry["model"] for entry in fresh["entries"]})
             result = fresh
             result.update(schema_version=2, provider=provider, fetched_at=discovery.timestamp(), context_key=discovery.context_key(provider))
-            status = "ready"; message = "Catalogo letto dalla CLI dell’account."
+            status = "ready"; message = "Elenco aggiornato dal tuo account."
             try:
                 path = _cache_path(provider); path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 atomic_json_write(path, result); path.chmod(0o600)
             except OSError:
-                cache_warning = "Il catalogo è stato letto, ma la copia locale non è salvabile."
+                cache_warning = "L’elenco è aggiornato, ma non riesco a conservarlo su questo computer."
         except discovery.DiscoveryError as error:
             status = "stale" if result["entries"] and error.state == "error" else error.state
             message = str(error)
         except (OSError, subprocess.SubprocessError, ValueError):
             status = "stale" if result["entries"] else "error"
-            message = "Impossibile leggere la CLI. Controlla accesso e connessione, poi riprova."
+            message = "Non riesco a chiedere all’agente i suoi modelli: controlla l’accesso e la connessione, poi riprova."
         finally:
             if previous_handler is not None: signal.signal(signal.SIGTERM, previous_handler)
     elif codex_home is not None and provider == "codex":
@@ -203,13 +204,13 @@ def catalog(provider: str, *, saved: str = "", saved_effort: str = "", refresh: 
 
 def validate_effort(provider: str, model: str, effort: str) -> None:
     if not effort: return
-    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", effort): raise ConfigurationError("Unknown effort level")
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", effort): raise ConfigurationError(NO_EFFORT)
     # Dynamic capabilities take precedence over legacy lists. No generation or
     # discovery is triggered by an atomic preference edit.
     current = catalog(provider)
     matching = next((row for row in current["choices"] if row["model"] == model and row["source"] != "saved_preference"), None)
     if matching and matching["supported_efforts"]:
-        if effort not in matching["supported_efforts"]: raise ConfigurationError("This effort is not supported by the selected model")
+        if effort not in matching["supported_efforts"]: raise ConfigurationError(NO_EFFORT)
         return
-    if effort not in EFFORTS: raise ConfigurationError("Unknown effort level; refresh the provider catalog")
-    if provider == "agy" and effort not in AGY_EFFORTS: raise ConfigurationError("This effort is not supported by Agy")
+    if effort not in EFFORTS: raise ConfigurationError(NO_EFFORT)
+    if provider == "agy" and effort not in AGY_EFFORTS: raise ConfigurationError(NO_EFFORT)

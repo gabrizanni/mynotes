@@ -20,12 +20,12 @@ from docx import Document
 
 from mynotes import asr, cli_invoke, ingestion, providers, serve_methods
 from mynotes.asr import EngineResult
+from mynotes.refusals import for_students
 from mynotes.workspace import Workspace
 
 KEYWORD = re.compile(r'\b(?:VOICE|TEXT|SLIDE|MINE)[A-Z0-9]+\b')
 # Words that belong to a developer, not to a student.
 TECHNICAL = re.compile(r'Traceback|Errno|Error\b|Exception|\bNone\b|\bJSON\b|utf-8|codec|0x[0-9a-f]+|\bT\d{3}\b|source pack|sha256', re.I)
-ITALIAN = re.compile(r'\b(?:il|lo|la|le|gli|un|una|di|del|della|che|non|è|sono|per|questa|questo|nel|nella|con|già|scegli|file)\b', re.I)
 
 
 @dataclass
@@ -241,4 +241,4 @@ def section(path: Path, lecture: str) -> str:
 
 def plain(message: str) -> bool:
     """A sentence in Italian without developers' words."""
-    return bool(message) and bool(ITALIAN.search(message)) and not TECHNICAL.search(message)
+    return for_students(message) and not TECHNICAL.search(message)

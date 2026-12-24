@@ -67,7 +67,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
 
     calendar = icalendar.Calendar.from_ical(data)
     if calendar.name != "VCALENDAR" or calendar.errors:
-        raise CaptureError("Response is not a valid calendar")
+        raise CaptureError("A questo indirizzo non c’è un calendario: copia il link di sottoscrizione iCal.")
     summary = {"imported": 0, "recognizedCourses": 0, "pending": 0, "excluded": 0, "issues": []}
     valid = []
     cancelled_uids, cancelled_instances = set(), set()
