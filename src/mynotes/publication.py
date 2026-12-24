@@ -1171,6 +1171,10 @@ def _new_document(course: dict[str, Any], profile: dict[str, Any]) -> Document:
     template = files("mynotes").joinpath("resources/base-template.docx")
     document = Document(BytesIO(template.read_bytes()))
     _configure_document(document, profile, set_page_layout=True)
+    # The template is in English: Word would underline every word of notes in another language.
+    spelling = word_language.SPELLING[word_language.language_of((course.get("languages") or {}).get("notes", "en"))]
+    for node in document.styles.element.iter(qn("w:lang")):
+        node.set(qn("w:val"), spelling)
     return document
 
 

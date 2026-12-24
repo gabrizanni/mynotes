@@ -22,6 +22,7 @@ LABELS = {
 # A recap can be asked for in Italian or English, whatever the notes are in: its title then says so.
 RECAP_IN = {'it': 'Riepilogo in italiano', 'en': 'Recap in English'}
 NAMES = {'it': 'it', 'fr': 'fr', 'es': 'es', 'sp': 'es', 'de': 'de', 'ge': 'de', 'te': 'de'}  # `fr`, `fr-CH`, `French`, `francese`…
+SPELLING = {'en': 'en-US', 'it': 'it-IT', 'fr': 'fr-FR', 'es': 'es-ES', 'de': 'de-DE'}  # What Word checks the spelling in.
 OTHERS = ('en', 'fr', 'es', 'de')
 # `{}` is a name or a number, which stays as it is.
 COMMENTS = {

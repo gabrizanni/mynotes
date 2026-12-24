@@ -104,6 +104,13 @@ def test_half_a_lesson_is_told_with_its_section_and_minutes():
         assert 'Demand and supply' in told and 'Markets' in told and '60' in told and 'mancano' not in told and 'riepilogo' not in told
 
 
+@pytest.mark.parametrize('language, spelling', [('it', 'it-IT'), ('en', 'en-US'), ('fr', 'fr-FR')])
+def test_word_checks_the_spelling_in_the_language_of_the_notes(language, spelling):
+    from docx.oxml.ns import qn
+    styles = _new_document({'languages': {'lesson': 'en', 'notes': language}}, {}).styles.element
+    assert {node.get(qn('w:val')) for node in styles.iter(qn('w:lang'))} == {spelling}
+
+
 @pytest.mark.parametrize('language, title, overview, questions, recap, comment', [
     ('en', 'Lecture 3: Stock', 'Lecture overview', 'Answers to my questions', 'Recap', 'A total in this table'),
     ('it', 'Lezione 3: Stock', 'Argomenti della lezione', 'Risposte alle mie domande', 'Riepilogo', 'In questa tabella un totale'),
