@@ -62,7 +62,7 @@ _MATH_SYMBOLS = {
     "to": "→", "rightarrow": "→", "leftarrow": "←", "gets": "←", "leftrightarrow": "↔", "mapsto": "↦",
     "longrightarrow": "⟶", "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔",
     "uparrow": "↑", "downarrow": "↓", "implies": "⇒", "iff": "⇔",
-    "quad": "  ", "qquad": "    ", "dots": "…", "ldots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱",
+    "quad": "\u2003", "qquad": "\u2003\u2003", "dots": "…", "ldots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱",
     "int": "∫", "iint": "∬", "oint": "∮", "partial": "∂", "nabla": "∇", "infty": "∞", "ell": "ℓ", "hbar": "ℏ", "prime": "′",
     "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "subseteq": "⊆", "supset": "⊃", "supseteq": "⊇",
     "cup": "∪", "cap": "∩", "setminus": "∖", "emptyset": "∅", "varnothing": "∅",
@@ -237,7 +237,8 @@ class _FormulaParser:
         if name in _GREEK:
             return [_math_run(_GREEK[name])]
         if name in _MATH_SYMBOLS:
-            return [_math_run(_MATH_SYMBOLS[name])]
+            # A wide space separates two equations: as plain math it would collapse.
+            return [_math_run(_MATH_SYMBOLS[name], normal=name in {"quad", "qquad"})]
         if name in _MATH_LAYOUT:
             return []
         if name in {"left", "right"}:

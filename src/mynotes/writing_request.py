@@ -185,7 +185,7 @@ def instructions(request):
         'editorial_review': 'Give the previous draft its final edit: clear order, no walls of text, nothing unsupported. Return the whole lesson again.',
     }.get(request.phase, 'Write clear notes a student can study from.')
     rules = [
-        'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: no commands, no other files, no skills, no second draft.',
+        'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: open only the files and images named below, run no program, use no skills, write no second draft.',
         ('Finish by calling the finish tool with the JSON object. Do not write the answer anywhere else first.' if request.requested.provider == 'agy'
          else 'Return one JSON object that matches the schema.'),
         '',
@@ -210,7 +210,7 @@ def instructions(request):
         *(['Each slide has one main explanation, in the lesson where the professor explains it. In another lesson write only what is new there.'] if several else []),
         'A slide in slides_explained_in_earlier_lessons is already in the notes: do not explain it again. If the professor returns to it, write only what is new, citing the slide and the speech.',
         *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place or whose data you use. '
-           'A diagram or chart the professor explains belongs in the notes: words do not replace it. '
+           'Place every diagram or chart the professor explains: words do not replace it. '
            'A visual block next to the passage it clarifies has visual_id and, in text, a one-line caption that says what the figure shows. Nothing else is needed for the others.'] if figures else []),
         '',
         'HOW TO WRITE',
