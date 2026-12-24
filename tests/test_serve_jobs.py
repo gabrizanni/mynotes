@@ -3,6 +3,7 @@
 A fake `claude` on PATH stands in for the agent's sign-in, so `provider.login`
 is a real job process that runs until it is cancelled. No agent is contacted.
 """
+import errno
 import json
 import os
 import signal
@@ -12,6 +13,7 @@ import time
 import pytest
 
 from mynotes import file_lock, transcription_queue as queue
+from mynotes.serve_jobs import Job, JobManager
 from serve_helpers import Client, build_workspace, cli, environment
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX job signals; Windows uses a cancel file")
@@ -158,6 +160,110 @@ def test_forced_cancel_kills_the_process_group(setup, tmp_path):
         finished = client.notification("job.finished", where=lambda p: p["jobId"] == job_id)
         assert finished["state"] == "CANCELLED" and finished["exitCode"] == -signal.SIGKILL
         wait_until(lambda: not alive(pid))
+    finally:
+        client.close()
+
+
+def test_a_cancelled_job_is_cancelled_in_both_windows(setup, tmp_path):
+    workspace, env = setup
+    fake_agent(tmp_path)
+    first, second = Client(workspace.root, env), Client(workspace.root, env)
+    try:
+        job_id, pid = start_login(first)
+        assert second.call("job.get", {"jobId": job_id})["state"] == "RUNNING"
+        os.kill(pid, signal.SIGSTOP)  # Killed before it can write its exit file, as when it had just started.
+        second.call("job.cancel", {"jobId": job_id, "force": True})
+        ends = [client.notification("job.finished", where=lambda p: p["jobId"] == job_id) for client in (first, second)]
+        assert [end["state"] for end in ends] == ["CANCELLED", "CANCELLED"]
+        assert {end["error"]["message"] for end in ends} == {"Operazione interrotta."}
+    finally:
+        first.close()
+        second.close()
+
+
+def test_the_end_of_a_job_is_told_when_its_record_cannot_be_saved(setup, tmp_path):
+    workspace, env = setup
+    fake_agent(tmp_path, seconds=2)
+    directory = workspace.state_dir / "desktop-jobs"
+    client = Client(workspace.root, env)
+    try:
+        job_id, _ = start_login(client)
+        client.notification("job.progress", where=lambda p: p["jobId"] == job_id)
+        directory.chmod(0o555)
+        assert client.notification("job.finished", timeout=15, where=lambda p: p["jobId"] == job_id)["state"] == "INTERRUPTED"
+        client.close()
+        client = Client(workspace.root, env)  # The record still says RUNNING: that must not keep the app closed.
+        assert client.request("system.hello", {"protocol": 1}, timeout=15)["result"]["protocol"] == 1
+        assert client.call("job.get", {"jobId": job_id})["state"] == "INTERRUPTED"
+    finally:
+        directory.chmod(0o755)
+        client.close()
+
+
+def test_a_job_can_be_cancelled_when_its_record_cannot_be_saved(setup, tmp_path):
+    workspace, env = setup
+    fake_agent(tmp_path)
+    directory = workspace.state_dir / "desktop-jobs"
+    client = Client(workspace.root, env)
+    try:
+        job_id, pid = start_login(client)
+        client.notification("job.progress", where=lambda p: p["jobId"] == job_id)
+        directory.chmod(0o555)
+        assert client.call("job.cancel", {"jobId": job_id})["cancelRequested"] is True
+        assert client.notification("job.finished", timeout=15, where=lambda p: p["jobId"] == job_id)["state"] == "CANCELLED"
+        assert not alive(pid)
+    finally:
+        directory.chmod(0o755)
+        client.close()
+
+
+def test_a_job_that_cannot_be_recorded_does_not_stay_behind(tmp_path, monkeypatch):
+    def full(_job):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    (tmp_path / "workspace").mkdir()
+    events = []
+    manager = JobManager(str(tmp_path / "workspace"), lambda *event: events.append(event))
+    monkeypatch.setattr(Job, "save", full)
+    started = []
+    spawn = JobManager._spawn
+    monkeypatch.setattr(JobManager, "_spawn", staticmethod(lambda job, *rest: (spawn(job, *rest), started.append(job))))
+    with pytest.raises(OSError):
+        manager.start("notes.run", ["config", "show"], {})
+    assert started[0].process.returncode == -signal.SIGKILL and manager.running() == 0 and events == []
+
+
+def test_damaged_records_and_a_clock_set_back_do_not_stop_the_others(tmp_path):
+    directory = tmp_path / "workspace/state/desktop-jobs"
+    directory.mkdir(parents=True)
+    now = time.time()
+    good = {"method": "notes.run", "params": {}, "state": "COMPLETED", "startedAt": now}
+    records = {"job-empty": {}, "job-when": {**good, "startedAt": "ieri"}, "job-good": good,
+               # It died at once, before a PID file, and the clock was a day ahead. The PID is of another program now.
+               "job-ahead": {**good, "state": "RUNNING", "startedAt": now + 86400, "pid": os.getpid()}}
+    for name, record in records.items():
+        (directory / f"{name}.json").write_text(json.dumps({"id": name, **record}))
+    (directory / "job-deep.json").write_text("[" * 100_000)
+    manager = JobManager(str(tmp_path / "workspace"), lambda *_event: None)
+    manager.reattach()
+    assert {job["id"]: job["state"] for job in manager.list()} == {"job-good": "COMPLETED", "job-ahead": "INTERRUPTED"}
+    running = Job(directory, {**good, "id": "job-now", "state": "RUNNING", "startedAt": now - 86400})
+    manager.jobs[running.id] = running  # Started after the clock was corrected: older than the others, on paper.
+    assert [job["id"] for job in manager.list(limit=1)] == ["job-now"]
+
+
+def test_a_workspace_that_went_away_is_not_made_again_by_its_jobs(setup, tmp_path):
+    workspace, env = setup
+    fake_agent(tmp_path, seconds=2)
+    client = Client(workspace.root, env)
+    try:
+        job_id, _ = start_login(client)
+        client.notification("job.progress", where=lambda p: p["jobId"] == job_id)
+        client.call("config.get")  # The app reads the settings as soon as it opens.
+        workspace.root.rename(tmp_path / "moved")
+        client.notification("job.finished", timeout=15, where=lambda p: p["jobId"] == job_id)
+        assert client.request("models.refresh", {"provider": "claude"})["error"]["data"]["code"] == "WORKSPACE_GONE"
+        assert not workspace.root.exists()  # The student can put the real one back.
     finally:
         client.close()
 

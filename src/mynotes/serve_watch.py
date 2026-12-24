@@ -314,9 +314,12 @@ class Watcher:
                 self.thread = threading.Thread(target=self._run, name="serve-watch", daemon=True)
                 self.thread.start()
 
-    def close(self) -> None:
+    def stop(self) -> None:
         self.stopping.set()
         self.wake.set()
+
+    def close(self) -> None:
+        self.stop()
         if self.thread is not None:
             self.thread.join(timeout=5)
         self._queue_commits.close()
