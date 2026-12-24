@@ -5,7 +5,8 @@ import { Button, Card, Icon, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
-import { flowView, stageTimeline } from "./generate/model";
+import { flowView, jobLessonNumbers, stageTimeline } from "./generate/model";
+import { outcomeWords } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
 import type { LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
@@ -21,6 +22,8 @@ export interface LessonRailProps {
   history: readonly StageTiming[];
   materials: Materials;
   now: Date;
+  /** The agent that writes the notes. */
+  assistant: string;
   /** The page's one primary action lives here when the transcript exists. */
   onGenerate: () => void;
   onShowJob: (job: Job) => void;
@@ -28,8 +31,8 @@ export interface LessonRailProps {
 }
 
 /** Right rail (320 px): Notes card, Materials found, recording metadata. */
-export function LessonRail({ lesson, history, materials, now, onGenerate, onShowJob, onOpenWord }: LessonRailProps) {
-  const { t, format } = useI18n();
+export function LessonRail({ lesson, history, materials, now, assistant, onGenerate, onShowJob, onOpenWord }: LessonRailProps) {
+  const { t, lang, format } = useI18n();
   const r = t.lesson.rail;
   const notesId = useId();
   const materialsId = useId();
@@ -52,26 +55,15 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
         {r.showProgress}
       </Button>
     );
-  } else if (view.view === "outcome") {
-    const kind = view.outcome.kind;
-    const bodies: Record<typeof kind, string> = {
-      completed: r.notesReady,
-      warnings: r.notesReady,
-      awaitingApproval: t.lesson.outcome.awaitingApproval,
-      needsTranscript: r.afterTranscript,
-      pausedQuota: t.common.progressSaved,
-      pausedAuth: t.common.progressSaved,
-      pausedNetwork: t.common.progressSaved,
-      pausedSleep: t.common.progressSaved,
-      cancelled: t.common.progressSaved,
-      partial: t.lesson.outcome.separateWord,
-      conflict: t.lesson.outcome.needsReview,
-      wordMissing: t.lesson.outcome.wordMissing,
-      needsReview: t.lesson.outcome.needsReview,
-    };
-    notesBody = bodies[kind];
+  } else if (view.view === "outcome" && !notes.kept) {
+    const { kind } = view.outcome;
+    const details = (
+      <Button variant="ghost" fullWidth onClick={() => onShowJob(view.job)}>
+        {r.seeDetails}
+      </Button>
+    );
     if (kind === "completed" || kind === "warnings") {
-      if (notes.word.missing) notesBody = t.courses.notes.wordMissing;
+      notesBody = notes.word.missing ? t.courses.notes.wordMissing : r.notesReady;
       action = (
         <>
           {!notes.word.missing && (
@@ -79,31 +71,45 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
               {r.openInWord}
             </Button>
           )}
-          <Button variant="ghost" fullWidth onClick={() => onShowJob(view.job)}>
-            {r.seeDetails}
-          </Button>
+          {details}
         </>
       );
     } else if (blocked && kind !== "awaitingApproval") {
       notesBody = r.confirmFirst;
     } else {
+      const numbers = jobLessonNumbers(view.job);
+      const words = outcomeWords(t, lang, view.outcome, { assistant, lessons: t.lesson.lessonsLabel(numbers), count: numbers.length });
+      notesBody = kind === "partial" && words.detail ? words.detail : words.headline;
       action = (
         <Button variant={blocked ? "soft" : "primary"} fullWidth icon={kind === "awaitingApproval" ? FileSearch : undefined} onClick={() => onShowJob(view.job)}>
           {kind === "awaitingApproval" ? r.reviewNotes : r.seeDetails}
         </Button>
       );
     }
+  } else if (notes.undone && !blocked) {
+    const { undone } = notes;
+    notesBody = t.lesson.outcome.undoneBody;
+    action = (
+      <Button variant="primary" fullWidth onClick={() => onShowJob(undone)}>
+        {t.lesson.outcome.putBack}
+      </Button>
+    );
   } else if (notes.inWord && notes.word.missing) {
     // They exist: writing them again would only be paid twice. The file has to come back.
     notesBody = t.courses.notes.wordMissing;
   } else if (notes.inWord) {
-    notesBody = r.notesReady;
+    const attempt = notes.kept ? notes.job : null;
+    notesBody = attempt ? `${r.notesReady} ${r.lastTry}` : r.notesReady;
     action = (
       <>
         <Button variant={onlyNotes ? "primary" : "soft"} fullWidth onClick={onOpenWord}>
           {r.openInWord}
         </Button>
-        {transcriptReady && (
+        {attempt ? (
+          <Button variant="ghost" fullWidth onClick={() => onShowJob(attempt)}>
+            {r.seeDetails}
+          </Button>
+        ) : transcriptReady && (
           <Button variant="ghost" fullWidth onClick={onGenerate}>
             {r.generateAgain}
           </Button>

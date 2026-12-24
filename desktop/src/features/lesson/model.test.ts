@@ -50,9 +50,12 @@ describe("a lesson's notes", () => {
   });
 
   it("follow the newer of the engine's record and this app's job", () => {
-    // Finished elsewhere after a pause here; then a newer pause here, over notes that stay.
+    // Finished elsewhere after a pause here; then a newer pause here, which left those notes as they were.
     expect(said(inWord, job("PAUSED_QUOTA", "2026-11-26T09:05:00Z"))).toEqual(["COMPLETED", true, false]);
-    expect(said(inWord, job("PAUSED_QUOTA", "2026-11-26T09:15:00Z"))).toEqual(["PAUSED_QUOTA", true, true]);
+    expect(said(inWord, job("PAUSED_QUOTA", "2026-11-26T09:15:00Z"))).toEqual(["COMPLETED", true, true]);
+    expect(said({ ...inWord, course_word: null }, job("FAILED", "2026-11-26T09:15:00Z"))).toEqual(["COURSE_WORD_MISSING", true, true]);
+    expect(said(absent, job("PAUSED_QUOTA", "2026-11-26T09:15:00Z"))[0]).not.toBe("NONE");
+    expect(said(inWord, job("AWAITING_APPROVAL", "2026-11-26T09:15:00Z"))).toEqual(["AWAITING_APPROVAL", true, true]);
     expect(said(inWord, job("COMPLETED_WITH_WARNINGS", "2026-11-26T09:10:01Z"))).toEqual(["COMPLETED_WITH_WARNINGS", true, true]);
     expect(said(inWord, job(null, ""))).toEqual(["CHECKING", true, true]);
   });
@@ -60,6 +63,12 @@ describe("a lesson's notes", () => {
   it("are gone once their update is undone, not while the library is still being read again", () => {
     expect(said(absent, job("COMPLETED", "2026-11-26T09:10:00Z"))).toEqual(["NONE", false, false]);
     expect(said(absent, job("COMPLETED", "2026-11-26T09:41:55Z"))).toEqual(["COMPLETED", true, true]);
+  });
+
+  it("no longer miss a transcript that has come since", () => {
+    const missing = job("NEEDS_TRANSCRIPT", "2026-11-26T09:10:00Z");
+    expect(said(absent, missing)).toEqual(["NEEDS_TRANSCRIPT", false, true]);
+    expect(said({ ...absent, transcript_ids: ["t1"] }, missing)).toEqual(["NONE", false, false]);
   });
 
   it("go by jobs and saved copies with an engine that does not say", () => {

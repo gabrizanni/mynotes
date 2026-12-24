@@ -5,7 +5,8 @@ import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, ChoiceList, EmptyState, Icon, PageHeader, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job, LibraryRecording } from "../../rpc";
-import { backendDate } from "../../rpc/lessons";
+import { roleProvider } from "../../rpc/courses";
+import { backendDate, notesRecordStamp } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
@@ -17,6 +18,7 @@ import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
 import { deriveLesson, initialPlayer, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
@@ -51,7 +53,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const state = useAppState(selectInput, shallowEqual);
   const input = useMemo(() => ({ ...state, now: clock }), [state, clock]);
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
-  const history = useRpcData("notes.history", {}, "all");
+  const history = useRpcData("notes.history", {}, "all", useMemo(() => notesRecordStamp(state.library), [state.library]));
   const backups = history.status === "ready" ? history.data.data : EMPTY;
 
   const base = useMemo(() => deriveLesson(route.id, { ...input, jobs }), [route.id, input, jobs]);
@@ -244,6 +246,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             history={lesson.notes.job ? (input.stages[lesson.notes.job.jobId] ?? EMPTY) : EMPTY}
             materials={materials}
             now={now}
+            assistant={assistantName(roleProvider(input.config, "notes"))}
             onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
             onShowJob={showJob}
             onOpenWord={() => openWord(lesson.notes.word)}

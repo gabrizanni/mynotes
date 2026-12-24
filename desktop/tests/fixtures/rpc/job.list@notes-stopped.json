@@ -19,7 +19,18 @@
           "batch_id": "b-corpfin-03"
         }
       },
-      "cancelRequested": false
+      "cancelRequested": false,
+      "stop": {
+        "code": "quota_exhausted",
+        "message": "La quota dell’agente è finita. Riprendere costa una richiesta all’agente: la risposta non era arrivata.",
+        "batch_id": "b-corpfin-03",
+        "lectures": [
+          "CORPFIN-L03"
+        ],
+        "answer_saved": false,
+        "next": "resume",
+        "cost": "one_request"
+      }
     },
     {
       "id": "j-micro-04",
@@ -63,7 +74,18 @@
           "resume": "b-stat-06"
         }
       },
-      "cancelRequested": true
+      "cancelRequested": true,
+      "stop": {
+        "code": "interrupted",
+        "message": "Il lavoro è stato interrotto. Per avere gli appunti serve «Genera da capo», che costa una richiesta all’agente.",
+        "batch_id": "b-stat-06",
+        "lectures": [
+          "STAT-L06"
+        ],
+        "answer_saved": false,
+        "next": "regenerate",
+        "cost": "one_request"
+      }
     }
   ]
 }

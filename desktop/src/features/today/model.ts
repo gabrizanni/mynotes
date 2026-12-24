@@ -9,6 +9,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { outcomeOf, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
@@ -59,14 +60,10 @@ export type NeedsReason =
   | "transcriptionToCheck"
   | "transcriptionWaiting"
   | "notesApproval"
-  | "notesPausedQuota"
-  | "notesPausedAuth"
-  | "notesPausedNetwork"
+  | "notesStopped"
   | "notesConflict"
   | "notesPartial"
-  | "notesWordMissing"
   | "notesWarnings"
-  | "notesNeedsReview"
   | "notesNeedsTranscript"
   | "recordingMissed"
   | "recordingFailed"
@@ -77,6 +74,8 @@ export interface NeedsItem {
   id: string;
   lesson: LessonRef;
   reason: NeedsReason;
+  /** Why the notes stopped, for `notesStopped`. */
+  outcome?: Outcome;
   chip: Chip;
   severity: 0 | 1;
   target: Route;
@@ -140,26 +139,27 @@ function sameLocalDay(a: Date, b: Date): boolean {
 
 const NOTES_REASONS: Record<string, { reason: NeedsReason; severity: 0 | 1 }> = {
   AWAITING_APPROVAL: { reason: "notesApproval", severity: 1 },
-  PAUSED_QUOTA: { reason: "notesPausedQuota", severity: 1 },
-  PAUSED_AUTH: { reason: "notesPausedAuth", severity: 1 },
-  PAUSED_NETWORK: { reason: "notesPausedNetwork", severity: 1 },
-  PAUSED_SLEEP: { reason: "notesPausedNetwork", severity: 1 },
   PERSONAL_CONTENT_CONFLICT: { reason: "notesConflict", severity: 0 },
   PARTIALLY_PUBLISHED: { reason: "notesPartial", severity: 1 },
-  COURSE_WORD_MISSING: { reason: "notesWordMissing", severity: 1 },
   COMPLETED_WITH_WARNINGS: { reason: "notesWarnings", severity: 1 },
-  NEEDS_REVIEW: { reason: "notesNeedsReview", severity: 0 },
-  STOPPED: { reason: "notesNeedsReview", severity: 0 },
   NEEDS_TRANSCRIPT: { reason: "notesNeedsTranscript", severity: 1 },
 };
 
 const TRANSCRIPTION_PROBLEMS = new Set(["FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"]);
 const NOTES_RUNNING_STAGES = new Set(["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"]);
 
+/** What a finished notes job asks of the student; null when there is nothing to do, or only to wait. */
+function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; outcome?: Outcome } | null {
+  const answered = NOTES_REASONS[outcome.status];
+  if (answered) return answered;
+  if (outcome.cost === null && outcome.fix === null) return null;
+  return outcome.kind === "completed" || outcome.kind === "cancelled" ? null : { reason: "notesStopped", severity: outcome.tone === "danger" ? 0 : 1, outcome };
+}
+
 /** Status a notes job shows on a chip: its live stage while running, its outcome after. */
 export function notesStatusOf(job: Job): string {
   if (job.state === "running") return job.stage && NOTES_RUNNING_STAGES.has(job.stage) ? job.stage : "GENERATING";
-  return job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : "NEEDS_REVIEW");
+  return notesChipOf(job).status;
 }
 
 export function deriveToday(input: TodayInput): TodayModel {
@@ -266,26 +266,27 @@ export function deriveToday(input: TodayInput): TodayModel {
     return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? notesOf.get(lesson)?.inWord : false);
   }
 
-  /** Every lesson of the job has moved on since, in this app or another: nothing is left to ask. */
+  /** Every lesson of the job has moved on since, in this app or another, or has its notes all the same: nothing is left to ask. */
   function settledElsewhere(job: Job): boolean {
-    const listed = (job.lectureIds ?? []).map((id) => lessonByLecture.get(id));
-    return listed.length > 0 && listed.every((lesson) => lesson !== undefined && notesOf.get(lesson)?.job !== job);
+    const listed = (job.lectureIds ?? []).map((id) => {
+      const lesson = lessonByLecture.get(id);
+      return lesson && notesOf.get(lesson);
+    });
+    return listed.length > 0 && listed.every((notes) => notes !== undefined && (notes.job !== job || notes.kept));
   }
 
   // Needs you ----------------------------------------------------------------------------------
   const needs: NeedsItem[] = [];
   const activity: Route = { name: "activity" };
   for (const job of notesJobs) {
-    if (job.state === "running") continue;
-    const status = notesStatusOf(job);
-    const mapped = NOTES_REASONS[status];
-    if (!mapped || settledElsewhere(job)) continue;
+    const outcome = outcomeOf(job);
+    const need = outcome && notesNeed(outcome);
+    if (!need || settledElsewhere(job)) continue;
     needs.push({
+      ...need,
       id: `notes:${job.jobId}`,
       lesson: refFromLecture(job.lectureIds?.[0], job.courseCode ?? ""),
-      reason: mapped.reason,
-      severity: mapped.severity,
-      chip: { kind: "notes", status },
+      chip: notesChipOf(job),
       target: activity,
     });
   }

@@ -6,7 +6,7 @@
  *   UPDATING_WORD with `job.progress`, then `job.finished`. How it ends comes from the fixture
  *   `notes.run.json` › `simulation` (`outcome`, `stopAt`, `warnings`), patched per scenario.
  *   `resume` continues a paused batch and `regenerate` starts a new one; both always complete.
- * - `job.cancel` stops a running job (`cancelled`, progress kept, batch resumable).
+ * - `job.cancel` stops a running job (`cancelled`, progress kept); `stop` says what going on costs.
  * - `transcription.run` transcribes for a while, then adds the transcript to the library.
  * - `notes.plan` and `library.transcript` answer for the lessons actually asked.
  * - `notes.publish` is a job, as on the server: `job.finished` carries `notes.publish.result.json`.
@@ -27,6 +27,31 @@ export interface NotesMockContext {
 }
 
 const STAGES = ["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"] as const;
+
+/** Why a run stopped, by its status (notes_outcome.CAUSES). */
+const CAUSES: Readonly<Record<string, readonly [code: string, message: string]>> = {
+  PAUSED_QUOTA: ["quota_exhausted", "La quota dell’agente è finita."],
+  PAUSED_AUTH: ["sign_in_needed", "L’agente non è collegato al tuo account: accedi dalle Impostazioni."],
+  PAUSED_NETWORK: ["offline", "L’agente non era raggiungibile: controlla la connessione."],
+  CANCELLED: ["interrupted", "Il lavoro è stato interrotto."],
+};
+
+/** As notes_outcome.stop: what going on costs depends on whether the agent had begun, and whether it answered. */
+function stopOf(status: string, job: JsonObject): JsonObject | undefined {
+  if (["NEEDS_TRANSCRIPT", "PERSONAL_CONTENT_CONFLICT", "PARTIALLY_PUBLISHED"].includes(status)) return undefined;
+  const params = isObject(job.params) ? job.params : {};
+  const progress = isObject(job.lastProgress) ? job.lastProgress : {};
+  const [code, message] = CAUSES[status] ?? ["stopped", "Il lavoro si è fermato per un errore imprevisto."];
+  const saved = progress.stage === "BUILDING_WORD" || progress.stage === "UPDATING_WORD";
+  const again = progress.stage === "GENERATING" && code === "interrupted";
+  const price = saved
+    ? "Riprendere non costa nulla: la risposta è già salvata."
+    : again
+      ? "Per avere gli appunti serve «Genera da capo», che costa una richiesta all’agente."
+      : "Riprendere costa una richiesta all’agente: la risposta non era arrivata.";
+  const lectures = (str(params.lessons) ?? "").split(",").filter(Boolean).map((number) => lectureIdOf(str(params.course) ?? "", Number(number)));
+  return { code, message: `${message} ${price}`, batch_id: str(progress.batch_id), lectures, answer_saved: saved, next: again ? "regenerate" : "resume", cost: saved ? "free" : "one_request" };
+}
 
 function isObject(value: Json | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -103,7 +128,7 @@ export function createNotesMock(ctx: NotesMockContext) {
       const data: JsonObject = { status: outcome, batch_id: batch, ...(plan.warnings.length ? { warnings: plan.warnings } : {}) };
       if (outcome === "AWAITING_APPROVAL") data.publication = { status: outcome, candidate: `~/Documents/MyNotes/workspace/runs/_course_updates/${batch}/course.candidate.docx` };
       // serve_jobs: exit 0 is COMPLETED; a paused or failed run exits non-zero and is FAILED.
-      ctx.jobs.finish(job, succeeded ? "COMPLETED" : "FAILED", succeeded ? 0 : 2, data);
+      ctx.jobs.finish(job, succeeded ? "COMPLETED" : "FAILED", succeeded ? 0 : 2, data, succeeded ? undefined : stopOf(outcome, job));
     });
     return ref;
   };
@@ -115,8 +140,9 @@ export function createNotesMock(ctx: NotesMockContext) {
     if (job.state === "RUNNING") {
       stop(jobId);
       job.cancelRequested = true;
-      if (ctx.simulate) setTimeout(() => ctx.jobs.finish(job, "CANCELLED", 130, null), ctx.latencyMs);
-      else ctx.jobs.finish(job, "CANCELLED", 130, null);
+      const reason = job.method === "notes.run" ? stopOf("CANCELLED", job) : undefined;
+      if (ctx.simulate) setTimeout(() => ctx.jobs.finish(job, "CANCELLED", 130, null, reason), ctx.latencyMs);
+      else ctx.jobs.finish(job, "CANCELLED", 130, null, reason);
     }
     return structuredClone(job);
   };

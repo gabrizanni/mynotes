@@ -1,22 +1,31 @@
 import { describe, expect, it } from "vitest";
 
 import { mockApp } from "../../../../tests/unit/helpers";
-import type { Job } from "../../../rpc";
+import { knownStatuses } from "../../../components/StatusChip/statusMap";
+import { catalogs } from "../../../i18n";
+import type { Job, Library } from "../../../rpc";
+import { toJob } from "../../../rpc/jobs";
 import { startSync } from "../../../state";
 import {
+  ANSWER_STATUSES,
   flowView,
   jobDetails,
   missingTranscripts,
   normalizeLessonList,
-  OUTCOME_STATUSES,
+  mayCost,
   outcomeOf,
+  resumeParams,
+  rewriteParams,
+  STOP_CODES,
   runParams,
   lessonWords,
   sourceChecklist,
   stageTimeline,
   warningsOf,
   DEFAULT_OPTIONS,
+  type Outcome,
 } from "./model";
+import { outcomeWords } from "./texts";
 
 const base: Job = {
   jobId: "j1",
@@ -39,54 +48,70 @@ const finished = (state: string, status: string | null, extra: Partial<Job> = {}
   ...extra,
 });
 
+/** As the engine records a run that ended. */
+const ended = (state: string, data: Record<string, unknown> | null, extra: Record<string, unknown> = {}): Job =>
+  toJob({ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "7" }, state, startedAt: 1, finishedAt: 2, result: data ? { exitCode: 0, data } : null, ...extra });
+const stoppedBy = (code: string, next: string, cost: string, message = "…"): Job =>
+  ended("FAILED", { status: "FAILED", batch_id: "b1" }, { stop: { code, next, cost, message, batch_id: "b1", lectures: ["STAT-L07"], answer_saved: cost === "free" } });
+
 describe("outcome mapping", () => {
   it.each([
     ["COMPLETED", "completed", "openWord", "success"],
     ["COMPLETED_WITH_WARNINGS", "warnings", "viewWarnings", "warning"],
     ["NEEDS_TRANSCRIPT", "needsTranscript", "transcribe", "warning"],
-    ["PAUSED_QUOTA", "pausedQuota", "resume", "warning"],
-    ["PAUSED_AUTH", "pausedAuth", "signIn", "warning"],
-    ["PAUSED_NETWORK", "pausedNetwork", "resume", "warning"],
-    ["PAUSED_SLEEP", "pausedSleep", "resume", "warning"],
     ["AWAITING_APPROVAL", "awaitingApproval", "openPreview", "warning"],
     ["PARTIALLY_PUBLISHED", "partial", "askAssistant", "warning"],
     ["PERSONAL_CONTENT_CONFLICT", "conflict", "askAssistant", "warning"],
-    ["COURSE_WORD_MISSING", "wordMissing", "resume", "warning"],
-    ["NEEDS_REVIEW", "needsReview", "askAssistant", "danger"],
-    ["STOPPED", "needsReview", "askAssistant", "danger"],
   ])("%s → %s with one fix", (status, kind, fix, tone) => {
-    const outcome = outcomeOf(finished("failed", status));
-    expect(outcome).toMatchObject({ kind, fix, tone, status });
+    expect(outcomeOf(ended("COMPLETED", { status }))).toMatchObject({ kind, fix, tone, status, cost: null });
+    expect(ANSWER_STATUSES).toContain(status);
   });
 
-  it("offers Try again (a new generation) where a rerun or resume can be refused", () => {
-    for (const status of ["NEEDS_REVIEW", "STOPPED", "PAUSED_NETWORK", "PAUSED_SLEEP", "SOMETHING_NEW"]) {
-      expect(outcomeOf(finished("failed", status))?.retry, status).toBe(true);
-    }
-    expect(outcomeOf(finished("failed", null))?.retry).toBe(true);
-    for (const status of ["COMPLETED", "AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "NEEDS_TRANSCRIPT", "PERSONAL_CONTENT_CONFLICT"]) {
-      expect(outcomeOf(finished("failed", status))?.retry, status).toBe(false);
+  // Every cause has its own words, and the button is the one the engine names (docs/SERVE.md "Why a notes job stopped").
+  it.each([
+    ["quota_exhausted", "resume", "one_request", { kind: "quota", fix: "resume", cost: "request", status: "PAUSED_QUOTA" }],
+    ["sign_in_needed", "resume", "one_request", { kind: "signIn", fix: "signIn", others: ["resume"], cost: "request", status: "PAUSED_AUTH" }],
+    ["offline", "resume", "one_request", { kind: "offline", fix: "resume", cost: "request", status: "PAUSED_NETWORK" }],
+    ["offline", "regenerate", "one_request", { kind: "offline", fix: "rewrite", cost: "rewrite" }],
+    ["computer_slept", "regenerate", "one_request", { kind: "slept", fix: "rewrite", cost: "rewrite", status: "PAUSED_SLEEP" }],
+    ["agent_unavailable", "resume", "one_request", { kind: "unavailable", fix: "settings", others: ["resume"] }],
+    ["agent_timeout", "regenerate", "one_request", { kind: "timeout", fix: "rewrite" }],
+    ["agent_error", "regenerate", "one_request", { kind: "agentError", fix: "rewrite" }],
+    ["interrupted", "resume", "free", { kind: "interrupted", fix: "resume", cost: "free" }],
+    ["no_answer", "regenerate", "one_request", { kind: "noAnswer", fix: "rewrite", cost: "rewrite" }],
+    ["no_lesson_in_answer", "regenerate", "one_request", { kind: "noLesson", fix: "rewrite" }],
+    ["files_changed", "regenerate", "one_request", { kind: "filesChanged", fix: "rewrite" }],
+    ["word_failed", "resume", "free", { kind: "wordFailed", fix: "resume", cost: "free" }],
+    ["course_word_missing", "resume", "free", { kind: "wordMissing", fix: "resume", cost: "free", status: "COURSE_WORD_MISSING" }],
+    ["disk_full", "resume", "free", { kind: "diskFull", fix: "resume", cost: "free" }],
+    ["already_running", "wait", "free", { kind: "running", fix: null, others: [], cost: null }],
+  ])("%s, then %s (%s)", (code, next, cost, outcome) => {
+    expect(outcomeOf(stoppedBy(code, next, cost))).toMatchObject({ ...outcome, message: "…" });
+    expect(STOP_CODES).toContain(code);
+  });
+
+  it("always leaves a way out of a cause it does not know", () => {
+    expect(outcomeOf(stoppedBy("meteor", "resume", "free", "È caduto un meteorite."))).toMatchObject({ kind: "needsReview", fix: "resume", others: ["askAssistant", "copyDetails", "rewrite"], message: "È caduto un meteorite." });
+    expect(outcomeOf(stoppedBy("stopped", "regenerate", "one_request"))).toMatchObject({ fix: "rewrite", others: ["askAssistant", "copyDetails"] });
+  });
+
+  it("works nothing out when the engine gives no reason, and going on asks first", () => {
+    for (const status of ["PAUSED_QUOTA", "FAILED", "SOMETHING_NEW"]) {
+      const outcome = outcomeOf(ended("FAILED", { batch_id: "b1", status, problem: { kind: "ProviderQuotaError" } }));
+      expect(outcome).toMatchObject({ kind: "needsReview", fix: "resume", cost: "unsaid", message: null });
+      expect(outcome && mayCost(outcome)).toBe(true);
     }
   });
 
-  it("covers every status of the outcome table", () => {
-    expect(OUTCOME_STATUSES.sort()).toEqual(
-      [
-        "AWAITING_APPROVAL",
-        "COMPLETED",
-        "COMPLETED_WITH_WARNINGS",
-        "COURSE_WORD_MISSING",
-        "NEEDS_REVIEW",
-        "NEEDS_TRANSCRIPT",
-        "PARTIALLY_PUBLISHED",
-        "PAUSED_AUTH",
-        "PAUSED_NETWORK",
-        "PAUSED_QUOTA",
-        "PAUSED_SLEEP",
-        "PERSONAL_CONTENT_CONFLICT",
-        "STOPPED",
-      ].sort(),
-    );
+  it("asks before every request the agent may charge for, and only then", () => {
+    const asks = (next: string, cost: string) => mayCost(outcomeOf(stoppedBy("offline", next, cost)) as Outcome);
+    expect([asks("resume", "free"), asks("resume", "one_request"), asks("regenerate", "one_request")]).toEqual([false, true, true]);
+  });
+
+  it("knows a run that never began from one that began and broke", () => {
+    expect(outcomeOf(ended("FAILED", null, { error: { message: "boom" } }))).toMatchObject({ kind: "notStarted", fix: "resume", cost: null });
+    expect(outcomeOf(ended("FAILED", null, { lastProgress: { stage: "GENERATING", batch_id: "b1" } }))).toMatchObject({ kind: "needsReview", fix: "resume" });
+    expect(outcomeOf(ended("COMPLETED", null))).toMatchObject({ kind: "completed" });
   });
 
   it("is null while the job runs and the sheet shows the stepper", () => {
@@ -95,20 +120,79 @@ describe("outcome mapping", () => {
     expect(flowView(null)).toEqual({ view: "setup" });
   });
 
-  it("offers Resume only when a batch exists to resume", () => {
-    expect(outcomeOf(finished("interrupted", "PAUSED_QUOTA"))?.resumable).toBe(true);
-    expect(outcomeOf(finished("interrupted", "PAUSED_QUOTA", { batchId: null }))?.resumable).toBe(false);
-    expect(outcomeOf(finished("succeeded", "COMPLETED"))?.resumable).toBe(false);
+  it("treats a job the student stopped as stopped, not as an error, with the price of going on", () => {
+    expect(outcomeOf(ended("CANCELLED", null))).toMatchObject({ kind: "cancelled", status: "CANCELLED", tone: "warning", fix: "resume" });
+    const writing = { code: "interrupted", next: "regenerate", cost: "one_request", batch_id: "b1" };
+    expect(outcomeOf(ended("CANCELLED", null, { stop: writing }))).toMatchObject({ kind: "cancelled", fix: "rewrite", cost: "rewrite" });
   });
 
-  it("treats a job the student stopped as paused, not as an error", () => {
-    expect(outcomeOf(finished("cancelled", null))).toMatchObject({ kind: "cancelled", status: "CANCELLED", fix: "resume", resumable: true });
+  it("asks for the audio when lesson.process stopped before the notes", () => {
+    const heard = toJob({ id: "j1", method: "lesson.process", params: { lectureId: "STAT-L07" }, state: "FAILED", startedAt: 1, result: { exitCode: 1, data: { status: "FAILED", stage: "TRANSCRIBING" } } });
+    expect(outcomeOf(heard)).toMatchObject({ kind: "needsTranscript", fix: "transcribe" });
   });
 
-  it("never leaks an unknown status: it needs a closer look", () => {
-    expect(outcomeOf(finished("failed", "SOMETHING_NEW"))).toMatchObject({ kind: "needsReview", status: "NEEDS_REVIEW" });
-    expect(outcomeOf(finished("failed", null))).toMatchObject({ kind: "needsReview" });
-    expect(outcomeOf(finished("succeeded", null))).toMatchObject({ kind: "completed" });
+  it("has a chip for every end", () => {
+    for (const code of [...STOP_CODES, "meteor"]) expect(knownStatuses("notes")).toContain(outcomeOf(stoppedBy(code, "resume", "free"))?.status);
+  });
+});
+
+describe("the words of an end", () => {
+  const who = { assistant: "Codex", lessons: "Lesson 7", count: 1 };
+  const said = "La quota dell’agente è finita. Riprendere non costa nulla: la risposta è già salvata.";
+  const outcome = outcomeOf(stoppedBy("quota_exhausted", "resume", "free", said)) as Outcome;
+
+  it("are the engine's in Italian, and the app's by cause in English, with the price", () => {
+    expect(outcomeWords(catalogs.it, "it", outcome, who)).toEqual({ headline: said, detail: null });
+    expect(outcomeWords(catalogs.en, "en", outcome, who)).toEqual({ headline: "Codex's usage limit is reached.", detail: "Resuming costs nothing: the notes are already written." });
+  });
+
+  it("fall back on the engine's for a cause nobody knows", () => {
+    const unknown = outcomeOf(stoppedBy("meteor", "resume", "free", "È caduto un meteorite.")) as Outcome;
+    expect(outcomeWords(catalogs.en, "en", unknown, who).headline).toBe("È caduto un meteorite.");
+  });
+
+  it("differ for every cause", () => {
+    const headlines = STOP_CODES.map((code) => outcomeWords(catalogs.en, "en", outcomeOf(stoppedBy(code, "resume", "free")) as Outcome, who).headline);
+    expect(new Set(headlines).size).toBe(STOP_CODES.length);
+  });
+});
+
+describe("going on", () => {
+  const asked = { course: "STAT", lessons: "6,7", quality: "approfondito", instructions: "Esempi svolti", imageLimit: 2 };
+  const first = ended("FAILED", { status: "PAUSED_QUOTA", batch_id: "b1" }, { params: asked });
+
+  it("resumes the batch with its own lessons and nothing else: another quality would be paid as a new writing", () => {
+    expect(resumeParams(first)).toEqual({ course: "STAT", lessons: "6,7", resume: "b1" });
+    // Resumed from the terminal, only the engine names the lessons.
+    const bare = ended("FAILED", null, { params: { course: "STAT", resume: "b1" }, stop: { code: "offline", next: "resume", cost: "free", batch_id: "b1", lectures: ["STAT-L06", "STAT-L07"] } });
+    expect(resumeParams(bare)).toEqual({ course: "STAT", lessons: "6,7", resume: "b1" });
+  });
+
+  it("asks the same again when nothing was saved, never for a new writing", () => {
+    expect(resumeParams(ended("FAILED", null, { params: asked }))).toEqual(asked);
+  });
+
+  it("writes again with the choices of the run that first asked", () => {
+    const resumed = ended("FAILED", { status: "FAILED", batch_id: "b1" }, { id: "j2", params: { course: "STAT", lessons: "6,7", resume: "b1" } });
+    expect(rewriteParams(resumed, [resumed, first])).toEqual({ ...asked, regenerate: true });
+  });
+});
+
+describe("an update that was undone", () => {
+  const library = (in_course_word: boolean) =>
+    ({ lessons: [{ id: "x", course: "STAT", number: 7, title: "", recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false, in_course_word }] }) as unknown as Library;
+  const done = finished("succeeded", "COMPLETED");
+  const later = new Date("2026-11-26T11:00:00Z");
+
+  it("is said, with the way back, once the engine no longer has it in the Word", () => {
+    expect(flowView(done, library(true), later)).toMatchObject({ outcome: { kind: "completed" } });
+    expect(flowView(done, library(false), later)).toMatchObject({ outcome: { kind: "undone", fix: "resume" } });
+  });
+
+  it("waits for the library to be read again after the run, unless the student undid it", () => {
+    const now = new Date("2026-11-26T10:08:03Z");
+    expect(flowView(done, library(false), now)).toMatchObject({ outcome: { kind: "completed" } });
+    expect(flowView({ ...done, settled: true }, library(false), now)).toMatchObject({ outcome: { kind: "undone" } });
   });
 });
 

@@ -96,8 +96,8 @@ describe("notes written anywhere", () => {
 
   it("close what an earlier attempt in this app left open", async () => {
     const reasons = (model: TodayModel) => model.needsYou.map((need) => need.reason);
-    expect(reasons(await withStat7({ in_course_word: false }, { fixtures: paused }))).toContain("notesPausedQuota");
-    expect(reasons(await withStat7(inWord, { fixtures: paused }))).not.toContain("notesPausedQuota");
+    expect(reasons(await withStat7({ in_course_word: false }, { fixtures: paused }))).toContain("notesStopped");
+    expect(reasons(await withStat7(inWord, { fixtures: paused }))).not.toContain("notesStopped");
   });
 
   it("show while they are being written, transcript first", async () => {
@@ -174,7 +174,7 @@ describe("Today view-model", () => {
 
   it("lists what needs the student, most severe first, capped at five", async () => {
     const model = await modelFor("default", "2026-11-26T09:42:00Z");
-    expect(model.needsYou.map((item) => item.reason)).toEqual(["notesPausedQuota", "transcriptionToCheck"]);
+    expect(model.needsYou.map((item) => item.reason)).toEqual(["notesStopped", "transcriptionToCheck"]);
     expect(model.needsYouTotal).toBe(2);
     expect(model.setup.filter((item) => !item.done).map((item) => item.id)).toEqual(["profile"]);
   });

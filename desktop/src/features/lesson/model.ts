@@ -9,7 +9,7 @@
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
 import { backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { latestNotesJob } from "./generate/model";
+import { broughtNotes, latestNotesJob, outcomeOf, wasTakenOut } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -102,24 +102,25 @@ export function notesChipOf(job: Job): Chip {
   // `lesson.process` hears the audio first: nothing is being written yet.
   if (job.state === "running" && job.stage === "TRANSCRIBING") return { kind: "transcription", status: "RUNNING" };
   if (job.state === "running") return { kind: "notes", status: job.stage && NOTES_RUNNING.has(job.stage) ? job.stage : "CHECKING" };
-  if (job.state === "cancelled" && (!job.result?.status || job.result.status === "STOPPED")) return { kind: "notes", status: "CANCELLED" };
-  return { kind: "notes", status: job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : "NEEDS_REVIEW") };
+  return { kind: "notes", status: outcomeOf(job)?.status ?? "NEEDS_REVIEW" };
 }
 
 /** What became of a lesson's notes, as every screen says it. */
 export interface LessonNotes {
   readonly chip: Chip;
-  /** The notes job the chip speaks of; null when the course Word itself, or nothing, is the answer. */
+  /** The last notes job, while it says something the course Word does not; null otherwise. */
   readonly job: Job | null;
+  /** `job` ended without new notes: the ones in the Word are those of before, and the chip speaks of them. */
+  readonly kept: boolean;
+  /** The run whose update was undone: its notes are saved, and can go back in the Word for nothing. */
+  readonly undone: Job | null;
   /** They are in the course Word: nothing to write, whoever wrote them. */
   readonly inWord: boolean;
   readonly updatedAt: Date | null;
   readonly word: CourseWord;
 }
 
-/** The library is read again within seconds of a new Word; until then a job that just ended knows better. */
-const LIBRARY_LAG_MS = 15_000;
-const ADDED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS"]);
+const ADDED = new Set(["completed", "warnings"]);
 
 /**
  * One lesson's notes, from the engine's own record of the course Word and this app's jobs. The
@@ -130,20 +131,22 @@ const ADDED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS"]);
 export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "library" | "config" | "jobs" | "now">, inCourseNotes = false): LessonNotes {
   const published = publishedNotes(lesson);
   const latest = latestNotesJob(input.jobs, lectureIdOfLesson(lesson) ?? lesson.id);
-  const status = latest ? notesChipOf(latest).status : null;
-  const added = status !== null && ADDED.has(status);
+  const outcome = latest ? outcomeOf(latest) : null;
+  const added = outcome !== null && ADDED.has(outcome.kind);
   const finishedAt = backendDate(latest?.finishedAt);
-  let job = latest;
-  if (latest && latest.state !== "running" && published) {
-    const newerWord = published.updatedAt !== null && finishedAt !== null && published.updatedAt > finishedAt;
-    const undone = added && !published.inWord && (finishedAt === null || input.now.getTime() - finishedAt.getTime() > LIBRARY_LAG_MS);
-    if (newerWord || undone) job = null;
-  }
+  const undone = latest && wasTakenOut(latest, lesson, input.now) ? latest : null;
+  // The transcript a run was missing has come since: its answer is old.
+  const answered = outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library));
+  const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
+  const job = undone || answered || newerWord ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
-  const word = published?.inWord ? { path: published.word, missing: published.word === null } : courseWord(lesson.course ?? null, input);
+  const word = published?.inWord ? { path: published.word, missing: published.word === null } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
+  const kept = inWord && job !== null && outcome !== null && !broughtNotes(outcome);
   return {
-    chip: job ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
+    chip: job && !kept ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
     job,
+    kept,
+    undone,
     inWord,
     updatedAt: published?.updatedAt ?? (added && job ? finishedAt : null),
     word,

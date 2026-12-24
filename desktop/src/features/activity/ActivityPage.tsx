@@ -5,9 +5,12 @@ import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, EmptyState, Icon, List, ListRow, Menu, PageHeader, Segmented, StatusChip } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import type { Job } from "../../rpc";
+import { roleProvider } from "../../rpc/courses";
 import { routeToHash, shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
+import { StopNotes } from "../lesson/generate/StopNotes";
+import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
 import { deriveActivity, type ActivityLesson, type NotesRow, type QueueRow, type RowAction } from "./model";
 import styles from "./Activity.module.css";
@@ -57,6 +60,8 @@ export function ActivityPage() {
   const now = useNow(30_000);
   const input = useAppState(select, shallowEqual);
   const [busy, setBusy] = useState<string | null>(null);
+  const [stopping, setStopping] = useState<string | null>(null);
+  const assistant = useAppState((state) => assistantName(roleProvider(state.config.config, "notes")));
 
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
   const model = useMemo(
@@ -142,6 +147,7 @@ export function ActivityPage() {
     );
   };
 
+  const stopNotes = (jobId: string) => void run(jobId, () => attempt(() => actions.jobs.cancel(jobId)), t.activity.notes.stopped);
   const notesRow = (row: NotesRow) => {
     const label = row.lessons.length > 0 ? row.lessons.map((lesson) => activityLessonLabel(t, lesson)).join(", ") : t.activity.notesJobs;
     const when = row.running ? t.activity.notes.started(format.relative(new Date(row.startedAt), now)) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
@@ -155,7 +161,7 @@ export function ActivityPage() {
             <>
               <StatusChip kind="notes" status={row.status} />
               {row.running ? (
-                <Button size="sm" variant="ghost" loading={busy === row.jobId} onClick={() => void run(row.jobId, () => attempt(() => actions.jobs.cancel(row.jobId)), t.activity.notes.stopped)}>
+                <Button size="sm" variant="ghost" loading={busy === row.jobId} onClick={() => (row.status === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
                   {t.activity.notes.stop}
                 </Button>
               ) : (
@@ -273,6 +279,15 @@ export function ActivityPage() {
           </Section>
         )}
       </div>
+      <StopNotes
+        open={stopping !== null && model.notes.some((row) => row.jobId === stopping && row.running)}
+        assistant={assistant}
+        onClose={() => setStopping(null)}
+        onStop={() => {
+          if (stopping) stopNotes(stopping);
+          setStopping(null);
+        }}
+      />
     </>
   );
 }
