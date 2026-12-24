@@ -117,6 +117,8 @@ export const lesson: Messages["lesson"] = {
     found: "Audio ritrovato.",
     findError: "L'audio non è stato ricollegato. Non è cambiato nulla. Riprova.",
     notTheFile: (name: string) => `${name} non può prendere il suo posto: è un altro audio, oppure non è nella cartella delle registrazioni. Puoi aggiungerne una copia a questa lezione.`,
+    outside: (name: string) => `${name} non è nella cartella delle registrazioni. Aggiungine una copia a questa lezione, oppure spostalo lì e sceglilo di nuovo.`,
+    another: (name: string) => `${name} non è l'audio che aveva questa lezione. Se è anche suo, aggiungine una copia.`,
     error: "Il download non è finito. La registrazione è ancora nel cloud. Controlla la connessione e l'app del cloud, poi riprova.",
   },
   files: {

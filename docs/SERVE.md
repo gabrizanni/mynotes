@@ -162,6 +162,9 @@ A command prints the same record as one line of JSON on stderr,
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
 | `LESSON_REMOVED` | The lesson was removed from the list | `library.editLesson` with `restore` |
+| `OUTSIDE_COLLECTION`, `OTHER_AUDIO` | `library.relink`: the file is not in the folder of the recordings, which `message` names; it is not the audio this recording had | Choose another file, or `library.importAudio` for a copy |
+| `AUDIO_IN_USE` | `library.relink`: the file is the recording of another lesson, which `message` names | `library.editLesson` with `move-audio` on that one |
+| `RECORDING_IN_QUEUE` | `library.relink`: the recording waits for its transcription, or is being transcribed | `queue.job` with `remove`, then again |
 | `DISK_FULL`, `NO_PERMISSION`, `FILE_GONE` | No space left; a file or folder that cannot be read or written; a file of the student that was moved | `message` says which: try again |
 | `SAVING_ELSEWHERE` | Another window is saving | Try again |
 | `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |

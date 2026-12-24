@@ -692,7 +692,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await rowWith(unsorted)).toMatchObject({ audio_missing: true });
       expect(recordingOf()).toBeUndefined();
       const outside = await app.actions.library.relinkAudio(unsorted, away);
-      expect(outside.ok ? null : refusalCode(outside.cause)).toBe("REFUSED");
+      expect(outside.ok ? null : refusalCode(outside.cause)).toBe("OUTSIDE_COLLECTION");
       // A copy, not a move: the engine recognizes a renamed file by itself.
       const back = join(dirname(before), "found again.wav");
       copyFileSync(away, back);

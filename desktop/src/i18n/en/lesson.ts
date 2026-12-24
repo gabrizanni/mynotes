@@ -115,6 +115,8 @@ export const lesson = {
     found: "Audio found.",
     findError: "The audio couldn't be linked again. Nothing changed. Try again.",
     notTheFile: (name: string) => `${name} can't take its place: it is another audio, or it isn't in the recordings folder. You can add a copy of it to this lesson.`,
+    outside: (name: string) => `${name} isn't in the recordings folder. Add a copy of it to this lesson, or move it there and choose it again.`,
+    another: (name: string) => `${name} isn't the audio this lesson had. If it belongs to this lesson too, add a copy of it.`,
     error: "The download didn't finish. The recording is still in the cloud. Check your connection and your cloud app, then try again.",
   },
   files: {

@@ -254,13 +254,20 @@ describe("what the page shows for the files a lesson has", () => {
     expect(sent("library.relink")).toEqual([{ recordingId: "rstat07aa71c2", path }]);
   });
 
-  it("offers a copy of a file that cannot take the place of the lost one", async () => {
-    const { app, user, sent } = await openEdited("STAT-L07", moved(true));
+  it.each([
+    ["OUTSIDE_COLLECTION", /^Statistics\.m4a isn't in the recordings folder/],
+    ["OTHER_AUDIO", /^Statistics\.m4a isn't the audio this lesson had/],
+    ["REFUSED", /^Statistics\.m4a can't take its place.*recordings folder/],
+  ])("offers a copy of a file that cannot take the place of the lost one (%s)", async (code, words) => {
+    const refuse = () => {
+      throw new RpcError("library.relink", RpcCode.CliError, "Scegli un altro file", { exitCode: 2, code });
+    };
+    const { app, user, sent } = await openEdited("STAT-L07", moved(true), { answers: { "library.relink": refuse } });
     const card = screen.getByRole("region", { name: "The audio file is missing" });
     expect(card.textContent).toMatch(/The transcript and the notes don't need it/);
     choosing("/elsewhere/Statistics.m4a");
     await user.click(within(card).getByRole("button", { name: "Find the file" }));
-    expect((await within(card).findByText(/^Statistics\.m4a can't take its place/)).textContent).toMatch(/recordings folder/);
+    expect(await within(card).findByText(words)).toBeTruthy();
     expect(sent("library.importAudio")).toEqual([]);
     await user.click(within(card).getByRole("button", { name: "Add a copy" }));
     await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Statistics.m4a is linked."));
