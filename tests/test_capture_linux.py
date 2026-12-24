@@ -419,6 +419,7 @@ def test_a_recording_started_by_hand_does_not_go_on_after_a_suspend(store):
         clock.advance(minutes=1)
         worker.tick()
     assert len(launches) == 1 and worker.current is None
+    assert dashboard(store)["runtime"]["waitingSession"] is None  # Nor does the app say that it tries again.
     worker.shutdown()
 
 

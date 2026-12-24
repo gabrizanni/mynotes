@@ -153,6 +153,7 @@ internal sealed class Worker : IDisposable
             await StopAsync(now, "Windows sleep interrupted recording", interrupt: true);
             // The computer may wake up at home: only a lesson of the calendar goes on by itself.
             waiting = null;
+            retryAt.Clear();
             // Windows ended the request with the sleep: what goes on after it needs a new one.
             KeepAwake(false);
         }

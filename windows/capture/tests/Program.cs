@@ -224,6 +224,8 @@ foreach (var end in new[] { "the microphone is back", "the lesson ends", "the st
     await lab.Tick(1);
     await lab.Tick(1);
     Check(MicrophoneRecording.Live is null && StayAwake.Active == 0, $"It may sleep when {end}.");
+    await lab.Tick(2);
+    Check(lab.Status.WaitingSession is null, $"The app does not say that it tries again when {end}.");
 }
 using (var lab = new Lab())
 {

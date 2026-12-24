@@ -591,6 +591,7 @@ class Worker:
             self.stop(now, "System sleep interrupted recording", interrupt=True)
             # The computer may wake up at home: only a lesson of the calendar goes on by itself.
             self.waiting = None
+            self.retry_at.clear()
         valid = self._reload()
         self.finish_exports()
         if self.current is not None:
