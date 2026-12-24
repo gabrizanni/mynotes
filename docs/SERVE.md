@@ -365,6 +365,11 @@ context, not a source: writing lesson 2 again leaves lesson 3 as it is.
 - **A lesson without a text** does not stop the others. It is in
   `lessons_needing_preparation`, with the fields below, and in `warnings` with the
   code `not_ready`. When no lesson can be written `status` is `NEEDS_TRANSCRIPT`.
+  So is, when the request goes on, a lesson that the student removed meanwhile, or
+  whose text is of another lesson now: nothing is paid for it.
+- **Going on with other choices.** `notes.run {course, resume, provider, instructions, ...}`
+  uses them for all the lessons still to write. If the lesson that stopped has its
+  answer already, `EARLIER_ANSWER` asks first.
 - **Courses that ask for approval.** `status` is `AWAITING_APPROVAL` once, at the end,
   and `publication.candidate` has all the lessons of the request. If it stops
   halfway, `publication` is the candidate with those written so far.

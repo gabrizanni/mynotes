@@ -318,10 +318,11 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         prior = _prior(workspace, lecture)
         if away and not prior: raise away
         code, number = lecture.rsplit('-L', 1)
+        resumed = bool(resuming and prior) and not now_of(workspace, lecture, prior)  # A text that went to another lesson is not paid for here.
         matches = lesson_texts(rows.get(lecture), [row for row in transcripts if row.get('lecture_id') == lecture or (
             not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
             and row.get('course_code') in {None, code})], choices)
-        if resuming and prior:
+        if resumed:
             matches = []
         if len(matches) > 1:
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches)
@@ -340,7 +341,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             name = _outside(prior)[1] if inspect else collect(workspace, lecture)
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches, [Path(name).stem])
             continue
-        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior, saved, configuration) if prior and not resuming else ([], None, [], [], [])
+        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior, saved, configuration) if prior and not resumed else ([], None, [], [], [])
         if spoken == 'unreadable':
             doubts.append(_change(given, spoken))
         if replaced:
@@ -352,7 +353,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         if used == given and spoken is False:
             files.insert(0, _change(used, 'changed', role='transcript'))
         # The text went to another lesson, or was deleted: found now, not after paying for the notes.
-        relinked = replaced or bool(prior and not matches and not resuming) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
+        relinked = replaced or bool(prior and not matches and not resumed) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
         if files:
             changed[lecture] = files + lost
         elif doubts and unsure is not None:
