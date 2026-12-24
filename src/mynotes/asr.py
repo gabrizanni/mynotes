@@ -1318,8 +1318,8 @@ def spare_audio(directory: Path, audio: Path, *, finished: bool) -> list[Path]:
     were stopped before any text are looked at."""
     from .recording_library import local_audio
     spare, digest = [], None
-    if not local_audio(audio):
-        return []
+    if not local_audio(audio) or audio.resolve().is_relative_to(directory.resolve()):
+        return []  # A lesson may point to one of the copies: then it is the only recording left.
     for attempt in sorted((directory / "attempts").glob("*")):
         if not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or not finished and (
                 (attempt / "primary-result.json").exists() or (attempt / "transcript.json").exists()):

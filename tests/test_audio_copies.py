@@ -175,6 +175,17 @@ def test_a_copy_that_may_be_needed_is_not_touched(kept, monkeypatch, change):
     assert library.drop_copies(ws) == 0 and copies(ws) == before and len(before) == 3
 
 
+def test_the_copy_that_became_the_recording_is_not_touched(kept):
+    """The student's file is gone and the lesson points to the copy MyNotes had: nothing else is left of that hour."""
+    ws, source, _ = kept
+    manifest = Path(queue.library(ws)[0]['transcript_json'])
+    only = next(path for path in copies(ws) if path.name.startswith('original'))
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), 'audio_path': str(only)}))
+    source.unlink()
+    library.drop_copies(ws)
+    assert only.is_file()
+
+
 def test_a_lesson_that_is_working_is_left_for_the_next_time(kept):
     ws, _, _ = kept
     with _generation_lock(ws, '_recordings/' + queue.library(ws)[0]['id']):
