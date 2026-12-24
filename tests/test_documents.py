@@ -85,3 +85,10 @@ def test_the_contract_lists_why_a_calendar_cannot_be_read():
     table = (ROOT / "docs/SERVE.md").read_text(encoding="utf-8").split("| `suggestedAction` | `code` |")[1].split("\n\n")[0]
     listed = {code: action for action, codes in re.findall(r"^\| `(\w+)` \| (.+) \|$", table, re.M) for code in re.findall(r"`([A-Z_]+)`", codes)}
     assert listed == {code: action for code, (_, _, action) in errors.items()}
+
+
+def test_the_pages_the_agent_is_sent_to_are_installed():
+    prompts = " ".join(path.read_text(encoding="utf-8") for path in (ROOT / "src/mynotes/resources/prompts").glob("*.md"))
+    installer = (ROOT / "scripts/install-mynotes.sh").read_text(encoding="utf-8")
+    pages = set(re.findall(r"docs/[\w.-]+\.md", prompts))
+    assert pages and not [page for page in pages if not (ROOT / page).is_file() or f'"$version_dir/{page}"' not in installer]
