@@ -11,6 +11,7 @@ import time
 import uuid
 
 from . import batch, notes_outcome, notes_run, notes_scope, notes_sources, same_lecture, whole_lesson
+from .lesson_registry import assert_generation_allowed
 from .publication import PublicationError, _load_candidate
 from .refusals import said
 from .utils import atomic_json_write, read_state
@@ -265,6 +266,12 @@ def _for_approval(workspace, record):
     return next((record['done'][lecture]['publication'] for lecture in lectures), None)
 
 
+def _nothing_to_do(workspace, code, lecture, scope, parts):
+    """What the plan says about a lesson that is in the Word and up to date."""
+    assert_generation_allowed(workspace, code, _number(lecture))
+    return {'status': 'PLANNED', 'warnings': [row for row in parts if row['lecture_id'] == lecture], **notes_scope.asked(workspace, [lecture], scope)}
+
+
 def plan(workspace, course, numbers=None, *, resume=None, regenerate=False, contiguous_transcripts=False, **options):
     """What `run` would do, without doing it. `requests`: how many times it would call the agent."""
     code, options = course.upper(), {key: options.get(key) for key in OPTIONS}
@@ -276,8 +283,12 @@ def plan(workspace, course, numbers=None, *, resume=None, regenerate=False, cont
     stops, scope = notes_sources.request(workspace, code, [_number(lecture) for lecture in lectures], instructions=options['instructions'],
                                          regenerate=regenerate, contiguous=contiguous_transcripts, plan_only=True)
     parts = notes_sources.left_out(workspace, lectures) + same_lecture.warnings(workspace, lectures)  # Once: they look at the whole course.
-    plans = [notes_run.run_notes(workspace, code, [_number(lecture)], scope=scope, parts=parts, regenerate=regenerate, contiguous_transcripts=contiguous_transcripts,
-                                 plan_only=True, **options) for lecture in lectures]
+    # Nothing is planned for a lesson that is finished. The last one is planned anyway: the model, the course and the rest come from there.
+    finished = () if contiguous_transcripts or not scope else [
+        lecture for lecture in lectures[:-1] if lecture in scope['done'] and notes_scope.delivered(workspace, notes_scope.writer(workspace, lecture))]
+    plans = [_nothing_to_do(workspace, code, lecture, scope, parts) if lecture in finished else
+             notes_run.run_notes(workspace, code, [_number(lecture)], scope=scope, parts=parts, regenerate=regenerate,
+                                 contiguous_transcripts=contiguous_transcripts, plan_only=True, **options) for lecture in lectures]
     ask = next((row for row in plans if row['status'] == 'EARLIER_ANSWER'), None)
     together = {key: _once(item for row in plans for item in row.get(key) or [])
                 for key in ('requested_lectures', 'already_in_word', 'rewritten', 'not_compared', 'incomplete', 'saved_work', 'warnings', 'lessons_needing_preparation')

@@ -104,3 +104,27 @@ def test_a_lesson_taken_out_of_the_word_is_noticed(student):
         paragraph._element.getparent().remove(paragraph._element)
     document.save(word)
     assert not notes_scope._in_word(str(word), f'{code}-L01')
+
+
+def test_a_finished_lesson_is_not_planned_again(student, monkeypatch):
+    code = lessons(student, 3)
+    for number in (1, 2):
+        assert student.notes(code, number).word
+    plans = counted(monkeypatch, batch, 'plan_batch')
+    reply = student.call('notes.plan', course=code, lessons='1,2,3')
+    assert reply.data['already_in_word'] == [f'{code}-L01', f'{code}-L02'] and reply.data['requests'] == 1
+    assert len(plans) == 1
+
+
+def test_an_import_does_not_save_settings_that_are_already_right(student, monkeypatch):
+    code = lessons(student, 3)
+    from mynotes.configuration import ConfigurationStore
+    saves = counted(monkeypatch, ConfigurationStore, 'update')
+    path = student.text('altra.txt', 'TEXT9')
+    assert not student.call('library.importTranscript', path=str(path), course=code, lesson=9).error
+    assert len(saves) <= 1
+    folder = student.folder(code, 'transcripts')
+    student.workspace.configuration_store().update(lambda settings: settings['courses'][0]['folders'].update(transcripts='') or settings)
+    path = student.text('ultima.txt', 'TEXT10')
+    assert not student.call('library.importTranscript', path=str(path), course=code, lesson=10).error
+    assert student.folder(code, 'transcripts') == folder
