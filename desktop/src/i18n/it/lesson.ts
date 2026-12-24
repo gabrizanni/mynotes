@@ -358,6 +358,7 @@ export const lesson: Messages["lesson"] = {
       slept: (assistant) => `Il computer è andato in sospensione mentre ${assistant} scriveva.`,
       unavailable: (assistant) => `${assistant} non è installato, va aggiornato, oppure non offre più il modello scelto: controlla le Impostazioni.`,
       timeout: (assistant) => `${assistant} non ha risposto in tempo.`,
+      endless: (assistant) => `${assistant} continuava a scrivere senza arrivare alla fine. Se ricapita, scegli il livello medio nelle Impostazioni.`,
       agentError: (assistant) => `${assistant} si è fermato con un errore.`,
       cancelled: () => "Appunti fermati.",
       interrupted: () => "Gli appunti si sono interrotti prima della fine.",

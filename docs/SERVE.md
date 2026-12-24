@@ -316,6 +316,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `computer_slept` | The computer slept while the agent was writing |
 | `agent_timeout` | The agent did not finish the lesson in 20 minutes. The time the computer sleeps does not count, and what had arrived is kept |
 | `agent_unavailable` | Not installed, too old, or the chosen model is no longer offered |
+| `answer_endless` | The answer reached the longest length the agent allows and began again: stopped at the first time, so that it is not paid twice. If it happens again, a lower effort is the way out |
 | `agent_error` | The agent stopped with any other error |
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |

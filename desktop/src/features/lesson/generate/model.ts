@@ -51,6 +51,7 @@ export type StopKind =
   | "slept"
   | "unavailable"
   | "timeout"
+  | "endless"
   | "agentError"
   | "cancelled"
   | "interrupted"
@@ -151,6 +152,7 @@ const STOPS: Record<string, StopSpec> = {
   computer_slept: { kind: "slept", status: "PAUSED_SLEEP" },
   agent_unavailable: { kind: "unavailable", status: "STOPPED", fix: "settings" },
   agent_timeout: { kind: "timeout", status: "STOPPED" },
+  answer_endless: { kind: "endless", status: "STOPPED", others: ["settings"] },
   agent_error: { kind: "agentError", status: "STOPPED" },
   interrupted: { kind: "interrupted", status: "STOPPED" },
   no_answer: { kind: "noAnswer", status: "STOPPED" },

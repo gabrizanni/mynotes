@@ -62,6 +62,10 @@ class ProviderAuthenticationError(ProviderError):
     """Login is needed; retrying the generation is not useful."""
 
 
+class ProviderEndlessError(ProviderError):
+    """The answer reached the longest length the agent allows, was thrown away, and began again."""
+
+
 class ProviderTimeoutError(ProviderError):
     """Execution or useful-progress deadline expired; partial work is retained."""
 

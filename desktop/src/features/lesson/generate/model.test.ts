@@ -80,6 +80,7 @@ describe("outcome mapping", () => {
     ["computer_slept", "regenerate", "one_request", { kind: "slept", fix: "rewrite", cost: "rewrite", status: "PAUSED_SLEEP" }],
     ["agent_unavailable", "resume", "one_request", { kind: "unavailable", fix: "settings", others: ["resume"] }],
     ["agent_timeout", "regenerate", "one_request", { kind: "timeout", fix: "rewrite" }],
+    ["answer_endless", "regenerate", "one_request", { kind: "endless", fix: "rewrite", others: ["settings"] }],
     ["agent_error", "regenerate", "one_request", { kind: "agentError", fix: "rewrite" }],
     ["interrupted", "resume", "free", { kind: "interrupted", fix: "resume", cost: "free" }],
     ["no_answer", "regenerate", "one_request", { kind: "noAnswer", fix: "rewrite", cost: "rewrite" }],

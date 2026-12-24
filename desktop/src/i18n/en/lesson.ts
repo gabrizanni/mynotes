@@ -361,6 +361,7 @@ export const lesson = {
       slept: (assistant: string) => `The computer slept while ${assistant} was writing.`,
       unavailable: (assistant: string) => `${assistant} isn't installed, or no longer offers the model you chose. Check Settings.`,
       timeout: (assistant: string) => `${assistant} didn't answer in time.`,
+      endless: (assistant: string) => `${assistant} kept writing without reaching the end. If it happens again, choose medium effort in Settings.`,
       agentError: (assistant: string) => `${assistant} stopped with an error.`,
       cancelled: () => "Notes stopped.",
       interrupted: () => "The notes were interrupted before the end.",

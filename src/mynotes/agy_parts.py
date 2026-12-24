@@ -24,7 +24,7 @@ from typing import Callable
 
 from . import providers
 from .providers import (ProviderError, ProviderCancelledError, ProviderQuotaError,
-                        ProviderTransportError, ProviderAuthenticationError, ProviderSuspendedError, ProviderTimeoutError,
+                        ProviderTransportError, ProviderAuthenticationError, ProviderSuspendedError, ProviderTimeoutError, ProviderEndlessError,
                         ProviderRequest, ProviderResponse, RequestedModel, _agy_schema, _check_worker_cancelled, _context,
                         _decode_agy, _normalize_transport_notes, _prompt, _quota_error,
                         _save_attempt, _stage_agy_context, _stage_agy_writer,
@@ -234,10 +234,15 @@ def native_error_message(step: dict) -> str:
             return 'Unclassified native provider error'
         path = Path.home()/'.gemini/antigravity-cli/conversations'/f'{identifier}.db'
         with sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=.2) as db:
-            row = db.execute('SELECT step_type, step_payload FROM steps WHERE idx=?', (index,)).fetchone()
+            for _ in range(5):  # The event can come just before its record.
+                row = db.execute('SELECT step_type, step_payload FROM steps WHERE idx=?', (index,)).fetchone()
+                if row:
+                    break
+                time.sleep(.2)
         if row and row[0] == 17:
             payload = bytes(row[1])
             for phrase in (b'Your previous response was cut off because it exceeded the output token limit',
+                           b'A response attempt was discarded because its combined reasoning and output exceeded the output token limit',  # Agy 1.6.4
                            b'The stream was interrupted. Please continue the task you were working on.'):
                 if phrase in payload:
                     return phrase.decode()
@@ -347,11 +352,16 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                     except (ValueError, UnicodeError) as error: raise ProviderError('Invalid Agy streaming event') from error
                     if on_event is not None: on_event(event)
                     step = event.get('step_update', {})
-                    if abort_errors and step.get('step_type') == 'error_message' and step.get('state') == 'DONE':
+                    if step.get('step_type') == 'error_message' and step.get('state') == 'DONE':
                         identity = (step.get('conversation_id'), step.get('step_index'))
                         if identity not in error_steps:
                             error_steps.add(identity)
-                            provider_failure(native_error_message(step))
+                            said = native_error_message(step)
+                            provider_failure(said)
+                            # An interrupted stream goes on from where it was and often ends well. This one begins again from
+                            # nothing: a real lesson spent 262,144 tokens on an answer that never ended, then started another.
+                            if 'output token limit' in said:
+                                raise ProviderEndlessError('The answer never ended; stopped before the agent paid for another: ' + said)
                     if event.get('event') == 'error' or step.get('step_type') == 'error':
                         provider_failure(json.dumps(event))
                     progress = (step.get('step_index'), step.get('step_type'))
