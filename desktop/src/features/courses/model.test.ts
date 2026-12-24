@@ -184,6 +184,7 @@ describe("files", () => {
       transcripts: 0,
       notebook: { name: "Appunti personali.docx", isNew: true },
       handout: "STAT_COURSE_NOTES.docx",
+      word: null,
       choices: [],
     });
   });

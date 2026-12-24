@@ -530,6 +530,9 @@ export const courseEditResultSchema = z.object({
 });
 
 /** `course link CODE PATH [--dry-run] --json` (course_links.link_course_folder): READY · LINKED · NEEDS_SELECTION. */
+/** Which Word the course uses once this folder is linked: RELINKED · IN_USE · NEEDS_SELECTION · MISSING · NOT_YET. `message` is ready to show, in Italian. */
+export const linkedWordSchema = z.looseObject({ status: str, path: optStr, previous: optStr, edited_since: optBool, also_here: z.array(str).nullable().optional(), message: optStr });
+
 export const courseLinkSchema = z.looseObject({
   status: str,
   course: optStr,
@@ -538,6 +541,7 @@ export const courseLinkSchema = z.looseObject({
   proposed_connections: z.record(str, str).nullable().optional(),
   note_files: notePair.nullable().optional(),
   proposed_files: notePair.nullable().optional(),
+  course_word: linkedWordSchema.nullable().optional(),
   ambiguities: z.record(str, z.array(str)).nullable().optional(),
   inventory: z
     .looseObject({ resolved_folder: optStr, file_counts: z.record(str, z.number()).optional(), files: z.record(str, z.array(str)).optional() })

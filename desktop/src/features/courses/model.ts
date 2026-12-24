@@ -11,6 +11,7 @@ import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
 import { backendDate, courseWord, keepsNotesRecord, lectureIdOf, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
 import { isNotesJob, lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type LessonChips, type LessonState } from "../lesson/model";
+import { linkedWord, type LinkedWord } from "./linkedWord";
 
 // ---------------------------------------------------------------------------------------------
 // Notes history
@@ -431,6 +432,8 @@ export interface LinkPreview {
   transcripts: number;
   notebook: { name: string; isNew: boolean } | null;
   handout: string | null;
+  /** What becomes of the course Word; null with an engine that does not say. */
+  word: LinkedWord | null;
   /** Roles with more than one candidate (one radio question each). */
   choices: Array<{ role: SelectionRole; options: string[] }>;
 }
@@ -457,6 +460,7 @@ export function linkPreview(result: CourseLink): LinkPreview {
     transcripts: counts.transcripts ?? 0,
     notebook: notebookPath ? { name: fileName(notebookPath) ?? notebookPath, isNew: !existingNotes.includes(notebookPath) } : null,
     handout: fileName(files?.handout),
+    word: linkedWord(result),
     choices: Object.entries(result.ambiguities ?? {}).flatMap(([role, options]) => (isSelectionRole(role) && options.length > 0 ? [{ role, options }] : [])),
   };
 }

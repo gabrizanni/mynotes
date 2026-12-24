@@ -263,6 +263,38 @@ describe("Files tab", () => {
     expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, notes: `${PATH}/Notes`, notesFile: notebook("Notes/b") });
   });
 
+  it("lets the student say which copy of the course Word is the right one, and picks none", async () => {
+    const copies = [`${PATH}/Handouts/STAT.docx`, `${PATH}/Old/STAT.docx`];
+    const said = `Il Word del corso è in questa posizione: ${copies[1]}. MyNotes usa questo.`;
+    const answers = {
+      "course.link": (params: unknown) =>
+        (params as { handoutFile?: string }).handoutFile
+          ? { exitCode: 0, data: { status: "LINKED", saved: true, course_word: { status: "RELINKED", path: copies[1], edited_since: false, also_here: [], message: said } } }
+          : { exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: { handout_file: copies }, course_word: { status: "NEEDS_SELECTION", path: null, message: "In questa cartella ci sono più copie del Word del corso: scegli quale usare." } } },
+    };
+    const { user, sent, toasts } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Scegli la cartella" }));
+    expect(await screen.findByText("In questa cartella ci sono più copie del Word del corso: scegli quale usare.")).toBeTruthy();
+    const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Collega" });
+    expect(connect.disabled).toBe(true);
+    await user.click(screen.getByRole("radio", { name: /Old/ }));
+    await user.click(connect);
+    await waitFor(() => expect(toasts()).toEqual([`Cartella collegata. ${said}`]));
+    expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, handoutFile: copies[1] });
+  });
+
+  it("says that the course Word is not there, and offers to put it back", async () => {
+    const data = { saved: true, course_word: { status: "MISSING", path: `${PATH}/STAT.docx`, previous: "/old/STAT.docx", message: "In questa cartella non trovo il Word del corso." } };
+    const answers = { "course.link": (params: unknown) => ({ exitCode: 0, data: { ...data, status: (params as { dryRun?: boolean }).dryRun ? "READY" : "LINKED" } }) };
+    const fixtures = libraryWith("course", ({ lesson }) => Object.assign(lesson("STAT", 6), { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: null, can_restore_word: true }));
+    const { user } = await renderWith(files, "course", "en", { answers, fixtures });
+    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    expect(await screen.findByText("The course Word isn't in this folder.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: "Put the Word back…" }));
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  });
+
   it("offers no link when the engine has nothing to ask", async () => {
     const answers = { "course.link": () => ({ exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: {}, inventory: { warnings: ["too many files"] } } }) };
     const { user } = await renderWith(files, "course", "en", { answers });

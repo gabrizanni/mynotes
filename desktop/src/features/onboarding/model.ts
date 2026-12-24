@@ -715,7 +715,7 @@ export function folderPreview(result: LinkResultLike): FolderPreview {
   const planned = result.note_files ?? result.proposed_files ?? {};
   const notebookPath = planned.personal_notes ?? null;
   const existingNotes = files.personal_notes ?? [];
-  const roles: SelectionRole[] = ["notes_file", "personal_notes", "recordings"];
+  const roles: SelectionRole[] = ["handout_file", "notes_file", "personal_notes", "recordings"];
   const role = roles.find((candidate) => (result.ambiguities?.[candidate]?.length ?? 0) > 0) ?? null;
   return {
     status: result.status === "READY" || result.status === "LINKED" ? "ready" : result.status === "NEEDS_SELECTION" ? "selection" : "other",

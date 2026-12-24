@@ -4,9 +4,10 @@ import { RpcCode, RpcError } from "./errors";
 import type { Config, MethodParams } from "./schema";
 
 /** What `course.link` can ask about: `ambiguities` lists each role's candidates. */
-export type SelectionRole = "notes_file" | "personal_notes" | "recordings";
+export type SelectionRole = "handout_file" | "notes_file" | "personal_notes" | "recordings";
 
-const SELECTION_PARAM: Readonly<Record<SelectionRole, "notesFile" | "notes" | "recordings">> = {
+const SELECTION_PARAM: Readonly<Record<SelectionRole, "handoutFile" | "notesFile" | "notes" | "recordings">> = {
+  handout_file: "handoutFile",
   notes_file: "notesFile",
   personal_notes: "notes",
   recordings: "recordings",
@@ -20,7 +21,7 @@ export function isSelectionRole(role: string): role is SelectionRole {
  * Every choice made so far, as `course.link` takes them: it remembers none between two calls, and
  * asks again (NEEDS_SELECTION) for one that is left out.
  */
-export function selectionParams(choices: Readonly<Partial<Record<SelectionRole, string>>>): Pick<MethodParams<"course.link">, "notesFile" | "notes" | "recordings"> {
+export function selectionParams(choices: Readonly<Partial<Record<SelectionRole, string>>>): Pick<MethodParams<"course.link">, "handoutFile" | "notesFile" | "notes" | "recordings"> {
   return Object.fromEntries(Object.entries(choices).flatMap(([role, value]) => (isSelectionRole(role) && value ? [[SELECTION_PARAM[role], value]] : [])));
 }
 

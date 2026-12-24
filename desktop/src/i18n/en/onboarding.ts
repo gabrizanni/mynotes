@@ -261,6 +261,8 @@ export const onboarding = {
     courseNotes: "Course notes",
     question: "Which file is your notebook?",
     questionHint: "MyNotes writes next to your notebook, never inside it.",
+    questionWord: "Which course Word should MyNotes use?",
+    questionWordHint: "The others stay where they are.",
     reviewFirst: "Review before updating Word",
     reviewFirstDescription: "Approve each new lesson before it joins your course notes.",
     connect: "Connect",
@@ -269,6 +271,7 @@ export const onboarding = {
     problem: "This folder couldn't be read. Choose another one.",
     linkFailed: "The folder didn't connect. Try again.",
     needsChoice: "Choose your notebook to continue.",
+    needsWord: "Choose the course Word to continue.",
   },
 
   schedule: {

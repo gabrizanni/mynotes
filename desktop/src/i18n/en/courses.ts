@@ -194,7 +194,7 @@ export const courses = {
   files: {
     intro: "Where this course's files live. MyNotes reads them and never moves them.",
     folders: "Linked folders",
-    roles: { materials: "Course folder", personal_notes: "Notebook folder", recordings: "Recordings folder", notes_file: "Notebook" },
+    roles: { materials: "Course folder", personal_notes: "Notebook folder", recordings: "Recordings folder", notes_file: "Notebook", handout_file: "Course Word" },
     change: "Change",
     reveal: "Show in folder",
     changeLabel: (role: string) => `Change ${role}`,
@@ -209,6 +209,14 @@ export const courses = {
     notebookFile: (name: string, isNew: boolean) => `Notebook: ${name}${isNew ? " (new)" : ""}`,
     handoutFile: (name: string) => `Course notes: ${name}`,
     choose: (role: string) => `Choose the ${role}`,
+    /** Italian has the engine's own words. */
+    courseWord: {
+      RELINKED: (name: string, edited: boolean) => `The course Word is here: ${name}. MyNotes uses this one.${edited ? " What you changed in it stays." : ""}`,
+      IN_USE: (name: string, copies: number) => `The course Word stays the one in use: ${name}.${copies > 0 ? " The copies in this folder aren't used." : ""}`,
+      NEEDS_SELECTION: "This folder has more than one copy of the course Word: choose which one to use.",
+      MISSING: "The course Word isn't in this folder.",
+      NOT_YET: (name: string) => `The course Word will be created with the next notes: ${name}.`,
+    },
     connect: "Connect",
     connected: "Folder connected.",
     previewError: "The folder couldn't be read. Choose another one.",

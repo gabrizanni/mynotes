@@ -198,7 +198,7 @@ export const courses: Messages["courses"] = {
   files: {
     intro: "Dove sono i file del corso. MyNotes li legge e non li sposta mai.",
     folders: "Cartelle collegate",
-    roles: { materials: "Cartella del corso", personal_notes: "Cartella del quaderno", recordings: "Cartella delle registrazioni", notes_file: "Quaderno" },
+    roles: { materials: "Cartella del corso", personal_notes: "Cartella del quaderno", recordings: "Cartella delle registrazioni", notes_file: "Quaderno", handout_file: "Word del corso" },
     change: "Cambia",
     reveal: "Mostra nella cartella",
     changeLabel: (role: string) => `Cambia ${role.toLocaleLowerCase("it")}`,
@@ -213,6 +213,14 @@ export const courses: Messages["courses"] = {
     notebookFile: (name: string, isNew: boolean) => `Quaderno: ${name}${isNew ? " (nuovo)" : ""}`,
     handoutFile: (name: string) => `Dispensa: ${name}`,
     choose: (role: string) => `Scegli ${role.toLocaleLowerCase("it")}`,
+    /** Italian has the engine's own words. */
+    courseWord: {
+      RELINKED: (name: string, edited: boolean) => `Il Word del corso è qui: ${name}. MyNotes usa questo.${edited ? " Le modifiche che ci hai fatto restano." : ""}`,
+      IN_USE: (name: string, copies: number) => `Il Word del corso resta quello in uso: ${name}.${copies > 0 ? " Le copie in questa cartella non vengono usate." : ""}`,
+      NEEDS_SELECTION: "In questa cartella ci sono più copie del Word del corso: scegli quale usare.",
+      MISSING: "In questa cartella non c'è il Word del corso.",
+      NOT_YET: (name: string) => `Il Word del corso nascerà con i prossimi appunti: ${name}.`,
+    },
     connect: "Collega",
     connected: "Cartella collegata.",
     previewError: "La cartella non si legge. Scegline un'altra.",

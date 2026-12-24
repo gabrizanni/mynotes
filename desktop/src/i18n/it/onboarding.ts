@@ -263,6 +263,8 @@ export const onboarding: Messages["onboarding"] = {
     courseNotes: "Dispensa del corso",
     question: "Qual è il tuo quaderno?",
     questionHint: "MyNotes scrive accanto al tuo quaderno, mai dentro.",
+    questionWord: "Quale Word del corso usa MyNotes?",
+    questionWordHint: "Gli altri restano dove sono.",
     reviewFirst: "Rivedi prima di aggiornare il Word",
     reviewFirstDescription: "Approva ogni nuova lezione prima che entri nella dispensa.",
     connect: "Collega",
@@ -271,6 +273,7 @@ export const onboarding: Messages["onboarding"] = {
     problem: "Impossibile leggere questa cartella. Scegline un'altra.",
     linkFailed: "La cartella non è stata collegata. Riprova.",
     needsChoice: "Scegli il tuo quaderno per continuare.",
+    needsWord: "Scegli il Word del corso per continuare.",
   },
 
   schedule: {
