@@ -248,14 +248,17 @@ struct NotesRun: Equatable, Sendable {
                        startedAt: job.startedAt.map { Date(timeIntervalSince1970: $0) } ?? Date(), stage: job.lastProgress?.stage, publishing: publishing)
         phase = .running
         var failures = 0.0
+        // A stage announced between two connections is only in the job's record: ask soon after
+        // the start, when writing begins at once, then every half minute.
+        var patience = 2
         while !Task.isCancelled {
             do {
                 // The engine answers when the job ends; its events carry the stages.
-                let current: NotesJob = try await engine.call("job.wait", ["jobId": job.id, "timeoutSeconds": 240], timeout: 300) { [weak self] event in
+                let current: NotesJob = try await engine.call("job.wait", ["jobId": job.id, "timeoutSeconds": patience], timeout: 90) { [weak self] event in
                     guard event.params.jobId == job.id, let stage = event.params.stage else { return }
                     Task { @MainActor [weak self] in self?.advance(job.id, stage) }
                 }
-                failures = 0; run?.disconnected = false
+                failures = 0; patience = 30; run?.disconnected = false
                 if let stage = current.lastProgress?.stage { advance(job.id, stage) }
                 if !current.isRunning { finish(current); return }
             } catch {
