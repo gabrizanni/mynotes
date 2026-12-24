@@ -21,7 +21,7 @@ from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .review_points import summary
 from .utils import file_sha256
-from .workflow import WorkflowError
+from .workflow import WorkflowError, parse_lecture_id
 
 
 @contextmanager
@@ -338,7 +338,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 state['observed_defects_unresolved']=True
             state['problem'] = {'kind': type(error).__name__, 'message': str(error),
                                 'saved_content_preserved': True, 'failed_phase': state.get('status'),
-                                'next_action': f'mynotes notes {code} --resume {state["batch_id"]}'}
+                                # Resuming a spent writing only repeats this error.
+                                'next_action': f'mynotes notes {code} ' + (
+                                    f"--lessons {','.join(str(parse_lecture_id(v)[1]) for v in state['lectures'])} --regenerate"
+                                    if isinstance(error, batch.WritingAlreadySpent) else f'--resume {state["batch_id"]}')}
             # Batch owns all provider retry accounting; the controller never
             # wraps an exhausted/failed model call in another retry loop.
             try:

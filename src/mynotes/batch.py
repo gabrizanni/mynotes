@@ -103,6 +103,18 @@ def _interrupted_answer(root, group_dir, request, plan, lectures, continuity, ma
     return None
 
 
+class WritingAlreadySpent(WorkflowError):
+    """The writing already ran and left no usable answer: only a new generation can help."""
+
+
+def _nothing_was_written(group_dir, phase):
+    """True when every saved attempt stopped with an error before printing anything."""
+    attempts = [json.loads(path.read_text()) for path in (group_dir / 'provider-attempts').glob(f'{phase}-*.json')
+                if not path.name.endswith(('.schema.json', '.final.json'))]
+    return bool(attempts) and all(row.get('returncode') not in (None, 0) and not (row.get('stdout') or '').strip()
+                                  for row in attempts)
+
+
 def _invocation_guard(root, phase, plan, lectures, continuity):
     """A code/budget update must not grant a fresh full-writing attempt."""
     scope = _writing_scope(phase, plan, lectures, continuity)
@@ -1333,8 +1345,9 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                                                   for path in group_dir.glob('writing-parts/*/state.json'))
                         explicit_external_resume = (batch_id is not None and guard.exists()
                             and any(_read(guard).get(key) is True for key in ('paused_quota', 'paused_auth')))
-                        if (guard.exists() or started_path.exists()) and not resumable_parts and not explicit_external_resume:
-                            raise WorkflowError('This paid writing phase was already started without a reusable successful response. Saved attempts preserved; no automatic whole-lesson restart.')
+                        if (guard.exists() or started_path.exists()) and not (resumable_parts or explicit_external_resume
+                                                                              or _nothing_was_written(group_dir, phase)):
+                            raise WritingAlreadySpent('This paid writing phase was already started without a reusable successful response. Saved attempts preserved; no automatic whole-lesson restart.')
                         started_record = {'phase': phase, 'lessons': lectures,
                             'started_at_epoch': time.time(), 'requested': asdict(runtime['requested'])}
                         _save(started_path, started_record); _save(guard, started_record)

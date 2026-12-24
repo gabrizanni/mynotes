@@ -273,6 +273,7 @@ def test_after_a_failed_paid_attempt_regenerate_is_the_explicit_way_out(ops, mon
         code, refused = process_lesson(ops, "OPS-L01", provider_adapter=adapter, **retry)
         assert code == 2 and refused["status"] == "FAILED" and adapter.calls == []
         assert "no automatic whole-lesson restart" in refused["notes"]["problem"]["message"]
+        assert refused["notes"]["problem"]["next_action"] == "mynotes notes OPS --lessons 1 --regenerate"
     with pytest.raises(WorkflowError, match="--resume continues a saved notes job"):
         process_lesson(ops, "OPS-L01", resume="OPS-0123456789ab", regenerate=True)
     events = []
@@ -280,6 +281,27 @@ def test_after_a_failed_paid_attempt_regenerate_is_the_explicit_way_out(ops, mon
     assert code == 0, result
     assert result["status"] in {"COMPLETED", "COMPLETED_WITH_WARNINGS"} and len(adapter.calls) == 1
     assert Path(result["notes"]["publication"]["output"]).is_file()
+
+
+@pytest.mark.parametrize("printed", ["", '{"type":"error","message":"stopped while writing"}'])
+def test_a_request_that_wrote_nothing_can_start_again(ops, monkeypatch, printed):
+    import subprocess
+    from mynotes.providers import AttemptStart, ProviderError, _save_attempt
+    monkeypatch.setattr(pub, "_render_and_validate", fake_render)
+    monkeypatch.setattr(bd, "_render_and_validate", fake_render)
+
+    class Refused:
+        def generate(self, request):
+            # Seen live: the launcher refused a long command line in 0.04 seconds.
+            _save_attempt(request, command=["claude"], started=AttemptStart(), error="argument too large",
+                          completed=subprocess.CompletedProcess(["claude"], 1, printed, "argument too large"))
+            raise ProviderError("argument too large")
+
+    code, first = process_lesson(ops, "OPS-L01", provider_adapter=Refused())
+    assert code == 2 and first["status"] == "FAILED"
+    adapter = Recorded()
+    code, second = process_lesson(ops, "OPS-L01", resume=first["notes"]["batch_id"], provider_adapter=adapter)
+    assert (code, len(adapter.calls)) == ((2, 0) if printed else (0, 1)), second
 
 
 def test_resume_and_regenerate_reach_the_notes_step(ops, monkeypatch, capsys):
