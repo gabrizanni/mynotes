@@ -697,13 +697,14 @@ def keep_texts(ws):
 def _keep_texts(ws, waiting, done, kept):
     from .asr import segments_digest, validate_transcript, write_transcript_text
     from .audio_sources import _copy_stem, policy
-    from .lesson_registry import load as lessons
+    from .lesson_registry import _has_notes, lecture_key, load as lessons, save as save_lessons
     from .transcript_library import index, unique
     from .transcription_queue import asr_directory
     known, copies, imports = records(ws), index(ws), policy(ws)['imports']
     have = {row.get(key) for row in copies.values() for key in ('recording_id', 'lecture_id')} - {None}
     codes = {course['code'] for course in ws.configuration_store().load()['courses']}
-    rows = lessons(ws)['lessons'].values()
+    registry = lessons(ws)
+    rows = registry['lessons'].values()
     owners = {key: row for row in rows for key in row['recording_ids']}
     named = {alias[7:]: row for row in sorted(rows, key=lambda row: not row['hidden']) for alias in row['aliases'] if alias.startswith('lesson:')}
     heard = None  # The recordings of today: an older version may have saved nothing about these.
@@ -746,6 +747,10 @@ def _keep_texts(ws, waiting, done, kept):
                       'export_sha256': file_sha256(target), 'export_attempt_id': saved.get('attempt_id')})
         kept.add(identifier)
         atomic_json_write(directory(ws) / 'transcripts.json', copies)
+        earlier = [one for one in lesson.get('transcript_ids', []) if one in copies]
+        if len(earlier) == 1 and not lesson.get('preferred_transcript') and lecture_key(lesson) and _has_notes(ws, lecture_key(lesson)):
+            lesson['preferred_transcript'] = earlier[0]  # Its notes are written from this one: an update asks nothing about them.
+            save_lessons(ws, registry)
     atomic_json_write(done, sorted(kept))
 
 

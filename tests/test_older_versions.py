@@ -11,11 +11,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from mynotes import batch, batch_documents, lesson_registry
+from mynotes import batch, batch_documents, lesson_registry, transcription_queue as queue
 from mynotes.batch_recovery import batch_status
 from mynotes.notes_run import run_notes
 from mynotes.publication import PublicationError
-from mynotes.recording_library import folder
+from mynotes.recording_library import folder, records
 from mynotes.serve import Server
 from student_helpers import Student
 from test_notes_run import NoProvider, finished_batch
@@ -146,3 +146,32 @@ def test_a_job_of_before_03_that_cannot_go_on_says_so_and_what_to_do(tmp_path, m
         assert stopped['status'] == 'STOPPED' and not stopped['published_to_word'] and stopped['stop'] == stop
         assert (stop['code'], stop['next'], stop['requests'], stop['cost']) == ('older_version', 'regenerate', 2, 'several_requests')
         assert '2 richieste' in stop['message']
+
+
+@pytest.mark.parametrize('noted', [True, False], ids=['with notes', 'without notes'])
+def test_a_text_that_041_kept_to_itself_asks_nothing_about_finished_notes(tmp_path, monkeypatch, noted):
+    """A short trial recording, heard and never shown: its text came out with the update, and the finished lesson asked which one to use."""
+    student = Student(tmp_path, monkeypatch)
+    workspace, course = student.workspace, student.course()
+    student.call('library.importTranscript', path=str(student.text('Lezione.txt', 'TEXTONE')), course=course, lesson=1)
+    if noted:
+        student.notes(course, 1)
+    used = student.lesson(course, 1)['transcript_ids']
+    trial = student.import_audio(student.audio('Prova.wav', 25), course, 1)
+    assert student.transcribe(trial).status == 'COMPLETED'
+    index, lessons = workspace.state_dir / 'recording-library/transcripts.json', lesson_registry.path(workspace)
+    texts, saved = json.loads(index.read_text()), json.loads(lessons.read_text())
+    Path(next(row['path'] for row in texts.values() if row['recording_id'] == trial)).unlink()
+    index.write_text(json.dumps({key: row for key, row in texts.items() if row['recording_id'] != trial}))
+    next(row for row in saved['lessons'].values() if trial in row['recording_ids'])['transcript_ids'] = used
+    lessons.write_text(json.dumps(saved))
+    (index.parent / 'kept-texts.json').unlink(missing_ok=True)
+    with queue.database(workspace) as connection:
+        for identifier, row in records(workspace).items():
+            old = {key: value for key, value in row.items() if not key.startswith(('export_', 'transcript_', 'archive_'))}
+            connection.execute('UPDATE recordings SET metadata=? WHERE id=?', (json.dumps(old), identifier))
+    os.utime(workspace.runs_dir / '_recordings' / trial / 'asr/transcript.json', (1_700_000_000, 1_700_000_000))
+    row = student.lesson(course, 1)
+    assert len(row['transcript_ids']) == 2 and row['revision_required'] is not noted  # Before paying, the student says which one.
+    if noted:
+        assert row['notes_outdated'] is None and student.call('notes.plan', course=course, lessons='1').data['requests'] == 0
