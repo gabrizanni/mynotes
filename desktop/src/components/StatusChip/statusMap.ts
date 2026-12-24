@@ -47,6 +47,7 @@ const notes: Record<string, ChipSpec> = {
   UPDATING_WORD: { tone: "info", icon: FileText, label: (t) => t.notes.updating, busy: true },
   COMPLETED: { tone: "success", icon: FileCheck, label: (t) => t.notes.ready },
   AWAITING_APPROVAL: { tone: "warning", icon: FilePen, label: (t) => t.notes.toReview },
+  DECLINED: { tone: "neutral", icon: FileText, label: (t) => t.notes.declined },
   COMPLETED_WITH_WARNINGS: { tone: "warning", icon: AlertTriangle, label: (t) => t.notes.readyCheck },
   OUTDATED: { tone: "warning", icon: RefreshCw, label: (t) => t.notes.outdated },
   INCOMPLETE: { tone: "warning", icon: AlertTriangle, label: (t) => t.notes.incomplete },

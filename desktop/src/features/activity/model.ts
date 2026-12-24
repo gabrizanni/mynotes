@@ -9,7 +9,7 @@ import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueSta
 import { audioTrouble, parseLectureId, type AudioTrouble } from "../../rpc/lessons";
 import { heardSince } from "../../rpc/jobs";
 import { notesChipOf } from "../lesson/model";
-import { lessonsOf } from "../lesson/generate/model";
+import { declinedIn, outcomeOf, lessonsOf } from "../lesson/generate/model";
 
 export type RowAction = QueueJobAction | "finish";
 
@@ -226,6 +226,8 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   history.sort((a, b) => oldestFirst(b, a));
 
   // «Transcribe only» on a lesson's page is a job of its own: the queue does not know it.
+  const declined = declinedIn(library);
+  const refused = (job: Job) => outcomeOf(job)?.kind === "awaitingApproval" && lessonsOf(job).every((id) => declined.has(id));
   const transcribes = (job: Job) => job.kind === "transcription" && job.state === "running";
   const notes: NotesRow[] = jobs
     .filter((job) => job.kind === "notes" || job.kind === "lesson" || transcribes(job))
@@ -234,7 +236,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
       stoppedAt: job.stop?.lecture_id ?? null,
       chain: job.state === "running" ? (job.chain ?? null) : null,
-      chip: transcribes(job) ? { kind: "transcription" as const, status: "RUNNING" } : notesChipOf(job),
+      chip: transcribes(job) ? { kind: "transcription" as const, status: "RUNNING" } : refused(job) ? { kind: "notes" as const, status: "DECLINED" } : notesChipOf(job),
       stage: transcribes(job) ? "TRANSCRIBING" : (job.stage ?? null),
       isLessonProcess: job.kind === "lesson",
       running: job.state === "running",

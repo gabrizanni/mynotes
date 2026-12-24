@@ -71,7 +71,7 @@ export const courses: Messages["courses"] = {
     now: "Aggiungili subito al Word",
     nowHint: "Li leggi lì. Se non ti convincono, puoi annullare l'ultimo aggiornamento.",
     first: "Fammeli leggere prima",
-    firstHint: "Restano in attesa in Oggi finché li approvi. Solo allora entrano nel Word.",
+    firstHint: "Restano in attesa in Oggi finché li approvi o dici di no. Entrano nel Word solo se li approvi.",
     everyLesson: "Vale per tutte le lezioni del corso.",
     saveError: "La scelta non è stata salvata. Riprova.",
     changed: "Questo corso è cambiato altrove, quindi la tua scelta non è stata salvata. Controllala e scegli di nuovo.",

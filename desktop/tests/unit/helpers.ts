@@ -53,7 +53,8 @@ export interface LibraryEdit extends Rows {
 
 /** The library of `scenario` after `edit`, as `fixtures` for `mockApp`: the mock keeps and changes it like its own. */
 export function libraryWith(scenario: string, edit: (library: LibraryEdit) => void): Record<string, unknown> {
-  const name = `library.list@${scenario}`;
+  const own = `library.list@${scenario}`;
+  const name = `../fixtures/rpc/${own}.json` in fixtures ? own : "library.list";
   const fixture = structuredClone(fixtures[`../fixtures/rpc/${name}.json`]) as { data: Rows };
   const { lessons, recordings } = fixture.data;
   const found = <T>(row: T | undefined): T => {

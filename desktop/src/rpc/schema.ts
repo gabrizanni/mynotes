@@ -303,6 +303,8 @@ export const libraryLessonSchema = z.looseObject({
   notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
   /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
   notes_to_check: optBool,
+  /** The student said no to the notes it has now: ready and paid for, and not in the Word, which may have an earlier version. */
+  notes_declined: optBool,
   /** Marked as cancelled, here or elsewhere: the engine neither records nor transcribes it. Absent when it never was. */
   cancelled: optBool,
   /** It had a recording whose file is gone: that one is in `recording_ids`, and no longer in `recordings`. */
@@ -839,6 +841,8 @@ export const notesUndoSchema = z.looseObject({
 
 export const notesRestoreSchema = z.looseObject({ status: str, backup_id: optStr, output: optStr, pre_restore_backup: z.unknown().optional() });
 
+/** `publish --decline`: `DECLINED`. */
+export const notesDeclineSchema = z.looseObject({ status: str, lecture_id: optStr });
 export const notesPublishSchema = z.looseObject({ status: str, lecture_id: optStr, output: optStr });
 
 // ---------------------------------------------------------------------------------------------
@@ -1209,6 +1213,8 @@ export const methods = {
   /** `undo CODE`: restores the course notes before the last update; a safety copy is kept. */
   "notes.undo": { params: z.object({ course: str }), result: cli(notesUndoSchema) },
   "notes.restore": { params: z.object({ backupId: str, copy: z.boolean().optional() }), result: cli(notesRestoreSchema) },
+  /** The no to one lesson of a Word that waits for approval: nothing is deleted. */
+  "notes.decline": { params: z.object({ lecture: str, candidate: str.optional() }), result: cli(notesDeclineSchema) },
   /** `publish CODE-LNN [--candidate PATH]` (Approve & update Word): a job, it renders with LibreOffice. */
   "notes.publish": { params: z.object({ lecture: str, candidate: str.optional() }), result: jobRefSchema },
   "job.list": { params: z.object({ limit: z.number().int().optional() }).optional(), result: jobListSchema },

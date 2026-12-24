@@ -12,7 +12,7 @@ import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesso
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, leftCalendar, lessonOfEvent, needsAudio, needsCourse, newestFirst, parseLectureId, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
 import { liveRecording, type RecordingFailure } from "../../rpc/recorder";
 import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model";
-import { flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
+import { declinedIn, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { canProcess, deriveLesson, lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
@@ -201,12 +201,13 @@ export function deriveToday(input: TodayInput): TodayModel {
 
   const notesOf = new Map<LibraryLesson, LessonNotes>();
   for (const lesson of library?.lessons ?? []) if (!lesson.hidden) notesOf.set(lesson, lessonNotes(lesson, input));
+  const declined = declinedIn(library);
   const lessonByLecture = new Map([...notesOf.keys()].map((lesson) => [lectureIdOfLesson(lesson), lesson]));
   /** The notes of a lecture; a job for a lesson the library does not list still speaks for itself. */
   const notesChip = (lectureId: string | null): Chip | null => {
     const lesson = lectureId ? lessonByLecture.get(lectureId) : undefined;
     const notes = lesson && notesOf.get(lesson);
-    if (notes) return notes.job || notes.inWord ? notes.chip : null;
+    if (notes) return notes.job || notes.inWord || notes.declined ? notes.chip : null;
     const job = lectureId ? notesByLecture.get(lectureId) : undefined;
     return job ? notesChipOf(job) : null;
   };
@@ -299,6 +300,8 @@ export function deriveToday(input: TodayInput): TodayModel {
   const needs: NeedsItem[] = [];
   /** The page of the lesson has what to do about it; Activity, for what no lesson has. */
   const pageOf = (lectureId: string | null | undefined): Route => (lectureId && lessonByLecture.has(lectureId) ? { name: "lesson", id: lectureId } : { name: "activity" });
+  /** The lesson to speak of: in a run of several, the student may have said no to the first. */
+  const waitingFor = (job: Job) => lessonsOf(job).find((id) => !declined.has(id)) ?? lessonsOf(job)[0];
   for (const job of notesJobs) {
     const ended = outcomeOf(job);
     // The lessons an answer left out may have been written since.
@@ -306,7 +309,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     const outcome = view?.view === "outcome" ? view.outcome : ended;
     const need = outcome && notesNeed(outcome);
     if (!need || settledElsewhere(job)) continue;
-    const about = job.stop?.lecture_id ?? lessonsOf(job)[0];
+    const about = job.stop?.lecture_id ?? waitingFor(job);
     needs.push({ ...need, id: `notes:${job.jobId}`, lesson: refFromLecture(about, job.courseCode ?? ""), chip: notesChipOf(job), target: pageOf(about) });
   }
   for (const job of queue?.jobs ?? []) {
@@ -355,7 +358,7 @@ export function deriveToday(input: TodayInput): TodayModel {
       const id = lectureIdOfLesson(lesson);
       const when = backendDate(lesson.date);
       // Written once, here or anywhere else, they are never offered again: a second time is paid twice.
-      if (!id || !when || lesson.hidden || notesByLecture.has(id) || notesOf.get(lesson)?.inWord || notesBlockOf(lesson, library)) return [];
+      if (!id || !when || lesson.hidden || notesByLecture.has(id) || declined.has(id) || notesOf.get(lesson)?.inWord || notesBlockOf(lesson, library)) return [];
       const age = nowMs - when.getTime();
       if (age < 0 || age >= GENERATE_WINDOW_MS) return [];
       if (isTranscribed(lesson, recordingsOf(lesson, library))) return [{ id, when, title: lesson.title, kind: "generate" }];
@@ -379,7 +382,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   else if (micBlocked) action = { kind: "fix", problem: "microphone" };
   else if (recorderStopped) action = { kind: "fix", problem: "recorderStopped" };
   else if (failedLast) action = { kind: "fix", problem: "recordingFailed", failure: failedLast.failure };
-  else if (approval) action = { kind: "review", jobId: approval.jobId, lesson: refFromLecture(approval.lectureIds?.[0], approval.courseCode ?? "") };
+  else if (approval) action = { kind: "review", jobId: approval.jobId, lesson: refFromLecture(waitingFor(approval), approval.courseCode ?? "") };
   else if (nextNotes) action = { kind: nextNotes.kind, lesson: refFromLecture(nextNotes.id, nextNotes.title) };
 
   // The hero already carries its item: do not repeat it below.

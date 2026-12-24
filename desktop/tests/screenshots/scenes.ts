@@ -342,4 +342,17 @@ export const LESSON_SCENES: FlowScene[] = [
     time: T0,
     steps: [{ click: (t) => t.lesson.rail.reviewNotes }, { shot: "lesson-outcome-approval" }, { click: (t) => t.lesson.outcome.openPreview, inDialog: true }, { shot: "lesson-outcome-approve" }],
   },
+  {
+    name: "lesson-declined",
+    hash: "#/lessons/STAT-L06",
+    scenario: "approval",
+    time: T0,
+    steps: [
+      { click: (t) => t.lesson.rail.reviewNotes },
+      { click: (t) => t.lesson.outcome.decline, inDialog: true },
+      { shot: "lesson-declined" },
+      { click: (t) => t.lesson.rail.writeAgain },
+      { shot: "lesson-declined-again" },
+    ],
+  },
 ];

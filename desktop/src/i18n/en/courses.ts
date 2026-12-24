@@ -66,7 +66,7 @@ export const courses = {
     now: "Add them to the Word right away",
     nowHint: "You read them there. If they don't convince you, you can undo the last update.",
     first: "Let me read them first",
-    firstHint: "They wait in Today until you approve them. Only then do they go in the Word.",
+    firstHint: "They wait in Today until you approve them or say no. They go in the Word only if you approve.",
     everyLesson: "Applies to every lesson of this course.",
     saveError: "Your choice couldn't be saved. Try again.",
     changed: "This course changed somewhere else, so your choice wasn't saved. Check it and choose again.",

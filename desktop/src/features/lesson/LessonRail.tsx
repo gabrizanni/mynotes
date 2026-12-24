@@ -28,12 +28,14 @@ export interface LessonRailProps {
   assistant: string;
   /** The page's one primary action lives here when the transcript exists. */
   onGenerate: () => void;
+  /** Another writing of notes that are ready, which the student did not want. */
+  onWriteAgain: () => void;
   onShowJob: (job: Job) => void;
   onOpenWord: () => void;
 }
 
 /** Right rail (320 px): Notes card, Materials found, recording metadata. */
-export function LessonRail({ lesson, history, materials, now, assistant, onGenerate, onShowJob, onOpenWord }: LessonRailProps) {
+export function LessonRail({ lesson, history, materials, now, assistant, onGenerate, onWriteAgain, onShowJob, onOpenWord }: LessonRailProps) {
   const { t, lang, format } = useI18n();
   const r = t.lesson.rail;
   const notesId = useId();
@@ -118,6 +120,26 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         </Button>
       );
     }
+  } else if (notes.declined && !blocked && !(notes.inWord && notes.word.missing)) {
+    const { job } = notes.declined;
+    notesBody = notes.inWord ? r.declinedInWord : r.declined;
+    action = (
+      <>
+        <Button variant="primary" fullWidth icon={FileSearch} onClick={() => (job ? onShowJob(job) : onGenerate())}>
+          {r.readAgain}
+        </Button>
+        {transcriptReady && (
+          <Button variant="soft" fullWidth onClick={onWriteAgain}>
+            {r.writeAgain}
+          </Button>
+        )}
+        {notes.inWord && (
+          <Button variant="ghost" fullWidth icon={FileText} onClick={onOpenWord}>
+            {r.openInWord}
+          </Button>
+        )}
+      </>
+    );
   } else if (notes.undone && !blocked) {
     const { undone } = notes;
     const o = t.lesson.outcome;

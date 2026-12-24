@@ -65,6 +65,17 @@ describe("a lesson's notes", () => {
     expect(said(absent, job("COMPLETED", "2026-11-26T09:41:55Z"))).toEqual(["COMPLETED", true, true]);
   });
 
+  it("stay out of the Word when the student said no, until something newer has its say", () => {
+    const no = { ...absent, notes_declined: true };
+    const waited = job("AWAITING_APPROVAL", "2026-11-26T09:15:00Z");
+    expect(said(no, waited)).toEqual(["DECLINED", false, false]);
+    // Too long ago for this app to remember the run, or said in the terminal.
+    expect(said(no, null)).toEqual(["DECLINED", false, false]);
+    expect(said({ ...inWord, notes_declined: true }, waited)).toEqual(["COMPLETED", true, false]); // The version of before.
+    expect(said(no, job("FAILED", "2026-11-26T09:15:00Z"))).toEqual(["NEEDS_REVIEW", false, true]);
+    expect(said(no, job(null, ""))).toEqual(["CHECKING", false, true]);
+  });
+
   it("no longer miss a transcript that has come since", () => {
     const missing = job("NEEDS_TRANSCRIPT", "2026-11-26T09:10:00Z");
     expect(said(absent, missing)).toEqual(["NEEDS_TRANSCRIPT", false, true]);
