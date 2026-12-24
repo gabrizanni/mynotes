@@ -156,6 +156,18 @@ def test_an_answer_typed_by_hand_keeps_every_word():
         assert usable_answer([{'status': 'SUCCESS', 'response': text}])[0] == answer
 
 
+def test_one_forgotten_brace_does_not_cost_a_new_request():
+    blocks = [{'kind': 'paragraph', 'text': 'Queues [and] {stacks}', 'evidence_ids': ['T001']}, {'kind': 'bullets', 'items': ['One', 'Two'], 'evidence_ids': ['T001']}]
+    answer = {'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'Queues', 'blocks': blocks}}], 'slides_not_explained': ['S002']}
+    right = json.dumps(answer)
+    read = lambda text: usable_answer([{'status': 'SUCCESS', 'response': text}])
+    for forgotten in (right.replace(']}}],', ']}],'), right.replace('["T001"]}]}}', '["T001"]]}}')):  # The lesson's own, the last block's.
+        assert forgotten != right and read(forgotten)[0] == answer
+    # Two forgotten, one too many, or an answer cut there: what was meant is a guess.
+    for text in (right.replace('}]}}],', ']}],'), right.replace(']}}],', ']}],', 1)[:-3], right.replace(']}}],', ']]}}],'), right.replace('"Two"]', '"Two"]]')):
+        assert text != right and read(text) is None, text
+
+
 def test_the_shape_the_tool_refused_is_put_right_here():
     rows = [['Model', 'Year'], ['GPT-1', '2018']]
     answer = [{'type': 'heading', 'level': 3, 'text': 'Models'}, {'type': 'paragraph', 'text': 'The professor compares the models by year.', 'evidence_ids': ['T001']},
