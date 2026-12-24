@@ -20,6 +20,7 @@ export const library = {
   dropOverlayBody: "Files are copied into your MyNotes folder.",
   empty: "No recordings yet.",
   emptyBody: "Lessons appear here once they're recorded or imported.",
+  noCoursesBody: "Add your first course: recordings and notes are kept by course.",
   noResults: "Nothing matches.",
   noResultsBody: "Try another word, or clear the filters.",
   clearFilters: "Clear filters",
