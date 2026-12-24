@@ -69,7 +69,7 @@ def test_targeted_insert_preserves_all_existing_blocks_and_stops_paid_retry(tmp_
     plan=plan_batch(ws,'OPS',[1],selection=selection);packs,sources,inventory=_packs(ws,['OPS-L01'])
     from mynotes.providers import RequestedModel
     runtime={**plan,'packs':packs,'sources':sources,'inventory':inventory,'requested':RequestedModel(**plan['requested_model'])}
-    req,maps=_request(runtime,['OPS-L01'],tmp_path/'run',[]);notes=notes_for(req,'OPS-L01')
+    req,maps=_request(runtime,['OPS-L01'],tmp_path/'batches/one/run',[]);notes=notes_for(req,'OPS-L01')
     original_image=tmp_path/'source-image.png';original_image.write_bytes(b'verified source image')
     staged_image=req.run_dir/'visuals/source-image.png'
     req=replace(req,source_pack={**req.source_pack,'visuals':[{'evidence_id':'S002','image_path':str(staged_image),

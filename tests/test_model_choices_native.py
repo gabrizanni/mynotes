@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 import pytest
 from mynotes import models, model_discovery as discovery
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS Swift required')
 
@@ -19,7 +20,7 @@ let value: [String:Any] = ["ids": catalog.choices.map { $0.id }, "labels": catal
 print(String(data: try JSONSerialization.data(withJSONObject: value), encoding: .utf8)!)
 ''')
     source=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup/ModelChoices.swift';binary=root/'decoder'
-    result=subprocess.run(['swiftc','-module-cache-path',str(root/'cache'),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    result=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert result.returncode==0,result.stderr
     def run(provider,source,saved='',effort=''):
         result=subprocess.run([str(binary),provider,str(source),saved,effort],capture_output=True,text=True)

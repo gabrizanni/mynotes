@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import pytest
+from swift_modules import module_cache
 
 
 @pytest.mark.skipif(sys.platform != 'darwin' or not shutil.which('swiftc'), reason='native macOS helper')
@@ -22,7 +23,7 @@ Task { @MainActor in
 dispatchMain()
 ''')
     binary=tmp_path/'terminal-test'
-    subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'modules'),str(source),str(main),'-o',str(binary)],check=True,capture_output=True,text=True)
+    subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source),str(main),'-o',str(binary)],check=True,capture_output=True,text=True)
     folder=tmp_path/'Folder "quotes" and $dollars';folder.mkdir()
     missing=folder/"launch ' $(touch SHOULD_NOT_EXIST).command"
     result=subprocess.run([str(binary),str(missing),str(folder)],capture_output=True,text=True,timeout=15)

@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 import pytest
+from swift_modules import module_cache
 
 ROOT = Path(__file__).parents[1]
 SOURCE = ROOT / 'setup/Sources/MyNotesSetup/InstallerNotices.swift'
@@ -28,7 +29,7 @@ precondition(shown.count == 2 && shown[0].hasPrefix("Il registratore potrebbe") 
 precondition(InstallerNotices.texts(in: "all fine\\n").isEmpty)
 ''')
     binary = tmp_path / 'notices'
-    built = subprocess.run(['swiftc', '-module-cache-path', str(tmp_path / 'modules'), str(SOURCE), str(main), '-o', str(binary)],
+    built = subprocess.run(['swiftc', '-module-cache-path', module_cache(), str(SOURCE), str(main), '-o', str(binary)],
                            capture_output=True, text=True)
     assert built.returncode == 0, built.stderr
     result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=15)

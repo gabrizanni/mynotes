@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 import pytest
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS Swift required')
 
@@ -33,7 +34,7 @@ else: time.sleep(30)
 }
 ''')
     source=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup/ModelCatalogCommand.swift';binary=tmp_path/'native-test'
-    build=subprocess.run(['swiftc','-parse-as-library','-swift-version','5','-target','arm64-apple-macosx14.0','-module-cache-path',str(tmp_path/'cache'),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    build=subprocess.run(['swiftc','-parse-as-library','-swift-version','5','-target','arm64-apple-macosx14.0','-module-cache-path',module_cache(),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert build.returncode==0,build.stderr
     result=subprocess.run([str(binary),str(cli)],env={**os.environ,'MYNOTES_HOME':'fixture-runtime'},capture_output=True,text=True,timeout=10)
     assert result.returncode==0,result.stderr
