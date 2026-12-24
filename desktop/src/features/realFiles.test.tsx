@@ -14,6 +14,7 @@ import { StoreProvider } from "../state";
 import { CoursePage } from "./courses/CoursePage";
 import { LessonPage } from "./lesson";
 import { LibraryPage } from "./library";
+import { audioExtensions } from "./library/model";
 import { OnboardingProvider } from "./onboarding/controller";
 import { EMPTY_RECORD, type OnboardingRecord } from "./onboarding/model";
 import { FirstNotesStep } from "./onboarding/steps/RecordingSteps";
@@ -35,7 +36,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 
 const NOW = "2026-11-26T09:42:00Z";
-const AUDIO = ["m4a", "mp3", "wav", "caf"];
+const AUDIO = audioExtensions(null);
 const TEXT = ["txt", "md", "docx", "pdf", "srt", "vtt"];
 
 beforeEach(() => {
