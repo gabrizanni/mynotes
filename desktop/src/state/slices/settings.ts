@@ -4,7 +4,8 @@
  * Read on demand when a settings section opens; every write goes through `attempt`.
  */
 import { doctorReportSchema, providerIdSchema, type DoctorReport, type ModelCatalog, type ModelPreferences, type ModelSelection } from "../../rpc";
-import { runJob } from "../../rpc/jobs";
+import { runJob, untilJobFinished } from "../../rpc/jobs";
+import { toRpcError } from "../../rpc/errors";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt, type ActionResult } from "../result";
 import type { SliceContext } from "../types";
@@ -30,6 +31,9 @@ export interface SettingsState {
 
 const empty = { load: idle, value: null } as const;
 
+/** The speech model is 1.6 GB. */
+const CHECK_TIMEOUT_MS = 3_600_000;
+
 export const settingsInitial: SettingsState = { preferences: empty, catalogs: {}, doctor: empty, providers: {} };
 
 export interface ModelChoices {
@@ -46,6 +50,10 @@ const pick = ({ provider, model, effort }: ModelSelection) => ({ provider, model
 export function chosenModel(selection: ModelPreferences["default"]): ModelSelection | null {
   return selection.provider ? { ...selection, provider: selection.provider } : null;
 }
+
+/** Who writes what, to tell another window's choice from any other change of the settings file. */
+const choicesOf = ({ default: shared, overrides }: ModelPreferences) =>
+  JSON.stringify([shared, overrides.chat, overrides.notes].map((choice) => (choice?.provider ? [choice.provider, choice.model, choice.effort] : null)));
 
 export function settingsActions(ctx: SliceContext<"settings">) {
   const loadPreferences = async () => {
@@ -99,8 +107,14 @@ export function settingsActions(ctx: SliceContext<"settings">) {
   /** Save the shared choice, the notes override and the language in one revisioned write. */
   const saveModels = (choices: ModelChoices) =>
     attempt(async () => {
-      const current = ctx.get().preferences.value;
-      if (!current) throw new Error("Preferences are not loaded yet");
+      const known = ctx.get().preferences.value;
+      if (!known) throw new Error("Preferences are not loaded yet");
+      // The revision is of the whole settings file: a course saved meanwhile changes it, the choices do not.
+      const { data: current } = await ctx.rpc.call("preferences.get");
+      if (choicesOf(current) !== choicesOf(known)) {
+        ctx.set({ preferences: { load: ready, value: current } });
+        throw new Error("The choices changed in another window");
+      }
       const modelsJson = {
         default: choices.default ? pick(choices.default) : null,
         overrides: { chat: current.overrides.chat ? pick(current.overrides.chat) : null, notes: choices.notes ? pick(choices.notes) : null },
@@ -116,15 +130,29 @@ export function settingsActions(ctx: SliceContext<"settings">) {
       return data;
     });
 
+  const checkJob = async (start: () => Promise<{ jobId: string }>) => {
+    const result = await attempt(async () => {
+      const finished = await untilJobFinished(ctx.rpc, start, CHECK_TIMEOUT_MS);
+      if (finished?.error) throw toRpcError("job.finished", finished.error);
+      if (finished?.state !== "COMPLETED") throw new Error(`The check ended ${finished?.state ?? "late"}`);
+    });
+    await loadDoctor(true);
+    return result;
+  };
+
   return {
     loadPreferences,
     loadCatalog,
     loadDoctor,
     checkProvider,
     saveModels,
-    saveLanguage: (language: "en" | "it") => {
-      const current = ctx.get().preferences.value;
-      if (!current) return Promise.resolve<ActionResult<undefined>>({ ok: true, value: undefined });
+    saveLanguage: async (language: "en" | "it"): Promise<ActionResult<undefined>> => {
+      // Only the assistant's own page reads them: without this the engine never heard of the language.
+      await loadPreferences();
+      const { value: current, load } = ctx.get().preferences;
+      if (!current) return { ok: false, error: load.error ?? "Preferences are not loaded yet" };
+      // No assistant chosen yet: the engine keeps no choice without one, and the first setup saves it.
+      if (!chosenModel(current.default)) return { ok: true, value: undefined };
       return saveModels({ default: chosenModel(current.default), notes: current.overrides.notes ?? null, language }).then((result) =>
         result.ok ? { ok: true as const, value: undefined } : result,
       );
@@ -132,8 +160,9 @@ export function settingsActions(ctx: SliceContext<"settings">) {
     // The provider comes from saved preferences (a string): unknown ids fail here, not on the server.
     signIn: (provider: string) => attempt(async () => (await ctx.rpc.call("provider.login", { provider: providerIdSchema.parse(provider) })).jobId),
     saveProfile: (background: string) => attempt(async () => (await ctx.rpc.call("profile.save", { background })).data),
-    verifyWord: () => attempt(async () => (await ctx.rpc.call("word.verifyRenderer")).jobId),
-    installSpeechModel: () => attempt(async () => (await ctx.rpc.call("speech.installModel")).jobId),
-    verifySpeech: (language: "en" | "it") => attempt(async () => (await ctx.rpc.call("speech.verify", { language })).jobId),
+    // Jobs no other screen shows: each resolves when it ends, with the setup check read again.
+    verifyWord: () => checkJob(() => ctx.rpc.call("word.verifyRenderer")),
+    installSpeechModel: () => checkJob(() => ctx.rpc.call("speech.installModel")),
+    verifySpeech: (language: "en" | "it") => checkJob(() => ctx.rpc.call("speech.verify", { language })),
   };
 }

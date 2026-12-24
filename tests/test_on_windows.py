@@ -1,0 +1,126 @@
+"""What Windows does otherwise: short paths, files that are open, names it refuses, updates over the old version, sleep."""
+import ast
+import os
+import re
+from pathlib import Path
+
+import pytest
+
+from mynotes import batch_documents, execution, notes_run, publication, rpc_job, utils
+from mynotes.utils import checkpoint_folder
+from test_autonomous_organization import prepared
+from test_publication import fake_render
+from test_simple_notes import install
+
+WORKSPACE = "C:\\Users\\" + "x" * 20 + "\\AppData\\Local\\MyNotes\\workspace\\"  # The longest user name Windows gives.
+TEMPORARY = len(".") + len(".") + 8  # `atomic_json_write` adds these to a name until the file is whole.
+LONGER_CODE = 12  # A course code may be this much longer than the one of the tests; some names hold it twice.
+
+
+def test_a_notes_job_fits_in_a_windows_path(tmp_path, monkeypatch):
+    ws = prepared(tmp_path)
+    configuration = ws.configuration_store().load()
+    configuration["providers"]["configured"]["agy"] = {"model": "gemini-test", "effort": "medium"}
+    ws.configuration_store().save(configuration)
+    install(monkeypatch, [])
+    monkeypatch.setattr(publication, "_render_and_validate", fake_render)
+    monkeypatch.setattr(batch_documents, "_render_and_validate", fake_render)
+    result = notes_run.run_notes(ws, "OPS", [1, 2], provider="agy")
+    assert result["status"] in {"COMPLETED", "COMPLETED_WITH_WARNINGS"}, result.get("problem")
+
+    written = [path for path in (ws.runs_dir / "_batches").rglob("*")]
+    assert any("generation-checkpoints" in path.parts for path in written)
+    for path in written:
+        relative = path.relative_to(ws.root)
+        length = len(WORKSPACE) + len(str(relative)) + LONGER_CODE * str(relative).count("OPS")
+        assert length + (0 if path.is_dir() else TEMPORARY) < (248 if path.is_dir() else 260), relative
+
+
+def test_work_of_an_earlier_version_keeps_its_folder(tmp_path):
+    fingerprint = "ab" * 32
+    new = checkpoint_folder(tmp_path, fingerprint)
+    assert new == tmp_path / "generation-checkpoints" / fingerprint[:16]
+    earlier = tmp_path / "generation-checkpoints" / fingerprint
+    earlier.mkdir(parents=True)
+    assert checkpoint_folder(tmp_path, fingerprint) == earlier
+    assert Path(earlier).is_dir() and not new.exists()
+
+
+@pytest.mark.parametrize("write", [
+    lambda path: utils.atomic_json_write(path, {"new": True}),
+    lambda path: utils.atomic_bytes_write(path, b"new"),
+    lambda path: rpc_job._write_atomically(path, "new"),
+])
+def test_a_file_read_in_that_instant_is_replaced_a_moment_later(tmp_path, monkeypatch, write):
+    """Windows refuses to replace a file that something reads: the app asks for the state of a transcription every second."""
+    path, tries = tmp_path / "status.json", []
+    path.write_text("old")
+
+    def replace(source, target, real=os.replace):
+        tries.append(target)
+        if len(tries) < 4:
+            raise PermissionError(13, "Access is denied", str(source), 5, str(target))
+        real(source, target)
+
+    monkeypatch.setattr(utils, "WINDOWS", True)
+    monkeypatch.setattr(os, "replace", replace)
+    write(path)
+    assert len(tries) == 4 and "new" in path.read_text()
+    assert [item.name for item in tmp_path.iterdir()] == ["status.json"]
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_a_word_that_stays_open_is_refused_and_unchanged(tmp_path, monkeypatch, windows):
+    path, tries = tmp_path / "Corso.docx", []
+    path.write_text("old")
+
+    def replace(source, target):
+        tries.append(target)
+        raise PermissionError(13, "Access is denied", str(source), 5, str(target))
+
+    monkeypatch.setattr(utils, "WINDOWS", windows)
+    monkeypatch.setattr(utils, "BUSY_SECONDS", 0.1)
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(PermissionError):
+        utils.atomic_bytes_write(path, b"new")
+    assert path.read_text() == "old" and [item.name for item in tmp_path.iterdir()] == ["Corso.docx"]
+    assert len(tries) > 1 if windows else len(tries) == 1
+
+
+def test_a_course_never_has_the_name_of_a_windows_device():
+    """The folders of a course have its code, and `Documents\\MyNotes\\COM1` cannot be made."""
+    from mynotes.capture_courses import new_code
+    assert new_code({"courses": []}, "Com 1") == "COM12" and new_code({"courses": []}, "Aux") == "AUX2"
+    assert new_code({"courses": []}, "Comunicazione 1") == "COMUNICAZION" and new_code({"courses": []}, "Console") == "CONSOLE"
+
+
+def test_sentences_for_every_system_do_not_name_the_mac():
+    """Only what runs on a Mac alone may: its recorder and the Finder aliases."""
+    source = Path(utils.__file__).parent
+    for path in sorted(source.glob("*.py")):
+        if path.name in {"capture.py", "path_links.py", "cli.py"}:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and " " in node.value and "\n" not in node.value:
+                assert not re.search(r"\b(sul|del|il|dal) (Mac|Finder)\b", node.value, re.IGNORECASE), f"{path.name}:{node.lineno}: {node.value}"
+
+
+def test_a_windows_update_leaves_nothing_of_the_version_before():
+    """The app reads the version from `mynotes-<version>.dist-info`: with the old one still there it would ask for an update for ever."""
+    script = (Path(__file__).parents[1] / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
+    removed = re.findall(r'^Type: filesandordirs; Name: "\{app\}\\(.+)"$', script.partition("[InstallDelete]")[2].partition("[Files]")[0], re.MULTILINE)
+    assert removed == [r"runtime\Lib\site-packages\mynotes", r"runtime\Lib\site-packages\*.dist-info"]
+    prepare = script.partition("function PrepareToInstall")[2].partition("\nend;")[0]
+    assert prepare.index("MaintainCapture('quiesce'") < prepare.index("EngineIsRunning")
+
+
+def test_windows_stays_awake_while_an_agent_writes(monkeypatch):
+    """As on a Mac: asleep, the computer would cut a request that is already paid."""
+    states = []
+    monkeypatch.setattr(execution, "WINDOWS", True)
+    monkeypatch.setattr(execution, "_windows_awake", states.append)
+    monkeypatch.setattr(execution.subprocess, "Popen", lambda *a, **k: pytest.fail("no program to start on Windows"))
+    with pytest.raises(KeyboardInterrupt), execution.prevent_idle_sleep():
+        assert states == [0x80000001]
+        raise KeyboardInterrupt
+    assert states == [0x80000001, 0x80000000]

@@ -285,8 +285,7 @@ def review(desk):
 
 
 def approve(desk, result):
-    from mynotes.course_update import publish_course_revision
-    return publish_course_revision(desk.ws, Path(result['publication']['candidate']))
+    return publication.publish_word_candidate(desk.ws, result['lectures'][0], Path(result['publication']['candidate']))
 
 
 def test_a_course_in_review_asks_once_for_the_whole_chain(desk):
@@ -296,6 +295,8 @@ def test_a_course_in_review_asks_once_for_the_whole_chain(desk):
     assert [list(row['earlier']) for row in desk.asked()] == [[], names([1]), names([1, 2])]
     approve(desk, result)
     assert desk.in_word() == names([1, 2, 3]) and desk.plan([1, 2, 3])['requests'] == 0
+    from mynotes.notes_scope import delivered, writer
+    assert all(delivered(desk.ws, writer(desk.ws, lecture)) for lecture in names([1, 2, 3]))  # None of them waits any more.
 
 
 def test_a_course_in_review_that_stops_can_be_approved_so_far(desk):

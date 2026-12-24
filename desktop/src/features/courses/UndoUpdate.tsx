@@ -56,11 +56,12 @@ export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) 
       open={open}
       onClose={close}
       role="alertdialog"
+      dismissible={!busy}
       title={n.undoTitle}
       description={refusal ? undefined : `${n.undoBody(lastUpdate.length > 0 ? t.lesson.lessonsLabel(lastUpdate) : null)}${only ? ` ${n.undoOnly}` : ""}`}
       footer={
         <>
-          <Button variant="ghost" onClick={close}>
+          <Button variant="ghost" disabled={busy} onClick={close}>
             {refusal ? t.common.close : n.undoKeep}
           </Button>
           {(refusal === null || refusal === "unknown") && (

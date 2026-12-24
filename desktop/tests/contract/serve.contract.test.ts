@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { fromSession, isRestricted } from "../../src/features/assistant/model";
+import { answersOnly, fromSession, isRestricted } from "../../src/features/assistant/model";
 import { calendarLessons } from "../../src/features/calendar/model";
 import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
@@ -1071,8 +1071,10 @@ describe("mynotes serve contract (protocol 1)", () => {
       });
       const { sessions } = await second.call("assistant.list", { limit: 20 });
       expect(sessions.map((session) => session.provider).sort()).toEqual([...providers].sort());
-      for (const { id, provider, restrictedToMyNotes } of sessions) {
-        expect(restrictedToMyNotes, provider).toBe(provider === "claude");
+      for (const { id, provider, restrictedToMyNotes, answersOnly: onlyAnswers } of sessions) {
+        expect(restrictedToMyNotes, provider).toBe(provider !== "codex");
+        expect(onlyAnswers, provider).toBe(provider === "agy");
+        expect(answersOnly(null, provider), provider).toBe(onlyAnswers);
         expect(isRestricted(null, provider), provider).toBe(restrictedToMyNotes); // Before the first message.
         expect(fromSession(await second.call("assistant.get", { sessionId: id })).restricted, provider).toBe(restrictedToMyNotes);
       }

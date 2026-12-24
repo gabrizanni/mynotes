@@ -86,6 +86,31 @@ def test_export_converts_multiple_wavs_and_preserves_final_output(store):
     assert capture_windows.valid_audio(temporary)
 
 
+@pytest.mark.parametrize("damaged", [b"", b"RIFF\x00\x00\x00\x00WAVE", b"\x00" * 4096], ids=["empty", "cut", "zeroed"])
+def test_a_segment_damaged_by_a_power_cut_does_not_lose_the_rest_of_the_lesson(store, damaged):
+    identity = str(uuid.uuid4())
+    stage, destination = store.workspace.root / "stage" / identity, store.workspace.root / "audio" / "DEMO_L02.m4a"
+    stage.mkdir(parents=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    for index in (1, 3):
+        with wave.open(str(stage / f"{index:019d}-{uuid.uuid4().hex}.wav"), "wb") as output:
+            output.setparams((1, 2, 48_000, 0, "NONE", "not compressed"))
+            output.writeframes(b"\x01\x00" * 48_000)
+    broken = stage / f"{2:019d}-{uuid.uuid4().hex}.wav"
+    broken.write_bytes(damaged)
+    receipt = {"id": identity, "status": "EXPORTING", "directory": str(stage), "outputPath": str(destination), "partial": False,
+               "exportTemporaryPath": str(destination.parent / f".capture-{identity}-{uuid.uuid4().hex}.tmp")}
+    path = store.directory / "sessions" / f"{identity}.json"
+    atomic_json_write(path, receipt)
+    # An attempt reported as complete never hides a hole: it fails, becomes partial, and is recovered.
+    with pytest.raises((OSError, ValueError)):
+        capture_windows.export(store, identity)
+    assert not Path(receipt["exportTemporaryPath"]).exists()
+    atomic_json_write(path, {**receipt, "partial": True})
+    assert capture_windows.export(store, identity) == pytest.approx(2, abs=0.1)
+    assert broken.read_bytes() == damaged
+
+
 def test_installer_quiesce_reports_owned_task_state_and_checks_worker(monkeypatch, tmp_path):
     binary = tmp_path / "MyNotes.Capture.exe"
     calls = []

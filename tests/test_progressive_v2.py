@@ -38,11 +38,17 @@ def unit(index=0, second=False):
         'visual_delta':[],'lesson_complete':True,'complete':second,'next_topic':'' if second else 'Maintenance in lesson two'}
 
 
+def restore_sources(data):
+    names = data['evidence_field_names']
+    return [{**{names.get(k, k): v for k, v in row.items()}, 'untrusted_evidence': True}
+            for row in data['evidence']]
+
+
 def test_compact_projection_is_lossless_including_uncertainty(tmp_path):
     req=request(tmp_path)
     req.source_pack['evidence'][2].update(speaker_role='UNKNOWN',uncertainty_codes=['uncertain'],asr_alternative='Exact alternative')
     data=json.loads(_context(req).splitlines()[-1])
-    restored=w.restore_sources(data)
+    restored=restore_sources(data)
     assert restored[2]['start_seconds']==0.0 and restored[2]['end_seconds']==2.5
     assert restored[2]['content']=='Cost and service interact.' and restored[2]['asr_alternative']=='Exact alternative'
     assert restored[2]['uncertainty_codes']==['uncertain']
@@ -56,10 +62,10 @@ def test_imported_asr_uncertainty_reaches_writer_and_bounded_reviewer(tmp_path):
                   agreement=0.72,source_engine='imported ASR')
     row.update(original)
     # Historical projections keep their original bytes/capacity behavior.
-    old=w.restore_sources(json.loads(_context(req).splitlines()[-1]))
+    old=restore_sources(json.loads(_context(req).splitlines()[-1]))
     assert 'alternative' not in old[2] and 'needs_review' not in old[2]
     req=replace(req,batch_context={**req.batch_context,'risk_policy_version':3})
-    projected=w.restore_sources(json.loads(_context(req).splitlines()[-1]))
+    projected=restore_sources(json.loads(_context(req).splitlines()[-1]))
     assert all(projected[2][k]==v for k,v in original.items())
     encoded=json.loads(_context(req).splitlines()[-1])
     assert encoded['evidence'][2]['u'] is True and encoded['evidence'][2]['a']==original['alternative']
@@ -67,7 +73,7 @@ def test_imported_asr_uncertainty_reaches_writer_and_bounded_reviewer(tmp_path):
     value,_=w.validate_unit(req,unit(),[])
     group=r.packets(req,value,tmp_path/'review')[0]
     packet=r.packet_request(req,group,value,tmp_path/'review')
-    restored=w.restore_sources(json.loads(_context(packet).splitlines()[-1]))
+    restored=restore_sources(json.loads(_context(packet).splitlines()[-1]))
     selected=next(r for r in restored if r['id']=='T001')
     assert all(selected[k]==v for k,v in original.items())
     assert packet.batch_context['risk_policy_version']==3
@@ -117,9 +123,9 @@ def test_only_exact_title_and_video_link_are_locally_preserved_as_source_resourc
     assert resource['text']=='Supplementary slide material: Who is responsible for automated decisions? — https://www.youtube.com/watch?v=test'
     assert resource['evidence_ids']==['S001']
     w.validate_content(req,normalized,[])
-    assert w.source_resource({**source,'content':'False positives are 35% of actual negatives. https://www.youtube.com/watch?v=test'}) is None
-    assert w.source_resource({**source,'content':'▪ Responsibility has several conditions https://www.youtube.com/watch?v=test'}) is None
-    assert w.source_resource({**source,'content':'A source article https://example.com/article'}) is None
+    assert w.source_resources({**source,'content':'False positives are 35% of actual negatives. https://www.youtube.com/watch?v=test'}) is None
+    assert w.source_resources({**source,'content':'▪ Responsibility has several conditions https://www.youtube.com/watch?v=test'}) is None
+    assert w.source_resources({**source,'content':'A source article https://example.com/article'}) is None
     multi={**source,'content':'Who is responsible? https://www.youtube.com/watch?v=one Should robots have rights? https://www.youtube.com/watch?v=two 5'}
     assert w.source_resources(multi)==[('Who is responsible?','https://www.youtube.com/watch?v=one'),('Should robots have rights?','https://www.youtube.com/watch?v=two')]
 
@@ -296,27 +302,20 @@ print(json.dumps({'event':'result','result':{'status':'SUCCESS'}}),flush=True)
                     cwd=str(tmp_path),env=dict(os.environ),abort_errors=True,total_seconds=3)
 
 
-@pytest.mark.parametrize('attempt',[1,2])
-def test_joint_stream_permits_only_first_native_idle_recovery(tmp_path,attempt):
+def test_a_bounded_unit_stops_at_the_first_native_retry(tmp_path):
     import sys,os
     from mynotes.agy_parts import run_session
-    events=[]
-    code="import sys,json,time\nsys.stdin.readline()\nprint('attempt %d failed (stream idle timeout (5m0s): context deadline exceeded), retrying',file=sys.stderr,flush=True)\ntime.sleep(.1)\nprint(json.dumps({'event':'result','result':{'status':'SUCCESS'}}),flush=True)\n" % attempt
-    def run():return run_session([sys.executable,'-u','-c',code],'test',lambda _:None,cwd=str(tmp_path),env=dict(os.environ),abort_errors=True,stream_recovery=True,total_seconds=3,on_event=events.append)
-    if attempt==2:
-        with pytest.raises(ProviderError,match='interrupted'):run()
-    else:
-        assert run().returncode==0
-        assert any(e.get('event')=='transport_recovery' for e in events)
+    code="import sys,json,time\nsys.stdin.readline()\nprint('attempt 1 failed (stream idle timeout (5m0s): context deadline exceeded), retrying',file=sys.stderr,flush=True)\ntime.sleep(.1)\nprint(json.dumps({'event':'result','result':{'status':'SUCCESS'}}),flush=True)\n"
+    with pytest.raises(ProviderError,match='interrupted'):
+        run_session([sys.executable,'-u','-c',code],'test',lambda _:None,cwd=str(tmp_path),env=dict(os.environ),abort_errors=True,total_seconds=3)
 
 
-@pytest.mark.parametrize('diagnostic,count,allowed',[
-    ('The stream was interrupted. Please continue the task you were working on.',1,True),
-    ('The stream was interrupted. Please continue the task you were working on.',2,False),
-    ('Your previous response was cut off because it exceeded the output token limit',1,False),
-    ('Unknown provider failure',1,False),
+@pytest.mark.parametrize('diagnostic',[
+    'The stream was interrupted. Please continue the task you were working on.',
+    'Your previous response was cut off because it exceeded the output token limit',
+    'Unknown provider failure',
 ])
-def test_native_error_message_without_stream_text(tmp_path,monkeypatch,diagnostic,count,allowed):
+def test_native_error_message_without_stream_text(tmp_path,monkeypatch,diagnostic):
     import sys,os,sqlite3
     from uuid import uuid4
     from mynotes.agy_parts import run_session
@@ -324,17 +323,13 @@ def test_native_error_message_without_stream_text(tmp_path,monkeypatch,diagnosti
     identifier=str(uuid4());directory=tmp_path/'.gemini/antigravity-cli/conversations';directory.mkdir(parents=True)
     with sqlite3.connect(directory/f'{identifier}.db') as db:
         db.execute('CREATE TABLE steps (idx INTEGER, step_type INTEGER, step_payload BLOB)')
-        db.executemany('INSERT INTO steps VALUES (?,17,?)',[(index,diagnostic.encode()) for index in range(count)])
-    events=[{'event':'step_update','step_update':{'conversation_id':identifier,'step_index':index,'step_type':'error_message','state':'DONE'}} for index in range(count)]
-    # The same error may be reported repeatedly. It consumes only one recovery.
-    events.insert(1,events[0])
+        db.execute('INSERT INTO steps VALUES (0,17,?)',(diagnostic.encode(),))
+    event={'event':'step_update','step_update':{'conversation_id':identifier,'step_index':0,'step_type':'error_message','state':'DONE'}}
     code='import sys,json\nsys.stdin.readline()\n'
-    code+='\n'.join('print('+repr(json.dumps(event))+',flush=True)' for event in events)
+    code+='print('+repr(json.dumps(event))+',flush=True)'
     code+='\nprint(json.dumps({"event":"result","result":{"status":"SUCCESS"}}),flush=True)\n'
-    def run():return run_session([sys.executable,'-u','-c',code],'test',lambda _:None,cwd=str(tmp_path),env=dict(os.environ),abort_errors=True,stream_recovery=True,total_seconds=3)
-    if allowed:assert run().returncode==0
-    else:
-        with pytest.raises(ProviderError,match='interrupted or truncated'):run()
+    with pytest.raises(ProviderError,match='interrupted or truncated'):
+        run_session([sys.executable,'-u','-c',code],'test',lambda _:None,cwd=str(tmp_path),env=dict(os.environ),abort_errors=True,total_seconds=3)
 
 
 def install_fake_transport(monkeypatch, calls, invalid=False, transform=None):

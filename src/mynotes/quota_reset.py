@@ -9,13 +9,14 @@ AGAIN = r'(?:reset\w*|try again|retry|available|refresh\w*)'
 UNITS = {'d': 86400, 'h': 3600, 'm': 60, 's': 1}
 LENGTH = re.compile(AGAIN + r'\D{0,20}?\b(?:in|after)\s+((?:\d+(?:\.\d+)?\s*[a-z]+[\s,]*(?:and\s+)?)+)', re.I)
 MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
-CLOCK = re.compile(AGAIN + r'\s*(?:at|on)?\s*(?:(?P<month>' + '|'.join(MONTHS) + r')[a-z]*\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s*'
+WEEK = 'mon tue wed thu fri sat sun'.split()
+CLOCK = re.compile(AGAIN + r'\s*(?:at|on)?\s*(?:(?P<week>' + '|'.join(WEEK) + r')[a-z]*\.?,?\s+(?:at\s+)?)?(?:(?P<month>' + '|'.join(MONTHS) + r')[a-z]*\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?,?\s*'
                    r'(?:(?P<year>\d{4}),?\s*)?(?:at\s+)?)?(?P<hour>\d{1,2})(?::(?P<minute>\d\d))?\s*(?P<half>[ap]\.?m\b)?\.?\s*(?:\((?P<zone>[\w/+-]+)\))?', re.I)
 STAMP = re.compile(r'(?:\||resets?_?at\W{1,4})(\d{10})\b', re.I)
 
 
 def quota_returns(said: str, when: datetime) -> datetime | None:
-    """`3h24m`, `resets 3pm (Europe/Rome)`, `try again at Dec 26th, 2026 3:45 PM`: read at `when`. None if it does not say."""
+    """`3h24m`, `resets 3pm (Europe/Rome)`, `resets Mon 12:00am`, `try again at Dec 26th, 2026 3:45 PM`: read at `when`. None if it does not say."""
     try:
         found = _read(said, when)
     except (ValueError, KeyError, OSError, OverflowError):  # An hour, a date or a zone that does not exist.
@@ -41,6 +42,10 @@ def _read(said, when):
         day = day.replace(month=MONTHS.index(clock['month'].lower()) + 1, day=int(clock['day']), year=int(clock['year'] or here.year))
         if not clock['year'] and day < here.replace(tzinfo=None):
             day = day.replace(year=here.year + 1)
+    elif clock['week']:
+        day += timedelta(days=(WEEK.index(clock['week'].lower()) - day.weekday()) % 7)
+        if day <= here.replace(tzinfo=None):
+            day += timedelta(days=7)
     elif day <= here.replace(tzinfo=None):
         day += timedelta(days=1)
     return day.replace(tzinfo=zone).astimezone(timezone.utc) if zone else day.astimezone(timezone.utc)

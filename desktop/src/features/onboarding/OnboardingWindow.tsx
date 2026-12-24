@@ -47,7 +47,9 @@ function Segments({ step }: { step: StepId }) {
 /** "Almost there, finishing downloads": shown in place of a step that needs the backend. */
 function AlmostThere() {
   const t = useT();
-  const { setup, record, provider, queue, retryQueue, startSetup, courseName } = useOnboarding();
+  const { setup, setupKnown, record, provider, queue, retryQueue, startSetup, courseName } = useOnboarding();
+  // Nothing installed and nobody installing: MyNotes was removed, or a setup never started. Waiting would last forever.
+  const stopped = setup.phase === "failed" || (setupKnown && setup.phase === "idle");
   const w = t.onboarding.wait;
   const labels = { goalLabel: (goal: keyof typeof t.onboarding.studies.goals) => t.onboarding.studies.goals[goal], goalsPrefix: t.onboarding.studies.goalsPrefix };
   const downloaded = setup.phase === "complete" || (setup.overallTotal !== null && setup.overallDone !== null && setup.overallDone >= setup.overallTotal);
@@ -56,7 +58,7 @@ function AlmostThere() {
     {
       id: "downloads",
       title: w.downloads,
-      state: downloaded ? "done" : setup.phase === "failed" ? "waiting" : "running",
+      state: downloaded ? "done" : stopped ? "waiting" : "running",
       detail: setup.overallTotal !== null && setup.overallDone !== null && !downloaded ? t.onboarding.setup.total(megabytes(setup.overallDone), megabytes(setup.overallTotal)) : null,
     },
     { id: "install", title: w.install, state: installing, detail: null },
@@ -70,7 +72,7 @@ function AlmostThere() {
   const icons = { done: CircleCheck, running: LoaderCircle, waiting: Circle } as const;
   return (
     <StepLayout title={w.title} lede={w.lede} primary={null}>
-      {setup.phase === "failed" && (
+      {stopped && (
         <Banner tone="danger" action={{ label: t.onboarding.setup.retry, onSelect: () => void startSetup(provider ?? "claude") }}>
           {setupStopped(t, setup.reason)}
         </Banner>

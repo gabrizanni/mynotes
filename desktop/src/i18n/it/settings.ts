@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { plural } from "../plural";
 import { to } from "./to";
 
 export const settings: Messages["settings"] = {
@@ -21,6 +22,7 @@ export const settings: Messages["settings"] = {
   saved: "Salvato.",
   saveFailed: "Impossibile salvare. Controlla che MyNotes sia attivo e riprova.",
   loadError: "Impossibile leggere le impostazioni. Riprova.",
+  revealFailed: "La cartella non si apre. Forse è stata spostata, o il suo disco non è collegato.",
   save: "Salva le modifiche",
   assistant: {
     intro: "Il tuo assistente scrive gli appunti. MyNotes non vede mai la tua password.",
@@ -67,7 +69,10 @@ export const settings: Messages["settings"] = {
     download: "Scarica il modello",
     verify: "Verifica la trascrizione",
     verifyBody: "Trascrive un breve campione su questo computer.",
-    started: "Avviato. Seguilo in Attività.",
+    downloaded: "Il modello vocale è pronto.",
+    downloadFailed: "Il modello vocale non è stato scaricato. Controlla la connessione e riprova.",
+    verified: "La trascrizione funziona su questo computer.",
+    verifyFailed: "La verifica della trascrizione non è finita. Le registrazioni sono al sicuro: riprova.",
   },
   recording: {
     intro: "MyNotes registra le lezioni in programma con il suo registratore. L'audio resta qui.",
@@ -100,7 +105,7 @@ export const settings: Messages["settings"] = {
     empty: "Ancora nessun calendario collegato.",
     lastRefresh: (when: string) => `Aggiornato ${when}`,
     neverRefreshed: "Non ancora aggiornato",
-    summary: (lessons: number, courses: number) => `${lessons} lezioni · ${courses} corsi`,
+    summary: (lessons: number, courses: number) => `${plural("it", lessons, { one: "1 lezione", other: `${lessons} lezioni` })} · ${plural("it", courses, { one: "1 corso", other: `${courses} corsi` })}`,
     mode: "Registra",
     modeMapped: "I corsi riconosciuti",
     modeAll: "Ogni evento con orario",
@@ -142,6 +147,7 @@ export const settings: Messages["settings"] = {
     connect: "Collega",
     connected: "Calendario collegato.",
     connectFailed: "Impossibile leggere quel calendario. Controlla il link e riprova.",
+    invalidDates: "Scegli entrambe le date, con la fine dopo l’inizio.",
     invalidUrl: "Incolla un link che inizi con https:// o webcal://.",
   },
   general: {
@@ -190,7 +196,8 @@ export const settings: Messages["settings"] = {
       capture: "Prova il microfono",
     },
     verifyWord: "Verifica il Word",
-    verifyStarted: "Verifico la resa del Word. Seguila in Attività.",
+    verifyDone: "La resa del Word funziona.",
+    verifyFailed: "La verifica del Word non è finita. Gli appunti non sono cambiati: riprova.",
     copyReport: "Copia il resoconto",
     copyBody: "Cartelle personali e link dei calendari vengono rimossi.",
     copied: "Resoconto copiato. Incollalo dove chiedi aiuto.",

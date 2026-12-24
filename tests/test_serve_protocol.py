@@ -56,6 +56,24 @@ def test_framing_and_request_errors(served):
     assert client.response(first)["result"]["ok"] is True
 
 
+@pytest.mark.parametrize("line, identifier, code", [
+    (b'{"jsonrpc":"2.0","id":"\\ud800","method":"system.ping"}', None, -32700),
+    (b'{"jsonrpc":"2.0","id":1,"method":"\\udc00"}', None, -32700),
+    (b'{"jsonrpc":"2.0","id":1,"method":"config.get","params":{"\\ud83d":1}}', None, -32700),
+    (b'{"jsonrpc":"2.0","id":1,"method":"system.ping","params":' + b"[" * 100_000, None, -32700),
+    (b'{"jsonrpc":"2.0","id":1,"method":"notes.run","params":{"course":"X","budgets":{"a":NaN}}}', None, -32700),
+    (b'{"jsonrpc":"2.0","id":true,"method":"system.ping"}', None, -32600),
+    (b'{"jsonrpc":"2.0","id":1,"method":"job.list","params":[]}', 1, -32602),
+    (b'{"jsonrpc":"2.0","id":1,"method":"watch.snapshot","params":{"topic":["library"]}}', 1, -32602),
+], ids=["half an emoji as id", "as method", "as parameter", "endless nesting", "NaN", "boolean id", "array", "list as topic"])
+def test_a_line_that_makes_no_sense_gets_an_error_and_the_server_goes_on(served, line, identifier, code):
+    client, _, _ = served
+    client.write(b'{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":[1]}}\n')  # Not an id: nothing to cancel.
+    client.write(line + b"\n")
+    assert client.response(identifier, timeout=20)["error"]["code"] == code
+    assert client.request("system.ping", timeout=20)["result"]["ok"] is True
+
+
 def test_oversized_message_is_rejected_and_the_server_continues(served):
     client, _, _ = served
     client.write(b'{"jsonrpc":"2.0","id":1,"method":"system.ping","params":{"pad":"' + b"x" * (16 * 1024 * 1024) + b'"}}\n')

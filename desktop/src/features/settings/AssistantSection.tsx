@@ -1,5 +1,5 @@
 import { KeyRound, RefreshCw, RotateCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { UnsavedChanges } from "../../app/UnsavedChanges";
 import { Banner, Button, Card, Segmented, Select, StatusChip, Toggle } from "../../components";
@@ -31,6 +31,10 @@ const pick = (selection: ModelSelection | null | undefined, fallback: Choice): C
 
 function sameChoice(a: Choice, b: Choice): boolean {
   return a.provider === b.provider && a.model === b.model && a.effort === b.effort;
+}
+
+function sameDraft(a: Draft, b: Draft): boolean {
+  return sameChoice(a.main, b.main) && a.separate === b.separate && (!a.separate || sameChoice(a.notes, b.notes));
 }
 
 /** One assistant + model + thinking depth picker (used twice when notes use another one). */
@@ -118,8 +122,13 @@ export function AssistantSection() {
     return { main, separate: Boolean(value.overrides.notes), notes: pick(value.overrides.notes, main) };
   }, [preferences.value]);
 
+  // Read again under the form (it opens on what was read before): what the student has chosen meanwhile stays.
+  const shown = useRef<Draft | null>(null);
   useEffect(() => {
-    if (saved) setDraft(saved);
+    if (!saved) return;
+    const before = shown.current;
+    shown.current = saved;
+    setDraft((current) => (current === null || before === null || sameDraft(current, before) ? saved : current));
   }, [saved]);
 
   const mainProvider = draft?.main.provider ?? null;
@@ -142,7 +151,7 @@ export function AssistantSection() {
     );
   }
 
-  const dirty = !sameChoice(draft.main, saved.main) || draft.separate !== saved.separate || (draft.separate && !sameChoice(draft.notes, saved.notes));
+  const dirty = !sameDraft(draft, saved);
   const mainCatalog = catalogs[draft.main.provider];
   const status = providers[draft.main.provider]?.status ?? null;
   const answeredAt = lastAnswer(status, providers[draft.main.provider]?.lastSuccessAt);

@@ -18,6 +18,8 @@ ITALIAN = re.compile(r"\b(?:il|lo|la|le|gli|un|una|di|del|dello|della|dei|degli|
 TECHNICAL = re.compile(r"Traceback|Errno|\b\w+(?:Error|Exception)\b|\bJSON\b|0x[0-9a-f]{4}|(?:^|\s)--[a-z]")
 CODE = re.compile(r"([A-Z][A-Z_]{3,}): (?=\S)")
 NO_AGENT = 'AGENT_NOT_CHOSEN: Non hai ancora scelto l’agente che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova. Le lezioni sono al loro posto.'
+TOO_HIGH = ('MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: '
+            'trascrizione e file restano dove sono.')
 DAMAGED = 'Un file di lavoro di MyNotes è rovinato, forse per una copia o una sincronizzazione interrotta. I tuoi Word non sono stati toccati.'
 
 

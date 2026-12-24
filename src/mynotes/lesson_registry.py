@@ -651,7 +651,7 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
     if target is not None and (target not in rows or rows[target]['hidden'] or rows[target].get('cancelled')):
         raise ValueError('La lezione che hai scelto non c’è più: aggiorna la pagina e scegline un’altra.')
     sources = [row for row in rows.values() if recording in row['recording_ids']]
-    if not sources: raise ValueError('Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.')
+    if not sources: raise ValueError('Questo audio non è più nella raccolta: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     from .transcript_library import scan
     texts = [t for t in scan(ws) if t.get('recording_id') == recording]
     destination = rows.get(target)
@@ -666,9 +666,13 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
     if destination is None:
         key = 'audio:' + recording
         identifier = 'lesson-' + uuid.uuid5(uuid.NAMESPACE_URL, key).hex
+        from .audio_sources import policy, shown_title
+        from .recording_library import discover
+        # On its own it has the name and the day of its file, not those of the lesson it leaves.
+        item = next((item for item in discover(ws) if item['id'] == recording), {})
         destination = rows.get(identifier) or {
-            'id': identifier, 'aliases': [key], 'title': sources[0]['title'],
-            'date': sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
+            'id': identifier, 'aliases': [key], 'title': shown_title(item.get('title') or sources[0]['title'], [recording], policy(ws)['imports']),
+            'date': item.get('recorded_at') or item.get('created_at') or sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
             'not_recorded': False, 'hidden': False, 'revision_required': False, 'course': None, 'number': None,
         }
         destination.update(hidden=False, course=None, number=None)
@@ -861,7 +865,7 @@ def import_items(ws, items):
 
 @locked
 def _import_items(ws, items, ready):
-    from .audio_sources import import_audio, inspect_audio, recognised
+    from .audio_sources import elsewhere, import_audio, inspect_audio, recognised
     from .capture import CaptureStore
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     events = {e['id'] for e in CaptureStore(ws).source_events()}
@@ -880,7 +884,7 @@ def _import_items(ws, items, ready):
         number = item.get('lesson')
         if number is not None and (not item.get('course') or type(number) is not int or not 1 <= number <= 999):
             raise ValueError('Il numero della lezione deve essere da 1 a 999.')
-    results = []
+    results, again = [], []
     for item in items:
         target = value['lessons'].get(item.get('target'))
         event_id = item.get('event_id')
@@ -899,7 +903,9 @@ def _import_items(ws, items, ready):
                 choices['imports'][imported['recording_id']]['recorded_at'] = item['recorded_at']
                 save_policy(ws, choices)
             results.append(imported)
-    return {'status': 'OK', 'imported': results, 'message': recognised(results)}
+            if imported['duplicate']:
+                again.append((imported['recording_id'], *((target['course'], target['number']) if target else (item.get('course'), item.get('lesson')))))
+    return {'status': 'OK', 'imported': results, 'message': recognised(results, elsewhere(ws, again))}
 
 
 def assert_generation_allowed(ws, code, number):

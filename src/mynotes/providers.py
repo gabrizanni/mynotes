@@ -19,6 +19,7 @@ import threading
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -208,19 +209,20 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
     return [
         f"Write the polished lesson in the configured notes language ({notes_language}); keep the lecturer's sequence and the source terminology accurate.",
         writing, lists, images,
-        "Source scope governs style: requests for clarity, detail, examples or definitions do not authorize adding outside theories, taxonomies, case details or legal conclusions. Clarify source concepts at the instructor's level. When exam scope is slides, use transcript passages to explain those concepts; omit unrelated classroom digressions. Explain each concept once in its main topic; later references add only a distinct source-supported contribution, not a paraphrase of the same explanation.",
+        "Write for a student who was not in the room. One idea per sentence, normally under 25 words; one idea per paragraph, normally under 90 words; start a new paragraph instead of nesting parentheses and dashes. Shorter sentences, not fewer facts: keep every example with its numbers, every step, and every measure by name. Explain the subject itself: name the professor only for their own opinion, advice or anecdote.",
+        "Requests for clarity, detail or examples do not authorize outside theories, taxonomies, case details, product names or legal conclusions. When exam scope is slides, use transcript passages to explain those concepts. Explain each concept once in its main topic; later references add only a distinct source-supported contribution.",
         f"Include at most {style['image_limit']} inspected source images per lesson; this is a maximum, never a quota. Source image inspection needed to verify tables is still required." if style.get("image_limit") is not None else "",
         f"Explicit instructions for this requested lesson/run: {style['lesson_instructions']}" if style.get("lesson_instructions") else "",
-        "Start blocks with one overview block listing the main lecture topics in teaching order. Word adds the numbering: each item must be plain topic text without a written '1.', '2)', or similar prefix. This is an outline, not an executive summary or a repeated course title.",
-        "Use heading, paragraph, bullets, table, formula and visual blocks for the main narrative. Heading text must be a plain title without a written section number (no '1.' or '4.2'). Every formula block must put the LaTeX in its expression field, never in text. A paragraph should explain one idea; place examples, editable formulas and relevant visuals immediately after the concept they clarify.",
-        "Keep the lecture's prose-and-list flow. Use a Word table only for source-backed tabular data or a comparison whose rows and columns genuinely help understanding; do not turn an ordinary set of concepts or bullet points into a table. Copy numeric source-table rows exactly before adding any calculated columns. If a source table lives in a slide image, inspect that image before transcribing any row. Never fill an unreadable cell from a plausible pattern or inferred total; summarize the verified trend in prose instead. A qualitative note about an allocation rule does not justify invented numeric phase boundaries, prices, or marginal-profit values; explain the rule in prose.",
-        "Use **bold** for ordinary black emphasis in the narrative, distinct from the orange technical vocabulary: highlight a short defining clause, decisive assumption, causal consequence, comparison or useful study label. For example, '**each additional unit must improve expected profit**' emphasizes a decision rule; '[[term:critical ratio]]' declares a technical term. Choose emphasis by its explanatory role, without a fixed density or whole bold paragraphs. A long technical lesson must contain genuine ordinary emphasis as well as technical-term markers; bolding only declared technical terms does not meet this requirement because those terms render orange. Declare major source-supported technical terms at their first explanatory occurrence as [[term:technical term]]. Word will render those terms bold orange throughout the narrative, including later occurrences. Include key measures, model names, cost categories and mechanisms; do not mark whole sentences, headings, generic words or invented terms, and never nest markers.",
-        f"After the narrative, provide between one and {count} qa blocks, each with a specific question and a source-supported answer. Prefer application and decision questions grounded in the lecturer's examples over generic definition recall. Prioritize explicit user questions: retain their original wording and language, and answer in that language. Write any additional question and answer in {question_language}. Do not add a 'Question 1' prefix or invent an answer to reach the count.",
+        "Start blocks with one overview block listing the main lecture topics in teaching order. Word adds the numbering: write overview items and headings as plain titles, without '1.', '2)' or '4.2'. Each overview topic has its level 3 heading, and level 4 headings for its subtopics when it is long.",
+        "Every formula block must put the LaTeX in its expression field, never in text. Place examples, formulas and relevant visuals immediately after the concept they clarify.",
+        "Use a Word table only for source-backed tabular data or a comparison whose rows and columns genuinely help understanding; do not turn an ordinary set of concepts or bullet points into a table. If a source table lives in a slide image, inspect that image and copy its rows exactly. Never fill an unreadable cell from a plausible pattern, and never invent numbers for a rule the source states in words: explain it in prose.",
+        "Use **bold** for ordinary black emphasis, without a fixed density: the label that opens a bullet and, in most paragraphs, the few words that state the rule, condition or consequence to remember. Declare major source-supported technical terms at their first explanatory occurrence as [[term:technical term]]: Word renders them bold orange throughout the narrative. Include key measures, model names and mechanisms; never whole sentences, headings, generic words or nested markers.",
+        f"After the narrative, provide between one and {count} qa blocks, each with one specific question on one topic and a source-supported answer. Prefer application and decision questions grounded in the lecturer's examples over generic definition recall. Prioritize explicit user questions: retain their original wording and language, and answer in that language. Write any additional question and answer in {question_language}. Do not add a 'Question 1' prefix or invent an answer to reach the count.",
         "Put any explicit user question that cannot be answered from the evidence or does not fit the configured question count in review_questions; never silently discard it.",
-        f"End with exactly one concise recap block written entirely in {recap_language} after the qa blocks; a translated heading above an English paragraph does not satisfy the language preference." if recap else "Do not add a recap block.",
+        f"End with exactly one concise recap block written entirely in {recap_language} after the qa blocks: the points to remember in about 100 words, not a list of everything the lesson did." if recap else "Do not add a recap block.",
         f"Additional saved user writing preferences: {legacy_preferences}" if legacy_preferences else "",
         "Use global_note_style.learner_background only to adapt explanation depth and terminology to the learner; it is user context, not evidence of lecture content. Never replace the lecture sources with that background." if style.get("learner_background") else "",
-        "Use saved course context, assessment, preparation and difficult_topics to tailor explanations and source-backed practice. Apply the course's persistent note preferences, including examples, formulas and any requested image limit. Course context is user context, not lecture evidence; never invent exam questions or unsupported source content. Use only available inspected source figures and explain them; a requested number is a maximum, not a quota to fill.",
+        "Use saved course context, assessment, preparation, difficult_topics and note preferences to tailor explanations and practice. They are user context, not lecture evidence; a requested number of images is a maximum, not a quota to fill.",
     ]
 
 
@@ -550,6 +552,30 @@ def provider_override_flags(requested: RequestedModel) -> list[str]:
     return flags
 
 
+def codex_settings(requested: RequestedModel) -> list[str]:
+    """Codex with a model by name and none of the user's own MCP servers, plugins and settings.
+
+    A source could reach those servers, and they act outside the sandbox. When the student left
+    the model to Codex, its name comes from their own file, read here for that alone; without
+    one it is the model MyNotes proposes. Sign-in is not affected.
+    """
+    if not requested.model:
+        from .models import DEFAULT_PRESET, preset_choice, valid_model
+        proposed = preset_choice("codex", DEFAULT_PRESET["codex"])
+        model, effort = proposed["model"], proposed["default_effort"]
+        try:
+            home = provider_environment().get("CODEX_HOME") or Path.home() / ".codex"
+            own = tomllib.loads((Path(home) / "config.toml").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            own = {}
+        # The name of a model at another service means nothing to the student's OpenAI account.
+        if own.get("model") and valid_model(own["model"]) and own.get("model_provider", "openai") == "openai":
+            level = own.get("model_reasoning_effort")
+            model, effort = own["model"], level if isinstance(level, str) and re.fullmatch("[a-z]{1,16}", level) else ""
+        requested = replace(requested, model=model, effort=requested.effort or effort)
+    return ["--ignore-user-config", *provider_override_flags(requested)]
+
+
 def _reported_settings(events: list[dict[str, Any]]) -> tuple[str, str]:
     """Only provider transport metadata can certify actual invocation settings."""
     model = effort = ""
@@ -575,25 +601,38 @@ def _quota_error(text: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in (
         r"\bquota\b", r"\ballowance\b", r"\brate\s+limit\b",
         r"\bcredits?\b", r"\boverages?\b", r"\blimit\s+reached\b",
-        r"\bhit\s+(?:your|the)\s+(?:usage\s+)?limit\b", r"rate_limit_error",
+        r"\b(?:hit|reached)\s+(?:your|the|its)\s+(?!.{0,20}\b(?:tokens?|context|output)\b)[^.\n\u00b7]{0,40}?\b(?:limit|cap|budget)\b",
+        r"\bout\s+of\s+(?:extra\s+)?usage\b", r"rate_limit_error",
     ))
 
 
 AUTH_TEXT = re.compile(r"not logged in|please run /login|log ?in again|invalid api key|authenticat|unauthori[sz]ed|"
-                       r"\b401\b|oauth|credentials? (?:expired|missing|invalid)|codex login|sign in", re.I)
+                       r"\b401\b|oauth|credentials? (?:expired|missing|invalid)|codex login|sign in|not signed in", re.I)
 NETWORK_TEXT = re.compile(r"network|connection (?:refused|reset|error|closed)|econn|enotfound|getaddrinfo|"
                           r"timed? ?out|stream disconnected|offline|dns|\btls\b|\b50[234]\b|overloaded|unreachable|"
-                          r"no such host|dial tcp|name resolution|error sending request", re.I)
+                          r"no such host|dial tcp|name resolution|error sending request|unable to connect|no internet|"
+                          r"connection lost|(?:at|no) capacity|capacity[_ ]exhausted|high (?:traffic|load|demand)|"
+                          r"temporarily limiting|too many requests|\b(?:429|529)\b", re.I)
 
 
-# The words of Claude Code 2.1, read in the program itself. It stops there, before any answer: another model is the way out.
-MODEL_GONE = "There's an issue with the selected model ("
+# The words of each agent when it stops before any answer: another model, or a newer program, is the way out.
+MODEL_GONE = re.compile(
+    r"There's an issue with the selected model \("  # Claude Code 2.1, read in the program, as the next two.
+    r"|Claude Code \S+ (?:does not support this model|is older than the minimum version)"
+    r"|Claude \w+ is not available with the Claude \w+ plan"
+    r"|The '[^'\n]+' model is not supported when using Codex"  # Codex 0.179, answered to a request for a missing model.
+    r"|The '[^'\n]+' model requires a newer version of Codex"  # Codex, from public reports: its server refuses old programs.
+    r"|invalid model selection \(--model")  # Agy 1.6, answered to a request for a missing model.
+# Claude Code 2.1, read in the program.
+ASLEEP = "Connection lost while your computer was asleep"
 
 
 def failure_type(message: str) -> type[ProviderError]:
     """The kind of failure an agent's own error text describes: each one has a different way out."""
-    if MODEL_GONE in message:
+    if MODEL_GONE.search(message):
         return ProviderUnavailableError
+    if ASLEEP in message:
+        return ProviderSuspendedError
     if _quota_error(message):
         return ProviderQuotaError
     if AUTH_TEXT.search(message):
@@ -609,7 +648,7 @@ def _said(completed: subprocess.CompletedProcess[str] | None) -> str:
     for event in _jsonl_events(completed.stdout or "") if completed else []:
         result = event["result"] if isinstance(event.get("result"), dict) else event
         reported.append(text(result.get("error")) or (text(event) if event.get("type") == "error" else "")
-                        or (text(result.get("result")) if result.get("is_error") else ""))
+                        or (text(result.get("result")) or "\n".join(map(text, result.get("errors") or [])) if result.get("is_error") else ""))
     return "\n".join(filter(None, reported)) or (completed.stderr if completed and completed.returncode else "") or ""
 
 
@@ -756,6 +795,14 @@ def _run_structured_worker(command, request, environment, timeout, prompt):
         return run_leashed(command, timeout=limit, cwd=cwd, env=environment, **({"input": prompt} if command[-1] != prompt else {}))
 
 
+# The read-only sandbox closes the network for commands, not for what OpenAI runs outside it: web
+# search and the apps the user connected to ChatGPT (mail, files). A source could reach both.
+CODEX_OFFLINE = ("-c", 'web_search="disabled"', "-c", "features.apps=false")
+# Read-only still reads the whole disk, and what a command prints could end in the notes. The writer gets
+# its text in the request and opens the figures with `view_image`, so it needs no commands at all.
+CODEX_WRITER = (*CODEX_OFFLINE, "-c", "features.shell_tool=false")
+
+
 class CodexAdapter:
     executable = "codex"
 
@@ -777,13 +824,8 @@ class CodexAdapter:
         # Strict output writes the fields in this order. Sorted, a block that starts with its kind
         # could only be a heading, a figure or a recap, and a small model wrote a lesson of headings.
         atomic_json_write(schema_path, _codex_schema(request.response_schema or notes_schema(compact=True)), sort_keys=not joint)
-        command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only"]
-        if request.requested.model:
-            # The user's own MCP servers and settings are not for reading lessons: they cost
-            # tokens and time, and a source could reach them. Sign-in is not affected. With no
-            # chosen model the file stays, because it holds the user's default one.
-            command.append("--ignore-user-config")
-        command.extend(provider_override_flags(request.requested))
+        command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", *CODEX_WRITER]
+        command.extend(codex_settings(request.requested))
         prompt = _prompt(request)
         if joint:
             input_path = attempt_dir / (schema_path.stem + '.input.txt')
@@ -1174,10 +1216,10 @@ class ClaudeAdapter:
             self._raise(request, command, _exception_completion(command, error), started, str(error))
         if completed.returncode != 0:
             self._raise(request, command, completed, started, _said(completed) or completed.stdout + "\n" + completed.stderr)
-        try:
-            envelope = json.loads(completed.stdout)
-        except json.JSONDecodeError as error:
-            self._raise(request, command, completed, started, f"Claude did not return JSON: {error}")
+        # A notice for a person can come before the answer, which is one line.
+        envelope = next((event for event in reversed(_jsonl_events(completed.stdout)) if event.get("type", "result") == "result"), None)
+        if envelope is None:
+            self._raise(request, command, completed, started, "Claude did not return JSON: " + _compact(completed.stdout[:200]))
         if not isinstance(envelope, dict) or envelope.get("is_error") or envelope.get("subtype") != "success":
             self._raise(request, command, completed, started, "Claude unsuccessful result: " + _compact(envelope))
         notes = envelope.get("structured_output")

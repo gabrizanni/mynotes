@@ -82,7 +82,7 @@ def _asked(workspace, code, numbers, contiguous):
     """The lessons of a request, when it may ask for them at all."""
     from .lesson_registry import assert_generation_allowed
     if not numbers:
-        raise WorkflowError('Supply --lessons or --resume BATCH_ID')
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     if contiguous and numbers != list(range(numbers[0], numbers[-1] + 1)):
         raise WorkflowError('A contiguous transcript request cannot skip lesson numbers')
     for number in numbers:

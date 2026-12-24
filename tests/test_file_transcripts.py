@@ -116,10 +116,18 @@ def test_deleted_txt_not_regenerated_by_refresh(setup):
     assert txt.scan(ws)==[] and not path.exists() and engine.calls==1
 
 
-@pytest.mark.parametrize('name',['../escape','bad/name','..','.hidden','bad:name'])
+@pytest.mark.parametrize('name',['../escape','bad/name','..','.hidden','bad:name','a\\..\\..\\b'])
 def test_rename_rejects_paths(setup,name):
     ws,folder,_=setup;external(folder);item=txt.scan(ws)[0]
     with pytest.raises(ValueError):txt.rename(ws,item['id'],name)
+
+
+@pytest.mark.parametrize('name',['Perché?','La "mano" invisibile','a\\b','vero | falso','CON','com1.bis'])
+def test_a_name_that_windows_refuses_is_refused_in_plain_words(setup,monkeypatch,name):
+    ws,folder,_=setup;path=external(folder);item=txt.scan(ws)[0]
+    monkeypatch.setattr(txt,'WINDOWS',True)
+    with pytest.raises(ValueError,match='Windows non accetta questo nome'):txt.rename(ws,item['id'],name)
+    assert path.exists() and txt.rename(ws,item['id'],'Perché sì')['transcript']['title']=='Perché sì'
 
 
 def test_export_write_failure_offers_save_retry_without_asr(setup,monkeypatch,capsys):

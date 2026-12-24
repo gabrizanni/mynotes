@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -12,10 +13,8 @@ from typing import Any, Iterable
 
 from .asr import SpeechEngine, speaker_role, transcribe_audio
 from .extraction import (
-    ExtractionError,
     NeedsConverter,
     UnreadableSource,
-    extract_material,
     linked_urls,
     source_descriptor,
     split_directives,
@@ -52,6 +51,19 @@ def _configured_paths(value: str, *, recursive: bool = False) -> list[Path]:
         return [path]
     iterator = path.rglob("*") if recursive else path.iterdir()
     return [item for item in sorted(iterator) if item.is_file() and not item.name.startswith("~$")] if path.is_dir() else []
+
+
+def _opens(path: Path) -> bool:
+    """True for a file, and for a folder that this computer lets MyNotes look into."""
+    try:
+        return path.is_file() or os.scandir(path).close() is None
+    except OSError:
+        return False
+
+
+def _in_cloud(value: str) -> list[Path]:
+    """The files that older versions of macOS keep only in iCloud: a hidden «.Name.pdf.icloud» in place of «Name.pdf»."""
+    return [path.with_name(path.name[1:-len(".icloud")]) for path in sorted(Path(value).rglob(".*.icloud"))] if value and Path(value).is_dir() else []
 
 
 def _matches_lesson(path: Path, lesson_number: int) -> bool:
@@ -98,7 +110,8 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
         absent.append(Path(pinned))
     if absent is not None:
         absent += [Path(value) for value in (course["folders"]["materials"], course["folders"].get("personal_notes", "") if not pinned else "")
-                   if value and not Path(value).exists()]
+                   if value and not _opens(Path(value))]
+        absent += [path for path in _in_cloud(course["folders"]["materials"]) if _matches_lesson(path, lesson_number)]
     manifest = _manifest_paths(course, lesson_number, absent)
     if manifest is not None:
         materials, personal_notes = manifest
@@ -288,6 +301,8 @@ def _prior_hashes(path: Path) -> dict[str, str]:
 def _extract_prepared_source(workspace: Workspace, path: Path, **options):
     """Bind extracted content to the descriptor observed before extraction."""
     descriptor = source_descriptor(path)
+    if descriptor.get("unreadable"):
+        return [], [], descriptor
     try:
         chunks, visuals = extract_cached(path, workspace.state_dir / "extraction-cache", **options)
     except UnreadableSource as error:  # The lesson is written without it, and says so: see notes_sources.file_warnings.
@@ -546,13 +561,11 @@ def _build_source_pack_locked(
 
 
 
-def transcription_course_context(workspace: Workspace, lecture_id: str, *, course=None, materials=None) -> dict:
+def transcription_course_context(workspace: Workspace, lecture_id: str) -> dict:
     """Shared text-only glossary; never render images merely to launch ASR."""
     code, number = parse_lecture_id(lecture_id)
-    if course is None:
-        course = course_for(workspace.configuration_store().load(), code)
-    if materials is None:
-        materials, _ = discover_materials(course, number)
+    course = course_for(workspace.configuration_store().load(), code)
+    materials, _ = discover_materials(course, number)
     chunks = []
     for path in dict.fromkeys(materials):
         if Path(path).suffix.casefold() == ".ppt":

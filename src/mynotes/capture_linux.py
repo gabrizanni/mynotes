@@ -56,6 +56,8 @@ STARTUP_CHECK_SECONDS = 0.5
 STDERR_TAIL_BYTES = 2048
 EXPORT_TIMEOUT_SECONDS = 30 * 60
 SUSPEND_GAP_SECONDS = 2.0
+# A microphone lost or busy for a moment must not cost the rest of the lesson.
+RETRY_AFTER = timedelta(seconds=30)
 REQUEST_LIFETIME = timedelta(minutes=1)
 REQUEST_CLOCK_SKEW = timedelta(seconds=5)
 LATE_START = timedelta(seconds=5)
@@ -72,7 +74,7 @@ SHORT_TITLE = re.compile(r"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$
 COURSE = re.compile(r"^[A-Z0-9]+$")
 RECORDING = re.compile(r"^[0-9a-f]{32}$")
 LESSON_FIELDS = ("id", "sourceID", "courseCode", "lessonNumber", "startsAt", "endsAt", "recordAt", "stopAt",
-                 "timezone", "title", "eligibility", "reason", "recordingID", "transcriptionLanguage")
+                 "timezone", "title", "eligibility", "reason", "recordingID", "transcriptionLanguage", "uniqueName")
 
 
 class Lesson(TypedDict):
@@ -91,6 +93,7 @@ class Lesson(TypedDict):
     reason: str
     recordingID: str | None
     transcriptionLanguage: str | None
+    uniqueName: bool | None
 
 
 class CaptureSession(TypedDict):
@@ -150,6 +153,8 @@ def legacy_stem(item: Lesson) -> str:
 
 
 def output_stem(item: Lesson) -> str:
+    if item.get("uniqueName") and item["recordingID"] is not None:
+        return legacy_stem(item)
     match = SHORT_TITLE.match(item["title"].strip())
     if match:
         number = int(match[2])
@@ -211,9 +216,9 @@ def create_private_file(path: Path):
 
 # ------------------------------------------------------------- recording
 
-def segment_name(now_ns: int | None = None) -> str:
+def segment_name() -> str:
     """Same 19-digit UTC-tick prefix as the Windows recorder, so order is stable."""
-    ticks = (time.time_ns() if now_ns is None else now_ns) // 100 + DOTNET_EPOCH_TICKS
+    ticks = time.time_ns() // 100 + DOTNET_EPOCH_TICKS
     return f"{ticks:019d}-{uuid.uuid4().hex}.wav"
 
 
@@ -516,7 +521,7 @@ class Worker:
         self.suspend_probe = suspend_probe
         self.sessions: dict[str, CaptureSession] = {}
         self.exports: dict[str, tuple[CaptureSession, BackgroundCommand, Callable[[bool], None] | None]] = {}
-        self.attempted: set[str] = set()
+        self.retry_at: dict[str, datetime] = {}
         self.automatic_recovery_attempted: set[str] = set()
         self.blocked: dict[str, str] = {}
         self.current: CaptureSession | None = None
@@ -754,7 +759,7 @@ class Worker:
     def start_scheduled(self, now: datetime) -> None:
         candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
                             key=lambda item: timestamp(item["recordAt"]))
-        item = next((item for item in candidates if item["id"] not in self.attempted
+        item = next((item for item in candidates if self.retry_at.get(item["id"], now) <= now
                      and not self.has_output(item) and not self.exporting(item["id"])), None)
         if item is None:
             return
@@ -763,7 +768,7 @@ class Worker:
         except (OSError, ValueError, RuntimeError) as error:
             # The installer holds the lease only briefly; retry once it is released.
             if not isinstance(error, CaptureBusyError):
-                self.attempted.add(item["id"])
+                self.retry_at[item["id"]] = now + RETRY_AFTER
             self.announce("La registrazione non è partita", said(error))
 
     def begin(self, item: Lesson, now: datetime, request_id: str | None = None, *, is_test: bool = False) -> None:
@@ -774,21 +779,26 @@ class Worker:
             raise RuntimeError("Recording is unavailable or existing audio was retained")
         self._ensure_update_lease()
         try:
-            interrupted = [s for s in self.sessions.values()
-                           if s["event"]["id"] == item["id"] and s["status"] == "INTERRUPTED" and not s["isTest"]]
-            if len(interrupted) == 1 and can_resume(interrupted[0]["event"], item) and not is_test:
-                self.current = {**interrupted[0], "actualStop": None, "status": "RECORDING", "partial": True,
-                                "reason": "Resumed after interruption; audio contains a gap", "requestID": request_id}
+            earlier = [] if is_test else [s for s in self.sessions.values() if s["event"]["id"] == item["id"]
+                                          and s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"]]
+            resumable = sorted((s for s in earlier if can_resume(s["event"], item)), key=_started)
+            with_audio = [s for s in resumable if stage_segments(s)]
+            if with_audio:
+                self.current = {**with_audio[-1], "actualStop": None, "status": "RECORDING", "partial": True,
+                                "reason": "Resumed after interruption; audio contains a gap", "requestID": request_id,
+                                "outputPath": None, "exportSHA256": None, "exportTemporaryPath": None}
             else:
-                identity = str(uuid.uuid4())
+                # A failed attempt without audio keeps its identity: retries must not pile up.
+                identity = resumable[-1]["id"] if resumable else str(uuid.uuid4())
+                kept = any(stage_segments(s) for s in earlier)
                 late = not is_test and now > timestamp(item["startsAt"]) + LATE_START
-                reason = ("New attempt after a calendar change or ambiguity; earlier audio retained" if interrupted
+                reason = ("New attempt after a calendar change; earlier audio retained" if kept
                           else "Started late; beginning of the lesson was not recorded" if late else "")
                 stage_root = private_directory(Path(self.config["stageDirectory"]))
                 stage = (private_directory(stage_root / "tests") if is_test else stage_root) / identity
                 self.current = {
                     "schemaVersion": 1, "id": identity, "event": item, "directory": str(stage), "actualStart": iso(now),
-                    "actualStop": None, "status": "RECORDING", "partial": late or bool(interrupted), "reason": reason,
+                    "actualStop": None, "status": "RECORDING", "partial": late or kept, "reason": reason,
                     "segments": [], "outputPath": None, "destinationDirectory": self.config["outputDirectory"],
                     "durationSeconds": None, "requestID": request_id, "isTest": is_test,
                     "exportSHA256": None, "exportTemporaryPath": None,
@@ -963,7 +973,7 @@ class Worker:
             test: Lesson = {"id": str(uuid.uuid4()), "sourceID": "test", "courseCode": "TEST", "lessonNumber": 1,
                             "startsAt": iso(now), "endsAt": end, "recordAt": iso(now), "stopAt": end, "timezone": "UTC",
                             "title": "Microphone test", "eligibility": "SCHEDULED", "reason": "",
-                            "recordingID": None, "transcriptionLanguage": None}
+                            "recordingID": None, "transcriptionLanguage": None, "uniqueName": None}
             self.begin(test, now, request_id, is_test=True)
             self.respond(request_id, "RECORDING", "La prova del microfono è iniziata: dura un minuto.", self.current)
             return

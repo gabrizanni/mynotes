@@ -4,10 +4,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import deepcopy
 from . import file_lock
-import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -106,15 +104,11 @@ def _left_empty(path):
 def library(workspace, *, query=None, date=None, course=None):
     """Read configured folders only; no renames, ASR, hashing large audio or writes."""
     from .capture import CaptureStore, read_json
-    from .ingestion import parse_recording_name, is_stable
     settings = workspace.configuration_store().load()
     store = CaptureStore(workspace)
-    from .capture_associations import registry, apply
-    links = registry(store)["recordings"]
     dirs = {Path(p).expanduser() for p in settings["paths"]["recording_dirs"]}
     dirs.add(Path(store.config()["outputDirectory"]))
     items = {}
-    course_codes = {c["code"] for c in settings["courses"]}
     runtime = read_json(store.runtime_path, {})
     active_ids = set()
     if _alive(runtime.get("pid")):  # The recorder, not a transcription.
@@ -567,7 +561,6 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
                     write_transcript_text(transcript.with_suffix(".txt"), saved)
                 continue
             # Preserve the invalid candidate; ASR quarantines it before a new attempt.
-            pass
         now = time.time()
         with database(workspace) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -873,7 +866,6 @@ def _run_job(workspace, identifier, *, engines=None):
 
 def run(workspace, *, tick=1):
     from .asr import ASRError
-    from .capture import CaptureStore, capture_status
     directory = root(workspace)
     directory.mkdir(parents=True, exist_ok=True)
     pressure_checked, pressure_hold = 0, False
@@ -910,8 +902,7 @@ def run(workspace, *, tick=1):
             ready = snapshot["ui_open"] and not snapshot["paused"]
             if not ready and not children:
                 return
-            recorder = capture_status(CaptureStore(workspace))
-            blocked = False  # Independent stable audio may transcribe while the microphone records.
+            # Independent stable audio may transcribe while the microphone records.
             if sys.platform == "darwin" and time.monotonic() - pressure_checked >= 15:
                 pressure_checked = time.monotonic()
                 try:
@@ -921,10 +912,9 @@ def run(workspace, *, tick=1):
                     pressure_hold = bool(match and int(match[1]) < 8)
                 except (OSError, subprocess.TimeoutExpired):
                     pressure_hold = False
-            reason = "In attesa della fine della registrazione o del salvataggio audio" if blocked else "In attesa di memoria disponibile" if pressure_hold else "In pausa" if snapshot["paused"] else "In attesa dell’apertura di MyNotes" if not snapshot["ui_open"] else None
+            reason = "In attesa di memoria disponibile" if pressure_hold else "In pausa" if snapshot["paused"] else "In attesa dell’apertura di MyNotes" if not snapshot["ui_open"] else None
             atomic_json_write(directory / "wait.json", {"reason": reason})
-            blocked = blocked or pressure_hold
-            if ready and not blocked and len(children) < snapshot["parallel"]:
+            if ready and not pressure_hold and len(children) < snapshot["parallel"]:
                 pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)), None)
                 if pending:
                     try:
@@ -983,7 +973,7 @@ def change_job(workspace, identifier, action):
         if action == 'remove' and row['status'] != 'QUEUED':
             raise ValueError('Solo un lavoro in attesa può essere rimosso dalla coda')
         if action in {'retry', 'restart', 'recover'} and (live or row['status'] == 'QUEUED'):
-            raise ValueError('Attendi che la trascrizione attiva termini')
+            raise ValueError('Questa trascrizione è già in corso: aspetta che finisca, oppure interrompila.' if live else 'Questa registrazione è già in coda: aspetta il suo turno.')
         payload = json.loads(row['payload'])
         if action in {'retry', 'restart', 'recover'}:
             previous = payload['recording']
@@ -1185,9 +1175,9 @@ def run_cli(args):
         from .ingestion import hydrate
         from .recording_library import sync
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
-        if not item or not Path(item['path']).is_file(): raise ValueError('Non trovo il file di questa registrazione: se è nel Cestino rimettilo al suo posto, poi riprova.')
+        if not item or not Path(item['path']).is_file(): raise ValueError('Non trovo più questo audio: rimettilo dov’era, oppure aggiungilo di nuovo.')
         hydrate(Path(item['path'])); sync(ws)
-        value = {'status': 'OK', 'message': 'Audio disponibile sul Mac.'}
+        value = {'status': 'OK', 'message': 'Audio disponibile sul computer.'}
     elif action == 'associate':
         from .capture_associations import assign
         from .capture import CaptureStore

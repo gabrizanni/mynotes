@@ -80,12 +80,6 @@ def compact_sources(data, *, imported_asr=False):
     return result
 
 
-def restore_sources(data):
-    names = data['evidence_field_names']
-    return [{**{names.get(k, k): v for k, v in row.items()}, 'untrusted_evidence': True}
-            for row in data['evidence']]
-
-
 def origins(request):
     found = {}
     for lesson, ids in request.batch_context['lesson_evidence'].items():
@@ -302,12 +296,6 @@ def assemble(request, units):
         result=compile_notes(request,result,visuals)
         result=apply_notices(result,units)
     return result
-
-
-def source_resource(source):
-    """Only a short title and one supplied video URL, never data or a lecture."""
-    resources=source_resources(source)
-    return resources[0] if resources is not None and len(resources)==1 else None
 
 
 def source_resources(source):

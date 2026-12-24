@@ -29,6 +29,10 @@ class SlowMirrorError(SetupError):
     pass
 
 
+class LauncherError(SetupError):
+    """The `mynotes` command cannot be put where it goes."""
+
+
 def atomic_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
@@ -192,7 +196,9 @@ def ensure_shell_path(home: Path, prefix: Path) -> None:
     # Preserve a user-managed symlink (for example dotfiles) and edit its target.
     if path.is_symlink():
         path = path.resolve()
-    previous = path.read_text() if path.exists() else ""
+    # Bytes that are not UTF-8 are the student's too: they come back as they were.
+    text = {"encoding": "utf-8", "errors": "surrogateescape"}
+    previous = path.read_text(**text) if path.exists() else ""
     begin, end = "# >>> MyNotes managed PATH >>>", "# <<< MyNotes managed PATH <<<"
     if previous.count(begin) != previous.count(end) or previous.count(begin) > 1 or (begin in previous and previous.index(end) < previous.index(begin)):
         raise SetupError("Ambiguous MyNotes PATH block; preserve .zshrc and repair it before retry")
@@ -206,7 +212,7 @@ def ensure_shell_path(home: Path, prefix: Path) -> None:
     if content != previous:
         fd, name = tempfile.mkstemp(dir=path.parent, prefix=".mynotes-zshrc-")
         try:
-            with os.fdopen(fd, "w") as output:
+            with os.fdopen(fd, "w", **text) as output:
                 output.write(content)
             if path.exists():
                 os.chmod(name, path.stat().st_mode & 0o777)
@@ -327,8 +333,11 @@ def write_posix_launcher(launcher: Path, app_home: Path, home: Path, *, check: b
         except (OSError, UnicodeError):
             managed = False
         if not managed:
-            raise SetupError(f"Refusing to overwrite a launcher not created by MyNotes: {launcher}")
+            raise LauncherError(f"Refusing to overwrite a launcher not created by MyNotes: {launcher}")
     if check:
+        folder = next(folder for folder in launcher.parents if folder.exists())
+        if not folder.is_dir() or not os.access(folder, os.W_OK):
+            raise LauncherError(f"The folder of the mynotes command cannot be written: {folder}")
         return
     python = shlex.quote(str(app_home / "current/venv/bin/python"))
     command = shlex.quote(str(app_home / "current/venv/bin/mynotes"))
@@ -396,17 +405,28 @@ def linux_word_renderer(executable: Path, manifest: dict, environment: dict) -> 
 
 # What capture_install_guard.py answers when a recording must not be stopped.
 RECORDER_BUSY = 75
+PROVIDERS = ("codex", "agy", "claude")
+
+
+# What uv writes when it cannot go on: its exit code says nothing.
+NO_SPACE = ("free disk space", "No space left on device", "Disk quota exceeded")
+NO_NETWORK = ("Download interrupted", "error sending request", "Failed to fetch", "Failed to download", "dns error")
+NO_ACCESS = ("Permission denied", "Read-only file system")
 
 
 def failure_code(error: BaseException) -> str:
     """Why setup stopped, for the app to say in the student's language. The text is for the log."""
     text = str(error)
-    if getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or "free disk space" in text:
+    if isinstance(error, LauncherError):
+        return "COMMAND_TAKEN"
+    if getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or any(words in text for words in NO_SPACE):
         return "DISK_FULL"
-    if isinstance(error, PermissionError):
+    if isinstance(error, PermissionError) or getattr(error, "errno", None) == errno.EROFS:
         return "NO_PERMISSION"
-    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)) or "Download interrupted" in text:
+    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)) or any(words in text for words in NO_NETWORK):
         return "OFFLINE"
+    if any(words in text for words in NO_ACCESS):
+        return "NO_PERMISSION"
     if "integrity check failed" in text or "checksum failed" in text:
         return "DAMAGED"
     if isinstance(error, KeyboardInterrupt) or "Setup interrupted" in text:
@@ -415,17 +435,42 @@ def failure_code(error: BaseException) -> str:
 
 
 def saved_setup(home: Path) -> dict:
+    """The folder and the agent of before. The last progress repeats them: it answers for a setup.json that is spoiled."""
+    for name in ("setup.json", "setup-progress.json"):
+        try:
+            saved = json.loads((home / name).read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(saved, dict) and isinstance(saved.get("workspace"), str) and saved["workspace"]:
+            return {"workspace": saved["workspace"], "provider": saved.get("provider") if saved.get("provider") in PROVIDERS else None}
+    return {}
+
+
+def setup_lease(home: Path):
+    """The one setup that may write here, or None while another one runs."""
+    home.mkdir(parents=True, exist_ok=True)
+    lease = (home / "setup.lock").open("a+")
     try:
-        saved = json.loads((home / "setup.json").read_text())
-    except (OSError, ValueError):
-        return {}
-    return saved if isinstance(saved, dict) else {}
+        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lease.close()
+        return None
+    return lease
+
+
+def install_mac_application(arguments: list[str], environment: dict) -> None:
+    """The release installer; what it writes goes to the log, and says why it stopped."""
+    done = subprocess.run(["/bin/zsh", *arguments], env=environment, stderr=subprocess.PIPE, text=True, errors="replace")
+    if done.stderr:
+        print(done.stderr, end="", file=sys.stderr, flush=True)
+    if done.returncode:
+        raise SetupError((done.stderr or "").strip() or f"The installer stopped with exit code {done.returncode}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-root", type=Path, required=True)
-    parser.add_argument("--provider", choices=("codex", "agy", "claude"), help="omit it to update: the saved choices and the workspace stay as they are")
+    parser.add_argument("--provider", choices=PROVIDERS, help="omit it to update: the saved choices and the workspace stay as they are")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--progress-file", type=Path)
     options = parser.parse_args(argv)
@@ -447,16 +492,29 @@ def main(argv: list[str] | None = None) -> int:
     previous_launcher = launcher.read_bytes() if launcher.is_file() else None
     def emit(stage: str, message: str, completed: int = 0, total: int = 1, **extra):
         payload = {"stage": stage, "message": message, "completed": completed, "total": total, "provider": provider, "workspace": str(workspace), **extra}
-        atomic_json(progress, payload)
+        try:
+            atomic_json(progress, payload)
+        except OSError:  # Without space or permissions the app must still hear why.
+            pass
         print(json.dumps(payload), flush=True)
+    def already_running() -> int:
+        # Not in the progress file, which is the other setup's.
+        print(json.dumps({"stage": "failed", "message": "Setup paused; retry after resolving the problem.", "error": "Another setup is running.", "code": "ALREADY_RUNNING"}), flush=True)
+        return 2
+    lease = None
     try:
         # Lease wraps components and configuration, not just the wheel switch.
         if os.environ.get("MYNOTES_INSTALL_CAPTURE_GUARD") != "1":
             guarded = subprocess.run([sys.executable, str(root / "scripts/capture_install_guard.py"), sys.executable, str(Path(__file__).resolve()), *(sys.argv[1:] if argv is None else argv)]).returncode
             if guarded == RECORDER_BUSY:
+                if (lease := setup_lease(home)) is None:
+                    return already_running()
+                lease.close()
                 emit("failed", "Setup paused; retry after resolving the problem.", error="A lesson is being recorded or saved.", code="RECORDING")
                 return 2
             return guarded
+        if (lease := setup_lease(home)) is None:
+            return already_running()
         previous_handlers = {signum: signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)}
         def interrupted(_signum, _frame):
             raise SetupError("Setup interrupted; retry to resume downloads and configuration.")
@@ -489,12 +547,31 @@ def main(argv: list[str] | None = None) -> int:
                 receipt = json.loads((version_dir / "installation.json").read_text())
             except (OSError, ValueError):
                 receipt = {}
-            if receipt.get("wheel_sha256") != digest(wheels[0]):
+            # The receipt is written last, before the version is selected: without it the folder is half made, and nobody uses it.
+            if not receipt:
+                emit("installation", "Removing an installation that was interrupted")
+                shutil.rmtree(version_dir)
+            elif receipt.get("wheel_sha256") != digest(wheels[0]):
                 raise SetupError("An existing installation uses a different artifact with this version. Use a newer release; keep the installed version.")
+        write_posix_launcher(launcher, app_home, home, check=True)  # Before gigabytes of downloads.
         tools = (install_linux_components if linux else install_components)(root, manifest, home, emit)
+        try:
+            prior_tools = json.loads(registry_backups["tools.json"] or b"{}")
+        except ValueError:
+            prior_tools = {}
+        if not isinstance(prior_tools, dict):
+            prior_tools = {}
+        # Optional local engines are user-installed, not part of the bundle.
+        # A core runtime update must preserve their verified existing location.
+        fluid = prior_tools.get('fluidaudio')
+        if isinstance(fluid, str) and Path(fluid).is_file():
+            tools['fluidaudio'] = fluid
         emit("installation", "Installing MyNotes and Capture")
+        if not linux:
+            # Before the new version is selected: the app opens what is selected, also after a power cut.
+            selection_changed = True
+            atomic_json(home / "tools.json", tools)
         if linux:
-            write_posix_launcher(launcher, app_home, home, check=True)
             if not (version_dir / "venv/bin/mynotes").is_file():
                 install_linux_application(root, version_dir, wheels[0], environment)
             if not executable.is_file() or (app_home / "current").resolve() != version_dir.resolve():
@@ -502,23 +579,14 @@ def main(argv: list[str] | None = None) -> int:
             write_posix_launcher(launcher, app_home, home)
             tools["soffice"] = linux_word_renderer(executable, manifest, environment)
         elif not (version_dir / "venv/bin/mynotes").is_file():
-            subprocess.run(["/bin/zsh", str(root / "scripts/install-mynotes.sh")], env=environment, check=True)
+            install_mac_application([str(root / "scripts/install-mynotes.sh")], environment)
         elif not executable.is_file() or (app_home / "current").resolve() != version_dir.resolve():
-            subprocess.run(["/bin/zsh", str(root / "scripts/install-mynotes.sh"), "--rollback", version], env=environment, check=True)
+            install_mac_application([str(root / "scripts/install-mynotes.sh"), "--rollback", version], environment)
         selection_changed = True
-        try:
-            prior_tools = json.loads(registry_backups["tools.json"] or b"{}")
-        except ValueError:
-            prior_tools = {}
         if all(prior_tools.get(key) == tools.get(key) for key in ("argmax", "soffice", "model_cache")):
             tools["execution_proof"] = prior_tools.get("execution_proof", {})
-        # Optional local engines are user-installed, not part of the bundle.
-        # A core runtime update must preserve their verified existing location.
-        fluid = prior_tools.get('fluidaudio')
-        if isinstance(fluid, str) and Path(fluid).is_file():
-            tools['fluidaudio'] = fluid
         atomic_json(home / "tools.json", tools)
-        if options.provider or options.workspace or not saved:  # An update has nothing to prepare in the student's folder.
+        if options.provider or options.workspace or registry_backups["setup.json"] is None:  # An update has nothing to prepare in the student's folder.
             emit("workspace", "Preparing your private workspace")
             prepared = subprocess.run([str(executable), "-c", "from mynotes.onboarding import prepare_setup_preferences; from mynotes.workspace import Workspace; import json,sys; print(json.dumps(prepare_setup_preferences(Workspace.from_value(sys.argv[1]), sys.argv[2])))", str(workspace), options.provider or ""], env=environment, check=True, capture_output=True, text=True)
             if isinstance(prepared.stdout, str) and prepared.stdout.strip():
@@ -534,7 +602,10 @@ def main(argv: list[str] | None = None) -> int:
         user_home = Path(os.environ.get("MYNOTES_USER_HOME", str(Path.home()))).expanduser()
         user_home.mkdir(parents=True, exist_ok=True)
         if not linux:
-            ensure_shell_path(user_home, Path(os.environ.get("MYNOTES_PREFIX", str(Path.home() / ".local"))))
+            try:
+                ensure_shell_path(user_home, Path(os.environ.get("MYNOTES_PREFIX", str(Path.home() / ".local"))))
+            except (OSError, SetupError) as error:  # Only for the Terminal: the app does not need it.
+                print(f"The mynotes command was not added to the PATH: {error}", file=sys.stderr, flush=True)
         atomic_json(home / "setup.json", {"schema_version": 1, "workspace": str(workspace), "provider": provider, "version": version})
         emit("ready", "Components installed. Recheck your agent and open the chat.", 1, 1)
         return 0
@@ -550,28 +621,39 @@ def main(argv: list[str] | None = None) -> int:
                     preferences_recovery = "restored" if undone.stdout.strip() == "True" else "user_edits_preserved"
                 except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
                     preferences_recovery = "preserved_restore_unavailable"
-            for name, original in registry_backups.items():
+            def restore(path: Path, original: bytes | None) -> None:
                 if original is None:
-                    (home / name).unlink(missing_ok=True)
-                else:
-                    descriptor, temporary = tempfile.mkstemp(dir=home, prefix=f".{name}.restore-")
-                    with os.fdopen(descriptor, "wb") as handle:
-                        handle.write(original)
-                    os.replace(temporary, home / name)
-            if previous_current:
-                (app_home / "current").unlink(missing_ok=True)
-                (app_home / "current").symlink_to(previous_current)
-            else:
+                    path.unlink(missing_ok=True)
+                elif path.read_bytes() != original:
+                    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.restore-")
+                    try:
+                        with os.fdopen(descriptor, "wb") as handle:
+                            handle.write(original)
+                        os.replace(temporary, path)
+                    finally:
+                        Path(temporary).unlink(missing_ok=True)
+            def restore_selection() -> None:
+                if previous_current:
+                    select_version(app_home, Path(previous_current))
+                    return
                 (app_home / "current").unlink(missing_ok=True)
                 if previous_launcher is None:
                     launcher.unlink(missing_ok=True)
                 else:
                     launcher.write_bytes(previous_launcher)
+            # Each one by itself, the version first: on a full disk one that cannot be put back must not keep the others.
+            for step in (restore_selection, *(lambda name=name, original=original: restore(home / name, original) for name, original in registry_backups.items())):
+                try:
+                    step()
+                except OSError as undo_error:
+                    print(f"MyNotes could not undo everything: {undo_error}", file=sys.stderr, flush=True)
         emit("failed", "Setup paused; retry after resolving the problem.", error=str(error) or "Setup interrupted; retry to resume.", code=failure_code(error), preferences_recovery=preferences_recovery)
         return 2
     finally:
         for signum, handler in previous_handlers.items():
             signal.signal(signum, handler)
+        if lease is not None:
+            lease.close()
 
 
 if __name__ == "__main__":

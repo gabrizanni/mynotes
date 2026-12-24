@@ -33,11 +33,14 @@ struct Lecture: Codable, Identifiable, Equatable {
     var reason: String
     var recordingID: String? = nil
     var transcriptionLanguage: String? = nil
+    /// Set by the engine when several recordings would share the short title's name.
+    var uniqueName: Bool? = nil
     var lectureID: String {
         if let recordingID { return recordingID }
         return String(format: "%@-L%02d", courseCode ?? "", lessonNumber ?? 0)
     }
     var filename: String {
+        if uniqueName == true && recordingID != nil { return legacyFilename }
         // Calendar titles retain the user's short course label,
         // while courseCode may be a longer internal identifier. File naming must
         // not depend on whether this recording already has a catalogue UUID.

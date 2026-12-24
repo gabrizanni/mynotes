@@ -150,3 +150,11 @@ def test_lesson_process_imports_a_transcript_through_the_job_lane(served):
     assert shown["text"] == text.read_text() and shown["path"].endswith(f"Trascrizioni/{COURSE}/lesson four.txt") and text.is_file()
     refused = client.request("lesson.process", {"lectureId": f"{COURSE}-L04", "transcript": str(text), "audio": "a.wav"})
     assert refused["error"]["code"] == -32602
+
+
+def test_a_removed_lesson_does_not_lend_its_text_to_the_one_in_use(tmp_path):
+    from mynotes.serve_transcript import lecture_candidates
+    texts = [{'id': name, 'path': f'/{name}.txt'} for name in ('old', 'part', 'joined')]
+    lessons = [{'course': 'OPS', 'number': 3, 'hidden': True, 'transcript_ids': ['old']},
+               {'course': 'OPS', 'number': 3, 'hidden': False, 'transcript_ids': ['part', 'joined'], 'preferred_transcript': 'joined'}]
+    assert lecture_candidates({'lessons': lessons, 'transcripts': texts}, tmp_path, 'OPS-L03', 'OPS', 3)[:2] == ['/joined.txt', '/part.txt']

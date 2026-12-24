@@ -18,4 +18,4 @@ course documents, private reports and deployment receipts.
 Use pull requests into `develop` for ongoing work. Promote tested changes from
 `develop` into `main` through a separate pull request. A Git push does not install
 the application, authorize paid model calls, or publish personal Word documents.
-Read `CONTRIBUTING.md` and `docs/GIT_WORKFLOW.md` for the workflow and checks.
+Read `CONTRIBUTING.md` for the workflow, the checks and the map of the documents.
