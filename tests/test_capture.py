@@ -221,6 +221,7 @@ def test_cli_manual_request_and_persistent_pause(store, capsys):
     root = str(store.workspace.root)
     assert main(["capture", "pause", "--workspace", root]) == 0
     assert store.config()["paused"]
+    atomic_json_write(store.runtime_path, {"pid": os.getpid(), "updatedAt": capture.iso(datetime.now(UTC))})
     assert main(["capture", "start", "--workspace", root, "--course", "MATH", "--lesson", "8", "--duration-minutes", "60", "--wait-seconds", "0"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert json.loads(lines[-1])["status"] == "PENDING"

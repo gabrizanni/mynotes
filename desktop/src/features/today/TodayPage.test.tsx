@@ -111,7 +111,7 @@ describe("TodayPage", () => {
       const app = await renderToday("generate", "2026-11-26T09:42:00Z", "en", { fixtures: addedLater("FAILED", null) });
       const recover = vi.spyOn(app.actions.capture, "recoverAudio").mockResolvedValueOnce({ ok: false, error: "", cause: null });
       await click("Recover saved audio");
-      await waitFor(() => expect(toasts(app)).toEqual(["The audio couldn't be recovered now. It is still on this computer."]));
+      await waitFor(() => expect(toasts(app)).toEqual(["The audio couldn't be recovered now. Anything that was recorded is still on this computer."]));
       expect(recover).toHaveBeenCalledOnce();
     });
   });

@@ -97,7 +97,7 @@ export const settings = {
     recover: "Recover saved audio",
     recoverBody: "Finishes saving a recording cut short by a crash.",
     recoverStarted: "Recovering. The audio appears in Library.",
-    recoverFailed: "The audio couldn't be recovered now. It is still on this computer.",
+    recoverFailed: "The audio couldn't be recovered now. Anything that was recorded is still on this computer.",
     shortcut: "Record now shortcut",
     shortcutBody: "Starts the current lesson, or a new recording. Press again to stop.",
   },

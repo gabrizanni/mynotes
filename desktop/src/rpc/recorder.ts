@@ -1,5 +1,6 @@
 import type { RpcClient } from "./client";
-import type { CaptureDashboard, CaptureSession } from "./schema";
+import { RpcCode, RpcError } from "./errors";
+import type { CaptureDashboard, CaptureSession, MethodParams, NotificationParams } from "./schema";
 
 /**
  * The recording under way, or null. `waiting`: its microphone went away; the recorder tries again by itself until
@@ -28,36 +29,48 @@ export function failedAttempt(eventIds: readonly string[], dashboard: CaptureDas
   return last?.status === "FAILED" || last?.status === "INTERRUPTED" ? last : null;
 }
 
-/** After this long the engine has answered, or it never will (it gives up after 70 s: docs/SERVE.md). */
-const ANSWER_MS = 90_000;
+type Answer = NotificationParams<"capture.requestCompleted">;
 
-/**
- * Asks the recorder for the audio of what was interrupted, and waits for how it went.
- * Null when it was asked, and an older engine did not say how it ended.
- */
-export async function recoverAudio(rpc: RpcClient, session?: string): Promise<{ code: string; message: string } | null> {
-  const answers = new Map<string, { code: string; message: string } | null>();
-  let settle = () => {};
-  // Heard from before the question: a quick answer can come first.
-  const off = rpc.on("capture.requestCompleted", ({ requestId, recovery }) => {
-    answers.set(requestId, recovery ?? null);
-    settle();
+/** The server gives up on the recorder after 70 seconds, and says so: longer than that, its word was lost. */
+const ANSWER_MS = 75_000;
+
+/** What the recorder answered to a request: the call only says that it was asked. Undefined when it says nothing in time. */
+async function recorderAnswer(rpc: RpcClient, ask: () => Promise<{ data: { requestID?: string | null } }>): Promise<Answer | undefined> {
+  const heard = new Map<string, Answer>();
+  let wake: () => void = () => undefined;
+  const off = rpc.on("capture.requestCompleted", (event) => {
+    heard.set(event.requestId, event);
+    wake();
   });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { data } = await rpc.call("capture.recover", session === undefined ? undefined : { session });
-    const id = data.requestID;
-    if (!id) return null;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, ANSWER_MS);
-      settle = () => {
-        if (!answers.has(id)) return;
-        clearTimeout(timer);
-        resolve();
+    const id = (await ask()).data.requestID;
+    if (!id) return undefined;
+    return await new Promise<Answer | undefined>((resolve) => {
+      wake = () => {
+        if (heard.has(id)) resolve(heard.get(id));
       };
-      settle();
+      timer = setTimeout(() => resolve(undefined), ANSWER_MS);
+      wake();
     });
-    return answers.get(id) ?? null;
   } finally {
+    clearTimeout(timer);
     off();
   }
+}
+
+const refused = (answer: Answer | undefined) => answer?.response?.status === "REJECTED" || answer?.response?.status === "FAILED";
+
+/** Throws when the recorder refused, could not start, or never answered. */
+export async function startRecording(rpc: RpcClient, params: MethodParams<"capture.start">): Promise<void> {
+  const answer = await recorderAnswer(rpc, () => rpc.call("capture.start", params));
+  if (!answer?.response || refused(answer)) throw new RpcError("capture.start", answer?.response ? RpcCode.NotDone : RpcCode.Timeout, "The recorder did not start");
+}
+
+/**
+ * Asks the recorder for the audio of what was interrupted. Ends with how it went, in the engine's words; null when
+ * nobody said it: an older engine, or an answer that was lost.
+ */
+export async function recoverAudio(rpc: RpcClient, session?: string): Promise<{ code: string; message: string } | null> {
+  return (await recorderAnswer(rpc, () => rpc.call("capture.recover", session === undefined ? undefined : { session })))?.recovery ?? null;
 }

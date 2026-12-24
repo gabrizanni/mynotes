@@ -295,6 +295,7 @@ def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch,
     assert failed["reason"].startswith("Il microfono non si è avviato")
     assert f"The recorder {Path(sys.executable).name} exited at once with status 1: Connection refused: no PipeWire session" in capsys.readouterr().err
     assert worker.detail == failed["reason"] and worker.permission == "UNAVAILABLE"
+    assert dashboard(store)["runtime"]["title"] == "Recording failed"  # What the app looks for, to offer the saved audio.
     worker.shutdown()
 
 
@@ -342,6 +343,7 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
     clock.advance(seconds=4)
     worker.tick()
     assert len(launches) == 1 and waiting() == (False, event["id"])  # Not relaunched on every tick.
+    assert worker.title == "Recording failed"
     clock.advance(seconds=1)
     worker.tick()
     assert len(launches) == 2 and worker.current is None

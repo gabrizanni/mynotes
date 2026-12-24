@@ -19,7 +19,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::supervisor::{Launch, LaunchError};
 
@@ -295,12 +295,19 @@ pub fn parse_login_output(stdout: &str) -> Option<String> {
 /// so an interactive profile cannot hang on a prompt longer than the timeout.
 #[cfg(unix)]
 pub fn login_shell_path(timeout: Duration) -> Option<String> {
-    use std::io::Read;
+    path_from_shell(
+        &std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| OsString::from("/bin/sh")),
+        timeout,
+    )
+}
+
+#[cfg(unix)]
+fn path_from_shell(shell: &OsStr, timeout: Duration) -> Option<String> {
+    use std::io::BufRead;
     use std::process::{Command, Stdio};
 
-    let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| OsString::from("/bin/sh"));
     let script = format!("printf '\\n{PATH_MARKER}%s\\n' \"$PATH\"");
-    let mut command = Command::new(&shell);
+    let mut command = Command::new(shell);
     outside_bundle(&mut command);
     let mut child = command
         .args(["-l", "-i", "-c", &script])
@@ -309,21 +316,17 @@ pub fn login_shell_path(timeout: Duration) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < timeout => std::thread::sleep(Duration::from_millis(25)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-    let mut stdout = String::new();
-    child.stdout.take()?.read_to_string(&mut stdout).ok()?;
-    parse_login_output(&stdout)
+    let stdout = child.stdout.take()?;
+    let (sender, answer) = std::sync::mpsc::channel();
+    // Line by line: a program that the profile left running keeps this output open after the shell has ended.
+    std::thread::spawn(move || {
+        let mut lines = std::io::BufReader::new(stdout).split(b'\n').map_while(Result::ok);
+        let _ = sender.send(lines.find_map(|line| parse_login_output(&String::from_utf8_lossy(&line))));
+    });
+    let path = answer.recv_timeout(timeout).ok().flatten();
+    let _ = child.kill();
+    let _ = child.wait();
+    path
 }
 
 #[cfg(not(unix))]
@@ -604,6 +607,20 @@ mod tests {
         let sh = find_on_path("sh", OsStr::new("/nonexistent:/bin:/usr/bin")).expect("sh is on every Unix");
         assert!(sh.ends_with("sh"));
         assert_eq!(find_on_path("definitely-not-a-real-binary-name", OsStr::new("/bin:/usr/bin")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_left_running_by_the_profile_does_not_stop_the_app() {
+        use std::os::unix::fs::PermissionsExt;
+        let shell = std::env::temp_dir().join(format!("mynotes-desktop-shell-{}", std::process::id()));
+        std::fs::write(&shell, "#!/bin/sh\nsleep 8 &\nexec /bin/sh -c \"$4\"\n").unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = std::time::Instant::now();
+        let path = path_from_shell(shell.as_os_str(), Duration::from_secs(5));
+        std::fs::remove_file(&shell).unwrap();
+        assert_eq!(path, std::env::var("PATH").ok());
+        assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
     }
 
     #[cfg(unix)]

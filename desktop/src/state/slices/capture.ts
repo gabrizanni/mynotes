@@ -1,7 +1,7 @@
 /** Recorder snapshot (`capture.dashboard`, pushed by `capture.changed`). */
 import type { CaptureDashboard, CaptureSettingsPatch, LessonInput, LessonPatch, MethodParams } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
-import { recoverAudio } from "../../rpc/recorder";
+import { recoverAudio, startRecording } from "../../rpc/recorder";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
 import type { SliceContext } from "../types";
@@ -31,7 +31,7 @@ export function captureActions(ctx: SliceContext<"capture">) {
     },
     start: async (params: MethodParams<"capture.start">) => {
       ctx.set({ pendingAction: "start" });
-      const result = await attempt(() => ctx.rpc.call("capture.start", params));
+      const result = await attempt(() => startRecording(ctx.rpc, params));
       ctx.set({ pendingAction: null });
       return result;
     },

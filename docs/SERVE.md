@@ -224,7 +224,9 @@ already skip non-main threads, and those paths are job methods anyway.
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted {requestId, response, expired}` when the
 recorder answers: `response` is its answer, `{requestID, status, message?}`. Without
-one in 70 s `response` is `null` and `expired` is `true`. After `capture.recover` it also
+one in 70 s `response` is `null` and `expired` is `true`. `PENDING` is not a success: a
+client says that a recording started only after that answer. With the recorder off
+`capture.start` and `capture.recover` fail at once (-32001). After `capture.recover` the event also
 has `recovery {code, message}`: how it ended, in the student's words (`capture_outcome.py`).
 In `capture.dashboard` every session that failed has `failure {code, message, audioSaved}`:
 why, as far as its recorder said, and whether some of its audio is still on the computer.
