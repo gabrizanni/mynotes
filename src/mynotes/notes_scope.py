@@ -12,9 +12,10 @@ from pathlib import Path
 from . import batch
 from .file_lock import held
 from .note_files import opens_as_word
-from .notes_outcome import answer_saved, stop
+from .notes_outcome import WHOLE, answer_saved, stop
 from .published_lessons import published_lessons, recorded_lessons
 from .utils import file_sha256, set_aside
+from .whole_lesson import CODE, said
 from .workflow import WorkflowError
 
 AGAIN = {
@@ -177,6 +178,13 @@ def kept_as_it_is(workspace, lectures):
     published = published_lessons(workspace)
     return [{'lecture_id': lecture, 'code': 'sources_unknown', 'reason': AGAIN['not_ours']} for lecture in lectures
             if lecture in published and _in_word(published[lecture][1], lecture) and not _ours(workspace, lecture)]
+
+
+def incomplete(workspace, lectures):
+    """The lessons whose notes stop halfway. Never asked again by itself: the student decides, and it costs a request."""
+    found = [(lecture, said(_candidate(workspace, lecture).get('notes') or {})) for lecture in lectures]
+    return [{'lecture_id': lecture, 'code': CODE, 'reason': f'{reason} {WHOLE}', 'next': 'regenerate', 'cost': 'one_request'}
+            for lecture, reason in found if reason]
 
 
 def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):

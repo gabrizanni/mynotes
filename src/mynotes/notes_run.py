@@ -16,7 +16,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from . import batch, notes_outcome, notes_scope
+from . import batch, notes_outcome, notes_scope, whole_lesson
 from .note_files import missing_course_place
 from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
@@ -195,6 +195,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         done, again = [l for l in done if l in lectures], [row for row in again if row['lecture_id'] in lectures]
         known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again,
                  'not_compared': scope.get('not_compared', []) if scope else []}
+        if done and (halfway := notes_scope.incomplete(workspace, done)):
+            known['incomplete'] = halfway
         if done == lectures:
             if not plan_only and not notes_scope.delivered(workspace, _current_batch(workspace, done)):
                 return {**notes_scope.all_done(workspace, code, done), **known}
@@ -275,6 +277,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 raise
             return {**identity, **known, 'status': 'ALREADY_RUNNING', 'provider_invoked': False, 'published_to_word': False,
                     'stop': notes_outcome.stop(workspace, root.name, 'already_running', lectures=plan['lectures'])}
+        whole_lesson.set_out(workspace, root)
         previous = notes_scope.job_state(state_path)
         if reference_review is not None and previous.get('generation_complete'):
             raise WorkflowError('Reference rectification is only for stopped jobs before delivery')
@@ -429,15 +432,25 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     raise
                 raise CourseWordNotWritable(str(error)) from error
             state['publication'] = result
+            worse = [lecture for lecture, why in (result.get('conflicts') or {}).items() if why[0].get('code') == whole_lesson.CODE]
+            halfway = notes_scope.incomplete(workspace, written())
+            for row in halfway:
+                if row['lecture_id'] in worse:
+                    row['kept'] = True
+                    row['reason'] = f"{row['reason'].removesuffix(notes_outcome.WHOLE)}{whole_lesson.KEPT} {notes_outcome.WHOLE}"
+            state.pop('incomplete', None)
+            if halfway:
+                state['incomplete'] = halfway
             from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
             state['warnings'] = summary([row for row in state['warnings'] if not row.get('word')
-                    and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept', 'course_word_missing'}]
+                    and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept', 'course_word_missing', whole_lesson.CODE}]
+                + [{key: row[key] for key in ('lecture_id', 'code', 'reason')} for row in halfway]
                 + state['delivery'].get('review_points', []) + result.get('review_points', [])
                 + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason':
                     ('Questa lezione era già nel Word del corso e MyNotes non può distinguere il suo testo dal tuo: l’ha lasciata com’era.'
                      if why[0].get('code') == 'not_ours' else 'Nel Word del corso questa lezione contiene modifiche tue e non è stata toccata.')
-                    + ' La versione nuova è nel Word della singola lezione.'} for lecture, why in (result.get('conflicts') or {}).items()]
+                    + ' La versione nuova è nel Word della singola lezione.'} for lecture, why in (result.get('conflicts') or {}).items() if lecture not in worse]
                 + edited_elsewhere(workspace, written(), state['delivery']['files']))
             if state.get('problem'):
                 state.setdefault('resolved_problems', []).append({
@@ -452,6 +465,13 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 # choices, never silently override them to display completion.
                 if result['status'] == 'COURSE_WORD_MISSING':
                     state['stop'] = notes_outcome.stop(workspace, root.name, result['code'])
+                if worse and len(worse) == len(result.get('conflicts') or {}) and result['status'] == 'PERSONAL_CONTENT_CONFLICT':
+                    result['status'] = 'INCOMPLETE_ANSWER'
+                    state['stop'] = notes_outcome.stop(workspace, root.name, whole_lesson.CODE, lectures=worse,
+                                                       said=' '.join([notes_outcome.CAUSES[whole_lesson.CODE],
+                                                           *(whole_lesson.said(_load_candidate(workspace, l)[0]['notes']) for l in worse), whole_lesson.KEPT]))
+                for lecture in worse if result['status'] != 'AWAITING_APPROVAL' else ():  # An approval checks the notes it was built from.
+                    whole_lesson.bring_back(workspace, lecture)
                 emit(result['status'], {'published_to_word': result.get('published_to_word', False)})
             return deepcopy(state)
         except Exception as error:  # A saved job never stays on GENERATING because of an error nobody foresaw.

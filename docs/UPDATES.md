@@ -49,6 +49,10 @@ Notes
 - A new lesson is converted to PDF once for its layout checks, not up to three times.
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
+- An answer that covers only the beginning of the lesson no longer takes the place of
+  the complete notes. You read how far it goes and what is missing; the Word keeps the
+  version it had, and the part is in the lesson's own Word. If there was nothing yet
+  you get the part, marked as such. MyNotes never asks again without you.
 
 Recordings
 - An import that was interrupted no longer leaves a hidden copy of the recording, up to
