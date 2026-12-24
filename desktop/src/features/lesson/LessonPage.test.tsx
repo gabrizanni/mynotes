@@ -643,13 +643,16 @@ describe("a lesson that is only recorded", () => {
     expect(notes.getAllByRole("button")[0]?.textContent).toBe("Open in Word");
   });
 
-  it("says how many things there are to check, and where they are", async () => {
-    const data = { status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"], warnings: [{ code: "a_b", reason: "Controlla la formula a pagina 3." }, { code: "a_b", reason: "Manca la slide 12." }] };
-    const jobs = [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "7" }, state: "COMPLETED", startedAt: T / 1000 - 900, finishedAt: T / 1000 - 700, exitCode: 0, result: { exitCode: 0, data } }];
+  it("says how many things there are to check in this lesson, and where they are", async () => {
+    const data = { status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], warnings: [["part_left_out", 7], ["part_corrected", 7], ["part_left_out", 6]].map(([code, number]) => ({ code, lecture_id: `STAT-L0${number}`, reason: `${code} ${number}` })) };
+    const jobs = [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "6,7" }, state: "COMPLETED", startedAt: T / 1000 - 900, finishedAt: T / 1000 - 700, exitCode: 0, result: { exitCode: 0, data } }];
     const { user } = await openLesson("STAT-L07", "generate", undefined, { fixtures: { ...libraryWith("generate", ({ lesson }) => Object.assign(lesson("STAT", 7), { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: "/srv/Words/Statistics.docx" })), "job.list": { jobs } } });
     expect(screen.getByText("Added to the course Word 12 min. ago. There are 2 things to check.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "See what to check" }));
-    expect(await screen.findByRole("dialog", { name: /Lesson 7/ })).toBeTruthy();
+    const sheet = within(await screen.findByRole("dialog", { name: /Lessons 6 and 7/ }));
+    // Asked for by name: no other click before reading them.
+    expect(sheet.getByText(/^Lesson 7: You corrected a text/)).toBeTruthy();
+    expect(sheet.getByRole("button", { name: "Open in Word" })).toBeTruthy();
   });
 
   it("shows who is writing, next to the transcript", async () => {

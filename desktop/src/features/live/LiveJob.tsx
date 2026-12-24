@@ -29,7 +29,7 @@ function LiveElapsed({ startedAt, elapsedSeconds }: { startedAt: string | null; 
     : (elapsedSeconds ?? 0) + (now.getTime() - sampledAt.getTime()) / 1000));
   const minutes = Math.floor(seconds / 60) * 60;
   const duration = minutes ? `${format.minutes(minutes)} ${format.minutes(seconds % 60)}` : format.minutes(seconds);
-  return <span className={styles.elapsed}> · {t.activity.live.elapsed(duration)}</span>;
+  return <> <span className={styles.elapsed}>· {t.activity.live.elapsed(duration)}</span></>;
 }
 
 /** What is working now, and for how long: the same words and bar in Today, Activity and the lesson's page. */

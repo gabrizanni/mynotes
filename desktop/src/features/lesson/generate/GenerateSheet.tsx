@@ -568,12 +568,10 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const jobs = useAppState((state) => state.jobs.order.flatMap((id) => state.jobs.byId[id] ?? []), shallowEqual);
   const { openFile, openWord } = useOpenFile();
   const stages = useStages(args?.job ?? null);
-  const [listOpen, setListOpen] = useState(false);
   const [previewed, setPreviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const resetKey = args ? `${args.job?.jobId ?? "plan"}:${args.outcome.kind}` : "";
   useEffect(() => {
-    setListOpen(false);
     setPreviewed(false);
   }, [resetKey]);
   if (!args) return null;
@@ -628,9 +626,6 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         else openWord(word);
         return;
       }
-      case "viewWarnings":
-        setListOpen((value) => !value);
-        return;
       case "resume": {
         const params = job && (outcome.takenOut ? putBackParams(job, outcome.takenOut, jobs) : resumeParams(job));
         // Without the saved work by name only the plan can say that it is free.
@@ -751,7 +746,6 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
 
   const label: Record<OutcomeAction, string> = {
     openWord: o.openInWord,
-    viewWarnings: listOpen ? o.hideList : o.viewList,
     undo: o.undo,
     transcribe: hearable ? t.lesson.transcribeAndNotes : o.transcribeNow,
     resume: outcome.kind === "undone" ? o.putBack : outcome.kind === "earlierAnswer" ? o.useReady : outcome.kind === "notStarted" ? o.resumeAgain : outcome.kind === "partOnly" ? o.keepAndGoOn : o.resume,
@@ -823,7 +817,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           ))}
         </div>
       )}
-      {((outcome.kind === "warnings" && listOpen) || (["partial", "incomplete", "partWritten"].includes(outcome.kind) && warnings.length > 0)) && (
+      {(outcome.kind === "warnings" || (["partial", "incomplete", "partWritten"].includes(outcome.kind) && warnings.length > 0)) && (
         <ul className={styles.warnings}>
           {(warnings.length ? warnings : [o.lookCloser]).map((warning) => (
             <li key={warning}>{warning}</li>

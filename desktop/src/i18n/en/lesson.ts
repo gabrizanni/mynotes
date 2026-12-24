@@ -258,7 +258,7 @@ export const lesson = {
     processBody: "MyNotes transcribes it on this computer, then the AI assistant writes the notes in the course Word.",
     transcribeOnly: "Transcribe only",
     transcribeNow: "Transcribe now",
-    problemTitle: "The transcript needs a closer look",
+    problemTitle: "The transcript has to be made again",
     problemBody: "The audio is saved. Transcribe it again.",
     transcribeAgain: "Transcribe again",
     started: "Transcription started. It runs on this computer.",
@@ -401,8 +401,6 @@ export const lesson = {
     completed: (lessons: string, count: number) => (count > 1 ? `${lessons} are in the course Word.` : `${lessons} is in the course Word.`),
     /** `count`: how many lessons were added. */
     warnings: (n: number, _count: number) => plural("en", n, { one: "Added. 1 thing to check.", other: `Added. ${n} things to check.` }),
-    viewList: "View list",
-    hideList: "Hide list",
     unchanged: (lessons: string, count: number) => `${lessons} ${count > 1 ? "were" : "was"} already in the Word: nothing changed.`,
     leftOut: (lessons: string, count: number) => `${lessons} ${count > 1 ? "were already in the Word and stay as they were" : "was already in the Word and stays as it was"}.`,
     twoTexts: (lessons: string, count: number) => `${lessons} ${count > 1 ? "have" : "has"} more than one transcript. Choose which one to use for the notes.`,

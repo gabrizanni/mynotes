@@ -79,7 +79,7 @@ export type StopKind =
   | "needsReview";
 
 /** `resume` finishes the same writing. `rewrite` is a new one: it is paid again, so it always asks first. */
-export type OutcomeAction = "openWord" | "viewWarnings" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
+export type OutcomeAction = "openWord" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
 
 export interface Outcome {
   kind: OutcomeKind;
@@ -136,7 +136,7 @@ type OutcomeSpec = Pick<Outcome, "kind" | "tone" | "fix"> & { others?: readonly 
 /** The runs that ended with an answer, by its status. */
 const ANSWERS: Record<string, OutcomeSpec> = {
   COMPLETED: { kind: "completed", tone: "success", fix: "openWord", others: ["undo"] },
-  COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "viewWarnings", others: ["openWord", "undo"] },
+  COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "openWord", others: ["undo"] },
   NEEDS_TRANSCRIPT: { kind: "needsTranscript", tone: "warning", fix: "transcribe" },
   AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview" },
   // Some lessons met the student's own edits, which stay: their new notes are in a Word of their own (`lessonWords`).
@@ -560,7 +560,6 @@ export interface StageTimeline {
   /** Seconds since the job started (until it finished). */
   totalSeconds: number;
 }
-
 
 /**
  * StageStepper input. Timings come from the job's progress notifications; a stage the app did

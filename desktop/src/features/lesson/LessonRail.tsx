@@ -7,10 +7,10 @@ import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { flowView, jobLessonNumbers, lessonsOf, runAnswer, warningsOf } from "./generate/model";
-import { halvesWords, outcomeWords } from "./generate/texts";
+import { halvesWords, outcomeWords, pointLines } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
 import { LiveJob } from "../live";
-import type { LessonDetail } from "./model";
+import { canProcess, type LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
 
 export interface Materials {
@@ -69,6 +69,9 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
   /** What happened, and when: older engines and Words made elsewhere do not say when. */
   const added = notes.updatedAt ? r.added(format.relative(notes.updatedAt, now)) : r.notesReady;
 
+  // Next to «Transcribe and create the notes» nothing has to be waited for.
+  const none = lesson.state === "ready" || canProcess(lesson) ? r.noNotes : r.afterTranscript;
+
   let notesBody: ReactNode;
   let action: ReactNode = null;
   if (view.view === "running") {
@@ -84,10 +87,12 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     );
   } else if (view.view === "outcome" && !notes.kept) {
     const { kind } = view.outcome;
-    const points = kind === "warnings" ? warningsOf(runAnswer(view.job)).length : 0;
+    // Those of this lesson, as the sheet will list them: the run may have written others.
+    const noted = kind === "warnings" ? warningsOf(runAnswer(view.job)) : [];
+    const points = pointLines(t, lang, noted.filter((point) => [null, lesson.number].includes(point.lessonNumber) || point.sameAs === lesson.number), false).length;
     const details = (
       <Button variant="ghost" fullWidth onClick={() => onShowJob(view.job)}>
-        {kind === "warnings" ? r.seePoints : r.seeDetails}
+        {kind === "warnings" && (points > 0 || noted.length === 0) ? r.seePoints : r.seeDetails}
       </Button>
     );
     if (kind === "completed" || kind === "warnings" || kind === "unchanged" || kind === "incomplete" || kind === "partWritten") {
@@ -102,7 +107,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     } else if (blocked && kind !== "awaitingApproval") {
       notesBody = r.confirmFirst;
     } else if (kind === "needsTranscript") {
-      notesBody = r.afterTranscript; // The page itself says why there is none, and what to do.
+      notesBody = none; // The page itself says why there is no transcript, and what to do.
     } else {
       const numbers = jobLessonNumbers({ lectureIds: lessonsOf(view.job) });
       const words = outcomeWords(t, lang, view.outcome, { assistant, lessons: t.lesson.lessonsLabel(numbers), count: numbers.length });
@@ -154,7 +159,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
       </Button>
     );
   } else {
-    notesBody = blocked ? r.confirmFirst : lesson.state === "ready" ? r.noNotes : r.afterTranscript;
+    notesBody = blocked ? r.confirmFirst : none;
   }
 
   const recording = lesson.recording;
