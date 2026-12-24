@@ -34,9 +34,10 @@ use tauri_plugin_log::log;
 use backend::supervisor::{Supervisor, SupervisorConfig};
 use commands::{AppState, CAPSULE_LABEL};
 
-/// Global shortcut for "record a lesson" where the platform allows one (not on Wayland).
+/// Global shortcut for "record a lesson" where the platform allows one (not on Wayland). The
+/// window says the same keys (`app/platform.ts`).
 #[cfg(desktop)]
-const RECORD_SHORTCUT: &str = "CommandOrControl+Alt+Shift+R";
+const RECORD_SHORTCUT: &str = "Alt+Shift+R";
 
 /// Wayland sessions get no global shortcuts from the plugin (X11 only on Linux); a compositor
 /// bind to `mynotes-desktop --action record-dialog` replaces it (see the README).

@@ -1,6 +1,7 @@
 import { CalendarPlus, FolderOpen, LifeBuoy, Mic, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { recordShortcut } from "../../app/platform";
 import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
@@ -15,7 +16,7 @@ import { systemZone } from "../calendar/format";
 import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
 import { openSystemSettings } from "../onboarding/platform";
 import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
-import { canReveal, isWindows, recordShortcut, revealPath } from "./platform";
+import { canReveal, isWindows, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
 const PARALLEL = ["1", "2", "3", "4"] as const;

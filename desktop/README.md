@@ -128,7 +128,7 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   webview (`take_pending_action`). Without a tray, closing the window quits the app, so the
   recording capsule can never keep an app alive that nothing can show or quit. Recordings run
   in the Capture service and continue either way.
-- **Global shortcut.** `Ctrl+Alt+Shift+R` (`⌘⌥⇧R` on macOS) asks for the record dialog on
+- **Global shortcut.** `Alt+Shift+R` (`⌥⇧R` on macOS) records a lesson, and stops it, on
   macOS, Windows and X11. Wayland gives apps no global shortcuts: bind the action in the
   compositor instead, for example on Hyprland
   `bind = SUPER SHIFT, R, exec, mynotes-desktop --action record-dialog`.

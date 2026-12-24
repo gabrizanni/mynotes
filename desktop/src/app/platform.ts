@@ -4,6 +4,15 @@ export function isMac(): boolean {
   return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 }
 
+/** The keys that record from anywhere, as Rust registers them (`RECORD_SHORTCUT` in lib.rs). */
+export function recordKeys(): string[] {
+  return isMac() ? ["⌥", "⇧", "R"] : ["Alt", "Shift", "R"];
+}
+
+export function recordShortcut(): string {
+  return recordKeys().join(isMac() ? "" : "+");
+}
+
 export function shortcutLabel(key: string): string {
   return isMac() ? `⌘${key}` : `Ctrl+${key}`;
 }
