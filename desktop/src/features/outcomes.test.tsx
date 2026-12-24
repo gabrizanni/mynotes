@@ -52,7 +52,7 @@ describe("Transcribe all", () => {
     ["says it failed when the queue took none", queued(0, skipped), "That didn't work. Check that MyNotes is running, then try again."],
   ])("%s", async (_name, answer, message) => {
     const { user, toasts } = await open(<ActivityPage />, "workspace", { answers: { "queue.enqueue": answer } });
-    await user.click(await button("Transcribe all"));
+    await user.click(await button(/^Transcribe all/));
     await waitFor(() => expect(toasts()).toEqual([message]));
   });
 });
