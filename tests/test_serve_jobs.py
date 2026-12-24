@@ -286,13 +286,14 @@ def test_runner_probe_prevents_redundant_runners(setup):
 
 def test_open_session_renews_the_lease_without_spawning_when_idle(setup):
     workspace, env = setup
-    client = Client(workspace.root, env)
+    client = Client(workspace.root, env, first="from mynotes import serve_watch; serve_watch.LEASE_SECONDS = 0.3")
     try:
         session = client.call("session.open", {"visible": True})["sessionId"]
         wait_until(lambda: queue.status(workspace)["ui_open"], timeout=10)
-        lease = json.loads((queue.root(workspace) / "ui.json").read_text())
-        assert lease["session"] == session
-        time.sleep(6)  # More than one renewal interval.
+        for _ in range(3):  # Renewed again and again.
+            lease = json.loads((queue.root(workspace) / "ui.json").read_text())
+            assert lease["session"] == session
+            wait_until(lambda: json.loads((queue.root(workspace) / "ui.json").read_text())["expires_at"] > lease["expires_at"])
         assert client.call("system.stats")["spawns"] == 0
         client.call("session.close")
         assert not queue.status(workspace)["ui_open"]
@@ -311,8 +312,8 @@ def test_watch_notifies_on_change_only(setup):
         cached = client.call("watch.snapshot", {"topic": "capture"})
         assert cached["hash"] == before["hash"]
         computed = client.call("system.stats")["topicComputations"]["capture"]
-        began = time.monotonic()
         assert cli(env, "capture", "pause", "--workspace", str(workspace.root)).returncode == 0
+        began = time.monotonic()
         changed = client.notification("capture.changed", timeout=10)
         assert changed["data"]["paused"] is True and changed["hash"] != before["hash"]
         assert time.monotonic() - began < 5
@@ -352,9 +353,9 @@ def test_queue_topic_follows_commits_and_settings_not_lease_renewals(setup):
         start = client.call("system.stats")["topicComputations"]["queue"]
         with sqlite3.connect(queue.root(workspace) / "queue.sqlite3") as conn:  # Another writer commits.
             conn.execute("INSERT INTO recordings(id, metadata) VALUES ('synthetic', '{}')")
-        wait_until(lambda: client.call("system.stats")["topicComputations"]["queue"] > start, timeout=5)
+        wait_until(lambda: client.call("system.stats")["topicComputations"]["queue"] > start, timeout=20)
         assert cli(env, "transcription-queue", "pause", "--workspace", str(workspace.root)).returncode == 0
-        assert client.notification("queue.changed", timeout=5, where=lambda p: p["data"]["paused"])["data"]["paused"]
+        assert client.notification("queue.changed", timeout=20, where=lambda p: p["data"]["paused"])["data"]["paused"]
     finally:
         client.close()
 

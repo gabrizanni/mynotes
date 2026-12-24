@@ -104,6 +104,8 @@ AGENT = [
     ('cut', 'FAILED', 'no_lesson_in_answer', 'regenerate', 'one_request', 2),
     ('empty lessons', 'FAILED', 'no_lesson_in_answer', 'regenerate', 'one_request', 2),
     ('refusal', 'FAILED', 'no_lesson_in_answer', 'regenerate', 'one_request', 2),
+    ('endless', 'FAILED', 'answer_endless', 'regenerate', 'one_request', 2, 'agy'),
+    ('loops', 'FAILED', 'answer_endless', 'regenerate', 'one_request', 2, 'agy'),
     ('suicide', 'FAILED', 'agent_error', 'regenerate', 'one_request', 2),
     ('huge', 'COMPLETED', None, None, None, 1),
     ('other lesson', 'COMPLETED', None, None, None, 1),
@@ -198,6 +200,22 @@ def test_a_killed_job_does_not_leave_its_agent_spending(desk, app, provider):
     assert not left_running(desk)
     stop = app.call('job.wait', {'jobId': job['id'], 'timeoutSeconds': 30})['stop']
     assert (stop['code'], stop['next'], stop['cost']) == ('interrupted', 'regenerate', 'one_request')
+
+
+def test_a_stand_in_forgotten_by_the_tests_ends_by_itself(desk):
+    """A test run that is killed leaves its job alive, as an app that closes does: nobody would ever stop the stand-in."""
+    desk.does('hang')
+    agent = subprocess.Popen([sys.executable, str(desk.agent / 'codex')], stdin=subprocess.PIPE)
+    agent.stdin.close()
+    deadline = time.monotonic() + 20
+    while not desk.calls():
+        assert time.monotonic() < deadline
+        time.sleep(.02)
+    desk.agent.rename(desk.agent.with_name('gone'))
+    try:
+        agent.wait(timeout=20)
+    finally:
+        agent.kill()
 
 
 def stop_after_the_answer(desk, lessons, *, where='build_batch_documents', **options):

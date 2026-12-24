@@ -24,7 +24,7 @@ from typing import Callable
 
 from . import providers
 from .providers import (ProviderError, ProviderCancelledError, ProviderQuotaError,
-                        ProviderTransportError, ProviderAuthenticationError, ProviderSuspendedError, ProviderTimeoutError,
+                        ProviderTransportError, ProviderAuthenticationError, ProviderSuspendedError, ProviderTimeoutError, ProviderEndlessError,
                         ProviderRequest, ProviderResponse, RequestedModel, _agy_schema, _check_worker_cancelled, _context,
                         _decode_agy, _normalize_transport_notes, _prompt, _quota_error,
                         _save_attempt, _stage_agy_context, _stage_agy_writer,
@@ -234,10 +234,15 @@ def native_error_message(step: dict) -> str:
             return 'Unclassified native provider error'
         path = Path.home()/'.gemini/antigravity-cli/conversations'/f'{identifier}.db'
         with sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=.2) as db:
-            row = db.execute('SELECT step_type, step_payload FROM steps WHERE idx=?', (index,)).fetchone()
+            for _ in range(5):  # The event can come just before its record.
+                row = db.execute('SELECT step_type, step_payload FROM steps WHERE idx=?', (index,)).fetchone()
+                if row:
+                    break
+                time.sleep(.2)
         if row and row[0] == 17:
             payload = bytes(row[1])
             for phrase in (b'Your previous response was cut off because it exceeded the output token limit',
+                           b'A response attempt was discarded because its combined reasoning and output exceeded the output token limit',  # Agy 1.6.4
                            b'The stream was interrupted. Please continue the task you were working on.'):
                 if phrase in payload:
                     return phrase.decode()
@@ -249,7 +254,8 @@ def native_error_message(step: dict) -> str:
 def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | None], *, cwd: str, env: dict,
                 total_seconds: float = TOTAL_SECONDS, first_seconds: float = FIRST_TURN_SECONDS,
                 next_seconds: float = NEXT_TURN_SECONDS, on_event: Callable[[dict], None] | None = None,
-                abort_errors: bool = False, log_file: Path | None = None) -> subprocess.CompletedProcess:
+                abort_errors: bool = False, log_file: Path | None = None,
+                answer_seconds: float = math.inf) -> subprocess.CompletedProcess:
     """One process/conversation; separate stderr, bounded turns, group cleanup."""
     outputs = [bytearray(), bytearray()]
     job = WindowsJob() if os.name == "nt" else None
@@ -266,7 +272,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
     if threading.current_thread() is threading.main_thread():
         def interrupted(_sig, _frame): raise ProviderCancelledError('Note generation interrupted by user')
         previous = signal.signal(signal.SIGTERM, interrupted)
-    started = turn_started = time.monotonic(); turn_limit = first_seconds
+    started = turn_started = answer_started = time.monotonic(); turn_limit = first_seconds
     pending = b''; finished = False; nudged = False; useful = set(); read_requests = set(); sleep = SleepMonitor()
     log_position = 0; error_steps = set()
 
@@ -324,6 +330,8 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                 if on_event is not None:
                     on_event({'event':'progress_reminder', 'message':SOFT_PROGRESS_MESSAGE})
                 nudged = True
+            if not finished and now-answer_started > answer_seconds:
+                raise ProviderEndlessError(f'One answer was still going after {answer_seconds:.0f} seconds')
             if now-started > total_seconds or (finished and now-turn_started > turn_limit):
                 total_expired = now-started > total_seconds
                 error = subprocess.TimeoutExpired(command, total_seconds if total_expired else turn_limit)
@@ -347,13 +355,18 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                     except (ValueError, UnicodeError) as error: raise ProviderError('Invalid Agy streaming event') from error
                     if on_event is not None: on_event(event)
                     step = event.get('step_update', {})
-                    if abort_errors and step.get('step_type') == 'error_message' and step.get('state') == 'DONE':
+                    if step.get('step_type') == 'error_message' and step.get('state') == 'DONE':
                         identity = (step.get('conversation_id'), step.get('step_index'))
                         if identity not in error_steps:
                             error_steps.add(identity)
-                            provider_failure(native_error_message(step))
+                            said = native_error_message(step)
+                            provider_failure(said)
+                            # An interrupted stream goes on from where it was and often ends well. This one begins again from nothing.
+                            if 'output token limit' in said:
+                                raise ProviderEndlessError('The answer never ended; stopped before the agent paid for another: ' + said)
                     if event.get('event') == 'error' or step.get('step_type') == 'error':
                         provider_failure(json.dumps(event))
+                    if event.get('event') == 'init' or step.get('state') == 'DONE': answer_started = time.monotonic()
                     progress = (step.get('step_index'), step.get('step_type'))
                     initialization = ('init', event.get('conversation_id'))
                     useful_step = (event.get('event') == 'step_update' and step.get('state') == 'DONE'

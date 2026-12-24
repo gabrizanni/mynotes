@@ -73,6 +73,7 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   computer_slept: "The computer slept while the agent was writing.",
   agent_unavailable: "The agent isn't installed, or no longer offers the model you chose: check Settings.",
   agent_timeout: "The agent didn't answer in time.",
+  answer_endless: "The agent kept writing without reaching the end, so it was stopped. Your other notes are safe. You can try again; if it happens again, another model is a better choice.",
   agent_error: "The agent stopped with an error.",
   interrupted: "The work was interrupted.",
   no_answer: "The agent had started writing, but never delivered the notes.",

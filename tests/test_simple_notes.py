@@ -32,7 +32,7 @@ def install(monkeypatch, calls, *, fail=False, transform=None):
         active[:]=[req];return original(req)
     monkeypatch.setattr(simple,'generate',generate)
     monkeypatch.setattr('mynotes.agy_progressive.command',lambda *a:['synthetic'])
-    monkeypatch.setattr(simple,'_stage_agy_writer',lambda *a:None)
+    monkeypatch.setattr(simple,'_stage_agy_writer',lambda *a,**kw:None)
     monkeypatch.setattr(agy_parts,'run_session',run)
     monkeypatch.setattr('mynotes.agy_progressive.run_single',lambda *a:pytest.fail('No Standard reviewer'))
     monkeypatch.setattr('mynotes.batch_recovery.repair_coverage',lambda *a,**kw:pytest.fail('No Standard model repair'))
@@ -132,6 +132,12 @@ def test_preview_sheets_are_grouped_hash_bound_but_do_not_claim_full_inspection(
     assert all(Path(row['path']).is_file() for row in sheets)
     assert all('source_sha256' in member and 'inspected' not in member for row in sheets for member in row['members'])
     assert len({member['source_sha256'] for row in sheets for member in row['members']})==13
+    # Slides already explained in an earlier lesson are not offered again, unless the student asked for that figure.
+    lesson=req.batch_context['lessons'][0]
+    pages=[{'evidence_id':f'S{index+1:03}','owner':'EARLIER-L01' if index<5 else lesson,'status':'taught' if index<5 else 'material','provisional':index>=5}
+           for index in range(13)]
+    later=replace(req,batch_context={**req.batch_context,'ownership':pages,'required_visual_ids':['S002']})
+    assert [member['evidence_id'] for row in simple.previews(later) for member in row['members']]==['S002',*(f'S{n:03}' for n in range(6,14))]
 
 
 def test_new_joint_contract_never_activates_legacy_parts_even_when_forced(tmp_path,monkeypatch):

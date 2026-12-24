@@ -269,7 +269,7 @@ def test_answer_with_a_provider_error_after_the_text_is_delivered_and_marked(tmp
     monkeypatch.setattr(simple_notes, 'generate', lambda request: (active.append(request), original(request))[1])
     monkeypatch.setattr('mynotes.providers.provider_executable', lambda name: '/synthetic/' + name)
     monkeypatch.setattr('mynotes.agy_progressive.command', lambda *a: ['synthetic'])
-    monkeypatch.setattr(simple_notes, '_stage_agy_writer', lambda *a: None)
+    monkeypatch.setattr(simple_notes, '_stage_agy_writer', lambda *a, **kw: None)
     def session(command, prompt, accept, **kwargs):
         calls.append(1)
         envelope = {'status': 'ERROR', 'error': 'connection lost', 'response': json.dumps(IntegratedWriter().generate(active[-1]).notes)}

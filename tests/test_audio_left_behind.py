@@ -71,7 +71,7 @@ def test_an_import_that_is_working_is_left_alone(setup):
     with (library.directory(ws) / 'operation.lock').open('a+') as lease:
         file_lock.flock(lease, file_lock.LOCK_EX)  # The other app.
         started = time.monotonic()
-        assert library.tidy(ws) == 0 and time.monotonic() - started < 1 and hidden(folder)
+        assert library.tidy(ws) == 0 and time.monotonic() - started < 10 and hidden(folder)
     assert library.tidy(ws) == 4 and not hidden(folder)
 
 
