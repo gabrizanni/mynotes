@@ -5,6 +5,8 @@ from contextlib import contextmanager
 import ctypes
 from datetime import datetime, timezone
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -55,6 +57,37 @@ def _windows_awake(state: int) -> None:
     call(state)
 
 
+def stay_awake(why: str) -> subprocess.Popen | None:
+    """Mac and Linux do not fall asleep by themselves until `may_sleep`, or the end of this process. The lid still works."""
+    me = str(os.getpid())
+    if sys.platform == "darwin" and os.path.isfile("/usr/bin/caffeinate"):
+        command = ["/usr/bin/caffeinate", "-i", "-w", me]
+    elif sys.platform.startswith("linux") and (inhibit := shutil.which("systemd-inhibit")):
+        # GNOME asks logind to suspend and does not look at "idle" alone.
+        command = [inhibit, "--what=idle:sleep", "--mode=block", "--who=MyNotes", "--why=" + why, "tail", "--pid=" + me, "-f", "/dev/null"]
+    else:
+        return None
+    try:
+        return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return None
+
+
+def may_sleep(process: subprocess.Popen | None) -> None:
+    if process is None:
+        return
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, number)  # What it started too: on Linux that is what waits.
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            process.wait(timeout=2)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 @contextmanager
 def prevent_idle_sleep():
     """Only this job's assertion; does not override lid/manual sleep."""
@@ -65,15 +98,8 @@ def prevent_idle_sleep():
         finally:
             _windows_awake(0x80000000)
         return
-    process = None
-    if sys.platform == "darwin" and os.path.isfile("/usr/bin/caffeinate"):
-        process = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = stay_awake("Appunti in corso")
     try:
         yield
     finally:
-        if process is not None:
-            process.terminate()
-            try: process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill(); process.wait()
+        may_sleep(process)

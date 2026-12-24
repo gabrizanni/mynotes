@@ -115,6 +115,31 @@ def test_output_names_match_the_native_workers():
     assert capture_linux.valid_window(course, ["ECON"]) and not capture_linux.valid_window(course, ["OTHER"])
 
 
+@pytest.mark.parametrize("end", ["stop", "lost", "shutdown"])
+def test_the_computer_stays_awake_only_while_it_records(store, monkeypatch, end):
+    asked = []
+    monkeypatch.setattr(capture_linux, "stay_awake", lambda why: asked.append("awake") or object())
+    monkeypatch.setattr(capture_linux, "may_sleep", lambda process: asked.append("sleep"))
+    clock = Clock()
+    worker = make_worker(store, clock, recorder=fake_recorder("200") if end == "lost" else None)
+    worker.tick()
+    assert asked == []
+    worker.begin(standalone_event(clock()), clock())
+    worker._keep_awake()
+    worker._keep_awake()
+    assert asked == ["awake"]
+    if end == "stop":
+        worker.stop(clock(), "Scheduled end")
+        settle(worker)
+    elif end == "lost":
+        deadline = time.monotonic() + 20
+        while worker.current is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+            worker.tick()
+    worker.shutdown()
+    assert asked == ["awake", "sleep"]
+
+
 def test_segment_header_is_valid_while_recording(tmp_path):
     writer = capture_linux.WavSegmentWriter(tmp_path / capture_linux.segment_name())
     writer.write(b"\x01\x00" * 4800)
