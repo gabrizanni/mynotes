@@ -406,7 +406,7 @@ class JobManager:
             told = job.sibling(".exit").exists()
             if record.get("cancelRequested") and not told:  # Stopped before it could say so, or killed.
                 record["state"] = "CANCELLED"
-                record["error"] = {"code": -32001, "message": "Operazione interrotta.", "data": {"code": "JOB_INTERRUPTED"}}
+                record["error"] = {"code": -32001, "message": "Il lavoro è stato interrotto: quello che era già salvato è intatto.", "data": {"code": "JOB_INTERRUPTED"}}
             elif code is None or not told:
                 record["state"] = "INTERRUPTED"  # Every job writes its exit file last: this one was killed.
                 record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire: quello che era già salvato è intatto. Riprova.", "data": {"code": "JOB_INTERRUPTED"}}
