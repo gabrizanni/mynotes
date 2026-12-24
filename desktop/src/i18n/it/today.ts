@@ -51,6 +51,7 @@ export const today: Messages["today"] = {
   notes: {
     title: "Appunti",
     writing: "MyNotes li sta scrivendo. Puoi continuare a lavorare.",
+    waiting: (lesson: string) => `In attesa: prima ${lesson}.`,
     transcribing: "Prima la trascrizione, poi gli appunti.",
     added: (relative: string) => `Nella dispensa del corso · ${relative}`,
   },

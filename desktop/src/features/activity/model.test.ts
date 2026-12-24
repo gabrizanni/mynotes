@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import type { Job } from "../../rpc";
+import { toJob } from "../../rpc/jobs";
 import { deriveActivity, type ActivityModel } from "./model";
 
 async function modelFor(scenario: string): Promise<ActivityModel> {
@@ -94,5 +95,13 @@ describe("Activity view-model", () => {
     expect(model.parallel).toBe(4);
     // Unknown statuses do not crash and do not land in a section.
     expect([...model.inProgress, ...model.toCheck, ...model.history].some((row) => row.jobId === "c")).toBe(false);
+  });
+
+  it("lists a run of several lessons that stopped by what it still has to write", () => {
+    const stop = { code: "offline", next: "resume", cost: "several_requests", requests: 2, batch_id: "b7", lecture_id: "STAT-L07", lectures: ["STAT-L07", "STAT-L08"], written: ["STAT-L06"] };
+    const notes = (record: Record<string, unknown>) =>
+      deriveActivity({ queue: null, library: null, courses: [], jobs: [toJob({ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "6,7,8" }, state: "RUNNING", startedAt: 1, ...record })] }).notes.map((row) => [row.lessons.map((lesson) => lesson.lessonNumber), row.stoppedAt, row.chain?.position ?? null]);
+    expect(notes({ state: "FAILED", finishedAt: 2, stop, result: null })).toEqual([[[7, 8], "STAT-L07", null]]);
+    expect(notes({ state: "RUNNING", lastProgress: { stage: "GENERATING", lecture_id: "STAT-L07", position: 2, total: 3 } })).toEqual([[[6, 7, 8], null, 2]]);
   });
 });

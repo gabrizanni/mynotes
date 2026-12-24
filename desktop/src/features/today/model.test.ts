@@ -107,6 +107,19 @@ describe("notes written anywhere", () => {
     expect((await withStat7(inWord, { fixtures: short })).needsYou.map(({ reason }) => reason)).not.toContain("notesStopped");
   });
 
+  it("of several lessons asked for together show the ones done, the one being written and the one that waits", async () => {
+    const library = libraryWith("generate", ({ lessons }) =>
+      lessons.splice(0, lessons.length, ...[6, 7, 8].map((number) => writtenFromText("STAT", number, number === 6 ? {} : { in_course_word: false, notes_updated_at: null, course_word: null }))),
+    );
+    const together = (more: Record<string, unknown>) => modelFor("generate", NOW, { fixtures: { ...library, "job.list": { jobs: [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "6,7,8" }, startedAt: Date.parse("2026-11-26T09:20:00Z") / 1000, ...more }] } } });
+    const running = await together({ state: "RUNNING", lastProgress: { stage: "GENERATING", lecture_id: "STAT-L07", position: 2, total: 3 } });
+    expect(running.notes.map((item) => [item.id, item.running, item.after?.lessonNumber ?? null])).toEqual([["STAT-L07", true, null], ["STAT-L08", true, 7], ["STAT-L06", false, null]]);
+    const stop = { code: "offline", next: "resume", cost: "several_requests", requests: 2, batch_id: "b7", lecture_id: "STAT-L07", lectures: ["STAT-L07", "STAT-L08"], written: ["STAT-L06"] };
+    const stopped = await together({ state: "FAILED", finishedAt: Date.parse("2026-11-26T09:35:00Z") / 1000, exitCode: 2, stop, result: { exitCode: 2, data: { status: "FAILED", stop } } });
+    expect(stopped.needsYou.filter(({ reason }) => reason === "notesStopped").map((need) => need.lesson.lessonNumber)).toEqual([7]);
+    expect(stopped.notes.map((item) => [item.id, item.chip.status])).toEqual([["STAT-L06", "COMPLETED"]]);
+  });
+
   it("show while they are being written, transcript first", async () => {
     const live = async (stage: string) => (await withStat7({ in_course_word: false }, { fixtures: run("RUNNING", { lastProgress: { stage } }) })).notes;
     expect(await live("GENERATING")).toMatchObject([{ id: "STAT-L07", running: true, chip: { kind: "notes", status: "GENERATING" }, updatedAt: null }]);

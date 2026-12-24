@@ -12,6 +12,7 @@ import { useWhy } from "../useWhy";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
 import { useCourseList } from "../courses/useCourseList";
+import { jobLessonNumbers } from "../lesson/generate/model";
 import { StopNotes } from "../lesson/generate/StopNotes";
 import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
@@ -151,8 +152,9 @@ export function ActivityPage() {
   const stopNotes = (jobId: string) => void run(jobId, () => attempt(() => actions.jobs.cancel(jobId)), t.activity.notes.stopped);
   const notesRow = (row: NotesRow) => {
     const label = row.lessons.length > 0 ? row.lessons.map((lesson) => activityLessonLabel(t, lesson)).join(", ") : t.activity.notesJobs;
-    const when = row.running ? t.activity.notes.started(format.relative(new Date(row.startedAt), now)) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
-    const lectureId = row.lessons[0]?.lectureId ?? null;
+    const started = t.activity.notes.started(format.relative(new Date(row.startedAt), now));
+    const when = row.running ? (row.chain ? `${t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [row.chain.lectureId] }))}: ${row.chain.position}/${row.chain.total} · ${started}` : started) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
+    const lectureId = row.stoppedAt ?? row.lessons[0]?.lectureId ?? null;
     return (
       <li key={row.jobId}>
         <ListRow

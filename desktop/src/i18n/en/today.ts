@@ -50,6 +50,7 @@ export const today = {
   notes: {
     title: "Notes",
     writing: "MyNotes is writing them. You can keep working.",
+    waiting: (lesson: string) => `Waiting: ${lesson} comes first.`,
     transcribing: "The transcript first, then the notes.",
     added: (relative: string) => `In the course notes · ${relative}`,
   },

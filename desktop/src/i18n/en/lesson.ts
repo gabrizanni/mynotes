@@ -243,9 +243,11 @@ export const lesson = {
     contextLessonsHint: "Lesson numbers, for example 4, 5.",
     contextLessonsError: "Use lesson numbers, like 4, 5.",
     /** `model`: null while nobody knows it. */
-    provider: (assistant: string, model: string | null) => `Sends the transcript and selected slides to ${assistant}${model ? `, model ${model}` : ""}. It uses one request of your subscription.`,
+    provider: (assistant: string, model: string | null, n: number) => `Sends the transcript and selected slides to ${assistant}${model ? `, model ${model}` : ""}. It uses ${n > 1 ? `${n} requests of your subscription, one for each lesson: the Word is updated after each` : "one request of your subscription"}.`,
     free: "It costs nothing: the notes are already written.",
     ready: (lessons: string) => `The notes of ${lessons} are already written: MyNotes puts them in the Word without a new request.`,
+    /** Italian has the engine's own words. */
+    readyBefore: (lessons: string, files: string) => `The notes of ${lessons} are paid for and ready, but were written before the files changed${files ? ` (${files})` : ""}. They go in the Word as they are, for free. If you then want them from today's files, ask for them again.`,
     putInWord: "Put in the Word",
     lessonsReady: (n: number) => plural("en", n, { one: "1 lesson ready", other: `${n} lessons ready` }),
     withoutTranscript: (n: number, list: string) => `${n} without a transcript: ${list}`,
@@ -270,7 +272,7 @@ export const lesson = {
     renumbered: (was: string) => `The notes of this lesson are in the Word as ${was}: they are written again for the new number.`,
     start: "Generate notes",
     written: (written: string, count: number, left: string) => `${written} ${count > 1 ? "already have their notes and stay as they are" : "already has its notes and stays as it is"}. MyNotes writes only ${left}.`,
-    writtenAll: (lessons: string, count: number) => `${lessons} ${count > 1 ? "already have their" : "already has its"} notes in your Word. Writing them from scratch is a new request on your subscription.`,
+    writtenAll: (lessons: string, count: number) => `${lessons} ${count > 1 ? "already have their" : "already has its"} notes in your Word. Writing them from scratch is a new request on your subscription${count > 1 ? " for each lesson" : ""}.`,
     startError: "Notes couldn't start. Try again.",
     needsNumber: "This lesson has no number yet. Add it in Edit lesson, then generate notes.",
     stagesLabel: "Notes progress",
@@ -284,6 +286,8 @@ export const lesson = {
     elapsed: (time: string) => `${time} so far`,
     took: (time: string) => `Took ${time}`,
     runningBody: "You can keep working. The notes keep going.",
+    /** Which of the lessons asked for together is being written. */
+    chain: (lesson: string, position: number, total: number) => `${lesson}, ${position} of ${total}. The Word is updated after each lesson.`,
     minimize: "Keep working",
     minimized: "Notes keep going in the background.",
     openActivity: "Activity",
@@ -327,6 +331,8 @@ export const lesson = {
       imported_text_replaced: "The earlier text came from an imported Word, and was replaced.",
       part_left_out: "A recording or a text of this lesson stays out of the notes. If it's another part of the lesson, join the texts; if it isn't needed, exclude it.",
       part_corrected: "You corrected a text after joining it to the others: the notes still use the earlier one. Join them again to use the correction.",
+      not_ready: "This lesson wasn't written: its transcript is missing, or it has two and the right one has to be chosen.",
+      notes_outdated: "These notes were already paid for and went in the Word as they were, but they are from before the files of the lesson changed.",
       file_missing: "A file or folder the course remembers can't be found: it may be on a disk that isn't connected. The notes do without it.",
       file_unreadable: "A file of the lesson can't be read: it may be damaged, empty or protected by a password. The notes do without it.",
       slide_not_seen: "Some slides are only pictures and MyNotes couldn't see them: what they show is missing from the notes. Save them as PDF, then ask for the notes again.",
@@ -335,7 +341,8 @@ export const lesson = {
     },
     writeOthers: (n: number) => plural("en", n, { one: "Write the one that's missing…", other: `Write the other ${n}…` }),
     writeTitle: (lessons: string) => `Write the notes of ${lessons}?`,
-    writeBody: (assistant: string) => `It's one request of your ${assistant} subscription.`,
+    /** `n`: how many times the agent is called, once for each lesson. */
+    writeBody: (assistant: string, n: number) => (n === 0 ? "It uses no requests: the notes are already written." : n > 1 ? `It's ${n} requests of your ${assistant} subscription, one for each lesson.` : `It's one request of your ${assistant} subscription.`),
     /** Why the notes stopped: one sentence for each cause the engine tells. */
     stops: {
       quota: (assistant: string) => `${assistant}'s usage limit is reached.`,
@@ -379,10 +386,23 @@ export const lesson = {
     resume: "Resume",
     resumeAgain: "Try again",
     resumeTitle: "Resume these notes?",
-    resumeBody: (assistant: string) => `Resuming uses one request of your ${assistant} subscription: the notes haven't arrived yet.`,
+    resumeBody: (assistant: string, n: number) =>
+      n === 0 ? "Resuming uses no requests: the notes are already written." : n > 1 ? `Resuming uses ${n} requests of your ${assistant} subscription, one for each lesson that is missing.` : `Resuming uses one request of your ${assistant} subscription: the notes haven't arrived yet.`,
+    /** A lesson came out short, and others wait after it. */
+    rewriteAndGoOn: "Write this one again and go on…",
+    keepAndGoOn: "Keep it as it is and go on…",
+    keepTitle: (lesson: string) => `Keep ${lesson} as it is and go on?`,
+    keepBody: (others: string, assistant: string, n: number) => `MyNotes writes only what is missing (${others}): it uses ${n === 0 ? "no requests" : n > 1 ? `${n} requests of your ${assistant} subscription` : `one request of your ${assistant} subscription`}.`,
+    keepConfirm: "Keep it and go on",
+    /** Where a run of several lessons stopped, in one line. */
+    placeInWord: (lessons: string) => `Already in the Word: ${lessons}.`,
+    placeWritten: (lessons: string) => `Already written: ${lessons}.`,
+    placeToApprove: (lessons: string) => `Ready to approve: ${lessons}.`,
+    placeAt: (lesson: string) => `Stopped at ${lesson}.`,
+    placeLeft: (lessons: string, n: number | null) => `Still to write: ${lessons}${n === null ? "" : n === 0 ? ", with no more requests" : n === 1 ? ", with one request" : `, with ${n} requests`}.`,
     rewrite: "Write from scratch…",
     rewriteTitle: "Write these notes from scratch?",
-    rewriteBody: (assistant: string) => `It's a complete new writing: it uses more of your ${assistant} subscription.`,
+    rewriteBody: (assistant: string, n: number) => (n > 1 ? `It's a complete new writing: it uses ${n} requests of your ${assistant} subscription, one for each lesson.` : `It's a complete new writing: it uses more of your ${assistant} subscription.`),
     rewriteKeeps: "The notes in your Word stay until the new ones are ready.",
     rewriteConfirm: "Write from scratch",
     signIn: "Sign in",

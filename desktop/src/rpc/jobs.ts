@@ -123,12 +123,16 @@ const RUN_AFTER_PUBLISH: Readonly<Record<string, string>> = {
  */
 export function settleApprovals(byId: Readonly<Record<string, Job>>): Readonly<Record<string, Job>> {
   const jobs = Object.values(byId);
-  const settled = jobs.flatMap((run) => {
-    if (!run.candidate || run.result?.status !== "AWAITING_APPROVAL") return [];
+  const settled = jobs.flatMap((run): Job[] => {
+    if (!run.candidate || !run.result) return [];
+    // A run that stopped halfway has a candidate too, with the lessons it had written.
+    const halfway = run.stop && isBag(run.result.publication) && run.result.publication.status === "AWAITING_APPROVAL" ? run.result.publication : null;
+    if (run.result.status !== "AWAITING_APPROVAL" && !halfway) return [];
     const answers = jobs.filter((job) => job.kind === "publish" && job.candidate === run.candidate && job.state === "succeeded");
     const answer = answers.find((job) => RUN_AFTER_PUBLISH[job.result?.status ?? ""] !== undefined)?.result;
     const status = answer ? RUN_AFTER_PUBLISH[answer.status] : undefined;
     if (!answer || !status) return [];
+    if (halfway) return [{ ...run, result: { ...run.result, publication: { ...halfway, status: answer.status } } }];
     // Which lessons met the student's own edits: known only now.
     const publication = isBag(answer.conflicts) ? { publication: { ...(isBag(run.result.publication) ? run.result.publication : {}), conflicts: answer.conflicts } } : {};
     // As the engine ends a run that needs no approval (notes_run.py).
@@ -160,6 +164,14 @@ function batchIdOf(params: Bag, record: { lastProgress?: unknown; result?: unkno
   return progress ?? data ?? hint ?? text(params.resume);
 }
 
+/** Which of the lessons asked for together a progress line is about; null when there is only one. */
+export function chainOf(progress: unknown): Job["chain"] {
+  if (!isBag(progress)) return null;
+  const lectureId = text(progress.lecture_id);
+  const { position, total } = progress;
+  return lectureId && typeof position === "number" && typeof total === "number" && total > 1 ? { lectureId, position, total } : null;
+}
+
 /** A server job record as the app's Job. */
 export function toJob(record: JobRecord): Job {
   const params: Bag = isBag(record.params) ? record.params : {};
@@ -176,6 +188,7 @@ export function toJob(record: JobRecord): Job {
     state: jobState(record.state),
     stage: progress ? text(progress.stage) : null,
     detail: progress ? text(progress.detail) : null,
+    chain: chainOf(progress),
     startedAt,
     finishedAt: isoTime(record.finishedAt),
     stageStartedAt: (progress ? isoTime(progress.at) : null) ?? startedAt,

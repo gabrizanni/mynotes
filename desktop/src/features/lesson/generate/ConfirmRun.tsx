@@ -7,14 +7,18 @@ import { pointWords } from "./texts";
 import { useRunModel } from "./useRunModel";
 
 export interface ConfirmRunProps {
-  /** `rewrite`: a new writing. `resume`: the same one, which had not come yet. `write`: lessons without notes. */
-  kind: "rewrite" | "resume" | "write";
+  /** `rewrite`: a new writing. `resume`: the same one, which had not come yet. `write`: lessons without notes. `keep`: one that came out short stays, and the others go on. */
+  kind: "rewrite" | "resume" | "write" | "keep";
   /** What would be asked: the engine names the agent and the model it would start now. */
   params: MethodParams<"notes.run">;
   /** The agent of the saved settings, until the engine answers. */
   assistant: string;
   /** The Word has notes of these lessons: they stay until the new ones come. */
   inWord: boolean;
+  /** The requests it takes as far as is known, until the engine answers. */
+  requests: number;
+  /** The lesson that stays as it is, for `keep`. */
+  kept: number | null;
   /** What leads to this, when the sheet does not say it. */
   reason?: string | null;
   /** The sheet behind it says already which parts of the lesson stay out. */
@@ -24,7 +28,7 @@ export interface ConfirmRunProps {
 }
 
 /** Asked before every request that the subscription pays for. Read again each time: the settings may have changed. */
-export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, partsSaid, onClose, onConfirm }: ConfirmRunProps) {
+export function ConfirmRun({ kind, params, assistant: saved, inWord, requests, kept, reason, partsSaid, onClose, onConfirm }: ConfirmRunProps) {
   const { t, lang } = useI18n();
   const o = t.lesson.outcome;
   const plan = useRpcData("notes.plan", params, JSON.stringify(params));
@@ -35,10 +39,13 @@ export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, par
   const staysWords = lang === "it" && stays.every((row) => row.words) ? stays.map((row) => row.words).join(" ") : stays.length > 0 ? o.notOurs(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: stays.map((row) => row.lectureId) }))) : null;
   const parts = partsSaid ? [] : partsOf(answer).map((point) => pointWords(t, lang, point));
   const numbers = (params.lessons ?? "").split(",").map(Number).filter(Boolean);
+  // An older engine writes them all in one request, and does not count.
+  const n = answer ? (answer.requests ?? 1) : requests;
   const words = {
-    rewrite: { title: o.rewriteTitle, body: o.rewriteBody(assistant), confirm: o.rewriteConfirm },
-    resume: { title: o.resumeTitle, body: o.resumeBody(assistant), confirm: o.resume },
-    write: { title: o.writeTitle(t.lesson.lessonsLabel(numbers)), body: o.writeBody(assistant), confirm: t.lesson.generate.start },
+    keep: { title: o.keepTitle(t.lesson.lessonsLabel(kept === null ? [] : [kept])), body: o.keepBody(t.lesson.lessonsLabel(numbers.filter((number) => number !== kept)), assistant, n), confirm: o.keepConfirm },
+    rewrite: { title: o.rewriteTitle, body: o.rewriteBody(assistant, n), confirm: o.rewriteConfirm },
+    resume: { title: o.resumeTitle, body: o.resumeBody(assistant, n), confirm: o.resume },
+    write: { title: o.writeTitle(t.lesson.lessonsLabel(numbers)), body: o.writeBody(assistant, n), confirm: t.lesson.generate.start },
   }[kind];
   return (
     <Dialog
@@ -46,7 +53,7 @@ export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, par
       role="alertdialog"
       onClose={onClose}
       title={words.title}
-      description={[reason, ...parts, words.body, model && o.runsWith(assistant, model), staysWords, inWord && stays.length === 0 && o.rewriteKeeps].filter(Boolean).join(" ")}
+      description={[reason, ...parts, words.body, model && o.runsWith(assistant, model), staysWords, inWord && kind !== "keep" && stays.length === 0 && o.rewriteKeeps].filter(Boolean).join(" ")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>

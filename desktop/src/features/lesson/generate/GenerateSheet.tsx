@@ -8,7 +8,7 @@ import { useI18n } from "../../../i18n";
 import { refusalOf, type Job, type MethodParams } from "../../../rpc";
 import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
-import { courseWord } from "../../../rpc/lessons";
+import { courseWord, publishedNotes } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useAppStore, useRpc } from "../../../state";
 import { useWhy } from "../../useWhy";
 import type { StageTiming } from "../../../state/slices/jobs";
@@ -51,6 +51,7 @@ import {
   sourcesStamp,
   stageTimeline,
   warningsOf,
+  lessonsOf,
   writtenBy,
   type GenerateOptions,
   type Outcome,
@@ -58,7 +59,7 @@ import {
 } from "./model";
 import { SetupView, type SetupNote, type WayOut } from "./SetupView";
 import { StopNotes } from "./StopNotes";
-import { halvesWords, notComparedWords, outcomeWords, pointWords, rewrittenWords, type OutcomeWords } from "./texts";
+import { halvesWords, notComparedWords, outcomeWords, placeWords, pointWords, rewrittenWords, type OutcomeWords } from "./texts";
 import { useRunModel } from "./useRunModel";
 import { useTranscribe, type Transcribe } from "./useTranscribe";
 import { completedToast, watchNotesJob } from "./watch";
@@ -81,8 +82,12 @@ type NotesParams = MethodParams<"notes.run">;
 
 /** A request that waits for a yes. */
 interface Question {
-  kind: "rewrite" | "resume" | "write";
+  kind: "rewrite" | "resume" | "write" | "keep";
   params: NotesParams;
+  /** For `keep`: the lesson that stays as it is. */
+  kept?: number | null;
+  /** Until the engine counts them. */
+  requests?: number | null;
   reason?: string | null;
   /** When it is not `notes.run` that starts it. */
   process?: MethodParams<"lesson.process">;
@@ -156,7 +161,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const blocks = useMemo(() => planBlocks(planned, library, again ? lectureKey.split(",") : scope.todo), [planned, library, again, lectureKey, scope]);
   // The lessons that are ready do not wait for the others.
   const writable = (again ? lectureIds : scope.todo).filter((id) => !blocks.some((block) => block.lectureId === id));
-  const askedKey = (job?.lectureIds?.length ? writtenBy(job) : writable.length > 0 ? writable : blocks.map((block) => block.lectureId)).join(",") || lectureKey;
+  const askedKey = (job?.lectureIds?.length ? lessonsOf(job) : writable.length > 0 ? writable : blocks.map((block) => block.lectureId)).join(",") || lectureKey;
   const numbers = useMemo(() => numbersOf(askedKey.split(",")), [askedKey]);
   const lessons = t.lesson.lessonsLabel(numbers);
   const rows = useMemo(() => sourceChecklist(planned, library, askedKey.split(",")), [planned, library, askedKey]);
@@ -240,6 +245,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     const parts = [g.lessonsReady(writable.length), without.length > 0 && g.withoutTranscript(without.length, without.join(", ")), two.length > 0 && g.withTwoTexts(two.length, two.join(", "))];
     return [{ text: `${parts.filter(Boolean).join(", ")}.`, tone: "warning" }];
   };
+  const ready = scope.ready.filter((id) => !scope.before.some((row) => row.lectureId === id));
   const setupNotes: SetupNote[] = [
     ...readiness(),
     ...(again
@@ -247,12 +253,16 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       : [
           ...(scope.done.length > 0 ? [{ text: g.written(t.lesson.lessonsLabel(numbersOf(scope.done)), scope.done.length, lessons) }] : []),
           ...rewriteReasons.map((text) => ({ text })),
-          ...(scope.ready.length > 0 ? [{ text: g.ready(t.lesson.lessonsLabel(numbersOf(scope.ready))) }] : []),
+          ...(ready.length > 0 ? [{ text: g.ready(t.lesson.lessonsLabel(numbersOf(ready))) }] : []),
+          ...scope.before.map((row) => ({ text: lang === "it" && row.words ? (lectureIds.includes(row.lectureId) ? named(row.lectureId, row.words) : `${t.lesson.lessonsLabel(numbersOf([row.lectureId]))}: ${row.words}`) : g.readyBefore(t.lesson.lessonsLabel(numbersOf([row.lectureId])), row.files.join(", ")) })),
         ]),
     ...parts,
     ...halves,
     ...doubts,
   ];
+
+  // Once for each lesson. The plan counts them for the choices the sheet opens with; an older engine writes them all in one.
+  const requests = planned?.requests === undefined || planned.requests === null ? 1 : plain && !again ? planned.requests : writable.length;
 
   const onGenerate = () => {
     if (options.contextLessons.trim() && normalizeLessonList(options.contextLessons) === null) {
@@ -337,7 +347,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     footer = outcomeParts.footer;
   } else if (view.view === "running") {
     const timeline = job ? stageTimeline(job, history, now) : { current: NOTES_STAGES[0], timings: {}, totalSeconds: 0 };
-    body = <RunningView current={timeline.current} timings={timeline.timings} totalSeconds={timeline.totalSeconds} now={now} />;
+    body = <RunningView chain={job?.chain ?? null} current={timeline.current} timings={timeline.timings} totalSeconds={timeline.totalSeconds} now={now} />;
     footer = (
       <>
         <Button variant="ghost" icon={CircleStop} disabled={starting} onClick={() => (timeline.current === "GENERATING" ? setAsking({ kind: "stop" }) : void stop())}>
@@ -382,7 +392,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       <>
         <p className={styles.disclosureLine}>
           <Icon icon={Send} size={16} />
-          <span>{free ? g.free : g.provider(writer.assistant, writer.model)}</span>
+          <span>{free ? g.free : g.provider(writer.assistant, writer.model, requests)}</span>
         </p>
         <Button variant="ghost" onClick={close}>
           {t.common.cancel}
@@ -405,6 +415,8 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           params={asking.params}
           assistant={assistant}
           reason={asking.reason}
+          kept={asking.kept ?? null}
+          requests={asking.requests ?? askedLessons(asking.params, askedKey.split(",")).length}
           partsSaid={view.view === "setup"}
           inWord={alreadyWritten(library, askedLessons(asking.params, askedKey.split(","))).length > 0}
           onClose={() => setAsking(null)}
@@ -435,21 +447,23 @@ function useStages(): Stage[] {
   return [...NOTES_STAGES.map((id) => ({ id, label: labels[id] })), { id: DONE_STAGE, label: labels.DONE }];
 }
 
-function RunningView({ current, timings, totalSeconds, now }: { current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
+function RunningView({ chain, current, timings, totalSeconds, now }: { chain: Job["chain"]; current: string; timings: Record<string, { startedAt: string; finishedAt: string | null }>; totalSeconds: number; now: Date }) {
   const { t, format } = useI18n();
   const g = t.lesson.generate;
   const stages = useStages();
+  const lesson = chain ? g.chain(t.lesson.lessonsLabel(numbersOf([chain.lectureId])), chain.position, chain.total) : null;
   return (
     <div className={styles.stack}>
       <div className={styles.runHead}>
         <p className={styles.elapsed} role="timer" aria-live="off">
           {g.elapsed(format.clock(totalSeconds))}
         </p>
+        {lesson && <p>{lesson}</p>}
         <p className={styles.muted}>{g.runningBody}</p>
       </div>
       {/* The stage label is announced politely when it changes; the clock is not. */}
       <p className="visually-hidden" aria-live="polite">
-        {stages.find((stage) => stage.id === current)?.label ?? ""}
+        {[lesson, stages.find((stage) => stage.id === current)?.label].filter(Boolean).join(" ")}
       </p>
       <StageStepper label={g.stagesLabel} stages={stages} current={current} timings={timings} now={now} />
     </div>
@@ -535,7 +549,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const silent = waiting.filter(transcribe.silent);
   const transcribing = outcome.kind === "needsTranscript" && waiting.length > 0 && waiting.every(transcribe.hearing);
   // The run stopped at a few of its lessons: the others can go now.
-  const readyNow = inTheWay.length > 0 ? (job?.lectureIds ?? []).filter((id) => !inTheWay.includes(id)) : [];
+  const readyNow = inTheWay.length > 0 && outcome.kind !== "warnings" ? (job?.lectureIds ?? []).filter((id) => !inTheWay.includes(id)) : [];
   // Without audio there is nothing to transcribe: a file has to be added, on the lesson's page.
   const fix = outcome.fix === "transcribe" && silent.length > 0 ? "openLesson" : outcome.fix;
 
@@ -576,13 +590,15 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         return;
       case "resume": {
         const params = job && resumeParams(job);
-        if (params && mayCost(outcome)) onAsk({ kind: "resume", params });
+        // Resuming after a lesson that came out short keeps it, and writes the others.
+        if (params && outcome.kind === "partOnly") onAsk({ kind: "keep", params, kept: outcome.place?.at, requests: numbers.length - 1 });
+        else if (params && mayCost(outcome)) onAsk({ kind: "resume", params, requests: outcome.place?.requests });
         else if (params) await onRun(params);
         return;
       }
       case "rewrite": {
         const params = job && rewriteParams(job, jobs);
-        if (params) onAsk({ kind: "rewrite", params });
+        if (params) onAsk({ kind: "rewrite", params, requests: outcome.cost === "rewrite" ? outcome.place?.requests : null });
         return;
       }
       case "restoreWord":
@@ -631,7 +647,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         setBusy(true);
         try {
           const path = await candidate();
-          const lecture = job?.lectureIds?.[0];
+          const lecture = job && (writtenBy(job)[0] ?? job.lectureIds?.[0]);
           if (!path || !lecture) {
             noPreview();
             return;
@@ -639,7 +655,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           // Once, whatever the number of lessons: this Word has them all, and publishing changes
           // the file it was compared with, so the engine refuses it a second time.
           await runJob(rpc, "notes.publish", { lecture, candidate: path });
-          completedToast({ actions, t, lessons, count, openWord: () => openWord(courseWord(courseCode, { library, config, jobs })) });
+          const approved = outcome.place ? outcome.place.written : numbers;
+          completedToast({ actions, t, lessons: t.lesson.lessonsLabel(approved), count: approved.length, openWord: () => openWord(courseWord(courseCode, { library, config, jobs })) });
         } catch (error) {
           const refused = refusalOf(error)?.status;
           // The new pages meet the student's own edits: closing Word and trying again won't help,
@@ -675,6 +692,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     if (params) onAsk({ kind: "rewrite", params: { ...params, lessons: numbersOf([lectureId]).join(",") } });
   };
   const words = outcomeWords(t, lang, outcome, { assistant, lessons, count, points: warnings.length, separate: separate.length > 0, leftOut: kept.length > 0 ? { lessons: t.lesson.lessonsLabel(kept), count: kept.length } : null });
+  const place = placeWords(t, outcome, job ? numbersOf(lessonsOf(job)) : [], (number) => (library?.lessons ?? []).some((lesson) => lesson.course === courseCode && lesson.number === number && publishedNotes(lesson)?.inWord));
   // Only the last update of the course can be undone: offered here, it must be the one on screen.
   const undoable = outcome.others.includes("undo") && canUndo(notesSummary(courseCode, { library, config, backups: [], jobs }), numbers);
 
@@ -683,9 +701,9 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     viewWarnings: listOpen ? o.hideList : o.viewList,
     undo: o.undo,
     transcribe: o.transcribeNow,
-    resume: outcome.kind === "undone" ? o.putBack : outcome.kind === "earlierAnswer" ? o.useReady : outcome.kind === "notStarted" ? o.resumeAgain : o.resume,
-    rewrite: o.rewrite,
-    openLesson: outcome.kind === "twoTexts" ? o.chooseText : outcome.kind === "notStarted" ? t.lesson.generate.openLesson : o.addSource,
+    resume: outcome.kind === "undone" ? o.putBack : outcome.kind === "earlierAnswer" ? o.useReady : outcome.kind === "notStarted" ? o.resumeAgain : outcome.kind === "partOnly" ? o.keepAndGoOn : o.resume,
+    rewrite: outcome.kind === "partOnly" && outcome.others.includes("resume") ? o.rewriteAndGoOn : o.rewrite,
+    openLesson: outcome.kind === "twoTexts" ? o.chooseText : outcome.kind === "notStarted" || outcome.kind === "warnings" ? t.lesson.generate.openLesson : o.addSource,
     replaceText: o.replaceText,
     setup: outcome.kind === "occupied" ? o.keepText : t.lesson.generate.startReady(readyNow.length),
     writeOthers: o.writeOthers(outcome.short?.missing.length ?? 0),
@@ -701,7 +719,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   // After the preview, approving becomes the one primary action and the preview steps back.
   const approving = outcome.fix === "openPreview" && previewed;
   const primary = approving ? "approve" : fix;
-  const others = approving ? (["openPreview"] as const) : [...outcome.others.filter((action) => action !== "undo" || undoable), ...(readyNow.length > 0 && !outcome.others.includes("setup") ? (["setup"] as const) : [])];
+  const others = approving ? (["openPreview"] as const) : [...outcome.others.filter((action) => action !== "undo" || undoable).flatMap((action): OutcomeAction[] => (action === "openPreview" && previewed ? ["openPreview", "approve"] : [action])), ...(readyNow.length > 0 && !outcome.others.includes("setup") ? (["setup"] as const) : [])];
   const timeline = job && (outcome.kind === "completed" || outcome.kind === "warnings") ? stageTimeline(job, history, now) : null;
 
   const footer = (
@@ -734,6 +752,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         <div className={styles.outcomeText}>
           <p className={styles.outcomeHeadline}>{words.headline}</p>
           {words.detail && <p className={styles.outcomeDetail}>{words.detail}</p>}
+          {place && <p className={styles.outcomeDetail}>{place}</p>}
           {outcome.kind === "needsTranscript" && transcribing && <p className={styles.outcomeDetail}>{o.transcribing}</p>}
         </div>
       </div>
@@ -761,7 +780,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
       {timeline && (
         <div className={styles.doneSteps}>
           <p className={styles.muted}>{t.lesson.generate.took(format.clock(timeline.totalSeconds))}</p>
-          <StageStepper label={t.lesson.generate.stagesLabel} stages={stages} current="done" timings={timeline.timings} now={now} />
+          {/* The times of the stages are those of the last lesson only. */}
+          {!job?.chain && <StageStepper label={t.lesson.generate.stagesLabel} stages={stages} current="done" timings={timeline.timings} now={now} />}
         </div>
       )}
     </div>

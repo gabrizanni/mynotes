@@ -1,5 +1,5 @@
 /** The Generate notes sheet: nothing is paid without a yes, and it always says what the Word has now. */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -533,6 +533,90 @@ describe("notes that stop before the end of the lesson", () => {
     await openSheet({ edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)), answers: { "notes.plan": planOf({ already_in_word: ["STAT-L07"], lectures: [], incomplete: [row()] }) } });
     expect(await screen.findByText(/^The notes of Lesson 7 are incomplete: the model stopped before the end\. The part that was written is in the Word\. A complete version takes a new request/)).toBeTruthy();
     expect(screen.queryByText(/already has its notes/)).toBeNull();
+  });
+});
+
+describe("three lessons asked for together", () => {
+  const three = { ...asked, lessons: "6,7,8" };
+  const all = ["STAT-L06", "STAT-L07", "STAT-L08"];
+  const halfway = (change: Record<string, unknown> = {}, data: Record<string, unknown> = {}) => {
+    const reason = { ...stop("offline", "resume", "several_requests"), lecture_id: "STAT-L07", lectures: ["STAT-L07", "STAT-L08"], written: ["STAT-L06"], requests: 2, ...change };
+    return { ...stoppedJob(reason), params: three, result: { exitCode: 2, data: { status: "FAILED", batch_id: "b7", requested_lectures: all, lectures: all, stop: reason, ...data } } };
+  };
+  const firstInWord = ({ lesson }: LibraryEdit) => Object.assign(lesson("STAT", 6), inWord(6));
+  /** The engine counts what is left of the run that is resumed. */
+  const counts = (requests: number) => ({ "notes.plan": planOf({ requests }) });
+
+  it("says in one line what is in the Word, where it stopped and what is left, and goes on with one button", async () => {
+    const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()], edit: firstInWord, answers: counts(2) });
+    expect(await screen.findByText("Già nel Word: Lezione 6. Ferma alla Lezione 7. Da scrivere: Lezioni 7 e 8, con 2 richieste.")).toBeTruthy();
+    await user.click(await button("Riprendi"));
+    const dialog = within(await question());
+    expect(await dialog.findByText(/Riprendere usa 2 richieste/)).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await dialog.findByRole("button", { name: "Riprendi" }));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7,8", resume: "b7" }]));
+  });
+
+  it("does not say that a lesson is in the Word when the engine does not have it there", async () => {
+    await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [halfway()] });
+    expect(await screen.findByText(/^Già scritte: Lezione 6\. Ferma alla Lezione 7\./)).toBeTruthy();
+  });
+
+  it("writes from scratch only the lessons that are missing", async () => {
+    const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [halfway({ code: "no_answer", next: "regenerate" })], edit: firstInWord, answers: counts(2) });
+    await user.click(await button("Write from scratch…"));
+    const dialog = within(await question());
+    expect(await dialog.findByText(/it uses 2 requests of your/)).toBeTruthy();
+    await user.click(await dialog.findByRole("button", { name: "Write from scratch" }));
+    await waitFor(() => expect(started(run)).toEqual([{ ...three, lessons: "7,8", regenerate: true }]));
+  });
+
+  const short = () => halfway({ code: "lesson_incomplete", next: "regenerate" }, { status: "INCOMPLETE_ANSWER" });
+
+  it("lets a lesson that came out short be written again before the others, at its own cost", async () => {
+    const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [short()], edit: firstInWord, answers: counts(2) });
+    await user.click(await button("Riscrivi questa e continua…"));
+    const dialog = within(await question());
+    expect(await dialog.findByText(/usa 2 richieste/)).toBeTruthy();
+    await user.click(await dialog.findByRole("button", { name: "Genera da capo" }));
+    await waitFor(() => expect(started(run)).toEqual([{ ...three, lessons: "7,8", regenerate: true }]));
+  });
+
+  it("or be kept as it is, paying only for the others", async () => {
+    const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [short()], edit: firstInWord, answers: counts(1) });
+    await user.click(await button("Tieni com'è e continua…"));
+    const dialog = within(await question());
+    expect(await dialog.findByText(/^MyNotes scrive solo quello che manca \(Lezione 8\): usa una richiesta/)).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await dialog.findByRole("button", { name: "Tieni e continua" }));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7,8", resume: "b7" }]));
+  });
+
+  it("says before it starts how many requests they take", async () => {
+    await openSheet({ lang: "it", lessons: [6, 7, 8], answers: counts(3) });
+    expect(await screen.findByText(/Usa 3 richieste del tuo abbonamento, una per lezione/)).toBeTruthy();
+  });
+
+  it("says that a paid answer is of before the files changed", async () => {
+    const WHY = "Questi appunti sono già pagati, ma scritti prima che cambiasse «slide.pdf».";
+    const saved = [{ batch_id: "b", lectures: ["STAT-L07"], answer_saved: true, outdated: [{ lecture_id: "STAT-L07", code: "notes_outdated", reason: WHY, files: [{ path: "/x/slide.pdf", name: "slide.pdf", change: "changed" }] }] }];
+    await openSheet({ lang: "it", answers: { "notes.plan": planOf({ saved_work: saved, requests: 0 }) } });
+    expect(await screen.findByText(WHY)).toBeTruthy();
+    expect(screen.queryByText(/sono già scritti: MyNotes li mette/)).toBeNull();
+  });
+
+  it("shows which lesson is being written, and is never done before the end", async () => {
+    const running = { id: "j7", method: "notes.run", params: three, state: "RUNNING", startedAt: 1795684320, lastProgress: { stage: "GENERATING", batch_id: "b7", lecture_id: "STAT-L07", position: 2, total: 3 } };
+    const { app } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [running] });
+    expect(await screen.findByText("Lezione 7, 2 di 3. Il Word si aggiorna dopo ogni lezione.")).toBeTruthy();
+    act(() => app.actions.jobs.progress({ jobId: "j7", stage: "COMPLETED", batch_id: "b7", lecture_id: "STAT-L07", position: 2, total: 3 }));
+    expect(app.store.getState().jobs.byId.j7?.state).toBe("running");
+    expect(screen.queryByText(/pronti|Apri in Word/)).toBeNull();
+    act(() => app.actions.jobs.progress({ jobId: "j7", stage: "GENERATING", batch_id: "b8", lecture_id: "STAT-L08", position: 3, total: 3 }));
+    expect(await screen.findByText("Lezione 8, 3 di 3. Il Word si aggiorna dopo ogni lezione.")).toBeTruthy();
+    // The stages start over with each lesson.
+    expect(app.store.getState().jobs.stages.j7?.map((timing) => timing.stage)).toEqual(["GENERATING"]);
   });
 });
 

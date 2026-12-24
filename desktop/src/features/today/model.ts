@@ -9,7 +9,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { flowView, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
+import { doneInRun, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
@@ -88,6 +88,8 @@ export interface TodayNotes {
   lesson: LessonRef;
   chip: Chip;
   running: boolean;
+  /** The lesson of the same request that is written before it. */
+  after?: LessonRef | null;
   /** When they were added; null while they are being written. */
   updatedAt: Date | null;
   word: CourseWord;
@@ -289,7 +291,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     needs.push({
       ...need,
       id: `notes:${job.jobId}`,
-      lesson: refFromLecture(job.lectureIds?.[0], job.courseCode ?? ""),
+      lesson: refFromLecture(job.stop?.lecture_id ?? lessonsOf(job)[0], job.courseCode ?? ""),
       chip: notesChipOf(job),
       target: activity,
     });
@@ -359,7 +361,14 @@ export function deriveToday(input: TodayInput): TodayModel {
   // Notes being written or just added -----------------------------------------------------------
   const writing = notesJobs
     .filter((job) => job.state === "running")
-    .flatMap((job) => (job.lectureIds ?? []).map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: true, updatedAt: null, word: { path: null, missing: false } })));
+    .flatMap((job) =>
+      (job.lectureIds ?? [])
+        // Of several, the ones that are done are among those just added.
+        .filter((id) => {
+          const lesson = lessonByLecture.get(id);
+          return !lesson || !doneInRun(job, lesson);
+        })
+        .map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), after: job.chain && job.chain.lectureId !== id ? refFromLecture(job.chain.lectureId, "") : null, running: true, updatedAt: null, word: { path: null, missing: false } })));
   // Written from a TXT: older engines never list that lesson, the others at the next reading.
   const listed = new Set((library?.lessons ?? []).map(lectureIdOfLesson));
   const unlisted = [...notesByLecture].flatMap(([id, job]): TodayNotes[] => {

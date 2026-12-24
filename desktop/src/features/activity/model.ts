@@ -8,6 +8,7 @@ import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
 import { audioTrouble, type AudioTrouble } from "../../rpc/lessons";
 import { notesStatusOf, parseLectureId } from "../today/model";
+import { lessonsOf } from "../lesson/generate/model";
 
 export type RowAction = QueueJobAction | "finish";
 
@@ -44,6 +45,10 @@ export interface QueueRow {
 export interface NotesRow {
   jobId: string;
   lessons: ActivityLesson[];
+  /** The lesson a run of several stopped at. */
+  stoppedAt: string | null;
+  /** The lesson being written, of the ones asked for together. */
+  chain: Job["chain"];
   status: string;
   running: boolean;
   startedAt: string;
@@ -212,7 +217,9 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
     .filter((job) => job.kind === "notes" || job.kind === "lesson")
     .map((job) => ({
       jobId: job.jobId,
-      lessons: (job.lectureIds ?? []).map((id) => lessonOf(id, job.courseCode, id)),
+      lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
+      stoppedAt: job.stop?.lecture_id ?? null,
+      chain: job.state === "running" ? (job.chain ?? null) : null,
       status: notesStatusOf(job),
       running: job.state === "running",
       startedAt: job.startedAt,

@@ -9,6 +9,7 @@ import { startSync } from "../../../state";
 import {
   ANSWER_STATUSES,
   flowView,
+  halfWritten,
   jobDetails,
   latestNotesJob,
   missingTranscripts,
@@ -24,6 +25,7 @@ import {
   sourceChecklist,
   stageTimeline,
   warningsOf,
+  writtenBy,
   DEFAULT_OPTIONS,
   type Outcome,
 } from "./model";
@@ -200,7 +202,7 @@ describe("going on", () => {
 describe("a run that stopped in the saved work of one of its lessons", () => {
   const asked = { course: "STAT", lessons: "5,6,7", quality: "standard" };
   const scope = { requested_lectures: ["STAT-L05", "STAT-L06", "STAT-L07"], already_in_word: ["STAT-L05"] };
-  const stop = { code: "word_failed", next: "resume", cost: "free", batch_id: "b3", lectures: ["STAT-L06"] };
+  const stop = { code: "word_failed", next: "resume", cost: "free", batch_id: "b3", lecture_id: "STAT-L06", lectures: ["STAT-L06"], written: ["STAT-L07"], requests: 0 };
   const job = ended("FAILED", { status: "FAILED", batch_id: "b3", stop, ...scope }, { params: asked, stop });
 
   it("speaks for that lesson only: resuming it would do nothing for the others", () => {
@@ -211,9 +213,71 @@ describe("a run that stopped in the saved work of one of its lessons", () => {
   });
 
   it("writes again what is left, never what the Word had already", () => {
-    expect(rewriteParams(job, [job])).toEqual({ ...asked, lessons: "6,7", regenerate: true });
-    const delivered = ended("FAILED", { status: "FAILED", batch_id: "b4", ...scope, saved_work: [{ batch_id: "b3", lectures: ["STAT-L06"] }] }, { params: asked, stop: { ...stop, batch_id: "b4", lectures: ["STAT-L07"] } });
-    expect(rewriteParams(delivered, [delivered])).toEqual({ ...asked, lessons: "7", regenerate: true });
+    expect(rewriteParams(job, [job])).toEqual({ ...asked, lessons: "6", regenerate: true });
+  });
+});
+
+describe("three lessons asked for together", () => {
+  const all = ["STAT-L05", "STAT-L06", "STAT-L07"];
+  const asked = { course: "STAT", lessons: "5,6,7", quality: "approfondito", instructions: "Esempi svolti" };
+  /** The run that stopped at the lesson of this position, with those before it written. */
+  const stoppedAt = (index: number, change: Record<string, unknown> = {}, data: Record<string, unknown> = {}, params: Record<string, unknown> = asked) => {
+    const left = all.slice(index);
+    const stop = { code: "offline", next: "resume", cost: left.length > 1 ? "several_requests" : "one_request", requests: left.length, message: "Il motore spiega.", batch_id: `b${index + 5}`, lecture_id: all[index], lectures: left, written: all.slice(0, index), ...change };
+    return ended("FAILED", { status: "FAILED", batch_id: stop.batch_id, requested_lectures: all, lectures: all, already_in_word: [], stop, ...data }, { params, stop });
+  };
+  const positions = [
+    [0, "5,6,7", "STAT-L05"],
+    [1, "6,7", "STAT-L06"],
+    [2, "7", "STAT-L07"],
+  ] as const;
+
+  it.each(positions)("stopped at position %i: only the lessons that are missing are paid again", (index, left) => {
+    const job = stoppedAt(index);
+    expect(rewriteParams(job, [job])).toEqual({ ...asked, lessons: left, regenerate: true });
+    expect(resumeParams(job)).toEqual({ course: "STAT", lessons: left, resume: `b${index + 5}` });
+    expect(all.filter((id) => latestNotesJob([job], id))).toEqual(all.slice(index));
+  });
+
+  it.each(positions)("stopped at position %i by a lesson that came out short: that one only is short", (index, left, at) => {
+    const job = stoppedAt(index, { code: "lesson_incomplete", next: "regenerate" }, { status: "INCOMPLETE_ANSWER" });
+    expect(halfWritten(job)).toEqual([at]);
+    expect(rewriteParams(job, [job])?.lessons).toBe(left);
+    const outcome = outcomeOf(job);
+    expect(outcome).toMatchObject({ kind: "partOnly", fix: "rewrite", cost: "rewrite", place: { at: index + 5, requests: 3 - index } });
+    // Going on without writing it again makes sense only when others wait.
+    expect(outcome?.others.includes("resume")).toBe(index < 2);
+  });
+
+  it("always asks before going on, and says how many requests it takes", () => {
+    const outcome = outcomeOf(stoppedAt(1));
+    expect(outcome).toMatchObject({ kind: "offline", fix: "resume", cost: "request", place: { written: [5], at: 6, requests: 2, toApprove: false } });
+    expect(mayCost(outcome as Outcome)).toBe(true);
+    expect(outcomeOf(stoppedAt(1, { code: "already_running", next: "wait", cost: "free", requests: 0 }))?.place?.requests).toBeNull();
+  });
+
+  it("keeps the choices of the first run however many times it was resumed", () => {
+    const first = { ...stoppedAt(0), jobId: "first" };
+    const second = { ...stoppedAt(1, {}, {}, { course: "STAT", lessons: "5,6,7", resume: "b5" }), jobId: "second" };
+    const third = { ...stoppedAt(2, {}, {}, { course: "STAT", lessons: "6,7", resume: "b6" }), jobId: "third" };
+    expect(rewriteParams(third, [third, second, first])).toEqual({ ...asked, lessons: "7", regenerate: true });
+    expect(rewriteParams(third, [third])).toEqual({ course: "STAT", lessons: "7", regenerate: true });
+  });
+
+  it("offers the ones already written for approval, although it stopped after them", () => {
+    const job = stoppedAt(1, {}, { publication: { status: "AWAITING_APPROVAL", candidate: "/srv/c.docx" } });
+    expect(outcomeOf(job)).toMatchObject({ others: ["openPreview"], place: { written: [5], toApprove: true } });
+    expect(latestNotesJob([job], "STAT-L05")?.jobId).toBe("j1");
+  });
+
+  it("goes on without a lesson that has no text yet, and says so among the points", () => {
+    const row = { lecture_id: "STAT-L06", code: "NO_TRANSCRIPT", reason: "Manca la trascrizione." };
+    const data = { requested_lectures: all, lectures: ["STAT-L05", "STAT-L07"], batch_id: "b", lessons_needing_preparation: [row], warnings: [{ lecture_id: "STAT-L06", code: "not_ready", reason: "Manca la trascrizione." }] };
+    const done = ended("COMPLETED", { status: "COMPLETED_WITH_WARNINGS", ...data }, { params: asked });
+    expect(outcomeOf(done)).toMatchObject({ kind: "warnings", others: expect.arrayContaining(["openLesson"]) as unknown });
+    expect(writtenBy(done)).toEqual(["STAT-L05", "STAT-L07"]);
+    expect(latestNotesJob([done], "STAT-L06")).toBeNull();
+    expect(outcomeOf(ended("FAILED", { ...data, status: "NEEDS_TRANSCRIPT", lectures: [] }, { params: asked }))?.kind).toBe("needsTranscript");
   });
 });
 

@@ -10,7 +10,7 @@ import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesso
 import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
 import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
-import { broughtNotes, justEnded, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
+import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -147,7 +147,7 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   // The transcript a run was missing has come since, or the one to use was chosen: its answer is old.
   const answered = (outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
   const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
-  const job = undone || answered || newerWord ? null : latest;
+  const job = undone || answered || newerWord || (latest && doneInRun(latest, lesson)) ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
   const word = published?.inWord ? { path: published.word, missing: published.word === null, restorable: published.word === null && lesson.can_restore_word === true } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
   // One run, several lessons: how far the notes go is said of each.

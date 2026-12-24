@@ -51,6 +51,24 @@ export function halvesWords(t: Messages, lang: Lang, halves: readonly Half[], co
   return { headline: o.partWritten(named(halves)), detail: `${halves.every((half) => half.kept) ? o.partKept : o.partInWord} ${o.wholeCosts}` };
 }
 
+/** One line for a run of several lessons: what is done, where it stopped, what is left and how many requests that takes. */
+export function placeWords(t: Messages, { place }: Outcome, missing: readonly number[], inWord: (lessonNumber: number) => boolean): string | null {
+  if (!place) return null;
+  const o = t.lesson.outcome;
+  const label = (numbers: readonly number[]) => t.lesson.lessonsLabel(numbers);
+  const there = place.written.filter(inWord);
+  const others = place.written.filter((number) => !there.includes(number));
+  return [
+    // What is in the Word now is the library's to say: a lesson the student edited may be in one of its own.
+    there.length > 0 && o.placeInWord(label(there)),
+    others.length > 0 && (place.toApprove ? o.placeToApprove : o.placeWritten)(label(others)),
+    place.at !== null && o.placeAt(label([place.at])),
+    missing.length > 0 && o.placeLeft(label(missing), place.requests),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 const isStop = (t: Messages, kind: OutcomeKind): kind is StopKind => kind in t.lesson.outcome.stops;
 
 export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assistant, lessons, count, points = 0, separate = false, leftOut = null }: OutcomeSubject): OutcomeWords {
@@ -69,8 +87,10 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
       const back = new Date(outcome.retryAt);
       return { headline: `${o.stops.quota(assistant)} ${o.quotaBack(`${format.dayShort(back)}, ${format.time(back)}`)}`, detail: cost && o.cost[cost] };
     }
+    if (kind === "partOnly" && outcome.halves) return halvesWords(t, lang, outcome.halves, count);
     const say: (assistant: string) => string = o.stops[kind];
-    return { headline: (kind === "needsReview" && message) || say(assistant), detail: cost && o.cost[cost] };
+    // With several lessons the line below has how many requests they take.
+    return { headline: (kind === "needsReview" && message) || say(assistant), detail: cost && !(outcome.place && (outcome.place.requests ?? 0) > 1) ? o.cost[cost] : null };
   }
   switch (kind) {
     case "completed":

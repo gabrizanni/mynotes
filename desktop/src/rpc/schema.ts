@@ -385,7 +385,8 @@ const notesScope = {
   warnings: z.array(z.unknown()).nullable().optional(),
   /** Left out too, though a file of theirs may say something else. `change`: unsure (no text to compare) · unreadable. */
   not_compared: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional(),
-  saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool })).nullable().optional(),
+  /** `outdated`: written before the files of the lesson changed; paid for, so they go in the Word as they are. */
+  saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool, outdated: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional() })).nullable().optional(),
   /** Lessons whose notes stop before the end of the lesson. `kept`: the course Word still has the fuller version of before. */
   incomplete: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, next: optStr, cost: optStr, kept: optBool })).nullable().optional(),
 };
@@ -414,6 +415,8 @@ export const notesPlanSchema = z.looseObject({
   ...notesScope,
   /** What would write them: the saved settings, or those of the batch that is resumed. */
   requested_model: z.looseObject({ provider: str, model: str, effort: optStr }).nullable().optional(),
+  /** How many times the run would call the agent: once for each lesson. An older engine does not say. */
+  requests: optNum,
 });
 
 /** `{exitCode, data}` of the command a job ran (`job.finished.result`, `Job.result`). */
@@ -450,7 +453,9 @@ export const jobListSchema = z.looseObject({ jobs: z.array(jobRecordSchema) });
  * Why a notes run stopped and what going on takes, in the engine's words (notes_outcome.py): `next` is
  * resume · regenerate · wait, `cost` is free · one_request. A code nobody knows keeps its `message`.
  */
-export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional(), can_restore: optBool, retry_at: optStr });
+export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional(), can_restore: optBool, retry_at: optStr,
+  /** Of a request for several lessons: where it stopped, what it had already written, and what `next` costs for all of `lectures`. */
+  lecture_id: optStr, written: z.array(str).nullable().optional(), requests: optNum });
 
 /**
  * The app's view of a job, built from a record or the notifications by `toJob` (rpc/jobs.ts):
@@ -468,6 +473,8 @@ export const jobSchema = z.looseObject({
   startedAt: str,
   finishedAt: optStr,
   stageStartedAt: optStr,
+  /** The lesson being written now, of the ones asked for together. */
+  chain: z.object({ lectureId: str, position: z.number(), total: z.number() }).nullable().optional(),
   courseCode: optStr,
   lectureIds: z.array(str).optional(),
   batchId: optStr,
@@ -1150,7 +1157,7 @@ export const notifications = {
   "provider.authChanged": z.looseObject({ provider: str, jobId: optStr, status: providerStatusSchema }),
   "job.started": z.looseObject({ jobId: str, method: str, params: z.record(str, z.unknown()).nullable().optional(), pid: optNum }),
   /** One stderr JSON line with a `stage` (notes, lesson process), or the ASR status for transcription. */
-  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr, batch_id: optStr }),
+  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr, batch_id: optStr, lecture_id: optStr, position: optNum, total: optNum }),
   "job.output": z.looseObject({ jobId: str, stream: str, text: str }),
   "job.finished": z.looseObject({
     jobId: str,

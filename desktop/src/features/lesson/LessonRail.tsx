@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { RestoreWordButton } from "../courses/RestoreWord";
-import { flowView, jobLessonNumbers, stageTimeline } from "./generate/model";
+import { flowView, jobLessonNumbers, lessonsOf, stageTimeline } from "./generate/model";
 import { halvesWords, outcomeWords } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
 import type { LessonDetail } from "./model";
@@ -62,7 +62,9 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
   if (view.view === "running") {
     const timeline = stageTimeline(view.job, history, now);
     const label = t.lesson.generate.stages[timeline.current as keyof typeof t.lesson.generate.stages] ?? t.lesson.generate.stages.CHECKING;
-    notesBody = r.running(label, format.clock(timeline.totalSeconds));
+    const { chain } = view.job;
+    // Its turn comes after another lesson of the same request.
+    notesBody = chain && chain.lectureId !== lesson.lectureId ? t.today.notes.waiting(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [chain.lectureId] }))) : r.running(label, format.clock(timeline.totalSeconds));
     action = (
       <Button variant="soft" fullWidth onClick={() => onShowJob(view.job)}>
         {r.showProgress}
@@ -91,7 +93,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     } else if (blocked && kind !== "awaitingApproval") {
       notesBody = r.confirmFirst;
     } else {
-      const numbers = jobLessonNumbers(view.job);
+      const numbers = jobLessonNumbers({ lectureIds: lessonsOf(view.job) });
       const words = outcomeWords(t, lang, view.outcome, { assistant, lessons: t.lesson.lessonsLabel(numbers), count: numbers.length });
       notesBody = kind === "partial" && words.detail ? words.detail : words.headline;
       // Without a transcript the page itself has what to do: transcribing, or adding a file.

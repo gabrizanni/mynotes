@@ -5,7 +5,7 @@
  */
 import type { Job, MethodParams, NotificationParams, WordRestore } from "../../rpc";
 import { RpcCode, RpcError } from "../../rpc/errors";
-import { finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
+import { chainOf, finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
 import { refusalOf } from "../../rpc/outcome";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt, fail, succeed, type ActionResult } from "../result";
@@ -67,11 +67,13 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         const job = state.byId[event.jobId];
         if (!job) return {};
         const at = isoTime(event.at) ?? new Date().toISOString();
-        const history = state.stages[event.jobId] ?? [];
+        const chain = chainOf(event) ?? job.chain ?? null;
+        // Each lesson goes through the same stages: those of the one before are over.
+        const history = chain && job.chain && chain.lectureId !== job.chain.lectureId ? [] : (state.stages[event.jobId] ?? []);
         const last = history[history.length - 1];
         const timings = last?.stage === event.stage ? history : [...closeLast(history, at), { stage: event.stage, startedAt: at, finishedAt: null }];
         return {
-          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at, ...(event.batch_id ? { batchId: event.batch_id } : {}) } },
+          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at, chain, ...(event.batch_id ? { batchId: event.batch_id } : {}) } },
           stages: { ...state.stages, [job.jobId]: timings },
         };
       });

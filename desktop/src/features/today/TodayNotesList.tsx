@@ -19,6 +19,7 @@ export function TodayNotesList({ items, now }: { items: readonly TodayNotes[]; n
   if (items.length === 0) return null;
 
   const describe = (item: TodayNotes): string => {
+    if (item.running && item.after) return n.waiting(lessonLabel(t, item.after));
     if (item.running) return item.chip.kind === "transcription" ? n.transcribing : n.writing;
     return item.updatedAt && !item.word.missing ? n.added(format.relative(item.updatedAt, now)) : item.word.restorable ? t.courses.notes.wordRestorable : t.courses.notes.wordMissing;
   };
