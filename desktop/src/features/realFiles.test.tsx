@@ -244,7 +244,7 @@ describe("Import transcripts", () => {
     expect(toasts()).toEqual(["1 file imported."]);
     expect(screen.queryByText("STAT_L09.txt")).toBeNull();
     const before = sent("library.importTranscript").length;
-    await user.click(row("STAT_L06 bis.txt").getByRole("button", { name: "Use this text" }));
+    await user.click(row("STAT_L06 bis.txt").getByRole("button", { name: "Use this text STAT_L06 bis.txt" }));
     await waitFor(() => expect(screen.queryByText("STAT_L06 bis.txt")).toBeNull());
     expect(sent("library.importTranscript").slice(before)).toEqual([{ path: "/srv/in/STAT_L06 bis.txt", course: "STAT", lesson: 6, replace: true }]);
     expect(screen.getByText("MICRO_L04 bis.txt")).toBeTruthy();

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Banner, Button, Dialog, Select } from "../../components";
 import { useI18n } from "../../i18n";
@@ -37,6 +37,7 @@ export function LessonAudio({ lesson, registryId, onClose }: LessonAudioProps) {
   const { busy, failed, run, forget } = useChange(a.error);
   const [step, setStep] = useState<Step>({ kind: "list" });
   const [adding, setAdding] = useState("");
+  const rowId = useId();
   const row = registryLesson(registryId, library);
   const recordings = row ? recordingsOf(row, library) : [];
   const gone = (row?.recording_ids ?? []).filter((id) => !recordings.some((recording) => recording.id === id));
@@ -128,20 +129,23 @@ export function LessonAudio({ lesson, registryId, onClose }: LessonAudioProps) {
             return (
               <li key={recording.id} className={styles.fileRow}>
                 <span className={styles.fileRowText}>
-                  <span className={styles.fileName}>{recordingFile(recording)}</span>
+                  <span id={`${rowId}${recording.id}`} className={styles.fileName}>
+                    {recordingFile(recording)}
+                  </span>
                   <span className={styles.muted}>{[...facts(recording), state].filter(Boolean).join(" · ")}</span>
                 </span>
                 <span className={styles.fileRowActions}>
                   <Button
                     variant={out || aside ? "soft" : "ghost"}
                     size="sm"
+                    about={`${rowId}${recording.id}`}
                     loading={busy === recording.id}
                     disabled={busy !== null}
                     onClick={() => void run(recording.id, () => actions.library.leaveOut(recording.id, !(out || aside)), () => (out || aside ? a.takenBack : a.leftOut)(recordingFile(recording)))}
                   >
                     {out || aside ? a.takeBack : a.leaveOut}
                   </Button>
-                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => go({ kind: "move", recording, target: "" })}>
+                  <Button variant="ghost" size="sm" about={`${rowId}${recording.id}`} disabled={busy !== null} onClick={() => go({ kind: "move", recording, target: "" })}>
                     {f.move}
                   </Button>
                 </span>
