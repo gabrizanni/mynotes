@@ -211,3 +211,54 @@ def test_arabic_and_hebrew_are_read_from_the_right():
     assert all(run.find(qn('w:rPr')).find(qn('w:rtl')) is not None for run in arabic.iter(qn('w:r')))
     assert next(arabic.iter(qn('w:bCs')), None) is not None
     assert [cell.paragraphs[0]._p.pPr.find(qn('w:bidi')) is not None for cell in document.tables[0].rows[0].cells] == [True, False]
+
+
+SPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+RELATED = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
+
+
+def small_word(path, *, name='document.xml', kind='document.main+xml', space=SPACE, related=RELATED, numbering=None):
+    """The least a program can write: no styles, no lists, not even the page."""
+    parts = {f'word/{name}': (kind, f'<w:document xmlns:w="{space}"><w:body><w:p><w:r><w:t>MIO</w:t></w:r></w:p></w:body></w:document>')}
+    links = ''
+    if numbering:  # A bullet of LibreOffice: it has a sign, not a font.
+        parts['word/numbering.xml'] = ('numbering+xml', f'<w:numbering xmlns:w="{space}">{numbering}</w:numbering>')
+        parts['word/styles.xml'] = ('styles+xml', f'<w:styles xmlns:w="{space}"><w:style w:type="paragraph" w:styleId="B"><w:name w:val="List Bullet"/>'
+                                    '<w:pPr><w:numPr><w:numId w:val="7"/></w:numPr></w:pPr></w:style></w:styles>')
+        links = ''.join(f'<Relationship Id="r{part}" Type="{related}/{part}" Target="{part}.xml"/>' for part in ('numbering', 'styles'))
+    package = 'http://schemas.openxmlformats.org/package/2006/'
+    with zipfile.ZipFile(path, 'w') as archive:
+        archive.writestr('[Content_Types].xml', f'<Types xmlns="{package}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                         + ''.join(f'<Override PartName="/{part}" ContentType="{WORD}{kind}"/>' for part, (kind, _) in parts.items()) + '</Types>')
+        archive.writestr('_rels/.rels', f'<Relationships xmlns="{package}relationships"><Relationship Id="r1" Type="{related}/officeDocument" Target="word/{name}"/></Relationships>')
+        archive.writestr(f'word/_rels/{name}.rels', f'<Relationships xmlns="{package}relationships">{links}</Relationships>')
+        for part, (_, content) in parts.items():
+            archive.writestr(part, content)
+
+
+BULLET = '<w:abstractNum w:abstractNumId="1">{}</w:abstractNum><w:num w:numId="7"><w:abstractNumId w:val="1"/></w:num>'
+STRICT = {'space': 'http://purl.oclc.org/ooxml/wordprocessingml/main', 'related': 'http://purl.oclc.org/ooxml/officeDocument/relationships'}
+
+
+@pytest.mark.parametrize('made,written', [
+    ({}, True), ({'name': 'document2.xml'}, True), ({'numbering': BULLET.format('')}, True),
+    ({'numbering': BULLET.format('<w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="-"/></w:lvl>')}, True),
+    ({'kind': 'template.main+xml'}, False), (STRICT, False),
+], ids=['no lists', 'Word online', 'a list without levels', 'a bullet without a font', 'a template', 'Strict Open XML'])
+def test_the_course_word_can_be_one_the_student_made(tmp_path, monkeypatch, made, written):
+    student = Student(tmp_path, monkeypatch)
+    code = student.course()
+    student.import_audio(student.audio('1.wav', 11), code, 1)
+    settings = student.workspace.configuration_store().load()
+    settings['courses'][0]['files']['handout'] = str(tmp_path / 'Appunti miei.docx')
+    student.workspace.configuration_store().save(settings)
+    small_word(tmp_path / 'Appunti miei.docx', **made)
+    before = (tmp_path / 'Appunti miei.docx').read_bytes()
+    done = student.process(code, 1).data['notes']
+    if written:
+        assert done['status'] in DONE and {'MIO', f'MYNOTES START {code}-L01'} <= {row.text for row in Document(tmp_path / 'Appunti miei.docx').paragraphs}
+        assert student.lesson(code, 1)['in_course_word']
+    else:  # Never replaced, and the notes are in the Word of the lesson.
+        assert done['stop']['code'] == 'course_word_unreadable' and (tmp_path / 'Appunti miei.docx').read_bytes() == before
+        assert done['delivery']['files'] and any('salvalo di nuovo' in row['reason'] for row in done['warnings'])

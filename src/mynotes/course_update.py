@@ -418,8 +418,12 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     # `rebuild` is the student's explicit choice to make a lost Word again: see course_restore.
     target, expected = (pub._target(course, workspace), None) if rebuild else course_word(workspace, code)
     baseline_hash = file_sha256(target) if target.is_file() else None
-    current = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
-    generated = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
+    def opened():
+        try:
+            return Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
+        except (KeyError, ValueError, etree.LxmlError) as error:  # A template, a file with macros, «Strict Open XML»: Word itself may open it.
+            raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}') from error
+    current, generated = opened(), opened()
     # Existing handouts may predate the shared MyNotes style names. Configure
     # the private generated copy exactly as the ordinary Word builder does.
     pub._configure_document(generated, pub.effective_style(workspace.configuration_store().load(), code))

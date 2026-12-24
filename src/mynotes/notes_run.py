@@ -433,7 +433,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 # Never replaced by an empty one. The lesson has its own Word; resuming adds it once the file is back.
                 result = {'status': 'COURSE_WORD_MISSING', 'lectures': written(), 'reason': str(error), 'published_to_word': False, 'code': error.code,
                           'review_points': [{'code': 'course_word_missing', 'reason': 'Il Word del corso non si apre. Gli appunti sono nel Word della lezione: '
-                                             'aggiusta il file e premi Riprendi, oppure spostalo e ripristina il Word del corso.'
+                                             'aggiusta il file (se Word lo apre, salvalo di nuovo come «Documento di Word») e premi Riprendi, '
+                                             'oppure spostalo e ripristina il Word del corso.'
                                              if error.code == 'course_word_unreadable' else f'{absent} Gli appunti sono nel Word della lezione: quando torna, premi Riprendi.'
                                              if (absent := missing_course_place(workspace, code)) else
                                              'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '

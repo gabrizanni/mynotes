@@ -27,8 +27,10 @@ from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.parts.numbering import NumberingPart
 from docx.shared import Cm, Inches, Pt, RGBColor
 
 from .configuration import effective_style
@@ -978,7 +980,7 @@ def _read_from_the_right(node: Any) -> None:
 
 def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, page_break_before: bool = False, language: str = "en", recap_language: str = "it") -> None:
     lecture_id = notes["lecture_id"]
-    before = len(document._body._element) - (document._body._element[-1].tag == qn("w:sectPr"))
+    before = len(document._body._element) - len(document._body._element.findall(qn("w:sectPr")))
     _marker(document, f"MYNOTES START {lecture_id}", page_break_before=page_break_before)
     italian = language.lower().startswith("it")
     _heading(document, _lesson_heading(lecture_id, str(notes["title"]), italian=italian), 2)
@@ -1027,6 +1029,14 @@ def _profile_color(value: str, fallback: str) -> RGBColor:
         return RGBColor.from_string(fallback)
 
 
+def _numbering(document: Document) -> Any:
+    """The numbering definitions. A Word of LibreOffice, Pages or TextEdit without a list has none, and python-docx cannot add them."""
+    if not any(rel.reltype == RT.NUMBERING for rel in document.part.rels.values()):
+        part = NumberingPart(document.part.package.next_partname("/word/numbering%d.xml"), CT.WML_NUMBERING, OxmlElement("w:numbering"), document.part.package)
+        document.part.relate_to(part, RT.NUMBERING)
+    return document.part.numbering_part.element
+
+
 def _ensure_template_styles(document: Document) -> None:
     """Import absent base styles/numbering into a candidate, never its original.
 
@@ -1047,7 +1057,7 @@ def _ensure_template_styles(document: Document) -> None:
             while identifier in style_ids: identifier = "MyNotesBase" + identifier
             style_ids.add(identifier);mapping[style.style_id] = identifier
             missing.append(style)
-    numbering = document.part.numbering_part.element
+    numbering = _numbering(document)
     source_numbering = template.part.numbering_part.element
     num_map = {}; abstract_map = {}
     def number(old_id):
@@ -1071,10 +1081,14 @@ def _ensure_template_styles(document: Document) -> None:
             if ref is not None:ref.set(qn('w:val'),mapping.get(ref.get(qn('w:val')),ref.get(qn('w:val'))))
         for ref in element.iter(qn('w:numId')):ref.set(qn('w:val'),number(ref.get(qn('w:val'))))
         document.styles.element.append(element)
+    def drawn(num_id):
+        """This list exists and says how its first level looks."""
+        abstract = next((n.find(qn('w:abstractNumId')).get(qn('w:val')) for n in numbering if n.tag==qn('w:num') and n.get(qn('w:numId'))==num_id), None)
+        return any(a.find(qn('w:lvl')+'/'+qn('w:lvlText')) is not None for a in numbering if a.tag==qn('w:abstractNum') and a.get(qn('w:abstractNumId'))==abstract)
     for name in ('List Number','List Bullet'):
         style=document.styles[name];ppr=style.element.get_or_add_pPr();numpr=ppr.find(qn('w:numPr'))
         identifier=numpr.find(qn('w:numId')) if numpr is not None else None
-        if identifier is None or not any(n.tag==qn('w:num') and n.get(qn('w:numId'))==identifier.get(qn('w:val')) for n in numbering):
+        if identifier is None or not drawn(identifier.get(qn('w:val'))):
             source=deepcopy(template.styles[name].element.pPr.numPr)
             source.numId.val=int(number(str(source.numId.val)))
             if numpr is not None:ppr.remove(numpr)
@@ -1154,7 +1168,12 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
             abstract = next(item for item in numbering if item.tag == qn("w:abstractNum") and item.get(qn("w:abstractNumId")) == abstract_id)
             level = abstract.find(qn("w:lvl"))
             level.find(qn("w:lvlText")).set(qn("w:val"), "•")
-            fonts = level.find(qn("w:rPr")).find(qn("w:rFonts"))
+            look = level.find(qn("w:rPr"))
+            if look is None:
+                look = OxmlElement("w:rPr"); level.append(look)
+            fonts = look.find(qn("w:rFonts"))
+            if fonts is None:
+                fonts = OxmlElement("w:rFonts"); look.insert(0, fonts)
             fonts.set(qn("w:ascii"), body_font)
             fonts.set(qn("w:hAnsi"), body_font)
     caption = named_style("MyNotes Caption", "Caption")
@@ -1596,8 +1615,9 @@ def _validate_comment_links(archive, document_xml):
 
 def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected_formula: bool,
                     expected_tables: list[list[list[str]]] | None = None) -> dict[str, Any]:
+    from .note_files import main_part
     with zipfile.ZipFile(path) as archive:
-        document_xml = archive.read("word/document.xml")
+        document_xml = archive.read(main_part(archive))
         _validate_comment_links(archive,document_xml)
         media = [name for name in archive.namelist() if name.startswith("word/media/")]
     document = Document(path)
