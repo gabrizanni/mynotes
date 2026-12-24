@@ -74,7 +74,7 @@ function LessonBlock({ placement, fmt, open, onOpen }: BlockProps) {
         aria-label={lessonSummary(t, fmt, lesson)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={shared ? lesson.courseName : undefined}
+        title={lessonSummary(t, fmt, lesson)}
         data-event={lesson.eventId}
         onClick={(event) => onOpen(lesson, event.currentTarget)}
       >

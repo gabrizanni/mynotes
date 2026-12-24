@@ -374,6 +374,19 @@
   .blockTimeEnd {
     display: none;
   }
+
+  /* Nor does a name: one line that ends in an ellipsis, not a word broken in two. All of it is in the tooltip,
+     in the popover and in the accessible name. */
+  .blockTitle {
+    display: block;
+    max-height: none;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .blockWord {
+    display: inline;
+  }
 }
 
 /* Beside the assistant in a small window: that it was edited is said by the popover. */
