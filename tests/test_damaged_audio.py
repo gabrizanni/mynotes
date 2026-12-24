@@ -72,7 +72,8 @@ def test_a_damaged_file_already_in_the_folder_is_said_once_and_plainly(setup, m4
     assert 'Invalid data' in logs  # The technical detail is kept for whoever has to look into it.
 
 
-def test_an_empty_file_says_that_waiting_is_useless(setup, tmp_path):
+def test_an_empty_file_says_that_waiting_is_useless(setup, tmp_path, monkeypatch):
+    monkeypatch.setattr(ingestion, 'SETTLE_SECONDS', .8)
     ws, folder, _ = setup
     with pytest.raises(ValueError, match='Aspettare non serve'):
         sources.import_audio(ws, [str(saved(tmp_path / 'Phone', b''))])

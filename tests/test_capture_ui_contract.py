@@ -2,6 +2,7 @@
 import json,os,shutil,subprocess,sys
 from pathlib import Path
 import pytest
+from swift_modules import module_cache
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS compiler required')
 
 def test_native_filters_history_and_missing_job_never_enqueue(tmp_path):
@@ -27,7 +28,7 @@ precondition(f.recordings[0].arguments(for:"unknown",parallel:2)==nil)
 print("PASS")
 ''')
     source=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup/CaptureDashboard.swift';binary=tmp_path/'checks'
-    built=subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'cache'),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    built=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(source),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert built.returncode==0,built.stderr
     run=subprocess.run([str(binary),str(fixture)],capture_output=True,text=True)
     assert run.returncode==0,run.stderr
@@ -81,7 +82,7 @@ print(json.dumps(out))
 }
 ''')
     source=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup';binary=tmp_path/'bulk-test'
-    built=subprocess.run(['swiftc','-parse-as-library','-swift-version','5','-target','arm64-apple-macosx14.0','-module-cache-path',str(tmp_path/'cache'),str(source/'CaptureDashboard.swift'),str(source/'WorkspaceModels.swift'),str(source/'CaptureModel.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    built=subprocess.run(['swiftc','-parse-as-library','-swift-version','5','-target','arm64-apple-macosx14.0','-module-cache-path',module_cache(),str(source/'CaptureDashboard.swift'),str(source/'WorkspaceModels.swift'),str(source/'CaptureModel.swift'),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert built.returncode==0,built.stderr
     env={**os.environ,'MYNOTES_PREFIX':str(prefix),'MYNOTES_WORKSPACE':str(tmp_path/'workspace'),'MYNOTES_HOME':str(tmp_path/'home'),'UI_TEST_ROOT':str(tmp_path), 'UI_FAIL_FIRST':'1' if fail_first else '0'}
     env.pop('MYNOTES_CAPTURE_PREVIEW',None)

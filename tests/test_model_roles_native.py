@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from mynotes.preferences import model_preferences, save_model_preferences, save_preferences
 from mynotes.workspace import Workspace
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS Swift required')
 
@@ -21,7 +22,7 @@ print(String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
 ''')
     sources=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup'
     binary=tmp_path/'payload'
-    subprocess.run(['swiftc','-module-cache-path',str(tmp_path/'cache'),str(sources/'ModelChoices.swift'),str(sources/'ModelRoles.swift'),str(driver),'-o',str(binary)],check=True,capture_output=True,text=True)
+    subprocess.run(['swiftc','-module-cache-path',module_cache(),str(sources/'ModelChoices.swift'),str(sources/'ModelRoles.swift'),str(driver),'-o',str(binary)],check=True,capture_output=True,text=True)
     payload=json.loads(subprocess.check_output([str(binary)],text=True))
     assert payload['overrides']['chat'] is None
     assert payload['overrides']['notes']==dict(provider='agy',model='',effort='')
@@ -73,7 +74,7 @@ struct ChatTerminal {
 ''')
     binary=tmp_path/'settings-bridge'
     paths=[p for p in sources.glob('*.swift') if p.name not in {'App.swift','ChatTerminal.swift'}]
-    compiled=subprocess.run(['swiftc','-parse-as-library','-module-cache-path',str(tmp_path/'cache'),*[str(p) for p in paths],str(app),str(stub),str(driver),'-o',str(binary)],capture_output=True,text=True)
+    compiled=subprocess.run(['swiftc','-parse-as-library','-module-cache-path',module_cache(),*[str(p) for p in paths],str(app),str(stub),str(driver),'-o',str(binary)],capture_output=True,text=True)
     assert compiled.returncode==0,compiled.stderr[-6000:]
     (tmp_path/'runtime').mkdir()
     environment=dict({key:os.environ[key] for key in ('PATH','TMPDIR','USER') if key in os.environ}, HOME=str(tmp_path), MYNOTES_HOME=str(tmp_path/'runtime'),MYNOTES_WORKSPACE=str(ws.root),MYNOTES_PREFIX=str(prefix),MYNOTES_MODEL_PRESETS=str(root/'src/mynotes/resources/model-presets.json'),ROLE_TEST_CHAT_SCRIPT=str(tmp_path/'chat-script.txt'))
