@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from itertools import count
 from . import file_lock
+import errno
 import hashlib
 import json
 import os
@@ -29,6 +30,18 @@ def root(workspace):
 
 @contextmanager
 def database(workspace, *, readonly=False):
+    """The queue. On a full disk SQLite cannot even read it, and speaks of an input/output error: that is not a damaged file."""
+    try:
+        with _database(workspace, readonly=readonly) as conn:
+            yield conn
+    except sqlite3.OperationalError as error:
+        if re.search('disk', str(error)) and shutil.disk_usage(workspace.root).free < 5_000_000:
+            raise OSError(errno.ENOSPC, 'No space left on device', str(root(workspace))) from error
+        raise
+
+
+@contextmanager
+def _database(workspace, *, readonly):
     path = root(workspace) / "queue.sqlite3"
     if readonly:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)

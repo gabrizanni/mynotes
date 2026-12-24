@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import struct
 import subprocess
 import time
@@ -12,6 +13,7 @@ import pytest
 
 from mynotes import asr, asr_progress, recording_library as library, transcription_queue as queue
 from mynotes.asr_outcome import explain
+from mynotes.refusals import told
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 from test_transcription_stops import POINTS, die
 
@@ -296,6 +298,20 @@ def test_a_status_that_cannot_be_written_never_stops_the_transcription(coda, mon
     queue.run(ws, tick=.001)
     manifest = json.loads(Path(queue.library(ws)[0]['transcript_json']).read_text())
     assert states(ws) == ['COMPLETED'] and not manifest.get('quality_summary')
+
+
+def test_a_full_disk_is_not_a_damaged_file(coda, monkeypatch):
+    """With no space left SQLite cannot even read the queue, and only says "disk I/O error"."""
+    ws, _, _, _ = coda
+
+    def full(*_, **__):
+        raise sqlite3.OperationalError('disk I/O error')
+    monkeypatch.setattr(queue.sqlite3, 'connect', full)
+    monkeypatch.setattr(queue.shutil, 'disk_usage', lambda _: type('Disk', (), {'free': 0}))
+    with pytest.raises(OSError) as error:
+        with queue.database(ws):
+            pass
+    assert told(error.value)[0] == 'DISK_FULL'
 
 
 SLOW = "import time; time.sleep(.3)"
