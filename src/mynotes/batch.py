@@ -1270,6 +1270,7 @@ def _unchanged(plan: dict, *, written=False) -> None:
     prior = {} if written else plan.get('prior_publications', {})
     for lecture, snapshot in {**plan["sources"], **plan.get("context_sources", {}), **prior}.items():
         error = WorkflowError(f"Sources changed during batch generation for {lecture}; prior candidates were preserved")
+        error.code = 'changed_meanwhile'
         originals = changed({**snapshot['sources'], **snapshot['assets']})
         if originals and written:
             degrade(error, 'source_changed', 'Un file della lezione è cambiato durante la scrittura; gli appunti usano la versione '

@@ -260,6 +260,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `lesson_incomplete` | The agent wrote only a part of the lesson, and the course Word already has a more complete version, which stays; result `status` is `INCOMPLETE_ANSWER`. `message` says what is missing and that the part is in the lesson's own Word. See `incomplete` below |
 | `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
+| `changed_meanwhile` | A file of the lesson changed during the job, by a sync or another program. Resuming uses the saved answer |
 | `text_elsewhere` | The text of these notes belongs to another lesson now: `message` says which. Nothing was written in the Word |
 | `word_failed` | The notes are written; the Word could not be built or updated |
 | `course_word_missing` | The course's Word is not where it was. This `stop` also has `can_restore`: with `true`, offer `course.restoreWord` next to `resume`. When its disk is not connected or its cloud is signed out, `message` says that instead and `can_restore` is `false`: nothing was lost |

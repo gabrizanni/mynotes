@@ -7,13 +7,15 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import time
 
 from docx import Document
 import pytest
 
 from mynotes import lesson_registry
 from serve_helpers import Client
-from test_stops_and_resumes import DONE, app, desk, seen  # noqa: F401  (fixtures)
+from test_paid_answer_survives import reword
+from test_stops_and_resumes import DONE, app, desk, seen, still_running  # noqa: F401  (fixtures)
 
 WAIT = {'timeoutSeconds': 60}
 
@@ -132,3 +134,36 @@ def test_a_libreoffice_that_crashes_does_not_hold_the_word_back(desk, app):
     done = job(app, 'notes.run', course='OPS', lessons='1')
     assert done['state'] == 'COMPLETED' and 'OPS-L01 settles' in text(desk) and desk.calls() == 1
     assert 'layout_not_checked' in {row['code'] for row in done['result']['data']['warnings']}
+
+
+def test_the_text_is_replaced_by_hand_while_the_agent_writes(desk, app):
+    """MyNotes itself makes it wait; a sync or another program does not. The answer that was paid for is not lost."""
+    running = writing(desk, app)
+    reword(desk.ws, 'OPS-L01', 'T')
+    (desk.agent / 'finish').touch()
+    stop = app.call('job.wait', {'jobId': running['id'], **WAIT})['stop']
+    assert (stop['code'], stop['next'], stop['cost']) == ('changed_meanwhile', 'resume', 'free')
+    done = job(app, 'notes.run', course='OPS', resume=stop['batch_id'])
+    assert done['state'] == 'COMPLETED' and desk.calls() == 1 and 'OPS-L01 settles' in text(desk)
+    assert 'source_changed' in {row['code'] for row in done['result']['data']['warnings']}
+
+
+def test_the_lid_closes_and_opens_again(desk, app):
+    running = writing(desk, app)
+    asleep = [running['pid'], *still_running(desk)]
+    for signum in (signal.SIGSTOP, signal.SIGCONT):
+        for pid in asleep:
+            os.kill(pid, signum)
+        time.sleep(1.5)
+    (desk.agent / 'finish').touch()
+    assert app.call('job.wait', {'jobId': running['id'], **WAIT})['state'] == 'COMPLETED' and desk.calls() == 1
+
+
+@pytest.mark.parametrize('folder', ['state/desktop-jobs', 'runs/_batches'])
+def test_the_folder_of_the_jobs_is_deleted_during_one(desk, app, folder):
+    running = writing(desk, app)
+    shutil.rmtree(desk.ws.root / folder)
+    (desk.agent / 'finish').touch()
+    app.call('job.wait', {'jobId': running['id'], **WAIT})
+    assert job(app, 'notes.run', course='OPS', lessons='1')['state'] == 'COMPLETED'
+    assert desk.calls() == 1 and 'OPS-L01 settles' in text(desk)
