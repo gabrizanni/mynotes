@@ -72,6 +72,19 @@ def cause(error: BaseException) -> str:
     return next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
 
 
+STATUSES = {'PAUSED_QUOTA': 'quota_exhausted', 'PAUSED_AUTH': 'sign_in_needed', 'PAUSED_NETWORK': 'offline', 'PAUSED_SLEEP': 'computer_slept',
+            'TIMED_OUT': 'agent_timeout', 'INTERRUPTED': 'interrupted', 'FAILED': 'stopped', 'STOPPED': 'stopped', 'NEEDS_REVIEW': 'stopped'}
+
+
+def cause_of_older(job: dict) -> str | None:
+    """The code of a job stopped by a version that saved only its status and the name of the error. None: it did not stop."""
+    code, kind = STATUSES.get(job.get('status')), (job.get('problem') or {})
+    kind = kind.get('kind') if isinstance(kind, dict) else None
+    if code != 'stopped':
+        return code
+    return next((known for kinds, known in KINDS for one in (kinds if isinstance(kinds, tuple) else (kinds,)) if one.__name__ == kind), code)
+
+
 def answer_saved(root: Path, style: dict) -> bool:
     """True when the notes this job asked for were already returned and paid for: finishing it asks the agent nothing."""
     from .batch_recovery import saved_answer

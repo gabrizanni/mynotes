@@ -132,7 +132,7 @@ describe("Import audio", () => {
     expect(within(refused).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
       "broken.m4aIt can't be read, or it's incomplete. Copy it again from where it was recorded.",
       "cloud.m4aIt's still in the cloud. Download it, then try again.",
-      "odd.m4aUn motivo nuovo",
+      "odd.m4aMyNotes can't use this file. Check that it plays, then try again.",
     ]);
     await user.click(screen.getByRole("button", { name: "Import 1 file" }));
     await waitFor(() => expect(sent("library.importAudio")).toEqual([{ items: [{ path: good }] }]));

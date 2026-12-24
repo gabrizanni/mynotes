@@ -126,7 +126,7 @@ describe("course screens", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     gone = true;
     await user.click(screen.getByRole("button", { name: /^Open the copy from/ }));
-    await waitFor(() => expect(toasts().at(-1)).toMatch(/saved copy is missing or damaged/));
+    await waitFor(() => expect(toasts().at(-1)).toMatch(/saved copy isn.t there any more/));
   });
 
   it("leads to the saved copies when the student has edited the Word since", async () => {

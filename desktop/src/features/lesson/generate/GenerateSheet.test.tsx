@@ -732,7 +732,22 @@ describe("what the plan warns of", () => {
     await user.click(await button("Write from scratch…"));
     const dialog = within(await question());
     expect(await dialog.findByText(/Lessons 6 and 7 contain the same lecture/)).toBeTruthy();
-    expect(dialog.getByText(/A file or folder the course remembers can't be found/).textContent).toContain("Una cosa nuova.");
+    // An older engine does not say which file; a code this app does not know has only a sentence in Italian.
+    expect(dialog.getByText(/A file or folder the course remembers can't be found/).textContent).toContain("This needs a closer look.");
+    expect(document.body.textContent).not.toMatch(/Una cosa nuova|Non trovo/);
+  });
+
+  it("names the files in English too, and what is wrong with them", async () => {
+    const row = (code: string, names: string[], why?: string) => ({ lecture_id: "STAT-L07", code, names, ...(why ? { why } : {}), reason: `In italiano: ${names.join(", ")}.` });
+    const files = [row("file_missing", ["slides.pdf"]), row("file_unreadable", ["a.pdf", "b.pdf"], "damaged"), row("file_unreadable", ["c.pdf"], "closed"), row("file_unreadable", ["d.ppt"], "old_format"), row("part_left_out", ["Second half"])];
+    const { user } = await openSheet({ jobs: [stoppedJob(stop("no_answer", "regenerate", "one_request"))], answers: { "notes.plan": planOf({ warnings: files }) } });
+    await user.click(await button("Write from scratch…"));
+    const said = (await within(await question()).findByText(/can't find or open “slides\.pdf”/)).textContent;
+    expect(said).toContain("“a.pdf”, “b.pdf” can't be opened: damaged");
+    expect(said).toContain("doesn't let MyNotes open “c.pdf”");
+    expect(said).toContain("“d.ppt”: this is the old PowerPoint format");
+    expect(said).toContain("“Second half” stays out of the notes");
+    expect(said).not.toContain("italiano");
   });
 
   it("is not said twice when the row of the lesson says it already", async () => {
@@ -826,6 +841,12 @@ describe("a text that may be the student's", () => {
     await openSheet({ jobs: [endedJob(data)], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
     expect(await screen.findByText(/can't tell its text from yours in Lesson 7/)).toBeTruthy();
     expect(screen.queryByText(/Your edits overlap/)).toBeNull();
+  });
+
+  it("says the way out when its hidden marks are gone", async () => {
+    const data = { status: "PERSONAL_CONTENT_CONFLICT", publication: { conflicts: { "STAT-L07": [{ code: "marks" }] } } };
+    await openSheet({ jobs: [endedJob(data)], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findByText(/keep one copy only, or delete it, and ask for the notes again: it's free/)).toBeTruthy();
   });
 });
 

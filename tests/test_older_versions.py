@@ -1,0 +1,107 @@
+"""What 0.4.1 left behind is found, said and finished by this version, without paying for it again.
+
+The jobs are made by the engine of today and then put in the shape 0.4.1 saved: no `stop`, only a status and the name
+of the error.
+"""
+import json
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from mynotes import batch, batch_documents, lesson_registry
+from mynotes.batch_recovery import batch_status
+from mynotes.publication import PublicationError
+from mynotes.recording_library import folder
+from student_helpers import Student
+from test_stops_and_resumes import DONE, desk  # noqa: F401 - the fixture
+
+pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the stand-in agent is a POSIX script')
+
+
+def as_saved_by_041(desk, batch_id, status, kind, phase):
+    path = desk.ws.runs_dir / '_batches' / batch_id / 'notes-run.json'
+    state = batch._read(path)
+    state.pop('stop', None)
+    state.update(status=status, problem={'kind': kind, 'message': 'words of a developer', 'failed_phase': phase, 'saved_content_preserved': True})
+    batch._save(path, state)
+
+
+# what the agent does, where the job stopped, status and error 0.4.1 saved, what is said now, what the app offers, requests in all
+OLDER = [
+    ('write', 'word', 'STOPPED', 'PublicationError', 'BUILDING_WORD', 'word_failed', 'resume', 'free', 1),
+    ('write', 'word', 'FAILED', 'WorkflowError', 'GENERATING', 'stopped', 'resume', 'free', 1),
+    ('quota', 'agent', 'PAUSED_QUOTA', 'ProviderQuotaError', 'GENERATING', 'quota_exhausted', 'resume', 'one_request', 2),
+    ('nothing', 'agent', 'FAILED', 'ProviderError', 'GENERATING', 'agent_error', 'regenerate', 'one_request', 2),
+]
+
+
+@pytest.mark.parametrize('does,where,status,kind,phase,code,offer,cost,calls', OLDER, ids=[f'{row[2]} {row[3]}' for row in OLDER])
+def test_a_job_stopped_by_041_says_why_and_what_going_on_costs(desk, monkeypatch, does, where, status, kind, phase, code, offer, cost, calls):  # noqa: F811
+    desk.does(does, 'write')
+    with monkeypatch.context() as broken:
+        if where == 'word':
+            broken.setattr(batch_documents, 'build_batch_documents', lambda *a, **k: (_ for _ in ()).throw(PublicationError('no renderer')))
+        job = desk.notes([1])['batch_id']
+    as_saved_by_041(desk, job, status, kind, phase)
+    stop = batch_status(desk.ws, job)['stop']
+    assert (stop['code'], stop['next'], stop['cost']) == (code, offer, cost) and 'developer' not in stop['message']
+    final = desk.notes([1], regenerate=True) if offer == 'regenerate' else desk.notes(resume=job)
+    assert final['status'] in DONE and desk.calls() == calls
+    assert batch_status(desk.ws, final['batch_id'])['stop'] is None
+
+
+@pytest.mark.parametrize('before,after,noted', [(4, 9, False), (None, 9, False), (4, 9, True), (4, 9, 'by another lesson')])
+def test_a_lesson_renumbered_by_041_asks_for_a_review_only_when_it_has_notes(tmp_path, monkeypatch, before, after, noted):
+    """0.4.1 marked every lesson with a text that got a number, and then no notes could be asked for it."""
+    student = Student(tmp_path, monkeypatch)
+    course = student.course()
+    recording = student.import_audio(student.audio('Memo.wav', 30), course, 1)
+    assert student.transcribe(recording).status == 'COMPLETED'
+    lesson = student.lesson(course, 1)
+    assert student.edit_lesson(lesson['id'], number=after).status == 'OK'
+    path = lesson_registry.path(student.workspace)
+    saved = json.loads(path.read_text())
+    row = saved['lessons'][lesson['id']]
+    row.update(revision_required=True, review_original=before, aliases=[key for key in row['aliases'] if not key.startswith('lesson:')] + ([f'lesson:{course}-L{before:02d}'] if before else []))
+    path.write_text(json.dumps(saved))
+    if noted:
+        folder = student.workspace.runs_dir / f'{course}-L{before if noted is True else after:02d}'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'lecture_notes.candidate.json').write_text('{}')
+    plan = student.call('notes.plan', course=course, lessons=str(after))
+    if noted:
+        assert json.loads(path.read_text())['lessons'][lesson['id']]['review_course'] == course  # Looked at once.
+        assert plan.detail['code'] == 'LESSON_NEEDS_REVIEW' and student.lesson(course, after)['revision_required']
+        return
+    assert not plan.error and plan.data['requests'] == 1, plan.error
+    assert not student.lesson(course, after)['revision_required']
+    done = student.notes(course, after)
+    assert done.word and len(student.writer.requests) == 1, done.data.get('problem')
+
+
+@pytest.mark.parametrize('audio', ['there', 'deleted'])
+def test_a_lesson_transcribed_by_its_number_in_041_keeps_its_text_without_the_audio(tmp_path, monkeypatch, audio):
+    """0.4.1 left that text only in the private folder: with the audio gone, the lesson was gone from the library too."""
+    student = Student(tmp_path, monkeypatch)
+    course = student.course()
+    store = student.workspace.configuration_store()
+    configuration = store.load()
+    configuration['paths']['recording_dirs'] = [str(student.downloads)]
+    store.save(configuration)
+    source = student.audio(f'{course} L01.wav', 30)
+    done = student.cli('transcribe', f'{course}-L01', '--json')
+    assert done.exit_code == 0, done.stderr
+    saved = student.workspace.runs_dir / f'{course}-L01/asr/transcript.json'
+    os.utime(saved, (1_700_000_000, 1_700_000_000))
+    # Written only by this version.
+    for kept in (folder(student.workspace) / 'Trascrizioni', *(student.workspace.state_dir / name for name in ('recording-library', 'transcription-queue', 'last-good'))):
+        shutil.rmtree(kept, ignore_errors=True)
+    if audio == 'deleted':
+        source.unlink()
+    for _ in range(2):  # Once: never a second copy.
+        lesson = student.lesson(course, 1)
+        assert len(lesson['transcript_ids']) == 1
+        texts = student.call('library.transcripts').data['transcripts']
+        assert [Path(row['path']).name for row in texts] == [f'{course} L01.txt'] and 'VOICE30' in Path(texts[0]['path']).read_text()

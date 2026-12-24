@@ -161,12 +161,12 @@ describe("approving a run of several lessons", () => {
   it("keeps the new notes at hand when they meet the student's edits", async () => {
     const reason = "Una figura scelta per questa lezione non è disponibile e non è stata inserita.";
     const delivery = { files: [6, 7].map((n) => ({ kind: "standalone", lecture_id: `STAT-L0${n}`, path: `~/runs/lesson-${n}.docx` })) };
-    const warned = { ...run, result: { exitCode: 0, data: { ...run.result.data, delivery, warnings: [{ code: "missing_figure", reason, lecture_id: "STAT-L06" }] } } };
+    const warned = { ...run, result: { exitCode: 0, data: { ...run.result.data, delivery, warnings: [{ code: "figure_missing", reason, lecture_id: "STAT-L06" }] } } };
     const answer = { "notes.publish.result": { exitCode: 0, data: { status: "PARTIALLY_PUBLISHED", lecture_id: "STAT-L06", conflicts: { "STAT-L07": [{ current: "mine" }] } } } };
     const { user, toasts } = await open(sheet, "approval", { fixtures: { "job.list@approval": { jobs: [warned] }, ...answer } });
     await user.click(await button("Open preview"));
     await user.click(await button(/^Approve/));
-    expect(await screen.findByText(`Lesson 6: ${reason}`)).toBeTruthy();
+    expect(await screen.findByText("Lesson 6: A figure chosen for this lesson isn't available and was left out.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Open the new notes: Lesson 6" })).toBeNull();
     await user.click(await button("Open the new notes: Lesson 7"));
     await waitFor(() => expect(toasts().at(-1)).toBe("Opening lesson-7.docx…"));

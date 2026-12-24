@@ -16,8 +16,10 @@ if (args is ["-I", "-X", "utf8", "-m", "mynotes.capture_windows", "export", "--w
 }
 
 // Headphones unplugged mid-lesson: the same attempt goes on, and one file holds both halves.
-using (var lab = new Lab())
+// Started by hand it is the same, also while automatic recording is paused.
+foreach (var byHand in new[] { false, true })
 {
+    using var lab = new Lab(byHand: byHand);
     await lab.Tick();
     MicrophoneRecording.Live!.Lose("first half");
     MicrophoneRecording.Missing = true;
@@ -95,11 +97,19 @@ using (var lab = new Lab())
     await lab.Settle();
     Check(lab.Session.Status == "FAILED", "The export failed.");
     await lab.Tick(60);
+    lab.Restart();
     await lab.Tick(60);
-    Check(MicrophoneRecording.Attempts == 1, "A failed export does not restart a lesson that the student stopped.");
+    Check(MicrophoneRecording.Attempts == 1, "A failed export does not restart a lesson that the student stopped, nor does a new recorder.");
     File.Delete(lab.ExportFails);
+    lab.Request("start");
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "The student can start it again.");
+    MicrophoneRecording.Live!.Lose("again");
+    await lab.Tick(1);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is not null, "Started again, it is protected again.");
     await lab.FinishLesson();
-    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "Its audio is recovered when the lesson ends.");
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|again|", "Its audio is all there when the lesson ends.");
 }
 using (var lab = new Lab())
 {
@@ -107,28 +117,33 @@ using (var lab = new Lab())
     MicrophoneRecording.Live!.Write("stopped");
     MicrophoneRecording.Live!.StopError = new COMException("device lost");
     lab.Request("stop");
-    await lab.Tick(1);
+    await lab.Settle();
     await lab.Tick(60);
-    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "INTERRUPTED", "An error while stopping does not restart the lesson.");
-    lab.Request("start");
-    await lab.Tick(1);
-    Check(MicrophoneRecording.Live is not null, "The student can start it again.");
-    MicrophoneRecording.Live!.Lose("again");
-    await lab.Tick(1);
-    await lab.Tick(5);
-    Check(MicrophoneRecording.Live is not null, "Started again, it is protected again.");
+    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "An error while stopping saves the audio and does not restart.");
 }
-using (var lab = new Lab())
+foreach (var byHand in new[] { false, true })
 {
+    using var lab = new Lab(byHand: byHand);
     await lab.Tick();
     MicrophoneRecording.Live!.Lose("before");
     await lab.Tick(1);
     lab.Request("stop");
-    await lab.Tick(1);
+    await lab.Settle();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|", "A stop between two attempts saves what was recorded.");
     await lab.Tick(60);
     Check(MicrophoneRecording.Attempts == 1, "A stop between two attempts is a stop.");
-    await lab.FinishLesson();
-    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before|", "What was recorded before the stop is saved.");
+}
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("stopped");
+    lab.Request("stop");
+    await lab.Tick();
+    Check(lab.Session.Status == "EXPORTING", "The file is not saved yet.");
+    lab.Restart();
+    await lab.Settle();
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "A recorder restarted before the file was saved finishes the job.");
 }
 
 // The recorder is killed: the segments on disk are found and the lesson goes on in the same attempt.
@@ -170,7 +185,7 @@ internal sealed class Lab : IDisposable
     private readonly Lesson lesson;
     private DateTimeOffset now = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
 
-    internal Lab(bool uniqueName = false)
+    internal Lab(bool uniqueName = false, bool byHand = false)
     {
         MicrophoneRecording.Reset();
         // A link gives this program the name the worker requires; on Windows it already ends in .exe.
@@ -178,12 +193,14 @@ internal sealed class Lab : IDisposable
         if (!OperatingSystem.IsWindows())
             python = File.CreateSymbolicLink(Path.Combine(folder, "python.exe"), python).FullName;
         var output = Directory.CreateDirectory(Path.Combine(folder, "output")).FullName;
-        lesson = new Lesson("lesson", "calendar", null, null, now, now.AddHours(1), now, now.AddMinutes(62), "UTC",
+        lesson = new Lesson("lesson", byHand ? "manual" : "calendar", null, null, now, now.AddHours(1), now, now.AddMinutes(62), "UTC",
             "FISICA 2", "SCHEDULED", "", "0123456789abcdef0123456789abcdef", UniqueName: uniqueName);
         CaptureJson.Write(Path.Combine(folder, "config", "capture.json"),
-            new CaptureConfig(1, 1, true, false, output, Path.Combine(folder, "stage"), python, [], null));
-        CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"), new Schedule(1, 1, [lesson]));
+            new CaptureConfig(1, 1, true, byHand, output, Path.Combine(folder, "stage"), python, [], null));
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"), new Schedule(1, 1, byHand ? [] : [lesson]));
         Worker = new Worker(folder, Path.Combine(folder, "home"));
+        if (byHand)
+            Request("start");
     }
 
     internal Worker Worker { get; private set; }

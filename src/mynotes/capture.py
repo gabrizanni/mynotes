@@ -148,7 +148,7 @@ def normalize_event(raw: dict, courses: set[str], source_id: str = "static") -> 
             raise CaptureError("An independent recording needs a valid recordingID")
         course, number = raw.get("courseCode"), raw.get("lessonNumber")
         if course is not None and (course not in courses or not re.fullmatch(r"[A-Z0-9]+", str(course))):
-            raise CaptureError("Questo corso non c’è più: scegline un altro dall’elenco.")
+            raise CaptureError("Questo corso non c’è più: aggiorna la pagina e scegline un altro.")
         if number is not None and (type(number) is not int or not 1 <= number <= 999):
             raise CaptureError("Il numero della lezione deve essere da 1 a 999.")
         title = raw.get("title")

@@ -395,7 +395,7 @@ def _build_source_pack_locked(
                     if not row['hidden'] and lecture_key(row) == lecture_id), None)
         chosen_text = selected_transcript(workspace, row) if row else None
         if row and row.get('preferred_transcript') and chosen_text is None:
-            raise SourcePackError('Il TXT scelto per gli appunti non è disponibile')
+            raise SourcePackError('La trascrizione scelta per questi appunti non c’è più: apri la lezione e scegline un’altra.')
         if chosen_text and audio is None:
             matches = [chosen_text]
         from .audio_sources import policy
@@ -405,7 +405,7 @@ def _build_source_pack_locked(
         if len(preferred) == 1 and not chosen_text:
             matches = [t for t in matches if t.get('recording_id') == preferred[0]['id']]
         if len(matches) > 1:
-            raise SourcePackError('Più trascrizioni per questa lezione: seleziona il TXT da usare')
+            raise SourcePackError('Questa lezione ha più di una trascrizione: aprila e scegli quale usare.')
         if matches:
             transcript_path = Path(matches[0]['path'])
             recording = audio_records(workspace).get(matches[0].get('recording_id'))

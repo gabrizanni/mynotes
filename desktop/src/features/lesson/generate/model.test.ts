@@ -180,9 +180,13 @@ describe("the words of an end", () => {
     expect(outcomeWords(catalogs.en, "en", outcome, who)).toEqual({ headline: "Codex's usage limit is reached.", detail: "Resuming costs nothing: the notes are already written." });
   });
 
-  it("fall back on the engine's for a cause nobody knows", () => {
+  it("for a cause nobody knows are the engine's in Italian only, and in English the ones of its code", () => {
     const unknown = outcomeOf(stoppedBy("meteor", "resume", "free", "È caduto un meteorite.")) as Outcome;
-    expect(outcomeWords(catalogs.en, "en", unknown, who).headline).toBe("È caduto un meteorite.");
+    expect(outcomeWords(catalogs.it, "it", unknown, who).headline).toBe("È caduto un meteorite.");
+    expect(outcomeWords(catalogs.en, "en", unknown, who).headline).toBe("This needs a closer look. Your work is saved.");
+    const refused = (change: Record<string, unknown> = {}) => outcomeWords(catalogs.en, "en", outcomeOf(ended("FAILED", null, { error: { code: -32001, message: "Il disco è pieno.", data: { code: "DISK_FULL" } }, ...change })) as Outcome, who).headline;
+    expect(refused()).toMatch(/^The disk is full/);
+    expect(refused({ lastProgress: { stage: "GENERATING", batch_id: "b1" } })).toMatch(/^The disk is full/);
   });
 
   it("differ for every cause", () => {

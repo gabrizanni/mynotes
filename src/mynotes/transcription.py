@@ -25,14 +25,14 @@ def transcription_status(workspace: Workspace, lecture_id: str | None = None, *,
         if len(candidates) > 1:
             selected = [item for item in candidates if item.get('source_selected')]
             if len(selected) == 1: candidates = selected
-            else: raise ASRError("AMBIGUOUS_RECORDING: scegli la sorgente audio della lezione")
+            else: raise ASRError("AMBIGUOUS_RECORDING: Questa lezione ha più di una registrazione: aprila e scegli quale usare.")
         if candidates:
             recording_id = candidates[0]["id"]
     if recording_id is not None:
         from .transcription_queue import library, asr_directory
         matches = [item for item in library(workspace) if item["id"] == recording_id]
         if not matches:
-            raise ASRError("RECORDING_NOT_FOUND: Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
+            raise ASRError("RECORDING_NOT_FOUND: Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.")
         item = matches[0]
         directory = asr_directory(workspace, item)
         identity = "_recordings/" + recording_id if item.get("storage_recording_id") else item["lecture_id"]
@@ -133,21 +133,18 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
     """Use the Capture identity and frozen queued profile, without a window lease."""
     from . import transcription_queue as queue
     from .capture_associations import validated_transcript
-    from .asr import write_transcript_text
-    from .utils import file_sha256
+    from .asr import wav_intact, write_transcript_text
     if not item["stable"]:
         messages = "; ".join(row["message"] for row in item.get("blocking_reasons", []))
-        raise ASRError("AUDIO_UNAVAILABLE: " + (messages or "Audio non ancora disponibile"))
+        raise ASRError("AUDIO_UNAVAILABLE: " + (messages or "L’audio non è ancora pronto: aspetta che finisca di essere salvato."))
     state = transcription_status(workspace, recording_id=item["id"])
     if state.get("status") == "RUNNING" and queue._alive(state.get("pid"), workspace):
-        raise ASRBusyError("BUSY: la registrazione è già in trascrizione", state)
+        raise ASRBusyError("BUSY: Questa registrazione è già in trascrizione: aspetta che finisca.", state)
     existing = validated_transcript(workspace, item)
     if existing:
         path, manifest = existing
-        normalized = manifest.get("normalized_audio_path")
-        if normalized or manifest.get("normalized_audio_sha256"):
-            if not normalized or not Path(normalized).is_file() or file_sha256(Path(normalized)) != manifest.get("normalized_audio_sha256"):
-                raise ASRError("TRANSCRIPT_INVALID: l’audio normalizzato della trascrizione non supera i controlli di integrità")
+        if not wav_intact(manifest):
+            raise ASRError("TRANSCRIPT_INVALID: La trascrizione salvata è rovinata: trascrivi di nuovo questa registrazione. L’audio è al suo posto.")
         if not path.with_suffix(".txt").exists():
             write_transcript_text(path.with_suffix(".txt"), manifest)
         from .recording_library import finish
@@ -170,7 +167,7 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
             if queued is None:
                 queued = conn.execute("SELECT j.* FROM recording_aliases a JOIN jobs j ON j.id=a.job_id WHERE a.recording_id=?", (item["id"],)).fetchone()
             if queued and queued["status"] == "RUNNING" and queue._alive(queued["pid"], workspace):
-                raise ASRBusyError("BUSY: una trascrizione attiva possiede già questa registrazione", {"job": queued["id"], "status": "RUNNING"})
+                raise ASRBusyError("BUSY: Questa registrazione è già in trascrizione: aspetta che finisca.", {"job": queued["id"], "status": "RUNNING"})
             if queued and (queued["status"] in {"QUEUED", "FAILED", "INTERRUPTED"} or queued["status"] == "RUNNING" and not queue._alive(queued["pid"], workspace)):
                 conn.execute("UPDATE jobs SET status='RUNNING',pid=?,updated=?,error=NULL,payload=json_remove(payload,'$.started_at','$.started_clock') WHERE id=?", (os.getpid(), time.time(), queued["id"]))
             else:
@@ -183,7 +180,7 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
             from .asr import ASRReviewError
             if result["status"] == "NEEDS_REVIEW":
                 raise ASRReviewError(result.get("message", "Trascrizione da controllare"), [], queue.asr_directory(workspace, item) / "status.json")
-            raise ASRError(result.get("message", "Trascrizione non riuscita"))
+            raise ASRError(result.get("message", "La trascrizione non è riuscita: riprova. La registrazione è conservata."))
         return {**result, "recording_id": item["id"], "warnings": item.get("warnings", [])}
     course = queue.profile(workspace, item)
     manifest = transcribe_audio(workspace, item.get("lecture_id") or item["id"], course, Path(item["path"]),
@@ -207,7 +204,7 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
     if recording_id is not None:
         matches = [item for item in records if item["id"] == recording_id]
         if not matches:
-            raise ASRError("RECORDING_NOT_FOUND: Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
+            raise ASRError("RECORDING_NOT_FOUND: Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.")
     elif audio is not None:
         matches = [item for item in records if item.get("storage_recording_id") and Path(item["path"]).resolve() == Path(audio).expanduser().resolve()]
     else:
@@ -217,20 +214,20 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
         if len(matches) > 1:
             chosen = [item for item in matches if item.get('source_selected')]
             if len(chosen) == 1: matches = chosen
-            else: raise ASRError("AMBIGUOUS_RECORDING: scegli la sorgente audio della lezione prima di trascrivere")
+            else: raise ASRError("AMBIGUOUS_RECORDING: Questa lezione ha più di una registrazione: aprila e scegli quale trascrivere.")
     if not matches and audio is None and lecture_id is not None:
         from .recording_library import options
         if options(workspace).get('folder'):
             matches = [r for r in records if r.get('lecture_id') == lecture_id]
-            if len(matches) > 1: raise ASRError('AMBIGUOUS_RECORDING: seleziona una registrazione per questa lezione')
+            if len(matches) > 1: raise ASRError('AMBIGUOUS_RECORDING: Questa lezione ha più di una registrazione: aprila e scegli quale usare.')
     if matches and not matches[0].get('source_selected', True) and (matches[0]['source_excluded'] or not matches[0]['source_selection_required']):
-        raise ASRError("SOURCE_SELECTION: scegli questa sorgente audio prima di trascriverla")
+        raise ASRError("SOURCE_SELECTION: Questa lezione ha più di una registrazione: aprila e scegli quale trascrivere.")
     if matches and (matches[0].get("storage_recording_id") or recording_id is not None or audio is None):
         return _run_recording_transcription(workspace, matches[0], engines=engines, progress=progress)
     if recording_id is not None:
         item = matches[0]
         if not item.get("lecture_id"):
-            raise ASRError("La registrazione non identifica una lezione")
+            raise ASRError("Questa registrazione non ha ancora una lezione: scegli corso e numero, poi riprova.")
         lecture_id, audio = item["lecture_id"], Path(item["path"])
     if lecture_id is None:
         raise ASRError("Supply a lecture or recording ID")

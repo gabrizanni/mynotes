@@ -4,6 +4,7 @@ import json
 import re
 
 from .providers import ProviderError, notes_schema
+from .word_language import supplement
 
 VERSION = 2
 MAX_BLOCKS = 6
@@ -263,7 +264,7 @@ def assemble(request, units):
                 if choice['owner']!=lecture or identifier in cited or visuals.get(identifier,{}).get('content_kind')!='text':continue
                 resources=source_resources(source)
                 if resources is None:continue
-                prefix='Integrazione dalle slide: ' if request.course.get('languages',{}).get('notes')=='it' else 'Supplementary slide material: '
+                prefix=supplement(request.course.get('languages',{}).get('notes'))
                 content=({'kind':'paragraph','text':prefix+resources[0][0]+' — '+resources[0][1]} if len(resources)==1 else
                          {'kind':'bullets','items':[prefix+title+' — '+url for title,url in resources]})
                 block={**content,'evidence_ids':[identifier],

@@ -249,7 +249,7 @@ def test_renamed_cloud_placeholder_does_not_block_later_jobs(setup, monkeypatch)
     monkeypatch.setattr(lib,'local_audio',lambda p:False)
     assert not q.refresh_queued_association(ws,job['id'])
     row=q.status(ws)['jobs'][0]
-    assert row['status']=='QUEUED' and row['error'].startswith('Audio non ancora disponibile')
+    assert row['status']=='QUEUED' and row['error'].startswith('L’audio non è ancora pronto')
 
 
 

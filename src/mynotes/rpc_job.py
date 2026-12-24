@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
                           **{key: stop[key] for key in ("batch_id", "lectures", "answer_saved") if key in stop}},
                          ensure_ascii=False), file=sys.stderr, flush=True)
         # The line a command that failed ends with: it is what the apps show.
-        print("mynotes: " + stop.get("message", "Operazione interrotta."), flush=True)
+        print("mynotes: " + stop.get("message", "Il lavoro è stato interrotto: quello che era già salvato è intatto."), flush=True)
         code = 130
     except SystemExit as error:
         if isinstance(error.code, int) or error.code is None:

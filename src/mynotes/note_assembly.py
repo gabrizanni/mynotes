@@ -4,6 +4,7 @@ from copy import deepcopy
 from .providers import ProviderError
 from .progressive_review import digest
 from .review_points import UNOPENED_FIGURE, degrade
+from .word_language import supplement
 
 NARRATIVE = {'paragraph','bullets','table','formula','visual'}
 
@@ -74,14 +75,14 @@ def compile_notes(request, notes, decisions):
                     # never another main explanation or a semantic certificate.
                     block.update(coverage_role='reference',prior_lecture_id=next(iter(linked)))
                     attach_comments(note,[{'block_sha256':digest(block),'issue_code':'cross_lesson_recall',
-                        'reason':'Passaggio collegato alla spiegazione principale dell’altra lezione, conservato come richiamo. Possibili ripetizioni segnalate senza riscrittura automatica.'}])
+                        'reason':'Questo passaggio riguarda un argomento spiegato in un’altra lezione, ed è rimasto come richiamo: può ripeterla.'}])
             from .progressive_wire import source_resources
             for identifier in sorted(own):
                 source=sources.get(identifier,{})
                 resources=source_resources(source)
                 if resources is None or any(b['kind'] in NARRATIVE and b.get('coverage_role') in {'full','supplement','new_insight'} and identifier in b.get('evidence_ids',[]) for b in note['blocks']):continue
                 # Preserve only the provided titles/URLs, never the unseen videos' contents.
-                prefix='Integrazione dalle slide: ' if request.course.get('languages',{}).get('notes')=='it' else 'Supplementary slide material: '
+                prefix=supplement(request.course.get('languages',{}).get('notes'))
                 content=({'kind':'paragraph','text':prefix+resources[0][0]+' — '+resources[0][1]} if len(resources)==1 else
                     {'kind':'bullets','items':[prefix+title+' — '+url for title,url in resources]})
                 note['blocks'].append({**content,'evidence_ids':[identifier],'coverage_role':'supplement',
@@ -98,7 +99,7 @@ def compile_notes(request, notes, decisions):
                         reason='Exact supplied resource retained; the original taught attribution has no linked speech evidence and is not certified.')
                     attach_comments(note,[{'block_sha256':digest(note['blocks'][-1]),
                         'issue_code':'unverified_resource_teaching',
-                        'reason':'Il modello indicava questa risorsa come spiegata dal docente senza collegare il parlato. Conservati solo titolo e link delle slide; contenuto del video e attribuzione al docente non verificati.'}])
+                        'reason':'Il modello dice che il docente ha spiegato questa risorsa, ma nella registrazione non risulta: ci sono solo il titolo e il link presi dalle slide.'}])
         placed={b.get('visual_id') for b in note['blocks'] if b['kind']=='visual'}
         for identifier,decision in decisions.items():
             if identifier not in own or (decision.get('decision')!='include' and identifier not in required) or identifier in placed:continue

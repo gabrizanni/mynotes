@@ -96,6 +96,16 @@ def test_a_part_never_replaces_the_whole_lesson(desk):
     assert again['status'] in DONE and desk.calls() == 2 and 'Topic 7' not in desk.word(again)
 
 
+def test_a_spoiled_file_of_the_notes_does_not_stop_the_job_of_the_part(desk):
+    word = Path(desk.notes([1])['publication']['output']); before = word.read_bytes()
+    desk.does('one topic', 'write')
+    got = desk.notes([1], regenerate=True)
+    path = desk.ws.runs_dir / 'OPS-L01/lecture_notes.candidate.json'
+    path.write_bytes(path.read_bytes()[:200])
+    assert desk.notes(resume=got['batch_id'])['status'] in {*DONE, 'INCOMPLETE_ANSWER'}
+    assert word.read_bytes() == before and desk.calls() == 1
+
+
 def test_with_nothing_better_the_part_is_delivered_and_said(desk):
     desk.does('one topic', 'write')
     got = desk.notes([1])

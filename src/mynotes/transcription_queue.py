@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
+from functools import lru_cache
 from itertools import count
 from . import file_lock
 import errno
@@ -20,7 +21,7 @@ import uuid
 from .asr_outcome import FAILED, explain
 from .process_status import probe_process
 from .refusals import said
-from .utils import atomic_json_write, file_sha256, read_state
+from .utils import atomic_json_write, file_stamp, read_state
 
 
 def root(workspace):
@@ -87,7 +88,7 @@ def profile(workspace, recording):
             try:
                 parsed_code, _ = parse_lecture_id(recording['lecture_id'])
                 if parsed_code != code:
-                    raise WorkflowError('Il codice della lezione non corrisponde al corso')
+                    raise WorkflowError('Questa lezione è di un altro corso: aggiorna la pagina e riprova.')
                 course = transcription_course_context(workspace, recording['lecture_id'])
             except (WorkflowError, SourcePackError, ExtractionError, OSError):
                 recording['context_warning'] = 'Contesto della lezione non disponibile: trascrivo con il profilo del corso.'
@@ -117,8 +118,23 @@ def _left_empty(path):
         return False
 
 
-def library(workspace, *, query=None, date=None, course=None):
-    """Read configured folders only; no renames, ASR, hashing large audio or writes."""
+def _checked_transcript(path):
+    """(True when a saved transcript passes its integrity checks, what the library shows of it), read again only when the file changes."""
+    valid, saved = _checked(str(path), file_stamp(os.stat(path)))
+    return valid, deepcopy(saved)
+
+
+@lru_cache(4096)
+def _checked(path, _stamp):
+    from .asr import validate_transcript, segments_digest
+    saved = json.loads(Path(path).read_text())
+    valid = (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))
+             and saved.get("segments_sha256") == segments_digest(saved.get("segments")))
+    return valid, {key: saved.get(key) for key in ("audio_sha256", "quality_summary")}
+
+
+def library(workspace, *, query=None, date=None, course=None, audio=None):
+    """Read configured folders only; no renames, ASR, hashing large audio or writes. `audio` is what `discover` just found."""
     from .capture import CaptureStore, read_json
     settings = workspace.configuration_store().load()
     store = CaptureStore(workspace)
@@ -136,7 +152,7 @@ def library(workspace, *, query=None, date=None, course=None):
                 event = current.get("event") or {}
                 active_ids.update(filter(None, (event.get("recordingID"), event.get("id"))))
     from .recording_library import discover
-    for item in discover(workspace):
+    for item in discover(workspace) if audio is None else audio:
         if item['id'] in active_ids or item.get('event_id') in active_ids:
             item['stable'] = False
         items[item['path']] = item
@@ -160,27 +176,25 @@ def library(workspace, *, query=None, date=None, course=None):
                 "La registrazione copre solo una parte della lezione; l’audio salvato può essere trascritto.")
             item["warnings"].append({"code": code, "message": message})
         if item.get("unknown_course"):
-            item["warnings"].append({"code": "UNKNOWN_COURSE", "message": "Corso non configurato: puoi trascrivere e associarlo in seguito."})
+            item["warnings"].append({"code": "UNKNOWN_COURSE", "message": "Il corso di questa registrazione non è in MyNotes: puoi trascriverla e sceglierlo dopo."})
         elif not item.get("course_code"):
-            item["warnings"].append({"code": "COURSE_UNASSIGNED", "message": "Corso da associare; puoi già trascrivere."})
+            item["warnings"].append({"code": "COURSE_UNASSIGNED", "message": "Questa registrazione non ha ancora un corso: puoi trascriverla e sceglierlo dopo."})
         if counts.get(item["lecture_id"], 0) > 1:
-            item["warnings"].append({"code": "DUPLICATE_LECTURE", "message": "Più audio indicano questa lezione: seleziona la registrazione da usare."})
+            item["warnings"].append({"code": "DUPLICATE_LECTURE", "message": "Questa lezione ha più di una registrazione: scegli quella da usare."})
         if counts.get(item["lecture_id"], 0) > 1 and not item.get("storage_recording_id"):
-            item["blocking_reasons"].append({"code": "AMBIGUOUS_LEGACY_LECTURE", "message": "Più file usano la stessa destinazione storica: scegli la sorgente prima di trascrivere."})
+            item["blocking_reasons"].append({"code": "AMBIGUOUS_LEGACY_LECTURE", "message": "Più file hanno il posto di questa lezione: scegli quale registrazione usare, poi trascrivi."})
         state = "NOT_STARTED" if item["stable"] else "WAITING"
         if not item["audio_available"]:
-            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul computer prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
+            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "L’audio è ancora nel cloud: scaricalo sul computer, poi trascrivi." if Path(item['path']).is_file() else "Non trovo il file audio: rimettilo dov’era, oppure sceglilo di nuovo."})
         elif not item["stable"] and item["id"] not in active_ids and _left_empty(Path(item["path"])):
             item["blocking_reasons"].append({"code": "AUDIO_EMPTY", "message": "Il file audio è vuoto e aspettare non serve: copialo di nuovo dal registratore o dal telefono."})
         elif not item["stable"]:
-            item["blocking_reasons"].append({"code": "AUDIO_NOT_FINAL", "message": "Audio ancora in registrazione, salvataggio o aggiornamento. Attendi che il salvataggio termini."})
+            item["blocking_reasons"].append({"code": "AUDIO_NOT_FINAL", "message": "L’audio si sta ancora registrando o salvando: aspetta che finisca."})
         path = Path(item.get("transcript_json") or asr_directory(workspace, item) / "transcript.json")
         if path.is_file():
             try:
-                from .asr import validate_transcript, segments_digest
-                saved = json.loads(path.read_text())
-                if (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))
-                        and saved.get("segments_sha256") == segments_digest(saved.get("segments"))):
+                valid, saved = _checked_transcript(path)
+                if valid:
                     if item["audio_available"] and item["id"] not in active_ids and item.get("event_id") not in active_ids:
                         audio_stat = Path(item['path']).stat()
                         verified = item.get('verified_audio') == [audio_stat.st_mtime_ns, audio_stat.st_size] and item.get('audio_sha256') == saved.get('audio_sha256')
@@ -196,13 +210,13 @@ def library(workspace, *, query=None, date=None, course=None):
                         elif state == "INTERRUPTED":
                             item["warnings"].append(_failure('Worker stopped before completion'))
                         else:
-                            item["blocking_reasons"].append({"code": "AUDIO_CHANGED", "message": "L’audio richiede una verifica rispetto alla trascrizione salvata. Verifica la sorgente prima di riutilizzarla."})
+                            item["blocking_reasons"].append({"code": "AUDIO_CHANGED", "message": "L’audio è cambiato dopo la trascrizione: ascoltalo, e se serve trascrivilo di nuovo."})
                 else:
                     state = "NEEDS_REVIEW"
-                    item["blocking_reasons"].append({"code": "TRANSCRIPT_INVALID", "message": "La trascrizione salvata non supera i controlli di integrità. Controlla il risultato prima di riutilizzarlo."})
+                    item["blocking_reasons"].append({"code": "TRANSCRIPT_INVALID", "message": "La trascrizione salvata è rovinata: trascrivi di nuovo la registrazione. L’audio è al suo posto."})
             except (OSError, ValueError, TypeError):
                 state = "NEEDS_REVIEW"
-                item["blocking_reasons"].append({"code": "TRANSCRIPT_UNREADABLE", "message": "La trascrizione salvata non è leggibile. Controlla il file prima di riprovare."})
+                item["blocking_reasons"].append({"code": "TRANSCRIPT_UNREADABLE", "message": "La trascrizione salvata non si legge: trascrivi di nuovo la registrazione. L’audio è al suo posto."})
         try:
             detail = _read(asr_directory(workspace, item) / "status.json", {})
         except (OSError, ValueError):
@@ -258,10 +272,7 @@ def library(workspace, *, query=None, date=None, course=None):
                     # transcript metadata as well; audio hashes are checked on use.
                     candidate = Path(result.get("transcript_json") or "")
                     try:
-                        saved = json.loads(candidate.read_text())
-                        from .asr import validate_transcript, segments_digest
-                        valid = (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))
-                            and saved.get("segments_sha256") == segments_digest(saved.get("segments")))
+                        valid, saved = _checked_transcript(candidate)
                     except (OSError, ValueError, TypeError):
                         valid = False
                     if valid:
@@ -271,7 +282,7 @@ def library(workspace, *, query=None, date=None, course=None):
                         item['quality_summary'] = saved.get('quality_summary')
                     else:
                         job_state = "NEEDS_REVIEW"
-                        item["blocking_reasons"].append({"code": "TRANSCRIPT_INVALID", "message": "La trascrizione collegata non supera i controlli di integrità."})
+                        item["blocking_reasons"].append({"code": "TRANSCRIPT_INVALID", "message": "La trascrizione di questa lezione è rovinata: trascrivi di nuovo la registrazione. L’audio è al suo posto."})
                 if job_state in {"QUEUED", "RUNNING", "COMPLETED"}:
                     item["warnings"] = [w for w in item["warnings"] if w["code"] != "TRANSCRIPTION_FAILED"]
                     item["blocking_reasons"] = [r for r in item["blocking_reasons"] if r["code"] != "ASR_RESULT_INVALID"]
@@ -352,8 +363,15 @@ def show_titles(workspace, items, key="id"):
 
 def library_view(workspace, *, query=None, date=None, course=None):
     """The `transcription-queue library` answer, shared with mynotes serve."""
-    from .recording_library import folder, options
-    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id")}
+    from .audio_sources import project
+    from .lesson_registry import listing
+    from .recording_library import discover, folder, options
+    from .transcript_library import scan
+    texts, audio = scan(workspace), discover(workspace)  # Once: the two lists below are made from the same files.
+    recordings = library(workspace, query=query, date=date, course=course, audio=deepcopy(audio))
+    return {"status": "OK", "recordings": show_titles(workspace, recordings), "folder": str(folder(workspace)),
+            "lessons": listing(workspace, project(workspace, audio), texts), "folder_configured": bool(options(workspace).get("folder")),
+            "transcripts": show_titles(workspace, texts, "recording_id")}
 
 
 def queue_has_work(workspace):
@@ -422,8 +440,8 @@ def settings(workspace):
 
 
 def status(workspace):
-    from .recording_library import records
-    catalogue = records(workspace)
+    from .recording_library import allowed, records, roots
+    catalogue, bases = records(workspace), None
     jobs, history_events, following = [], [], None
     labels = _kept(workspace, 'labels.json', {})
     from .capture_associations import registry
@@ -482,9 +500,9 @@ def status(workspace):
                     from .asr_recovery import review_summary
                     job['review_summary'] = review_summary(detail.get('issues', []))
                 current_recording = catalogue.get(job['recording_id'], {})
-                from .recording_library import allowed
                 current_path = Path(current_recording.get('path') or item['recording']['path'])
-                job['source_present'] = current_path.is_file() and allowed(workspace, current_path)
+                bases = bases or roots(workspace)
+                job['source_present'] = current_path.is_file() and allowed(workspace, current_path, bases)
                 for key in ('export_text', 'archive_status', 'archive_error'):
                     if key in current_recording: job[key] = current_recording[key]
                 if job.get('archive_status') == 'PENDING': job['actions'] = ['finish']
@@ -518,19 +536,19 @@ def status(workspace):
 
 
 def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=None):
-    from .asr import cache_identity, validate_transcript, segments_digest, write_transcript_text
+    from .asr import cache_identity, validate_transcript, segments_digest, wav_intact, write_transcript_text
     if parallel is not None and (type(parallel) is not int or not 1 <= parallel <= 4):
         raise ValueError("Puoi trascrivere da 1 a 4 registrazioni insieme.")
     from .recording_library import sync, discover
     if recording_id is not None and not any(item['id'] == recording_id for item in discover(workspace)):
-        raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
+        raise ValueError("Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.")
     sync(workspace)
     recordings = library(workspace)
     added, skipped, reuse_archives, notices = 0, [], [], []
     if recording_id is not None:
         recordings = [item for item in recordings if item["id"] == recording_id]
         if not recordings:
-            raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
+            raise ValueError("Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.")
     if ready_recording_ids is not None:
         by_id = {item["id"]: item for item in recordings}
         recordings = []
@@ -539,7 +557,7 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
                 recordings.append(by_id[identifier])
             else:
                 skipped.append({"recording_id": identifier, "reason": "SOURCE_MISSING",
-                                "blocking_reasons": [{"message": "Una sorgente audio non è più disponibile."}]})
+                                "blocking_reasons": [{"message": "Una registrazione non c’è più: aggiorna la pagina."}]})
     if parallel is not None:
         configure(workspace, parallel=parallel)
     for item in recordings:
@@ -578,16 +596,15 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
             if ready_recording_ids is None:
                 raise
             skipped.append({"recording_id": item["id"], "reason": "SOURCE_MISSING",
-                            "blocking_reasons": [{"message": "Una sorgente audio non è più disponibile."}]})
+                            "blocking_reasons": [{"message": "Una registrazione non c’è più: aggiorna la pagina."}]})
             continue
         transcript = asr_directory(workspace, item) / "transcript.json"
         if transcript.is_file():
             saved = _read(transcript, {})
-            normalized = Path(saved.get("normalized_audio_path", ""))
             if (saved.get("cache_key") == key and saved.get("status") == "COMPLETED"
                     and not validate_transcript(saved, saved.get("audio_duration_seconds"))
                     and saved.get("segments_sha256") == segments_digest(saved.get("segments"))
-                    and normalized.is_file() and file_sha256(normalized) == saved.get("normalized_audio_sha256")):
+                    and wav_intact(saved)):
                 if not transcript.with_suffix(".txt").exists():
                     write_transcript_text(transcript.with_suffix(".txt"), saved)
                 continue
@@ -788,11 +805,11 @@ HOLDS = {'MEMORY': 'In attesa di memoria disponibile',
          'DISK_FULL': 'Lo spazio sul disco non basta per la prossima registrazione: libera spazio e la coda riparte da sola.',
          'ENGINE_MISSING': 'Il programma che trascrive non è completo su questo computer: apri le Impostazioni e installa o ripara i componenti. '
                            'Poi la coda riparte da sola.'}
-NOT_HERE = 'Audio non ancora disponibile sul computer o in aggiornamento'
+NOT_HERE = 'L’audio non è ancora pronto su questo computer: aspetta che finisca di essere salvato.'
 
 
 def _no_room(workspace, recording):
-    """A transcription keeps a copy of the recording and its WAV, 32 KB a second. Better to wait than to fail thirty times."""
+    """A transcription works on a copy of the recording and on its WAV, 32 KB a second. Better to wait than to fail thirty times."""
     try:
         needed = 2 * Path(recording['path']).stat().st_size + 32000 * (recording.get('duration') or 4 * 3600) + 50_000_000
         return shutil.disk_usage(workspace.root).free < needed
@@ -1069,7 +1086,7 @@ def change_job(workspace, identifier, action):
                 raise ValueError('Scegli questa sorgente audio prima di avviare un nuovo tentativo.')
     pid = other = None
     if action not in {'retry', 'restart', 'recover', 'remove', 'cancel'}:
-        raise ValueError('Azione di coda non riconosciuta')
+        raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
     with database(workspace) as conn:
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute('SELECT * FROM jobs WHERE id=?', (identifier,)).fetchone()
@@ -1116,7 +1133,7 @@ def change_job(workspace, identifier, action):
                 from .asr_recovery import attest_recovery
                 try:
                     if source_changed:
-                        raise ValueError('La sorgente è una nuova versione')
+                        raise ValueError('Questo file è cambiato da quando l’avevi scelto: sceglilo di nuovo.')
                     payload['recover_from'] = attest_recovery(asr_directory(workspace, item), sha, course['transcription']['primary_model'])
                 except (OSError, ValueError) as error:
                     payload['recovery_fallback'] = str(error)
@@ -1143,7 +1160,7 @@ def change_job(workspace, identifier, action):
     elif action == "cancel":
         message = "Interruzione richiesta; audio conservato." if pid else "Tentativo annullato; audio conservato."
     elif action == "remove":
-        message = "Registrazione rimossa dalla coda; audio conservato."
+        message = "La registrazione è fuori dalla coda. L’audio è conservato."
     else:
         message = "Nuovo tentativo aggiunto alla coda."
     return {"status": "OK", "message": message}
@@ -1277,7 +1294,7 @@ def run_cli(args):
         if not title or len(title) > 120 or any(ord(c) < 32 for c in title):
             raise ValueError("Il titolo deve contenere 1–120 caratteri stampabili")
         if not any(r["id"] == args.recording for r in library(ws)):
-            raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
+            raise ValueError("Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.")
         with database(ws) as conn:
             conn.execute("BEGIN IMMEDIATE")
             labels = _kept(ws, 'labels.json', {})
@@ -1307,7 +1324,7 @@ def run_cli(args):
     elif action == 'finish':
         from .recording_library import finish
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
-        if not item: raise ValueError('Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.')
+        if not item: raise ValueError('Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.')
         value = {'status': 'OK', **finish(ws, item, item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json')}
         if value.get('archive_status') == 'PENDING':
             value.update(status='DEFERRED', message=value.get('archive_error'))

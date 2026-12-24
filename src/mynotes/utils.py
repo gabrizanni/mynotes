@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import time
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,31 @@ def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+_digests: dict[str, tuple[tuple, str]] = {}
+
+
+def file_stamp(state: os.stat_result) -> tuple[int, ...]:
+    """Two equal ones are the same content: writing a file changes its times, and replacing it changes its identity."""
+    return state.st_mtime_ns, state.st_ctime_ns, state.st_dev, state.st_ino, state.st_size
+
+
+def settled(state: os.stat_result) -> bool:
+    """False for a file written just now: another write in the same instant could leave it the same stamp."""
+    return time.time_ns() - max(state.st_mtime_ns, state.st_ctime_ns) > 2_000_000_000
+
+
+def known_sha256(path: Path) -> str:
+    """`file_sha256`, read again only when the file changes. A plan compares the same sources once for each lesson."""
+    state = path.stat()
+    stamp, known = file_stamp(state), _digests.get(str(path))
+    if known and known[0] == stamp:
+        return known[1]
+    digest = file_sha256(path)
+    if settled(state) and file_stamp(path.stat()) == stamp:
+        _digests[str(path)] = stamp, digest
+    return digest
+
+
 WINDOWS = os.name == "nt"
 BUSY_SECONDS = 2.0
 
@@ -28,7 +54,9 @@ BUSY_SECONDS = 2.0
 def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
     """`os.replace`, also while something reads the target. Windows refuses that instant to another MyNotes process, an
     antivirus or OneDrive: a moment later it works. A Word that is open stays refused, and that is what is told."""
-    until = time.monotonic() + BUSY_SECONDS
+    until, real = time.monotonic() + BUSY_SECONDS, _real(Path(target))
+    if real.parent == Path(source).resolve().parent:
+        target = real
     while True:
         try:
             return os.replace(source, target)
@@ -84,10 +112,20 @@ def give_name(temporary: Path, target: Path) -> None:
             raise
 
 
+def _real(target: Path) -> Path:
+    """The file itself when `target` is a link to it: a Word kept elsewhere is updated where it is, and the link stays."""
+    real = target.resolve() if target.is_symlink() else target
+    return real if real.parent.is_dir() else target
+
+
 def temporary_beside(target: Path) -> Path:
-    """An empty hidden file next to `target`, for its next version. Under the lock of `target`, see `forget_temporaries`."""
+    """An empty hidden file next to `target`, for its next version, that the same people can read. Under the lock of `target`,
+    see `forget_temporaries`."""
+    target = _real(target)
     descriptor, name = tempfile.mkstemp(prefix=_own_prefix(target), suffix=target.suffix, dir=target.parent)
     os.close(descriptor)
+    with suppress(OSError):
+        os.chmod(name, target.stat().st_mode & 0o777 | 0o600)
     return Path(name)
 
 
@@ -97,6 +135,7 @@ def _own_prefix(target: Path) -> str:
 
 def forget_temporaries(target: Path) -> None:
     """Remove what a stopped process left while it wrote `target`. Whoever calls this holds the lock of `target`: nobody is writing it."""
+    target = _real(target)
     try:
         for path in target.parent.glob(f"{_own_prefix(target)}????????{target.suffix}"):
             path.unlink(missing_ok=True)

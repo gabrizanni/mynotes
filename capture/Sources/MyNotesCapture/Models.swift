@@ -144,6 +144,8 @@ struct Session: Codable {
     var durationSeconds: Double?
     var requestID: String?
     var isTest: Bool
+    /// By the student: only the student starts it again.
+    var stopped: Bool?
 
     func finalReason(_ stopReason: String) -> String {
         // A scheduled end must not erase the gap/recovery explanation.

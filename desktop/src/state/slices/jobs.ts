@@ -8,7 +8,7 @@ import { RpcCode, RpcError } from "../../rpc/errors";
 import { chainOf, finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
 import { refusalOf } from "../../rpc/outcome";
 import { failed, idle, loading, ready, type Load } from "../load";
-import { attempt, fail, succeed, type ActionResult } from "../result";
+import { attempt, succeed, type ActionResult } from "../result";
 import type { SliceContext } from "../types";
 
 export interface StageTiming {
@@ -113,7 +113,7 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         return succeed((await runJob(ctx.rpc, "course.restoreWord", { code: course })).data);
       } catch (error) {
         const said = refusalOf(error)?.message ?? (error instanceof RpcError && error.code === RpcCode.CliError ? error.message : "");
-        return fail(typeof said === "string" ? said : "");
+        return { ok: false, error: typeof said === "string" ? said : "", cause: error };
       }
     },
     /** A saved copy of the Word as a file of its own, to read before choosing: the saved copy itself is never opened. */

@@ -5,6 +5,7 @@ from contextlib import ExitStack
 from copy import deepcopy
 from difflib import SequenceMatcher
 import hashlib
+from itertools import islice, takewhile
 import json
 from pathlib import Path
 import re
@@ -28,6 +29,38 @@ def _section(document, lecture):
     from .publication import _boundaries
     bounds = _boundaries(document, lecture)
     return list(document._body._element)[bounds[0]:bounds[1]+1] if bounds else []
+
+
+def _marked(document, lecture):
+    """False when the hidden marks of a lesson no longer say where it begins and ends: copied twice, or one deleted."""
+    from .publication import PublicationError, _boundaries
+    try:
+        _boundaries(document, lecture)
+        return True
+    except PublicationError:
+        return False
+
+
+HOLDS = ('w:drawing', 'w:pict', 'w:object', 'w:footnoteReference', 'w:endnoteReference', 'm:oMath')
+MARK = re.compile(r'\s*MYNOTES (START|END) (\S+)\s*')
+
+
+def _drop_empty_marks(document, lecture, proof):
+    """Take away the marks of a lesson that hold nothing: who deletes a lesson, or one of two copies, cannot see them."""
+    rows = []
+    for node in document._body._element:
+        text = ''.join(part.text or '' for part in node.iter(qn('w:t'), qn('w:delText')))
+        if text.strip() or node.tag == qn('w:tbl') or next(node.iter(*map(qn, HOLDS)), None) is not None:
+            rows.append((node, text, MARK.fullmatch(text) if node.tag == qn('w:p') else None))
+    own = [mark[1] for _, _, mark in rows if mark and mark[2] == lecture]
+    alone = proof() if len(set(own)) == 1 else None
+    ours = alone and {''.join(part.text or '' for part in node.iter(qn('w:t'))) for node in _section(Document(alone), lecture)}
+    for index, (node, _, mark) in enumerate(rows):
+        if mark and mark[2] == lecture:
+            beside = takewhile(lambda row: not row[2], rows[index + 1:] if mark[1] == 'START' else reversed(rows[:index]))
+            # A mark left alone may be beside other text of the student: it goes when nothing of the lesson is there.
+            if not any(ours is None or text in ours for _, text, _ in beside):
+                node.getparent().remove(node)
 
 
 def _length(nodes):
@@ -152,6 +185,12 @@ def _plain_text(node):
     return ''.join(etree.XPath('.//w:t/text()', namespaces=ns)(node))
 
 
+def _only_words(before, after):
+    """True when a student changed nothing but words: a comment, a footnote, a highlight or a new line has no place in rewritten text."""
+    shape = lambda row: [(kind, value.count('\n') + value.count('\t') if kind == 'text' else value, look) for kind, value, look in row]
+    return shape(before) == shape(after)
+
+
 def _set_text(node, text):
     # Keep the generated paragraph/run formatting for unchanged portions.
     elements = etree.XPath('.//w:t', namespaces={'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'})(node)
@@ -206,7 +245,7 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
                         continue
             if len(overlaps) == 1 and j-i == l-k == 1:
                 x, y, z, w = overlaps[0]
-                if (i, j) == (x, y) and w-z == 1:
+                if (i, j) == (x, y) and w-z == 1 and _only_words(a[i], b[k]):
                     values = [_plain_text(node) for node in (base[i], current[k], generated[z])]
                     if all(value is not None for value in values):
                         text = _merge_text(*values)
@@ -241,8 +280,8 @@ def _retire_old_numbers(workspace, lectures, code, current, generated):
     for lecture, old in [(lecture, old) for lecture in lectures for old, taken in former_lectures(workspace, lecture).items() if not taken]:
         if old not in published or not old.startswith(code + '-L'):
             continue
-        if _section(current, old):
-            if _edited(workspace, code, old, current):
+        if not _marked(current, old) or _section(current, old):
+            if not (_marked(current, old) and _marked(generated, old)) or _edited(workspace, code, old, current):
                 number = parse_lecture_id(old)[1]
                 degrade(pub.PublicationError('The section of the former number has personal edits: ' + old), 'old_number_kept',
                         f'La sezione della lezione {number} ha modifiche tue, o MyNotes non può escluderlo, ed è rimasta nel Word: '
@@ -289,6 +328,12 @@ def own_text(workspace, code, lecture):
         if found := _found(workspace, record['path'], record['sha256']):
             return found
     # The index is lost: the journal of the last update that wrote this lesson says the same.
+    return next(_own_texts(workspace, code, lecture), None)
+
+
+def _own_texts(workspace, code, lecture):
+    """The same proof for each update that wrote this lesson, the last one first. None where a Word is gone."""
+    from . import publication as pub
     for transaction in pub._transactions(workspace, pub._target(pub._course(workspace.configuration_store().load(), code), workspace)):
         if transaction.get('status') != 'COMPLETED' or lecture not in transaction.get('lecture_ids', [transaction.get('lecture_id')]):
             continue
@@ -297,8 +342,7 @@ def own_text(workspace, code, lecture):
             candidate = _found(workspace, path, digest)
             validation = candidate and read_state(candidate.with_suffix('.validation.json')) or {}
             path, digest = validation.get('generated_baseline'), validation.get('generated_baseline_sha256')
-        return _found(workspace, path, digest)
-    return None
+        yield _found(workspace, path, digest)
 
 
 def holds_edits(workspace, code, lecture, word):
@@ -374,12 +418,18 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     # `rebuild` is the student's explicit choice to make a lost Word again: see course_restore.
     target, expected = (pub._target(course, workspace), None) if rebuild else course_word(workspace, code)
     baseline_hash = file_sha256(target) if target.is_file() else None
-    current = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
-    generated = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
+    def opened():
+        try:
+            return Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
+        except (KeyError, ValueError, etree.LxmlError) as error:  # A template, a file with macros, «Strict Open XML»: Word itself may open it.
+            raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}') from error
+    current, generated = opened(), opened()
     # Existing handouts may predate the shared MyNotes style names. Configure
     # the private generated copy exactly as the ordinary Word builder does.
     pub._configure_document(generated, pub.effective_style(workspace.configuration_store().load(), code))
     sources, conflicts, preserved, applied, points = {}, {}, {}, [], []
+    for lecture in lectures:
+        for document in (current, generated): _drop_empty_marks(document, lecture, lambda: own_text(workspace, code, lecture))
     payloads = {}
     for lecture in lectures:
         path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
@@ -397,12 +447,16 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             raise pub.PublicationError('Candidate exceeds the effective image policy; review it before cumulative update')
         payloads[lecture] = (payload, pack)
         sources[lecture] = file_sha256(path)
+        if not (_marked(current, lecture) and _marked(generated, lecture)):
+            conflicts[lecture] = [{'code': 'marks', 'reason': 'The marks of this lesson are repeated or missing in the Word; its current text was preserved.'}]
+            continue
         pub._replace_or_append(generated, payload['notes'], pack, language=profile.get('notes_language') or course.get('languages', {}).get('notes', 'en'), recap_language=profile.get('recap_language', 'it'))
         points += drain(lecture)
     directory = workspace.runs_dir / '_course_updates' / code / uuid.uuid4().hex
     directory.mkdir(parents=True, exist_ok=True)
     raw = directory / 'generated.docx'; generated.save(raw)
     for lecture in lectures:
+        if lecture in conflicts: continue
         old = _section(current, lecture)
         if not old:
             applied.append(lecture); continue
@@ -416,6 +470,13 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             merged = old
         else:
             merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated)
+            # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
+            for older in map(Document, filter(None, islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ())):
+                if _section(older, lecture):
+                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated)
+                    if again is not None:
+                        merged, details = again, added
+                        break
             if merged is None:
                 conflicts[lecture] = details; merged = old
             else:
@@ -607,8 +668,11 @@ def update_course(workspace, lectures, *, timeout_seconds=None, before_publish=N
         published = {r[0] for r in state.connection.execute("SELECT lecture_id FROM lesson_runs WHERE status='PUBLISHED'")}
     finally: state.close()
     if target.is_file() and expected == file_sha256(target) and all(l in published for l in lectures):
-        unchanged = True
+        unchanged, word = True, Document(target)
         for lecture in lectures:
+            # The records still say published for a lesson that the student deleted, or lost by saving an older copy over the Word.
+            _drop_empty_marks(word, lecture, lambda: own_text(workspace, code, lecture))
+            unchanged &= not _marked(word, lecture) or bool(_section(word, lecture))
             payload, _ = pub._load_candidate(workspace, lecture)
             previous = next((t for t in transactions if t.get('status') == 'COMPLETED'
                              and lecture in t.get('content_hashes', {t.get('lecture_id'): t.get('content_hash')})), {})
