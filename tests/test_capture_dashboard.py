@@ -258,7 +258,7 @@ def test_a_lesson_deleted_by_mistake_can_be_made_again(store):
     assert shown == {first['eventID']: 'CANCELLED', again['eventID']: 'SCHEDULED'}
     rows = {row['hidden']: row for row in lessons.listing(ws)}
     assert rows[False]['event_ids'] == [again['eventID']] and rows[False]['number'] == 5
-    with pytest.raises(ValueError, match='numero della lezione è occupato'):
+    with pytest.raises(ValueError, match='ha già questo numero'):
         lessons.action(ws, {'id': old['id'], 'action': 'restore'})
 
     # The number of the new one is taken; without it, the one deleted comes back as it was.
