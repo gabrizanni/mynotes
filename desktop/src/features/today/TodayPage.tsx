@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { assistantName } from "../lesson/platform";
 import { FinishSetup } from "./FinishSetup";
 import { deriveToday, type HeroAction } from "./model";
@@ -31,6 +32,7 @@ const selectInput = (state: AppState) => ({
 export function TodayPage() {
   const { t, format } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const now = useNow(1000);
   const input = useAppState(selectInput, shallowEqual);
 
@@ -47,7 +49,7 @@ export function TodayPage() {
     (action: HeroAction) => {
       switch (action.kind) {
         case "stop":
-          void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: t.nav.stopFailed, tone: "danger" }));
+          void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: why(result, t.nav.stopFailed), tone: "danger" }));
           return;
         case "fix":
           // TODO(settings agent): call the OS privacy pane / capture restart from Settings › Recording.
@@ -61,13 +63,13 @@ export function TodayPage() {
           const stamp = new Date();
           const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
           void actions.capture.start(request).then((result) => {
-            if (!result.ok) actions.ui.toast({ message: t.nav.startFailed, tone: "danger" });
+            if (!result.ok) actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger" });
           });
           return;
         }
       }
     },
-    [actions, t, format],
+    [actions, t, format, why],
   );
 
   const header = <PageHeader title={t.today.title} subtitle={format.dayLong(now)} />;

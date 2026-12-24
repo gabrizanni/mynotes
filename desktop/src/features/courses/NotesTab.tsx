@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Banner, Button, Card, Dialog, EmptyState, Icon, List, ListRow, Sheet } from "../../components";
 import { useI18n } from "../../i18n";
 import { useActions } from "../../state";
+import { useWhy } from "../useWhy";
 import { useOpenFile } from "../lesson/useOpenFile";
 import { notebookOf, fileName, historyEntries, notesSummary, reviewFirst, wordRefusal, type HistoryEntry } from "./model";
 import { RestoreWordButton } from "./RestoreWord";
@@ -23,6 +24,7 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
   const { t, format } = useI18n();
   const n = t.courses.notes;
   const actions = useActions();
+  const why = useWhy();
   const { input } = courses;
   const summary = useMemo(() => notesSummary(code, input), [code, input]);
   const entries = useMemo(() => historyEntries(input.backups.filter((backup) => backup.course === code)), [input.backups, code]);
@@ -47,7 +49,7 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
       setRestoring(null);
       return;
     }
-    actions.ui.toast({ message: wordRefusal(result.error) === "copyGone" ? n.refused.copyGone : n.restoreError, tone: "danger" });
+    actions.ui.toast({ message: why(result, wordRefusal(result.error) === "copyGone" ? n.refused.copyGone : n.restoreError), tone: "danger" });
   };
 
   const when = (date: Date | null) => (date ? `${format.dayShort(date)} · ${format.time(date)}` : "—");

@@ -7,6 +7,7 @@ import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import { useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { UndoUpdate } from "../courses/UndoUpdate";
 import { useCourseList } from "../courses/useCourseList";
 import { requestImport } from "../library/importRequest";
@@ -35,6 +36,7 @@ function iconFor(command: Command): LucideIcon {
 export function CommandPalette() {
   const { t, format } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const courses = useCourseList();
   const recording = useAppState((state) => state.capture.dashboard?.running === true && state.capture.dashboard.runtime.recording === true);
   const theme = useAppState((state) => state.ui.theme);
@@ -122,13 +124,13 @@ export function CommandPalette() {
         const stamp = new Date();
         const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
         void actions.capture.start(request).then((result) => {
-          if (!result.ok) actions.ui.toast({ message: t.nav.startFailed, tone: "danger" });
+          if (!result.ok) actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger" });
         });
         return;
       }
       case "stop":
         setOpen(false);
-        void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: t.nav.stopFailed, tone: "danger" }));
+        void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: why(result, t.nav.stopFailed), tone: "danger" }));
         return;
       case "import":
         setOpen(false);

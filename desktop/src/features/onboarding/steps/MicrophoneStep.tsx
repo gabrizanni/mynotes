@@ -5,6 +5,7 @@ import { Banner, Button, Card, Icon } from "../../../components";
 import { useI18n } from "../../../i18n";
 import { runJob } from "../../../rpc/jobs";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { useWhy } from "../../useWhy";
 import { useOnboarding } from "../controller";
 import { MIC_TEST_SECONDS, micPhase, type CaptureSessionLike } from "../model";
 import styles from "../Onboarding.module.css";
@@ -74,6 +75,7 @@ export function MicrophoneStep() {
   const { t, format } = useI18n();
   const rpc = useRpc();
   const { ui, capture } = useActions();
+  const why = useWhy();
   const { record, update, complete, skip, now } = useOnboarding();
   const m = t.onboarding.microphone;
   const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null, shallowEqual);
@@ -105,8 +107,8 @@ export function MicrophoneStep() {
       }
       await rpc.call("capture.test");
       update((current) => ({ ...current, micTestAt: Date.now() }));
-    } catch {
-      setError(m.failed);
+    } catch (error) {
+      setError(why(error, m.failed));
     } finally {
       setStarting(false);
       void capture.refresh();
@@ -123,8 +125,8 @@ export function MicrophoneStep() {
     try {
       await rpc.call("capture.confirmTest", { audio, audibleConfirmed: true });
       complete("microphone");
-    } catch {
-      setError(m.confirmFailed);
+    } catch (error) {
+      setError(why(error, m.confirmFailed));
     } finally {
       setConfirming(false);
     }

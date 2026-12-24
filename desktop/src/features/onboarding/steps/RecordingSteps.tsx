@@ -7,6 +7,7 @@ import type { Job } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
 import { lectureIdOf } from "../../../rpc/lessons";
 import { useActions, useAppState, useRpc } from "../../../state";
+import { useWhy } from "../../useWhy";
 import { isMac } from "../../../app/platform";
 import { fileName } from "../../courses/model";
 import { validNumber } from "../../lesson/edit";
@@ -32,7 +33,8 @@ export function AutomaticStep() {
   const alreadyOn = useAppState((state) => state.capture.dashboard?.enabled === true && !state.capture.dashboard.paused);
   const [pressed, setPressed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const why = useWhy();
+  const [failed, setFailed] = useState<string | null>(null);
   const keys = shortcutKeys();
 
   useEffect(() => {
@@ -48,14 +50,14 @@ export function AutomaticStep() {
 
   const turnOn = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       // The recorder service may still be off (microphone step skipped): turning it on is a job.
       if (!recorderOn) await runJob(rpc, "capture.enable", undefined);
       await rpc.call("capture.resume");
       complete("automatic");
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(why(error, a.failed));
     } finally {
       setBusy(false);
     }
@@ -114,7 +116,7 @@ export function AutomaticStep() {
           </div>
         </div>
       </Card>
-      {failed && <Banner tone="danger">{a.failed}</Banner>}
+      {failed && <Banner tone="danger">{failed}</Banner>}
     </StepLayout>
   );
 }
@@ -126,6 +128,7 @@ export function FirstNotesStep() {
   const { t, lang } = useI18n();
   const rpc = useRpc();
   const actions = useActions();
+  const why = useWhy();
   const { complete, skip, courseCode, courseName, providerName } = useOnboarding();
   const library = useAppState((state) => state.library.library);
   const f = t.onboarding.firstNotes;
@@ -178,7 +181,7 @@ export function FirstNotesStep() {
       if (file.kind === "transcript") {
         // The text comes in first, at once: whether the lesson already had one is asked here, not of a job that ends later.
         const added = await actions.library.importTranscript({ path: file.path, course: courseCode, lesson: Number(number), ...(replace ? { replace } : {}) });
-        if (!added.ok) throw new Error(added.error);
+        if (!added.ok) throw added.cause;
         if (added.value.kind === "refused") {
           setProblem(lang === "it" ? added.value.message : t.library.transcript.unreadable);
           return;
@@ -190,8 +193,8 @@ export function FirstNotesStep() {
       }
       await rpc.call("lesson.process", file.kind === "transcript" ? { lectureId } : { lectureId, audio: file.path });
       complete("first-notes", (record) => ({ ...record, firstLecture: lectureId }));
-    } catch {
-      setProblem(f.failed);
+    } catch (error) {
+      setProblem(why(error, f.failed));
     } finally {
       setBusy(false);
     }

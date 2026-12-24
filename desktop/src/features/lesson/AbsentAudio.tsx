@@ -5,6 +5,7 @@ import { Banner, Button, Card, Icon } from "../../components";
 import { useT } from "../../i18n";
 import type { LibraryRecording } from "../../rpc";
 import { useActions } from "../../state";
+import { useWhy } from "../useWhy";
 import { fileName } from "../courses/model";
 import { isInCloud } from "./model";
 import styles from "./Lesson.module.css";
@@ -14,18 +15,19 @@ export function AbsentAudio({ recording, primary }: { recording: LibraryRecordin
   const t = useT();
   const a = t.lesson.absentAudio;
   const actions = useActions();
+  const why = useWhy();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const inCloud = isInCloud(recording);
   const name = fileName(recording.path) ?? recording.title;
 
   const download = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     const result = await actions.library.downloadAudio(recording.id);
     setBusy(false);
     if (result.ok) actions.ui.toast({ message: a.downloaded, tone: "success" });
-    else setFailed(true);
+    else setFailed(why(result, a.error));
   };
 
   return (
@@ -44,7 +46,7 @@ export function AbsentAudio({ recording, primary }: { recording: LibraryRecordin
           </Button>
         )}
       </div>
-      {failed && <Banner tone="danger">{a.error}</Banner>}
+      {failed && <Banner tone="danger">{failed}</Banner>}
     </Card>
   );
 }

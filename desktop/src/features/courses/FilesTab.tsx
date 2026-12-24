@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import { refusalOf, type CourseLink } from "../../rpc";
 import { selectionParams, type SelectionRole } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
+import { useWhy } from "../useWhy";
 import { pickFolder, revealPath } from "../lesson/platform";
 import { PathDropZone } from "../library/PathDropZone";
 import { fileName, lessonAttachments, linkedFolders, linkPreview, type LinkedFolder, type LinkPreview, PREVIEW_FOLDER } from "./model";
@@ -18,6 +19,7 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
   const { t } = useI18n();
   const f = t.courses.files;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const folders = linkedFolders(record);
   const attachments = lessonAttachments(record);
@@ -37,8 +39,8 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
     try {
       const { data } = await rpc.call("course.link", { code, path, dryRun: true });
       ask(path, data, {});
-    } catch {
-      actions.ui.toast({ message: f.previewError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, f.previewError), tone: "danger" });
     } finally {
       setBusy(false);
     }
@@ -62,7 +64,7 @@ export function FilesTab({ code, record }: { code: string; record: Record<string
       const more = refusal?.status === "NEEDS_SELECTION" ? (refusal as CourseLink) : null;
       // One answer can open another question (the notebooks of the folder just chosen).
       if (more && linkPreview(more).choices.some((choice) => !choices[choice.role])) ask(preview.path, more, choices);
-      else actions.ui.toast({ message: f.connectError, tone: "danger" });
+      else actions.ui.toast({ message: why(error, f.connectError), tone: "danger" });
     } finally {
       setBusy(false);
     }

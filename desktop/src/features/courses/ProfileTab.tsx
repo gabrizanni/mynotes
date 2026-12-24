@@ -5,6 +5,7 @@ import { Banner, Button, Select, TagInput, TextArea, TextField, Toggle } from ".
 import { useI18n } from "../../i18n";
 import { saveCourse } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
+import { useWhy } from "../useWhy";
 import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, rebaseProfile, takeFields, validateProfile, type ProfileDraft, type ProfileField, type ProfileForm } from "./model";
 import styles from "./Courses.module.css";
 
@@ -26,6 +27,7 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   const { t } = useI18n();
   const p = t.courses.profile;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const saved = useMemo(() => profileDraft(record), [record]);
   const [form, setForm] = useState<ProfileForm>({ base: saved, draft: saved, clashes: [] });
@@ -64,8 +66,8 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
       await actions.config.refresh();
       if (result === "saved") actions.ui.toast({ message: p.saved, tone: "success" });
       return result === "saved";
-    } catch {
-      actions.ui.toast({ message: p.saveError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, p.saveError), tone: "danger" });
       return false;
     } finally {
       setBusy(false);

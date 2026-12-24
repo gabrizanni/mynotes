@@ -62,6 +62,11 @@ export function refusalCode(error: unknown): string | null {
   return isRecord(data) && typeof data.code === "string" ? data.code : null;
 }
 
+/** The engine's sentence for the student (docs/SERVE.md, "What the student reads"): it has one ready for each refusal it names. */
+export function sentenceOf(error: unknown): string | null {
+  return error instanceof RpcError && refusalCode(error) !== null && error.message ? error.message : null;
+}
+
 /** Normalize whatever a transport threw into an RpcError. */
 export function toRpcError(method: string, error: unknown): RpcError {
   if (error instanceof RpcError) return error;

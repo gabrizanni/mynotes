@@ -7,6 +7,7 @@ import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { chosenModel } from "../../state/slices/settings";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
 import styles from "./Settings.module.css";
@@ -98,6 +99,7 @@ export function AssistantSection() {
   const { t, format } = useI18n();
   const a = t.settings.assistant;
   const actions = useActions();
+  const why = useWhy();
   const preferences = useAppState((state) => state.settings.preferences);
   const catalogs = useAppState((state) => state.settings.catalogs);
   const providers = useAppState((state) => state.settings.providers);
@@ -150,19 +152,19 @@ export function AssistantSection() {
     setBusy("check");
     const result = await actions.settings.checkProvider(draft.main.provider);
     setBusy(null);
-    if (!result.ok) actions.ui.toast({ message: a.statusFailed, tone: "danger" });
+    if (!result.ok) actions.ui.toast({ message: why(result, a.statusFailed), tone: "danger" });
   };
   const signIn = async () => {
     setBusy("signin");
     const result = await actions.settings.signIn(draft.main.provider);
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: a.signingIn, tone: "neutral" } : { message: a.statusFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: a.signingIn, tone: "neutral" } : { message: why(result, a.statusFailed), tone: "danger" });
   };
   const save = async () => {
     setBusy("save");
     const result = await actions.settings.saveModels({ default: { ...draft.main }, notes: draft.separate ? { ...draft.notes } : null, language: lang });
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: t.settings.saveFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
     return result.ok;
   };
 

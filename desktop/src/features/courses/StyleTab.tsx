@@ -6,6 +6,7 @@ import { Banner, Button, Card, Dialog, Icon, Segmented, Select, Stepper, Toggle 
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { useActions, useRpc } from "../../state";
+import { useWhy } from "../useWhy";
 import { openPath } from "../lesson/platform";
 import { useRpcData } from "../lesson/useRpcData";
 import { fileName, styleChanges, styleDraft, type StyleDraft } from "./model";
@@ -16,6 +17,7 @@ export function StyleTab({ code }: { code: string }) {
   const { t } = useI18n();
   const s = t.courses.style;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const shown = useRpcData("style.show", { course: code }, code);
   const saved = useMemo(() => (shown.status === "ready" ? styleDraft(shown.data.data.effective) : null), [shown]);
@@ -44,8 +46,8 @@ export function StyleTab({ code }: { code: string }) {
       shown.reload();
       actions.ui.toast({ message: s.saved, tone: "success" });
       return true;
-    } catch {
-      actions.ui.toast({ message: s.saveError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, s.saveError), tone: "danger" });
       return false;
     } finally {
       setBusy(null);
@@ -60,8 +62,8 @@ export function StyleTab({ code }: { code: string }) {
       const result = await openPath(data.preview);
       if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(fileName(data.preview) ?? data.preview), tone: "neutral" });
       if (dirty) shown.reload();
-    } catch {
-      actions.ui.toast({ message: s.sampleError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, s.sampleError), tone: "danger" });
     } finally {
       setBusy(null);
     }
@@ -74,8 +76,8 @@ export function StyleTab({ code }: { code: string }) {
       shown.reload();
       setResetOpen(false);
       actions.ui.toast({ message: s.resetDone, tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: s.saveError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, s.saveError), tone: "danger" });
     } finally {
       setBusy(null);
     }

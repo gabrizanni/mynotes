@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import type { LibraryLesson } from "../../rpc";
 import { lectureIdOf, publishedNotes } from "../../rpc/lessons";
 import { useActions, useAppState, useRpc } from "../../state";
+import { useWhy } from "../useWhy";
 import { courseList, fileName } from "../courses/model";
 import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview, type LessonEditRequest } from "./edit";
 import { LinkRecording } from "./LinkRecording";
@@ -60,6 +61,7 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
   const { t } = useI18n();
   const e = t.lesson.edit;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   // The lesson can change under the form (a sync, another window): what the student edits is this.
   const [opened] = useState(lesson);
@@ -89,11 +91,11 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
     setTaken(null);
     try {
       await work();
-    } catch {
+    } catch (error) {
       // The token may be stale: go back to the fields, where Save asks for a new preview.
       setReview(null);
       void actions.library.refresh();
-      setError(e.error);
+      setError(why(error, e.error));
     } finally {
       setBusy(false);
     }

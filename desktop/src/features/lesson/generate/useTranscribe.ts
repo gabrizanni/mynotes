@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useI18n } from "../../../i18n";
 import { lectureIdOfLesson, recordingsOf } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { useWhy } from "../../useWhy";
 import { isLocal, transcribingLectures } from "../model";
 import { jobLessonNumbers } from "./model";
 import { afterTranscriptions } from "./watch";
@@ -19,6 +20,7 @@ export interface Transcribe {
 export function useTranscribe(watched: boolean): Transcribe {
   const { t } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const library = useAppState((state) => state.library.library);
   const active = useAppState((state) => transcribingLectures(Object.values(state.jobs.byId), state.queue.status, state.library.library), shallowEqual);
@@ -48,11 +50,11 @@ export function useTranscribe(watched: boolean): Transcribe {
           },
           () => actions.ui.toast({ message: o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } }),
         );
-      } catch {
-        actions.ui.toast({ message: t.lesson.states.startError, tone: "danger" });
+      } catch (error) {
+        actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
       }
     },
-    [rpc, actions, t],
+    [rpc, actions, t, why],
   );
 
   return useMemo(() => {

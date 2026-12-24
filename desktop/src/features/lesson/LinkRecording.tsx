@@ -4,6 +4,7 @@ import { Banner, Button } from "../../components";
 import { useI18n } from "../../i18n";
 import type { LibraryLesson } from "../../rpc";
 import { shallowEqual, useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { fileName } from "../courses/model";
 import { audioRefusal } from "../library/model";
 import { PathDropZone } from "../library/PathDropZone";
@@ -26,6 +27,7 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
   const { t, lang } = useI18n();
   const l = t.lesson.link;
   const actions = useActions();
+  const why = useWhy();
   const extensions = useAudioExtensions();
   const names = useAppState((state) => ({ config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
   const [step, setStep] = useState<Step>({ kind: "choose" });
@@ -55,7 +57,7 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
       return;
     }
     setStep({ kind: "choose" });
-    if (!result.ok) setError(l.textError);
+    if (!result.ok) setError(why(result, l.textError));
     else if (result.value.kind === "refused") setError(l.refused(name, lang === "it" ? result.value.message : t.library.transcript.unreadable));
   };
 
@@ -76,7 +78,7 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     if (!result.ok) {
       setStep({ kind: "choose" });
       const refusal = audioRefusal(result.error);
-      setError(refusal ? l.refused(name, t.library.import.refusals[refusal]) : l.error);
+      setError(refusal ? l.refused(name, t.library.import.refusals[refusal]) : why(result, l.error));
     } else if (result.value.kind === "elsewhere") {
       setStep({ kind: "elsewhere", name, recordingId: result.value.recordingId, lesson: result.value.lesson, moving: false });
     } else {
@@ -93,7 +95,7 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
       return;
     }
     setStep({ ...from, moving: false });
-    setError(l.moveError);
+    setError(why(result, l.moveError));
   };
 
   return (

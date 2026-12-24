@@ -8,6 +8,7 @@ import type { Job, LibraryRecording } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { backendDate, notesRecordStamp } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
 import { AbsentAudio } from "./AbsentAudio";
@@ -46,6 +47,7 @@ const EMPTY: never[] = [];
 export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const now = useNow(1000);
   // The lesson itself changes with the clock only when it ends: no need to derive it every second.
@@ -114,8 +116,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
       if (recording) await rpc.call("library.preferAudio", { recordingId: recording.id });
       await rpc.call("transcription.run", source);
       actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: t.lesson.states.startError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
     }
   };
 
@@ -124,8 +126,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
       await rpc.call("library.preferAudio", { recordingId: recording.id });
       await actions.library.refresh();
       actions.ui.toast({ message: t.lesson.player.switched, tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: t.lesson.player.switchError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, t.lesson.player.switchError), tone: "danger" });
     }
   };
 

@@ -4,6 +4,7 @@ import { Banner, Button, Dialog } from "../../components";
 import { useT } from "../../i18n";
 import type { Job } from "../../rpc";
 import { shallowEqual, useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { notesSummary, wordRefusal, type WordRefusal } from "./model";
 
 export interface UndoUpdateProps {
@@ -19,27 +20,30 @@ export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) 
   const t = useT();
   const n = t.courses.notes;
   const actions = useActions();
+  const why = useWhy();
   const state = useAppState(({ library, config, jobs }) => ({ library: library.library, config: config.config, byId: jobs.byId, order: jobs.order }), shallowEqual);
   const { lastUpdate, lessons } = useMemo(() => {
     const jobs = state.order.map((id) => state.byId[id]).filter((job): job is Job => job !== undefined);
     return notesSummary(code, { library: state.library, config: state.config, backups: [], jobs });
   }, [code, state]);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<WordRefusal | "unknown" | null>(null);
+  const [refused, setRefused] = useState<{ kind: WordRefusal | "unknown"; words: string } | null>(null);
+  const refusal = refused?.kind ?? null;
 
   const close = () => {
-    setRefusal(null);
+    setRefused(null);
     onClose();
   };
   const undo = async () => {
     setBusy(true);
-    setRefusal(null);
+    setRefused(null);
     const result = await actions.jobs.undoLastUpdate(code);
     // Whatever happened, what is in the Word now is the engine's to say.
     await actions.library.refresh();
     setBusy(false);
     if (!result.ok) {
-      setRefusal(wordRefusal(result.error) ?? "unknown");
+      const kind = wordRefusal(result.error);
+      setRefused({ kind: kind ?? "unknown", words: kind ? n.refused[kind] : why(result, n.undoError) });
       return;
     }
     actions.ui.toast({ message: result.value.output_exists === false ? n.undoneGone : n.undone, tone: "neutral" });
@@ -78,7 +82,7 @@ export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) 
         </>
       }
     >
-      {refusal && <Banner tone={refusal === "nothing" ? "warning" : "danger"}>{refusal === "unknown" ? n.undoError : n.refused[refusal]}</Banner>}
+      {refused && <Banner tone={refused.kind === "nothing" ? "warning" : "danger"}>{refused.words}</Banner>}
     </Dialog>
   );
 }

@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import type { CaptureDashboard, LibraryLesson } from "../../rpc";
 import { publishedNotes } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 
 /** Added by hand, with no file and no notes: nothing is lost with it. Any other lesson is only hidden. */
 export function canDelete(lesson: LibraryLesson, dashboard: CaptureDashboard | null): boolean {
@@ -16,6 +17,7 @@ export function canDelete(lesson: LibraryLesson, dashboard: CaptureDashboard | n
 export function RemoveLesson({ lesson, onClose, onRemoved }: { lesson: LibraryLesson; onClose: () => void; onRemoved?: () => void }) {
   const { t } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const dashboard = useAppState((state) => state.capture.dashboard);
   const [busy, setBusy] = useState(false);
   /** The engine found files of its own: there is something to keep after all. */
@@ -28,7 +30,7 @@ export function RemoveLesson({ lesson, onClose, onRemoved }: { lesson: LibraryLe
     const result = await actions.library.restoreLesson(lesson.id);
     await actions.capture.refresh();
     if (result.ok && result.value.kind === "restored") actions.ui.toast({ message: t.lesson.removed.restored, tone: "success" });
-    else actions.ui.toast({ message: result.ok && result.value.kind === "taken" ? t.lesson.removed.taken(result.value.lesson.number ?? 0) : t.lesson.removed.error, tone: "danger" });
+    else actions.ui.toast({ message: result.ok && result.value.kind === "taken" ? t.lesson.removed.taken(result.value.lesson.number ?? 0) : why(result, t.lesson.removed.error), tone: "danger" });
   };
 
   const remove = async () => {
@@ -40,7 +42,7 @@ export function RemoveLesson({ lesson, onClose, onRemoved }: { lesson: LibraryLe
       return;
     }
     if (!result.ok) {
-      actions.ui.toast({ message: t.lesson.remove.error, tone: "danger" });
+      actions.ui.toast({ message: why(result, t.lesson.remove.error), tone: "danger" });
       setBusy(false);
       return;
     }

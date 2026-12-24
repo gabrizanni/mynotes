@@ -7,6 +7,7 @@ import { useI18n, type Messages } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { routeToHash, shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
 import { useCourseList } from "../courses/useCourseList";
@@ -57,6 +58,7 @@ function Section({ title, count, icon, children }: { title: string; count: numbe
 export function ActivityPage() {
   const { t, format } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const now = useNow(30_000);
   const input = useAppState(select, shallowEqual);
   const [busy, setBusy] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export function ActivityPage() {
     const result = await task();
     setBusy(null);
     if (result.ok) actions.ui.toast({ message: typeof success === "string" ? success : success(result.value), tone: "neutral" });
-    else actions.ui.toast({ message: t.activity.failed, tone: "danger" });
+    else actions.ui.toast({ message: why(result, t.activity.failed), tone: "danger" });
   };
   const enqueued = ({ added, skipped }: Enqueued) => t.activity.done.enqueued(added, skipped);
 

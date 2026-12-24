@@ -5,6 +5,7 @@ import { Banner, Button, Dialog, Field, Icon, IconButton, Segmented, Select, Tex
 import { useT, type Lang } from "../../i18n";
 import { courseNamed } from "../../rpc/courses";
 import { useActions, useAppState, useRpc } from "../../state";
+import { useWhy } from "../useWhy";
 import { pickFolder } from "../lesson/platform";
 import { LECTURE_LANGUAGES, validateCourse, type LectureLanguage } from "../onboarding/model";
 import { PREVIEW_FOLDER } from "./model";
@@ -17,6 +18,7 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
   const c = t.onboarding.course;
   const rpc = useRpc();
   const actions = useActions();
+  const why = useWhy();
   const lang = useAppState((state) => state.ui.lang);
   const route = useAppState((state) => state.ui.route);
   const [name, setName] = useState("");
@@ -25,7 +27,7 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
   const [materials, setMaterials] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const [existing, setExisting] = useState<{ code: string; name: string } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const problem = validateCourse({ name }, existing !== null).name;
@@ -50,7 +52,7 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
       return;
     }
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       // Not from the store: another window may have added it.
       const same = courseNamed((await rpc.call("config.get")).data, name);
@@ -71,8 +73,8 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
       }
       actions.ui.toast({ message: a.done(name.trim()), tone: "success" });
       open(code);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(why(error, materials ? a.failedFolder : a.failed));
     } finally {
       setBusy(false);
     }
@@ -149,7 +151,7 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
             )
           }
         </Field>
-        {failed && <Banner tone="danger">{materials ? a.failedFolder : a.failed}</Banner>}
+        {failed && <Banner tone="danger">{failed}</Banner>}
       </form>
     </Dialog>
   );

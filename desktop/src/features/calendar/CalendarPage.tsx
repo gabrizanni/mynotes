@@ -5,6 +5,7 @@ import { useNow } from "../../app/useNow";
 import { AnchoredPopover, Banner, Button, EmptyState, IconButton, Menu, PageHeader, Segmented } from "../../components";
 import { useI18n } from "../../i18n";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import type { CalendarView, Route } from "../../state/routes";
 import type { LibraryLesson } from "../../rpc";
 import { lessonOfEvent } from "../../rpc/lessons";
@@ -46,6 +47,7 @@ export interface CalendarPageProps {
 export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const { t, locale } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const now = useNow(30_000);
   const zone = useMemo(() => zoneProp ?? systemZone(), [zoneProp]);
   const fmt = useMemo(() => calendarFormat(locale, zone), [locale, zone]);
@@ -82,7 +84,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     actions.ui.toast(
       result.ok
         ? { message: t.calendar.refreshed, tone: "success" }
-        : { message: t.calendar.refreshFailed, tone: "danger", action: { label: t.common.retry, run: () => void refresh() } },
+        : { message: why(result, t.calendar.refreshFailed), tone: "danger", action: { label: t.common.retry, run: () => void refresh() } },
     );
   };
 
@@ -91,7 +93,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     const result = await actions.capture.resetLesson(lesson.eventId);
     setBusy(null);
     setOpen(null);
-    actions.ui.toast(result.ok ? { message: t.calendar.popover.restored, tone: "success" } : { message: t.calendar.popover.restoreFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: t.calendar.popover.restored, tone: "success" } : { message: why(result, t.calendar.popover.restoreFailed), tone: "danger" });
   };
 
   const toggleRecording = async (lesson: CalendarLesson, record: boolean) => {
@@ -102,7 +104,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     actions.ui.toast(
       result.ok
         ? { message: record ? t.calendar.popover.recordOn : t.calendar.popover.skipped, tone: "neutral" }
-        : { message: t.calendar.popover.changeFailed, tone: "danger" },
+        : { message: why(result, t.calendar.popover.changeFailed), tone: "danger" },
     );
   };
 

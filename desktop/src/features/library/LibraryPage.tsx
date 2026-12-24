@@ -7,6 +7,7 @@ import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { courseList } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
@@ -55,6 +56,7 @@ function rowChip(item: LibraryItem) {
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
   const { t, format } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const { library, load, dashboard, config, jobsById, jobOrder } = useAppState(select, shallowEqual);
   const jobs = useMemo(() => jobOrder.flatMap((id) => jobsById[id] ?? []), [jobOrder, jobsById]);
   const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
@@ -109,7 +111,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     setVerifying(true);
     const result = await actions.library.verifyFiles();
     setVerifying(false);
-    actions.ui.toast(result.ok ? { message: t.library.verified, tone: "success" } : { message: t.library.verifyFailed, tone: "danger", action: { label: t.common.retry, run: () => void verify() } });
+    actions.ui.toast(result.ok ? { message: t.library.verified, tone: "success" } : { message: why(result, t.library.verifyFailed), tone: "danger", action: { label: t.common.retry, run: () => void verify() } });
   };
 
   const clearFilters = () => {

@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import type { Library } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { useActions } from "../../state";
+import { useWhy } from "../useWhy";
 import type { InspectedAudio } from "../../state/slices/library";
 import { fileName } from "../courses/model";
 import { validNumber } from "../lesson/edit";
@@ -48,6 +49,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
   const { t, lang, format } = useI18n();
   const l = t.library.import;
   const actions = useActions();
+  const why = useWhy();
   const extensions = useAudioExtensions();
   const [step, setStep] = useState<Step>(request.kind === "paths" ? { kind: "checking", count: request.paths.length } : { kind: "choose" });
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +89,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     setStep({ kind: "checking", count: audio.length });
     const result = await actions.library.inspectAudio(audio);
     if (!result.ok) {
-      setError(l.failedInspect);
+      setError(why(result, l.failedInspect));
       setStep({ kind: "choose" });
       return;
     }
@@ -132,9 +134,9 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     if (audio.length > 0) {
       const result = await actions.library.importAudio(audio);
       if (!result.ok) {
-        setError(l.failedImport);
+        setError(why(result, l.failedImport));
         setStep({ kind: "review", rows, texts });
-        if (!open.current) actions.ui.toast({ message: l.failedImport, tone: "danger" });
+        if (!open.current) actions.ui.toast({ message: why(result, l.failedImport), tone: "danger" });
         return;
       }
       imported = (result.value.imported ?? []).filter((item) => !item.duplicate).length;
@@ -142,7 +144,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     // One at a time: a file that cannot come in keeps no other out.
     const left: TextRow[] = [];
     const unread: Array<InspectedAudio["refused"][number]> = [];
-    let failed = false;
+    let failed: string | null = null;
     for (const row of texts) {
       if (chosen && row !== chosen) {
         left.push(row);
@@ -151,7 +153,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       const place = row.course ? { course: row.course, ...(row.number.trim() ? { lesson: Number(row.number) } : {}) } : {};
       const result = await actions.library.importTranscript({ path: row.path, ...place, ...(chosen ? { replace: true } : {}) });
       if (!result.ok) {
-        failed = true;
+        failed ??= why(result, l.failedImport);
         left.push(row);
       } else if (result.value.kind === "taken") left.push({ ...row, taken: takenWords(t, lang, result.value, Number(row.number)) });
       else if (result.value.kind === "refused") unread.push({ path: row.path, reason: lang === "it" ? result.value.message : t.library.transcript.unreadable });
@@ -163,8 +165,8 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       return;
     }
     if (imported > 0) actions.ui.toast({ message: l.done(imported), tone: "success" });
-    if (!open.current) actions.ui.toast({ message: failed || left.length === 0 ? l.failedImport : l.left(left.length), tone: "warning" });
-    if (failed) setError(l.failedImport);
+    if (!open.current) actions.ui.toast({ message: failed ?? (left.length === 0 ? l.failedImport : l.left(left.length)), tone: "warning" });
+    if (failed) setError(failed);
     setRefused(unread);
     setStep(left.length > 0 ? { kind: "review", rows: chosen ? rows : [], texts: left } : { kind: "choose" });
   };

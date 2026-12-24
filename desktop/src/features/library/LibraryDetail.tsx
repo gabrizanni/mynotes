@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
+import { useWhy } from "../useWhy";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { RestoreLesson } from "../lesson/RestoreLesson";
@@ -27,6 +28,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
   const { t, format } = useI18n();
   const d = t.library.detail;
   const actions = useActions();
+  const why = useWhy();
   const titleId = useId();
   const [busy, setBusy] = useState<"transcribe" | "assign" | null>(null);
   const [course, setCourse] = useState(courses[0]?.code ?? "");
@@ -48,7 +50,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
     setBusy("transcribe");
     const result = await actions.queue.enqueue(transcribable.map((recording) => recording.id));
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: d.transcribeFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: why(result, d.transcribeFailed), tone: "danger" });
   };
 
   const assign = async () => {
@@ -64,7 +66,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
     const result = await actions.library.assignCourse(recording.id, course, lesson);
     setBusy(null);
     const name = courses.find((candidate) => candidate.code === course)?.name ?? course;
-    if (!result.ok) actions.ui.toast({ message: d.assignFailed(name), tone: "danger" });
+    if (!result.ok) actions.ui.toast({ message: why(result, d.assignFailed(name)), tone: "danger" });
     else if (result.value.kind !== "assigned") actions.ui.toast({ message: result.value.kind === "later" ? d.assignLater : d.assignTaken(name, lesson ?? 0), tone: "warning" });
     // The engine can keep the course and leave the number out.
     else if (lesson !== undefined && result.value.number !== lesson) actions.ui.toast({ message: d.assignedNoNumber(name, lesson), tone: "warning" });

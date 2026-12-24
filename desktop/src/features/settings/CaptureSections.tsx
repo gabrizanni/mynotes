@@ -6,6 +6,7 @@ import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, T
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
 import { canReveal, isWindows, recordShortcut, revealPath } from "./platform";
@@ -17,12 +18,13 @@ const REFRESH_HOURS = [1, 3, 6, 12, 24];
 function useRun() {
   const { t } = useI18n();
   const actions = useActions();
+  const why = useWhy();
   const [busy, setBusy] = useState<string | null>(null);
   const run = async (key: string, task: () => Promise<ActionResult<unknown>>, success: string, failure = t.settings.saveFailed) => {
     setBusy(key);
     const result = await task();
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: success, tone: "success" } : { message: failure, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: success, tone: "success" } : { message: why(result, failure), tone: "danger" });
     return result.ok;
   };
   return { busy, run };

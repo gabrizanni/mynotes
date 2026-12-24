@@ -10,6 +10,7 @@ import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
 import { courseWord } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { useWhy } from "../../useWhy";
 import type { StageTiming } from "../../../state/slices/jobs";
 import { courseRecord, notesSummary, reviewFirst, withPublicationMode } from "../../courses/model";
 import { RestoreWord } from "../../courses/RestoreWord";
@@ -93,6 +94,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const { t, lang } = useI18n();
   const g = t.lesson.generate;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const now = useNow(1000);
   const config = useAppState((state) => state.config.config);
@@ -186,13 +188,13 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         const id = await (process ? actions.jobs.processLesson(process) : actions.jobs.runNotes(params));
         watchNotesJob(id, { ...watchContext(lectureIds[0] ?? ""), isShown: () => shown.current.open && shown.current.jobId === id });
         setJobId(id);
-      } catch {
-        actions.ui.toast({ message: g.startError, tone: "danger" });
+      } catch (error) {
+        actions.ui.toast({ message: why(error, g.startError), tone: "danger" });
       } finally {
         setBusy(false);
       }
     },
-    [actions, watchContext, lectureIds, g.startError],
+    [actions, watchContext, lectureIds, g.startError, why],
   );
 
   const named = (lectureId: string, words: string) => (lectureIds.length > 1 ? `${t.lesson.lessonsLabel(numbersOf([lectureId]))}: ${words}` : words);
@@ -248,9 +250,9 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         actions.ui.toast({ message: g.reviewFirstChanged, tone: "warning" });
       }
       await actions.config.refresh(); // The toggle follows the course as it is now.
-    } catch {
+    } catch (error) {
       setReview(!next);
-      actions.ui.toast({ message: g.reviewFirstError, tone: "danger" });
+      actions.ui.toast({ message: why(error, g.reviewFirstError), tone: "danger" });
     } finally {
       setSavingReview(false);
     }
@@ -266,8 +268,8 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     if (!jobId) return;
     try {
       await actions.jobs.cancel(jobId);
-    } catch {
-      actions.ui.toast({ message: g.stopError, tone: "danger" });
+    } catch (error) {
+      actions.ui.toast({ message: why(error, g.stopError), tone: "danger" });
     }
   };
 
@@ -466,6 +468,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const { t, format, lang } = useI18n();
   const o = t.lesson.outcome;
   const actions = useActions();
+  const why = useWhy();
   const rpc = useRpc();
   const openAssistant = useOpenAssistant();
   const config = useAppState((state) => state.config.config);
@@ -602,7 +605,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           const refused = refusalOf(error)?.status;
           // The new pages meet the student's own edits: closing Word and trying again won't help,
           // and the run now shows why (settleApprovals).
-          if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: o.approveError, tone: "danger" });
+          if (refused !== "PERSONAL_CONTENT_CONFLICT" && refused !== "PARTIALLY_PUBLISHED") actions.ui.toast({ message: why(error, o.approveError), tone: "danger" });
         } finally {
           setBusy(false);
         }

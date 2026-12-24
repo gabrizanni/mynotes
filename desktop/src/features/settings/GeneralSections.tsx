@@ -8,6 +8,7 @@ import type { ThemePreference } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import type { Lang } from "../../i18n/lang";
 import { useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { buildReport, sortedChecks } from "./diagnostics";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
@@ -22,6 +23,7 @@ export function GeneralSection() {
   const { t } = useI18n();
   const g = t.settings.general;
   const actions = useActions();
+  const why = useWhy();
   const lang = useAppState((state) => state.ui.lang);
   const theme = useAppState((state) => state.ui.theme);
   const recordings = useAppState((state) => state.capture.dashboard?.outputDirectory ?? state.library.library?.folder ?? null);
@@ -31,7 +33,7 @@ export function GeneralSection() {
     actions.ui.setLang(next);
     // Saved with the model preferences (`preferences --models-json` carries the language).
     void actions.settings.saveLanguage(next).then((result) => {
-      if (!result.ok) actions.ui.toast({ message: t.settings.saveFailed, tone: "danger" });
+      if (!result.ok) actions.ui.toast({ message: why(result, t.settings.saveFailed), tone: "danger" });
     });
   };
 
@@ -99,6 +101,7 @@ export function ProfileSection() {
   const { t } = useI18n();
   const p = t.settings.profile;
   const actions = useActions();
+  const why = useWhy();
   const saved = useAppState((state) => state.config.config?.personal?.background ?? "");
   const [text, setText] = useState(saved);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +119,7 @@ export function ProfileSection() {
     const result = await actions.settings.saveProfile(text.trim());
     if (result.ok) await actions.config.refresh();
     setBusy(false);
-    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: t.settings.saveFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
     return result.ok;
   };
 
@@ -152,6 +155,7 @@ export function DiagnosticsSection() {
   const { t } = useI18n();
   const d = t.settings.diagnostics;
   const actions = useActions();
+  const why = useWhy();
   const doctor = useAppState((state) => state.settings.doctor);
   const dashboard = useAppState((state) => state.capture.dashboard);
   const [busy, setBusy] = useState<"word" | "copy" | null>(null);
@@ -165,7 +169,7 @@ export function DiagnosticsSection() {
     setBusy("word");
     const result = await actions.settings.verifyWord();
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: d.verifyStarted, tone: "neutral" } : { message: t.settings.saveFailed, tone: "danger" });
+    actions.ui.toast(result.ok ? { message: d.verifyStarted, tone: "neutral" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
   };
 
   const copy = async () => {

@@ -5,6 +5,7 @@ import { Banner, Button, Card, ChoiceList, Icon } from "../../components";
 import { useI18n } from "../../i18n";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { shallowEqual, useActions, useAppState } from "../../state";
+import { useWhy } from "../useWhy";
 import { courseNameOf, type LessonDetail, type NotesBlock } from "./model";
 import styles from "./Lesson.module.css";
 
@@ -24,10 +25,11 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
   const { t, format } = useI18n();
   const r = t.lesson.review;
   const actions = useActions();
+  const why = useWhy();
   const names = useAppState((state) => ({ config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
   const [choice, setChoice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const variant = primary ? "primary" : "soft";
 
   let title: string;
@@ -52,11 +54,11 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
     const confirm = async () => {
       if (!source || !lesson.registryId) return;
       setBusy(true);
-      setFailed(false);
+      setFailed(null);
       const result = await actions.library.confirmSources(lesson.registryId, source);
       setBusy(false);
       if (result.ok) actions.ui.toast({ message: transcript ? r.confirmed : r.confirmedRecording, tone: "success" });
-      else setFailed(true);
+      else setFailed(why(result, r.error));
     };
     const two = from === null && transcripts.length > 1;
     title = two ? r.twoTitle : r.title;
@@ -78,7 +80,7 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
         ) : (
           <p className={styles.muted}>{r.nothing}</p>
         )}
-        {failed && <Banner tone="danger">{r.error}</Banner>}
+        {failed && <Banner tone="danger">{failed}</Banner>}
         {source && (
           <div className={styles.stateActions}>
             {transcript && (
