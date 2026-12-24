@@ -4,10 +4,9 @@
 //! 1. `MYNOTES_DESKTOP_PYTHON`, an explicit interpreter path;
 //! 2. `MYNOTES_DESKTOP_REPO`, a source checkout run with `uv run --project <repo>` (development);
 //! 3. the installed runtime: macOS and Linux `<runtime home>/app/current/venv/bin/python`;
-//!    Windows `runtime\python.exe` next to or above this executable, then the Inno Setup
-//!    install, `%LOCALAPPDATA%\Programs\MyNotes\runtime\python.exe` (`windows/setup/MyNotes.iss`
-//!    fixes that directory with `DisableDirPage=yes`; `windows/desktop/Backend.cs` reads the same
-//!    `runtime\python.exe`).
+//!    Windows `runtime\python.exe` beside the folder of this executable (`windows/setup/MyNotes.iss`
+//!    installs `desktop\` and `runtime\` together) or in it, then where that installer puts it,
+//!    `%LOCALAPPDATA%\Programs\MyNotes\runtime\python.exe`, for an app built from source.
 //!
 //! An explicit variable that points nowhere is an error, never a silent fallback to another
 //! Python. [`locate_python`] is pure: the environment and the file system are injected, so the
@@ -169,10 +168,12 @@ pub fn locate_python(input: &LocateInput<'_>) -> Result<PythonCommand, LocateErr
 fn installed_candidates(input: &LocateInput<'_>) -> Vec<PathBuf> {
     match input.platform {
         Platform::Windows => {
-            let beside = input.exe_dir.iter().flat_map(|dir| {
-                [dir.join("..").join("runtime").join("python.exe"), dir.join("runtime").join("python.exe")]
-            });
-            // This app installs apart from MyNotes for Windows; its runtime is where Inno Setup put it.
+            let beside = input
+                .exe_dir
+                .iter()
+                .flat_map(|dir| [dir.parent(), Some(dir.as_path())])
+                .flatten()
+                .map(|dir| dir.join("runtime").join("python.exe"));
             let local =
                 input.local_app_data.clone().or_else(|| input.home.as_ref().map(|home| home.join("AppData/Local")));
             let inno = local.map(|local| local.join(WINDOWS_INSTALL_DIR).join("runtime").join("python.exe"));
@@ -512,11 +513,11 @@ mod tests {
 
     #[test]
     fn windows_finds_the_runtime_inno_setup_installed() {
-        // The Tauri app's own installer puts it elsewhere; the runtime is MyNotes for Windows'.
+        // An app built from source uses the installed runtime.
         let inno = "D:/Profiles/student/AppData/Local/Programs/MyNotes/runtime/python.exe";
         let windows = files(&[inno]);
         let mut lookup = input(Platform::Windows, &windows);
-        lookup.exe_dir = Some(PathBuf::from("D:/Profiles/student/AppData/Local/MyNotes Desktop"));
+        lookup.exe_dir = Some(PathBuf::from("D:/src/mynotes/desktop/src-tauri/target/release"));
         lookup.local_app_data = Some(PathBuf::from("D:/Profiles/student/AppData/Local"));
         assert_eq!(locate_python(&lookup), Ok(PythonCommand::Interpreter(inno.into())));
 
@@ -524,14 +525,14 @@ mod tests {
         let fallback = files(&["/srv/student/AppData/Local/Programs/MyNotes/runtime/python.exe"]);
         assert!(matches!(locate_python(&input(Platform::Windows, &fallback)), Ok(PythonCommand::Interpreter(_))));
 
-        // A runtime beside the executable still wins (portable and development layouts).
-        let both = files(&[inno, "D:/Portable/MyNotes/desktop/../runtime/python.exe"]);
+        // The installed app: the runtime beside its own folder wins, named without `..`.
+        let both = files(&[inno, "D:/Portable/MyNotes/runtime/python.exe"]);
         let mut lookup = input(Platform::Windows, &both);
         lookup.exe_dir = Some(PathBuf::from("D:/Portable/MyNotes/desktop"));
         lookup.local_app_data = Some(PathBuf::from("D:/Profiles/student/AppData/Local"));
         assert_eq!(
             locate_python(&lookup),
-            Ok(PythonCommand::Interpreter("D:/Portable/MyNotes/desktop/../runtime/python.exe".into()))
+            Ok(PythonCommand::Interpreter("D:/Portable/MyNotes/runtime/python.exe".into()))
         );
         assert_eq!(locate_python(&input(Platform::Windows, &files(&[]))), Err(LocateError::NotInstalled));
     }

@@ -1,5 +1,7 @@
 """What Windows does otherwise: short paths, files that are open, names it refuses, updates over the old version, sleep."""
 import ast
+import importlib.util
+import json
 import os
 import re
 from pathlib import Path
@@ -109,9 +111,40 @@ def test_a_windows_update_leaves_nothing_of_the_version_before():
     """The app reads the version from `mynotes-<version>.dist-info`: with the old one still there it would ask for an update for ever."""
     script = (Path(__file__).parents[1] / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
     removed = re.findall(r'^Type: filesandordirs; Name: "\{app\}\\(.+)"$', script.partition("[InstallDelete]")[2].partition("[Files]")[0], re.MULTILINE)
-    assert removed == [r"runtime\Lib\site-packages\mynotes", r"runtime\Lib\site-packages\*.dist-info"]
+    assert removed == ["desktop", r"runtime\Lib\site-packages\mynotes", r"runtime\Lib\site-packages\*.dist-info"]
     prepare = script.partition("function PrepareToInstall")[2].partition("\nend;")[0]
     assert prepare.index("MaintainCapture('quiesce'") < prepare.index("EngineIsRunning")
+
+
+def test_the_windows_installer_carries_one_app_and_knows_when_it_is_open(tmp_path, monkeypatch):
+    """The app is the one of the Mac; the names the installer uses for it are the ones it really has."""
+    root = Path(__file__).parents[1]
+    config = json.loads((root / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+    script = (root / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
+    code = "\n".join(line for line in script.splitlines() if not line.startswith(";"))
+    assert "MyNotes.Desktop.exe" not in code
+    icon, = re.findall(r"^Name: .+$", code.partition("[Icons]")[2].partition("[Run]")[0], re.MULTILINE)
+    assert r'"{group}\MyNotes"; Filename: "{app}\desktop\mynotes-desktop.exe"' in icon
+    # Notifications need the identifier on the link; the update waits for the mutex the app holds.
+    assert f'AppUserModelID: "{config["identifier"]}"' in icon
+    mutexes = re.search(r"^AppMutex=(.+)$", code, re.MULTILINE)[1].split(",")
+    assert mutexes == ["MyNotes.Windows.Desktop.Running", f'{config["identifier"]}-sim']
+
+    spec = importlib.util.spec_from_file_location("build_candidate", root / "windows/setup/build_candidate.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    commands = []
+    monkeypatch.setattr(builder, "run", lambda *args, **_options: commands.append(args[1:]))
+    monkeypatch.setattr(builder.shutil, "which", lambda name: name)
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path))
+    (tmp_path / "release").mkdir()
+    (tmp_path / "release/mynotes-desktop.exe").write_bytes(b"MZ")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    builder.stage_app(stage)
+    assert commands == [("ci",), ("run", "tauri", "build", "--", "--no-bundle")]
+    assert {path.relative_to(stage / "desktop").as_posix() for path in (stage / "desktop").rglob("*") if path.is_file()} == {
+        "mynotes-desktop.exe", *config["bundle"]["resources"].values()}
 
 
 def test_windows_stays_awake_while_an_agent_writes(monkeypatch):
