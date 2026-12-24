@@ -7,7 +7,7 @@ import type { Library, LibraryLesson, PendingAssignments } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import type { AssignmentRow } from "../../state/slices/library";
 import type { LibraryItem } from "./model";
-import { courseInName, lessonNumberInName } from "./transcripts";
+import type { NamesRead } from "./useNames";
 
 interface NamedCourse {
   readonly code: string;
@@ -72,10 +72,13 @@ function lessonAt(file: LooseFile, lessons: readonly LibraryLesson[], course?: s
 /** A whole name of the course in the name of the file gives 2 (association_candidates). */
 const EVIDENT = 2;
 
-/** The course a file is evidently of: its name says so, or the calendar does, or the engine. Null: only the student knows. */
-export function suggestedCourse(file: LooseFile, courses: readonly NamedCourse[], library: Library | null, pending: PendingAssignments | null): string | null {
-  const named = courseInName(file.fileName, courses) ?? courseInName(file.title, courses);
-  if (named) return named;
+/** The names to ask the engine about: the file's, and the one that the student may have given. */
+export const namesOf = (files: readonly LooseFile[]): string[] => files.flatMap((file) => [file.fileName, file.title]);
+
+/** The course a file is evidently of: its name says so (`said`, by the engine), or the calendar does, or the rest the engine knows. Null: only the student knows. */
+export function suggestedCourse(file: LooseFile, courses: readonly NamedCourse[], library: Library | null, pending: PendingAssignments | null, said: NamesRead): string | null {
+  const named = said.get(file.fileName)?.course ?? said.get(file.title)?.course;
+  if (named && courses.some((course) => course.code === named)) return named;
   const planned = lessonAt(file, library?.lessons ?? [])?.course;
   if (planned && courses.some((course) => course.code === planned)) return planned;
   const row = pending?.items.find((candidate) => (file.kind === "recording" ? candidate.recordingID === file.fileId && !candidate.transcriptID : candidate.transcriptID === file.fileId));
@@ -110,7 +113,7 @@ export function readNumber(text: string): number | null | undefined {
  * the ones after the last lesson go on counting, the ones between two lessons get the numbers between
  * them only when they fill the gap exactly. Otherwise nothing is proposed.
  */
-export function proposeNumbers(files: readonly LooseFile[], course: NamedCourse, library: Library | null, edited: ReadonlyMap<string, string> = new Map()): NumberProposals {
+export function proposeNumbers(files: readonly LooseFile[], course: NamedCourse, library: Library | null, read: NamesRead, edited: ReadonlyMap<string, string> = new Map()): NumberProposals {
   const lessons = numbered(library, course.code);
   const taken = new Map(lessons.map((lesson) => [lesson.number, lesson]));
   const numbers = new Map<string, string>();
@@ -137,7 +140,7 @@ export function proposeNumbers(files: readonly LooseFile[], course: NamedCourse,
   }
   const open = files.filter((file) => !edited.has(file.id));
   for (const file of open) {
-    const said = lessonNumberInName(file.fileName, course);
+    const said = read.get(file.fileName)?.lesson ?? null;
     if (said === null || used.has(said) || !canTake(file, taken.get(said))) continue;
     give(file, said);
   }

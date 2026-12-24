@@ -27,7 +27,7 @@ import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/le
 import { gatheredFiles, outcomeOf as notesOutcomeOf, planBlocks } from "../../src/features/lesson/generate/model";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
 import { canDelete } from "../../src/features/lesson/RemoveLesson";
-import { looseFiles, suggestedCourse } from "../../src/features/library/assignment";
+import { looseFiles, namesOf, proposeNumbers, suggestedCourse } from "../../src/features/library/assignment";
 import { audioRefusal, buildItems, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
@@ -199,6 +199,7 @@ function paramsFor(method: MethodName): unknown {
     "capture.resetLesson": { event },
     "queue.configure": { parallel: 1 },
     "library.list": {},
+    "library.readNames": { names: ["Lezione 3.m4a"] },
     "library.inspectAudio": { paths: [join(fixture.root, "recordings", "DEMO-L01.wav")] },
     "library.transcript": { lectureId: `${courseCode}-L01` },
     "notes.plan": { course: courseCode, lessons: "1", quality: "standard" },
@@ -253,6 +254,7 @@ const EXPECTED: Record<string, Expectation> = {
   "queue.clear": { parses: true },
   "queue.configure": { parses: true },
   "library.list": { parses: true },
+  "library.readNames": { parses: true },
   "library.inspectAudio": { parses: true },
   "library.verify": { parses: true },
   "library.transcript": { parses: true },
@@ -600,7 +602,12 @@ describe("mynotes serve contract (protocol 1)", () => {
       const files = looseFiles(buildItems(app.store.getState().library.library, [], { dashboard: null, now: new Date() }));
       const text = files.find((file) => file.kind === "transcript");
       expect(files.map((file) => file.fileId)).toEqual(expect.arrayContaining([unsorted, second, third]));
-      expect(suggestedCourse(files.find((file) => file.fileId === third) ?? files[0]!, [{ code: courseCode, name: "Synthetic Systems" }], null, pending)).toBe(courseCode);
+      const said = await app.actions.library.readNames(namesOf(files));
+      const systems = { code: courseCode, name: "Synthetic Systems" };
+      expect(suggestedCourse(files.find((file) => file.fileId === third) ?? files[0]!, [systems], null, null, said)).toBe(courseCode);
+      expect(proposeNumbers(files.filter((file) => file.fileId === second), systems, null, said).numbers.values().next().value).toBe("72");
+      const names = ["scorte 11.m4a", "2026-10-12.m4a", "Registrazione 3 (2).m4a", "14.30.m4a"];
+      expect([...(await app.actions.library.readNames(names)).values()].map((read) => read.lesson)).toEqual([11, null, null, null]);
 
       const queued = (await rpc.call("queue.status")).data.jobs.length;
       const rows = [{ recordingID: unsorted, courseCode, lessonNumber: 31 }, { recordingID: second, courseCode, lessonNumber: null }, { recordingID: third, courseCode, lessonNumber: 70 }, { transcriptID: text?.fileId, courseCode, lessonNumber: 71 }];

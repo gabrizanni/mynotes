@@ -147,6 +147,40 @@ describe("a new course", () => {
     expect(await screen.findByText("2 of Econometrics")).toBeTruthy();
   });
 
+  it("lets the student say that a folder is all of this course, and forgets it with another folder", async () => {
+    const page = await open(NEW, {
+      folder: { path: "", reviewFirst: false, recordings: "/srv/All" },
+      answers: {
+        "course.link": (params) => {
+          const { recordings: folder, recordingsOf } = params as { recordings: string; recordingsOf?: string };
+          const whole = recordingsOf === "course";
+          return folderWith({}, { recordings_found: { folder, total: 4, by_course: { ECONO: whole ? 3 : 0, STAT: 1 }, unknown: whole ? 0 : 3, whole } })(params);
+        },
+      },
+    });
+    const all = () => screen.findByRole("switch", { name: "They are all of Econometrics" });
+    expect((await all()).getAttribute("aria-checked")).toBe("false");
+    await page.user.click(await all());
+    expect(await screen.findByText("3 of Econometrics")).toBeTruthy();
+    expect(screen.queryByText("3 to assign")).toBeNull();
+    expect((await all()).getAttribute("aria-checked")).toBe("true");
+    await page.user.click(within(screen.getByText("srv/All").closest("div") as HTMLElement).getByRole("button", { name: "Change folder" }));
+    expect(await screen.findByText("3 to assign")).toBeTruthy();
+    expect((await all()).getAttribute("aria-checked")).toBe("false");
+    await page.user.click(await all());
+    await screen.findByText("3 of Econometrics");
+    await page.next();
+    await page.next();
+    await waitFor(() => expect(page.linked()).toEqual([expect.objectContaining({ recordingsOf: "course" })]));
+  });
+
+  it("does not offer it where every recording has its course, or where other courses keep theirs", async () => {
+    const found = (more: object) => ({ "course.link": folderWith({}, { recordings_found: { folder: "/srv/All", total: 4, by_course: { STAT: 1 }, unknown: 3, ...more } }) });
+    await open(NEW, { folder: { path: "", reviewFirst: false, recordings: "/srv/All" }, answers: found({ shared: true }) });
+    expect(await screen.findByText("3 to assign")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: /^They are all of/ })).toBeNull();
+  });
+
   it("asks again about a folder that was put right, and until then counts nothing in it", async () => {
     let closed = true;
     const page = await open(NEW, {

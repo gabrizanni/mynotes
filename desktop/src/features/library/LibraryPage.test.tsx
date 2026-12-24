@@ -85,7 +85,8 @@ describe("Add to course", () => {
   it("proposes the course and the lesson that the name of the file says", async () => {
     const fixtures = libraryWith("workspace", ({ recording }) => (recording(IMPORTED).path = "/srv/Statistics 9.m4a"));
     const { user, sent, toasts } = await open({ fixtures });
-    expect([courseField().value, numberField().value]).toEqual(["STAT", "9"]);
+    await waitFor(() => expect([courseField().value, numberField().value]).toEqual(["STAT", "9"]));
+    expect(sent("library.readNames")[0]).toEqual({ names: ["Statistics 9.m4a", expect.any(String)] });
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
     expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 9 }] } }]);

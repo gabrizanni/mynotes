@@ -310,6 +310,8 @@ export const onboarding: Messages["onboarding"] = {
     mine: (count: number, course: string) => `${count} di ${course}`,
     others: (count: number) => `${count} di altri corsi`,
     unknown: (count: number) => `${count} da assegnare`,
+    whole: (course: string) => `Sono tutte di ${course}`,
+    wholeHint: "Anche quelle che ci metterai dopo. Se il nome dice chiaramente un altro tuo corso, resta di quello.",
     ownersLabel: "Di chi sono le registrazioni",
     ownersHint: "MyNotes riconosce il corso dal nome del file. Quelle da assegnare aspettano in Raccolta: lì dici tu di che lezione sono.",
     noRecordings: "Qui non ci sono ancora registrazioni. Quelle che ci metti compaiono in Raccolta.",

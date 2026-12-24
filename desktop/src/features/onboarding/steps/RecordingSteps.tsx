@@ -12,7 +12,7 @@ import { isMac } from "../../../app/platform";
 import { fileName } from "../../courses/model";
 import { validNumber } from "../../lesson/edit";
 import { PathDropZone } from "../../library/PathDropZone";
-import { lessonFileKind, lessonNumberInName, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
+import { lessonFileKind, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
 import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
 import { isRecordShortcut, readySummary, TODAY_SETUP, type StepId } from "../model";
@@ -143,7 +143,7 @@ export function FirstNotesStep() {
 
   const extensions = useAudioExtensions();
 
-  const onPaths = ([path]: string[]) => {
+  const onPaths = async ([path]: string[]) => {
     if (!path || !courseCode) return;
     const name = fileName(path) ?? path;
     const kind = lessonFileKind(path, extensions);
@@ -151,7 +151,7 @@ export function FirstNotesStep() {
       setProblem(f.unsupported);
       return;
     }
-    const said = lessonNumberInName(name, { code: courseCode, name: courseName });
+    const said = (await actions.library.readNames([name])).get(name)?.lesson ?? null;
     setProblem(null);
     setNumber(String(said ?? nextLessonNumber(library, courseCode)));
     setNumberError(false);

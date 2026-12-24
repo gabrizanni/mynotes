@@ -615,6 +615,10 @@ export const courseLinkSchema = z.looseObject({
       total: z.number(),
       by_course: z.record(str, z.number()),
       unknown: z.number(),
+      /** The student said that the folder is all of this course: those that name none are of it. */
+      whole: optBool,
+      /** Another course takes its recordings from this folder too: then only the names decide. */
+      shared: optBool,
       /** Audio files MyNotes does not read, by type (`.dss`): absent when there are none. */
       unsupported: z.record(str, z.number()).optional(),
     })
@@ -980,6 +984,9 @@ const enqueueSchema = okSchema.extend({
 });
 const anyObject = z.looseObject({});
 
+const nameReadSchema = z.looseObject({ name: str, course: str.nullable(), lesson: z.number().nullable(), sure: z.boolean() });
+export type NameRead = z.infer<typeof nameReadSchema>;
+
 /** `capture.pending`: what has no course or no lesson yet, with the courses it looks like it is of, best first. */
 const pendingAssignmentsSchema = z.looseObject({
   status: str.optional(),
@@ -1081,6 +1088,7 @@ export const methods = {
       handoutFile: str.optional(),
       publicationMode: z.enum(["automatic", "review"]).optional(),
       recordings: str.optional(),
+      recordingsOf: z.enum(["course", "names"]).optional(),
       dryRun: z.boolean().optional(),
     }),
     result: cli(courseLinkSchema),
@@ -1145,6 +1153,8 @@ export const methods = {
 
   // library
   "library.list": { params: libraryQuery, result: cli(librarySchema) },
+  /** What the engine reads in file names, by the rule the library follows. Not `sure`: only a proposal, as the number always is. */
+  "library.readNames": { params: z.object({ names: z.array(str) }), result: cli(z.looseObject({ names: z.array(nameReadSchema) })) },
   "library.inspectAudio": { params: z.object({ paths: z.array(str).min(1).max(100) }), result: cli(z.looseObject({ status: str, files: z.array(audioInspectionSchema) })) },
   "library.importAudio": { params: z.object({ items: z.array(audioImportItemSchema).min(1).max(100) }), result: cli(audioImportSchema) },
   /** Without a course the text waits in the library; `replace`: the student wants this one instead of what is there; `join`: it is the next part of the same lesson. */

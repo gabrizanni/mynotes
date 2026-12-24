@@ -308,6 +308,8 @@ export const onboarding = {
     mine: (count: number, course: string) => `${count} of ${course}`,
     others: (count: number) => `${count} of other courses`,
     unknown: (count: number) => `${count} to assign`,
+    whole: (course: string) => `They are all of ${course}`,
+    wholeHint: "The ones you add later too. If a name clearly says another course of yours, it stays of that one.",
     ownersLabel: "Whose the recordings are",
     ownersHint: "MyNotes tells the course from the file name. The ones to assign wait in Library: there you say which lesson they are.",
     noRecordings: "There are no recordings here yet. The ones you add show up in Library.",

@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { Library, LibraryLesson } from "../../rpc";
-import { courseInName, lessonFileKind, lessonNumberInName, nextLessonNumber } from "./transcripts";
+import { lessonFileKind, nextLessonNumber } from "./transcripts";
 
-const STAT = { code: "STAT", name: "Statistics" };
-const COURSES = [STAT, { code: "STATII", name: "Statistics II" }, { code: "GEST", name: "Gestione della qualità" }];
 
 describe("the files of a lesson", () => {
   it.each([
@@ -17,43 +15,6 @@ describe("the files of a lesson", () => {
     ["/in/Lezione 4", null],
   ])("%s is %s", (path, kind) => {
     expect(lessonFileKind(path)).toBe(kind);
-  });
-});
-
-describe("the number in a file name", () => {
-  it.each([
-    ["Lezione 4 scorte.txt", 4],
-    ["lezione_04.docx", 4],
-    ["Lesson 12 - Inventory.m4a", 12],
-    ["Lecture7.txt", 7],
-    ["Lez. 3.txt", 3],
-    ["Lezione n. 5 reti.txt", 5],
-    ["Scorte (lezione 4).txt", 4],
-    ["STAT_L04.txt", 4],
-    ["Statistics 4.txt", 4],
-    ["stat-004.txt", 4],
-    ["04.txt", 4],
-    ["Lezione 4 2026-12-03.txt", 4],
-  ])("%s is lesson %s", (name, number) => {
-    expect(lessonNumberInName(name, STAT)).toBe(number);
-  });
-
-  // A wrong number would put the notes in another lesson: nothing is better than a guess.
-  it.each(["Lezione del 4 marzo.txt", "Lezione 4 marzo.txt", "Lezione 04-03-2026.txt", "Lezione 2026-03-04.txt", "Lezioni 3-4.txt", "Lezione 3-4.txt", "24-12-2026.txt", "scorte 4.txt", "Capitolo 4.txt", "Lezione 0.txt", "Lezione 1234.txt", "Lezione.txt", "Personal 4.txt"])("%s does not say one", (name) => {
-    expect(lessonNumberInName(name, STAT)).toBeNull();
-  });
-});
-
-describe("the course in a file name", () => {
-  it.each([
-    ["STAT_L04.txt", "STAT"],
-    ["Statistics 4.txt", "STAT"],
-    ["Statistics II 4.txt", "STATII"],
-    ["gestione della qualita\u0300 lezione 2.txt", "GEST"],
-    ["Statistical methods.txt", null],
-    ["Lezione 4 scorte.txt", null],
-  ])("%s is %s", (name, course) => {
-    expect(courseInName(name, COURSES)).toBe(course);
   });
 });
 

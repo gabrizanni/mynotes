@@ -82,7 +82,7 @@ describe("the files of a course", () => {
 
   it("counts whose the recordings are, and shortens a long path", () => {
     const recordings_found = { folder: "/srv/All", total: 8, by_course: { STAT: 3, LAW: 2, MICRO: 1 }, unknown: 2 };
-    expect(recordingOwners(answer({ recordings_found }), "STAT")).toEqual({ total: 8, mine: 3, others: 3, unknown: 2 });
+    expect(recordingOwners(answer({ recordings_found }), "STAT")).toEqual({ total: 8, mine: 3, others: 3, unknown: 2, whole: false });
     expect(recordingOwners(answer({ recordings_found: null }), "STAT")).toBeNull();
     expect([shortFolder(`${HOME}/STAT/Handouts`), shortFolder("/srv/All")]).toEqual(["…/MyNotes/STAT/Handouts", "srv/All"]);
   });
