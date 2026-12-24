@@ -1,5 +1,5 @@
 /** Settings that are saved: twice in a row, while they are read again, and faster than the engine answers. */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -137,4 +137,14 @@ describe("what a button leads to", () => {
 it("counts one lesson and one course in the singular", () => {
   expect(en.settings.calendars.summary(1, 1)).toBe("1 lesson · 1 course");
   expect(italian.settings.calendars.summary(1, 2)).toBe("1 lezione · 2 corsi");
+});
+
+it("does not ask for a calendar whose end comes before its start", async () => {
+  const connect = vi.fn(() => ({ exitCode: 0, data: {} }));
+  await open("calendars", { "capture.connectCalendar": connect });
+  await userEvent.type(screen.getByLabelText(/Calendar link/), "https://example.com/a.ics");
+  fireEvent.change(screen.getByLabelText(/Until/), { target: { value: "2020-01-01" } });
+  await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(screen.getByText("Choose both dates, with the end after the start.")).toBeTruthy();
+  expect(connect).not.toHaveBeenCalled();
 });

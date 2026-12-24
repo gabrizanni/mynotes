@@ -22,9 +22,9 @@ vi.mock("./model", async (original) => {
 
 const segments: TranscriptSegment[] = Array.from({ length: 1500 }, (_, index) => ({ start_seconds: index * 5, end_seconds: index * 5 + 5, speaker: null, text: `Sentence ${index}`, uncertain: false }));
 
-const panel = (position: number, onSeek = () => {}) => (
+const panel = (position: number, onSeek = () => {}, rows = segments) => (
   <I18nProvider lang="en">
-    <TranscriptPanel status="ready" segments={segments} position={position} onSeek={onSeek} onRetry={() => {}} onOpenFull={null} />
+    <TranscriptPanel status="ready" segments={rows} position={position} onSeek={onSeek} onRetry={() => {}} onOpenFull={null} />
   </I18nProvider>
 );
 
@@ -43,9 +43,10 @@ it("draws again only the row that stops playing and the one that starts", () => 
 it("still finds, highlights and seeks", async () => {
   const seek = vi.fn();
   Element.prototype.scrollTo = () => {}; // jsdom scrolls nothing.
-  const view = render(panel(0));
-  view.rerender(panel(0, seek));
-  await userEvent.type(screen.getByRole("searchbox"), "sentence 149");
+  const short = segments.slice(0, 20); // Finding buttons by name among 1500 rows takes seconds here.
+  const view = render(panel(0, undefined, short));
+  view.rerender(panel(0, seek, short));
+  await userEvent.type(screen.getByRole("searchbox"), "sentence 1");
   expect(screen.getByText("1 of 11")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Next match" }));
   expect(document.querySelector('[data-match="1"]')?.className).toMatch(/markCurrent/);

@@ -130,6 +130,7 @@ export const settings = {
     connect: "Connect",
     connected: "Calendar connected.",
     connectFailed: "Couldn't read that calendar. Check the link, then try again.",
+    invalidDates: "Choose both dates, with the end after the start.",
     invalidUrl: "Paste a link that starts with https:// or webcal://.",
   },
   general: {

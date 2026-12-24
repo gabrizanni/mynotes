@@ -323,6 +323,7 @@ export function CalendarsSection() {
   const [from, setFrom] = useState(() => today(zone));
   const [until, setUntil] = useState(() => today(zone, 180));
   const [error, setError] = useState<string | null>(null);
+  const [datesError, setDatesError] = useState(false);
   const [focusAdd, setFocusAdd] = useState(0);
 
   useEffect(() => {
@@ -338,6 +339,10 @@ export function CalendarsSection() {
       return;
     }
     setError(null);
+    // An emptied date is "", which comes before any other.
+    const wrongDates = from === "" || until <= from;
+    setDatesError(wrongDates);
+    if (wrongDates) return;
     const ok = await run("connect", () => actions.capture.connectCalendar({ url: url.trim(), timezone: zone, periodStart: from, periodEnd: until }), c.connected, c.connectFailed);
     if (ok) setUrl("");
   };
@@ -358,7 +363,7 @@ export function CalendarsSection() {
           <TextField id="settings-calendar-url" label={c.url} type="url" placeholder={c.urlPlaceholder} value={url} error={error ?? undefined} onChange={(event) => setUrl(event.target.value)} />
           <div className={styles.fieldRow}>
             <TextField label={c.from} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-            <TextField label={c.until} type="date" value={until} onChange={(event) => setUntil(event.target.value)} />
+            <TextField label={c.until} type="date" value={until} error={datesError ? c.invalidDates : undefined} onChange={(event) => setUntil(event.target.value)} />
           </div>
           <p className={styles.muted}>{t.calendar.dialog.zoneHint(zone)}</p>
           <div className={styles.buttonRow}>

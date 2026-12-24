@@ -9,9 +9,11 @@ import { StoreProvider } from "../state";
 import { Conversation } from "./assistant/Conversation";
 import { createAssistantStore } from "./assistant/store";
 import type { Turn } from "./assistant/model";
+import { ActivityPage } from "./activity";
 import { CoursePage } from "./courses";
 import { LibraryDetail } from "./library/LibraryDetail";
 import type { LibraryItem } from "./library/model";
+import { CommandPalette } from "./palette/CommandPalette";
 
 const NOW = "2026-11-26T09:42:00Z";
 
@@ -119,4 +121,28 @@ describe("the assistant's conversation", () => {
     expect(scroll).toHaveBeenCalledTimes(followed);
     cleanup();
   });
+});
+
+it("brings the command chosen with the arrows into view", async () => {
+  const { user } = await open(<CommandPalette />, "default");
+  const seen: string[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    seen.push(this.id);
+  };
+  await user.keyboard("{Control>}k{/Control}{Meta>}k{/Meta}");
+  if (!screen.queryByRole("combobox")) await user.keyboard("{Control>}k{/Control}");
+  await user.type(screen.getByRole("combobox"), "{End}");
+  expect(seen.at(-1)).toBe(screen.getAllByRole("option").at(-1)?.id);
+});
+
+it("keeps each Activity button waiting for its own answer", async () => {
+  const never = () => new Promise<never>(() => {});
+  const { user } = await open(<ActivityPage />, "workspace", { answers: { "queue.enqueue": never, "queue.pause": () => ({ exitCode: 0, data: {} }), "queue.resume": () => ({ exitCode: 0, data: {} }) } });
+  const all = screen.getByRole<HTMLButtonElement>("button", { name: /Transcribe all/ });
+  expect(all.disabled).toBe(false);
+  await user.click(all);
+  expect(all.disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: /^(Pause|Resume)/ }));
+  await act(async () => {});
+  expect(all.disabled).toBe(true);
 });

@@ -132,6 +132,7 @@ export const settings: Messages["settings"] = {
     connect: "Collega",
     connected: "Calendario collegato.",
     connectFailed: "Impossibile leggere quel calendario. Controlla il link e riprova.",
+    invalidDates: "Scegli entrambe le date, con la fine dopo l’inizio.",
     invalidUrl: "Incolla un link che inizi con https:// o webcal://.",
   },
   general: {
