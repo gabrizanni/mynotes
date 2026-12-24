@@ -23,7 +23,7 @@ from .configuration import effective_style
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
-                        _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
+                        _jsonl_events, _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
@@ -166,22 +166,52 @@ def _paid_before(root, request, plan, lectures, maps):
         if _as_read(request, directory, lectures, plan, maps)[0]:
             return response
         raise NewGenerationNeeded('I file di questa lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più. '
-                                  'Resta conservata: per scrivere la lezione con i file di adesso, genera da capo.')
+                                  'Resta conservata: per scrivere la lezione con i file di adesso, genera da capo.', 'files_changed')
     return None
+
+
+PAUSED = ('paused_quota', 'paused_auth', 'paused_network')
 
 
 def _spent(root, phase):
     """True when a writing of this job was started and may have been paid, whatever its inputs were."""
-    return any(not _nothing_was_written(marker.parent, phase) and not any(_read(marker).get(key) for key in ('paused_quota', 'paused_auth'))
+    return any(not _nothing_was_written(marker.parent, phase) and not any(_read(marker).get(key) for key in PAUSED)
                for marker in (root / 'generation-checkpoints').glob(f'*/{phase}-started.json'))
 
 
+def _attempts(group_dir, phase):
+    """The saved attempts, oldest first."""
+    return [json.loads(path.read_text()) for path in sorted((group_dir / 'provider-attempts').glob(f'{phase}-*.json'),
+            key=lambda path: path.stat().st_mtime_ns) if not path.name.endswith(('.schema.json', '.final.json'))]
+
+
+UNREACHED = re.compile(r'no such host|dial tcp|name resolution|getaddrinfo|enotfound|connection refused|error sending request', re.I)
+
+
+def _silent(row):
+    """True when the model had certainly not written a word.
+
+    Agy streams the text as it comes. Codex and Claude print it only when it is complete, so their
+    error proves nothing unless it says that the service was never reached.
+    """
+    events, streamed = _jsonl_events(row.get('stdout') or ''), False
+    for event in events:
+        step, result, item = (value if isinstance(value := event.get(key), dict) else {} for key in ('step_update', 'result', 'item'))
+        if (step.get('step_type') == 'agent_response' or result.get('response') or item.get('type') == 'agent_message'
+                or event.get('structured_output')):
+            return False
+        streamed = streamed or 'event' in event
+    return streamed or bool(UNREACHED.search(row.get('error') or '')) if events else not (row.get('stdout') or '').strip()
+
+
 def _nothing_was_written(group_dir, phase):
-    """True when every saved attempt stopped with an error before printing anything."""
-    attempts = [json.loads(path.read_text()) for path in (group_dir / 'provider-attempts').glob(f'{phase}-*.json')
-                if not path.name.endswith(('.schema.json', '.final.json'))]
-    return bool(attempts) and all(row.get('returncode') not in (None, 0) and not (row.get('stdout') or '').strip()
-                                  for row in attempts)
+    """True when every attempt that started is saved, and stopped with an error before the model wrote anything.
+
+    An agent killed by a signal could not say what it had already written: that is not certain.
+    """
+    attempts, marker = _attempts(group_dir, phase), group_dir / f'{phase}-started.json'
+    return (len(attempts) > (_read(marker).get('attempts_before', 0) if marker.is_file() else 0)
+            and all((row.get('returncode') or 0) > 0 and _silent(row) for row in attempts))
 
 
 def _invocation_guard(root, phase, plan, lectures, continuity):
@@ -1454,8 +1484,8 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         guard = _invocation_guard(root, phase, runtime, lectures, continuity)
                         resumable_parts = (_agy_uses_parts(active)
                             and (any(group_dir.glob('writing-parts/*/state.json')) or (group_dir/'progressive-v2/state.json').is_file()))
-                        explicit_external_resume = (batch_id is not None and guard.exists()
-                            and any(_read(guard).get(key) is True for key in ('paused_quota', 'paused_auth')))
+                        explicit_external_resume = ((batch_id is not None or progressive_protocol == 3) and guard.exists()
+                            and any(_read(guard).get(key) is True for key in PAUSED))
                         if ((guard.exists() or started_path.exists()) and not (resumable_parts or explicit_external_resume
                                                                                or _nothing_was_written(group_dir, phase))
                                 or progressive_protocol == 3 and batch_id is not None and _spent(root, phase)):
@@ -1463,7 +1493,8 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         if progressive_protocol == 3:
                             atomic_json_write(group_dir / 'evidence-marks.json', _marks(active))
                         started_record = {'phase': phase, 'lessons': lectures,
-                            'started_at_epoch': time.time(), 'requested': asdict(runtime['requested'])}
+                            'started_at_epoch': time.time(), 'requested': asdict(runtime['requested']),
+                            'attempts_before': len(_attempts(group_dir, phase))}
                         _save(started_path, started_record); _save(guard, started_record)
                         activity={**activity,"status":"WRITING", "phase_budget":phase_budget.snapshot()};save_progress()
                         accounting_phase = phase
@@ -1475,20 +1506,28 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             active=replace(active,timeout_seconds=remaining)
                             try:
                                 response = invoke_provider(active, provider_adapter)
-                            except (ProviderQuotaError, ProviderAuthenticationError) as error:
-                                # A user-requested resume after quota recovery
-                                # can continue this unfinished group. Never
-                                # repeat already successful groups or ERRORs.
-                                stopped_record = {'phase': phase, 'lessons': lectures,
-                                    'paused_quota': isinstance(error, ProviderQuotaError),
-                                    'paused_auth': isinstance(error, ProviderAuthenticationError), 'ended_at_epoch': time.time()}
-                                _save(started_path, stopped_record); _save(guard, stopped_record)
-                                raise
                             except ProviderUnavailableError:
                                 # The adapter certifies no executable/model call
                                 # was started. Keep its diagnostic receipt.
                                 started_path.unlink(missing_ok=True); guard.unlink(missing_ok=True)
                                 raise
+                            except ProviderError as error:
+                                from .batch_recovery import recovered_attempt
+                                if progressive_protocol == 3 and not isinstance(error, ProviderCancelledError):
+                                    # The agent failed after its complete answer: the lesson is here.
+                                    response = recovered_attempt(group_dir, active)
+                                if response is None and isinstance(error, (ProviderQuotaError, ProviderAuthenticationError, ProviderTransportError)):
+                                    # A user-requested resume after quota recovery
+                                    # can continue this unfinished group. Never
+                                    # repeat already successful groups or ERRORs.
+                                    stopped_record = {'phase': phase, 'lessons': lectures,
+                                        'paused_quota': isinstance(error, ProviderQuotaError),
+                                        'paused_auth': isinstance(error, ProviderAuthenticationError),
+                                        'paused_network': isinstance(error, ProviderTransportError) and not isinstance(error, ProviderSuspendedError)
+                                            and all(map(_silent, _attempts(group_dir, phase)[-1:])), 'ended_at_epoch': time.time()}
+                                    _save(started_path, stopped_record); _save(guard, stopped_record)
+                                if response is None:
+                                    raise
                         # A local validation failure must not discard a paid,
                         # successful transport or trigger another paid write.
                         _save_generation_phase(returned, previous, response)

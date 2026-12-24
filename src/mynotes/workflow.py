@@ -62,6 +62,10 @@ class WorkflowError(RuntimeError):
 class NewGenerationNeeded(WorkflowError):
     """The writing ran and left no usable lesson: resuming it can only repeat this."""
 
+    def __init__(self, message: str, code: str = "no_answer") -> None:
+        super().__init__(message)
+        self.code = code  # See notes_outcome.
+
 
 def parse_lecture_id(value: str) -> tuple[str, int]:
     match = LECTURE_ID_RE.fullmatch(value.upper())
