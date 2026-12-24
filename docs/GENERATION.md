@@ -17,8 +17,8 @@ mynotes provider-login --provider codex
 - MyNotes is built for fast, mid-priced models. Without a saved choice it uses **Gemini 4 Hydrogen
   High** with Agy and **GPT-6.1 Terra High** with Codex. A saved choice always wins.
 - On two real lectures Hydrogen High took about two minutes a lesson and Medium a little over one,
-  with about 1.6 times the output tokens. Read blind on one of them, its notes held 67 and 69 of 74
-  facts, against 60 to 65. Few runs: a direction, not a benchmark. Medium is the choice that spares quota.
+  with about 1.6 times the output tokens. Read blind, its notes held 67 and 69 of 74 facts on the
+  first, against 60 to 65, and 65 and 67 of 70 on the second, against 62. Few runs: a direction, not a benchmark. Medium is the choice that spares quota.
 - An account without Hydrogen High gets Medium, as long as nobody chose a model: before the first
   notes MyNotes asks Agy once for its list, which starts no generation.
 - Models and efforts come from the CLI, so new ones appear without a new MyNotes. Apart from
