@@ -85,7 +85,7 @@ def test_what_only_a_student_can_get_wrong_is_never_hidden_behind_a_general_sent
     (ValueError('Il corso è cambiato.'), 'Il corso è cambiato.', 'REFUSED'),
     (ValueError('invalid literal for int()'), UNEXPECTED, 'UNEXPECTED'),
     (ValueError('L’audio non si legge: [Errno 5] Input/output error'), UNEXPECTED, 'UNEXPECTED'),
-    (ValueError('Non trovo «JSON e 0x30c1»: rimettila in /Users/a/JSON.'), 'Non trovo «JSON e 0x30c1»: rimettila in /Users/a/JSON.', 'REFUSED'),
+    (ValueError('Non trovo «JSON e 0x30c1»: rimettila in /Volumes/JSON.'), 'Non trovo «JSON e 0x30c1»: rimettila in /Volumes/JSON.', 'REFUSED'),
     (KeyError('lesson'), UNEXPECTED, 'UNEXPECTED'),
     (OSError(5, 'Input/output error', 'x.json'), UNEXPECTED, 'UNEXPECTED'),
     (FileNotFoundError(2, 'No such file', '/a/Slide 3.pdf'), 'Non trovo «Slide 3.pdf»: forse è stato spostato, rinominato o cancellato. '
