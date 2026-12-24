@@ -223,6 +223,10 @@ the saved batch for notes and lesson jobs, otherwise the same call again.
 Records are kept; nothing is deleted. A job killed while the server watched it
 is `INTERRUPTED` too, never `FAILED`: it left no exit file.
 
+**Two windows.** `job.list` and `job.get` take in the jobs that another server on
+the same workspace started since; from then on this server sends their
+notifications too, and `job.cancel` works from either.
+
 ## Why a notes job stopped
 
 Every notes job that did not finish says why in `stop`, always with the same
