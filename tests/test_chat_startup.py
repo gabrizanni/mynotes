@@ -90,7 +90,7 @@ def test_concrete_chat_request_retains_checks_and_recursion_guard(tmp_path, monk
     assert "show it to the user and obtain their approval before publication" not in prompt
 
     monkeypatch.setenv("MYNOTES_CHAT_ACTIVE", "1")
-    with pytest.raises(ChatError, match="recursive launch"):
+    with pytest.raises(ChatError, match="già aperta"):
         launch_chat(workspace, configuration, "agy")
 
 

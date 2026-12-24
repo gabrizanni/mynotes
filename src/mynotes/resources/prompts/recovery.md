@@ -9,9 +9,10 @@ A stream-idle log does not establish a universal Google API deadline. Model-step
 wall time is not measured thinking time. Do not promise fixed Medium latency or
 identical quality across effort settings; retain the user's selected model.
 
-For new simple joint jobs (progressive_protocol=3), use the ordinary
-`notes CODE --resume BATCH_ID` to reuse certified successful writing and finish
-local metadata, layout and Word processing. Standard does not call a model
+For new simple jobs (progressive_protocol=3), use the ordinary
+`notes CODE --resume BATCH_ID` to reuse certified successful writing, finish
+local metadata, layout and Word processing, and write the lessons of the same request
+that are still missing. Standard does not call a model
 reviewer or repair worker. Do not construct diagnostic correction JSON for
 the ordinary flow. A real unresolved blocking defect remains reported.
 

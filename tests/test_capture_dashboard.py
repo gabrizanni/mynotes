@@ -99,7 +99,7 @@ def test_only_requested_calendar_is_downloaded_and_unknown_id_is_rejected(store,
     monkeypatch.setattr(capture,'download',lambda source,_:(calls.append(source['sourceID']) or feed(component()),{}))
     result=capture.sync(store,source_id='teaching')
     assert calls==['teaching'] and len(result['sources'])==1
-    with pytest.raises(capture.CaptureError,match='not found'):capture.sync(store,source_id='missing')
+    with pytest.raises(capture.CaptureError,match='non è più collegato'):capture.sync(store,source_id='missing')
 
 
 def test_sync_all_refreshes_every_calendar(store, monkeypatch):
@@ -200,7 +200,7 @@ def test_active_recording_cannot_be_changed(store,monkeypatch,action):
     capture.subscribe(store,subscription());monkeypatch.setattr(capture,'download',lambda *_:(feed(component()),{}));capture.sync(store)
     identity=store.schedule()['events'][0]['id']
     atomic_json_write(store.runtime_path,{'pid':os.getpid(),'updatedAt':capture.iso(datetime.now(UTC)), 'recording':True,'currentSession':{'event':{'id':identity}}})
-    with pytest.raises(capture.CaptureError,match='Stop and save'):
+    with pytest.raises(capture.CaptureError,match='Ferma e salva'):
         if action=='edit':dashboard.edit_lesson(store,identity,{'title':'Changed'})
         elif action=='reset':dashboard.reset_lesson(store,identity)
         else:dashboard.unsubscribe(store,'teaching')
@@ -208,9 +208,9 @@ def test_active_recording_cannot_be_changed(store,monkeypatch,action):
 
 def test_duplicate_number_past_start_and_bad_title_are_rejected(store):
     dashboard.add_lesson(store,future())
-    with pytest.raises(capture.CaptureError,match='already exist'):dashboard.add_lesson(store,future())
-    with pytest.raises(capture.CaptureError,match='future'):dashboard.add_lesson(store,event())
-    with pytest.raises(capture.CaptureError,match='title'):dashboard.add_lesson(store,future(6,title=''))
+    with pytest.raises(capture.CaptureError,match='ha già una lezione'):dashboard.add_lesson(store,future())
+    with pytest.raises(capture.CaptureError,match='orario futuro'):dashboard.add_lesson(store,event())
+    with pytest.raises(capture.CaptureError,match='titolo'):dashboard.add_lesson(store,future(6,title=''))
 
 
 def test_dashboard_cli_uses_json_contract_and_add_edit_reset_commands(store,tmp_path,capsys):

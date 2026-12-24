@@ -35,12 +35,12 @@ def test_first_course_minimal_idempotent(machine):
     save_background(machine, "I study finance and need clear explanations.")
     first = onboarding.add_first_course(machine, "Quantitative Finance", "it")
     second = onboarding.add_first_course(machine, "Quantitative Finance", "it")
-    assert first == second
+    assert (first["status"], second["status"]) == ("ADDED", "EXISTS") and first["course"] == second["course"]
     settings = machine.configuration_store().load()
     assert len(settings["courses"]) == 1
     assert settings["onboarding"]["status"] == "complete"
-    assert first["languages"]["notes"] == "it"
-    assert first["folders"]["handout"].endswith("Handouts")
+    assert first["course"]["languages"]["notes"] == "it"
+    assert first["course"]["folders"]["handout"].endswith("Handouts")
 
 
 def test_agent_missing_has_official_install_action(monkeypatch):
@@ -84,9 +84,9 @@ def test_doctor_read_only_and_capture_unverified(machine, monkeypatch):
 
 def test_capture_confirmation_requires_real_test_and_listening(machine):
     machine.initialize()
-    with pytest.raises(ValueError, match="Listen"):
+    with pytest.raises(ValueError, match="Ascolta"):
         onboarding.confirm_capture_audio(machine, Path("/test/audio.m4a"), audible=False)
-    with pytest.raises(ValueError, match="completed microphone test"):
+    with pytest.raises(ValueError, match="prova del microfono finita"):
         onboarding.confirm_capture_audio(machine, Path("/test/audio.m4a"), audible=True)
 
 
@@ -102,7 +102,7 @@ def test_old_provider_missing_capabilities_requires_update_not_login(monkeypatch
     assert check["status"] == "incompatible"
     assert check["compatibility_verified"] is False
     assert check["missing_capabilities"]
-    assert "Update" in check["action"]
+    assert "Aggiorna" in check["action"]
     assert not any("auth" in cmd or "login" in cmd for cmd in calls)
     assert all("--help" in cmd or "--version" in cmd for cmd in calls)
 
@@ -249,7 +249,7 @@ def test_doctor_malformed_registry_is_readonly_and_actionable(machine, monkeypat
     assert report["managed_registry_error"]
     for component in ("transcription", "word"):
         assert report["checks"][component]["status"] == "missing"
-        assert "repair" in report["checks"][component]["action"]
+        assert "ripara" in report["checks"][component]["action"]
     assert registry.read_bytes() == original
     assert onboarding.managed_tools() == {}
 
@@ -265,7 +265,7 @@ def test_doctor_malformed_capture_evidence_is_readonly(machine, monkeypatch, pay
     report = onboarding.doctor(machine)
     assert report["checks"]["capture"]["status"] == "optional"
     assert report["checks"]["capture"]["evidence_error"]
-    assert "test" in report["checks"]["capture"]["action"]
+    assert "Prova il microfono" in report["checks"]["capture"]["action"]
     assert evidence.read_bytes() == original
 
 

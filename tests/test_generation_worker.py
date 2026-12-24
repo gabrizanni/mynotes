@@ -233,7 +233,7 @@ def test_agy_session_limits_keep_the_denials_the_user_already_saved(tmp_path, mo
 
 def test_every_agy_writing_command_is_limited(tmp_path, monkeypatch):
     from mynotes import agy_progressive
-    monkeypatch.setattr(agy_progressive, "provider_executable", lambda _: "/fake/agy")
+    monkeypatch.setattr(providers, "provider_executable", lambda _: "/fake/agy")
     req = ProviderRequest("TEST-L01", {}, {}, RequestedModel("agy", "test", "high", "standard"), run_dir=tmp_path)
     command = agy_progressive.command(req, {"type": "object", "properties": {}}, tmp_path / "log")
     assert command[command.index("--settings"):][:2] == providers.agy_writer_limits()

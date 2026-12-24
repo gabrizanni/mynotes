@@ -57,7 +57,6 @@ def deliver(workspace, monkeypatch, provider, answer, lessons, *, opens=(), agai
     """One real job through the provider's own adapter, with a synthetic process."""
     requests, prompts, real = [], [], subprocess.run
     monkeypatch.setattr(providers, 'provider_executable', lambda name, **_: '/synthetic/' + name)
-    monkeypatch.setattr('mynotes.agy_progressive.provider_executable', lambda name, **_: '/synthetic/' + name)
     adapter = {'codex': providers.CodexAdapter, 'agy': providers.AgyAdapter, 'claude': providers.ClaudeAdapter}[provider]
     generate = adapter.generate
     monkeypatch.setattr(adapter, 'generate', lambda self, request: requests.append(request) or generate(self, request))
@@ -85,7 +84,7 @@ def deliver(workspace, monkeypatch, provider, answer, lessons, *, opens=(), agai
         result = {'status': 'SUCCESS', 'response': json.dumps(answer)}
         accept(result)
         return subprocess.CompletedProcess(command, 0, '\n'.join(map(json.dumps, [*events, {'event': 'result', 'result': result}])), '')
-    monkeypatch.setattr(providers.subprocess, 'run', run)
+    monkeypatch.setattr(providers, 'run_leashed', run)
     monkeypatch.setattr(agy_parts, 'run_session', session)
     result = notes_run.run_notes(workspace, 'OPS', lessons, provider=provider)
     assert result['status'].startswith('COMPLETED'), result.get('problem')

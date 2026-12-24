@@ -162,7 +162,7 @@ def test_a_lesson_without_text_is_never_delivered(tmp_path):
     def empty(result, request):
         result['lessons'][0]['notes'].update(summary='', blocks=[{'kind': 'heading', 'text': 'Only a title', 'evidence_ids': []}])
     result = notes_run.run_notes(ws, 'OPS', [1], provider='codex', provider_adapter=IntegratedWriter(empty))
-    assert result['status'] == 'FAILED' and 'no usable text for OPS-L01' in result['problem']['message']
+    assert result['status'] == 'FAILED' and 'non ha un testo da mettere negli appunti' in result['problem']['message']
     assert not list(ws.root.rglob('*.docx'))
 
 

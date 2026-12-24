@@ -11,6 +11,7 @@ import hashlib
 import json
 
 from .configuration import ConfigurationError, effective_style, instruction_map, normalize_style_profile
+from .refusals import no_course
 
 
 class MemoryConflict(ConfigurationError):
@@ -34,7 +35,7 @@ def config_view(settings) -> dict:
 def _course(settings, code):
     course = next((c for c in settings.get("courses", []) if c["code"] == code.upper()), None)
     if course is None:
-        raise ConfigurationError(f"Course not found: {code}")
+        raise ConfigurationError(no_course(code))
     return course
 
 
@@ -120,7 +121,7 @@ def edit(settings, *, scope, area, course=None, expected_revision=None,
     """Apply a validated scoped edit to the caller's locked, current settings."""
     before = snapshot(settings, scope=scope, area=area, course=course)
     if expected_revision is not None and before["revision"] != expected_revision:
-        raise MemoryConflict("MEMORY_CONFLICT: preferences changed; reread memory before saving")
+        raise MemoryConflict("MEMORY_CONFLICT: Le preferenze sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.")
     code = before["course"]
     set_rules = instruction_map(set_rules or {})
     if any(not isinstance(key, str) for key in remove):
@@ -150,7 +151,7 @@ def edit(settings, *, scope, area, course=None, expected_revision=None,
         legacy = list(_legacy(settings, code)) if area == "notes" else []
         for key in remove:
             if key not in before["own"]:
-                raise ConfigurationError(f"No own instruction: {key}; override an inherited rule instead")
+                raise ConfigurationError("Questa istruzione non è più tra quelle salvate: riapri le preferenze per vedere quelle di adesso.")
             rules.pop(key, None)
             legacy = [text for text in legacy if _legacy_key(text, code) != key]
         for key, text in set_rules.items():
@@ -160,7 +161,7 @@ def edit(settings, *, scope, area, course=None, expected_revision=None,
                 legacy = [text if _legacy_key(old, code) == key else old for old in legacy]
             else:
                 if key.startswith("legacy-") and key not in before["inherited"] and key not in before["own"]:
-                    raise ConfigurationError(f"Unknown legacy instruction: {key}")
+                    raise ConfigurationError("Questa istruzione non è più tra quelle salvate: riapri le preferenze per vedere quelle di adesso.")
                 rules[key] = text
         if rules:
             target[_field(area)] = rules
@@ -187,7 +188,7 @@ def update_memory(workspace, *, expected_revision, **options):
 def append_legacy(settings, text, course=None):
     """Compatibility for explicit configure/course input; never infer scope from prose."""
     if not isinstance(text, str) or not text.strip():
-        raise ConfigurationError("Instruction cannot be empty")
+        raise ConfigurationError("Scrivi l’istruzione prima di salvarla.")
     text = text.strip()
     texts = list(_legacy(settings, course))
     if text not in texts and "\n" + text + "\n" not in "\n" + "\n".join(texts) + "\n":
@@ -212,7 +213,7 @@ def writing_configuration(settings, code, *, instructions="", image_limit=None):
         style["lesson_instructions"] = instructions.strip()
     if image_limit is not None:
         if type(image_limit) is not int or image_limit < 0:
-            raise ConfigurationError("image_limit must be a non-negative integer")
+            raise ConfigurationError("Il numero massimo di immagini deve essere zero o più.")
         style["image_limit"] = image_limit
     return course, style
 

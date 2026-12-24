@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import os
-import tempfile
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 from .configuration import ConfigurationError, clean_path
+from .utils import give_name, temporary_beside
 
 NOTE_FORMATS = {'.docx', '.txt', '.md'}
 
@@ -16,6 +17,56 @@ def handout_path(course, workspace):
         return Path(explicit)
     folder = course['folders'].get('handout')
     return (Path(folder) if folder else workspace.runs_dir / 'handouts') / f"{course['code']}_COURSE_NOTES.docx"
+
+
+VOLUMES = Path('/Volumes')
+
+
+def missing_disk(target):
+    """What to tell the student when the disk or the cloud that holds this file is not there; None when it is."""
+    target, clouds = Path(target), Path.home() / 'Library/CloudStorage'
+    if target.is_relative_to(clouds) and target != clouds:
+        root = clouds / target.relative_to(clouds).parts[0]
+        name = root.name.split('-')[0].replace('GoogleDrive', 'Google Drive')
+        return None if root.is_dir() else f'La cartella di {name} non è disponibile: apri {name} e accedi.'
+    for base, depth in ((VOLUMES, 1), (Path('/run/media'), 2), (Path('/media'), 2), (Path('/mnt'), 1)):
+        if target.is_relative_to(base) and len(target.relative_to(base).parts) > depth:
+            root = base.joinpath(*target.relative_to(base).parts[:depth])
+            # macOS can leave an empty folder with the name of a disk that is gone.
+            there = root.is_dir() and (base != VOLUMES or os.path.ismount(root.resolve()))
+            return None if there else f'Il disco «{root.name}» non è collegato.'
+    if target.drive and not Path(target.anchor).exists():
+        return f'Il disco {target.drive} non è collegato.'
+    return None
+
+
+def missing_place(target):
+    """`missing_disk`, and the first folder of a path that is gone.
+
+    A Word on a disk that is not connected has not disappeared, and creating its folders
+    would leave two different files once the disk, or the cloud, is back.
+    """
+    if absent := missing_disk(target):
+        return absent
+    target, home = Path(target), Path.home()
+    # The first folder tells: ~/OneDrive, ~/Dropbox, ~/Corsi. A course folder below it can be created again.
+    root = home / target.relative_to(home).parts[0] if target.is_relative_to(home) and target != home else Path(*target.parts[:2])
+    return None if root == target or root.is_dir() else (
+        f'La cartella «{root}» non c’è: se è di un disco o di un cloud, ricollegalo; se l’hai eliminata, creala di nuovo.')
+
+
+def opens_as_word(path):
+    """False for a file that Word would refuse: cut by a broken sync, empty, something else, or locked by a password."""
+    try:
+        with ZipFile(path) as parts:
+            return 'word/document.xml' in parts.namelist()
+    except BadZipFile:
+        return False
+
+
+def missing_course_place(workspace, code):
+    course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == code), None)
+    return course and missing_place(handout_path(course, workspace))
 
 
 def file_path(value, *, handout=False):
@@ -38,13 +89,11 @@ def create_notebook(path, course):
     document.add_heading(course['name'], level=1)
     document.add_heading('Lezione 1', level=2)
     document.add_paragraph('')
-    fd, name = tempfile.mkstemp(suffix='.docx', dir=path.parent)
-    os.close(fd)
-    temporary = Path(name)
+    temporary = temporary_beside(path)
     try:
         document.save(temporary)
         try:
-            os.link(temporary, path)  # Exclusive creation: never replace a concurrent user's file.
+            give_name(temporary, path)  # Exclusive creation: never replace a concurrent user's file.
         except FileExistsError:
             return False
     finally:

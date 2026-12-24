@@ -157,7 +157,7 @@ def test_only_a_workspace_that_still_exists_keeps_the_recorder(store, tmp_path, 
     active.parent.mkdir(parents=True, exist_ok=True)
     atomic_json_write(active, {"workspace": str(owner.root)})
     if exists:
-        with pytest.raises(capture.CaptureError, match="another workspace.*Nothing was changed"):
+        with pytest.raises(capture.CaptureError, match="è già di un’altra cartella di lavoro"):
             capture_windows.set_enabled(store, True)
         assert commands == [] and capture.read_json(active) == {"workspace": str(owner.root)}
     else:

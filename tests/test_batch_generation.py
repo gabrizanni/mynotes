@@ -385,7 +385,7 @@ def test_overlapping_concurrent_generation_is_rejected_without_second_call(tmp_p
     workspace, _, selection = workspace_and_deck(tmp_path)
     adapter = Adapter()
     with _generation_lock(workspace, "OPS-L01"):
-        with pytest.raises(WorkflowError, match="already running"):
+        with pytest.raises(WorkflowError, match="già un lavoro in corso"):
             generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     assert adapter.calls == []
 
@@ -442,7 +442,7 @@ def test_selection_and_preparation_manifests_can_resume_without_initial_lessons(
     missing = plan_batch(workspace, "OPS", [2])
     assert missing["status"] == "NEEDS_PREPARATION"
     assert missing["lessons_needing_preparation"][0]["lecture_id"] == "OPS-L02"
-    with pytest.raises(WorkflowError, match="Invalid batch ID"):
+    with pytest.raises(WorkflowError, match="non è più nell’elenco"):
         load_batch_manifest(workspace, "../escape")
 
 

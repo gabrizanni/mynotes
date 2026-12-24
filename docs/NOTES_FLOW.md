@@ -1,7 +1,8 @@
 # Current notes flow and limits
 
-MyNotes prepares sources locally, writes one joint response following the professor's
-actual lecture progress, then checks and builds Word documents. Unreached pages
+MyNotes prepares sources locally, writes one lesson at a time following the professor's
+actual lecture progress, then checks and builds Word documents. Each lesson knows the
+notes of the earlier ones and does not explain the same things again. Unreached pages
 remain pending and are reused by the next lecture. Shared slides are not assigned
 a second main explanation. Length follows the saved course style and actual
 content, without a page/word target. Standard has no extra model reviewer,
@@ -12,10 +13,9 @@ automatic model correction or whole-writing retry.
 - The coordinator loads the notes activity and current memory, reuses known
   course paths and runs `notes`. It follows the result through Word delivery.
   It does not independently reread the full sources or perfect usable notes.
-- The writer reads complete selected transcripts and one copy of each shared
-  slide page. It writes structured content, chooses figures and assigns the
-  main explanation of each topic to one lesson in the shared task. It lists the
-  slides that no passage explains.
+- The writer reads the complete transcript, one copy of each slide page and, as
+  context, the notes of the earlier lessons. It writes structured content and
+  chooses figures. It lists the slides that no passage explains.
 - The program preserves responses, checks existing source links, resolves demonstrable
   metadata, assembles Word, validates its rendering and handles publication.
 
@@ -32,8 +32,8 @@ answers are excluded from writing. Later preference changes affect later jobs.
 Changing dialogue alone does not invalidate notes.
 
 Only missing or changed sources are prepared. PDF extraction is cached by
-fingerprint; shared pages and each original transcript turn occur once in the
-joint model input. Derived per-document source views retain the origin of
+fingerprint; each page and each original transcript turn occur once in the
+model input. Derived per-document source views retain the origin of
 cross-lesson speech citations. Sources are not summarized or silently cut.
 
 Course instructions determine exam scope. For example, a slide-focused course
@@ -159,7 +159,7 @@ of earlier contracts keep their original behavior.
   lecture imports pending pages from the verified preceding publication, without
   extracting the deck again or rewriting its raw source pack. Explicit
   `all_supplied` keeps full-deck behavior; old frozen styles are not reinterpreted.
-- New requests use a single joint writing pass, not a section queue. A finished
+- New requests use a single writing pass for each lesson, not a section queue. A finished
   historical topic job can still be delivered; an interrupted one cannot be
   continued and needs a new request.
 - New single-pass jobs let the native task finish and evaluate its terminal
@@ -167,7 +167,7 @@ of earlier contracts keep their original behavior.
   internal recoveries may occur; the application records them and starts no
   second whole-writing request. Historical progressive jobs keep their original
   error-step handling and checkpoints.
-- New joint requests ask only for the lesson (see [the short
+- New requests ask only for the lesson (see [the short
   answer](#the-short-answer)). The program derives the registers from the block
   citations without adding citations, teaching claims or semantic certification.
   Registers returned by older answers are still read as they were.
@@ -184,9 +184,9 @@ of earlier contracts keep their original behavior.
   not expose them, the request reports `UNVERIFIED_MODEL_LIMITS`; it does not
   invent a limit or silently split/repeat the deck. The notice is dropped once
   the document exists, because it says nothing about the notes.
-- The 8-minute single-lesson and 16-minute two-lesson Medium targets are measured
-  delivery goals, not a global timeout. Source size and provider latency vary;
-  one successful test is not a guarantee for every lesson. Errors preserve work.
+- The delivery goal is about 10 minutes for a lesson. The limit is 20: the lesson then
+  stops with `agent_timeout`, keeping what arrived. Source size and provider latency
+  vary; one successful test is not a guarantee for every lesson. Errors preserve work.
   Local validation/rendering retain their separate technical timeouts.
 - One writing invocation can contain multiple provider-internal model/tool
   steps. Timing reports distinguish those steps, reads, local processing and

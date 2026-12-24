@@ -11,7 +11,6 @@ from functools import wraps
 from . import file_lock
 from copy import deepcopy
 from datetime import datetime, UTC
-import errno
 import hashlib
 import json
 import os
@@ -20,15 +19,17 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 
-from .utils import atomic_json_write, file_sha256
+from .refusals import said
+from .utils import atomic_json_write, file_sha256, give_name
 
 
 def directory(ws):
     return ws.state_dir / 'recording-library'
 
 
-_in_operation = ContextVar('recording_library_operation', default=False)
+_in_operation = ContextVar('recording_library_operation', default='')  # The mark of the workspace that holds the lock.
 
 
 def locked(function):
@@ -39,10 +40,53 @@ def locked(function):
         directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
         with (directory(ws) / 'operation.lock').open('a+') as lease:
             file_lock.flock(lease, file_lock.LOCK_EX)
-            token = _in_operation.set(True)
+            token = _in_operation.set(_mark(ws))
             try: return function(ws, *args, **kwargs)
             finally: _in_operation.reset(token)
     return run
+
+
+def _mark(ws):
+    """Which workspace of which computer a temporary copy is of: the folder of the recordings may be shared."""
+    return hashlib.sha256(f'{ws.root.resolve()}:{ws.root.stat().st_ino}'.encode()).hexdigest()[:8]
+
+
+def temporary_copy(directory, kind='mynotes'):
+    """A hidden file for a copy of a recording. Only inside an operation of the library: see `tidy`."""
+    mark = _in_operation.get()
+    return tempfile.NamedTemporaryFile(dir=directory, prefix=f'.{kind}-{mark}-' if mark else f'.{kind}-', delete=False)
+
+
+def tidy(ws):
+    """Remove the copies left behind by an import or a move that was stopped, often hundreds of MB. Returns the bytes freed.
+
+    Only names that MyNotes gives, and only when nobody is writing them: this workspace holds its own lock now. Those of
+    another workspace, another computer or an earlier version have no lock to look at, so they must be a day old.
+    """
+    if not _in_operation.get():
+        directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (directory(ws) / 'operation.lock').open('a+') as lease:
+            try:
+                file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
+            except BlockingIOError:
+                return 0  # An import is working: next time.
+            token = _in_operation.set(_mark(ws))
+            try: return tidy(ws)
+            finally: _in_operation.reset(token)
+    freed = 0
+    for place in (folder(ws), folder(ws) / 'processate'):
+        try:
+            for path in place.iterdir():
+                name = re.fullmatch(r'\.(?:import|mynotes)-(?:([0-9a-f]{8})-)?[a-z0-9_]{8}', path.name)
+                if not name or path.is_symlink() or not path.is_file():
+                    continue
+                state = path.stat()
+                if name[1] == _in_operation.get() or time.time() - max(state.st_mtime, state.st_ctime) > 86400:
+                    path.unlink(missing_ok=True)
+                    freed += state.st_size
+        except OSError:
+            continue  # Only untidy: never a reason to stop.
+    return freed
 
 
 def options(ws):
@@ -55,6 +99,15 @@ def options(ws):
 def folder(ws):
     from .capture import CaptureStore
     return Path(options(ws).get('folder') or CaptureStore(ws).config()['outputDirectory'])
+
+
+def assert_reachable(base):
+    """Nothing is pruned, and nothing is refused by surprise, while a disk or a cloud folder is away."""
+    try:
+        list(base.iterdir())
+    except OSError as error:
+        raise ValueError(f'Cartella audio non accessibile: {base}. Se è su un disco esterno, ricollegalo. '
+                         'Se l’hai spostata o rinominata, scegli di nuovo la cartella nelle impostazioni: le lezioni restano come sono.') from error
 
 
 def records(ws):
@@ -112,8 +165,7 @@ def local_audio(path):
 def discover(ws):
     """Project existing files only; sessions enrich metadata, never create rows."""
     if options(ws).get('folder'):
-        try: list(folder(ws).iterdir())
-        except OSError as error: raise ValueError(f'Cartella audio non accessibile: {folder(ws)}') from error
+        assert_reachable(folder(ws))
     from .capture import CaptureStore
     from .capture_associations import registry
     from .ingestion import recording_name_association, is_stable
@@ -261,17 +313,15 @@ def sync(ws):
             item.update(path=target, collection=collection(ws, Path(target)))
             save(ws, item)
     found = discover(ws)
-    if options(ws).get('folder'):
-        from .transcript_library import scan
-        transcripts = scan(ws, persist=True)
-        from .transcript_library import rename
-        previous_records = records(ws)
-        for transcript in transcripts:
-            recording = previous_records.get(transcript.get('recording_id'), {})
-            if recording:
-                legacy = Path(recording['original_path']).stem + '-' + recording['id'][:8] + '.txt'
-                if Path(transcript['path']).name == legacy:
-                    rename(ws, transcript['id'], Path(recording['original_path']).stem)
+    from .transcript_library import rename, scan
+    transcripts = scan(ws, persist=True)
+    previous_records = records(ws)
+    for transcript in transcripts:
+        recording = previous_records.get(transcript.get('recording_id'), {})
+        if recording:
+            legacy = Path(recording['original_path']).stem + '-' + recording['id'][:8] + '.txt'
+            if Path(transcript['path']).name == legacy:
+                rename(ws, transcript['id'], Path(recording['original_path']).stem)
     for item in found:
         # scan/rename may have just updated the TXT link.
         latest = records(ws).get(item['id'], {})
@@ -292,9 +342,7 @@ def sync(ws):
         for row in conn.execute("SELECT id,recording_id FROM jobs WHERE status='QUEUED'").fetchall():
             if row['recording_id'] not in live:
                 conn.execute("UPDATE jobs SET status='CANCELLED',error='Audio rimosso dalla raccolta' WHERE id=?", (row['id'],))
-    if options(ws).get('folder'):
-        from .transcript_library import scan
-        scan(ws, persist=True)
+    scan(ws, persist=True)
     return {'status': 'OK'}
 
 
@@ -306,29 +354,36 @@ def resolve_path(ws, path, *, recording_id=None):
     return Path(next((x['path'] for x in known.values() if value in {x['path'], x.get('original_path'), x.get('move_source')}), value))
 
 
+def second_name(source, destination, digest):
+    """Put a file in another place too, never over one that is there: a link, or a verified copy where the disk has no links or is another."""
+    try:
+        os.link(source, destination)
+    except FileExistsError:
+        raise
+    except OSError:
+        out = temporary_copy(destination.parent)
+        temporary = Path(out.name)
+        try:
+            with out, source.open('rb') as original:
+                shutil.copyfileobj(original, out)
+                out.flush(); os.fsync(out.fileno())
+            if file_sha256(temporary) != digest:
+                raise ValueError('La copia non corrisponde all’originale, che è rimasto al suo posto: riprova.')
+            when = source.stat()
+            os.utime(temporary, ns=(when.st_atime_ns, when.st_mtime_ns))
+            give_name(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def _move_original(source, destination, digest):
     """Exclusive publication, verified before unlink; safe after interruption."""
     source, destination = Path(source), Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
-        try:
-            os.link(source, destination)
-        except OSError as e:
-            if e.errno != errno.EXDEV:
-                raise
-            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.mynotes-', delete=False) as out:
-                temporary = Path(out.name)
-                with source.open('rb') as audio:
-                    shutil.copyfileobj(audio, out)
-                out.flush(); os.fsync(out.fileno())
-            try:
-                if file_sha256(temporary) != digest:
-                    raise ValueError('La copia audio non corrisponde all’originale')
-                os.link(temporary, destination)
-            finally:
-                temporary.unlink(missing_ok=True)
+        second_name(source, destination, digest)
     if file_sha256(destination) != digest or (source.exists() and file_sha256(source) != digest):
-        raise ValueError('Audio modificato: spostamento sospeso, originali conservati')
+        raise ValueError('L’audio è cambiato mentre lo spostavo: è rimasto dov’era. Riprova quando non lo usa nessun altro programma.')
     if source != destination:
         source.unlink(missing_ok=True)
 
@@ -342,7 +397,8 @@ def finish(ws, item, manifest_path):
     saved = json.loads(Path(manifest_path).read_text())
     if saved.get('status') != 'COMPLETED' or validate_transcript(saved, saved.get('audio_duration_seconds')) or saved.get('segments_sha256') != segments_digest(saved.get('segments')):
         raise ValueError('Trascrizione non valida: originale conservato')
-    if not options(ws).get('folder'):
+    private = not options(ws).get('folder')
+    if private:
         # Explicit ASR completion verifies once, so later UI reads need only stat.
         source = Path(item['path'])
         before = source.stat()
@@ -356,7 +412,9 @@ def finish(ws, item, manifest_path):
         verifications[item['id']] = {'audio_sha256': saved['audio_sha256'],
                                      'verified_audio': [after.st_mtime_ns, after.st_size]}
         atomic_json_write(verification_path, verifications)
-        return {}
+        # Until a collection is chosen the TXT stays in the private one, and the audio where it is.
+        if not folder(ws).resolve().is_relative_to(ws.root.resolve()):
+            return {}
     sync(ws)
     current = records(ws).get(item['id'], item)
     current['transcript_json'] = str(manifest_path)
@@ -397,7 +455,7 @@ def finish(ws, item, manifest_path):
             with tempfile.NamedTemporaryFile(dir=target.parent, prefix='.mynotes-', delete=False) as out:
                 temporary = Path(out.name); out.write(content); out.flush(); os.fsync(out.fileno())
             try:
-                os.link(temporary, target)
+                give_name(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
             if prior and prior != target and prior.is_file() and prior.is_relative_to(folder(ws) / 'Trascrizioni'):
@@ -405,7 +463,7 @@ def finish(ws, item, manifest_path):
         current.update(export_text=str(target), transcript_name=target.name, export_sha256=file_sha256(target), export_attempt_id=saved.get('attempt_id'))
         save(ws, current)
         # Historical processed folders are already archived; retain their structure.
-        if current.get('collection') != 'legacy':
+        if current.get('collection') != 'legacy' and not private:
             destination = Path(pending) if pending else folder(ws) / 'processate' / source.name
             if not pending and destination.exists() and destination != source:
                 destination = unique(destination)
@@ -420,9 +478,9 @@ def finish(ws, item, manifest_path):
         scan(ws, persist=True)
         return {'current_audio_path': current['path'], 'export_text': str(target), 'archive_status': 'COMPLETED'}
     except (OSError, ValueError, KeyError) as e:
-        current.update(archive_status='PENDING', archive_error=str(e))
+        current.update(archive_status='PENDING', archive_error=said(e))
         save(ws, current)
-        return {'archive_status': 'PENDING', 'archive_error': str(e), 'current_audio_path': current['path'], **({'export_text': current['export_text']} if current.get('export_text') and Path(current['export_text']).is_file() else {})}
+        return {'archive_status': 'PENDING', 'archive_error': said(e), 'current_audio_path': current['path'], **({'export_text': current['export_text']} if current.get('export_text') and Path(current['export_text']).is_file() else {})}
 
 
 def finish_audio(ws, audio, manifest_path):
@@ -440,19 +498,25 @@ def set_folder(ws, path):
     native = capture_status(CaptureStore(ws))
     if native['running'] is not False and (native['runtime'].get('recording') or native['runtime'].get('exporting')):
         raise ValueError('Attendi la fine della registrazione prima di cambiare cartella')
-    if any(j['status'] in {'RUNNING', 'CANCELLING'} and _alive(j.get('pid')) for j in state['jobs']):
+    if any(j['status'] in {'RUNNING', 'CANCELLING'} and _alive(j.get('pid'), ws) for j in state['jobs']):
         raise ValueError('Attendi la fine delle trascrizioni prima di cambiare cartella')
     direct = ws.state_dir / 'asr-active.json'
     if direct.is_file():
         active = json.loads(direct.read_text())
-        if active.get('status') == 'RUNNING' and _alive(active.get('pid')):
+        if active.get('status') == 'RUNNING' and _alive(active.get('pid'), ws):
             raise ValueError('Attendi la fine della trascrizione prima di cambiare cartella')
     path = Path(path).expanduser().resolve()
     if path == ws.root or path.is_relative_to(ws.root):
-        raise ValueError('Scegli una cartella utente esterna al workspace privato')
-    sync(ws)
+        raise ValueError('Questa cartella è di MyNotes: scegline una tua, per esempio in Documenti.')
+    _writable(path)
     old_folder = folder(ws)
-    moving = [x for x in discover(ws) if x['audio_available'] and x.get('collection') == 'inbox' and Path(x['path']).parent != path]
+    try:
+        list(old_folder.iterdir())
+    except OSError:
+        moving = []  # Renamed, or on a disk that is not connected: only the new folder can be read.
+    else:
+        sync(ws)
+        moving = [x for x in discover(ws) if x['audio_available'] and x.get('collection') == 'inbox' and Path(x['path']).parent != path]
     backup = None
     if moving or old_folder != path:
         import uuid
@@ -477,7 +541,7 @@ def set_folder(ws, path):
         source = Path(item['path']); digest = file_sha256(source)
         destination = path / source.name
         if destination.exists(): destination = path / (source.stem + '-' + item['id'] + source.suffix)
-        if destination.exists(): raise ValueError('Destinazione occupata; audio e backup conservati')
+        if destination.exists(): raise ValueError('Nella cartella c’è già un altro audio con questo nome: rinominane uno, poi riprova. Non ho cancellato nulla.')
         item.update(pending_destination=str(destination), move_source=str(source), move_sha256=digest)
         save(ws, item)
         _move_original(source, destination, digest)
@@ -485,8 +549,131 @@ def set_folder(ws, path):
         save(ws, item)
         # Session metadata was persisted in the catalogue; remove only its copied historical sidecar.
         Path(str(source) + '.capture.json').unlink(missing_ok=True)
+    if old_folder.resolve() != path:
+        _follow(ws, old_folder.resolve(), path)
     sync(ws)
+    _archive_transcribed(ws)
     return {'status': 'OK', 'folder': str(path), 'moved': len(moving), 'backup': str(backup) if backup else None}
+
+
+def _writable(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=path, prefix='.mynotes-'):
+            pass
+    except OSError as error:
+        raise ValueError(f'MyNotes non può scrivere nella cartella «{path.name}». Scegline un’altra, oppure controlla i permessi della cartella. Non è cambiato nulla.') from error
+
+
+def _follow(ws, old, new):
+    """The transcribed recordings and the TXT go with the collection, and stay the same lessons.
+
+    What is already in the new folder, because the collection was renamed or moved by hand, only gets its new path.
+    """
+    from .transcript_library import _move, _references, index
+    def place(known):
+        path = Path(known['path'])
+        return (path, new / path.relative_to(old)) if path.is_relative_to(old) else (path, None)
+    def settle(known, target):
+        known.update(path=str(target), file_identity=[target.stat().st_dev, target.stat().st_ino])
+    for item in records(ws).values():
+        source, target = place(item)
+        if target and source.is_file() and item.get('collection') != 'inbox':
+            target = target if not target.exists() else target.with_name(f"{target.stem}-{item['id']}{target.suffix}")
+            item.update(pending_destination=str(target), move_source=str(source), move_sha256=file_sha256(source))
+            save(ws, item)
+            _move_original(source, target, item['move_sha256'])
+        elif not target or source.exists() or not target.is_file():
+            continue
+        settle(item, target)
+        save(ws, {**item, 'pending_destination': None})
+    texts = index(ws)
+    for item in texts.values():
+        source, target = place(item)
+        if target and source.is_file():
+            target = _move(source, target)
+        elif not target or not target.is_file():
+            continue
+        settle(item, target)
+    if texts:
+        atomic_json_write(directory(ws) / 'transcripts.json', texts)
+    for item in texts.values():
+        _references(ws, item)
+
+
+def _archive_transcribed(ws):
+    """What was transcribed before this folder was chosen gets its place in it, and the TXT if it has none.
+
+    A TXT that already existed and was deleted stays deleted: that was the user's choice.
+    """
+    from .transcription_queue import asr_directory
+    for item in records(ws).values():
+        manifest, copy = Path(item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json'), item.get('export_text')
+        if not manifest.is_file() or copy and (item.get('collection') != 'inbox' or not Path(copy).is_file()):
+            continue
+        try:
+            finish(ws, item, manifest)
+        except (OSError, ValueError, KeyError):
+            continue  # The private text stays as it was, and the library says what is wrong with it.
+
+
+def keep_texts(ws):
+    """Texts heard by a version that left them only beside the recording get their TXT, once.
+
+    Without it they were lost with the audio. The recording is not read: its transcription says which audio it is of.
+    """
+    done, runs = directory(ws) / 'kept-texts.json', ws.runs_dir / '_recordings'
+    settled = datetime.now().timestamp() - 60  # A transcription that ends now writes its own.
+    try:
+        kept = set(json.loads(done.read_text())) if done.exists() else set()
+        waiting = [path for path in runs.glob('*/asr/transcript.json') if path.parts[-3] not in kept and path.stat().st_mtime < settled] if runs.is_dir() else []
+    except (OSError, ValueError):
+        return
+    if waiting:
+        _keep_texts(ws, waiting, done, kept)
+
+
+@locked
+def _keep_texts(ws, waiting, done, kept):
+    from .asr import segments_digest, validate_transcript, write_transcript_text
+    from .audio_sources import policy, shown_title
+    from .lesson_registry import load as lessons
+    from .transcript_library import index, unique
+    known, copies, imports = records(ws), index(ws), policy(ws)['imports']
+    have = {row.get('recording_id') for row in copies.values()}
+    codes = {course['code'] for course in ws.configuration_store().load()['courses']}
+    owners = {key: row for row in lessons(ws)['lessons'].values() for key in row['recording_ids']}
+    for path in waiting:
+        identifier = path.parts[-3]
+        item, lesson = known.get(identifier, {}), owners.get(identifier, {})
+        try:
+            saved = json.loads(path.read_text())
+            valid = (saved.get('status') == 'COMPLETED' and not validate_transcript(saved, saved.get('audio_duration_seconds'))
+                     and saved.get('segments_sha256') == segments_digest(saved.get('segments')))
+            if not valid or item.get('export_text') or identifier in have or lesson.get('hidden') or not (item or lesson):
+                kept.add(identifier)
+                continue
+            course = lesson.get('course') or item.get('course_code')
+            course = course if course in codes else None
+            stem = Path(item['path']).stem if item else Path(imports.get(identifier, {}).get('original_name') or lesson['title']).stem
+            target = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (re.sub(r'[/:\\]', '-', stem) + '.txt'))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_transcript_text(target, saved)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue  # The collection is away or cannot be written: another time.
+        stat, key = target.stat(), hashlib.sha256(str(target).encode()).hexdigest()[:32]
+        number = lesson.get('number')
+        copies[key] = {'id': key, 'path': str(target), 'recording_id': identifier, 'transcript_json': str(path), 'export_sha256': file_sha256(target),
+                       'file_identity': [stat.st_dev, stat.st_ino], 'course_code': course,
+                       'lecture_id': f'{course}-L{number:02d}' if course and number else None,
+                       'created_at': item.get('created_at') or datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
+                       'association_state': 'resolved' if course else 'unresolved'}
+        if item:
+            save(ws, {**item, 'transcript_json': str(path), 'export_text': str(target), 'transcript_name': target.name, 'transcript_id': key,
+                      'export_sha256': file_sha256(target), 'export_attempt_id': saved.get('attempt_id')})
+        kept.add(identifier)
+        atomic_json_write(directory(ws) / 'transcripts.json', copies)
+    atomic_json_write(done, sorted(kept))
 
 
 @locked

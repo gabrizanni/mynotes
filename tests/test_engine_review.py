@@ -135,11 +135,9 @@ def test_a_complete_answer_survives_a_provider_failure(workspace, monkeypatch, p
         events = ([{'type': 'error', 'message': 'Reconnecting... 1/5'}, message, {'type': 'turn.completed'}] if failure == 'reconnected'
                   else [message, {'type': 'turn.failed', 'error': {'message': 'stream disconnected'}}])
         return subprocess.CompletedProcess(command, int(failure == 'failed after'), '\n'.join(map(json.dumps, events)), '')
-    monkeypatch.setattr(providers.subprocess, 'run', run)
+    monkeypatch.setattr(providers, 'run_leashed', run)
     result = notes_run.run_notes(workspace, 'OPS', [1, 2], provider=provider)
     if failure != 'reconnected':
-        assert result['status'] == 'FAILED'
-        result = notes_run.run_notes(workspace, 'OPS', None, provider=provider, resume=result['batch_id'])
         assert 'provider_interrupted' in {row['code'] for row in result['warnings']}
     assert result['status'].startswith('COMPLETED') and len(calls) == 1, result.get('problem')
 
@@ -195,7 +193,7 @@ def test_a_model_agy_no_longer_offers_costs_nothing_and_says_what_to_do(workspac
         return subprocess.CompletedProcess(args, 1, '', '')
     monkeypatch.setattr('mynotes.agy_parts.run_session', session)
     result = notes_run.run_notes(workspace, 'OPS', [1], provider='agy')
-    assert result['status'] == 'FAILED' and 'Choose another model' in result['problem']['message']
+    assert result['status'] == 'FAILED' and 'non offre più il modello scelto' in result['problem']['message']
     assert not list((workspace.runs_dir / '_batches').glob('*/invocation-guards/*')) and not list(workspace.runs_dir.glob('_batches/invocation-guards/*'))
 
 

@@ -8,9 +8,8 @@ import json
 import os
 import re
 import sqlite3
-import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -30,7 +29,8 @@ from .providers import (
     with_phase,
     invoke_provider,
 )
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .refusals import NO_AGENT, no_course
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, set_aside, temporary_beside
 from .workspace import Workspace
 
 LECTURE_ID_RE = re.compile(r"^(?P<course>[A-Z0-9]+)-L(?P<number>[0-9]{2,3})$")
@@ -62,11 +62,15 @@ class WorkflowError(RuntimeError):
 class NewGenerationNeeded(WorkflowError):
     """The writing ran and left no usable lesson: resuming it can only repeat this."""
 
+    def __init__(self, message: str, code: str = "no_answer") -> None:
+        super().__init__(message)
+        self.code = code  # See notes_outcome.
+
 
 def parse_lecture_id(value: str) -> tuple[str, int]:
     match = LECTURE_ID_RE.fullmatch(value.upper())
     if not match or not 1 <= int(match["number"]) <= 999:
-        raise WorkflowError("Identificativo lezione non valido: usa CODICE-L01 fino a CODICE-L999 con un codice corso alfanumerico")
+        raise WorkflowError("Questa lezione non si riconosce: sceglila dall’elenco del corso.")
     return match["course"], int(match["number"])
 
 
@@ -82,15 +86,37 @@ def resolve_model(configuration: dict[str, Any], provider: str | None, quality: 
     selection = resolve_role_selection(configuration, 'notes', provider)
     selected, model, effort = (selection[key] for key in ('provider', 'model', 'effort'))
     if not selected:
-        raise WorkflowError("No provider is selected; configure codex, agy or claude before processing")
+        raise WorkflowError(NO_AGENT)
     if not isinstance(configuration['providers']['configured'].get(selected), dict):
-        raise WorkflowError(f"Provider is not configured: {selected}")
+        raise WorkflowError(NO_AGENT)
     return RequestedModel(
         selected,
         model,
         effort,
         normalize_quality(quality),
     )
+
+
+def settle_database(path: Path) -> None:
+    """Set a damaged database aside and start another: what is in the Word is also in the index and in the journals.
+
+    One that is only busy, or that this computer may not open now, is left alone.
+    """
+    if not path.is_file():
+        return
+    try:
+        if not path.stat().st_size:
+            raise sqlite3.DatabaseError("empty")
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
+            if connection.execute("PRAGMA quick_check(1)").fetchone() == ("ok",):
+                return
+    except sqlite3.OperationalError:
+        return
+    except sqlite3.DatabaseError:
+        pass
+    for part in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if part.exists():
+            set_aside(part)
 
 
 class WorkflowState:
@@ -297,7 +323,7 @@ def _course(configuration: dict[str, Any], code: str) -> dict[str, Any]:
     for course in configuration["courses"]:
         if course["code"] == code:
             return course
-    raise WorkflowError(f"Course is not configured: {code}")
+    raise WorkflowError(no_course(code))
 
 
 def _text(path: Path | None) -> str:
@@ -393,6 +419,7 @@ def _publication_lock(target: Path) -> Iterator[None]:
         except BlockingIOError as error:
             raise WorkflowError(f"Publication already active for: {target}") from error
         try:
+            forget_temporaries(target)
             yield
         finally:
             file_lock.flock(handle.fileno(), file_lock.LOCK_UN)
@@ -495,9 +522,7 @@ def process(
             document = Document(target) if target.exists() else _new_document(course, profile)
             _style(document, profile)
             _replace_block(document, lecture_id, notes, sources, profile=profile)
-            descriptor, temporary_name = tempfile.mkstemp(suffix=".docx", dir=target.parent)
-            os.close(descriptor)
-            temporary = Path(temporary_name)
+            temporary = temporary_beside(target)
             try:
                 document.save(temporary)
                 current_hash = file_sha256(target) if target.is_file() else None
@@ -653,7 +678,7 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
 
     Inside `review_points.collecting()` the wording checks become points to review.
     """
-    from .review_points import UNOPENED_FIGURE, advise, degrade
+    from .review_points import UNOPENED_FIGURE, advise, degrade, tolerant
     from .evidence_refs import normalize_references, EvidenceReferenceError
     try:
         original_notes = notes
@@ -875,6 +900,8 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
     # Once a draft opts into the explicit editorial structure, validate its
     # sequence rather than trusting a prompt alone to produce it consistently.
     kinds = [block["kind"] for block in blocks]
+    from .whole_lesson import CODE, missing as left_out
+    incomplete = left_out(result, source_pack["evidence"], lecture_id, style) if style is not None and final_phase and tolerant() else None
     if style is not None or "overview" in kinds or "qa" in kinds:
         if not kinds or kinds[0] != "overview" or kinds.count("overview") != 1:
             degrade(WorkflowError("Editorial candidate must start with one overview block"))
@@ -884,14 +911,16 @@ def _validate_candidate_notes(notes: dict[str, Any], lecture_id: str, source_pac
             maximum = 5
         if not 1 <= count <= maximum:
             degrade(WorkflowError(f"Editorial candidate needs between one and {maximum} qa blocks"), "questions_missing",
-                    None if count else "Mancano le domande di ripasso.")
+                    None if count or incomplete else "Mancano le domande di ripasso.")
         first_question = kinds.index("qa") if count else len(kinds)
         if any(kind not in {"qa", "recap"} for kind in kinds[first_question:]):
             raise WorkflowError("Question blocks must follow the main narrative")
         want_recap = (style or {}).get("recap", True)
         if want_recap and (kinds[-1] != "recap" or kinds.count("recap") != 1):
             degrade(WorkflowError("Editorial candidate must end with one recap block"), "recap_missing",
-                    "Manca il riepilogo finale: controlla che gli appunti arrivino alla fine della lezione.")
+                    None if incomplete else "Manca il riepilogo finale: controlla che gli appunti arrivino alla fine della lezione.")
+        if incomplete:
+            degrade(WorkflowError("Editorial candidate covers only a part of the lesson"), CODE, incomplete)
         if not want_recap and "recap" in kinds:
             degrade(WorkflowError("Editorial candidate has a recap disabled by its style"))
             blocks[:] = [block for block in blocks if block["kind"] != "recap"]
@@ -953,6 +982,20 @@ def _successful_phase_usage(phases: list[dict[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def lesson_name(workspace: Workspace, lecture_id: str) -> str:
+    """What the student calls this lesson: its title, otherwise its number. Codes are for MyNotes."""
+    title = ''
+    try:
+        from .lesson_registry import _notes_lectures, listing
+        from .published_lessons import published_lessons
+        rows = listing(workspace)
+        lectures = _notes_lectures(workspace, rows, published_lessons(workspace))
+        title = next((row['title'] for row in rows if lectures.get(row['id']) == lecture_id and row.get('title')), '')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        pass
+    return f'«{title}»' if title else f'lezione {parse_lecture_id(lecture_id)[1]}'
+
+
 @contextmanager
 def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
     directory = workspace.runs_dir / lecture_id
@@ -961,7 +1004,8 @@ def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
         try:
             file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise WorkflowError(f"Generation is already running for {lecture_id}; wait for it. No second provider call was made.") from error
+            raise WorkflowError(f'C’è già un lavoro in corso su {lesson_name(workspace, lecture_id)}: aspetta che finisca, poi riprova. '
+                                'Non ho chiesto nulla all’agente.') from error
         try:
             yield
         finally:
@@ -1029,9 +1073,10 @@ def _generate_candidate_locked(
         raise WorkflowError(f"Invalid source pack: {error}") from error
     if pack.get("lecture_id") != lecture_id:
         raise WorkflowError("Source pack lecture id does not match the requested lecture")
-    from .lesson_registry import source_revision
-    if pack.get("lesson_sources_revision") != source_revision(workspace, lecture_id):
-        raise WorkflowError("I collegamenti della lezione sono cambiati. Prepara nuovamente le fonti.")
+    from .lesson_registry import named
+    from .notes_sources import now_of
+    if other := now_of(workspace, lecture_id, pack):
+        raise WorkflowError(f"Il testo letto per questa lezione ora è {named(other)}. Aggiungi la trascrizione giusta, poi chiedi di nuovo gli appunti.")
     stale_path = workspace.runs_dir / lecture_id / "source_pack-stale.json"
     if stale_path.exists():
         try:

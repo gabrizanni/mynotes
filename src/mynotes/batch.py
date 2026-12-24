@@ -20,16 +20,17 @@ import time
 from typing import Any
 
 from .configuration import effective_style
+from .earlier_lessons import earlier_lessons
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
-                        _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
+                        _jsonl_events, _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, set_aside
 from .lesson_organization import UNASSIGNED_PAGE
 from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGenerationNeeded, WorkflowError,
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
@@ -105,13 +106,14 @@ def _interrupted_answer(root, group_dir, request, plan, lectures, continuity, ma
     return None
 
 
-def _marks(request):
-    """A mark for what each source id stands for, so that an answer is never read with other sources.
+def _mark(row):
+    """What a source says. A slide is its page and its words: a deck with the student's own marks on it is still the same deck."""
+    return _hash([row.get('page'), row.get('content') or row.get('text') or row.get('canonical_slide_id')])[:16]
 
-    A slide is its page and its words: a deck with the student's own marks on it is still the same deck.
-    """
-    return {row['id']: _hash([row.get('page'), row.get('content') or row.get('text') or row.get('canonical_slide_id')])[:16]
-            for row in request.source_pack['evidence']}
+
+def _marks(request):
+    """A mark for what each source id stands for, so that an answer is never read with other sources."""
+    return {row['id']: _mark(row) for row in request.source_pack['evidence']}
 
 
 def _as_read(request, directory, lectures, plan, maps):
@@ -145,6 +147,12 @@ def _as_read(request, directory, lectures, plan, maps):
     return {i for i in known if i[0] in kinds}, any(i[0] not in kinds for i in own)
 
 
+def _answered(workspace, batch_id, style):
+    """True when the agent has answered this job: its lessons stay as that answer read them, whatever their files say now."""
+    from .notes_outcome import answer_saved
+    return answer_saved(workspace.runs_dir / '_batches' / batch_id, style)
+
+
 def _paid_before(root, request, plan, lectures, maps):
     """On resume, the latest answer already paid for these lessons, even if something around it changed since."""
     from .batch_recovery import recovered_attempt
@@ -157,7 +165,9 @@ def _paid_before(root, request, plan, lectures, maps):
             requested = RequestedModel(**json.loads(path.read_text())['requested'])
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if _read(directory / 'request-intent.json').get('lectures') == lectures:
+        intent = _read(directory / 'request-intent.json')
+        # Notes written with other instructions answer another request: never delivered as if they followed these.
+        if intent.get('lectures') == lectures and intent.get('style', plan['style']) == plan['style']:
             found.append((path.stat().st_mtime, directory, requested))
     for _, directory, requested in sorted(found, key=lambda row: row[0], reverse=True):
         response = recovered_attempt(directory, replace(request, requested=requested))
@@ -166,22 +176,60 @@ def _paid_before(root, request, plan, lectures, maps):
         if _as_read(request, directory, lectures, plan, maps)[0]:
             return response
         raise NewGenerationNeeded('I file di questa lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più. '
-                                  'Resta conservata: per scrivere la lezione con i file di adesso, genera da capo.')
+                                  'Resta conservata: per scrivere la lezione con i file di adesso, genera da capo.', 'files_changed')
     return None
 
 
-def _spent(root, phase):
-    """True when a writing of this job was started and may have been paid, whatever its inputs were."""
-    return any(not _nothing_was_written(marker.parent, phase) and not any(_read(marker).get(key) for key in ('paused_quota', 'paused_auth'))
-               for marker in (root / 'generation-checkpoints').glob(f'*/{phase}-started.json'))
+PAUSED = ('paused_quota', 'paused_auth', 'paused_network')
+
+
+def _asked_with(root, style):
+    """The checkpoints of this job for the same instructions and style, whatever the other inputs were."""
+    for directory in (root / 'generation-checkpoints').glob('*'):
+        intent = directory / 'request-intent.json'
+        if not intent.is_file() or _read(intent).get('style', style) == style:
+            yield directory
+
+
+def _spent(root, phase, style):
+    """True when a writing of this request was started and may have been paid, whatever its sources were."""
+    return any((marker := directory / f'{phase}-started.json').is_file() and not _nothing_was_written(directory, phase)
+               and not any(_read(marker).get(key) for key in PAUSED) for directory in _asked_with(root, style))
+
+
+def _attempts(group_dir, phase):
+    """The saved attempts, oldest first."""
+    return [json.loads(path.read_text()) for path in sorted((group_dir / 'provider-attempts').glob(f'{phase}-*.json'),
+            key=lambda path: path.stat().st_mtime_ns) if not path.name.endswith(('.schema.json', '.final.json'))]
+
+
+UNREACHED = re.compile(r'no such host|dial tcp|name resolution|getaddrinfo|enotfound|connection refused|error sending request', re.I)
+
+
+def _silent(row):
+    """True when the model had certainly not written a word.
+
+    Agy streams the text as it comes. Codex and Claude print it only when it is complete, so their
+    error proves nothing unless it says that the service was never reached.
+    """
+    events, streamed = _jsonl_events(row.get('stdout') or ''), False
+    for event in events:
+        step, result, item = (value if isinstance(value := event.get(key), dict) else {} for key in ('step_update', 'result', 'item'))
+        if (step.get('step_type') == 'agent_response' or result.get('response') or item.get('type') == 'agent_message'
+                or event.get('structured_output')):
+            return False
+        streamed = streamed or 'event' in event
+    return streamed or bool(UNREACHED.search(row.get('error') or '')) if events else not (row.get('stdout') or '').strip()
 
 
 def _nothing_was_written(group_dir, phase):
-    """True when every saved attempt stopped with an error before printing anything."""
-    attempts = [json.loads(path.read_text()) for path in (group_dir / 'provider-attempts').glob(f'{phase}-*.json')
-                if not path.name.endswith(('.schema.json', '.final.json'))]
-    return bool(attempts) and all(row.get('returncode') not in (None, 0) and not (row.get('stdout') or '').strip()
-                                  for row in attempts)
+    """True when every attempt that started is saved, and stopped with an error before the model wrote anything.
+
+    An agent killed by a signal could not say what it had already written: that is not certain.
+    """
+    attempts, marker = _attempts(group_dir, phase), group_dir / f'{phase}-started.json'
+    return (len(attempts) > (_read(marker).get('attempts_before', 0) if marker.is_file() else 0)
+            and all((row.get('returncode') or 0) > 0 and _silent(row) for row in attempts))
 
 
 def _invocation_guard(root, phase, plan, lectures, continuity):
@@ -332,10 +380,25 @@ def _packs(workspace: Workspace, lectures: list[str], *, paths=None, gone=None, 
     return packs, snapshots, inventory
 
 
-def _prepared_context(workspace, lectures, context_lessons=None, selection=None, autonomous_organization=False, joint_speech=False, carry_pending=False, gone=None):
+def _drop_blank_pages(pack, reviewed):
+    """A page with no words and no image has nothing for the notes: it is no reason to stop. Those that have a picture
+    nobody could look at stay in `unseen_pages`, for the student."""
+    visuals = {row.get('evidence_id'): row for row in pack.get('visuals', [])}
+    seen = lambda row: row and row.get('image_path') and Path(row['image_path']).is_file()
+    blank = [row for row in pack['evidence'] if row.get('canonical_slide_id') and row['canonical_slide_id'] not in reviewed
+             and not str(row.get('content') or '').strip() and not seen(visuals.get(row['id']))]
+    pack['unseen_pages'] = [row for row in blank if visuals.get(row['id'], {}).get('render_error')]
+    gone = {row['id'] for row in blank}
+    pack['evidence'] = [row for row in pack['evidence'] if row['id'] not in gone]
+    pack['visuals'] = [row for row in pack.get('visuals', []) if row.get('evidence_id') not in gone]
+
+
+def _prepared_context(workspace, lectures, context_lessons=None, selection=None, autonomous_organization=False, joint_speech=False, carry_pending=False, gone=None, recorded=False):
     """Import explicitly relevant other lessons with stable local IDs/provenance."""
     context_lessons = sorted(set(context_lessons or []) - set(lectures))
-    packs, snapshots, _ = _packs(workspace, lectures + context_lessons, gone=gone)
+    packs, snapshots, _ = _packs(workspace, lectures + context_lessons, gone=gone, recorded=recorded)
+    for pack in packs.values():
+        _drop_blank_pages(pack, selection or {})
     pending_snapshots = {}
     if carry_pending:
         for target in lectures:
@@ -721,6 +784,7 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
     joint=plan.get('progressive_protocol')==3  # writing_request states the task; the engine settles the pages.
     if joint:
         context['autonomous_organization']=bool(plan.get('autonomous_organization'))
+        context['earlier_lessons']=plan.get('earlier_lessons',[])
     elif plan.get('autonomous_organization'):
         context.update(autonomous_organization=True, final_selected_lesson=lectures[-1] == plan['lectures'][-1],
             organization_instructions=("Read all selected complete transcripts and the unique shared deck. While writing, assign each unresolved page an explicit owner lecture_id from the selected lessons. "
@@ -772,8 +836,10 @@ def _launch_check(request: ProviderRequest) -> dict:
     context = _stage_agy_context(request, request.run_dir.resolve(), write=False) if request.requested.provider == "agy" else None
     prompt = _prompt(request, context=context)
     command = [request.requested.provider, *provider_override_flags(request.requested)]
+    if (request.batch_context or {}).get("progressive_protocol") == 3:
+        prompt = "-"  # On stdin, for every provider.
     if request.requested.provider == "codex":
-        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), "-" if (request.batch_context or {}).get("progressive_protocol")==3 else prompt]
+        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), prompt]
     else:
         schema = _agy_schema(request.response_schema) if request.requested.provider == "agy" else request.response_schema
         # Claude Code reads the prompt on stdin, so it never counts here.
@@ -801,6 +867,11 @@ def _fits(request: ProviderRequest, count: int, budget: BatchBudget) -> bool:
     if not verified or (images and budget.visual_tokens_per_image is None):
         return count == 1 or joint
     return True
+
+
+def job_name(lectures: list[str], generation_id: str | None = None) -> str:
+    """The same lessons always have the same job; writing them from the start makes another one."""
+    return lectures[0].rsplit('-L', 1)[0] + '-' + _hash([lectures, generation_id] if generation_id else lectures)[:12]
 
 
 def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int], *, provider: str | None = None,
@@ -846,7 +917,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
         old_model = writing_snapshot["requested_model"]
         if provider in (None, old_model["provider"]) and quality in (None, old_model["quality"]):
             requested = RequestedModel(**old_model)
-    batch_id = code + "-" + _hash([lectures,generation_id] if generation_id else lectures)[:12]
+    batch_id = job_name(lectures, generation_id)
     historical = workspace.runs_dir / '_batches' / batch_id / 'manifest.json'
     if historical.is_file():
         old_course = _read(historical).get('course')
@@ -862,7 +933,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     budget = budgets if isinstance(budgets, BatchBudget) else BatchBudget(**(budgets or {}))
     gone = [] if progressive_protocol == 3 else None
     try:
-        packs, snapshots, inventory, context_sources = _prepared_context(workspace, lectures, context_lessons, selection, autonomous_organization, progressive_protocol==3,style.get('slide_scope')=='lecture', gone)
+        packs, snapshots, inventory, context_sources = _prepared_context(workspace, lectures, context_lessons, selection, autonomous_organization, progressive_protocol==3,style.get('slide_scope')=='lecture', gone, progressive_protocol==3 and _answered(workspace, batch_id, style))
     except WorkflowError:
         pending = []
         for lecture in lectures + context_lessons:
@@ -917,18 +988,26 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if (autonomous_organization and len(lectures) > 1 and plan['organization_mode'] == 'joint'
             and plan['budget_basis'] == 'cli_only_model_limits_unknown'):
         plan['warnings'] = [{'code': 'UNVERIFIED_MODEL_LIMITS',
-            'message': 'Il provider non dichiara tutti i limiti del modello. Si tenta la richiesta congiunta senza tagliare fonti; un errore conserva il lavoro disponibile senza rigenerazioni complete automatiche.'}]
+            'message': 'L’agente non dichiara quanto testo può leggere: provo con tutti i file, senza tagliare nulla. Se si ferma, il lavoro fatto resta salvato.'}]
     moved = {lecture: sorted({row['name'] for row in gone if row['lecture_id'] == lecture}) for lecture in lectures} if gone else {}
     notices = [{'lecture_id': lecture, 'code': 'source_missing', 'reason': f"Questi file sono stati spostati o modificati: {', '.join(names)}. Ho usato il testo e le immagini già letti."}
                for lecture, names in moved.items() if names]
+    notices += [{'lecture_id': lecture, 'code': 'slide_not_seen', 'reason': f"Slide fatte solo di immagini, che MyNotes non ha potuto vedere: {page_list(packs[lecture]['unseen_pages'])}. "
+                 "Quello che mostrano manca negli appunti. Salvale in PDF, oppure installa LibreOffice, e chiedi di nuovo gli appunti."}
+                for lecture in lectures if packs[lecture]['unseen_pages']]
     if progressive_protocol == 3:
-        notices += [{'code': 'earlier_lesson_unread', 'reason': f"Non riesco a leggere gli appunti salvati di {row['lecture_id']}: controlla che questa lezione non ne ripeta le slide."}
-                    for row in prior_unresolved]
+        for row in prior_unresolved:
+            number = int(row['lecture_id'].rsplit('-L', 1)[1])
+            notices.append({'code': 'earlier_lesson_unread', 'reason': (
+                f"Non riesco a leggere gli appunti salvati della lezione {number}: controlla che questa lezione non ne ripeta le slide." if 'detail' in row else
+                f"Queste slide sono anche della lezione {number}, che è già nel Word: controlla che gli appunti non ripetano le stesse spiegazioni.")})
     if notices:
         plan['warnings'] = plan.get('warnings', []) + notices
     if unresolved:
         return plan
     runtime = {**plan, "packs": packs, "inventory": inventory, "requested": requested, "workspace_state":str(workspace.state_dir)}
+    if progressive_protocol == 3:
+        runtime['earlier_lessons'] = earlier_lessons(workspace, lectures[0])
     remaining = list(lectures)
     prior_count = 0
     while remaining:
@@ -1208,9 +1287,10 @@ def _unchanged(plan: dict, *, written=False) -> None:
     prior = {} if written else plan.get('prior_publications', {})
     for lecture, snapshot in {**plan["sources"], **plan.get("context_sources", {}), **prior}.items():
         error = WorkflowError(f"Sources changed during batch generation for {lecture}; prior candidates were preserved")
+        error.code = 'changed_meanwhile'
         originals = changed({**snapshot['sources'], **snapshot['assets']})
         if originals and written:
-            degrade(error, 'source_changed', 'Un file della lezione è cambiato durante la scrittura; gli appunti usano la versione '
+            degrade(error, 'source_changed', 'Un file della lezione è cambiato da quando è cominciata la scrittura; gli appunti usano la versione '
                     f"precedente: {', '.join(sorted({Path(path).name for path in originals}))}.")
             originals = []
         if originals or changed({snapshot['path']: snapshot['sha256'], **snapshot.get('candidate', {}),
@@ -1235,7 +1315,7 @@ def _stage_visuals(request: ProviderRequest) -> None:
 
 def load_batch_manifest(workspace: Workspace, batch_id: str) -> dict:
     if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", batch_id):
-        raise WorkflowError("Invalid batch ID")
+        raise WorkflowError("Questo lavoro non è più nell’elenco: aggiorna la pagina. Gli appunti già nel Word sono al loro posto.")
     manifest = _read(workspace.runs_dir / "_batches" / batch_id / "manifest.json")
     if manifest.get("batch_id") != batch_id:
         raise WorkflowError("Saved manifest does not match the requested batch ID")
@@ -1247,7 +1327,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                    instructions: str = "", image_limit: int | None = None, plan_only: bool = False,
                    provider_adapter: ProviderAdapter | None = None, batch_id: str | None = None,
                    build_word: bool = False, repair_missing: bool = False, pause_after: str | None = None, speaker_focus: str | None = None, context_lessons: list[str] | None = None, autonomous_organization: bool = False, word_mode: str = "update",
-                   writing_snapshot: dict | None = None, review_defects: dict | None = None, progressive_protocol: int | None = None, generation_id: str | None = None, reference_review: dict | None = None) -> dict:
+                   writing_snapshot: dict | None = None, review_defects: dict | None = None, progressive_protocol: int | None = None, generation_id: str | None = None, reference_review: dict | None = None, leave_out: dict | None = None) -> dict:
     """Plan or resume ordered candidates. Requires already prepared source packs."""
     if word_mode not in {'update', 'standalone'}:
         raise WorkflowError('Word mode must be update or standalone')
@@ -1281,11 +1361,13 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
         if plan["status"] != "PLANNED":
             _save(workspace.runs_dir / "_batches" / plan["batch_id"] / "manifest.json", plan)
             return plan
-        packs, snapshots, inventory, context_sources = _prepared_context(workspace, plan["lectures"], context_lessons, selection, autonomous_organization, progressive_protocol==3,plan['style'].get('slide_scope')=='lecture', [] if progressive_protocol==3 else None)
+        packs, snapshots, inventory, context_sources = _prepared_context(workspace, plan["lectures"], context_lessons, selection, autonomous_organization, progressive_protocol==3,plan['style'].get('slide_scope')=='lecture', [] if progressive_protocol==3 else None, progressive_protocol==3 and _answered(workspace, plan['batch_id'], plan['style']))
         if snapshots != plan["sources"]:
             raise WorkflowError("Sources changed while preparing the batch request; no provider was invoked")
         _published_history(workspace, plan["course_code"], plan["lectures"], inventory, as_saved=progressive_protocol == 3)
         runtime = {**plan, "packs": packs, "sources": snapshots, "inventory": inventory, "requested": RequestedModel(**plan["requested_model"]), "workspace_state":str(workspace.state_dir)}
+        if progressive_protocol == 3:
+            runtime['earlier_lessons'] = earlier_lessons(workspace, plan['lectures'][0])  # Not in the plan: see that module.
         root = workspace.runs_dir / "_batches" / plan["batch_id"]
         reference_path = root / 'reference-review.json'
         if reference_review is not None and progressive_protocol != 2:
@@ -1387,11 +1469,15 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     _read(version_group / "complete.json")
                 if completed_path.exists():
                     completed = _read(completed_path)
-                    repair_lineage=completed.get("repair_lineage")
-                    for saved in completed["candidates"]:
-                        path = workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json"
-                        if not path.is_file() or _candidate_digest(path) != saved["sha256"]:
-                            raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
+                    notes = [(workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json", saved["sha256"])
+                             for saved in completed["candidates"] if saved["lecture_id"] not in (leave_out or {})]
+                    if any(path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
+                        raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
+                    if all(path.is_file() for path, _ in notes):
+                        repair_lineage = completed.get("repair_lineage")
+                    else:  # A lost file is made again from the saved answer.
+                        set_aside(completed_path)
+                        group_reused = False
                 phases_to_run = (("writing", "thorough"),) if progressive_protocol == 2 else QUALITY_PHASES[runtime["requested"].quality]
                 for phase, context_mode in phases_to_run:
                     active = with_phase(request, phase, context_mode, previous)
@@ -1438,7 +1524,10 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     if response is None:
                         if reference_review is not None or reference_path.exists():
                             raise WorkflowError('Reference rectification needs saved writing; no model call permitted')
-                        if batch_id is not None and any(
+                        # New instructions for finished notes, stopped by a quota or a missing connection: resuming is what was asked.
+                        waiting = (progressive_protocol == 3 and not _spent(root, phase, plan['style'])
+                                   and any((directory / f'{phase}-started.json').is_file() for directory in _asked_with(root, plan['style'])))
+                        if batch_id is not None and not waiting and any(
                                 (workspace.runs_dir / lesson / 'lecture_notes.candidate.json').is_file()
                                 and json.loads((workspace.runs_dir / lesson / 'lecture_notes.candidate.json').read_text()).get('batch_id') == plan['batch_id']
                                 for lesson in lectures):
@@ -1454,16 +1543,17 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         guard = _invocation_guard(root, phase, runtime, lectures, continuity)
                         resumable_parts = (_agy_uses_parts(active)
                             and (any(group_dir.glob('writing-parts/*/state.json')) or (group_dir/'progressive-v2/state.json').is_file()))
-                        explicit_external_resume = (batch_id is not None and guard.exists()
-                            and any(_read(guard).get(key) is True for key in ('paused_quota', 'paused_auth')))
+                        explicit_external_resume = ((batch_id is not None or progressive_protocol == 3) and guard.exists()
+                            and any(_read(guard).get(key) is True for key in PAUSED))
                         if ((guard.exists() or started_path.exists()) and not (resumable_parts or explicit_external_resume
                                                                                or _nothing_was_written(group_dir, phase))
-                                or progressive_protocol == 3 and batch_id is not None and _spent(root, phase)):
+                                or progressive_protocol == 3 and batch_id is not None and _spent(root, phase, plan['style'])):
                             raise NewGenerationNeeded('La scrittura di questa lezione era già partita e non ha lasciato una risposta utilizzabile. Non la ripeto da solo, per non consumare quota due volte: puoi generarla da capo.')
                         if progressive_protocol == 3:
                             atomic_json_write(group_dir / 'evidence-marks.json', _marks(active))
                         started_record = {'phase': phase, 'lessons': lectures,
-                            'started_at_epoch': time.time(), 'requested': asdict(runtime['requested'])}
+                            'started_at_epoch': time.time(), 'requested': asdict(runtime['requested']),
+                            'attempts_before': len(_attempts(group_dir, phase))}
                         _save(started_path, started_record); _save(guard, started_record)
                         activity={**activity,"status":"WRITING", "phase_budget":phase_budget.snapshot()};save_progress()
                         accounting_phase = phase
@@ -1475,20 +1565,28 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             active=replace(active,timeout_seconds=remaining)
                             try:
                                 response = invoke_provider(active, provider_adapter)
-                            except (ProviderQuotaError, ProviderAuthenticationError) as error:
-                                # A user-requested resume after quota recovery
-                                # can continue this unfinished group. Never
-                                # repeat already successful groups or ERRORs.
-                                stopped_record = {'phase': phase, 'lessons': lectures,
-                                    'paused_quota': isinstance(error, ProviderQuotaError),
-                                    'paused_auth': isinstance(error, ProviderAuthenticationError), 'ended_at_epoch': time.time()}
-                                _save(started_path, stopped_record); _save(guard, stopped_record)
-                                raise
                             except ProviderUnavailableError:
                                 # The adapter certifies no executable/model call
                                 # was started. Keep its diagnostic receipt.
                                 started_path.unlink(missing_ok=True); guard.unlink(missing_ok=True)
                                 raise
+                            except ProviderError as error:
+                                from .batch_recovery import recovered_attempt
+                                if progressive_protocol == 3 and not isinstance(error, ProviderCancelledError):
+                                    # The agent failed after its complete answer: the lesson is here.
+                                    response = recovered_attempt(group_dir, active)
+                                if response is None and isinstance(error, (ProviderQuotaError, ProviderAuthenticationError, ProviderTransportError)):
+                                    # A user-requested resume after quota recovery
+                                    # can continue this unfinished group. Never
+                                    # repeat already successful groups or ERRORs.
+                                    stopped_record = {'phase': phase, 'lessons': lectures,
+                                        'paused_quota': isinstance(error, ProviderQuotaError),
+                                        'paused_auth': isinstance(error, ProviderAuthenticationError),
+                                        'paused_network': isinstance(error, ProviderTransportError) and not isinstance(error, ProviderSuspendedError)
+                                            and all(map(_silent, _attempts(group_dir, phase)[-1:])), 'ended_at_epoch': time.time()}
+                                    _save(started_path, stopped_record); _save(guard, stopped_record)
+                                if response is None:
+                                    raise
                         # A local validation failure must not discard a paid,
                         # successful transport or trigger another paid write.
                         _save_generation_phase(returned, previous, response)
@@ -1515,10 +1613,11 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             response=replace(response,notes=tidy(response.notes,{l:[i for i in maps[l].values() if readable is None or i in readable] for l in lectures},
                                 interrupted=bool(record.get('error')) or (proof.get('transport') in {'agy_joint_v1','codex_joint_v1'} and proof.get('status','SUCCESS')!='SUCCESS')))
                             unwritten = response.notes.pop('unwritten', {})
-                            if unwritten:
+                            if unwritten or leave_out:
                                 # The lessons that were written are delivered; the others are named and can be asked again.
-                                lectures = [lecture for lecture in lectures if lecture not in unwritten]
-                                plan['unwritten'] = {**plan.get('unwritten', {}), **unwritten}
+                                lectures = [lecture for lecture in lectures if lecture not in {**unwritten, **(leave_out or {})}]
+                                plan['unwritten'] = {**plan.get('unwritten', {}), **(leave_out or {}), **unwritten}
+                                response.notes['lessons'] = [row for row in response.notes['lessons'] if row['lecture_id'] in lectures]
                                 warnings += [{'lecture_id': lecture, 'code': 'lesson_not_written',
                                     'reason': 'Il modello non ha scritto questa lezione. Le altre sono pronte: chiedi di nuovo gli appunti solo per questa.'}
                                     for lecture in unwritten]

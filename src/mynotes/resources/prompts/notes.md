@@ -35,24 +35,28 @@ Say that a job is running only when that command shows a live one. Keep the term
 or chat open while it runs.
 
 ## What the writer already does
-One joint request reads every selected transcript and one shared copy of the deck,
-follows the professor's actual progress and writes all lessons in one response.
+`mynotes notes` writes the selected lessons one at a time, in order, and updates the
+course Word after each. Each request reads the transcript and the slides of its lesson
+and the notes of the earlier ones, and follows the professor's actual progress. Ask for
+the whole range once, never lesson by lesson: if one stops, one `--resume` does the rest.
 Do not read all the sources again, split the deck or map slides by hand, and do not
 ask the user to place slides. In particular, the writer and the local checks:
 - explain each concept once; later lessons add what is new and refer back briefly;
-- keep slides beyond the last selected lesson pending for the next one;
+- keep the slides a lesson did not reach for the next one;
 - place a slide the professor skipped beside its related topic, labelled as
   supplementary; `all_supplied` slide scope covers the whole deck instead;
 - decide length from the lesson and the saved style, without a page or word target;
 - open full images only for included figures or details that need checking.
-Standard is one writing phase: no model reviewer, repair turn or second generation.
+Standard is one writing phase per lesson: no model reviewer, repair turn or second generation.
 
 ## Read the result
 - COMPLETED_WITH_WARNINGS is a delivery. Give the Word first, then the short list of
   points to review as returned. A removed reference, a slide without its own passage
   or a figure that was not opened is a point, not a reason to generate again.
-- A stop means that a lesson has no usable text, the Word cannot be opened, or
-  existing work would be damaged. Report that cause and use the local way out.
+- A stop says in `stop` which lessons are written, which are missing and what `next`
+  costs. Give `stop.message` as it is and use `next`, for all of `stop.lectures`.
+- A lesson that came out incomplete stops the range: the user chooses between writing
+  it again and `--resume`, which leaves it and goes on with the others.
 - Never repeat paid writing, change model or lower effort to fix metadata, layout or
   Word: `--resume` finishes those locally. For a stopped or failed job load
   `mynotes context --activity recovery` before resuming.
@@ -73,6 +77,8 @@ never an improvised script. Correct styling locally when the saved content is va
 - Personal additions are preserved. PERSONAL_CONTENT_CONFLICT and
   PARTIALLY_PUBLISHED name the affected passage: settle it from the sources, keep
   the user's contribution, and ask only when the sources cannot decide.
+- INCOMPLETE_ANSWER, or `incomplete` in a result: the agent wrote only a part of the
+  lesson. Say `reason`; a new request costs one call and only the user asks for it.
 - COURSE_WORD_MISSING means the lesson has its own Word and the course file is gone:
   tell the user where it was. Once it is back, `--resume` adds the lesson for free.
 - In review mode show the candidate returned as AWAITING_APPROVAL and wait for

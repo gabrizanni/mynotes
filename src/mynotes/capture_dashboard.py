@@ -69,7 +69,7 @@ def _assert_editable(store, event_id: str) -> None:
     current = runtime.get("currentSession") or {}
     exporting = any(s.get("event", {}).get("id") == event_id and s.get("status") == "EXPORTING" for s in runtime.get("sessions", []))
     if state["running"] is not False and ((runtime.get("recording") and current.get("event", {}).get("id") == event_id) or exporting):
-        raise capture.CaptureError("Stop and save this lesson before editing it")
+        raise capture.CaptureError("Ferma e salva la registrazione di questa lezione prima di modificarla.")
 
 
 def _base_event(store, event_id: str) -> dict:
@@ -77,7 +77,7 @@ def _base_event(store, event_id: str) -> dict:
 
 
 def _missing():
-    raise capture.CaptureError("Lesson not found")
+    raise capture.CaptureError("Questa lezione non c’è più nel calendario: aggiorna la pagina.")
 
 
 def _save_changes(store, changes: dict) -> None:
@@ -97,7 +97,7 @@ def edit_lesson(store, event_id: str, patch: dict) -> dict:
     if "recordingEnabled" in patch and type(patch["recordingEnabled"]) is not bool:
         raise capture.CaptureError("recordingEnabled must be true or false")
     if "title" in patch and (not isinstance(patch["title"], str) or not patch["title"].strip() or len(patch["title"]) > 300):
-        raise capture.CaptureError("Lesson title must contain between 1 and 300 characters")
+        raise capture.CaptureError("Dai alla lezione un titolo di 300 caratteri al massimo.")
     from .lesson_registry import release_overrides
     release_overrides(store.workspace)
     with store.lock():
@@ -125,7 +125,7 @@ def add_lesson(store, payload: dict) -> dict:
     if not isinstance(payload, dict) or set(payload) - {"courseCode", "lessonNumber", "startsAt", "endsAt", "timezone", "title", "unassigned", "transcriptionLanguage"}:
         raise capture.CaptureError("Supply course, lesson number, title, start, end and timezone")
     if "title" in payload and (not isinstance(payload["title"], str) or not payload["title"].strip() or len(payload["title"]) > 300):
-        raise capture.CaptureError("Lesson title must contain between 1 and 300 characters")
+        raise capture.CaptureError("Dai alla lezione un titolo di 300 caratteri al massimo.")
     with store.lock():
         config = store.config()
         courses = {c["code"] for c in store.workspace.configuration_store().load()["courses"]}
@@ -136,10 +136,10 @@ def add_lesson(store, payload: dict) -> dict:
             raw["recordingID"] = uuid.uuid4().hex
         event = capture.normalize_event(raw, courses, "special")
         if capture.timestamp(event["startsAt"]) <= datetime.now(UTC):
-            raise capture.CaptureError("Schedule a future lesson; use Record now for immediate recording")
+            raise capture.CaptureError("Scegli un orario futuro. Per registrare subito usa «Registra ora».")
         events = store.source_events()
         if event["courseCode"] is not None and any((e["courseCode"], e["lessonNumber"]) == (event["courseCode"], event["lessonNumber"]) for e in events):
-            raise capture.CaptureError("This course and lesson number already exist")
+            raise capture.CaptureError("Questo corso ha già una lezione con questo numero: scegline un altro.")
         store.save_schedule(events + [event], config)
         store.save_config(config)
     return {"status": "ADDED", "eventID": event["id"]}
@@ -149,7 +149,7 @@ def unsubscribe(store, source_id: str) -> dict:
     with store.lock():
         config = store.config()
         if not any(s["sourceID"] == source_id for s in config["sources"]):
-            raise capture.CaptureError("Calendar source not found")
+            raise capture.CaptureError("Questo calendario non è più collegato: aggiorna la pagina.")
         events = store.source_events()
         for event in events:
             if event["sourceID"] == source_id:

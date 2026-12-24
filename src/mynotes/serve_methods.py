@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .cli_invoke import Invocation
+from .refusals import UNEXPECTED, record, shown
 
 PROTOCOL = 1
 
@@ -40,6 +41,12 @@ class RpcError(Exception):
 
     def payload(self) -> dict:
         return {"code": self.code, "message": self.message, **({"data": self.data} if self.data is not None else {})}
+
+
+def refused(error: Exception, code: int = COMMAND_FAILED) -> RpcError:
+    """An error raised in the server itself, with the sentence and the code that a command would print."""
+    said = record(error)
+    return RpcError(code, said.pop("message"), {"exitCode": 2, **said})
 
 
 @dataclass(frozen=True)
@@ -110,10 +117,7 @@ def _provider_status(workspace: str, params: dict) -> Any:
 
 def _queue_workspace(workspace: str):
     from .workspace import Workspace
-    ws = Workspace.from_value(workspace)
-    if not ws.is_initialized():
-        raise ValueError("Initialize MyNotes first")
-    return ws
+    return Workspace.from_value(workspace).require()
 
 
 def _direct_queue_status(workspace: str, _params: dict) -> Any:
@@ -135,6 +139,9 @@ def _direct_transcript(workspace: str, params: dict) -> Any:
 METHODS: tuple[Method, ...] = (
     # Configuration and courses
     Method("config.get", "fast", ("config", "show"), json_flag=True, summary="Private configuration (`config show --json`)."),
+    Method("config.restore", "slow", ("config", "restore"), json_flag=True,
+           summary="Repair settings that cannot be used (SETTINGS_DAMAGED, SETTINGS_LOST): the newest intact copy, or new ones."),
+    Method("workspace.create", "slow", ("init",), summary="Start again with a new workspace in place of one that is gone (WORKSPACE_GONE)."),
     Method("preferences.get", "fast", ("preferences",), fixed=("--show",), summary="Shared, role and effective model choices."),
     Method("preferences.saveModels", "slow", ("preferences",), (P("models", "--models-json", "json", required=True),
            P("expectedRevision", "--expected-revision", required=True)), summary="Atomic model configuration."),
@@ -153,7 +160,7 @@ METHODS: tuple[Method, ...] = (
            summary="Synthetic Word preview of a style (no LibreOffice)."),
     Method("course.pending", "fast", ("course", "pending"), json_flag=True, summary="Courses whose context is pending."),
     Method("course.add", "slow", ("course", "add"), (P("name", "--name", required=True), P("notesLanguage", "--notes-language"),
-           P("materials", "--materials"), P("recordings", "--recordings"), P("contextAnswer", "--context-answer"),
+           P("lessonLanguage", "--lesson-language"), P("materials", "--materials"), P("recordings", "--recordings"), P("contextAnswer", "--context-answer"),
            P("settings", "--settings-json", "json"), P("deferContext", "--defer-context", "bool")), json_flag=True,
            summary="Add a course by name."),
     Method("course.edit", "slow", ("course", "edit"), (P("code", required=True), P("course", "--file", "file", required=True),
@@ -163,6 +170,8 @@ METHODS: tuple[Method, ...] = (
            P("notesFile", "--notes-file"), P("handoutFile", "--handout-file"),
            P("publicationMode", "--publication-mode", choices=("automatic", "review")), P("recordings", "--recordings"),
            P("dryRun", "--dry-run", "bool")), json_flag=True, summary="Connect a course folder; exit 1 means NEEDS_SELECTION."),
+    Method("course.restoreWord", "job", ("course", "restore-word"), (P("code", required=True),), json_flag=True,
+           summary="Put back a deleted course Word from the kept copies, then add the lessons written meanwhile; never over a file."),
     Method("course.deferContext", "slow", ("course", "defer-context"), (P("code", required=True),), json_flag=True,
            summary="Mark a course's context questions as deferred."),
     Method("models.catalog", "fast", ("models",), (P("provider", "--provider", required=True, choices=("codex", "agy", "claude")),
@@ -256,6 +265,9 @@ METHODS: tuple[Method, ...] = (
     Method("library.importAudio", "slow", (*QUEUE, "import-audio"), (P("paths", kind="field"), P("items", kind="field"),
            P("eventId", kind="field", key="event_id"), P("course", kind="field"), P("lesson", kind="field")),
            request_file="--file", one_of=("paths", "items"), summary="Import audio files (copies them)."),
+    Method("library.importTranscript", "slow", ("lesson", "import-transcript"), (P("path", required=True), P("course", "--course"),
+           P("lesson", "--lesson", "int"), P("replace", "--replace", "bool"), P("join", "--join", "bool")), json_flag=True, exclusive=(("replace", "join"),),
+           summary="Copy a transcript from any path into the collection, for a lesson; CONFLICT if the lesson already has one."),
     Method("library.associateAudio", "slow", (*QUEUE, "associate-audio"), (P("recordingId", "--recording", required=True),
            P("eventId", kind="field", key="event_id"), P("course", kind="field"), P("lesson", kind="field")),
            request_file="--file", summary="Attach imported audio to a lesson."),
@@ -447,15 +459,11 @@ def cli_result(invocation: Invocation) -> dict:
         return detail
     if invocation.exit_code == 0:
         return {"exitCode": 0, "data": None, "text": invocation.stdout}
-    lines = [line for line in invocation.stdout.splitlines() if line.strip()]
-    failure = next((line for line in reversed(lines) if line.startswith("mynotes: ")), None)
-    if failure is not None:
-        message = failure[len("mynotes: "):]
-    else:
-        errors = [line for line in invocation.stderr.splitlines() if line.strip()]
-        message = (lines or errors or ["Command failed"])[-1]
-    raise RpcError(COMMAND_FAILED, message, {"exitCode": invocation.exit_code, "stdout": invocation.stdout,
-                                              "stderr": invocation.stderr})
+    failure = next((line for line in reversed(invocation.stdout.splitlines()) if line.startswith("mynotes: ")), None)
+    # Without its own last words the command crashed or was refused by the parser: what it printed is for the log.
+    raise RpcError(COMMAND_FAILED, failure[len("mynotes: "):] if failure else UNEXPECTED,
+                   {"exitCode": invocation.exit_code, "stdout": invocation.stdout, "stderr": invocation.stderr,
+                    "code": shown(invocation.stderr).get("code") or ("REFUSED" if failure else "UNEXPECTED")})
 
 
 _NOT_JSON = object()

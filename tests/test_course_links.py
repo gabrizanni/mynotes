@@ -135,7 +135,7 @@ def test_first_course_accepts_real_finder_aliases_without_changing_sources(tmp_p
     assert main(['course', 'add', '--name', 'Economic History', '--notes-language', 'it',
                  '--materials', str(materials_alias), '--recordings', str(audio_alias),
                  '--workspace', str(workspace)]) == 0
-    course = json.loads(capsys.readouterr().out)
+    course = json.loads(capsys.readouterr().out)['course']
     assert Path(course['folders']['materials']).samefile(root)
     stored = Workspace.from_value(workspace).configuration_store().load()
     assert any(Path(folder).samefile(audio) for folder in stored['paths']['recording_dirs'])

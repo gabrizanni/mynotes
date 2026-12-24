@@ -28,7 +28,7 @@ def executable() -> Path:
     candidate = Path(os.environ.get("MYNOTES_CAPTURE_EXE") or
                      Path(sys.executable).parent.parent / "capture" / "MyNotes.Capture.exe")
     if not candidate.is_absolute() or not candidate.is_file() or candidate.suffix.lower() != ".exe":
-        raise CaptureError("MyNotes Capture.exe is unavailable. Install the Windows MyNotes package.")
+        raise CaptureError("Il registratore di MyNotes non è installato: reinstalla MyNotes, poi riprova.")
     return candidate
 
 
@@ -109,14 +109,14 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
         try:
             file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise CaptureError("Finish the active recording, audio export or application update first") from error
+            raise CaptureError("C’è una registrazione, un salvataggio o un aggiornamento in corso: aspetta che finisca, poi riprova.") from error
         active = read_json(active_path)
         if active:
             require_own_recorder(store, active["workspace"])
             if not is_workspace_of(store, active["workspace"]):
                 active = {}  # Moved or deleted since: the installed task still names the old folder.
         if enabled and (not store.config_path.exists() or not store.schedule_path.exists()):
-            raise CaptureError("Configure Capture and import or synchronize a calendar first")
+            raise CaptureError("Prima collega un calendario oppure aggiungi una lezione, poi attiva la registrazione automatica.")
 
         sid = _user_sid()
         name = task_name(sid)
@@ -269,7 +269,7 @@ def _verify_worker_stopped(home: Path) -> None:
         try:
             file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise CaptureError("An instance of MyNotes Capture is still running") from error
+            raise CaptureError("Il registratore di MyNotes è ancora aperto: chiudilo, poi riprova.") from error
 
 
 def maintenance(operation: str, binary: Path, home: Path) -> str:

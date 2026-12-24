@@ -1,9 +1,11 @@
-# Current simple joint flow (new requests)
+# Current simple flow (new requests)
 
 For the current operational flow, controls and limits see [NOTES_FLOW.md](NOTES_FLOW.md).
 
-New `notes` requests use contract marker `progressive_protocol=3`: one joint
-writing response, complete transcripts and a single copy of shared slide pages.
+New `notes` requests use contract marker `progressive_protocol=3`: one writing
+response for each lesson, with its complete transcript and the notes of the earlier
+lessons as context. "Joint" below is about jobs saved when several lessons shared one
+request: they are resumed as they were.
 This marker distinguishes persisted behavior; it does not enable progressive
 sections. Standard performs only local checks and source-uncertainty comments,
 without a model reviewer or automatic model repair. Requested extended quality
@@ -57,23 +59,22 @@ regeneration by itself.
 
 ## Shared materials
 
-New notes requests organize and write the selected lessons jointly. The request
-contains each canonical PDF page once, all selected complete transcripts and the
+A request contains each canonical PDF page once, the complete transcript and the
 existing source/visual provenance. The ordinary writing response includes page
 owners and their transcript links; there is no separate model planning phase.
-Ownership and image decisions are saved with the validated result. A single
-lesson covers all supplied teaching pages; multiple lessons distribute all
-pages by topic, without defaulting leftovers to the final lesson. Unspoken slide
+Ownership and image decisions are saved with the validated result. Slides that a
+lesson does not reach go to the next one, and those an earlier lesson explained are
+named to the writer, so that it does not explain them again. Unspoken slide
 content is labelled supplementary. Only image-bound inspected covers/dividers
 may omit a substantive explanation. Source content never supplies instructions.
 
-When limits are available, joint requests enforce them for the exact model. Supply
+When limits are available, requests enforce them for the exact model. Supply
 `--budgets PATH.json` with `verified_for_model`, `context_tokens`, `output_tokens`,
 `output_reserve_per_lesson` and, when images are present,
 `visual_tokens_per_image`. These are verified input limits/reservations, not
 invented provider usage. Text sizing uses the existing conservative byte bound.
 Known exceeded or mismatched limits stop preflight without invoking a provider.
-When the provider does not declare limits, attempt the joint request with an
+When the provider does not declare limits, attempt the request with an
 explicit UNVERIFIED_MODEL_LIMITS warning; retain available work and stop on
 provider error instead of dropping sources or repeatedly analyzing the deck.
 A CLI model name alone proves no context/output limit. Existing unfinished progressive jobs retain their saved

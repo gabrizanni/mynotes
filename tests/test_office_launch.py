@@ -53,12 +53,12 @@ def test_visual_cache_identity_changes_when_launch_permissions_change(monkeypatc
 @pytest.mark.parametrize("kind", ["word", "slides"])
 def test_restricted_conversion_never_starts_process_or_validates(kind, tmp_path, monkeypatch):
     monkeypatch.setattr(office, "macos_launch_restriction", lambda: "LaunchServices denied")
-    monkeypatch.setattr(office.subprocess, "run", lambda *a, **k: pytest.fail("renderer was started"))
+    monkeypatch.setattr(office, "run_leashed", lambda *a, **k: pytest.fail("renderer was started"))
     monkeypatch.setattr(publication, "_soffice", lambda: "soffice")
     monkeypatch.setattr(extraction, "libreoffice_executable", lambda: "soffice")
     function = publication._render_and_validate if kind == "word" else extraction._render_pptx_as_pdf
     error = publication.PublicationError if kind == "word" else extraction.ExtractionError
-    with pytest.raises(error, match="was not started.*prevent.*crash"):
+    with pytest.raises(error, match="LibreOffice non può partire da qui"):
         function(tmp_path / "source.docx", tmp_path / "output")
     assert not (tmp_path / "output").exists()
 
@@ -72,7 +72,7 @@ def test_concurrent_conversions_have_private_profiles_and_clean_up(tmp_path, mon
         converted = Path(command[command.index("--outdir") + 1])
         (converted / f"{Path(command[-1]).stem}.pdf").write_bytes(b"fresh PDF")
         return subprocess.CompletedProcess(command, 0, "", "")
-    monkeypatch.setattr(office.subprocess, "run", run)
+    monkeypatch.setattr(office, "run_leashed", run)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda i: office.convert_to_pdf("soffice", tmp_path / "source.pptx", tmp_path / str(i), timeout=1), range(2)))
     assert len(set(profiles)) == 2
@@ -85,7 +85,7 @@ def test_pptx_keeps_text_and_records_unverified_visuals_without_launch(tmp_path,
     from pptx import Presentation
     from pptx.util import Inches
     monkeypatch.setattr(office, "macos_launch_restriction", lambda: "LaunchServices denied")
-    monkeypatch.setattr(office.subprocess, "run", lambda *a, **k: pytest.fail("renderer started"))
+    monkeypatch.setattr(office, "run_leashed", lambda *a, **k: pytest.fail("renderer started"))
     monkeypatch.setattr(extraction, "libreoffice_executable", lambda: "soffice")
     slides = Presentation()
     slide = slides.slides.add_slide(slides.slide_layouts[5])
@@ -96,7 +96,7 @@ def test_pptx_keeps_text_and_records_unverified_visuals_without_launch(tmp_path,
     chunks, visuals = extraction.extract_pptx(path, tmp_path / "visuals")
     assert "Evidence remains available" in chunks[0]["content"]
     assert visuals[0]["image_path"] is None
-    assert "was not started" in visuals[0]["render_error"]
+    assert "LibreOffice non può partire da qui" in visuals[0]["render_error"]
 
 
 @pytest.mark.parametrize("failure", ["missing", "empty", "abort", "timeout"])
@@ -115,7 +115,7 @@ def test_failed_conversion_does_not_accept_old_pdf_or_retry(failure, tmp_path, m
         if failure == "empty":
             (converted / "source.pdf").touch()
         return subprocess.CompletedProcess(command, -6 if failure == "abort" else 0, "", "abort" if failure == "abort" else "")
-    monkeypatch.setattr(office.subprocess, "run", run)
+    monkeypatch.setattr(office, "run_leashed", run)
     with pytest.raises(office.OfficeError):
         office.convert_to_pdf("soffice", tmp_path / "source.docx", output, timeout=1)
     assert len(calls) == 1

@@ -634,7 +634,10 @@ def apply_correction(original,patch,task):
 
 def _candidate_completion_digest(path):
     """Publication markers are mutable; the certified academic payload is not."""
-    value=json.loads(Path(path).read_text())
+    try:
+        value=json.loads(Path(path).read_text())
+    except ValueError:  # Half a file is not the one that was completed: it is made again from the saved answer.
+        return None
     value['published_to_word']=False
     value.pop('published_path',None);value.pop('published_hash',None)
     encoded=(json.dumps(value,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode()
@@ -643,14 +646,14 @@ def _candidate_completion_digest(path):
 
 def _notes_request_status(root):
     from .batch import _read
-    from .process_status import probe_process
+    from .file_lock import held
+    from .notes_outcome import ACTIVE
     path=root/'notes-run.json'
     if not path.is_file():return None
     value=_read(path)
-    if value.get('status') in {'GENERATING','BUILDING_WORD','UPDATING_WORD','LOCAL_WORD_RETRY','RECOVERING_LOCALLY'}:
-        try:probe_process(value['pid'])
-        except (ProcessLookupError,KeyError):value={**value,'reported_status':value.get('status'),'status':'INTERRUPTED'}
-        except PermissionError:value={**value,'reported_status':value.get('status'),'status':'STATUS_UNAVAILABLE','liveness':'permission_denied'}
+    # The run holds this lock until it ends. Its process ID may belong to another program after a restart.
+    if value.get('status') in ACTIVE and not held(root/'.notes.lock'):
+        value={**value,'reported_status':value.get('status'),'status':'INTERRUPTED'}
     def intact(row):
         path=Path(row.get('path',''))
         return path.is_file() and file_sha256(path)==row.get('sha256')
@@ -660,7 +663,7 @@ def _notes_request_status(root):
     value['publication_file_valid']=target.is_file() and file_sha256(target)==publication.get('output_hash')
     if value.get('status') in {'COMPLETED','COMPLETED_WITH_WARNINGS'} and not (value['delivery_files_valid'] and value['publication_file_valid']):
         value={**value,'reported_status':value['status'],'status':'DELIVERY_CHANGED','problem':{
-            'kind':'DELIVERY_CHANGED','message':'A delivered document is missing or changed since completion; no generation was started.'}}
+            'kind':'DELIVERY_CHANGED','message':'Un Word di questo lavoro non è più al suo posto, oppure è cambiato dopo la consegna. Non è stato chiesto nulla all’agente.'}}
     return value
 
 
@@ -725,20 +728,25 @@ def batch_status(workspace,batch_id):
             if row['lecture_id'] in value.get('lessons',[]):
                 budgets.append(sum(value['phases'].values()) if 'phases' in value else value.get('used_seconds',0))
                 if 'phases' in value:
-                    has_phases=True
+                    has_phases=True;model_limit=value.get('phase_limit_seconds')
                     for phase, seconds in value['phases'].items():
                         phases[phase]=max(phases.get(phase,0),seconds)
                     blocked.extend(value.get('model_block_reasons',[]))
         if has_phases:
             from .generation_budget import MODEL_PHASE_SECONDS, LOCAL_CHECK_SECONDS
-            row['phase_budget']={'used_seconds':phases, 'phase_limit_seconds':None, 'model_timeout_policy':'soft_progress',
+            row['phase_budget']={'used_seconds':phases, 'phase_limit_seconds':model_limit,
                 'local_check_limit_seconds':LOCAL_CHECK_SECONDS, 'model_block_reasons':sorted(set(blocked)),
                 'remaining_from_saved_accounting':{phase:0 if blocked and phase!='local_checks' else (None if phase!='local_checks' else max(0,limit-phases.get(phase,0)))
                     for phase,limit in [('writing',MODEL_PHASE_SECONDS),('coverage_repair',MODEL_PHASE_SECONDS),('local_checks',LOCAL_CHECK_SECONDS)]}}
         row['active_seconds']=max([v for v in [*budgets,row.get('active_seconds')] if v is not None],default=None)
     notes_request=_notes_request_status(root)
-    return {'batch_id':batch_id,'status':notes_request['status'] if notes_request else status,'lessons':lessons,'activity':activity,
-            'notes_request':notes_request,
+    stopped=(notes_request or {}).get('stop') or ({'code':'interrupted'} if (notes_request or {}).get('status')=='INTERRUPTED' else None)
+    if stopped and stopped['code'] not in {'lesson_incomplete','text_elsewhere'}:
+        # Said again from what is on disk now: files may have come back, or another window may have finished.
+        from .notes_outcome import stop
+        stopped=stop(workspace,batch_id,stopped['code'],lectures=manifest['lectures'])
+    return {'batch_id':batch_id,'status':notes_request['status'] if notes_request else status,'lectures':manifest['lectures'],'lessons':lessons,'activity':activity,
+            'notes_request':notes_request,'stop':stopped,'answer_saved':stopped['answer_saved'] if stopped else None,
             'problem':manifest.get('problem',manifest.get('error')),'network_retries':retries,
             'local_recovery':recovery,'warnings':manifest.get('warnings',[]),
             'organization_pending':manifest.get('organization_pending',[]),

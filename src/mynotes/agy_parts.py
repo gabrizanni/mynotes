@@ -22,16 +22,17 @@ import time
 from uuid import UUID
 from typing import Callable
 
+from . import providers
 from .providers import (ProviderError, ProviderCancelledError, ProviderQuotaError,
                         ProviderTransportError, ProviderAuthenticationError, ProviderSuspendedError, ProviderTimeoutError,
                         ProviderRequest, ProviderResponse, RequestedModel, _agy_schema, _context,
                         _decode_agy, _normalize_transport_notes, _prompt, _quota_error,
                         _save_attempt, _stage_agy_context, _stage_agy_writer,
-                        agy_writer_environment, notes_schema, provider_executable,
+                        agy_writer_environment, notes_schema,
                         provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
 from .provider_limits import validate_command_size
-from .provider_process import SelectablePipes, ThreadedPipes, WindowsJob, write_windows_pipe
+from .provider_process import SelectablePipes, ThreadedPipes, WindowsJob, popen_leashed, release, write_windows_pipe
 from .execution import AttemptStart, SleepMonitor, prevent_idle_sleep
 from .generation_budget import MODEL_PHASE_SECONDS, CLI_PHASE_TIMEOUT, invocation_timeout, SOFT_PROGRESS_MESSAGE
 
@@ -256,8 +257,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
     job = WindowsJob() if os.name == "nt" else None
     options = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env)
     try:
-        process = job.start(command, bufsize=0, **options) if job else subprocess.Popen(
-            command, start_new_session=True, **options)
+        process = job.start(command, bufsize=0, **options) if job else popen_leashed(command, **options)
     except BaseException:
         if job:
             job.close()
@@ -432,6 +432,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
         if previous is not None: signal.signal(signal.SIGTERM,previous)
         if job:
             job.close()
+        release(process)
         pipes.close()
         for pipe in (process.stdin, process.stdout, process.stderr):
             if pipe is not None:
@@ -546,7 +547,7 @@ def _generate_parts(request: ProviderRequest) -> ProviderResponse:
     initial=_prompt(active,context=context)+'\n'+protocol+'\nRequired part_index: '+str(len(parts))
     if parts:
         initial=protocol+f'\nResume part_index {len(parts)} in this same conversation. Previously saved portions are complete and must not be repeated. Continue at: '+parts[-1]['next_topic']
-    command=[provider_executable('agy'),'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
+    command=[providers.provider_executable('agy'),'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
              '--input-format','stream-json','--output-format','stream-json','--print-timeout',CLI_PHASE_TIMEOUT,
              *agy_writer_limits(),*provider_override_flags(request.requested),'--json-schema',json.dumps(_agy_schema(schema),separators=(',',':')),'--add-dir',str(directory)]
     if state.get('conversation_id'): command += ['--conversation',state['conversation_id']]

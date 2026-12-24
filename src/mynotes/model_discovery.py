@@ -111,7 +111,7 @@ class Channel:
         for pipe, chunk in chunks:
             self.received += len(chunk)
             if self.received > 2_000_000:
-                raise DiscoveryError("incompatible", "Il catalogo della CLI supera i limiti supportati.")
+                raise DiscoveryError("incompatible", "L’elenco dei modelli dell’agente è troppo lungo per essere letto: aggiorna l’agente e riprova.")
             if pipe == "out": self.buffer += chunk
             else: self.errors = (self.errors + chunk)[-8192:]
         return bool(self.pipes.active)
@@ -142,7 +142,7 @@ class Channel:
         text = self.errors.decode(errors="replace").lower()
         if any(s in text for s in ("login", "unauthorized", "not authenticated", "sign in")):
             raise DiscoveryError("login_required", "Accedi all’agente e aggiorna i modelli.")
-        raise DiscoveryError("incompatible", "La CLI non ha restituito metadati validi. Controlla accesso e aggiornamenti.")
+        raise DiscoveryError("incompatible", "L’agente non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
 
     def listing(self, include_stderr: bool = False) -> str:
         self.process.stdin.close()
@@ -300,5 +300,5 @@ def discover(provider: str, timeout: float = 20, env: dict | None = None) -> dic
     unique = {}
     for row in result["entries"]: unique.setdefault(row["model"], row)
     result["entries"] = list(unique.values())
-    if not result["entries"]: raise DiscoveryError("incompatible", "La CLI ha restituito un catalogo vuoto o non riconosciuto. Controlla accesso e aggiornamenti.")
+    if not result["entries"]: raise DiscoveryError("incompatible", "L’agente non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
     return result
