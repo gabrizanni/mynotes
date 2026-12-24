@@ -575,25 +575,38 @@ def _quota_error(text: str) -> bool:
     return any(re.search(pattern, normalized) for pattern in (
         r"\bquota\b", r"\ballowance\b", r"\brate\s+limit\b",
         r"\bcredits?\b", r"\boverages?\b", r"\blimit\s+reached\b",
-        r"\bhit\s+(?:your|the)\s+(?:usage\s+)?limit\b", r"rate_limit_error",
+        r"\b(?:hit|reached)\s+(?:your|the|its)\s+(?!.{0,20}\b(?:tokens?|context|output)\b)[^.\n\u00b7]{0,40}?\b(?:limit|cap|budget)\b",
+        r"\bout\s+of\s+(?:extra\s+)?usage\b", r"rate_limit_error",
     ))
 
 
 AUTH_TEXT = re.compile(r"not logged in|please run /login|log ?in again|invalid api key|authenticat|unauthori[sz]ed|"
-                       r"\b401\b|oauth|credentials? (?:expired|missing|invalid)|codex login|sign in", re.I)
+                       r"\b401\b|oauth|credentials? (?:expired|missing|invalid)|codex login|sign in|not signed in", re.I)
 NETWORK_TEXT = re.compile(r"network|connection (?:refused|reset|error|closed)|econn|enotfound|getaddrinfo|"
                           r"timed? ?out|stream disconnected|offline|dns|\btls\b|\b50[234]\b|overloaded|unreachable|"
-                          r"no such host|dial tcp|name resolution|error sending request", re.I)
+                          r"no such host|dial tcp|name resolution|error sending request|unable to connect|no internet|"
+                          r"connection lost|(?:at|no) capacity|capacity[_ ]exhausted|high (?:traffic|load|demand)|"
+                          r"temporarily limiting|too many requests|\b(?:429|529)\b", re.I)
 
 
-# The words of Claude Code 2.1, read in the program itself. It stops there, before any answer: another model is the way out.
-MODEL_GONE = "There's an issue with the selected model ("
+# The words of each agent when it stops before any answer: another model, or a newer program, is the way out.
+MODEL_GONE = re.compile(
+    r"There's an issue with the selected model \("  # Claude Code 2.1, read in the program, as the next two.
+    r"|Claude Code \S+ (?:does not support this model|is older than the minimum version)"
+    r"|Claude \w+ is not available with the Claude \w+ plan"
+    r"|The '[^'\n]+' model is not supported when using Codex"  # Codex 0.179, answered to a request for a missing model.
+    r"|The '[^'\n]+' model requires a newer version of Codex"  # Codex, from public reports: its server refuses old programs.
+    r"|invalid model selection \(--model")  # Agy 1.6, answered to a request for a missing model.
+# Claude Code 2.1, read in the program.
+ASLEEP = "Connection lost while your computer was asleep"
 
 
 def failure_type(message: str) -> type[ProviderError]:
     """The kind of failure an agent's own error text describes: each one has a different way out."""
-    if MODEL_GONE in message:
+    if MODEL_GONE.search(message):
         return ProviderUnavailableError
+    if ASLEEP in message:
+        return ProviderSuspendedError
     if _quota_error(message):
         return ProviderQuotaError
     if AUTH_TEXT.search(message):
