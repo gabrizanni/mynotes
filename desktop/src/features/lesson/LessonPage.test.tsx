@@ -529,6 +529,22 @@ describe("what a run that ended leaves on the page", () => {
     expect(states()).toContain("Notes ready");
   });
 
+  it("says that the notes are older than the files, and offers to update them", async () => {
+    const old = { ...inWord, notes_outdated: { reason: "…", files: [{ name: "Lecture 7.pdf", change: "changed" }] } };
+    const done = { status: "COMPLETED", requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"] };
+    const { user } = await openAfter(done, ({ lesson }) => Object.assign(lesson("STAT", 7), old));
+    expect(states()).toContain("To update");
+    expect(screen.getByText("The notes in the Word were written before the files of this lesson changed (Lecture 7.pdf).")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Update the notes…" }));
+    expect(await screen.findByRole("dialog", { name: /Lesson 7/ })).toBeTruthy();
+  });
+
+  it("does not call outdated what nobody has compared yet", async () => {
+    await openAfter({ status: "COMPLETED" }, ({ lesson }) => Object.assign(lesson("STAT", 7), { ...inWord, notes_to_check: true }));
+    expect(states()).toContain("Notes ready");
+    expect(screen.getByText(/^A file of this lesson changed\./)).toBeTruthy();
+  });
+
   it("offers the notes of a lesson the answer never got to", async () => {
     await openAfter({ status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], unwritten: { "STAT-L07": "…" }, warnings: [{ code: "lesson_not_written", lecture_id: "STAT-L07", reason: "…" }] }, () => {}, "6,7");
     expect(screen.getByRole("button", { name: "Generate notes" })).toBeTruthy();

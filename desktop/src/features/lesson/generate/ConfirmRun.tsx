@@ -2,6 +2,8 @@ import { Button, Dialog } from "../../../components";
 import { useI18n } from "../../../i18n";
 import type { MethodParams } from "../../../rpc";
 import { useRpcData } from "../useRpcData";
+import { jobLessonNumbers, partsOf, rewrittenIn } from "./model";
+import { pointWords } from "./texts";
 import { useRunModel } from "./useRunModel";
 
 export interface ConfirmRunProps {
@@ -15,16 +17,23 @@ export interface ConfirmRunProps {
   inWord: boolean;
   /** What leads to this, when the sheet does not say it. */
   reason?: string | null;
+  /** The sheet behind it says already which parts of the lesson stay out. */
+  partsSaid: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
 
 /** Asked before every request that the subscription pays for. Read again each time: the settings may have changed. */
-export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, onClose, onConfirm }: ConfirmRunProps) {
-  const { t } = useI18n();
+export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, partsSaid, onClose, onConfirm }: ConfirmRunProps) {
+  const { t, lang } = useI18n();
   const o = t.lesson.outcome;
   const plan = useRpcData("notes.plan", params, JSON.stringify(params));
   const { assistant, model, loading } = useRunModel(plan.status === "ready" ? plan.data.data.requested_model : null, saved);
+  const answer = plan.status === "ready" ? plan.data.data : null;
+  // Asked to write from scratch, the engine names the lessons whose text in the Word will not be replaced.
+  const stays = params.regenerate ? rewrittenIn(answer) : [];
+  const staysWords = lang === "it" && stays.every((row) => row.words) ? stays.map((row) => row.words).join(" ") : stays.length > 0 ? o.notOurs(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: stays.map((row) => row.lectureId) }))) : null;
+  const parts = partsSaid ? [] : partsOf(answer).map((point) => pointWords(t, lang, point));
   const numbers = (params.lessons ?? "").split(",").map(Number).filter(Boolean);
   const words = {
     rewrite: { title: o.rewriteTitle, body: o.rewriteBody(assistant), confirm: o.rewriteConfirm },
@@ -37,7 +46,7 @@ export function ConfirmRun({ kind, params, assistant: saved, inWord, reason, onC
       role="alertdialog"
       onClose={onClose}
       title={words.title}
-      description={[reason, words.body, model && o.runsWith(assistant, model), inWord && o.rewriteKeeps].filter(Boolean).join(" ")}
+      description={[reason, ...parts, words.body, model && o.runsWith(assistant, model), staysWords, inWord && stays.length === 0 && o.rewriteKeeps].filter(Boolean).join(" ")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>

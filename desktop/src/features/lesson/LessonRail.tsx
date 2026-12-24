@@ -49,10 +49,13 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
 
   // Notes that are ready can be written again from here: the sheet says what it costs, and asks.
   const writeAgain = transcriptReady && (
-    <Button variant="ghost" fullWidth onClick={onGenerate}>
-      {r.generateAgain}
+    <Button variant={notes.outdated ? "primary" : "ghost"} fullWidth onClick={onGenerate}>
+      {notes.outdated ? r.update : r.generateAgain}
     </Button>
   );
+
+  // In the Word, but of before the files changed; or nobody knows yet.
+  const stale = notes.outdated ? (lang === "it" && notes.outdated.words) || r.outdated(notes.outdated.files.join(", ")) : notes.toCheck && transcriptReady ? r.toCheck : null;
 
   let notesBody: string;
   let action: ReactNode = null;
@@ -73,7 +76,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
       </Button>
     );
     if (kind === "completed" || kind === "warnings" || kind === "unchanged" || kind === "incomplete" || kind === "partWritten") {
-      notesBody = lost ?? (notes.half ? halvesWords(t, lang, [notes.half], 1).headline : r.notesReady);
+      notesBody = lost ?? (notes.half ? halvesWords(t, lang, [notes.half], 1).headline : (stale ?? r.notesReady));
       action = (
         <>
           {!notes.word.missing && (
@@ -111,7 +114,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     notesBody = lost ?? t.courses.notes.wordMissing;
   } else if (notes.inWord) {
     const attempt = notes.kept ? notes.job : null;
-    notesBody = attempt ? `${r.notesReady} ${r.lastTry}` : r.notesReady;
+    notesBody = attempt ? `${stale ?? r.notesReady} ${r.lastTry}` : (stale ?? r.notesReady);
     action = (
       <>
         <Button variant={onlyNotes ? "primary" : "soft"} fullWidth onClick={onOpenWord}>

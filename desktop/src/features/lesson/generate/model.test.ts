@@ -89,6 +89,7 @@ describe("outcome mapping", () => {
     ["already_running", "wait", "free", { kind: "running", fix: null, others: [], cost: null }],
     ["course_word_unreadable", "resume", "free", { kind: "wordUnreadable", fix: "resume", cost: "free" }],
     ["course_word_not_writable", "resume", "free", { kind: "wordLocked", fix: "resume", cost: "free" }],
+    ["text_elsewhere", "regenerate", "one_request", { kind: "textElsewhere", fix: "rewrite", cost: "rewrite" }],
     ["lesson_incomplete", "regenerate", "one_request", { kind: "partOnly", fix: "rewrite", cost: "rewrite" }],
   ])("%s, then %s (%s)", (code, next, cost, outcome) => {
     expect(outcomeOf(stoppedBy(code, next, cost))).toMatchObject({ ...outcome, message: "…" });
@@ -304,7 +305,7 @@ describe("sources and parameters", () => {
   });
 
   it("reads what the engine wrote for the student, once, and never shows a code", () => {
-    const point = (text: string | null, lessonNumber: number | null = null) => ({ text, lessonNumber });
+    const point = (text: string | null, lessonNumber: number | null = null, code: string | null = null) => ({ text, lessonNumber, code });
     const reason = "Una figura scelta per questa lezione non è disponibile e non è stata inserita.";
     expect(
       warningsOf({
@@ -319,7 +320,7 @@ describe("sources and parameters", () => {
           { code: "PARTIAL_TRANSCRIPT", lecture_id: "STAT-L08" },
         ],
       }),
-    ).toEqual([point("Slide 14 skipped."), point("Check two formulas."), point(reason, 6), point(reason, 7), point(null, 8)]);
+    ).toEqual([point("Slide 14 skipped."), point("Check two formulas."), point(reason, 6, "missing_figure"), point(reason, 7, "missing_figure"), point(null, 8, "MISSING_TRANSCRIPT")]);
     expect(warningsOf(null)).toEqual([]);
   });
 

@@ -9,7 +9,7 @@ import { refusalOf, type Job, type MethodParams } from "../../../rpc";
 import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
 import { courseWord } from "../../../rpc/lessons";
-import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { shallowEqual, useActions, useAppState, useAppStore, useRpc } from "../../../state";
 import { useWhy } from "../../useWhy";
 import type { StageTiming } from "../../../state/slices/jobs";
 import { courseRecord, notesSummary, reviewFirst, withPublicationMode } from "../../courses/model";
@@ -18,6 +18,7 @@ import { UndoUpdate } from "../../courses/UndoUpdate";
 import { useOpenAssistant } from "../../assistant";
 import { assistantName, copyText } from "../platform";
 import { useOpenFile } from "../useOpenFile";
+import { lessonToOpen } from "../model";
 import { useRpcData } from "../useRpcData";
 import { ConfirmRun } from "./ConfirmRun";
 import {
@@ -37,6 +38,7 @@ import {
   NOTES_STAGES,
   notComparedBy,
   othersParams,
+  partsOf,
   planBlocks,
   replaceTextParams,
   resumeParams,
@@ -55,7 +57,7 @@ import {
 } from "./model";
 import { SetupView, type SetupNote } from "./SetupView";
 import { StopNotes } from "./StopNotes";
-import { halvesWords, notComparedWords, outcomeWords, type OutcomeWords } from "./texts";
+import { halvesWords, notComparedWords, outcomeWords, pointWords, rewrittenWords, type OutcomeWords } from "./texts";
 import { useRunModel } from "./useRunModel";
 import { useTranscribe, type Transcribe } from "./useTranscribe";
 import { completedToast, watchNotesJob } from "./watch";
@@ -94,6 +96,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const { t, lang } = useI18n();
   const g = t.lesson.generate;
   const actions = useActions();
+  const { store } = useAppStore();
   const why = useWhy();
   const rpc = useRpc();
   const now = useNow(1000);
@@ -180,6 +183,19 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     [rpc, actions, t, lang, courseCode, lessons, numbers.length, assistant, openWord],
   );
 
+  /** The lesson changed under this window: its page, read again, says what to confirm. Null for any other refusal. */
+  const settling = useCallback(
+    (error: unknown) =>
+      lessonToOpen(error, null, lectureIds) === null
+        ? null
+        : async () => {
+            await actions.library.refresh();
+            actions.ui.navigate({ name: "lesson", id: lessonToOpen(error, store.getState().library.library, lectureIds) ?? "" });
+            onClose();
+          },
+    [actions, store, lectureIds, onClose],
+  );
+
   const start = useCallback(
     async (params: NotesParams, process?: MethodParams<"lesson.process">) => {
       setAsking(null);
@@ -189,20 +205,18 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
         watchNotesJob(id, { ...watchContext(lectureIds[0] ?? ""), isShown: () => shown.current.open && shown.current.jobId === id });
         setJobId(id);
       } catch (error) {
-        actions.ui.toast({ message: why(error, g.startError), tone: "danger" });
+        const settle = settling(error);
+        actions.ui.toast({ message: why(error, settle ? g.settleFirst : g.startError), tone: "danger", ...(settle ? { action: { label: g.openLesson, run: () => void settle() } } : {}) });
       } finally {
         setBusy(false);
       }
     },
-    [actions, watchContext, lectureIds, g.startError, why],
+    [actions, watchContext, lectureIds, g, why, settling],
   );
 
   const named = (lectureId: string, words: string) => (lectureIds.length > 1 ? `${t.lesson.lessonsLabel(numbersOf([lectureId]))}: ${words}` : words);
-  const rewriteReasons = rewritten.map(({ lectureId, code, words, files }) => {
-    const why = (code && g.rewritten[code]) || g.rewritten.sources_unknown || "";
-    // The Italian words have the names in them.
-    return named(lectureId, (lang === "it" && words) || (files.length > 0 ? `${why} (${files.map((file) => file.name).join(", ")})` : why));
-  });
+  const rewriteReasons = rewritten.map((row) => named(row.lectureId, rewrittenWords(t, lang, row)));
+  const parts = partsOf(planned).map((point): SetupNote => ({ text: lectureIds.length > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${pointWords(t, lang, point)}` : pointWords(t, lang, point), tone: "warning" }));
   const rewriteOnly = (lectureId: string): SetupNote["action"] =>
     again && lectureIds.length === 1 ? undefined : { label: t.lesson.outcome.rewrite, onSelect: () => setAsking({ kind: "rewrite", params: { ...runParams(courseCode, numbersOf([lectureId]), options), regenerate: true } }) };
   const doubts = scope.notCompared.map((row): SetupNote => ({ text: named(row.lectureId, notComparedWords(t, lang, row)), action: rewriteOnly(row.lectureId) }));
@@ -224,6 +238,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           ...rewriteReasons.map((text) => ({ text })),
           ...(scope.ready.length > 0 ? [{ text: g.ready(t.lesson.lessonsLabel(numbersOf(scope.ready))) }] : []),
         ]),
+    ...parts,
     ...halves,
     ...doubts,
   ];
@@ -327,6 +342,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
       <SetupView
         rows={rows}
         planStatus={plan.status}
+        planError={plan.status === "error" ? { words: why(plan.error, settling(plan.error) ? g.settleFirst : g.planError), settle: settling(plan.error) } : null}
         onReloadPlan={reload}
         options={options}
         setOptions={(next) => {
@@ -378,6 +394,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           params={asking.params}
           assistant={assistant}
           reason={asking.reason}
+          partsSaid={view.view === "setup"}
           inWord={alreadyWritten(library, askedLessons(asking.params, askedKey.split(","))).length > 0}
           onClose={() => setAsking(null)}
           onConfirm={() => void start(asking.params, asking.process)}
@@ -496,7 +513,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   // Which lesson a point is about matters only when there are more.
   const saidAlready = outcome.halves?.map((half) => half.words) ?? [];
   const warnings = warningsOf(answer).filter((point) => !saidAlready.includes(point.text)).map((point) => {
-    const line = point.text ?? o.lookCloser;
+    const line = pointWords(t, lang, point);
     return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
   });
   const apart = ["partial", "conflict", "wordMissing", "wordUnreadable", "wordLocked", "partOnly"].includes(outcome.kind) || outcome.halves?.some((half) => half.kept);

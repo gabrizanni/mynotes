@@ -59,13 +59,24 @@ export interface PublishedNotes {
   readonly updatedAt: Date | null;
   /** The Word that has them; null while the file is not where MyNotes left it. */
   readonly word: string | null;
+  /** The files of the lesson changed after they were written: `words` say which, in Italian. */
+  readonly outdated: { readonly words: string | null; readonly files: readonly string[] } | null;
+  /** A file changed, and nobody knows yet whether the notes are still good. */
+  readonly toCheck: boolean;
 }
 
 /** Null for an engine that does not say: then only this app's jobs and the saved copies can tell. */
-export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "notes_updated_at" | "course_word">): PublishedNotes | null {
+export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "notes_updated_at" | "course_word" | "notes_outdated" | "notes_to_check">): PublishedNotes | null {
   if (typeof lesson.in_course_word !== "boolean") return null;
   const inWord = lesson.in_course_word;
-  return { inWord, updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null, word: inWord ? (lesson.course_word ?? null) : null };
+  const old = inWord ? lesson.notes_outdated : null;
+  return {
+    inWord,
+    updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null,
+    word: inWord ? (lesson.course_word ?? null) : null,
+    outdated: old ? { words: old.reason ?? null, files: (old.files ?? []).map((file) => file.name) } : null,
+    toCheck: inWord && !old && lesson.notes_to_check === true,
+  };
 }
 
 /**

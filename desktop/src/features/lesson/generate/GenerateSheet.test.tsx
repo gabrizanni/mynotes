@@ -536,6 +536,62 @@ describe("notes that stop before the end of the lesson", () => {
   });
 });
 
+describe("a lesson in several pieces", () => {
+  const LEFT = "Gli appunti della lezione 7 usano solo «Prima parte»: resta fuori «Seconda parte».";
+  const left = [{ lecture_id: "STAT-L07", code: "part_left_out", reason: LEFT, recordings: ["r2"] }];
+
+  it("says which part stays out before the notes start", async () => {
+    const { run } = await openSheet({ lang: "it", answers: { "notes.plan": planOf({ warnings: left }) } });
+    expect(await screen.findByText(LEFT)).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("says it in the question too, when the sheet behind did not", async () => {
+    const { user } = await openSheet({ jobs: [stoppedJob(stop("no_answer", "regenerate", "one_request"))], answers: { "notes.plan": planOf({ warnings: left }) } });
+    await user.click(await button("Write from scratch…"));
+    expect(await within(await question()).findByText(/A recording or a text of this lesson stays out of the notes/)).toBeTruthy();
+  });
+
+  it("is written again under its new number only after a yes", async () => {
+    const row = { lecture_id: "STAT-L07", code: "renumbered", was: "STAT-L05", reason: "…" };
+    const { run, user } = await openSheet({ answers: { "notes.plan": planOf({ rewritten: [row] }) } });
+    expect(await screen.findByText("The notes of this lesson are in the Word as Lesson 5: they are written again for the new number.")).toBeTruthy();
+    await user.click(await button(/^(Generate notes|Write from scratch…)$/));
+    expect(await question()).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("leads to the lesson the engine waits for, instead of a dead end", async () => {
+    const said = "La lezione 7 è cambiata dopo gli ultimi appunti. Aprila e conferma da quale trascrizione scrivere.";
+    const refuse = () => {
+      throw new RpcError("notes.plan", RpcCode.CliError, said, { exitCode: 2, code: "LESSON_NEEDS_REVIEW" });
+    };
+    const { app, user } = await openSheet({ lang: "it", answers: { "notes.plan": refuse } });
+    expect(await screen.findByText(said)).toBeTruthy();
+    await user.click(await button("Apri la lezione"));
+    await waitFor(() => expect(app.store.getState().ui.route).toMatchObject({ name: "lesson", id: "STAT-L07" }));
+  });
+});
+
+describe("a text that may be the student's", () => {
+  it("stays in the Word, and that is said before paying", async () => {
+    const written = ({ lesson }: LibraryEdit) => Object.assign(lesson("STAT", 7), inWord(7));
+    const plan = (raw: unknown) => planOf((raw as { regenerate?: boolean }).regenerate ? { rewritten: [{ lecture_id: "STAT-L07", code: "sources_unknown", reason: "…" }] } : { already_in_word: ["STAT-L07"], lectures: [] })(raw);
+    const { user } = await openSheet({ edit: written, answers: { "notes.plan": plan } });
+    await user.click(await button("Write from scratch…"));
+    const dialog = within(await question());
+    expect(await dialog.findByText(/can't tell its text from yours in Lesson 7: the course Word keeps it as it is/)).toBeTruthy();
+    expect(dialog.queryByText(/stay until the new ones/)).toBeNull();
+  });
+
+  it("is not called an edit when the run ends", async () => {
+    const data = { status: "PERSONAL_CONTENT_CONFLICT", publication: { conflicts: { "STAT-L07": [{ code: "not_ours" }] } } };
+    await openSheet({ jobs: [endedJob(data)], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findByText(/can't tell its text from yours in Lesson 7/)).toBeTruthy();
+    expect(screen.queryByText(/Your edits overlap/)).toBeNull();
+  });
+});
+
 describe("a course Word in the way", () => {
   it("that was moved is found from the course's files", async () => {
     const { app, user } = await openSheet({ lang: "it", jobs: [stoppedJob({ ...stop("course_word_missing", "resume", "free"), ...{ can_restore: true } })] });

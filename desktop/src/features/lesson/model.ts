@@ -8,8 +8,9 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
-import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord } from "../../rpc/lessons";
-import { broughtNotes, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
+import { refusalCode } from "../../rpc/errors";
+import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
+import { broughtNotes, justEnded, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -118,6 +119,10 @@ export interface LessonNotes {
   readonly half: Half | null;
   /** The run whose update was undone: its notes are saved, and can go back in the Word for nothing. */
   readonly undone: Job | null;
+  /** In the Word, but written before the files of the lesson changed. */
+  readonly outdated: PublishedNotes["outdated"];
+  /** A file changed, and nobody knows yet whether they are still good. */
+  readonly toCheck: boolean;
   /** They are in the course Word: nothing to write, whoever wrote them. */
   readonly inWord: boolean;
   readonly updatedAt: Date | null;
@@ -149,12 +154,17 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const half = (job && outcome?.kind === "partWritten" && outcome.halves?.find(({ lectureId }) => lectureId === (lectureIdOfLesson(lesson) ?? lesson.id))) || null;
   const whole = outcome?.kind === "partWritten" && !half;
   const kept = inWord && job !== null && outcome !== null && (!broughtNotes(outcome) || half?.kept === true);
+  // A run that ended now knows better than a library read before it.
+  const settled = job === null || (job.state !== "running" && (kept || (added && !justEnded(job, input.now))));
+  const outdated = (settled && published?.outdated) || null;
   return {
-    chip: job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
+    chip: outdated && !word.missing && !half ? { kind: "notes", status: "OUTDATED" } : job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
     job,
     kept,
     half,
     undone,
+    outdated,
+    toCheck: settled && published?.toCheck === true,
     inWord,
     updatedAt: published?.updatedAt ?? (added && job ? finishedAt : null),
     word,
@@ -258,6 +268,20 @@ export function notesBlockOf(lesson: LibraryLesson, library: Library | null): No
   const lectureId = lectureIdOfLesson(lesson);
   const other = lectureId ? library?.lessons?.find((row) => row.id !== lesson.id && row.revision_required && row.aliases?.includes(`lesson:${lectureId}`)) : undefined;
   return other ? { kind: "elsewhere", lesson: other } : null;
+}
+
+/** The lesson where the student settles what the engine refused to write (`LESSON_…`); null for any other refusal. */
+export function lessonToOpen(error: unknown, library: Library | null, lectureIds: readonly string[]): string | null {
+  const code = refusalCode(error);
+  if (code !== "LESSON_NEEDS_REVIEW" && code !== "LESSON_RENUMBERED" && code !== "LESSON_REMOVED") return null;
+  for (const id of lectureIds) {
+    const lesson = registryLesson(id, library);
+    const block = lesson && notesBlockOf(lesson, library);
+    // The files are confirmed under the number the lesson has now.
+    if (block?.kind === "elsewhere") return lectureIdOfLesson(block.lesson) ?? block.lesson.id;
+    if (block || lesson?.hidden) return id;
+  }
+  return lectureIds[0] ?? null;
 }
 
 /** The lectures whose audio is being transcribed now, by a job of this app or by the queue. */

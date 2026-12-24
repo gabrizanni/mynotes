@@ -236,6 +236,9 @@ export const transcriptImportSchema = z.looseObject({
 });
 
 /** One row of the lesson registry (lesson_registry.snapshot). Dates and ids: rpc/lessons.ts. */
+/** `change`: new · changed · gone; `role: "transcript"` marks the text of the lesson. */
+const changedFiles = z.array(z.looseObject({ name: str, change: str, role: optStr })).nullable().optional();
+
 export const libraryLessonSchema = z.looseObject({
   /** `lesson-<hex>`, never `COURSE-LNN`. */
   id: str,
@@ -275,6 +278,10 @@ export const libraryLessonSchema = z.looseObject({
   course_word: optStr,
   /** The Word is gone, and MyNotes has what it takes to put it back (`course.restoreWord`). */
   can_restore_word: optBool,
+  /** They were written before the files of the lesson changed: the same judgement as `rewritten` in a plan. */
+  notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
+  /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
+  notes_to_check: optBool,
 });
 
 export const librarySchema = z.looseObject({
@@ -367,12 +374,13 @@ const lectureIds = z.array(str).nullable().optional();
  * What a request leaves out, the same in a plan and in the result of a run (docs/SERVE.md): what is in
  * the Word already, what is there but is written again and why, and the answers that were already paid for.
  */
-const changedFiles = z.array(z.looseObject({ name: str, change: str })).nullable().optional();
 const notesScope = {
   requested_lectures: lectureIds,
   already_in_word: lectureIds,
   /** `reason` names the files in Italian; `files[].change`: new · changed · gone. */
-  rewritten: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, files: changedFiles })).nullable().optional(),
+  rewritten: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, was: optStr, files: changedFiles })).nullable().optional(),
+  /** For the student to know before starting: `reason` in Italian. */
+  warnings: z.array(z.unknown()).nullable().optional(),
   /** Left out too, though a file of theirs may say something else. `change`: unsure (no text to compare) · unreadable. */
   not_compared: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional(),
   saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool })).nullable().optional(),

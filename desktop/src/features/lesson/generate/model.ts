@@ -64,6 +64,8 @@ export type StopKind =
   | "wordLocked"
   // Like `partWritten`, but the Word kept the fuller notes of before.
   | "partOnly"
+  // Its text is another lesson's now.
+  | "textElsewhere"
   | "diskFull"
   | "running"
   | "notStarted"
@@ -89,6 +91,8 @@ export interface Outcome {
   short?: { written: number; asked: number; missing: readonly number[] };
   /** For `partWritten`, and for notes waiting for approval: the lessons whose notes stop before the end. */
   halves?: readonly Half[];
+  /** For `conflict`: nothing proves that MyNotes wrote what the Word has, so it stays. */
+  notOurs?: boolean;
   /** For `quota`: when the allowance is back, if the agent said it. */
   retryAt?: string;
 }
@@ -142,6 +146,7 @@ const STOPS: Record<string, StopSpec> = {
   course_word_unreadable: { kind: "wordUnreadable", status: "STOPPED" },
   course_word_not_writable: { kind: "wordLocked", status: "STOPPED" },
   lesson_incomplete: { kind: "partOnly", status: "INCOMPLETE" },
+  text_elsewhere: { kind: "textElsewhere", status: "STOPPED" },
   disk_full: { kind: "diskFull", status: "STOPPED" },
   already_running: { kind: "running", status: "GENERATING" },
 };
@@ -312,7 +317,7 @@ export function outcomeOf(job: Job): Outcome | null {
   const met = Object.keys(publicationOf(runAnswer(job))).filter((id) => !halves.some((half) => half.kept && half.lectureId === id));
   if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord"], cost: "rewrite", message: null, halves };
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
-  if (spec) return { others: [], ...spec, status, cost: null, message: null };
+  if (spec) return { others: [], ...spec, status, cost: null, message: null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   return job.state === "failed" && !job.batchId ? NOT_STARTED : { ...stopped({ code: "", next: "resume", message: sentence(job.result?.message) }), ...cancelled };
 }
@@ -331,12 +336,17 @@ export function broughtNotes(outcome: Outcome): boolean {
 /** The library is read again within seconds of a new Word; until then a job that just ended knows better. */
 const LIBRARY_LAG_MS = 15_000;
 
+/** The library may not have been read since this run ended. */
+export function justEnded(job: Pick<Job, "finishedAt">, now: Date): boolean {
+  const finishedAt = backendDate(job.finishedAt);
+  return finishedAt !== null && now.getTime() - finishedAt.getTime() <= LIBRARY_LAG_MS;
+}
+
 /** This run put the lesson in the course Word, and the engine says it is not there any more. */
 export function wasTakenOut(job: Job, lesson: LibraryLesson, now: Date): boolean {
   const kind = outcomeOf(job)?.kind;
   if (!kind || !["completed", "warnings", "incomplete", "partWritten", "unchanged"].includes(kind) || publishedNotes(lesson)?.inWord !== false) return false;
-  const finishedAt = backendDate(job.finishedAt);
-  return job.settled === true || finishedAt === null || now.getTime() - finishedAt.getTime() > LIBRARY_LAG_MS;
+  return job.settled === true || !justEnded(job, now);
 }
 
 const courseOf = (job: Job): string | null => job.courseCode ?? job.lectureIds?.[0]?.replace(/-L\d+$/, "") ?? null;
@@ -503,13 +513,26 @@ export function sourcesStamp(library: Library | null, lectureIds: readonly strin
   );
 }
 
+export interface Rewritten {
+  lectureId: string;
+  code: string | null;
+  words: string | null;
+  /** For `renumbered`: the lesson number its notes have in the Word. */
+  was: number | null;
+  files: ReadonlyArray<{ name: string; change: string }>;
+}
+
+export function rewrittenIn(plan: Pick<Plan, "rewritten"> | null): Rewritten[] {
+  return (plan?.rewritten ?? []).map((row) => ({ lectureId: row.lecture_id, code: row.code ?? null, words: row.reason ?? null, was: lessonNumberOf(row.was ?? ""), files: row.files ?? [] }));
+}
+
 export interface RunScope {
   /** What is left to do, `rewritten` and `ready` included. */
   todo: string[];
   /** In the Word already, and left as they are. */
   done: string[];
   /** In the Word, and written again: `words` say why, in Italian. */
-  rewritten: Array<{ lectureId: string; code: string | null; words: string | null; files: ReadonlyArray<{ name: string; change: string }> }>;
+  rewritten: Rewritten[];
   /** Among `done`: the engine could not tell whether a file of theirs changed. */
   notCompared: NotCompared[];
   /** Among `done`: their notes stop before the end of the lesson. */
@@ -529,7 +552,7 @@ export function runScope(plan: Plan | null, library: Library | null, lectureIds:
   return {
     todo,
     done,
-    rewritten: (plan?.rewritten ?? []).map((row) => ({ lectureId: row.lecture_id, code: row.code ?? null, words: row.reason ?? null, files: row.files ?? [] })),
+    rewritten: rewrittenIn(plan),
     notCompared: notComparedIn(plan),
     halves: halvesIn(plan).filter((half) => done.includes(half.lectureId)),
     ready,
@@ -566,6 +589,7 @@ export interface ReviewPoint {
   text: string | null;
   /** The lesson it is about, when the engine says so. */
   lessonNumber: number | null;
+  code: string | null;
 }
 
 /** What is worth checking in the notes: the engine writes it for the student, in `reason`. */
@@ -577,7 +601,7 @@ export function warningsOf(source: unknown): ReviewPoint[] {
     // A lesson that was not written is no point to check in the notes: the outcome says it.
     if (!warning.success || warning.data.code === NOT_WRITTEN) continue;
     const written = [warning.data.message, warning.data.reason].map((value) => value?.trim() ?? "").find((value) => value !== "") ?? "";
-    const point = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? "") };
+    const point = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? ""), code: warning.data.code ?? null };
     if (!points.some((other) => other.text === point.text && other.lessonNumber === point.lessonNumber)) points.push(point);
   }
   return points;
@@ -586,6 +610,16 @@ export function warningsOf(source: unknown): ReviewPoint[] {
 const deliverySchema = z.looseObject({
   delivery: z.looseObject({ files: z.array(z.looseObject({ kind: z.string(), lecture_id: optionalText, path: z.string() })) }),
 });
+
+/** What to know before the notes start: a part of the lesson stays out, or was corrected after the parts were joined. */
+export const partsOf = (plan: unknown): ReviewPoint[] => warningsOf(plan).filter((point) => point.code === "part_left_out" || point.code === "part_corrected");
+
+/** The course Word kept these lessons because nothing proves that MyNotes wrote them, not because of an edit. */
+export function notOurs(result: unknown): boolean {
+  const kept = Object.values(publicationOf(result));
+  return kept.length > 0 && kept.every((reasons) => Array.isArray(reasons) && isNotOurs(reasons[0]));
+}
+const isNotOurs = (reason: unknown): boolean => typeof reason === "object" && reason !== null && (reason as { code?: unknown }).code === "not_ours";
 
 /** The lessons the course Word kept as they were, with the reasons. */
 function publicationOf(result: unknown): Record<string, unknown> {

@@ -188,6 +188,10 @@ export const lesson = {
     reviewNotes: "Review notes",
     openInWord: "Open in Word",
     generateAgain: "Write from scratch…",
+    update: "Update the notes…",
+    /** Italian has the engine's own words. */
+    outdated: (files: string) => `The notes in the Word were written before the files of this lesson changed${files ? ` (${files})` : ""}.`,
+    toCheck: "A file of this lesson changed. \"Write from scratch…\" compares it, for nothing, and says whether the notes need an update.",
     lastTry: "The last attempt didn't finish: your Word is as it was.",
     materialsTitle: "Materials found",
     noMaterials: "No slides or other files found for this lesson.",
@@ -211,6 +215,8 @@ export const lesson = {
     noneFound: "None found",
     missingTranscript: "No transcript yet",
     planError: "Sources couldn't be checked. Try again.",
+    settleFirst: "This lesson changed after its last notes: open it and confirm which transcript to write from. The Word was left as it was.",
+    openLesson: "Open the lesson",
     checkingSources: "Checking sources…",
     quality: "Quality",
     standard: "Standard",
@@ -255,9 +261,11 @@ export const lesson = {
     /** Why a lesson that is in the Word is written again, by the engine's code. */
     rewritten: {
       sources_changed: "This lesson's files changed since it went in the Word: it is written again with the ones it has now.",
-      sources_unknown: "This lesson is in the Word, but MyNotes doesn't know which files it was written from: it is written again.",
+      sources_unknown: "This lesson is in the Word, but MyNotes doesn't know which files it was written from: it is written again. If its text may be yours, the Word keeps it and the new version goes in the lesson's own Word.",
       instructions_changed: "This lesson is already in the Word: it is written again with the new instructions.",
     } as Record<string, string>,
+    /** Its notes are in the Word under another number. */
+    renumbered: (was: string) => `The notes of this lesson are in the Word as ${was}: they are written again for the new number.`,
     start: "Generate notes",
     written: (written: string, count: number, left: string) => `${written} ${count > 1 ? "already have their notes and stay as they are" : "already has its notes and stays as it is"}. MyNotes writes only ${left}.`,
     writtenAll: (lessons: string, count: number) => `${lessons} ${count > 1 ? "already have their" : "already has its"} notes in your Word. Writing them from scratch is a new request on your subscription.`,
@@ -310,6 +318,14 @@ export const lesson = {
     partInWord: "The part that was written is in the Word.",
     partKept: "The course Word keeps the earlier, fuller version; the new part is in the lesson's own Word.",
     wholeCosts: "A complete version takes a new request to your subscription.",
+    notOurs: (lessons: string) => `MyNotes can't tell its text from yours in ${lessons}: the course Word keeps it as it is, and the new version goes in the lesson's own Word.`,
+    /** What the engine's warnings say, by code; Italian has its own words. */
+    points: {
+      personal_edits_kept: "The course Word keeps this lesson as it was. The new version is in the lesson's own Word.",
+      imported_text_replaced: "The earlier text came from an imported Word, and was replaced.",
+      part_left_out: "A recording or a text of this lesson stays out of the notes. If it's another part of the lesson, join the texts; if it isn't needed, exclude it.",
+      part_corrected: "You corrected a text after joining it to the others: the notes still use the earlier one. Join them again to use the correction.",
+    },
     writeOthers: (n: number) => plural("en", n, { one: "Write the one that's missing…", other: `Write the other ${n}…` }),
     writeTitle: (lessons: string) => `Write the notes of ${lessons}?`,
     writeBody: (assistant: string) => `It's one request of your ${assistant} subscription.`,
@@ -333,6 +349,7 @@ export const lesson = {
       wordUnreadable: () => "The notes are written, but the course Word doesn't open: the file is damaged, or locked by a password.",
       wordLocked: () => "The notes are written, but MyNotes can't write in the course Word. If it's open in Word, close it; otherwise check the folder's permissions.",
       partOnly: (assistant: string) => `${assistant} wrote only a part of the lesson. The course Word keeps the earlier, fuller version.`,
+      textElsewhere: () => "The text these notes were written from belongs to another lesson now, so the Word was left as it was.",
       diskFull: () => "The disk is full. Free some space first.",
       running: () => "These notes are already being written. Wait for them to finish.",
       notStarted: () => "The notes didn't start.",

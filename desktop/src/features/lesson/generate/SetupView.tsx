@@ -21,6 +21,8 @@ export interface SetupNote {
 export interface SetupViewProps {
   rows: readonly SourceRow[];
   planStatus: "loading" | "ready" | "error";
+  /** Why the plan could not be read; `settle` leads to the lesson the engine waits for. */
+  planError: { words: string; settle: (() => Promise<void>) | null } | null;
   onReloadPlan: () => void;
   options: GenerateOptions;
   setOptions: (options: GenerateOptions) => void;
@@ -37,7 +39,7 @@ export interface SetupViewProps {
   fixOf: (block: SourceBlock) => "transcribe" | "transcribing" | "add" | "choose";
 }
 
-export function SetupView({ rows, planStatus, onReloadPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode, course, notes, notReady, onFix, fixOf }: SetupViewProps) {
+export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode, course, notes, notReady, onFix, fixOf }: SetupViewProps) {
   const { t } = useI18n();
   const g = t.lesson.generate;
   const o = t.lesson.outcome;
@@ -100,9 +102,9 @@ export function SetupView({ rows, planStatus, onReloadPlan, options, setOptions,
             {g.filesHint(hint.folder, hint.lesson)}
           </Banner>
         )}
-        {planStatus === "error" ? (
-          <Banner tone="danger" action={{ label: t.common.retry, onSelect: onReloadPlan }}>
-            {g.planError}
+        {planError ? (
+          <Banner tone="danger" action={planError.settle ? { label: g.openLesson, onSelect: () => void planError.settle?.() } : { label: t.common.retry, onSelect: onReloadPlan }}>
+            {planError.words}
           </Banner>
         ) : planStatus === "loading" ? (
           <p className={styles.muted}>{g.checkingSources}</p>

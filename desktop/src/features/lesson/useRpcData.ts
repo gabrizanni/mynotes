@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MethodName, MethodParams, MethodResult } from "../../rpc";
 import { useAppState, useRpc } from "../../state";
 
-export type RpcData<T> = { status: "loading"; data: null } | { status: "ready"; data: T } | { status: "error"; data: null };
+export type RpcData<T> = { status: "loading"; data: null } | { status: "ready"; data: T } | { status: "error"; data: null; error: unknown };
 
 /**
  * One RPC read owned by a screen (history, style, transcript): not mirrored in the store
@@ -38,8 +38,8 @@ export function useRpcData<M extends MethodName>(method: M, params: MethodParams
       (data) => {
         if (alive) setState({ status: "ready", data });
       },
-      () => {
-        if (alive) setState({ status: "error", data: null });
+      (error: unknown) => {
+        if (alive) setState({ status: "error", data: null, error });
       },
     );
     return () => {

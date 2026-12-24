@@ -1,7 +1,7 @@
 /** What each end of a notes run says: the same words in the sheet, on the lesson's page and in the toast. */
 import { localeFor, type Lang, type Messages } from "../../../i18n";
 import { createFormatters } from "../../../i18n/format";
-import { jobLessonNumbers, type Half, type NotCompared, type Outcome, type OutcomeKind, type StopKind } from "./model";
+import { jobLessonNumbers, type Half, type NotCompared, type Outcome, type OutcomeKind, type ReviewPoint, type Rewritten, type StopKind } from "./model";
 
 export interface OutcomeWords {
   headline: string;
@@ -25,6 +25,21 @@ export interface OutcomeSubject {
 /** Why the engine left a lesson as it is although a file of it changed. */
 export function notComparedWords(t: Messages, lang: Lang, { words, files }: NotCompared): string {
   return (lang === "it" && words) || t.lesson.generate.notCompared(files.map((file) => file.name).join(", "));
+}
+
+/** Why a lesson that is in the Word is written again. The Italian words have the names of the files in them. */
+export function rewrittenWords(t: Messages, lang: Lang, { code, words, was, files }: Rewritten): string {
+  if (lang === "it" && words) return words;
+  const g = t.lesson.generate;
+  if (code === "renumbered" && was !== null) return g.renumbered(t.lesson.lessonsLabel([was]));
+  const why = (code && g.rewritten[code]) || g.rewritten.sources_unknown || "";
+  return files.length > 0 ? `${why} (${files.map((file) => file.name).join(", ")})` : why;
+}
+
+/** One thing to check in the notes, or to know before they start. */
+export function pointWords(t: Messages, lang: Lang, { text, code }: ReviewPoint): string {
+  const points: Readonly<Record<string, string>> = t.lesson.outcome.points;
+  return (lang !== "it" && code && points[code]) || text || t.lesson.outcome.lookCloser;
 }
 
 /** How far the notes of these lessons go, and what a whole version costs. */
@@ -90,6 +105,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "partial":
       return { headline: o.partial, detail: o.separateWord };
     case "conflict":
+      if (outcome.notOurs) return { headline: o.notOurs(lessons), detail: null };
       return { headline: o.conflict(lessons, count), detail: separate ? o.separateWord : null };
   }
 }

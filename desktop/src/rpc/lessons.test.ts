@@ -127,7 +127,14 @@ describe("the course Word", () => {
 
   it("says nothing for an engine that does not say", () => {
     expect(publishedNotes({})).toBeNull();
-    expect(publishedNotes({ in_course_word: false })).toEqual({ inWord: false, updatedAt: null, word: null });
+    expect(publishedNotes({ in_course_word: false })).toEqual({ inWord: false, updatedAt: null, word: null, outdated: null, toCheck: false });
+  });
+
+  it("are outdated only when the engine compared the files, and only while they are in the Word", () => {
+    const notes_outdated = { reason: "La slide è cambiata.", files: [{ name: "L4.pdf", change: "changed" }] };
+    expect(publishedNotes({ in_course_word: true, notes_outdated })).toMatchObject({ outdated: { words: "La slide è cambiata.", files: ["L4.pdf"] }, toCheck: false });
+    expect(publishedNotes({ in_course_word: true, notes_outdated: null, notes_to_check: true })).toMatchObject({ outdated: null, toCheck: true });
+    expect(publishedNotes({ in_course_word: false, notes_outdated })).toMatchObject({ outdated: null, toCheck: false });
   });
 });
 
