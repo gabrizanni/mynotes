@@ -1717,10 +1717,10 @@ def test_a_lesson_with_only_slides_says_what_to_add(student):
 
 
 def test_an_audio_of_another_kind_says_which_ones_are_read(student):
-    course, path = student.course(), student.downloads / 'Vocale.opus'
-    path.write_bytes(b'OggS')
+    course, path = student.course(), student.downloads / 'Vocale.dss'
+    path.write_bytes(b'dss')
     reply = student.call('library.importAudio', items=[{'path': str(path), 'course': course, 'lesson': 3}])
-    assert reply.code == 2 and plain(reply.message) and '«Vocale.opus»' in reply.message and 'M4A' in reply.message
+    assert reply.code == 2 and plain(reply.message) and '«Vocale.dss»' in reply.message and 'M4A' in reply.message
 
 
 def test_an_audio_that_is_already_in_another_lesson_says_where(student):
