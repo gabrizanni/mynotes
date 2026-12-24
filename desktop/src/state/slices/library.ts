@@ -140,6 +140,12 @@ export function libraryActions(ctx: SliceContext<"library">) {
         await runJob(ctx.rpc, "library.download", { recordingId });
         await refresh();
       }),
+    /** The file of a recording was moved: this is where it is now. */
+    relinkAudio: (recordingId: string, path: string) =>
+      attempt(async () => {
+        await ctx.rpc.call("library.relink", { recordingId, path });
+        await refresh();
+      }),
     /** The engine refuses the whole list for one bad file, without naming it: then they go one by one. */
     inspectAudio: (paths: readonly string[]) =>
       attempt(async (): Promise<InspectedAudio> => {

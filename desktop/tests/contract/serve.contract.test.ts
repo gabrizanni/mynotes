@@ -16,9 +16,9 @@
  *   workspace cannot produce.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -65,7 +65,7 @@ const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.crea
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.finish"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.relink", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -681,6 +681,25 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await app.actions.library.downloadAudio(unsorted)).toMatchObject({ ok: true });
       expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)?.audio_available).toBe(true);
       expect(await app.actions.library.downloadAudio("0".repeat(32))).toMatchObject({ ok: false });
+    }, 60_000);
+
+    it("library.relink: a moved recording is missing until the app says where it is", async () => {
+      const recordingOf = () => app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted);
+      await app.actions.library.refresh();
+      const before = recordingOf()?.path ?? "";
+      const away = incoming("moved.wav");
+      renameSync(before, away);
+      expect(await rowWith(unsorted)).toMatchObject({ audio_missing: true });
+      expect(recordingOf()).toBeUndefined();
+      const outside = await app.actions.library.relinkAudio(unsorted, away);
+      expect(outside.ok ? null : refusalCode(outside.cause)).toBe("REFUSED");
+      // A copy, not a move: the engine recognizes a renamed file by itself.
+      const back = join(dirname(before), "found again.wav");
+      copyFileSync(away, back);
+      expect(await app.actions.library.relinkAudio(unsorted, back)).toMatchObject({ ok: true });
+      expect(await rowWith(unsorted)).toMatchObject({ audio_missing: false });
+      expect(recordingOf()).toMatchObject({ audio_available: true });
+      expect(basename(recordingOf()?.path ?? "")).toBe("found again.wav");
     }, 60_000);
 
     it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {

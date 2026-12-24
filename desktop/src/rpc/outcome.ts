@@ -103,6 +103,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "library.verify": { done: ["OK"] },
   "library.finish": { done: ["OK"] },
   "library.preferAudio": { done: ["OK"] },
+  "library.relink": { done: ["OK"] },
   "library.download": { done: ["OK"] },
   // `DEFERRED`: the engine kept the choice for later, so the recording has no course yet.
   "library.associate": { done: ["ASSIGNED"] },

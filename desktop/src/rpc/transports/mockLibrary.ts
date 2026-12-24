@@ -9,7 +9,7 @@
  *   A new number under files made for the old one asks for a confirmation: `review-sources`.
  * - `library.associate` puts a recording in a course. It joins the lesson with the number asked for
  *   when that one has no audio, and is refused when it has.
- * - `library.download` is a job that brings a recording from the cloud.
+ * - `library.download` is a job that brings a recording from the cloud; `library.relink` finds a moved one.
  * - `queue.enqueue` counts the recordings ready to transcribe; those queued or done are left out.
  * - `library.importAudio` copies each file into its `target`, its `course` and `lesson`, or a new
  *   row. Files that `library.inspectAudio` marks as duplicates, or already imported, stay put.
@@ -49,7 +49,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
   };
   const lessons = () => rows(dataOf("library.list").lessons);
   const changed = () => ctx.emit("library.changed", dataOf("library.list"));
-  const refuse = (method: string, message: string) => new RpcError(method, RpcCode.CliError, message);
+  const refuse = (method: string, message: string) => new RpcError(method, RpcCode.CliError, message, { exitCode: 2, code: "REFUSED" });
   const available = (method: string, id: Json | undefined): JsonObject => {
     const row = lessons().find((lesson) => lesson.id === id && !lesson.hidden);
     if (!row) throw refuse(method, "Lezione non disponibile");
@@ -250,6 +250,21 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     });
   };
 
+  /** As the engine: the file must be in the folder of the recordings. */
+  const relink = (params: unknown): Json => {
+    const method = "library.relink";
+    const request = isObject(params) ? params : {};
+    const path = text(request.path);
+    const folder = text(dataOf("library.list").folder);
+    if (!folder || !path.startsWith(`${folder}/`)) throw refuse(method, "Scegli l’audio mancante nella raccolta configurata");
+    const id = text(request.recordingId);
+    const known = rows(dataOf("library.list").recordings).find((row) => row.id === id);
+    if (known) Object.assign(known, { path, audio_available: true, actions: ids(known.actions).filter((action) => action !== "relink") });
+    for (const lesson of lessons()) if (ids(lesson.recording_ids).includes(id)) lesson.audio_missing = false;
+    changed();
+    return { exitCode: 0, data: { status: "OK" } };
+  };
+
   const enqueue = (params: unknown): Json => {
     const request = isObject(params) ? params : {};
     const asked = request.recordingId ? [text(request.recordingId)] : request.readyRecordings ? ids(request.readyRecordings) : null;
@@ -259,5 +274,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "library.relink": relink, "queue.enqueue": enqueue };
 }

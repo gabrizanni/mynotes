@@ -12,14 +12,14 @@ import { troubleWords } from "../audioTrouble";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
-import { AbsentAudio } from "./AbsentAudio";
+import { AbsentAudio, LostAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { gatheredFiles } from "./generate/model";
 import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
-import { deriveLesson, initialPlayer, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { deriveLesson, initialPlayer, isInCloud, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
 import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
@@ -221,7 +221,8 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
       <div className={styles.layout}>
         <div className={styles.main}>
           {lesson.notesBlock && !removed && <ReviewSources key={lesson.id} lesson={lesson} block={lesson.notesBlock} primary={lesson.state === "ready"} onOpen={(path) => void openFile(path)} />}
-          {lesson.recording && !isLocal(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
+          {lesson.recording && isInCloud(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
+          {lesson.lostAudio && !removed && <LostAudio key={lesson.lostAudio} lesson={lesson} recordingId={lesson.lostAudio} />}
           {lesson.recording && isLocal(lesson.recording) && (
             <AudioPlayer
               recording={lesson.recording}

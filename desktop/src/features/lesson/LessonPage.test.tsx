@@ -5,10 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
-import type { LibraryLesson, LibraryRecording } from "../../rpc";
+import { RpcCode, RpcError, type LibraryLesson, type LibraryRecording } from "../../rpc";
 import { toJob } from "../../rpc/jobs";
 import { StoreProvider } from "../../state";
 import { LessonPage } from "./index";
+import type * as Platform from "./platform";
+import { pickFiles } from "./platform";
+
+vi.mock("./platform", async (original) => ({ ...(await original<typeof Platform>()), pickFiles: vi.fn(() => Promise.resolve([])) }));
 
 const NOW = "2026-11-26T09:42:00Z";
 
@@ -211,11 +215,53 @@ describe("what the page shows for the files a lesson has", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   });
 
-  it("says an audio file is missing, and takes it again", async () => {
-    await openEdited("STAT-L07", away(["relink"]));
-    expect(screen.getByRole("region", { name: "The audio file is missing" }).textContent).toMatch(/STAT-L07\.m4a/);
+  /** STAT-L07 with its audio moved: the engine keeps the recording's name in the lesson and lists it no more. */
+  const moved = (transcribed: boolean) => (library: LibraryEdit) => {
+    const row = library.lesson("STAT", 7);
+    row.audio_missing = true;
+    if (!transcribed) row.transcript_ids = [];
+    library.recordings.splice(library.recordings.findIndex((recording) => recording.id === "rstat07aa71c2"), 1);
+  };
+  const choosing = (path: string | null) => vi.mocked(pickFiles).mockResolvedValueOnce(path ? [path] : []);
+
+  it("finds an audio file that was moved", async () => {
+    const { app, user, sent } = await openEdited("STAT-L07", moved(false));
+    const card = screen.getByRole("region", { name: "The audio file is missing" });
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
     expect(screen.getByText("Or add the recording again, or its text")).toBeTruthy();
+    choosing(null);
+    await user.click(within(card).getByRole("button", { name: "Find the file" }));
+    expect(sent("library.relink")).toEqual([]);
+
+    const path = `${app.store.getState().library.library?.folder ?? ""}/STAT found.m4a`;
+    choosing(path);
+    await user.click(within(card).getByRole("button", { name: "Find the file" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Audio found."));
+    expect(sent("library.relink")).toEqual([{ recordingId: "rstat07aa71c2", path }]);
+  });
+
+  it("offers a copy of a file that cannot take the place of the lost one", async () => {
+    const { app, user, sent } = await openEdited("STAT-L07", moved(true));
+    const card = screen.getByRole("region", { name: "The audio file is missing" });
+    expect(card.textContent).toMatch(/The transcript and the notes don't need it/);
+    choosing("/elsewhere/Statistics.m4a");
+    await user.click(within(card).getByRole("button", { name: "Find the file" }));
+    expect((await within(card).findByText(/^Statistics\.m4a can't take its place/)).textContent).toMatch(/recordings folder/);
+    expect(sent("library.importAudio")).toEqual([]);
+    await user.click(within(card).getByRole("button", { name: "Add a copy" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Statistics.m4a is linked."));
+    expect(sent("library.importAudio")).toMatchObject([{ items: [{ path: "/elsewhere/Statistics.m4a" }] }]);
+  });
+
+  it("says what the engine said when it is not about the file", async () => {
+    const busy = () => {
+      throw new RpcError("library.relink", RpcCode.CliError, "MyNotes sta usando la raccolta", { exitCode: 2, code: "LIBRARY_BUSY" });
+    };
+    const { user } = await openEdited("STAT-L07", moved(false), { answers: { "library.relink": busy } });
+    choosing("/elsewhere/Statistics.m4a");
+    await user.click(screen.getByRole("button", { name: "Find the file" }));
+    expect(await screen.findByText("The audio couldn't be linked again. Nothing changed. Try again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a copy" })).toBeNull();
   });
 });
 

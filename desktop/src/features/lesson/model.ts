@@ -66,6 +66,8 @@ export interface LessonDetail {
   trouble: AudioTrouble | null;
   /** The recording the player and transcription use. */
   recording: LibraryRecording | null;
+  /** The recording whose file is not where MyNotes saved it, when that leaves the lesson without audio. */
+  lostAudio: string | null;
   transcriptId: string | null;
   transcriptPath: string | null;
   /** What to ask `library.transcript` for; null without a transcript, or for a TXT the server cannot name. */
@@ -334,6 +336,9 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const transcriptSource: LessonSource | null = !transcribed ? null : lectureId && !sharedNumber ? { lectureId } : heard ? { recordingId: heard } : null;
   const notes = lessonNotes(lesson, input, inCourseNotes);
   const hasAudio = recordings.some(isLocal);
+  // The engine no longer lists a recording whose file is gone; an older one lists it as not available.
+  const gone = lesson.audio_missing ? lesson.recording_ids.find((recordingId) => !recordings.some((recording) => recording.id === recordingId)) : recordings.length > 0 && !hasAudio ? recordings[0]?.id : undefined;
+  const lostAudio = !hasAudio && !recordings.some(isInCloud) && gone ? gone : null;
   // Newest first; a lesson without a number is transcribed by its recording.
   const lastTranscription = input.jobs.find((job) => job.kind === "transcription" && ((job.lectureIds ?? []).includes(id) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
   const transcriptionJob = lastTranscription?.state === "running" ? lastTranscription : null;
@@ -344,7 +349,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   if (lesson.hidden) state = "removed";
   else if (transcribed) state = "ready";
   else if (hasOnlyNotes(notes, lesson, recordings)) state = "onlyNotes";
-  else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : recordings.length > 0 ? "lostAudio" : "noAudio";
+  else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : lostAudio ? "lostAudio" : "noAudio";
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
   else if (recordings.filter(isLocal).length > 1) state = "chooseSource";
@@ -367,6 +372,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     recordings,
     trouble,
     recording: preferred,
+    lostAudio,
     transcriptId,
     transcriptPath: transcript?.path ?? null,
     transcriptSource,

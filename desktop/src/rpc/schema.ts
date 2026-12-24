@@ -284,6 +284,8 @@ export const libraryLessonSchema = z.looseObject({
   notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
   /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
   notes_to_check: optBool,
+  /** It had a recording whose file is gone: that one is in `recording_ids`, and no longer in `recordings`. */
+  audio_missing: optBool,
 });
 
 export const librarySchema = z.looseObject({
@@ -1070,6 +1072,8 @@ export const methods = {
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** Job lane: brings a recording that is only in the cloud onto this computer. */
   "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },
+  /** The file of this recording is at `path` now. The engine takes only the same audio, in the folder of the recordings. */
+  "library.relink": { params: z.object({ recordingId: str, path: str }), result: cli(okSchema) },
   /** `prefer-audio`: use this recording for the lesson's transcription. */
   "library.preferAudio": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   "library.editLesson": { params: z.object({ edit: lessonEditSchema }), result: cli(lessonEditResultSchema) },
