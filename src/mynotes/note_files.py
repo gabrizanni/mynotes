@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 from zipfile import BadZipFile, ZipFile
 
 from .configuration import ConfigurationError, clean_path
@@ -55,11 +56,16 @@ def missing_place(target):
         f'La cartella «{root}» non c’è: se è di un disco o di un cloud, ricollegalo; se l’hai eliminata, creala di nuovo.')
 
 
+def main_part(archive):
+    """Where the text is inside a Word file. Word online calls it document2.xml. None: it is not a Word."""
+    return next((name for name in archive.namelist() if re.fullmatch(r'word/document\d*\.xml', name)), None)
+
+
 def opens_as_word(path):
     """False for a file that Word would refuse: cut by a broken sync, empty, something else, or locked by a password."""
     try:
         with ZipFile(path) as parts:
-            return 'word/document.xml' in parts.namelist()
+            return main_part(parts) is not None
     except BadZipFile:
         return False
 

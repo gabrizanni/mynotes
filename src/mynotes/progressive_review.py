@@ -39,6 +39,7 @@ def _relevant_uncertainty(block_text, rows):
         return {w for w in re.findall(r'\w+',text.casefold()) if len(w)>3 and w not in stop}
     def content(row):return str(row.get('content',row.get('text','')))
     flagged=[row for row in rows if row.get('needs_review') is True]
+    if not flagged:return False
     reliable=words(' '.join(content(row) for row in rows if not row.get('needs_review')))
     claims=words(block_text)
     for row in flagged:
@@ -79,7 +80,7 @@ def risks(block, evidence, style, quality, *, policy=1):
         def canonical(value):
             value=re.sub(r'\[\[term:([^\]]+)\]\]',r'\1',value)
             return re.sub(r'\s+',' ',re.sub(r'[-–—]', ' ',unicodedata.normalize('NFKC',value).casefold().replace('’',"'")))
-        named_source=canonical(source)
+        named_source=canonical(source) if names else ''
         unmatched=any(not re.search(r'(?<!\w)'+re.escape(canonical(name))+r'(?!\w)',named_source) for name in names)
     else:unmatched=any(name.casefold() not in source.casefold() for name in names)
     if kind not in {'heading','overview'} and unmatched:result.append('unmatched_name_or_acronym')

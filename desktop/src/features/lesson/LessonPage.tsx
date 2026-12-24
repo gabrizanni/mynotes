@@ -1,4 +1,4 @@
-import { AudioLines, CircleAlert, Clock, EyeOff, FileText, LibraryBig } from "lucide-react";
+import { AudioLines, CircleAlert, CircleDashed, Clock, EyeOff, FileText, LibraryBig } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 
 import { useNow } from "../../app/useNow";
@@ -6,23 +6,24 @@ import { Banner, Button, Card, ChoiceList, EmptyState, Icon, PageHeader, StatusC
 import { useI18n } from "../../i18n";
 import type { Job, LibraryRecording } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
-import { backendDate, needsAnotherFile, notesRecordStamp } from "../../rpc/lessons";
+import { backendDate, needsAnotherFile, notesRecordStamp, recordingFile } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
 import { troubleWords } from "../audioTrouble";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
-import { AbsentAudio } from "./AbsentAudio";
+import { AbsentAudio, LostAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { gatheredFiles } from "./generate/model";
 import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
-import { deriveLesson, initialPlayer, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { deriveLesson, initialPlayer, isInCloud, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
 import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
+import { SetAside } from "./SetAside";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
 import { useOpenFile } from "./useOpenFile";
 import { useRpcData } from "./useRpcData";
@@ -108,18 +109,39 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
   const { openFile, openWord } = useOpenFile();
 
+  const [starting, setStarting] = useState(false);
   const transcribe = async (recording?: LibraryRecording) => {
-    if (!lesson) return;
+    if (!lesson || starting) return;
     // A numbered lesson uses the recording just preferred; the engine takes one id or the other.
     const source = lessonSource(lesson, recording);
     if (!source) return;
+    setStarting(true);
     try {
       if (recording) await rpc.call("library.preferAudio", { recordingId: recording.id });
       await rpc.call("transcription.run", source);
       actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
     } catch (error) {
       actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
+    } finally {
+      setStarting(false);
     }
+  };
+
+  /** One lesson in several recordings: all of them are heard, and their texts are joined later (LessonTexts). */
+  const transcribeParts = async (recordings: readonly LibraryRecording[]) => {
+    if (starting) return;
+    setStarting(true);
+    const result = await actions.queue.enqueue(recordings.map((recording) => recording.id));
+    setStarting(false);
+    actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: why(result, t.lesson.states.startError), tone: "danger" });
+  };
+
+  const takeBack = async (recording: LibraryRecording) => {
+    if (starting) return;
+    setStarting(true);
+    const result = await actions.library.leaveOut(recording.id, false);
+    setStarting(false);
+    actions.ui.toast(result.ok ? { message: t.lesson.audio.takenBack(recordingFile(recording)), tone: "success" } : { message: why(result, t.lesson.audio.error), tone: "danger" });
   };
 
   const useForTranscription = async (recording: LibraryRecording) => {
@@ -220,8 +242,10 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
       <div className={styles.layout}>
         <div className={styles.main}>
+          {lesson.setAside && lesson.registryId && !removed && <SetAside key={`${lesson.id}:${lesson.setAside}`} registryId={lesson.registryId} mark={lesson.setAside} waiting={["notTranscribed", "transcriptProblem", "chooseSource"].includes(lesson.state)} noAudio={lesson.state === "noAudio"} />}
           {lesson.notesBlock && !removed && <ReviewSources key={lesson.id} lesson={lesson} block={lesson.notesBlock} primary={lesson.state === "ready"} onOpen={(path) => void openFile(path)} />}
-          {lesson.recording && !isLocal(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
+          {lesson.recording && isInCloud(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
+          {lesson.lostAudio && !removed && <LostAudio key={lesson.lostAudio} lesson={lesson} recordingId={lesson.lostAudio} />}
           {lesson.recording && isLocal(lesson.recording) && (
             <AudioPlayer
               recording={lesson.recording}
@@ -238,7 +262,10 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             transcript={transcript}
             position={player.position}
             onSeek={(to) => dispatch({ type: "seek", to })}
+            starting={starting}
             onTranscribe={(recording) => void transcribe(recording)}
+            onParts={(recordings) => void transcribeParts(recordings)}
+            onTakeBack={(recording) => void takeBack(recording)}
             onRecheck={() => void actions.library.refresh()}
             onEngine={() => actions.ui.navigate({ name: "settings", section: "transcription" })}
             onOpenFull={transcriptPath ? () => void openFile(transcriptPath) : null}
@@ -282,16 +309,22 @@ interface MainStateProps {
   transcript: ReturnType<typeof useRpcData<"library.transcript">>;
   position: number;
   onSeek: (seconds: number) => void;
+  /** The transcription was asked for, and has not answered yet. */
+  starting: boolean;
   onTranscribe: (recording?: LibraryRecording) => void;
   /** Reads the library again: the audio could not be used yet. */
   onRecheck: () => void;
+  /** All of them: they are the parts of one lesson. */
+  onParts: (recordings: readonly LibraryRecording[]) => void;
+  /** Uses again a recording the student had left out. */
+  onTakeBack: (recording: LibraryRecording) => void;
   onEngine: () => void;
   onOpenFull: (() => void) | null;
   /** Opens Edit lesson, for a lesson that still needs its number. */
   onNumber: (() => void) | null;
 }
 
-function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onRecheck, onEngine, onOpenFull, onNumber }: MainStateProps) {
+function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, starting, onTranscribe, onRecheck, onParts, onTakeBack, onEngine, onOpenFull, onNumber }: MainStateProps) {
   const { t, format, lang } = useI18n();
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
@@ -373,6 +406,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
     case "lostAudio":
       return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
     case "noAudio":
+      if (lesson.setAside === "cancelled") return null;
       return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />;
     case "transcribing": {
       const queued = lesson.transcription && (lesson.transcription.status === "QUEUED" || lesson.transcription.status === "WAITING") && !lesson.transcriptionJob;
@@ -401,14 +435,16 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
         </Card>
       );
     }
-    case "chooseSource":
+    case "chooseSource": {
+      if (lesson.setAside) return null;
+      const parts = lesson.recordings.filter((recording) => isLocal(recording) && !recording.source_excluded);
       return (
         <Card as="section" aria-label={s.chooseTitle} className={styles.chooseCard}>
           <ChoiceList
             label={s.chooseTitle}
             value={choice}
             onChange={setChoice}
-            choices={lesson.recordings.filter(isLocal).map((recording) => {
+            choices={parts.map((recording) => {
               const recorded = backendDate(recording.recorded_at);
               return {
                 value: recording.id,
@@ -420,14 +456,36 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
           />
           <p className={styles.muted}>{s.chooseBody}</p>
           <div className={styles.stateActions}>
-            <Button variant="primary" onClick={() => onTranscribe(lesson.recordings.find((recording) => recording.id === choice))}>
+            <Button variant="soft" disabled={starting} onClick={() => onParts(parts)}>
+              {s.transcribeParts}
+            </Button>
+            <Button variant="primary" loading={starting} onClick={() => onTranscribe(lesson.recordings.find((recording) => recording.id === choice))}>
               {s.transcribeThis}
             </Button>
           </div>
         </Card>
       );
+    }
     case "transcriptProblem":
     case "notTranscribed": {
+      if (lesson.setAside) return null; // SetAside says why, and undoes it.
+      const { recording } = lesson;
+      if (lesson.leftOut && recording) {
+        return (
+          <Card as="section" aria-label={s.leftOutTitle} className={styles.stateCard}>
+            <span className={styles.stateIcon} aria-hidden="true">
+              <Icon icon={CircleDashed} size={20} />
+            </span>
+            <div className={styles.stateText}>
+              <p className={styles.stateTitle}>{s.leftOutTitle}</p>
+              <p className={styles.muted}>{s.leftOutBody}</p>
+            </div>
+            <Button variant="primary" loading={starting} onClick={() => onTakeBack(recording)}>
+              {t.lesson.audio.takeBack}
+            </Button>
+          </Card>
+        );
+      }
       const problem = lesson.state === "transcriptProblem";
       const why = troubleWords(t, lang, lesson.trouble);
       // Trying again with the same file is useless: another one is.
@@ -448,7 +506,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
               {t.lesson.outcome.settings}
             </Button>
           )}
-          <Button variant={waiting ? "soft" : "primary"} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
+          <Button variant={waiting ? "soft" : "primary"} loading={starting} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
             {waiting ? t.lesson.generate.checkFiles : problem ? s.transcribeAgain : s.transcribeNow}
           </Button>
         </Card>

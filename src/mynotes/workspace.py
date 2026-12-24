@@ -24,10 +24,6 @@ CHOICES = ("config/capture.json", *(f"state/capture/{name}.json" for name in ("s
            *(f"state/recording-library/{name}.json" for name in ("lessons", "audio-sources", "transcripts", "settings", "verified-audio")))
 
 
-class WorkspaceError(RuntimeError):
-    """Raised when a requested workspace is invalid."""
-
-
 def _is_record(content: bytes | None) -> bool:
     try:
         return isinstance(json.loads(content or b""), dict)
@@ -125,6 +121,9 @@ class Workspace:
         from .workflow import settle_database
         for database in (self.database_path, self.state_dir / "transcription-queue/queue.sqlite3"):
             settle_database(database)  # What these two know is worked out again from the files.
+        from .lesson_registry import settle_older_reviews
+        with suppress(OSError, ValueError, KeyError, TypeError):  # Whoever needs these files says what is wrong with them.
+            settle_older_reviews(self)
 
     def _bring_back(self, path: Path, kept: bytes | None) -> None:
         with (self.state_dir / "last-good.lock").open("a+") as lock:

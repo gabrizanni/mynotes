@@ -100,11 +100,12 @@ function LessonForm({ editing, courses, zone, now, busy, error, onClose, onSubmi
     <Dialog
       open
       onClose={onClose}
+      dismissible={!busy}
       title={editing ? d.editTitle : d.addTitle}
       description={editing ? d.editBody : d.addBody}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             {t.common.cancel}
           </Button>
           <Button variant="primary" type="submit" form={formId} loading={busy}>

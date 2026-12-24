@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import extraction, office
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, replace_file
 
 CACHE_VERSION = 1
 DEPENDENCIES = {
@@ -103,7 +103,7 @@ def _copy_verified(source: Path, target: Path, expected: str) -> None:
         shutil.copyfile(source, name)
         if file_sha256(Path(name)) != expected:
             raise extraction.ExtractionError("Cached visual changed during copy; retry preparation")
-        os.replace(name, target)
+        replace_file(name, target)
     finally:
         Path(name).unlink(missing_ok=True)
 

@@ -27,12 +27,13 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, TypedDict
+from typing import Any, Callable, NotRequired, TypedDict
 from zoneinfo import ZoneInfo
 
 from . import file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
                       runtime_home, timestamp)
+from .execution import may_sleep, stay_awake
 from .platform_paths import linux_config_home
 from .refusals import said
 from .utils import atomic_json_write
@@ -56,6 +57,10 @@ STARTUP_CHECK_SECONDS = 0.5
 STDERR_TAIL_BYTES = 2048
 EXPORT_TIMEOUT_SECONDS = 30 * 60
 SUSPEND_GAP_SECONDS = 2.0
+# A microphone lost or busy for a moment must not cost the rest of the lesson.
+# Another one is usually ready in seconds; one that keeps failing is retried more slowly.
+FIRST_RETRY_AFTER = timedelta(seconds=5)
+RETRY_AFTER = timedelta(seconds=30)
 REQUEST_LIFETIME = timedelta(minutes=1)
 REQUEST_CLOCK_SKEW = timedelta(seconds=5)
 LATE_START = timedelta(seconds=5)
@@ -72,7 +77,7 @@ SHORT_TITLE = re.compile(r"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$
 COURSE = re.compile(r"^[A-Z0-9]+$")
 RECORDING = re.compile(r"^[0-9a-f]{32}$")
 LESSON_FIELDS = ("id", "sourceID", "courseCode", "lessonNumber", "startsAt", "endsAt", "recordAt", "stopAt",
-                 "timezone", "title", "eligibility", "reason", "recordingID", "transcriptionLanguage")
+                 "timezone", "title", "eligibility", "reason", "recordingID", "transcriptionLanguage", "uniqueName")
 
 
 class Lesson(TypedDict):
@@ -91,6 +96,7 @@ class Lesson(TypedDict):
     reason: str
     recordingID: str | None
     transcriptionLanguage: str | None
+    uniqueName: bool | None
 
 
 class CaptureSession(TypedDict):
@@ -111,6 +117,7 @@ class CaptureSession(TypedDict):
     isTest: bool
     exportSHA256: str | None
     exportTemporaryPath: str | None
+    stopped: NotRequired[bool]  # By the student: only the student starts it again.
 
 
 class CaptureBusyError(OSError):
@@ -150,6 +157,8 @@ def legacy_stem(item: Lesson) -> str:
 
 
 def output_stem(item: Lesson) -> str:
+    if item.get("uniqueName") and item["recordingID"] is not None:
+        return legacy_stem(item)
     match = SHORT_TITLE.match(item["title"].strip())
     if match:
         number = int(match[2])
@@ -211,9 +220,9 @@ def create_private_file(path: Path):
 
 # ------------------------------------------------------------- recording
 
-def segment_name(now_ns: int | None = None) -> str:
+def segment_name() -> str:
     """Same 19-digit UTC-tick prefix as the Windows recorder, so order is stable."""
-    ticks = (time.time_ns() if now_ns is None else now_ns) // 100 + DOTNET_EPOCH_TICKS
+    ticks = time.time_ns() // 100 + DOTNET_EPOCH_TICKS
     return f"{ticks:019d}-{uuid.uuid4().hex}.wav"
 
 
@@ -309,7 +318,8 @@ class MicrophoneRecording:
         self._stderr_reader.join(STOP_TIMEOUT_SECONDS)
         detail = self._stderr_tail.decode("utf-8", errors="replace").strip().splitlines()
         message = f"The recorder {Path(self.command[0]).name} exited at once with status {code}"
-        raise CaptureError(message + (f": {detail[-1]}" if detail else ""))
+        _log(message + (f": {detail[-1]}" if detail else ""))
+        raise CaptureError("Il microfono non si è avviato: controlla che sia collegato e che l’audio del computer funzioni. Durante una lezione riprovo da solo.")
 
     def _keep_stderr(self) -> None:
         """Drain the recorder's stderr so it never blocks; keep the end for error messages."""
@@ -516,13 +526,15 @@ class Worker:
         self.suspend_probe = suspend_probe
         self.sessions: dict[str, CaptureSession] = {}
         self.exports: dict[str, tuple[CaptureSession, BackgroundCommand, Callable[[bool], None] | None]] = {}
-        self.attempted: set[str] = set()
+        self.retry_at: dict[str, datetime] = {}
+        self.waiting: Lesson | None = None  # Started by hand, so in no calendar, and waiting for its microphone.
         self.automatic_recovery_attempted: set[str] = set()
         self.blocked: dict[str, str] = {}
         self.current: CaptureSession | None = None
         self.recorder: MicrophoneRecording | None = None
         self.update_lease = None
         self.calendar_sync: BackgroundCommand | None = None
+        self.awake: subprocess.Popen | None = None  # A laptop left alone in class would fall asleep, and lose the lesson.
         self.next_sync = datetime.min.replace(tzinfo=UTC)
         self.next_status = datetime.min.replace(tzinfo=UTC)
         self.title = "Capture"
@@ -577,11 +589,20 @@ class Worker:
         if self.interrupted:
             self.interrupted = False
             self.stop(now, "System sleep interrupted recording", interrupt=True)
+            # The computer may wake up at home: only a lesson of the calendar goes on by itself.
+            self.waiting = None
         valid = self._reload()
         self.finish_exports()
         if self.current is not None:
             if self.recorder is not None and self.recorder.completed:
+                lost = self.current["event"]
+                last = self.retry_at.get(lost["id"])
+                repeated = last is not None and now - last < timedelta(minutes=1)
+                self.retry_at[lost["id"]] = now + (RETRY_AFTER if repeated else FIRST_RETRY_AFTER)
+                if lost["sourceID"] == "manual":
+                    self.waiting = lost
                 self.stop(now, "Microphone recording interrupted", interrupt=True)
+                self.announce("La registrazione si è interrotta", "Il microfono non risponde: riprovo fino alla fine della lezione.")
             elif now >= timestamp(self.current["event"]["stopAt"]):
                 self.stop(now, "Scheduled end")
         if valid and not self.config["enabled"] and self.current is None and not self.exports:
@@ -589,16 +610,26 @@ class Worker:
         if valid and self.config["enabled"]:
             self.handle_requests(now)
             self.reconcile_elapsed(now)
-            if self.current is None and not self.config["paused"]:
+            if self.current is None:
                 self.start_scheduled(now)
             self.recover_automatically(now)
             self.sync_calendar(now)
+        self._keep_awake()
         if now >= self.next_status:
             self.persist_runtime(now)
         return True
 
+    def _keep_awake(self) -> None:
+        """While it records, and only then."""
+        if self.current is not None and self.awake is None:
+            self.awake = stay_awake("Registrazione in corso")
+        elif self.current is None and self.awake is not None:
+            may_sleep(self.awake)
+            self.awake = None
+
     def shutdown(self) -> None:
         self.stop(self.clock(), "Capture shut down", interrupt=True)
+        self._keep_awake()
         for _session, job, _done in list(self.exports.values()):
             job.wait()
         self.finish_exports()
@@ -714,6 +745,7 @@ class Worker:
             "recording": self.current is not None, "exporting": bool(self.exports),
             "microphonePermission": self.permission, "title": self.title, "detail": self.detail,
             "currentSession": self.current,
+            "waitingSession": None if stopped or self.current is not None else self._waiting(now),
             "sessions": sorted(self.sessions.values(), key=_started, reverse=True),
             "capabilities": list(CAPABILITIES),
             "scheduleIssues": [f"{item['title']}: {self.blocked[item['id']]}" for item in events if item["id"] in self.blocked],
@@ -752,9 +784,15 @@ class Worker:
     # -- recording
 
     def start_scheduled(self, now: datetime) -> None:
-        candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
-                            key=lambda item: timestamp(item["recordAt"]))
-        item = next((item for item in candidates if item["id"] not in self.attempted
+        # A recording started by hand goes on before the calendar, and also while automatic recording is paused.
+        if self.waiting is not None and is_current(self.waiting, now) and not self.has_output(self.waiting):
+            candidates = [self.waiting]
+        elif self.config["paused"]:
+            candidates = []
+        else:
+            candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
+                                key=lambda item: timestamp(item["recordAt"]))
+        item = next((item for item in candidates if not self._stopped(item) and self.retry_at.get(item["id"], now) <= now
                      and not self.has_output(item) and not self.exporting(item["id"])), None)
         if item is None:
             return
@@ -763,8 +801,18 @@ class Worker:
         except (OSError, ValueError, RuntimeError) as error:
             # The installer holds the lease only briefly; retry once it is released.
             if not isinstance(error, CaptureBusyError):
-                self.attempted.add(item["id"])
+                self.retry_at[item["id"]] = now + RETRY_AFTER
             self.announce("La registrazione non è partita", said(error))
+
+    def _stopped(self, item: Lesson) -> bool:
+        attempts = [s for s in self.sessions.values() if s["event"]["id"] == item["id"]]
+        return bool(attempts) and bool(max(attempts, key=_started).get("stopped"))
+
+    def _waiting(self, now: datetime) -> CaptureSession | None:
+        """The attempt that has lost its microphone and would be tried again."""
+        attempts = [s for s in self.sessions.values() if s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"]
+                    and not s.get("stopped") and is_current(s["event"], now) and s["event"]["id"] in self.retry_at]
+        return max(attempts, key=lambda s: s["actualStop"] or "", default=None)
 
     def begin(self, item: Lesson, now: datetime, request_id: str | None = None, *, is_test: bool = False) -> None:
         if self.current is not None:
@@ -774,21 +822,26 @@ class Worker:
             raise RuntimeError("Recording is unavailable or existing audio was retained")
         self._ensure_update_lease()
         try:
-            interrupted = [s for s in self.sessions.values()
-                           if s["event"]["id"] == item["id"] and s["status"] == "INTERRUPTED" and not s["isTest"]]
-            if len(interrupted) == 1 and can_resume(interrupted[0]["event"], item) and not is_test:
-                self.current = {**interrupted[0], "actualStop": None, "status": "RECORDING", "partial": True,
-                                "reason": "Resumed after interruption; audio contains a gap", "requestID": request_id}
+            earlier = [] if is_test else [s for s in self.sessions.values() if s["event"]["id"] == item["id"]
+                                          and s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"]]
+            resumable = sorted((s for s in earlier if can_resume(s["event"], item)), key=_started)
+            with_audio = [s for s in resumable if stage_segments(s)]
+            if with_audio:
+                self.current = {**with_audio[-1], "actualStop": None, "status": "RECORDING", "partial": True,
+                                "reason": "Resumed after interruption; audio contains a gap", "requestID": request_id,
+                                "outputPath": None, "exportSHA256": None, "exportTemporaryPath": None, "stopped": False}
             else:
-                identity = str(uuid.uuid4())
+                # A failed attempt without audio keeps its identity: retries must not pile up.
+                identity = resumable[-1]["id"] if resumable else str(uuid.uuid4())
+                kept = any(stage_segments(s) for s in earlier)
                 late = not is_test and now > timestamp(item["startsAt"]) + LATE_START
-                reason = ("New attempt after a calendar change or ambiguity; earlier audio retained" if interrupted
+                reason = ("New attempt after a calendar change; earlier audio retained" if kept
                           else "Started late; beginning of the lesson was not recorded" if late else "")
                 stage_root = private_directory(Path(self.config["stageDirectory"]))
                 stage = (private_directory(stage_root / "tests") if is_test else stage_root) / identity
                 self.current = {
                     "schemaVersion": 1, "id": identity, "event": item, "directory": str(stage), "actualStart": iso(now),
-                    "actualStop": None, "status": "RECORDING", "partial": late or bool(interrupted), "reason": reason,
+                    "actualStop": None, "status": "RECORDING", "partial": late or kept, "reason": reason,
                     "segments": [], "outputPath": None, "destinationDirectory": self.config["outputDirectory"],
                     "durationSeconds": None, "requestID": request_id, "isTest": is_test,
                     "exportSHA256": None, "exportTemporaryPath": None,
@@ -796,6 +849,8 @@ class Worker:
             self._save(self.current)
             self.recorder = self.recorder_factory(Path(self.current["directory"]))
             self.recorder.start()
+            if not is_test:
+                self.waiting = None
             self.announce("Prova del microfono" if is_test else "Sto registrando", item["title"])
             _log("La registrazione è iniziata.", session=self.current["id"], test=is_test)
             notify("Test del microfono" if is_test else "Registrazione in corso", item["title"])
@@ -815,18 +870,24 @@ class Worker:
             raise
 
     def stop(self, now: datetime, reason: str, *, interrupt: bool = False, request_id: str | None = None) -> None:
+        # Only the student's stop has a request: it also ends an attempt that is waiting for its microphone.
         session, microphone = self.current, self.recorder
-        if session is None or microphone is None:
+        if session is None and request_id is not None:
+            session = self._waiting(now)
+        if session is None:
             if request_id is not None:
                 self.respond(request_id, "REJECTED", "Non c’è una registrazione in corso.")
             return
-        try:
-            error = microphone.stop()
-            if error is not None:
-                interrupt, reason = True, said(error)
-        finally:
-            microphone.dispose()
-            self.recorder = self.current = None
+        if microphone is not None:
+            try:
+                error = microphone.stop()
+                if error is not None:
+                    interrupt, reason = True, said(error)
+            finally:
+                microphone.dispose()
+                self.recorder = self.current = None
+        if request_id is not None and not session["isTest"]:
+            self.waiting = None
         segments = stage_segments(session)
         if segments:
             self.permission = "AUTHORIZED"
@@ -834,7 +895,8 @@ class Worker:
         if session["reason"].strip():
             reason = session["reason"] + "; " + reason
         session = {**session, "actualStop": iso(now), "partial": session["partial"] or interrupt or early,
-                   "reason": reason, "segments": segments, "requestID": request_id or session["requestID"]}
+                   "reason": reason, "segments": segments, "requestID": request_id or session["requestID"],
+                   "stopped": request_id is not None}
         _log("Recording stopped", session=session["id"], segments=len(segments), interrupted=interrupt)
         if interrupt or not segments:
             session = self._save({**session, "status": "INTERRUPTED" if interrupt else "FAILED", "partial": True})
@@ -942,10 +1004,10 @@ class Worker:
         try:
             created, expires = timestamp(request["createdAt"]), timestamp(request["expiresAt"])
         except (KeyError, TypeError, ValueError) as error:
-            raise ValueError("Expired or invalid request") from error
+            raise ValueError("Il registratore ha ricevuto la richiesta troppo tardi: riprova.") from error
         if (request.get("id") != request_id or request.get("schemaVersion") != 1 or expires < now
                 or created > now + REQUEST_CLOCK_SKEW or expires < created or expires - created > REQUEST_LIFETIME):
-            raise ValueError("Expired or invalid request")
+            raise ValueError("Il registratore ha ricevuto la richiesta troppo tardi: riprova.")
         previous = next((s for s in self.sessions.values() if s["requestID"] == request_id), None)
         if previous is not None:
             self.respond(request_id, previous["status"], "Questa richiesta era già stata accettata.", previous)
@@ -963,7 +1025,7 @@ class Worker:
             test: Lesson = {"id": str(uuid.uuid4()), "sourceID": "test", "courseCode": "TEST", "lessonNumber": 1,
                             "startsAt": iso(now), "endsAt": end, "recordAt": iso(now), "stopAt": end, "timezone": "UTC",
                             "title": "Microphone test", "eligibility": "SCHEDULED", "reason": "",
-                            "recordingID": None, "transcriptionLanguage": None}
+                            "recordingID": None, "transcriptionLanguage": None, "uniqueName": None}
             self.begin(test, now, request_id, is_test=True)
             self.respond(request_id, "RECORDING", "La prova del microfono è iniziata: dura un minuto.", self.current)
             return
@@ -1027,8 +1089,10 @@ class Worker:
 
     def recover_automatically(self, now: datetime) -> None:
         current_event = self.current["event"]["id"] if self.current else None
+        # What the student stopped does not wait for the end of the lesson, if the recorder restarted before saving it.
         candidates = [s for s in self.recovery_candidates()
-                      if timestamp(s["event"]["stopAt"]) <= now and s["event"]["id"] != current_event]
+                      if (timestamp(s["event"]["stopAt"]) <= now or s.get("stopped") and s["status"] == "INTERRUPTED")
+                      and s["event"]["id"] != current_event]
         for group in self._by_stem(candidates).values():
             if len(group) != 1 or group[0]["id"] in self.automatic_recovery_attempted:
                 continue

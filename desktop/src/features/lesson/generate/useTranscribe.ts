@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useI18n } from "../../../i18n";
 import { lectureIdOfLesson, recordingsOf } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { troubleWords } from "../../audioTrouble";
 import { useWhy } from "../../useWhy";
 import { isLocal, transcribingLectures } from "../model";
 import { jobLessonNumbers } from "./model";
@@ -48,7 +49,7 @@ export function useTranscribe(watched: boolean): Transcribe {
           () => {
             if (!shown.current) actions.ui.toast({ message: o.transcriptReady(lessons, numbers.length), tone: "success", ...(first ? { action: { label: t.lesson.generateNotes, run: () => actions.ui.navigate({ name: "lesson", id: first }) } } : {}) });
           },
-          (refusal) => actions.ui.toast({ message: lang === "it" && refusal ? refusal.message : o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } }),
+          (refusal) => actions.ui.toast({ message: troubleWords(t, lang, refusal ? { code: refusal.code, words: refusal.message } : null) ?? o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } }),
         );
       } catch (error) {
         actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });

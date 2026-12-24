@@ -64,6 +64,9 @@ export const onboarding: Messages["onboarding"] = {
       DISK_FULL: "Manca spazio sul disco. Libera qualche GB (la prima volta ne servono circa 5), poi premi Riprova.",
       NO_PERMISSION: "Il computer non mi lascia scrivere nella cartella di MyNotes. Controlla i suoi permessi, poi premi Riprova.",
       RECORDING: "Una lezione è in registrazione o in salvataggio. Quando ha finito, premi Riprova.",
+      ALREADY_RUNNING: "MyNotes si sta già configurando o aggiornando. Aspetta qualche minuto, poi premi Riprova.",
+      COMMAND_TAKEN:
+        "Il comando «mynotes» non si può mettere nella cartella .local/bin della tua cartella Inizio: c'è già un altro programma con quel nome, o la cartella è bloccata. Rinomina quel programma o sblocca la cartella, poi premi Riprova.",
       INTERRUPTED: "La configurazione è stata interrotta. Premi Riprova: riparte da dove era.",
       DAMAGED: "Questa copia di MyNotes è incompleta. Scaricala di nuovo, poi riaprila.",
       PAYLOAD_MISSING: "Questa copia dell'app non contiene i componenti di MyNotes. Scarica l'ultima versione, poi riaprila.",
@@ -366,6 +369,7 @@ export const onboarding: Messages["onboarding"] = {
     change: "Cambia microfono",
     tryAgain: "Riprova",
     listenFirst: "Ascolta la prova prima di confermare.",
+    playFailed: "Questa prova non si può riprodurre. Fanne un'altra.",
     denied: "Il microfono è disattivato per MyNotes Capture.",
     openPrivacy: "Apri le impostazioni Privacy",
     failed: "La prova non è partita. Riprova.",

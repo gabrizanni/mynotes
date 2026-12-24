@@ -8,7 +8,6 @@ from contextlib import closing
 from functools import lru_cache
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 import zipfile
@@ -29,9 +28,10 @@ MARKS = re.compile(rb'(?:MYNOTES (START|END) |-(START|END) course=[A-Z0-9]+ lect
 
 @lru_cache(64)
 def _marked(word, _changed, _size):
+    from .note_files import main_part
     try:
         with zipfile.ZipFile(word) as archive:
-            text = re.sub(rb'<[^>]*>', b'', archive.read('word/document.xml'))
+            text = re.sub(rb'<[^>]*>', b'', archive.read(main_part(archive)))
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, RuntimeError):
         return frozenset()
     seen = [((start or end) == b'START', lecture.decode()) for start, end, lecture in MARKS.findall(text)]

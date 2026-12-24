@@ -3,28 +3,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
-from .context import CORE, instruction_module
-from .utils import give_name
+from .context import CORE
+from .utils import give_name, replace_file
 
 
 class IntegrationError(RuntimeError):
     pass
 
-
-# Compatibility imports for integrations/tests; never concatenate these at launch.
-TASK_PRIORITY_GUIDANCE = instruction_module("notes")
-NOTE_FILES_GUIDANCE = instruction_module("publication")
-CAPTURE_AGENT_GUIDANCE = instruction_module("capture")
-FIRST_PROFILE_GUIDANCE = instruction_module("profile")
-FIRST_COURSE_GUIDANCE = instruction_module("course")
-NOTE_GENERATION_GUIDANCE = instruction_module("notes")
-TRANSCRIPTION_GUIDANCE = instruction_module("transcription")
 
 SKILL_HEADER = """---
 name: mynotes
@@ -113,7 +103,7 @@ def install_shared_chat_rules(workspace: Path) -> bool:
             current = path.read_bytes()
             if current != previous.encode("utf-8"):
                 return current == content.encode("utf-8")
-            os.replace(temporary, path)
+            replace_file(temporary, path)
         else:
             try:
                 # Make simultaneous first launches safe without clobbering a new file.

@@ -54,9 +54,14 @@ from pathlib import Path
 home = Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(Path.home() / "Library/Application Support/MyNotes/Capture")))
 active = home / "active.json"
 if active.is_file():
-    workspace = json.loads(active.read_text())["workspace"]
+    try:
+        workspace = str(json.loads(active.read_text())["workspace"])
+    except (OSError, ValueError, KeyError, TypeError):
+        workspace = "(" + str(active) + " cannot be read)"
     if (Path(workspace) / "config/settings.json").is_file() and (Path(workspace) / "state/mynotes.sqlite3").is_file():
-        subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace], check=True)
+        # Spoiled settings are repaired in the new version: they must not keep the student on the old one.
+        if subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace]).returncode:
+            print("MyNotes notice [recorder-unreadable]: MyNotes Capture could not be refreshed. The update continues; open MyNotes and check the recorder.", file=sys.stderr)
     else:  # Moved or deleted since: nothing to refresh, and no reason to undo the update.
         print(f"MyNotes notice [recorder-moved]: the workspace of MyNotes Capture is no longer in {workspace}. The update continues; "
               "enable Capture again from your current workspace.", file=sys.stderr)
@@ -262,6 +267,7 @@ codesign --verify --strict "$version_dir/MyNotes Capture.app"
 mkdir -p "$version_dir/docs"
 cp "$release_root/docs/CAPTURE.md" "$version_dir/docs/CAPTURE.md"
 cp "$release_root/docs/GENERATION.md" "$version_dir/docs/GENERATION.md"
+cp "$release_root/docs/NOTES_FLOW.md" "$version_dir/docs/NOTES_FLOW.md"
 
 "$version_dir/venv/bin/mynotes" init --workspace "$verification_workspace" >/dev/null
 "$version_dir/venv/bin/mynotes" doctor --workspace "$verification_workspace"

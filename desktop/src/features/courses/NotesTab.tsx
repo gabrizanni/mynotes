@@ -1,7 +1,7 @@
 import { BookOpen, FileText, FolderOpen, History, Lightbulb, RotateCcw, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { Banner, Button, Card, Dialog, EmptyState, Icon, List, ListRow, Sheet } from "../../components";
+import { Banner, Button, Card, Dialog, EmptyState, Icon, IconButton, List, ListRow, Sheet } from "../../components";
 import { useI18n } from "../../i18n";
 import { useActions } from "../../state";
 import { useWhy } from "../useWhy";
@@ -34,6 +34,7 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [restoring, setRestoring] = useState<HistoryEntry | null>(null);
+  const [reading, setReading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const restore = async () => {
@@ -50,6 +51,14 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
       return;
     }
     actions.ui.toast({ message: why(result, wordRefusal(result.cause) === "copyGone" ? n.refused.copyGone : n.restoreError), tone: "danger" });
+  };
+
+  const read = async (entry: HistoryEntry) => {
+    setReading(entry.id);
+    const result = await actions.jobs.copyWord(entry.id);
+    setReading(null);
+    if (result.ok && result.value.output) await openFile(result.value.output);
+    else actions.ui.toast({ message: result.ok ? n.readError : why(result, wordRefusal(result.cause) === "copyGone" ? n.refused.copyGone : n.readError), tone: "danger" });
   };
 
   const when = (date: Date | null) => (date ? `${format.dayShort(date)} · ${format.time(date)}` : "—");
@@ -160,9 +169,12 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
                         </span>
                       }
                       meta={
-                        <Button variant="ghost" size="sm" icon={RotateCcw} aria-label={n.restoreLabel(when(entry.createdAt))} onClick={() => setRestoring(entry)}>
-                          {n.restore}
-                        </Button>
+                        <span className={styles.historyActions}>
+                          <IconButton label={n.readLabel(when(entry.createdAt))} icon={FileText} size="sm" disabled={reading !== null} onClick={() => void read(entry)} />
+                          <Button variant="ghost" size="sm" icon={RotateCcw} aria-label={n.restoreLabel(when(entry.createdAt))} onClick={() => setRestoring(entry)}>
+                            {n.restore}
+                          </Button>
+                        </span>
                       }
                     />
                   </li>
@@ -178,11 +190,12 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
         open={restoring !== null}
         onClose={() => setRestoring(null)}
         role="alertdialog"
+        dismissible={!busy}
         title={n.restoreTitle}
         description={restoring ? `${entryTitle(restoring)} · ${when(restoring.createdAt)}. ${n.restoreBody}` : n.restoreBody}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setRestoring(null)}>
+            <Button variant="ghost" disabled={busy} onClick={() => setRestoring(null)}>
               {t.common.cancel}
             </Button>
             <Button variant="primary" loading={busy} onClick={() => void restore()}>

@@ -25,7 +25,7 @@ from typing import Callable
 from . import providers
 from .providers import (ProviderError, ProviderCancelledError, ProviderQuotaError,
                         ProviderTransportError, ProviderAuthenticationError, ProviderSuspendedError, ProviderTimeoutError,
-                        ProviderRequest, ProviderResponse, RequestedModel, _agy_schema, _context,
+                        ProviderRequest, ProviderResponse, RequestedModel, _agy_schema, _check_worker_cancelled, _context,
                         _decode_agy, _normalize_transport_notes, _prompt, _quota_error,
                         _save_attempt, _stage_agy_context, _stage_agy_writer,
                         agy_writer_environment, notes_schema,
@@ -249,10 +249,8 @@ def native_error_message(step: dict) -> str:
 def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | None], *, cwd: str, env: dict,
                 total_seconds: float = TOTAL_SECONDS, first_seconds: float = FIRST_TURN_SECONDS,
                 next_seconds: float = NEXT_TURN_SECONDS, on_event: Callable[[dict], None] | None = None,
-                abort_errors: bool = False, log_file: Path | None = None,
-                stream_recovery: bool = False) -> subprocess.CompletedProcess:
+                abort_errors: bool = False, log_file: Path | None = None) -> subprocess.CompletedProcess:
     """One process/conversation; separate stderr, bounded turns, group cleanup."""
-    from .review_dispatch import cancel_event
     outputs = [bytearray(), bytearray()]
     job = WindowsJob() if os.name == "nt" else None
     options = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env)
@@ -270,7 +268,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
         previous = signal.signal(signal.SIGTERM, interrupted)
     started = turn_started = time.monotonic(); turn_limit = first_seconds
     pending = b''; finished = False; nudged = False; useful = set(); read_requests = set(); sleep = SleepMonitor()
-    log_position = 0; failure_tail = ''; transport_steps = set(); error_steps = set()
+    log_position = 0; error_steps = set()
 
     def signal_group(signum):
         if job:
@@ -288,31 +286,19 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                     pass
 
     def provider_failure(message):
-        nonlocal failure_tail
         # Native telemetry is independent of the generation transport. Keep its
         # diagnostics in the logs without cancelling an otherwise active task.
         message = '\n'.join(line for line in message.splitlines()
                             if not re.search(r'Post "https://play\.googleapis\.com/log(?:[?/"]|$)', line))
         if not message.strip():
             return
-        failure_tail=(failure_tail+message)[-4096:]
-        if stream_recovery and re.search(r'stream idle timeout|The stream was interrupted',message,re.I) and not re.search(r'output token limit|response was cut off',message,re.I):
-            attempts=[int(n) for n in re.findall(r'attempt (\d+) failed',failure_tail,re.I)]
-            if max([len(transport_steps), *attempts],default=1)<=1:
-                if on_event is not None:
-                    on_event({'event':'transport_recovery','kind':'stream_interruption','maximum_internal_retries':1})
-                return
         if abort_errors and re.search(r'output token limit|response was cut off|stream reading error|unexpected EOF|stream idle timeout|The stream was interrupted|Unclassified native provider error|attempt \d+ failed.*retrying', message, re.I):
             raise ProviderError('Provider interrupted or truncated this unit; no internal restart permitted: ' + message[:500])
-    def check_cancelled():
-        cancellation = cancel_event.get()
-        if cancellation is not None and cancellation.is_set():
-            raise ProviderCancelledError('Review stopped after another blocking packet')
 
     def send(text):
         if job:
             write_windows_pipe(process.stdin, _wire(text), command=command,
-                               deadline=started + total_seconds, check_cancelled=check_cancelled)
+                               deadline=started + total_seconds, check_cancelled=_check_worker_cancelled)
         else:
             process.stdin.write(_wire(text))
             process.stdin.flush()
@@ -320,7 +306,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
     try:
         send(prompt)
         while pipes.active:
-            check_cancelled()
+            _check_worker_cancelled()
             now = time.monotonic()
             if abort_errors and log_file is not None and log_file.is_file():
                 with log_file.open(encoding="utf-8", errors="replace") as native_log:
@@ -356,7 +342,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                 pending += data
                 while b'\n' in pending:
                     line, pending = pending.split(b'\n',1)
-                    if not line.strip(): continue
+                    if not line.lstrip().startswith(b'{'): continue  # A notice for a person, not an event.
                     try: event = json.loads(line)
                     except (ValueError, UnicodeError) as error: raise ProviderError('Invalid Agy streaming event') from error
                     if on_event is not None: on_event(event)
@@ -365,10 +351,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                         identity = (step.get('conversation_id'), step.get('step_index'))
                         if identity not in error_steps:
                             error_steps.add(identity)
-                            diagnostic = native_error_message(step)
-                            if 'The stream was interrupted' in diagnostic:
-                                transport_steps.add(identity)
-                            provider_failure(diagnostic)
+                            provider_failure(native_error_message(step))
                     if event.get('event') == 'error' or step.get('step_type') == 'error':
                         provider_failure(json.dumps(event))
                     progress = (step.get('step_index'), step.get('step_type'))

@@ -36,7 +36,8 @@ def test_the_steps_can_be_done_in_any_order(tmp_path, monkeypatch, order):
         plan, run = (student.call(method, course=COURSE, lessons='3') for method in ('notes.plan', 'notes.run'))
         assert not run.word and plain(run.message) and (plan.status == 'NEEDS_PREPARATION' or plain(plan.error)), (step, plan, run)
         if 'agent' in order[order.index(step):]:
-            assert plan.detail['code'] == 'AGENT_NOT_CHOSEN', plan
+            course_first = 'course' in order[order.index(step):]
+            assert plan.detail['code'] == ('COURSE_NOT_FOUND' if course_first else 'AGENT_NOT_CHOSEN'), plan
         STEPS[step](student)
     row = next(row for row in student.library()['lessons'] if row['title'] == 'Lezione 3')
     assert not student.edit_lesson(row['id'], course=COURSE, number=3).error

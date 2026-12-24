@@ -20,6 +20,7 @@ export const library = {
   dropOverlayBody: "Files are copied into your MyNotes folder.",
   empty: "No recordings yet.",
   emptyBody: "Lessons appear here once they're recorded or imported.",
+  noCoursesBody: "Add your first course: recordings and notes are kept by course.",
   noResults: "Nothing matches.",
   noResultsBody: "Try another word, or clear the filters.",
   clearFilters: "Clear filters",
@@ -90,6 +91,8 @@ export const library = {
       empty: "It's empty. Wait for the download to end, or choose another copy.",
       silent: "It has no audio in it.",
     },
+    /** Any other reason, which the engine gives in Italian only. */
+    refusedOther: "MyNotes can't use this file. Check that it plays, then try again.",
     goesTo: (name: string) => `Destination for ${name}`,
     targetNone: "Needs a course",
     targetLesson: (lesson: string) => `${lesson} (no audio)`,

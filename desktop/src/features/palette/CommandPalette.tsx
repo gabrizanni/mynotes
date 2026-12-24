@@ -6,7 +6,9 @@ import { Icon, useNativeDialog } from "../../components";
 import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
 import { useI18n } from "../../i18n";
+import { liveRecording } from "../../rpc/recorder";
 import { useActions, useAppState } from "../../state";
+import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { UndoUpdate } from "../courses/UndoUpdate";
 import { useCourseList } from "../courses/useCourseList";
@@ -38,7 +40,8 @@ export function CommandPalette() {
   const actions = useActions();
   const why = useWhy();
   const courses = useCourseList();
-  const recording = useAppState((state) => state.capture.dashboard?.running === true && state.capture.dashboard.runtime.recording === true);
+  const stopRecording = useStopRecording();
+  const recording = useAppState((state) => liveRecording(state.capture.dashboard) !== null);
   const theme = useAppState((state) => state.ui.theme);
   const assistantOpen = useAppState((state) => state.ui.assistantOpen);
 
@@ -104,6 +107,12 @@ export function CommandPalette() {
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
   const current = Math.min(active, Math.max(0, results.length - 1));
 
+  // The arrows go past what the list shows: the chosen command is brought into view.
+  const activeId = open && results.length > 0 ? optionId(current) : null;
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
+
   const run = (action: PaletteAction) => {
     switch (action.kind) {
       case "pickUndo":
@@ -130,7 +139,7 @@ export function CommandPalette() {
       }
       case "stop":
         setOpen(false);
-        void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: why(result, t.nav.stopFailed), tone: "danger" }));
+        void stopRecording();
         return;
       case "import":
         setOpen(false);

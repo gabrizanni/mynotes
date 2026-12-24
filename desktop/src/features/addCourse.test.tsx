@@ -89,7 +89,7 @@ describe("Add course", () => {
     await page.user.selectOptions(within(dialog).getByRole("combobox", { name: "Lecture language" }), "Italian");
     await page.user.click(within(dialog).getByRole("button", { name: "Add course" }));
     await waitFor(() => expect(page.route()).toMatchObject({ name: "course", tab: "lessons" }));
-    expect(page.writes()).toEqual([["course.add", { name: "Econometrics", notesLanguage: "en", settings: { languages: { lesson: "it", notes: "en" } } }]]);
+    expect(page.writes()).toEqual([["course.add", { name: "Econometrics", notesLanguage: "en", settings: { languages: { lesson: "it", notes: "en" }, style: { recap_language: "same_as_notes" } } }]]);
     const courses = await page.all();
     expect(courses.slice(0, -1)).toEqual(page.before);
     expect(courses.at(-1)).toMatchObject({ name: "Econometrics", code: (page.route() as { code: string }).code });

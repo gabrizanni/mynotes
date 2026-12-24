@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import type { WordRestore } from "../../rpc";
 import { useActions } from "../../state";
 import { useOpenFile } from "../lesson/useOpenFile";
+import { useWhy } from "../useWhy";
 
 export interface RestoreWordProps {
   open: boolean;
@@ -18,6 +19,7 @@ export function RestoreWord({ open, onClose, code }: RestoreWordProps) {
   const { t, lang } = useI18n();
   const r = t.courses.restoreWord;
   const actions = useActions();
+  const why = useWhy();
   const { openWord } = useOpenFile();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -36,7 +38,7 @@ export function RestoreWord({ open, onClose, code }: RestoreWordProps) {
     setBusy(false);
     // The engine says which copy, what it added and what is not there any more, in Italian.
     if (result.ok) setDone(result.value);
-    else setFailed(lang === "it" && result.error ? result.error : r.failed);
+    else setFailed((lang === "it" && result.error) || why(result, r.failed));
   };
   const missing = done?.not_restored?.length ?? 0;
   const words = done && ((lang === "it" && done.message) || `${done.status === "ALREADY_THERE" ? r.alreadyThere : done.status === "REBUILT" ? r.rebuilt : r.restored}${missing > 0 ? ` ${r.notAll(missing)}` : ""}`);

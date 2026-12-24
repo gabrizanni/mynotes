@@ -4,15 +4,11 @@ A calm, button-driven window for MyNotes: record lectures, transcribe them on th
 grow one Word handout per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
 (strict) UI, plain CSS with design tokens. English and Italian.
 
-> Status: every screen is built: Today, Calendar, Courses and course pages, Library, Activity,
-> the lesson page with its player and transcript, Settings, the first-run onboarding, the
-> assistant panel and the recording capsule. Inside the app they talk to the real
-> `mynotes serve --stdio`; in a browser they run against the fixture mock. Proved on Linux:
-> `--self-check`, the contract tests against the real server and the mocked e2e flows. The CI
-> real-app smoke under Xvfb passed once with a blank screenshot; it now fails unless text is
-> visible and prints what the page showed, and that version has not run yet. Not proved: the
-> window on macOS and Windows (CI builds their bundles, nobody has run them), and everything
-> listed as Windows-only below. The app identifier `io.github.gabrizanni.mynotes.desktop` is
+> Status: this is the app of MyNotes 0.5.0. On the Mac it is the only one, delivered in the DMG that
+> `scripts/build_dmg.py` makes with the whole engine inside. Inside the app the screens talk to the
+> real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it is built
+> from source. On Windows CI builds the bundle and nobody has used it yet: what needs Windows itself
+> is listed under "Proved where". The identifier `io.github.gabrizanni.mynotes.desktop` is
 > provisional, awaiting the maintainer's approval.
 
 Product and UX spec: [`docs/UX-SPEC.md`](docs/UX-SPEC.md).
@@ -54,7 +50,8 @@ CLIs and `uv` are found when the app is launched from a dock or launcher). It lo
 A variable that points nowhere is an error, never a silent fallback. The backend resolves its
 workspace as the CLI does (`MYNOTES_WORKSPACE`, then the default). Without a runtime the supervisor
 reports `failed` with code `NOT_INSTALLED` (`backend://status`, `src/rpc/native.ts`): the cue for
-the onboarding to run setup (`src/rpc/setup.ts`).
+the onboarding to run setup (`src/rpc/setup.ts`). An installed MyNotes older than the one the app
+carries gives `ENGINE_OUTDATED`: the window names both versions and offers the update.
 
 `npm run tauri dev` opens the real window against `MYNOTES_DESKTOP_REPO=/path/to/checkout`.
 
@@ -98,6 +95,10 @@ replaced by `/tmp/mynotes-contract`, to `tests/fixtures/rpc-real/`. They do not 
 run), which an empty fixture workspace cannot produce.
 
 ### Build the installers
+
+The package for students on a Mac is made by `uv run python scripts/build_dmg.py`, from the root of
+the repository: it puts the engine inside the app. The bundles below have the app alone, so they
+need a MyNotes that is already installed or `MYNOTES_DESKTOP_PAYLOAD`.
 
 ```sh
 npm run tauri build -- --bundles deb        # or appimage; Linux
@@ -193,7 +194,8 @@ Windows job object kills the server's tree with the app but allows breakaway, wh
 `events.rs` turns notifications into Tauri events, tray and capsule state, the folders
 `open_path` and `audio_source` accept, and the notes-ready notification. `actions.rs` routes
 tray items, second launches and the global shortcut to the main window and recreates it when
-it was closed. `installer.rs` runs `setup_runtime.py` and streams its progress; `setup_run`
+it was closed. `installer.rs` runs the setup of the payload (`start_setup.sh` on the Mac, `setup_runtime.py` with
+the system Python on Linux) and streams its progress; `setup_run`
 starts it on a blocking worker, never on the main thread. The webview gets no opener, shell
 or filesystem permission; `open_path`/`reveal_path`/`audio_source` validate paths in Rust
 first (`paths.rs`), `open_external`/`open_system_settings` check their target

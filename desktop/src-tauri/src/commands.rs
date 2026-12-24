@@ -227,6 +227,13 @@ pub fn open_external(url: String) -> Result<(), CommandError> {
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
 }
 
+/// The language of the window, for the tray menu and the notifications.
+#[tauri::command]
+pub fn ui_language(app: AppHandle, lang: String) {
+    crate::words::set_language(&lang);
+    crate::tray::relabel(&app);
+}
+
 /// Open the system's microphone or sound settings ([`external::settings_target`]).
 #[tauri::command]
 pub fn open_system_settings(pane: String) -> Result<(), CommandError> {
@@ -239,7 +246,9 @@ pub fn open_system_settings(pane: String) -> Result<(), CommandError> {
         external::SettingsTarget::Url(url) => tauri_plugin_opener::open_url(url, None::<&str>)
             .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the settings: {error}"))),
         external::SettingsTarget::Program { program, args } => {
-            let mut child = std::process::Command::new(program)
+            let mut command = std::process::Command::new(program);
+            crate::backend::locate::outside_bundle(&mut command);
+            let mut child = command
                 .args(args)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())

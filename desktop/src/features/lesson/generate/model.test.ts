@@ -99,6 +99,18 @@ describe("outcome mapping", () => {
     expect(STOP_CODES).toContain(code);
   });
 
+  it.each([
+    ["PAUSED_QUOTA", { kind: "quota", fix: "resume", status: "PAUSED_QUOTA" }],
+    ["PAUSED_AUTH", { kind: "signIn", fix: "signIn", others: ["resume"] }],
+    ["PAUSED_NETWORK", { kind: "offline", fix: "resume" }],
+    ["PAUSED_SLEEP", { kind: "slept", fix: "resume" }],
+    ["TIMED_OUT", { kind: "timeout", fix: "resume" }],
+    ["INTERRUPTED", { kind: "interrupted", fix: "resume" }],
+    ["FAILED", { kind: "needsReview", fix: "resume" }],
+  ])("keeps the reason of a run stopped before an update (%s)", (status, outcome) => {
+    expect(outcomeOf(ended("FAILED", { status, batch_id: "b1", message: "Batch paused: provider limit" }))).toMatchObject({ ...outcome, cost: "unsaid" });
+  });
+
   it("never calls ready the notes that stop before the end, and writes only those again", () => {
     const row = (lecture: string, change = {}) => ({ lecture_id: lecture, code: "lesson_incomplete", reason: "Si fermano al minuto 9 di 80.", next: "regenerate", cost: "one_request", ...change });
     const run = (data: Record<string, unknown>) => ended("COMPLETED", { requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], batch_id: "b1", ...data });
@@ -118,7 +130,7 @@ describe("outcome mapping", () => {
   });
 
   it("works nothing out when the engine gives no reason, and going on asks first", () => {
-    for (const status of ["PAUSED_QUOTA", "FAILED", "SOMETHING_NEW"]) {
+    for (const status of ["FAILED", "SOMETHING_NEW"]) {
       const outcome = outcomeOf(ended("FAILED", { batch_id: "b1", status, problem: { kind: "ProviderQuotaError" } }));
       expect(outcome).toMatchObject({ kind: "needsReview", fix: "resume", cost: "unsaid", message: null });
       expect(outcome && mayCost(outcome)).toBe(true);
@@ -168,9 +180,13 @@ describe("the words of an end", () => {
     expect(outcomeWords(catalogs.en, "en", outcome, who)).toEqual({ headline: "Codex's usage limit is reached.", detail: "Resuming costs nothing: the notes are already written." });
   });
 
-  it("fall back on the engine's for a cause nobody knows", () => {
+  it("for a cause nobody knows are the engine's in Italian only, and in English the ones of its code", () => {
     const unknown = outcomeOf(stoppedBy("meteor", "resume", "free", "È caduto un meteorite.")) as Outcome;
-    expect(outcomeWords(catalogs.en, "en", unknown, who).headline).toBe("È caduto un meteorite.");
+    expect(outcomeWords(catalogs.it, "it", unknown, who).headline).toBe("È caduto un meteorite.");
+    expect(outcomeWords(catalogs.en, "en", unknown, who).headline).toBe("This needs a closer look. Your work is saved.");
+    const refused = (change: Record<string, unknown> = {}) => outcomeWords(catalogs.en, "en", outcomeOf(ended("FAILED", null, { error: { code: -32001, message: "Il disco è pieno.", data: { code: "DISK_FULL" } }, ...change })) as Outcome, who).headline;
+    expect(refused()).toMatch(/^The disk is full/);
+    expect(refused({ lastProgress: { stage: "GENERATING", batch_id: "b1" } })).toMatch(/^The disk is full/);
   });
 
   it("differ for every cause", () => {
@@ -269,6 +285,12 @@ describe("three lessons asked for together", () => {
     const job = stoppedAt(1, {}, { publication: { status: "AWAITING_APPROVAL", candidate: "/srv/c.docx" } });
     expect(outcomeOf(job)).toMatchObject({ others: ["openPreview"], place: { written: [5], toApprove: true } });
     expect(latestNotesJob([job], "STAT-L05")?.jobId).toBe("j1");
+  });
+
+  it("is about all of them also when it was resumed for the last one", () => {
+    // The engine names the last job in `requested_lectures`, and every lesson in `lectures`.
+    const done = ended("COMPLETED", { status: "COMPLETED", batch_id: "b7", requested_lectures: ["STAT-L07"], lectures: all }, { params: { course: "STAT", lessons: "7", resume: "b7" } });
+    expect(writtenBy(done)).toEqual(all);
   });
 
   it("goes on without a lesson that has no text yet, and says so among the points", () => {

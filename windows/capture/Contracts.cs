@@ -16,7 +16,7 @@ internal sealed record Lesson(
     string Id, string SourceID, string? CourseCode, int? LessonNumber, DateTimeOffset StartsAt,
     DateTimeOffset EndsAt, DateTimeOffset RecordAt, DateTimeOffset StopAt, string Timezone,
     string Title, string Eligibility, string Reason, string? RecordingID = null,
-    string? TranscriptionLanguage = null)
+    string? TranscriptionLanguage = null, bool? UniqueName = null)
 {
     private static readonly Regex ShortTitle = new(@"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$");
     private static readonly Regex Course = new(@"^[A-Z0-9]+$");
@@ -26,6 +26,9 @@ internal sealed record Lesson(
     {
         get
         {
+            // Set by the engine when several recordings would share the short title's name.
+            if (UniqueName == true && RecordingID is not null)
+                return LegacyStem;
             var match = ShortTitle.Match(Title.Trim());
             if (match.Success && int.TryParse(match.Groups[2].Value, out var number)
                 && number is >= 1 and <= 999 && (LessonNumber is null || LessonNumber == number))
@@ -82,7 +85,8 @@ internal sealed record CaptureSession(
     int SchemaVersion, string Id, Lesson Event, string Directory, DateTimeOffset ActualStart,
     DateTimeOffset? ActualStop, string Status, bool Partial, string Reason, string[] Segments,
     string? OutputPath, string DestinationDirectory, double? DurationSeconds, string? RequestID,
-    bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null);
+    bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null,
+    bool Stopped = false); // By the student: only the student starts it again.
 
 internal sealed record RequestPayload(Lesson? Event, string? SessionID);
 internal sealed record ControlRequest(
@@ -141,7 +145,9 @@ internal static class CaptureLease
         try
         {
             // Uses the same first-byte range as MyNotes' Python LockFileEx wrapper.
-            stream.Lock(0, 1);
+            // .NET has no range locks on macOS, where only the tests run.
+            if (!OperatingSystem.IsMacOS())
+                stream.Lock(0, 1);
             return stream;
         }
         catch

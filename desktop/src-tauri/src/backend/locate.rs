@@ -213,6 +213,7 @@ fn needed_instead(installed: &str, bundled: Option<&str>) -> Option<String> {
 }
 
 /// The version of the `mynotes` package installed next to `python`, from its `dist-info` folder.
+/// The newest one: the Windows installer writes over an older install, whose folder can still be there.
 fn installed_engine(python: &Path) -> Option<String> {
     let folder = python.parent()?;
     let unix = std::fs::read_dir(folder.parent()?.join("lib"))
@@ -224,10 +225,20 @@ fn installed_engine(python: &Path) -> Option<String> {
         .filter_map(|packages| std::fs::read_dir(packages).ok())
         .flatten()
         .flatten()
-        .find_map(|entry| {
+        .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             name.strip_prefix("mynotes-")?.strip_suffix(".dist-info").map(str::to_owned)
         })
+        .max_by_key(|version| numbers(version))
+}
+
+/// `python` below `current` as the version `current` points to now. Jobs outlive the app, and an
+/// update moves `current` under them: a Python that kept that name would load the rest of itself
+/// from the new version.
+fn behind_current(python: PathBuf) -> PathBuf {
+    let link = python.ancestors().nth(3);
+    let version = link.and_then(|link| Some(link.parent()?.join(std::fs::read_link(link).ok()?)));
+    version.map(|version| version.join("venv/bin/python")).filter(|own| own.exists()).unwrap_or(python)
 }
 
 /// First executable called `name` in a `PATH` value (`name.exe` too on Windows).
@@ -288,7 +299,9 @@ pub fn login_shell_path(timeout: Duration) -> Option<String> {
 
     let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| OsString::from("/bin/sh"));
     let script = format!("printf '\\n{PATH_MARKER}%s\\n' \"$PATH\"");
-    let mut child = Command::new(&shell)
+    let mut command = Command::new(&shell);
+    outside_bundle(&mut command);
+    let mut child = command
         .args(["-l", "-i", "-c", &script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -324,6 +337,32 @@ pub fn backend_path() -> Option<OsString> {
     merge_path(login.as_deref(), inherited.as_deref())
 }
 
+/// Take out of `command` what an AppImage adds for its own window (`LD_LIBRARY_PATH`, `PYTHONPATH`,
+/// `GIO_MODULE_DIR`…): with those, Python, the student's agent and LibreOffice may not start.
+pub fn outside_bundle(command: &mut std::process::Command) {
+    let Some(bundle) = non_empty_env("APPDIR") else { return };
+    let vars =
+        std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+    for (name, value) in without_bundle(&bundle, vars) {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
+
+/// The variables that name the bundle, without it; `None` when nothing else is left in them.
+fn without_bundle(bundle: &Path, vars: impl Iterator<Item = (String, String)>) -> Vec<(String, Option<String>)> {
+    let own = |part: &&str| !part.is_empty() && !Path::new(part).starts_with(bundle);
+    vars.filter(|(name, value)| name == "ARGV0" || value.split(':').any(|part| Path::new(part).starts_with(bundle)))
+        .map(|(name, value)| {
+            let rest = value.split(':').filter(own).collect::<Vec<_>>().join(":");
+            let kept = (name != "ARGV0" && !rest.is_empty()).then_some(rest);
+            (name, kept)
+        })
+        .collect()
+}
+
 fn non_empty_env(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from)
 }
@@ -335,7 +374,7 @@ pub fn locate_from_environment(path: Option<&OsStr>) -> Result<PythonCommand, Lo
     let exists = |candidate: &Path| candidate.exists();
     let (env_python, dev_repo) = (non_empty_env(PYTHON_ENV), non_empty_env(REPO_ENV));
     let chosen = env_python.is_some() || dev_repo.is_some();
-    let command = locate_python(&LocateInput {
+    let mut command = locate_python(&LocateInput {
         platform: Platform::current(),
         env_python,
         dev_repo,
@@ -346,7 +385,8 @@ pub fn locate_from_environment(path: Option<&OsStr>) -> Result<PythonCommand, Lo
         local_app_data: non_empty_env("LOCALAPPDATA"),
         exists: &exists,
     })?;
-    if let (false, PythonCommand::Interpreter(python)) = (chosen, &command) {
+    if let (false, PythonCommand::Interpreter(python)) = (chosen, &mut command) {
+        *python = behind_current(std::mem::take(python));
         if let Some(installed) = installed_engine(python) {
             if let Some(needed) = needed_instead(&installed, BUNDLED_ENGINE.get().map(String::as_str)) {
                 return Err(LocateError::Outdated { installed, needed });
@@ -377,6 +417,34 @@ pub fn launch_from_environment() -> Result<Launch, LaunchError> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn what_an_appimage_adds_for_itself_does_not_reach_the_other_programs() {
+        let vars = [
+            ("APPDIR", "/tmp/.mount_MyNoteX1"),
+            ("APPIMAGE", "/home/student/MyNotes.AppImage"),
+            ("ARGV0", "./MyNotes.AppImage"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_MyNoteX1/usr/lib/:/tmp/.mount_MyNoteX1/lib/:"),
+            ("PYTHONHOME", "/tmp/.mount_MyNoteX1/usr/"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_MyNoteX1/usr/share:/usr/local/share:/usr/share"),
+            ("PATH", "/tmp/.mount_MyNoteX1/usr/bin:/usr/bin"),
+            ("HOME", "/home/student"),
+        ];
+        let vars = vars.iter().map(|(name, value)| (name.to_string(), value.to_string()));
+        let changed = without_bundle(Path::new("/tmp/.mount_MyNoteX1"), vars);
+        let changed: Vec<_> = changed.iter().map(|(name, value)| (name.as_str(), value.as_deref())).collect();
+        assert_eq!(
+            changed,
+            [
+                ("APPDIR", None),
+                ("ARGV0", None),
+                ("LD_LIBRARY_PATH", None),
+                ("PYTHONHOME", None),
+                ("XDG_DATA_DIRS", Some("/usr/local/share:/usr/share")),
+                ("PATH", Some("/usr/bin")),
+            ]
+        );
+    }
 
     fn input<'a>(platform: Platform, exists: &'a dyn Fn(&Path) -> bool) -> LocateInput<'a> {
         LocateInput {
@@ -570,7 +638,23 @@ mod tests {
             assert_eq!(installed_engine(&root.join(python)), None);
             std::fs::create_dir_all(root.join(packages).join("mynotes-0.4.1.dist-info")).unwrap();
             assert_eq!(installed_engine(&root.join(python)).as_deref(), Some("0.4.1"));
+            std::fs::create_dir_all(root.join(packages).join("mynotes-0.10.0.dist-info")).unwrap();
+            std::fs::create_dir_all(root.join(packages).join("mynotes-0.9.9.dist-info")).unwrap();
+            assert_eq!(installed_engine(&root.join(python)).as_deref(), Some("0.10.0"));
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_engine_keeps_its_own_version_when_an_update_moves_current() {
+        let app = std::env::temp_dir().join(format!("mynotes-desktop-current-{}", std::process::id()));
+        let own = app.join("versions/0.5.0/venv/bin/python");
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, "").unwrap();
+        std::os::unix::fs::symlink(app.join("versions/0.5.0"), app.join("current")).unwrap();
+        assert_eq!(behind_current(app.join("current/venv/bin/python")), own);
+        assert_eq!(behind_current(PathBuf::from("/usr/bin/python3")), PathBuf::from("/usr/bin/python3"));
+        std::fs::remove_dir_all(app).unwrap();
     }
 }

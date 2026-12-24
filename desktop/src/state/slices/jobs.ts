@@ -8,7 +8,7 @@ import { RpcCode, RpcError } from "../../rpc/errors";
 import { chainOf, finishedFields, isoTime, runJob, settleApprovals, startedJob, toJob } from "../../rpc/jobs";
 import { refusalOf } from "../../rpc/outcome";
 import { failed, idle, loading, ready, type Load } from "../load";
-import { attempt, fail, succeed, type ActionResult } from "../result";
+import { attempt, succeed, type ActionResult } from "../result";
 import type { SliceContext } from "../types";
 
 export interface StageTiming {
@@ -51,7 +51,8 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
       ctx.set({ load: ctx.get().order.length ? ctx.get().load : loading });
       try {
         const { jobs } = await ctx.rpc.call("job.list");
-        for (const record of jobs) upsert(toJob(record));
+        // The newest comes first in the list, and `upsert` puts each job before the others.
+        for (const record of [...jobs].reverse()) upsert(toJob(record));
         ctx.set({ load: ready });
       } catch (error) {
         ctx.set({ load: failed(error) });
@@ -112,9 +113,11 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         return succeed((await runJob(ctx.rpc, "course.restoreWord", { code: course })).data);
       } catch (error) {
         const said = refusalOf(error)?.message ?? (error instanceof RpcError && error.code === RpcCode.CliError ? error.message : "");
-        return fail(typeof said === "string" ? said : "");
+        return { ok: false, error: typeof said === "string" ? said : "", cause: error };
       }
     },
+    /** A saved copy of the Word as a file of its own, to read before choosing: the saved copy itself is never opened. */
+    copyWord: (backupId: string) => attempt(async () => (await ctx.rpc.call("notes.restore", { backupId, copy: true })).data),
     restoreWord: (course: string, backupId: string) =>
       attempt(async () => {
         const { data } = await ctx.rpc.call("notes.restore", { backupId });

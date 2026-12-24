@@ -1,25 +1,69 @@
-"""Portable deterministic helpers shared by later MyNotes workflows."""
+"""Small helpers for files, hashes and times, shared by the whole engine."""
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import os
 import re
 import tempfile
+import time
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 
 def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Return the content hash used to protect future migration artifacts."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(chunk_size):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+_digests: dict[str, tuple[tuple, str]] = {}
+
+
+def file_stamp(state: os.stat_result) -> tuple[int, ...]:
+    """Two equal ones are the same content: writing a file changes its times, and replacing it changes its identity."""
+    return state.st_mtime_ns, state.st_ctime_ns, state.st_dev, state.st_ino, state.st_size
+
+
+def settled(state: os.stat_result) -> bool:
+    """False for a file written just now: another write in the same instant could leave it the same stamp."""
+    return time.time_ns() - max(state.st_mtime_ns, state.st_ctime_ns) > 2_000_000_000
+
+
+def known_sha256(path: Path) -> str:
+    """`file_sha256`, read again only when the file changes. A plan compares the same sources once for each lesson."""
+    state = path.stat()
+    stamp, known = file_stamp(state), _digests.get(str(path))
+    if known and known[0] == stamp:
+        return known[1]
+    digest = file_sha256(path)
+    if settled(state) and file_stamp(path.stat()) == stamp:
+        _digests[str(path)] = stamp, digest
+    return digest
+
+
+WINDOWS = os.name == "nt"
+BUSY_SECONDS = 2.0
+
+
+def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+    """`os.replace`, also while something reads the target. Windows refuses that instant to another MyNotes process, an
+    antivirus or OneDrive: a moment later it works. A Word that is open stays refused, and that is what is told."""
+    until, real = time.monotonic() + BUSY_SECONDS, _real(Path(target))
+    if real.parent == Path(source).resolve().parent:
+        target = real
+    while True:
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if not WINDOWS or time.monotonic() >= until:
+                raise
+            time.sleep(0.05)
 
 
 def atomic_bytes_write(path: Path, content: bytes) -> None:
@@ -30,7 +74,7 @@ def atomic_bytes_write(path: Path, content: bytes) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        replace_file(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -43,16 +87,7 @@ def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> No
 
 def atomic_write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    atomic_bytes_write(path, content)
 
 
 def read_bytes(path: Path) -> bytes | None:
@@ -71,16 +106,26 @@ def give_name(temporary: Path, target: Path) -> None:
     except OSError:
         os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY))  # Takes the name only if it is free, even this instant.
         try:
-            os.replace(temporary, target)
+            replace_file(temporary, target)
         except BaseException:
             os.unlink(target)
             raise
 
 
+def _real(target: Path) -> Path:
+    """The file itself when `target` is a link to it: a Word kept elsewhere is updated where it is, and the link stays."""
+    real = target.resolve() if target.is_symlink() else target
+    return real if real.parent.is_dir() else target
+
+
 def temporary_beside(target: Path) -> Path:
-    """An empty hidden file next to `target`, for its next version. Under the lock of `target`, see `forget_temporaries`."""
+    """An empty hidden file next to `target`, for its next version, that the same people can read. Under the lock of `target`,
+    see `forget_temporaries`."""
+    target = _real(target)
     descriptor, name = tempfile.mkstemp(prefix=_own_prefix(target), suffix=target.suffix, dir=target.parent)
     os.close(descriptor)
+    with suppress(OSError):
+        os.chmod(name, target.stat().st_mode & 0o777 | 0o600)
     return Path(name)
 
 
@@ -90,6 +135,7 @@ def _own_prefix(target: Path) -> str:
 
 def forget_temporaries(target: Path) -> None:
     """Remove what a stopped process left while it wrote `target`. Whoever calls this holds the lock of `target`: nobody is writing it."""
+    target = _real(target)
     try:
         for path in target.parent.glob(f"{_own_prefix(target)}????????{target.suffix}"):
             path.unlink(missing_ok=True)
@@ -97,10 +143,24 @@ def forget_temporaries(target: Path) -> None:
         pass  # Only untidy: never a reason to stop.
 
 
+SHORT_HASH = 16  # Enough to name a file or a folder: what is inside says, or proves, the whole hash.
+
+
+def checkpoint_folder(job: Path, fingerprint: str) -> Path:
+    """Where a notes job keeps one request. Windows refuses a path over 260 characters, and a job holds hashes inside
+    hashes: a new folder has a short name, one from an earlier version keeps its long one."""
+    earlier = job / "generation-checkpoints" / fingerprint
+    return earlier if earlier.is_dir() else earlier.with_name(fingerprint[:SHORT_HASH])
+
+
+NOT_IN_A_NAME = r'[<>:"/\\|?*\x00-\x1f]'  # Windows and OneDrive refuse these; after a ":" Windows even hides what is written.
+DEVICE = re.compile(r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9])(\..*)?", re.IGNORECASE)  # For Windows no file or folder has these names.
+
+
 def set_aside(path: Path) -> Path:
     """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
     kept = path.with_name(f"{path.name}.damaged-{now_compact_utc()}")
-    os.replace(path, kept)
+    replace_file(path, kept)
     return kept
 
 

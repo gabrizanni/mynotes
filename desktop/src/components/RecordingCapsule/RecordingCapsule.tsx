@@ -11,6 +11,8 @@ export type CapsuleState =
   | { kind: "upcoming"; course: string; minutes: number }
   | { kind: "starting" }
   | { kind: "recording"; elapsed: string; title: string }
+  /** The microphone went away: the recorder tries again until the lesson ends. */
+  | { kind: "waiting"; title: string }
   | { kind: "saving" }
   | { kind: "saved"; duration: string }
   | { kind: "problem"; problem: "microphone" | "failed" };
@@ -31,6 +33,12 @@ export function RecordingCapsule({ state, expanded = false, onStop, onSkip, onTr
   let status: ReactNode;
   let details: ReactNode = null;
   let action: ReactNode = null;
+  const stop = (
+    <button type="button" className={cx(styles.action, styles.stop)} onClick={onStop}>
+      <span className={styles.stopGlyph} aria-hidden="true" />
+      {c.stop}
+    </button>
+  );
 
   switch (state.kind) {
     case "upcoming":
@@ -58,12 +66,17 @@ export function RecordingCapsule({ state, expanded = false, onStop, onSkip, onTr
         </span>
       );
       details = state.title;
-      action = (
-        <button type="button" className={cx(styles.action, styles.stop)} onClick={onStop}>
-          <span className={styles.stopGlyph} aria-hidden="true" />
-          {c.stop}
-        </button>
+      action = stop;
+      break;
+    case "waiting":
+      status = (
+        <span className={styles.status}>
+          <Icon icon={MicOff} size={16} className={styles.problem} />
+          {c.micWaiting}
+        </span>
       );
+      details = state.title;
+      action = stop;
       break;
     case "saving":
       status = (

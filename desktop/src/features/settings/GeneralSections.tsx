@@ -1,5 +1,5 @@
 import { CircleCheck, ClipboardCopy, FileCheck, FolderOpen, RotateCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { version } from "../../../package.json";
 import { UnsavedChanges } from "../../app/UnsavedChanges";
@@ -28,6 +28,10 @@ export function GeneralSection() {
   const theme = useAppState((state) => state.ui.theme);
   const recordings = useAppState((state) => state.capture.dashboard?.outputDirectory ?? state.library.library?.folder ?? null);
   const libraryFolder = useAppState((state) => state.library.library?.folder ?? null);
+
+  const reveal = async (path: string) => {
+    if (!(await revealPath(path))) actions.ui.toast({ message: t.settings.revealFailed, tone: "danger" });
+  };
 
   const setLang = (next: Lang) => {
     actions.ui.setLang(next);
@@ -79,7 +83,7 @@ export function GeneralSection() {
                 leading={<Icon icon={FolderOpen} size={16} />}
                 meta={
                   folder.path && canReveal() ? (
-                    <Button size="sm" variant="ghost" onClick={() => void revealPath(folder.path ?? "")}>
+                    <Button size="sm" variant="ghost" onClick={() => void reveal(folder.path ?? "")}>
                       {t.settings.recording.reveal}
                     </Button>
                   ) : undefined
@@ -107,7 +111,13 @@ export function ProfileSection() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => setText(saved), [saved]);
+  // Changed in another window while the student writes here: what they wrote stays.
+  const shown = useRef(saved);
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = saved;
+    setText((current) => (current.trim() === before.trim() ? saved : current));
+  }, [saved]);
 
   const save = async () => {
     if (!text.trim()) {
@@ -148,7 +158,8 @@ const FIX_ROUTES: Record<string, Route> = {
   installation: { name: "welcome", step: "language" },
   agent: { name: "settings", section: "assistant" },
   transcription: { name: "settings", section: "transcription" },
-  capture: { name: "settings", section: "recording" },
+  // The step that also plays the test back and asks: only that answer makes the recorder ready.
+  capture: { name: "welcome", step: "microphone" },
 };
 
 export function DiagnosticsSection() {
@@ -169,7 +180,7 @@ export function DiagnosticsSection() {
     setBusy("word");
     const result = await actions.settings.verifyWord();
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: d.verifyStarted, tone: "neutral" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
+    actions.ui.toast(result.ok ? { message: d.verifyDone, tone: "success" } : { message: why(result, d.verifyFailed), tone: "danger" });
   };
 
   const copy = async () => {

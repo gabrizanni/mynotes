@@ -62,6 +62,9 @@ export const onboarding = {
       DISK_FULL: "The disk is almost full. Free a few GB (the first time needs about 5), then choose Retry.",
       NO_PERMISSION: "This computer does not let MyNotes write to its folder. Check the folder's permissions, then choose Retry.",
       RECORDING: "A lesson is being recorded or saved. When it is done, choose Retry.",
+      ALREADY_RUNNING: "MyNotes is already being set up or updated. Wait a few minutes, then choose Retry.",
+      COMMAND_TAKEN:
+        "The \"mynotes\" command cannot go in the .local/bin folder of your Home folder: another program with that name is there, or the folder is locked. Rename that program or unlock the folder, then choose Retry.",
       INTERRUPTED: "Setup was interrupted. Choose Retry: it goes on from where it was.",
       DAMAGED: "This copy of MyNotes is incomplete. Download it again, then reopen it.",
       PAYLOAD_MISSING: "This copy of the app does not contain the parts of MyNotes. Download the latest version, then reopen it.",
@@ -364,6 +367,7 @@ export const onboarding = {
     change: "Change microphone",
     tryAgain: "Try again",
     listenFirst: "Play the test before you confirm.",
+    playFailed: "This test can't be played. Make another one.",
     denied: "Microphone is off for MyNotes Capture.",
     openPrivacy: "Open Privacy settings",
     failed: "The test didn't start. Try again.",

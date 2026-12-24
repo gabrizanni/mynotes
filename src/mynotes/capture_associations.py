@@ -30,7 +30,6 @@ def project_events(store, events):
 def association_candidates(recording, courses):
     """Rank local evidence for the agent; never treat a name score as identity."""
     import re
-    from difflib import SequenceMatcher
     def words(text):
         return set(re.findall(r'[a-z0-9]+', str(text).casefold()))
     title = str(recording.get('title', '')) + ' ' + Path(recording.get('original_path') or recording.get('path') or '').stem
@@ -286,7 +285,10 @@ def validated_transcript(workspace, recording):
     path=Path(recording.get('transcript_json') or asr_directory(workspace,recording)/'transcript.json')
     if not path.is_file():
         return None
-    saved=capture.read_json(path)
+    try:
+        saved=capture.read_json(path)
+    except ValueError:  # Cut by a computer that went off: the audio can be heard again.
+        return None
     if (saved.get('status')!='COMPLETED' or validate_transcript(saved,saved.get('audio_duration_seconds'))
         or saved.get('segments_sha256')!=segments_digest(saved.get('segments'))
         or saved.get('audio_sha256')!=file_sha256(Path(recording['path']))):

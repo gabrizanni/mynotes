@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { Banner, Button, Dialog } from "../../components";
-import { useT } from "../../i18n";
+import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import { useWhy } from "../useWhy";
@@ -17,7 +17,7 @@ export interface UndoUpdateProps {
 
 /** "Undo the last update": the same question, the same answer and the same reasons wherever it is asked. */
 export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const n = t.courses.notes;
   const actions = useActions();
   const why = useWhy();
@@ -43,7 +43,7 @@ export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) 
     setBusy(false);
     if (!result.ok) {
       const kind = wordRefusal(result.cause);
-      setRefused({ kind: kind ?? "unknown", words: why(result, kind ? n.refused[kind] : n.undoError) });
+      setRefused({ kind: kind ?? "unknown", words: lang !== "it" && kind ? n.refused[kind] : why(result, kind ? n.refused[kind] : n.undoError) });
       return;
     }
     actions.ui.toast({ message: result.value.output_exists === false ? n.undoneGone : n.undone, tone: "neutral" });
@@ -56,11 +56,12 @@ export function UndoUpdate({ open, onClose, code, onHistory }: UndoUpdateProps) 
       open={open}
       onClose={close}
       role="alertdialog"
+      dismissible={!busy}
       title={n.undoTitle}
       description={refusal ? undefined : `${n.undoBody(lastUpdate.length > 0 ? t.lesson.lessonsLabel(lastUpdate) : null)}${only ? ` ${n.undoOnly}` : ""}`}
       footer={
         <>
-          <Button variant="ghost" onClick={close}>
+          <Button variant="ghost" disabled={busy} onClick={close}>
             {refusal ? t.common.close : n.undoKeep}
           </Button>
           {(refusal === null || refusal === "unknown") && (

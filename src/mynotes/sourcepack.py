@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -12,10 +13,8 @@ from typing import Any, Iterable
 
 from .asr import SpeechEngine, speaker_role, transcribe_audio
 from .extraction import (
-    ExtractionError,
     NeedsConverter,
     UnreadableSource,
-    extract_material,
     linked_urls,
     source_descriptor,
     split_directives,
@@ -32,6 +31,7 @@ class SourcePackError(RuntimeError):
 
 
 SUPPORTED_MATERIALS = {".pdf", ".ppt", ".pptx", ".xlsx", ".docx", ".txt", ".md", ".ipynb"}
+OTHER_MATERIALS = {".key", ".pages", ".odp", ".odt", ".doc", ".rtf", ".gslides", ".gdoc"}  # The last two are only links to Google.
 NOTEBOOK_FORMATS = {".docx", ".txt", ".md"}
 EVIDENCE_ID_RE = re.compile(r"[TSHWK]\d{3,}")
 TERM_RE = re.compile(r"\b(?:[A-Z]{2,12}|[A-Z][A-Za-z0-9&./+-]{2,}|[A-Za-z]+-[A-Za-z-]+)\b")
@@ -52,6 +52,19 @@ def _configured_paths(value: str, *, recursive: bool = False) -> list[Path]:
         return [path]
     iterator = path.rglob("*") if recursive else path.iterdir()
     return [item for item in sorted(iterator) if item.is_file() and not item.name.startswith("~$")] if path.is_dir() else []
+
+
+def _opens(path: Path) -> bool:
+    """True for a file, and for a folder that this computer lets MyNotes look into."""
+    try:
+        return path.is_file() or os.scandir(path).close() is None
+    except OSError:
+        return False
+
+
+def _in_cloud(value: str) -> list[Path]:
+    """The files that older versions of macOS keep only in iCloud: a hidden «.Name.pdf.icloud» in place of «Name.pdf»."""
+    return [path.with_name(path.name[1:-len(".icloud")]) for path in sorted(Path(value).rglob(".*.icloud"))] if value and Path(value).is_dir() else []
 
 
 def _matches_lesson(path: Path, lesson_number: int) -> bool:
@@ -98,7 +111,8 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
         absent.append(Path(pinned))
     if absent is not None:
         absent += [Path(value) for value in (course["folders"]["materials"], course["folders"].get("personal_notes", "") if not pinned else "")
-                   if value and not Path(value).exists()]
+                   if value and not _opens(Path(value))]
+        absent += [path for path in _in_cloud(course["folders"]["materials"]) if _matches_lesson(path, lesson_number)]
     manifest = _manifest_paths(course, lesson_number, absent)
     if manifest is not None:
         materials, personal_notes = manifest
@@ -123,6 +137,16 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
     syllabus = Path(syllabus_value) if syllabus_value and Path(syllabus_value).is_file() else None
     unique = list(dict.fromkeys([*materials, *([syllabus] if syllabus else [])]))
     return unique, personal_notes
+
+
+def unread_materials(course: dict[str, Any], lesson_number: int) -> list[Path]:
+    """The files of this lesson in a format that MyNotes does not open, with no copy beside them in one that it does."""
+    folder = course["folders"]["materials"]
+    if str(lesson_number) in course.get("lesson_sources", {}) or not folder or not Path(folder).is_dir():
+        return []
+    files = [path for path in sorted(Path(folder).rglob("*")) if not path.name.startswith((".", "~$")) and _matches_lesson(path, lesson_number)]
+    read = {(path.parent, path.stem.casefold()) for path in files if path.suffix.casefold() in SUPPORTED_MATERIALS}
+    return [path for path in files if path.suffix.casefold() in OTHER_MATERIALS and (path.parent, path.stem.casefold()) not in read]
 
 
 def _glossary(course: dict[str, Any], chunks: list[dict[str, Any]], limit: int = 150) -> list[str]:
@@ -288,6 +312,8 @@ def _prior_hashes(path: Path) -> dict[str, str]:
 def _extract_prepared_source(workspace: Workspace, path: Path, **options):
     """Bind extracted content to the descriptor observed before extraction."""
     descriptor = source_descriptor(path)
+    if descriptor.get("unreadable"):
+        return [], [], descriptor
     try:
         chunks, visuals = extract_cached(path, workspace.state_dir / "extraction-cache", **options)
     except UnreadableSource as error:  # The lesson is written without it, and says so: see notes_sources.file_warnings.
@@ -380,7 +406,7 @@ def _build_source_pack_locked(
                     if not row['hidden'] and lecture_key(row) == lecture_id), None)
         chosen_text = selected_transcript(workspace, row) if row else None
         if row and row.get('preferred_transcript') and chosen_text is None:
-            raise SourcePackError('Il TXT scelto per gli appunti non è disponibile')
+            raise SourcePackError('La trascrizione scelta per questi appunti non c’è più: apri la lezione e scegline un’altra.')
         if chosen_text and audio is None:
             matches = [chosen_text]
         from .audio_sources import policy
@@ -390,7 +416,7 @@ def _build_source_pack_locked(
         if len(preferred) == 1 and not chosen_text:
             matches = [t for t in matches if t.get('recording_id') == preferred[0]['id']]
         if len(matches) > 1:
-            raise SourcePackError('Più trascrizioni per questa lezione: seleziona il TXT da usare')
+            raise SourcePackError('Questa lezione ha più di una trascrizione: aprila e scegli quale usare.')
         if matches:
             transcript_path = Path(matches[0]['path'])
             recording = audio_records(workspace).get(matches[0].get('recording_id'))
@@ -546,13 +572,11 @@ def _build_source_pack_locked(
 
 
 
-def transcription_course_context(workspace: Workspace, lecture_id: str, *, course=None, materials=None) -> dict:
+def transcription_course_context(workspace: Workspace, lecture_id: str) -> dict:
     """Shared text-only glossary; never render images merely to launch ASR."""
     code, number = parse_lecture_id(lecture_id)
-    if course is None:
-        course = course_for(workspace.configuration_store().load(), code)
-    if materials is None:
-        materials, _ = discover_materials(course, number)
+    course = course_for(workspace.configuration_store().load(), code)
+    materials, _ = discover_materials(course, number)
     chunks = []
     for path in dict.fromkeys(materials):
         if Path(path).suffix.casefold() == ".ppt":

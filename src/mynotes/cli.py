@@ -20,6 +20,7 @@ from .configuration import (
     configured_directories,
     course_template,
     effective_style,
+    check_new_code,
     merge_course,
     merge_group_answers,
     normalize_style_profile,
@@ -495,6 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
     word_history.add_argument("--workspace", help="private workspace path")
     restore_word = subparsers.add_parser("restore", help="restore one exact cumulative-Word backup")
     restore_word.add_argument("backup_id", help="backup id shown by mynotes history")
+    restore_word.add_argument("--copy", action="store_true", help="only make a separate copy to read, and leave the course Word alone")
     restore_word.add_argument("--workspace", help="private workspace path")
     recover = subparsers.add_parser("recover", help="classify interrupted Word publication transactions safely")
     recover.add_argument("--workspace", help="private workspace path")
@@ -671,6 +673,7 @@ def _course(arguments: argparse.Namespace) -> int:
     edited = {}
     def edit(current):
         if arguments.course_command == "add":
+            check_new_code(str(course.get("code", "")).strip().upper())
             current["courses"].append(course)
         else:
             code = arguments.code.upper()
@@ -938,15 +941,14 @@ def _lesson_numbers(value: str) -> list[int]:
             raise WorkflowError("Scrivi i numeri delle lezioni così: 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
         if not 1 <= start <= end <= 99:  # The same limit as batch.plan_batch.
-            raise WorkflowError("MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: "
-                                "trascrizione e file restano dove sono.")
+            raise WorkflowError(refusals.TOO_HIGH)
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 
 
 def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: bool) -> list[dict[str, Any]]:
     """Preserve explicitly selected sources when refreshing changed packs."""
-    from .utils import file_sha256
+    from .extraction import fingerprint
     configuration = workspace.configuration_store().load()
     pending: list[dict[str, Any]] = []
     inventory = None
@@ -954,7 +956,7 @@ def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: 
         path = workspace.runs_dir / lecture / "source_pack.json"
         prior = _load_json(str(path)) if path.exists() else None
         changed = not prior or any(
-            not Path(source["path"]).is_file() or file_sha256(Path(source["path"])) != source["sha256"]
+            not Path(source["path"]).is_file() or fingerprint(Path(source["path"])) != source["sha256"]
             for source in prior.get("sources", [])
         )
         missing_slide_evidence = bool(prior and any(
@@ -1000,7 +1002,7 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
     elif saved:
         numbers = [int(lecture.rsplit("-L", 1)[1]) for lecture in saved["lectures"]]
     else:
-        raise WorkflowError("Supply --lessons or --resume BATCH_ID")
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     lectures = [f"{arguments.course.upper()}-L{number:02d}" for number in numbers]
     if arguments.stop_after is not None and arguments.stop_after not in numbers:
         raise WorkflowError('--stop-after must be one of the selected lessons')
@@ -1064,7 +1066,7 @@ def _reviewed_notes(arguments, workspace, numbers, options):
     from .notes_run import run_notes
     numbers = numbers or [int(l.rsplit('-L', 1)[1]) for l in (load_batch_manifest(workspace, arguments.resume)['lectures'] if arguments.resume else ())]
     if not numbers:
-        raise WorkflowError('Supply --lessons or --resume BATCH_ID')
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     selection = _load_json(arguments.selection) if arguments.selection else None
     pending, scope = notes_sources.request(workspace, arguments.course, numbers, instructions=arguments.instructions, regenerate=arguments.regenerate,
         resume=arguments.resume, selection=selection, contiguous=arguments.contiguous_transcripts, plan_only=arguments.plan_only)
@@ -1308,8 +1310,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(publication_history(_workspace(arguments), arguments.course), ensure_ascii=False, indent=2))
             return 0
         if arguments.command == "restore":
-            from .publication import restore_backup
-            print(json.dumps(restore_backup(_workspace(arguments), arguments.backup_id), ensure_ascii=False, sort_keys=True))
+            from .publication import copy_backup, restore_backup
+            print(json.dumps((copy_backup if arguments.copy else restore_backup)(_workspace(arguments), arguments.backup_id), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "recover":
             from .publication import recover_publications

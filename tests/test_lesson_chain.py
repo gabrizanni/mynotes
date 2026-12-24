@@ -6,11 +6,12 @@ engine and the Word files are the real ones; the agent is tests/student_agent.py
 import json
 import os
 from pathlib import Path
+import subprocess
 
 from docx import Document
 import pytest
 
-from mynotes import batch, batch_documents, course_update, generation_budget, notes_chain, notes_sources, publication
+from mynotes import batch, batch_documents, course_update, generation_budget, lesson_registry, notes_chain, notes_sources, providers, publication
 from mynotes.batch_recovery import batch_status
 from mynotes.course_restore import restore_course_word
 from mynotes.note_files import handout_path
@@ -18,7 +19,8 @@ from mynotes.refusals import told
 from mynotes.utils import atomic_json_write
 from mynotes.workflow import WorkflowError
 from serve_helpers import Client
-from student_helpers import plain
+from student_helpers import Student, plain, section
+from test_paid_answer_survives import reword
 from test_stops_and_resumes import DONE, Desk, kill, left_running, seen, stop_after_the_answer
 from test_students_words_survive import new_computer
 from test_words_for_students import JARGON
@@ -285,8 +287,7 @@ def review(desk):
 
 
 def approve(desk, result):
-    from mynotes.course_update import publish_course_revision
-    return publish_course_revision(desk.ws, Path(result['publication']['candidate']))
+    return publication.publish_word_candidate(desk.ws, result['lectures'][0], Path(result['publication']['candidate']))
 
 
 def test_a_course_in_review_asks_once_for_the_whole_chain(desk):
@@ -296,6 +297,8 @@ def test_a_course_in_review_asks_once_for_the_whole_chain(desk):
     assert [list(row['earlier']) for row in desk.asked()] == [[], names([1]), names([1, 2])]
     approve(desk, result)
     assert desk.in_word() == names([1, 2, 3]) and desk.plan([1, 2, 3])['requests'] == 0
+    from mynotes.notes_scope import delivered, writer
+    assert all(delivered(desk.ws, writer(desk.ws, lecture)) for lecture in names([1, 2, 3]))  # None of them waits any more.
 
 
 def test_a_course_in_review_that_stops_can_be_approved_so_far(desk):
@@ -468,3 +471,182 @@ def test_without_an_agent_nothing_begins(desk):
     with pytest.raises(WorkflowError) as refused:
         notes_chain.run(desk.ws, 'OPS', [1, 2])
     assert told(refused.value)[0] == 'AGENT_NOT_CHOSEN' and not (desk.ws.runs_dir / '_chains').exists()
+
+
+def test_a_request_file_of_another_version_stops_nothing(desk):
+    """It can be damaged, or written by a newer MyNotes: the lessons are asked again, and none is paid twice."""
+    desk.does('write', 'quota', 'write')
+    stop = desk.ask([1, 2, 3])['stop']
+    saved, = (desk.ws.runs_dir / '_chains').glob('*.json')
+    for content in ('{"version": 2, "requests": []}', '[1]', '3', '{"lectures": ["OPS-L02"], "jobs": {"OPS-L02": 5}}'):
+        saved.write_text(content)
+        assert batch_status(desk.ws, stop['batch_id'])['stop']['code'] == 'quota_exhausted'
+    assert desk.go_on(stop)['status'] in DONE and desk.calls() == 4 and desk.in_word() == names([1, 2, 3])
+    assert saved.read_text() == content
+
+
+def test_a_window_that_arrives_at_a_lesson_of_another_one_speaks_of_its_own_lessons(desk, monkeypatch):
+    """This one writes 1, 2 and 4. While it is on 1 the other begins 2 and 3."""
+    app, real, other = Client(desk.ws.root, dict(os.environ)), batch.invoke_provider, []
+
+    def then_the_other(*args, **kwargs):
+        answer = real(*args, **kwargs)
+        if not other:
+            desk.does('slow', 'write')
+            other.append(app.call('notes.run', {'course': 'OPS', 'lessons': '2,3'})['jobId'])
+            seen(desk.agent / 'writing')
+        return answer
+    monkeypatch.setattr(batch, 'invoke_provider', then_the_other)
+    try:
+        stop = desk.ask([1, 2, 4])['stop']
+        assert (stop['code'], stop['written'], stop['lectures']) == ('already_running', names([1]), names([2, 4]))
+        assert 'Poi chiedi di nuovo la lezione 4.' in stop['message']
+        (desk.agent / 'finish').touch()
+        assert app.call('job.wait', {'jobId': other[0], 'timeoutSeconds': 60})['state'] == 'COMPLETED'
+    finally:
+        app.close()
+    assert desk.ask([2, 4])['status'] in DONE and desk.calls() == 3 and desk.in_word() == names([1, 2, 3, 4])
+
+
+def test_two_requests_that_stopped_at_the_same_lesson_each_go_on(desk):
+    desk.does('write', 'quota', 'quota', 'write')
+    first, second = desk.ask([1, 2, 3])['stop'], desk.ask([2, 4])['stop']
+    assert first['batch_id'] == second['batch_id'] and (first['lectures'], second['lectures']) == (names([2, 3]), names([2, 4]))
+    assert desk.go_on(first)['lectures'] == names([1, 2, 3]) and desk.in_word() == names([1, 2, 3]) and desk.calls() == 5
+    assert desk.go_on(second)['status'] in DONE and desk.in_word() == names([1, 2, 3, 4]) and desk.calls() == 6
+    assert not list((desk.ws.runs_dir / '_chains').glob('*.json'))
+
+
+def test_a_request_whose_lessons_were_all_written_since_costs_nothing(desk):
+    desk.does('quota', 'write', 'write', 'quota', 'write')
+    first = desk.ask([1, 2])['stop']
+    assert desk.ask([1, 2, 3])['stop']['lectures'] == names([3]) and desk.calls() == 4
+    assert desk.go_on(first)['status'] in DONE and desk.calls() == 4 and desk.in_word() == names([1, 2])
+
+
+def test_a_lesson_rewritten_by_itself_meanwhile_is_not_promised_again(desk):
+    desk.ask([3])
+    reword(desk.ws, 'OPS-L03', 'T')
+    desk.does('write', 'quota', 'write')
+    stop = desk.ask([1, 2, 3])['stop']
+    assert (stop['lectures'], stop['requests']) == (names([2, 3]), 2)
+    desk.ask([3])
+    now = batch_status(desk.ws, stop['batch_id'])['stop']
+    assert (now['lectures'], now['requests'], now['written']) == (names([2]), 1, names([1, 3])) and desk.calls() == 3
+    assert desk.go_on(stop)['status'] in DONE and desk.calls() == 4
+
+
+@pytest.mark.parametrize('lessons', [[1], [1, 2, 3]], ids=['one lesson', 'three'])
+def test_what_is_chosen_when_going_on_is_for_the_lesson_that_stopped_too(desk, lessons):
+    desk.does('quota', 'quota', 'write')
+    stop = desk.ask(lessons)['stop']
+    again = desk.ask(resume=stop['batch_id'], provider='codex', instructions='Brevi.')['stop']
+    assert again['requests'] == len(lessons)
+    final = desk.ask(resume=stop['batch_id'])
+    assert final['status'] in DONE and desk.word(final).count('Brevi.') == len(lessons) and desk.calls() == 2 + len(lessons)
+    assert [line.split()[0] for line in (desk.agent / 'calls').read_text().splitlines()] == ['agy'] + ['codex'] * (1 + len(lessons))
+
+
+def test_new_instructions_for_an_answer_that_is_ready_are_asked_about(desk, monkeypatch):
+    stop = interrupted(desk, monkeypatch, 'Word of the lesson', 'OPS-L02')
+    asked = desk.ask(resume=stop['batch_id'], instructions='Brevi.')
+    assert (asked['status'], asked['stop']['code'], asked['stop']['lectures']) == ('EARLIER_ANSWER', 'earlier_answer', names([2, 3])) and desk.calls() == 2
+
+
+@pytest.mark.parametrize('lesson', [1, 2, 3])
+def test_a_full_disk_when_a_lesson_is_noted_as_done_stops_nobody(desk, monkeypatch, lesson):
+    real, saved = notes_chain.atomic_json_write, []
+
+    def full(path, record):
+        saved.append(len(record['done']))
+        if saved[-1] == lesson:
+            raise OSError(28, 'No space left on device')
+        real(path, record)
+    monkeypatch.setattr(notes_chain, 'atomic_json_write', full)
+    desk.does('write', 'write', 'quota', 'write')
+    stop = desk.ask([1, 2, 3])['stop']
+    assert (stop['code'], stop['written'], stop['requests']) == ('quota_exhausted', names([1, 2]), 1)
+    assert desk.go_on(stop)['status'] in DONE and desk.calls() == 4 and desk.in_word() == names([1, 2, 3])
+    assert not list((desk.ws.runs_dir / '_chains').glob('*.json'))
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    """Four lessons of a real library, and the agent's quota that ends at the second."""
+    student = Student(tmp_path, monkeypatch)
+    student.code, real = student.course(), student.writer.run
+    for number in (1, 2, 3, 4):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{number}')), course=student.code, lesson=number)
+
+    def quota(command, request, *rest):
+        answer = real(command, request, *rest)
+        return answer if len(student.writer.requests) != 2 else subprocess.CompletedProcess(command, 1, json.dumps(
+            {'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'result': 'RESOURCE_EXHAUSTED: You have reached your quota limit.'}), '')
+    monkeypatch.setattr(providers, '_run_structured_worker', quota)
+    return student
+
+
+def hide(student, number):
+    return student.call('library.editLesson', edit={'action': 'hide', 'id': student.lesson(student.code, number)['id']})
+
+
+# what the student does before `Riprendi`; what still costs a request; what the Word has; the lesson that is not written, and why
+MEANWHILE = [
+    ('removes 3', lambda s: hide(s, 3), 2, {1: 1, 2: 2, 4: 4}, (3, 'è stata tolta dal corso')),
+    ('removes 2, which stopped', lambda s: hide(s, 2), 2, {1: 1, 3: 3, 4: 4}, (2, 'è stata tolta dal corso')),
+    ('removes 4, the last', lambda s: hide(s, 4), 2, {1: 1, 2: 2, 3: 3}, (4, 'è stata tolta dal corso')),
+    ('gives 7 to 3', lambda s: s.edit_lesson(s.lesson(s.code, 3)['id'], number=7), 2, {1: 1, 2: 2, 4: 4}, (3, 'non ha ancora una trascrizione')),
+    ('gives 7 to 2, which stopped', lambda s: s.edit_lesson(s.lesson(s.code, 2)['id'], number=7), 2, {1: 1, 3: 3, 4: 4}, (2, 'non ha ancora una trascrizione')),
+    ('removes 1, which is written', lambda s: hide(s, 1), 3, {1: 1, 2: 2, 3: 3, 4: 4}, None),
+]
+
+
+@pytest.mark.parametrize('does,spent,word,left_out', [row[1:] for row in MEANWHILE], ids=[row[0] for row in MEANWHILE])
+def test_a_lesson_that_is_not_there_any_more_does_not_hold_the_others(library, does, spent, word, left_out):
+    code = library.code
+    stop = library.notes(code, 1, 2, 3, 4).data['stop']
+    assert stop['requests'] == 3 and not does(library).error
+    if left_out and 'tolta' in left_out[1]:
+        now = library.call('notes.batchStatus', batchId=stop['batch_id']).data['stop']
+        assert now['requests'] == spent and f'{code}-L{left_out[0]:02d}' not in now['lectures'] + now['written']
+    final = library.call('notes.run', course=code, lessons='2,3,4', resume=stop['batch_id'])
+    assert final.status == 'COMPLETED_WITH_WARNINGS' and not final.error and 'stop' not in final.data
+    assert len(library.writer.requests) == 2 + spent and final.data['batch_id'] and 'message' not in final.data
+    assert {number: f'TEXT{text}' in section(final.word, f'{code}-L{number:02d}') for number, text in word.items()} == dict.fromkeys(word, True)
+    rows = final.data.get('lessons_needing_preparation', [])
+    assert [row['lecture_id'] for row in rows] == [f'{code}-L{left_out[0]:02d}'] * len(rows) if left_out else not rows
+    assert not left_out or left_out[1] in rows[0]['message'] and plain(rows[0]['message'])
+
+
+def test_the_text_of_another_lesson_is_not_paid_for_when_a_lesson_goes_on(library):
+    """The same, for a lesson asked alone."""
+    library.writer.requests.append(None)  # The quota ends at the first.
+    stop = library.notes(library.code, 2).data['stop']
+    library.edit_lesson(library.lesson(library.code, 2)['id'], number=7)
+    again = library.call('notes.run', course=library.code, lessons='2', resume=stop['batch_id'])
+    assert again.status == 'NEEDS_TRANSCRIPT' and 'lezione 2' in again.message and len(library.writer.requests) == 2
+
+
+def test_a_lesson_whose_text_goes_away_while_it_is_written_does_not_hold_the_others(library, monkeypatch):
+    """Its notes are paid for: they are kept, and go in the Word for free once the text is back."""
+    code, ws, write = library.code, library.workspace, providers._run_structured_worker
+    library.writer.requests.append(None); library.writer.requests.append(None)  # No quota ends here.
+    second, fourth = library.lesson(code, 2), library.lesson(code, 4)
+    move = lambda source, target: lesson_registry.action(ws, {'action': 'move-transcript', 'id': source['id'],
+                                                              'transcript': second['transcript_ids'][0], 'target': target['id']})
+    monkeypatch.setattr(lesson_registry, '_idle', lambda *_, **__: None)
+
+    def meanwhile(*args, **options):
+        answer = write(*args, **options)
+        if len(library.writer.requests) == 4:
+            move(second, fourth)
+        return answer
+    with monkeypatch.context() as patch:
+        patch.setattr(providers, '_run_structured_worker', meanwhile)
+        done = library.notes(code, 1, 2, 3)
+    row, = done.data['lessons_needing_preparation']
+    assert (row['lecture_id'], row['reason']) == (f'{code}-L02', 'TEXT_ELSEWHERE') and f'della lezione 4 di {code}' in row['message']
+    assert 'stop' not in done.data and 'TEXT3' in section(done.word, f'{code}-L03') and len(library.writer.requests) == 5
+    move(fourth, second)
+    assert library.call('notes.plan', course=code, lessons='1,2,3').data['requests'] == 0
+    assert 'TEXT2' in section(library.notes(code, 1, 2, 3).word, f'{code}-L02') and len(library.writer.requests) == 5

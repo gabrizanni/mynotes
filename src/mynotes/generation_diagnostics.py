@@ -39,7 +39,7 @@ def recap_language_defects(response, plan, lectures, maps):
 
 
 def group_defects(response,plan,lectures,maps):
-    from .batch import _remap_notes, NARRATIVE_KINDS
+    from .batch import _remap_notes
     defects=[]
     valid={value for mapping in maps.values() for value in mapping.values()}
     try:
@@ -69,7 +69,7 @@ def speaker_warning(pack,focus):
     turns=[e for e in pack.get('evidence',[]) if e.get('id','').startswith('T')]
     roles=[str(e.get('speaker_role','UNKNOWN')).upper() for e in turns]
     if 'PROFESSOR' not in roles or any(role not in {'PROFESSOR','STUDENT'} for role in roles):
-        return {'code':'PROFESSOR_NOT_ISOLATED','message':'La trascrizione non distingue tutte le voci. Il testo non è certificato come solo docente.'}
+        return {'code':'PROFESSOR_NOT_ISOLATED','message':'La trascrizione non distingue tutte le voci: negli appunti possono esserci parole degli studenti.'}
     return None
 
 

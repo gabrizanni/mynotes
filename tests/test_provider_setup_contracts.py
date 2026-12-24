@@ -39,12 +39,34 @@ def test_defaults_omit_overrides_and_do_not_certify_unreported_settings(tmp_path
     monkeypatch.setattr("mynotes.providers._run_agy_worker" if provider == "agy" else "mynotes.providers.run_leashed", run)
     response = invoke_provider(request(tmp_path, provider), adapter())
     command = captured[0][0]
-    assert "--model" not in command and "--effort" not in command
-    assert not any("model_reasoning_effort" in item for item in command)
+    if provider == "codex":  # Its file with the default model also starts the user's MCP servers: see the next test.
+        assert "--ignore-user-config" in command and command[command.index("--model") + 1]
+    else:
+        assert "--model" not in command and "--effort" not in command
     assert response.model == response.effort == ""
     saved = json.loads(Path(response.attempt_path).read_text())
     assert saved["requested"]["model"] == ""
     assert saved["stdout"]
+
+
+@pytest.mark.parametrize("config,model,effort", [
+    ('model = "gpt-own"\nmodel_reasoning_effort = "low"\n[mcp_servers.mail]\ncommand = "mail"\n', "gpt-own", "low"),
+    ('model = "gpt-own"\n', "gpt-own", None),
+    ('model = "llama"\nmodel_provider = "local"\n', None, None),
+    ("not toml [", None, None), (None, None, None)])
+def test_codex_never_loads_the_users_servers_even_without_a_chosen_model(tmp_path, monkeypatch, config, model, effort):
+    from mynotes.models import DEFAULT_PRESET, preset_choice
+    from mynotes.providers import codex_settings
+    if config:
+        (tmp_path / "config.toml").write_text(config, encoding="utf-8")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    settings = codex_settings(RequestedModel("codex", "", "", "standard"))
+    proposed = preset_choice("codex", DEFAULT_PRESET["codex"])
+    if model is None:
+        model, effort = proposed["model"], proposed["default_effort"]
+    assert settings == ["--ignore-user-config", "--model", model, *(["-c", f'model_reasoning_effort="{effort}"'] if effort else [])]
+    chosen = codex_settings(RequestedModel("codex", "gpt-chosen", "high", "standard"))
+    assert chosen == ["--ignore-user-config", "--model", "gpt-chosen", "-c", 'model_reasoning_effort="high"']
 
 
 def test_claude_structured_transport_preserves_actual_model_usage_and_requested_override(tmp_path, monkeypatch):
@@ -129,15 +151,14 @@ def test_chat_launches_defaults_in_private_workspace_with_managed_instructions(t
     assert options["cwd"] == workspace.root
     assert options["env"]["MYNOTES_WORKSPACE"] == str(workspace.root)
     assert str(Path.home() / ".local/bin") in options["env"]["PATH"]
-    if provider == "claude":
-        assert "--model" not in command and "--effort" not in command
+    expected_model = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium", "claude": "sonnet"}[provider]
+    assert command[command.index("--model") + 1] == expected_model
+    if provider == "codex":
+        assert 'model_reasoning_effort="high"' in command
+    elif provider == "claude":
+        assert command[command.index("--effort") + 1] == "medium"
     else:
-        expected_model = "gpt-6.1-terra" if provider == "codex" else "gemini-4-hydrogen-medium"
-        assert command[command.index("--model") + 1] == expected_model
-        if provider == "codex":
-            assert 'model_reasoning_effort="high"' in command
-        else:
-            assert "--effort" not in command  # The Agy name already carries it.
+        assert "--effort" not in command  # The Agy name already carries it.
     assert "three-line welcome" in command[-1]
     assert "Do not ask course names or lesson numbers yet" in command[-1]
     root = workspace.root / (".claude/skills" if provider == "claude" else ".agents/plugins" if provider == "agy" else ".agents/skills") / "mynotes"
@@ -187,7 +208,7 @@ def test_bare_mynotes_opens_selected_agent_before_courses_exist(tmp_path, monkey
     assert main([]) == 0
     assert calls[0]["providers"]["default"] == "claude"
     assert calls[0]["courses"] == []
-    assert resolve_model(calls[0], None, "standard").model == ""
+    assert resolve_model(calls[0], None, "standard").model == "sonnet"
 
 
 def test_simple_course_cli_uses_defaults_and_preserves_sources(tmp_path, monkeypatch, capsys):

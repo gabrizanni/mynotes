@@ -18,6 +18,7 @@ export const assistant = {
   composerPlaceholder: "Ask about your courses…",
   send: "Send",
   stop: "Stop",
+  stopFailed: "The reply couldn't be stopped: it goes on. Try again.",
   conversationLabel: "Conversation",
   you: "You",
   working: "Working…",
@@ -52,6 +53,8 @@ export const assistant = {
     other: "The assistant couldn't finish this reply.",
   },
   fixes: { retry: "Try again", signIn: "Sign in", settings: "Open Settings" },
+  /** The agent runs no command here (`answersOnly: true`). */
+  answersOnly: (name: string) => `Here ${name} can only read and answer: it runs no commands and changes nothing.`,
   /** The agent's CLI does not keep it to MyNotes commands (`restrictedToMyNotes: false`). */
   unrestricted: (name: string) => `${name} works in your MyNotes folder. It can also run other commands there, such as changing or deleting files, without asking you first.`,
   footer: (assistantName: string, company: string) => `Messages go to ${assistantName} (${company}).`,

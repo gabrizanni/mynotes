@@ -27,7 +27,6 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from . import file_lock, provider_process
 from .cli_invoke import Invocation
@@ -66,6 +65,15 @@ class Job:
     def save(self) -> None:
         atomic_json_write(self.path, self.record)
 
+    def try_save(self) -> None:
+        """Without space or permissions, or without the workspace, the app is told all the same."""
+        if not self.path.parent.is_dir():
+            return  # Making it again would leave a false workspace where the student has to put back the real one.
+        try:
+            self.save()
+        except OSError as error:
+            print(f"mynotes serve: job {self.id}: record not saved: {error}", file=sys.stderr)
+
     def pid(self) -> int | None:
         try:
             return int(self.sibling(".pid").read_text())
@@ -79,7 +87,8 @@ class Job:
             return True
         # Not locked yet: the job takes its lock first, then writes its PID.
         starting = not self.sibling(".pid").exists() and not self.sibling(".exit").exists()
-        if not starting or time.time() - self.record.get("startedAt", 0) >= STARTUP_GRACE_SECONDS:
+        # `abs`: with the clock set back, a job that died at once would be "starting" for hours.
+        if not starting or abs(time.time() - self.record["startedAt"]) >= STARTUP_GRACE_SECONDS:
             return False
         from .process_status import probe_process
         try:
@@ -104,6 +113,19 @@ class Job:
         return {key: self.record.get(key) for key in keys if key in self.record}
 
 
+def read_record(path: Path) -> dict | None:
+    """A saved job, or None: one damaged file must not keep the server from starting."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if (not isinstance(record, dict) or record.get("id") != path.stem or isinstance(record.get("startedAt"), bool)
+            or not isinstance(record.get("startedAt"), (int, float))
+            or not all(isinstance(record.get(key), str) for key in ("state", "method"))):
+        return None
+    return record
+
+
 class JobManager:
     def __init__(self, workspace: str, notify: Callable[[str, dict], None], *, python: str | None = None) -> None:
         self.workspace = workspace
@@ -123,11 +145,8 @@ class JobManager:
         for path in sorted(self.directory.glob("*.json")):
             if path.stem in self.jobs:
                 continue
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if not isinstance(record, dict) or record.get("id") != path.stem:
+            record = read_record(path)
+            if record is None:
                 continue
             job = Job(self.directory, record)
             with self.lock:
@@ -167,10 +186,18 @@ class JobManager:
                 job.windows_job.close()
             raise
         record["pid"] = job.process.pid
+        try:
+            job.save()
+        except BaseException:  # Without a record nobody could follow or stop it: better not to begin.
+            self._kill_tree(job)
+            job.process.wait()
+            remove([*request_files, *(job.sibling(suffix) for suffix in (".out", ".err", ".lock", ".pid"))])
+            if job.windows_job is not None:
+                job.windows_job.close()
+            raise
         with self.lock:
             self.jobs[identifier] = job
             self.started += 1
-        job.save()
         self.notify("job.started", {"jobId": identifier, "method": method, "params": params, "pid": job.process.pid})
         threading.Thread(target=self._monitor, args=(job,), name=f"job-{identifier}", daemon=True).start()
         return job.public()
@@ -202,7 +229,8 @@ class JobManager:
         self.reattach()
         with self.lock:
             jobs = list(self.jobs.values())
-        jobs.sort(key=lambda job: job.record.get("startedAt", 0), reverse=True)
+        # A running job is never cut off by `limit`, not even when the clock was set back after others.
+        jobs.sort(key=lambda job: (job.state == "RUNNING", job.record["startedAt"]), reverse=True)
         return [job.public() for job in jobs[:limit]]
 
     def running(self) -> int:
@@ -228,7 +256,7 @@ class JobManager:
                 return job.public()
             first = not job.record.get("cancelRequested")
             job.record["cancelRequested"] = True
-            job.save()
+            job.try_save()
         if first or force:
             threading.Thread(target=self._cancel_ladder, args=(job, force), daemon=True).start()
         return job.public()
@@ -375,7 +403,11 @@ class JobManager:
             except (OSError, ValueError, AttributeError):
                 pass
             record.update(finishedAt=time.time(), exitCode=code)
-            if code is None or not record.get("cancelRequested") and not job.sibling(".exit").exists():
+            told = job.sibling(".exit").exists()
+            if record.get("cancelRequested") and not told:  # Stopped before it could say so, or killed.
+                record["state"] = "CANCELLED"
+                record["error"] = {"code": -32001, "message": "Il lavoro è stato interrotto: quello che era già salvato è intatto.", "data": {"code": "JOB_INTERRUPTED"}}
+            elif code is None or not told:
                 record["state"] = "INTERRUPTED"  # Every job writes its exit file last: this one was killed.
                 record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire: quello che era già salvato è intatto. Riprova.", "data": {"code": "JOB_INTERRUPTED"}}
             else:
@@ -392,7 +424,7 @@ class JobManager:
                 record["stop"] = stop
                 if "error" in record:
                     record["error"]["message"] = stop["message"]
-            job.save()
+            job.try_save()
         remove([Path(path) for path in record.get("requestFiles", [])])
         if job.windows_job is not None:
             job.windows_job.close()

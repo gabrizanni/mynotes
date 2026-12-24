@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .cli_invoke import Invocation
-from .refusals import UNEXPECTED, record, shown
+from .refusals import UNEXPECTED, details, record, shown
 
 PROTOCOL = 1
 
@@ -289,7 +289,7 @@ METHODS: tuple[Method, ...] = (
            summary="Saved notes job progress."),
     Method("notes.history", "fast", ("history",), (P("course"),), summary="Restorable cumulative-Word backups."),
     Method("notes.undo", "slow", ("undo",), (P("course", required=True),), summary="Undo the last course update."),
-    Method("notes.restore", "slow", ("restore",), (P("backupId", required=True),), summary="Restore one backup."),
+    Method("notes.restore", "slow", ("restore",), (P("backupId", required=True), P("copy", "--copy", "bool")), summary="Restore one backup; with `copy`, only a separate file to read."),
     Method("notes.publish", "job", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")),
            summary="Publish a validated Word candidate into the course handout (renders with LibreOffice)."),
     Method("lesson.process", "job", ("lesson", "process"), (P("lectureId", required=True), P("audio", "--audio"),
@@ -337,6 +337,31 @@ def validate(method: Method, params: Any) -> dict:
     for group in method.exclusive:
         if len([name for name in group if params.get(name) not in (None, False, [], "")]) > 1:
             raise RpcError(INVALID_PARAMS, f"Give at most one of: {', '.join(group)}")
+    return {key: value for key, value in params.items() if value is not None}
+
+
+def check_row(spec: dict, params: Any) -> dict:
+    """The parameters of a method that the server answers itself, against its row of the method table."""
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        raise RpcError(INVALID_PARAMS, "Parameters must be a JSON object")
+    unknown = sorted(set(params) - set(spec["params"]))
+    if unknown:
+        raise RpcError(INVALID_PARAMS, f"Unknown parameter: {', '.join(unknown)}")
+    for name in spec.get("required", ()):
+        if params.get(name) is None:
+            raise RpcError(INVALID_PARAMS, f"Missing parameter: {name}")
+    for name, kind in spec["params"].items():
+        value = params.get(name)
+        if value is None:
+            continue
+        valid = {"string": isinstance(value, str) and "\0" not in value, "boolean": isinstance(value, bool),
+                 "integer": isinstance(value, int) and not isinstance(value, bool),
+                 "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+                 "string[]": isinstance(value, list) and all(isinstance(item, str) for item in value), "json": True}[kind]
+        if not valid:
+            raise RpcError(INVALID_PARAMS, f"Wrong type for parameter: {name}")
     return {key: value for key, value in params.items() if value is not None}
 
 
@@ -459,11 +484,11 @@ def cli_result(invocation: Invocation) -> dict:
         return detail
     if invocation.exit_code == 0:
         return {"exitCode": 0, "data": None, "text": invocation.stdout}
-    failure = next((line for line in reversed(invocation.stdout.splitlines()) if line.startswith("mynotes: ")), None)
+    failure = next((line[len("mynotes: "):] for line in reversed(invocation.stdout.splitlines()) if line.startswith("mynotes: ")), None)
     # Without its own last words the command crashed or was refused by the parser: what it printed is for the log.
-    raise RpcError(COMMAND_FAILED, failure[len("mynotes: "):] if failure else UNEXPECTED,
+    raise RpcError(COMMAND_FAILED, failure or UNEXPECTED,
                    {"exitCode": invocation.exit_code, "stdout": invocation.stdout, "stderr": invocation.stderr,
-                    "code": shown(invocation.stderr).get("code") or ("REFUSED" if failure else "UNEXPECTED")})
+                    "code": shown(invocation.stderr).get("code") or ("REFUSED" if failure else "UNEXPECTED"), **details(failure or "")})
 
 
 _NOT_JSON = object()

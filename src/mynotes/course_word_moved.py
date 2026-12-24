@@ -5,7 +5,6 @@ that can be the right one is opened.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from . import publication as pub

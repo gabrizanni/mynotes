@@ -21,6 +21,7 @@ export const assistant: Messages["assistant"] = {
   composerPlaceholder: "Chiedi qualcosa sui tuoi corsi…",
   send: "Invia",
   stop: "Ferma",
+  stopFailed: "La risposta non si è fermata: continua. Riprova.",
   conversationLabel: "Conversazione",
   you: "Tu",
   working: "Al lavoro…",
@@ -55,6 +56,7 @@ export const assistant: Messages["assistant"] = {
     other: "L'assistente non è riuscito a finire questa risposta.",
   },
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
+  answersOnly: (name: string) => `Qui ${name} può solo leggere e rispondere: non esegue comandi e non modifica nulla.`,
   unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
   footer: (assistantName: string, company: string) => `I messaggi vanno ${to(assistantName)} (${company}).`,
   handoff: {

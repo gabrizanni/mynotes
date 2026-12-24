@@ -96,6 +96,28 @@ def test_a_part_never_replaces_the_whole_lesson(desk):
     assert again['status'] in DONE and desk.calls() == 2 and 'Topic 7' not in desk.word(again)
 
 
+def test_a_spoiled_file_of_the_notes_does_not_stop_the_job_of_the_part(desk):
+    word = Path(desk.notes([1])['publication']['output']); before = word.read_bytes()
+    desk.does('one topic', 'write')
+    got = desk.notes([1], regenerate=True)
+    path = desk.ws.runs_dir / 'OPS-L01/lecture_notes.candidate.json'
+    path.write_bytes(path.read_bytes()[:200])
+    assert desk.notes(resume=got['batch_id'])['status'] in {*DONE, 'INCOMPLETE_ANSWER'}
+    assert word.read_bytes() == before and desk.calls() == 1
+
+
+@pytest.mark.parametrize('content', [None, b'{"notes": {}}'])
+def test_a_part_is_made_again_from_its_answer_when_the_notes_kept_aside_are_lost(desk, content):
+    word = Path(desk.notes([1])['publication']['output']); before = word.read_bytes()
+    desk.does('one topic', 'write')
+    got = desk.notes([1], regenerate=True)
+    kept, = desk.ws.runs_dir.glob('_batches/*/*/previous-candidates/*.json')
+    kept.unlink() if content is None else kept.write_bytes(content)
+    assert desk.notes(resume=got['batch_id'])['stop']['code'] == 'lesson_incomplete' and word.read_bytes() == before
+    delete_section(desk)
+    assert desk.notes(resume=got['batch_id'])['status'] in DONE and 'Topic 7' in '\n'.join(p.text for p in Document(word).paragraphs) and desk.calls() == 1
+
+
 def test_with_nothing_better_the_part_is_delivered_and_said(desk):
     desk.does('one topic', 'write')
     got = desk.notes([1])

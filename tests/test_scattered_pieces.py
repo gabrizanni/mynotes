@@ -5,6 +5,7 @@ Every combination takes minutes: `MYNOTES_EVERY_CASE=1` runs them all, the ordin
 """
 import json
 import os
+import re
 import shutil
 import sqlite3
 import textwrap
@@ -246,9 +247,31 @@ def test_a_transcript_is_read_whatever_program_wrote_it(student, name, content):
     assert 'TEXTMINE' in section(student.notes(course, 4).word, f'{course}-L04') and path.read_bytes() == before
 
 
+EXPORTED = {
+    # case: (name, what the program wrote, the words of the lesson)
+    'Teams': ('L.vtt', 'WEBVTT\n\nab12-34/12-0\n00:00:03.120 --> 00:00:05.990\n<v Docente>Ricerca &amp; sviluppo</v>\n\nab12-34/12-1\n00:00:06.120 --> 00:00:09.990\n<v Docente>a &lt; b</v>\n', 'Ricerca & sviluppo\na < b'),
+    'Zoom': ('L.vtt', 'WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:02.000\r\nDocente: prima\r\n\r\n2\r\n00:00:02.000 --> 00:00:04.000\r\nDocente: seconda\r\n', 'Docente: prima\nDocente: seconda'),
+    'no empty lines': ('L.srt', '1\n00:00:01,000 --> 00:00:02,000\nprima\n2\n00:00:02,000 --> 00:00:04,000\nseconda\n', 'prima\nseconda'),
+    'an empty line after each': ('L.srt', '1\r\r\n00:00:01,000 --> 00:00:02,000\r\r\nprima\r\r\n\r\r\n2\r\r\n00:00:02,000 --> 00:00:04,000\r\r\nseconda\r\r\n', 'prima\nseconda'),
+    'an empty line inside a caption': ('L.srt', '1\n00:00:01,000 --> 00:00:02,000\nprima\n\ncontinua\n\n2\n00:00:02,000 --> 00:00:04,000\nseconda\n', 'prima\ncontinua\nseconda'),
+    'a number that was said': ('L.vtt', 'WEBVTT\n\n00:01.000 --> 00:02.000\nil lotto è\n42\n\n00:02.000 --> 00:03.000\npezzi\n', 'il lotto è\n42\npezzi'),
+    'comments and styles': ('L.vtt', 'WEBVTT\nLanguage: it\n\nSTYLE\n::cue { color: red }\n\n00:01.000 --> 00:02.000 align:start\nprima\n\nNOTE solo per chi scrive\nancora\n\n00:02.000 --> 00:03.000\nNOTE a piè di pagina\n', 'prima\nNOTE a piè di pagina'),
+    'subtitles called TXT': ('L.txt', '1\n00:00:01,000 --> 00:00:02,000\nprima\n\n2\n00:00:02,000 --> 00:00:04,000\nseconda\n', 'prima\nseconda'),
+    'a text called SRT': ('L.srt', 'Un testo senza tempi', 'Un testo senza tempi'),
+}
+
+
+@pytest.mark.parametrize('name,content,expected', EXPORTED.values(), ids=EXPORTED)
+def test_captions_give_all_the_words_and_only_those(tmp_path, name, content, expected):
+    from mynotes.transcript_text import read_transcript
+    (tmp_path / name).write_bytes(content.encode())
+    assert read_transcript(tmp_path / name) == expected
+
+
 UNREADABLE = {
     # case: (name, content, what the sentence says)
     'empty': ('L.txt', b'', 'vuoto'), 'only spaces': ('L.txt', b' \n\n ', 'vuoto'),
+    'only invisible marks': ('L.txt', '\u200e\u200b\n---\n…'.encode(), 'vuoto'),
     'an audio called TXT': ('L.txt', bytes(range(1, 32)) * 200, 'non contiene testo leggibile'),
     'captions without words': ('L.srt', b'1\n00:00:01,000 --> 00:00:03,000\n\n', 'vuoto'),
     'damaged Word': ('L.docx', b'PK\3\4 not a document', 'rovinato'), 'damaged PDF': ('L.pdf', b'%PDF-1.4 cut', 'rovinato'),
@@ -530,6 +553,23 @@ def left_by_an_older_version(student):
             connection.execute('UPDATE recordings SET metadata=? WHERE id=?', (json.dumps(old), identifier))
     for path in (workspace.runs_dir / '_recordings').glob('*/asr/transcript.json'):
         os.utime(path, (1_700_000_000, 1_700_000_000))
+
+
+def test_the_text_of_a_lesson_gets_a_name_that_every_system_takes(student):
+    """The audio is gone and only the title is left to name the text: Windows and OneDrive refuse some of its characters."""
+    from mynotes.audio_sources import policy, save_policy
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    student.edit_lesson(student.lesson(course, 3)['id'], title='Cap. 3: "dove" e perché?')
+    audio = Path(student.library()['recordings'][0]['path'])
+    left_by_an_older_version(student)
+    audio.unlink()
+    with queue.database(student.workspace) as connection:
+        connection.execute('DELETE FROM recordings')
+    save_policy(student.workspace, {**policy(student.workspace), 'imports': {}})
+    named = [Path(row['path']).name for row in student.library()['transcripts']]
+    assert named == ['Cap. 3- -dove- e perché-.txt']
+    assert 'VOICE4' in student.call('library.transcript', lectureId=f'{course}-L03').data['text']
 
 
 @also('verify', True, False, ids=lambda verify: 'files verified' if verify else '')
@@ -1100,6 +1140,8 @@ def test_a_lesson_moved_to_another_course_leaves_the_other_word_alone(student):
     assert plain(reason) and course in reason and 'toglila tu' in reason
     done = student.notes(other, 3)
     assert 'TEXT3X' in section(done.word, f'{other}-L03') and before.read_bytes() == kept
+    said, = [row['reason'] for row in done.data['warnings'] if row['code'] == 'old_course_kept']
+    assert plain(said) and '«Gestione operativa», alla lezione 3' in said
 
 
 @pytest.mark.parametrize('gesture,code', [('hide', 'LESSON_REMOVED'), ('move', 'LESSON_RENUMBERED')])
@@ -1175,7 +1217,7 @@ def test_notes_written_in_one_step_can_get_their_other_part(student):
     course = student.course()
     first = student.import_audio(student.audio('Prima parte.wav', 4), course, 2)
     done = student.process(course, 2, audio=student.audio('Seconda parte.wav', 5))
-    assert any(row['code'] == 'part_left_out' for row in done.data['notes']['warnings'])
+    assert [row['names'] for row in done.data['notes']['warnings'] if row['code'] == 'part_left_out'] == [['Prima parte']]
     student.transcribe(first)
     assert join(student, course).data['parts'] == ['Prima parte', 'Seconda parte']
     text = section(student.notes(course, 2).word, f'{course}-L02')
@@ -1241,6 +1283,21 @@ def test_a_file_that_does_not_open_never_keeps_a_lesson_from_being_written(stude
     done = student.notes(course, 3)
     said, = reasons(done, 'file_unreadable')
     assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and name in said and plain(said)
+    # The app in English says it in its own words.
+    assert [(row['names'], row['why']) for row in done.data['warnings'] if row['code'] == 'file_unreadable'] == [([name], 'old_format' if name.endswith('.ppt') else 'damaged')]
+
+
+def test_slides_in_a_format_that_is_not_read_are_named_unless_there_is_a_copy(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder = student.folder(course, 'materials')
+    for name in ('Lezione 3.key', 'Lezione 3 esercizi.odp', 'Lezione 4.key'):
+        (folder / name).write_bytes(b'slides')
+    (folder / 'Lezione 3 esercizi.txt').write_text('SLIDETEXT')
+    done = student.notes(course, 3)
+    said, = reasons(done, 'file_unreadable')
+    assert done.code == 0 and '«Lezione 3.key»' in said and 'odp' not in said and 'Lezione 4' not in said and plain(said)
+    assert [(row['names'], row['why']) for row in done.data['warnings'] if row['code'] == 'file_unreadable'] == [(['Lezione 3.key'], 'other_format')]
 
 
 def test_a_file_that_breaks_after_the_notes_costs_nothing_and_a_good_one_is_used(student):
@@ -1532,3 +1589,177 @@ def test_without_any_language_the_defaults_stay_as_they_were(student):
     first_setup = student.call('course.add', name='Second').data['course']
     assert by_name['languages'] == first_setup['languages'] == {'lesson': 'en', 'notes': 'en'}
     assert (by_name['transcription']['language'], first_setup['transcription']['language']) == ('auto', 'en')
+
+
+# --- Files that this computer does not let anybody open ----------------------------------------------
+
+def locked_file(monkeypatch, path):
+    if os.name == 'nt': pytest.skip('Windows has no such permission')
+    path.chmod(0)
+    return lambda: path.chmod(0o600)
+
+
+def in_the_cloud(monkeypatch, path):
+    """Not downloaded, and no connection: the file has a name and a size, and reading it fails."""
+    import errno
+    real = Path.open
+    def opened(self, *args, **options):
+        if self == path: raise OSError(errno.ETIMEDOUT, 'Operation timed out', str(self))
+        return real(self, *args, **options)
+    monkeypatch.setattr(Path, 'open', opened)
+    return lambda: monkeypatch.setattr(Path, 'open', real)
+
+
+@pytest.mark.parametrize('shut', [locked_file, in_the_cloud])
+@pytest.mark.parametrize('role,word', [('materials', 'SLIDEONE'), ('personal_notes', 'MINEONE')])
+def test_a_file_that_does_not_open_never_stops_the_notes(student, monkeypatch, shut, role, word):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    path = student.text('Lezione 3.txt', word, student.folder(course, role))
+    reopen = shut(monkeypatch, path)
+    for _ in range(2):  # And it is not paid again while nothing changed.
+        done = student.notes(course, 3)
+        warning, = [row for row in done.data['warnings'] if row['code'] == 'file_unreadable']
+        assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and len(student.writer.requests) == 1
+        assert plain(warning['reason']) and '«Lezione 3.txt»' in warning['reason'] and 'cloud' in warning['reason']
+        assert (warning['names'], warning['why']) == (['Lezione 3.txt'], 'closed')
+        assert not student.call('notes.plan', course=course, lessons='3').data['rewritten']
+    reopen()
+    assert student.call('notes.plan', course=course, lessons='3').data['rewritten'][0]['code'] == 'sources_changed'
+    done = student.notes(course, 3)
+    assert word in section(done.word, f'{course}-L03') and 'file_unreadable' not in done.points
+
+
+@pytest.mark.parametrize('kind', ['a folder that does not open', 'a name that is only in iCloud'])
+def test_slides_that_cannot_be_seen_are_said(student, kind):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder = student.folder(course, 'materials')
+    if 'iCloud' in kind:
+        (folder / '.Lezione 3.pdf.icloud').write_bytes(b'bplist00')
+        (folder / '.Lezione 8.pdf.icloud').write_bytes(b'bplist00')
+    elif os.name == 'nt':
+        pytest.skip('Windows has no such permission')
+    else:
+        folder.chmod(0)
+    try:
+        done = student.notes(course, 3)
+    finally:
+        folder.chmod(0o700)
+    warning, = [row for row in done.data['warnings'] if row['code'] == 'file_missing']
+    assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03')
+    assert plain(warning['reason']) and 'cloud' in warning['reason'] and 'Lezione 8' not in warning['reason']
+    assert ('«Lezione 3.pdf»' if 'iCloud' in kind else f'«{folder.name}»') in warning['reason']
+    assert warning['names'] == ['Lezione 3.pdf' if 'iCloud' in kind else folder.name]
+
+
+def test_an_audio_taken_out_of_a_lesson_has_its_own_name(student):
+    course = student.course()
+    student.import_audio(student.audio('Parte uno.wav', 4), course, 3)
+    second = student.import_audio(student.audio('Parte due.wav', 5), course, 3)
+    assert not student.call('library.editLesson', edit={'action': 'move-audio', 'recording': second, 'target': None}).error
+    alone, = [row for row in student.library()['lessons'] if not row['hidden'] and row['recording_ids'] == [second]]
+    assert alone['title'] == 'Parte due' and alone['course'] is None
+
+
+def test_leaving_out_all_the_audio_but_one_is_a_choice(student):
+    course = student.course()
+    first = student.import_audio(student.audio('Parte uno.wav', 4), course, 3)
+    second = student.import_audio(student.audio('Parte due.wav', 5), course, 3)
+    assert not student.call('library.excludeAudio', recordingId=second).error
+    kept, = [row for row in student.library()['recordings'] if row['id'] == first]
+    assert kept['source_selected'] and not kept['source_selection_required']
+
+
+@pytest.mark.parametrize('how', ['join', 'replace'])
+def test_the_text_shown_for_a_lesson_is_the_one_of_its_notes(student, how):
+    course = student.course()
+    for number, word in ((1, 'TEXTONE'), (2, 'TEXTTWO')):
+        student.call('library.importTranscript', path=str(student.text(f'Parte {number}.txt', word)), course=course, lesson=3, **({how: True} if number == 2 else {}))
+    shown, written = student.call('library.transcript', lectureId=f'{course}-L03').data['text'], section(student.notes(course, 3).word, f'{course}-L03')
+    for text in (shown, written):
+        assert 'TEXTTWO' in text and ('TEXTONE' in text) == (how == 'join')
+
+
+# --- Asking for something that is not there ------------------------------------------------------------
+
+GONE = {
+    'transcription.run': {'recordingId': 'xx'}, 'transcription.status': {'recordingId': 'xx'}, 'library.transcript': {'recordingId': 'xx'},
+    'library.preferAudio': {'recordingId': 'xx'}, 'library.excludeAudio': {'recordingId': 'xx'}, 'library.restoreAudio': {'recordingId': 'xx'},
+    'library.prepareTrash': {'recordingId': 'xx'}, 'library.finish': {'recordingId': 'xx'}, 'library.rename': {'recordingId': 'xx', 'title': 'a'},
+    'library.associateAudio': {'recordingId': 'xx', 'course': 'GESTIONEOPER', 'lesson': 3}, 'library.associate': {'recordingId': 'xx', 'course': 'GESTIONEOPER', 'lesson': 3},
+    'library.download': {'recordingId': 'xx'}, 'queue.enqueue': {'recordingId': 'xx'}, 'queue.job': {'action': 'retry', 'jobId': 'xx'},
+    'library.renameTranscript': {'transcript': 'xx', 'name': 'a'}, 'library.courseProfile': {'course': 'BOH'},
+    'library.editLesson': {'edit': {'action': 'update', 'id': 'xx', 'patch': {'number': 3}}},
+}
+
+
+@pytest.mark.parametrize('method', GONE)
+def test_what_is_gone_is_said_with_what_to_do(student, method):
+    student.course()
+    reply = student.call(method, **GONE[method])
+    assert reply.code == 2 and plain(reply.message) and re.search(r'aggiorna|aggiungi', reply.message), reply.message
+
+
+def test_notes_without_a_lesson_say_what_to_choose(student):
+    course = student.course()
+    for method in ('notes.run', 'notes.plan'):
+        reply = student.call(method, course=course)
+        assert reply.code == 2 and 'Scegli almeno una lezione' in reply.message
+
+
+def test_a_lesson_with_only_slides_says_what_to_add(student):
+    course = student.course()
+    student.slides('Lezione 3.pptx', 'SLIDEONE', student.folder(course, 'materials'))
+    for reply in (student.notes(course, 3), student.process(course, 3), student.call('transcription.run', lectureId=f'{course}-L03')):
+        assert reply.code == 2 and plain(reply.message) and re.search(r'aggiungi', reply.message) and 'testo che hai già' in reply.message
+
+
+def test_an_audio_of_another_kind_says_which_ones_are_read(student):
+    course, path = student.course(), student.downloads / 'Vocale.opus'
+    path.write_bytes(b'OggS')
+    reply = student.call('library.importAudio', items=[{'path': str(path), 'course': course, 'lesson': 3}])
+    assert reply.code == 2 and plain(reply.message) and '«Vocale.opus»' in reply.message and 'M4A' in reply.message
+
+
+def test_an_audio_that_is_already_in_another_lesson_says_where(student):
+    course = student.course()
+    first = student.audio('Uno.wav', 4)
+    student.import_audio(first, course, 1)
+    copy = student.downloads / 'Due.wav'
+    copy.write_bytes(first.read_bytes())
+    reply = student.call('library.importAudio', items=[{'path': str(copy), 'course': course, 'lesson': 2}])
+    assert reply.data['imported'][0]['duplicate'] and plain(reply.message) and f'lezione 1 di {course}' in reply.message and 'spostalo' in reply.message
+    same = student.call('library.importAudio', items=[{'path': str(copy), 'course': course, 'lesson': 1}])
+    assert 'spostalo' not in same.message
+
+
+def test_a_collection_on_a_disk_that_is_away_names_the_disk(student):
+    reply = student.call('library.folder', path='/Volumes/DiscoAssente/Raccolta')
+    assert reply.code == 2 and plain(reply.message) and 'Il disco «DiscoAssente» non è collegato' in reply.message
+
+
+def test_a_transcription_that_waits_is_not_called_active(student):
+    recording = student.import_audio(student.audio('Uno.wav', 4), student.course(), 1)
+    student.call('queue.enqueue', recordingId=recording)
+    job, = student.call('queue.status').data['jobs']
+    reply = student.call('queue.job', action='retry', jobId=job['id'])
+    assert reply.code == 2 and 'già in coda' in reply.message
+
+
+def test_a_transcription_cut_by_a_computer_that_went_off_can_be_made_again(student):
+    course = student.course()
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course, 3)
+    student.transcribe(recording)
+    item, = student.library()['recordings']
+    Path(item['transcript_json']).write_text('{"status": "COMPL')
+    assert student.transcribe(recording).status == 'COMPLETED' and json.loads(Path(item['transcript_json']).read_text())['segments']
+    assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+def test_a_lesson_over_99_is_refused_before_its_audio_is_heard(student):
+    course = student.course()
+    for source in ({'audio': student.audio('Lezione.wav', 4)}, {'transcript': student.text('Testo.txt', 'TEXTONE')}, {}):
+        reply = student.process(course, 100, **source)
+        assert reply.code == 2 and plain(reply.message) and 'da 1 a 99' in reply.message
+    assert student.voice.calls == 0 and student.notes(course, 100).message == reply.message

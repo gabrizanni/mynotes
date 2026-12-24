@@ -18,6 +18,8 @@ export const RpcCode = {
   UnknownAssistantSession: -32007,
   /** A reply is still running in this conversation, or three already run. */
   AssistantBusy: -32008,
+  /** `library.transcript`: an unknown recording, or no transcript yet. */
+  NoTranscript: -32009,
   /** Cancelled before it started (`$/cancelRequest`, or the server stopping). */
   RequestCancelled: -32800,
   BackendRestarted: -32010,
@@ -60,6 +62,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function refusalCode(error: unknown): string | null {
   const data = isRecord(error) ? error.data : null;
   return isRecord(data) && typeof data.code === "string" ? data.code : null;
+}
+
+/** What a refusal is about: the first file, folder or course the engine names, and the lesson's number. */
+export function refusalAbout(error: unknown): { name: string | null; lesson: number | null } {
+  const data = isRecord(error) && isRecord(error.data) ? error.data : {};
+  const name: unknown = Array.isArray(data.names) ? data.names[0] : null;
+  return { name: typeof name === "string" ? name : null, lesson: typeof data.lesson === "number" ? data.lesson : null };
 }
 
 /** The engine's sentence for the student (docs/SERVE.md, "What the student reads"): it has one ready for each refusal it names. */

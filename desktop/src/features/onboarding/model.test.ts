@@ -386,7 +386,7 @@ describe("previews", () => {
 });
 
 describe("microphone, shortcut and first notes", () => {
-  const base = { permission: "AUTHORIZED", requested: true, current: null, exporting: false, sessions: [], requestedAt: Date.parse("2026-11-26T09:40:00Z") };
+  const base = { permission: "AUTHORIZED", requested: true, current: null, exporting: false, sessions: [], requestedAt: Date.parse("2026-11-26T09:40:00Z"), now: Date.parse("2026-11-26T09:40:05Z") };
 
   it("explains first, then records, saves and offers playback", () => {
     expect(micPhase({ ...base, requested: false }).phase).toBe("intro");
@@ -399,6 +399,14 @@ describe("microphone, shortcut and first notes", () => {
     expect(micPhase({ ...base, exporting: true }).phase).toBe("saving");
     const sessions = [{ id: "t", status: "COMPLETED", isTest: true, outputPath: "/tmp/test.m4a", actualStart: "2026-11-26T09:40:02Z" }];
     expect(micPhase({ ...base, sessions })).toMatchObject({ phase: "recorded", audio: "/tmp/test.m4a" });
+  });
+
+  it("never takes an earlier test for one that did not start", () => {
+    const before = [{ id: "t0", status: "COMPLETED", isTest: true, outputPath: "/tmp/before.m4a", actualStart: "2026-11-26T09:38:40Z" }];
+    expect(micPhase({ ...base, sessions: before }).phase).toBe("starting");
+    expect(micPhase({ ...base, sessions: before, now: Date.parse("2026-11-26T09:42:00Z") })).toEqual({ phase: "late", audio: null, startedAt: null });
+    // Without a new request, the last one can still be heard.
+    expect(micPhase({ ...base, sessions: before, requestedAt: null })).toMatchObject({ phase: "recorded", audio: "/tmp/before.m4a" });
   });
 
   it("ignores ordinary recordings and shows the denied state first", () => {

@@ -1,4 +1,4 @@
-import { FileAudio, FileText, FolderCheck, LibraryBig, Search, SearchX } from "lucide-react";
+import { FileAudio, FileText, FolderCheck, LibraryBig, Plus, Search, SearchX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
@@ -9,6 +9,7 @@ import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
+import { AddCourseDialog } from "../courses/AddCourseDialog";
 import { courseList } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
@@ -68,6 +69,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const [unassigned, setUnassigned] = useState(route.unassigned);
   const [hidden, setHidden] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addingCourse, setAddingCourse] = useState(false);
   const [importing, setImporting] = useState<ImportRequest | null>(() => (consumeImportRequest() ? { kind: "choose" } : null));
   const [verifying, setVerifying] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -78,6 +80,8 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     setCourse(route.course);
     setUnassigned(route.unassigned);
   }, [route.q, route.course, route.unassigned]);
+  // The address keeps the search: coming back from a lesson finds the same list.
+  useEffect(() => actions.ui.navigate({ name: "library", course, q, unassigned }), [actions, course, q, unassigned]);
 
   const extensions = useAudioExtensions();
   const startImport = (paths: string[]) => {
@@ -152,7 +156,12 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     />
   );
 
-  const dialog = <ImportDialog request={importing} library={library} courses={courses} onClose={() => setImporting(null)} />;
+  const dialog = (
+    <>
+      <ImportDialog request={importing} library={library} courses={courses} onClose={() => setImporting(null)} />
+      {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
+    </>
+  );
 
   if (!model.ready) {
     return (
@@ -176,7 +185,13 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         {filtered ? (
           <EmptyState icon={SearchX} title={t.library.noResults} body={t.library.noResultsBody} align="start" action={<Button variant="soft" onClick={clearFilters}>{t.library.clearFilters}</Button>} />
         ) : (
-          <EmptyState icon={LibraryBig} title={t.library.empty} body={t.library.emptyBody} align="start" />
+          <EmptyState
+            icon={LibraryBig}
+            title={t.library.empty}
+            body={courses.length === 0 ? t.library.noCoursesBody : t.library.emptyBody}
+            align="start"
+            action={courses.length === 0 ? <Button variant="soft" icon={Plus} onClick={() => setAddingCourse(true)}>{t.courses.addCourse}</Button> : undefined}
+          />
         )}
       </div>
     ) : (

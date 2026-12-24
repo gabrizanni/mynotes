@@ -4,12 +4,11 @@ from __future__ import annotations
 from datetime import datetime, UTC
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 
-from .utils import atomic_json_write, file_sha256
-from .recording_library import assert_reachable, directory, folder, keep_texts, locked, records, save, second_name
+from .utils import DEVICE, NOT_IN_A_NAME, WINDOWS, atomic_json_write, file_sha256
+from .recording_library import assert_reachable, directory, folder, keep_texts, locked, older_texts, records, save, second_name
 
 
 def index(ws):
@@ -25,7 +24,7 @@ def scan(ws, *, persist=False):
     base = folder(ws)
     # Do not prune private metadata when a volume/cloud directory is unavailable.
     if not base.exists() and not options(ws).get('folder'):
-        if not (ws.runs_dir / '_recordings').is_dir(): return []
+        if next(older_texts(ws), None) is None and not (ws.runs_dir / '_recordings').is_dir(): return []
         base.mkdir(parents=True, exist_ok=True)
     assert_reachable(base)
     keep_texts(ws)
@@ -154,11 +153,13 @@ def rename(ws, identifier, name):
     value = name.strip()
     if value.casefold().endswith('.txt'):
         value = value[:-4]
-    if not value or value in {'.', '..'} or len(value) > 180 or any(ord(c) < 32 or c in '/:' for c in value) or value.startswith('.'):
+    if WINDOWS and (re.search(NOT_IN_A_NAME, value) or DEVICE.fullmatch(value)):
+        raise ValueError('Windows non accetta questo nome: scegline uno senza < > : " / \\ | ? *')
+    if not value or value in {'.', '..'} or len(value) > 180 or any(ord(c) < 32 or c in '/\\:' for c in value) or value.startswith('.'):
         raise ValueError('Scegli un nome di file valido, senza barre o caratteri di controllo')
     items = {x['id']: x for x in scan(ws, persist=True)}
     if identifier not in items:
-        raise ValueError('Trascrizione non trovata nella cartella')
+        raise ValueError('Non trovo più questa trascrizione nella raccolta: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     item = items[identifier]
     source = Path(item['path'])
     target = _move(source, source.with_name(value + '.txt'))
@@ -175,17 +176,17 @@ def assign(ws, assignments):
     courses = {c['code'] for c in ws.configuration_store().load()['courses']}
     for row in assignments:
         if not isinstance(row, dict) or set(row) - {'transcriptID','courseCode','lessonNumber','associationState','reason','alternatives'}:
-            raise ValueError('Campi associazione TXT non validi')
+            raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
         if row.get('transcriptID') not in items or row.get('courseCode') not in courses:
             raise ValueError('Scegli una trascrizione esistente e un corso configurato')
         if row.get('lessonNumber') is not None and (type(row['lessonNumber']) is not int or not 1 <= row['lessonNumber'] <= 999):
-            raise ValueError('Numero lezione non valido')
+            raise ValueError('Il numero della lezione deve essere da 1 a 999.')
         if row.get('associationState', 'resolved') not in {'resolved', 'estimated'}:
-            raise ValueError('Associazione non valida')
+            raise ValueError('Scegli il corso e un numero di lezione da 1 a 999.')
         if not isinstance(row.get('alternatives', []), list) or any(c not in courses for c in row.get('alternatives', [])):
-            raise ValueError('Alternative corso non valide')
+            raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
         if row.get('associationState') == 'estimated' and not row.get('reason'):
-            raise ValueError('Indica il motivo dell’associazione stimata')
+            raise ValueError('Scrivi perché questa trascrizione è di quella lezione, poi salva.')
     from .capture import CaptureStore
     from .capture_associations import assign_recordings, registry
     from .lesson_registry import load as lesson_registry, rebind

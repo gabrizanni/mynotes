@@ -9,7 +9,7 @@ import { shallowEqual, useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { courseNameOf, registryLesson, type LessonInput } from "../lesson/model";
 import { Conversation } from "./Conversation";
-import { isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
+import { answersOnly, isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
 import { useAssistantStore } from "./store";
 
 export { openAssistantWith, useOpenAssistant } from "./handoff";
@@ -86,12 +86,12 @@ export function AssistantPanel() {
       context={label}
       assistantName={provider.name}
       company={provider.company}
-      notice={isRestricted(conversation, chosen) ? undefined : t.assistant.unrestricted(provider.name)}
+      notice={answersOnly(conversation, chosen) ? t.assistant.answersOnly(provider.name) : isRestricted(conversation, chosen) ? undefined : t.assistant.unrestricted(provider.name)}
       draft={draft}
       onDraftChange={assistant.setDraft}
       onClose={() => ui.setAssistantOpen(false)}
       onSend={send}
-      onStop={() => void store.stop()}
+      onStop={() => void store.stop().then((stopped) => !stopped && ui.toast({ message: t.assistant.stopFailed, tone: "danger" }))}
       onNewConversation={() => store.reset()}
       busy={busy}
       status={view.status === "restoring" ? t.assistant.restoring : undefined}

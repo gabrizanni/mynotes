@@ -123,7 +123,7 @@ def _word_segments(words):
 
 
 def repair(primary, *, audio, duration, engine, settings, directory, update):
-    from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip, parse_asr_payload
+    from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip
     issues, groups = assessment(primary.segments, duration, settings)
     report = directory/'repair-plan.json'
     plan = {'policy_version': POLICY_VERSION, 'parser_version': PARSER_VERSION,
@@ -307,9 +307,9 @@ def attest_recovery(directory, audio_sha256, model=None):
     report = attempt/'primary-result.json'
     raw = json.loads(report.read_text())
     if raw.get('engine') != 'argmax' or not isinstance(raw.get('segments'), list) or not raw['segments']:
-        raise ValueError('Report primario non recuperabile')
+        raise ValueError('Questa trascrizione non si può recuperare: trascrivi di nuovo la registrazione. L’audio è al suo posto.')
     if model is not None and raw.get('model') != model:
-        raise ValueError('Il modello del report non corrisponde al tentativo richiesto')
+        raise ValueError('Questa trascrizione è stata fatta con un altro modello: trascrivi di nuovo la registrazione. L’audio è al suo posto.')
     engine_reports = {str(p.relative_to(attempt)): file_sha256(p) for p in (attempt/'primary').glob('*.json')}
     binding_path = attempt/'primary-binding.json'
     binding = json.loads(binding_path.read_text()) if binding_path.exists() else None
@@ -317,7 +317,7 @@ def attest_recovery(directory, audio_sha256, model=None):
         raise ValueError('Report originali modificati: usa Trascrivi da zero')
     if binding and (binding.get('audio_sha256') != audio_sha256 or binding.get('primary_sha256') != file_sha256(report)
                     or binding.get('normalized_audio_sha256') != file_sha256(attempt/'input.wav')):
-        raise ValueError('Integrità del tentativo non verificata: usa Trascrivi da zero')
+        raise ValueError('Quello che era già trascritto è rovinato: trascrivi di nuovo dall’inizio. L’audio è al suo posto.')
     # Pre-policy attempts have no binding: their normalized PCM must match a
     # fresh normalization of the hash-verified original before any repair runs.
     return {**candidate, 'audio_sha256': audio_sha256, 'report_sha256': file_sha256(report),

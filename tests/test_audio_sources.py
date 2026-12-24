@@ -210,7 +210,6 @@ def test_readonly_poll_does_not_hash_audio_with_changed_metadata(setup, monkeypa
     item = queue.library(ws)[0]; path = Path(item['path']); stat = path.stat()
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 3_000_000))
     def no_hash(*args): raise AssertionError('Polling must not read full audio')
-    monkeypatch.setattr(queue, 'file_sha256', no_hash)
     monkeypatch.setattr(library, 'file_sha256', no_hash)
     observed = queue.library(ws)[0]
     assert observed['transcription_status'] == 'OUTDATED'

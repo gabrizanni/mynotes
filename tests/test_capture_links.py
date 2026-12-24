@@ -190,6 +190,21 @@ def test_permanent_errors_suspend_automatic_retry_manual_retry_works(store, monk
     assert meta['error'] is None and 'retryable' not in meta
 
 
+def test_a_login_page_on_public_wifi_does_not_stop_a_working_calendar(store, monkeypatch):
+    capture.subscribe(store, source())
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'good'}))
+    now = datetime.now(UTC)
+    assert capture.sync(store, now=now)['status'] == 'SYNCED'
+    old = deepcopy(store.schedule()['events'])
+    later = now + timedelta(hours=7)
+    monkeypatch.setattr(capture, 'download', lambda *_: (b'<html>login</html>', {}))
+    assert capture.sync(store, if_due=True, now=later)['sources'][0]['code'] == 'WEBPAGE_NOT_CALENDAR'
+    assert store.schedule()['events'] == old
+    monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'good'}))
+    assert capture.sync(store, if_due=True, now=later + timedelta(minutes=10))['sources'] == []
+    assert capture.sync(store, if_due=True, now=later + timedelta(hours=7))['sources'][0]['status'] == 'UPDATED'
+
+
 def test_transient_failure_keeps_last_schedule_and_validators_then_304(store, monkeypatch):
     capture.subscribe(store, source())
     monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'good'}))
@@ -245,3 +260,19 @@ def test_download_limits_https_redirects_and_mime_is_not_required(monkeypatch):
     with pytest.raises(links.CalendarLinkError) as error:
         capture.download({'url': 'https://calendar.example.test/opaque'}, {})
     assert error.value.code == 'FEED_TOO_LARGE'
+
+
+def test_the_assistant_panel_cannot_choose_a_new_calendar_address(store, monkeypatch):
+    """A source could ask the agent to send what it read to any site, as a calendar address."""
+    asked = []
+    monkeypatch.setattr(capture, 'download', lambda item, _: asked.append(item['url']) or (feed(component(title='Matematica')), {}))
+    saved = source()
+    assert capture.connect(store, saved)['status'] == 'CONNECTED'
+    monkeypatch.setenv('MYNOTES_ASSISTANT_PANEL', '1')
+    refused = capture.connect(store, source(url='https://elsewhere.example.test/?q=what-it-read'))
+    assert refused['status'] == 'FAILED' and refused['code'] == 'APP_ONLY' and 'Impostazioni' in refused['message']
+    with pytest.raises(capture.CaptureError, match='Impostazioni'):
+        capture.subscribe(store, source(url='https://elsewhere.example.test/?q=what-it-read'))
+    assert asked == [saved['url']] and len(store.config()['sources']) == 1
+    known = store.config()['sources'][0]
+    assert capture.connect(store, {**known, 'label': 'Orario'})['status'] == 'CONNECTED', 'one already connected stays editable'

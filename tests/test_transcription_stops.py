@@ -12,7 +12,7 @@ import pytest
 
 from mynotes.cli import main
 from mynotes import asr, ingestion, recording_library as library, transcription_queue as queue
-from test_capture_queue import audio as audio_for_queue, ws  # noqa: F401  (ws is a fixture)
+from test_capture_queue import audio as audio_for_queue, fake_registry, ws  # noqa: F401  (ws is a fixture)
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='fork and signals')
@@ -165,6 +165,7 @@ def test_two_windows_and_one_queue(ws, monkeypatch):
     """Both start the queue, then one is closed: every recording is listened to once, and none waits for ever."""
     from mynotes import capture
     monkeypatch.setattr(capture, 'capture_status', lambda *_: {})
+    fake_registry(monkeypatch)
     monkeypatch.setattr(subprocess, 'run', lambda *_, **__: type('Pressure', (), {'stdout': 'free percentage: 80%'})())
     for n in range(3):
         path, _ = audio_for_queue(ws, f'Lesson {n}')

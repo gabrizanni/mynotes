@@ -550,6 +550,7 @@ impl Inner {
     async fn run_once(self: &Arc<Self>, launch: Launch) -> Outcome {
         let started = Instant::now();
         let mut command = Command::new(&launch.program);
+        super::locate::outside_bundle(command.as_std_mut());
         command
             .args(&launch.args)
             .envs(launch.env.iter().map(|(key, value)| (key, value)))

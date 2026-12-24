@@ -76,7 +76,7 @@ describe("Calendar", () => {
     expect(lesson()).not.toBeNull();
     await user.click(within(question).getByRole("button", { name: "Delete lesson" }));
     await waitFor(() => expect(lesson()).toBeNull());
-    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["Lesson deleted."]));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["Lesson deleted. You can restore it from Library, under Hidden."]));
     act(() => app.store.getState().ui.toasts[0]?.action?.run());
     await waitFor(() => expect(lesson()).not.toBeNull());
   });
@@ -110,6 +110,15 @@ describe("Calendar", () => {
     expect(screen.getAllByRole("button", { name: /^Mostra la settimana di / })).toHaveLength(42);
     expect(screen.getByRole("heading", { level: 2, name: "Novembre 2026" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/CONFLICT|NEEDS_REVIEW|UNKNOWN_COURSE/);
+  });
+});
+
+describe("a lesson without its course", () => {
+  it("leads to Courses, where the course is added", async () => {
+    const { user } = await setup("workspace", () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />);
+    await user.click(screen.getByRole("button", { name: /^Research methods seminar/ }));
+    const popover = screen.getByRole("dialog", { name: /^Research methods seminar/ });
+    expect(within(popover).getByRole("link", { name: "Open Courses" }).getAttribute("href")).toBe("#/courses");
   });
 });
 

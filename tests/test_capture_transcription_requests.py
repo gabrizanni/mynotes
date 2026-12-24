@@ -125,7 +125,7 @@ def test_selected_enqueue_does_not_enqueue_other_recordings_and_missing_id_is_re
     second, other = audio(ws)
     second.write_bytes(second.read_bytes() + b'distinct')
     before = {str(p) for p in ws.root.rglob('*')}
-    with pytest.raises(ValueError, match='non trovata'):
+    with pytest.raises(ValueError, match='aggiorna la pagina'):
         queue.enqueue(ws, recording_id=uuid.uuid4().hex)
     assert {str(p) for p in ws.root.rglob('*')} == before
     assert queue.enqueue(ws, recording_id=identifier)['added'] == 1
@@ -166,7 +166,7 @@ def test_existing_result_corruption_never_silently_runs_asr_again(ws, monkeypatc
         path.write_bytes(path.read_bytes() + b'changed')
     else:
         Path(saved['normalized_audio_path']).write_bytes(b'changed')
-    with pytest.raises((ValueError, ASRError), match='integrità|non corrisponde'):
+    with pytest.raises((ValueError, ASRError), match='integrità|non corrisponde|è rovinata'):
         run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     assert engine.calls == 1
 

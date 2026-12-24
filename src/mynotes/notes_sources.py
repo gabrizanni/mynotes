@@ -11,6 +11,7 @@ import re
 import tempfile
 import unicodedata
 
+from .extraction import fingerprint
 from .refusals import said
 from .utils import atomic_json_write, file_sha256, read_state
 
@@ -193,7 +194,7 @@ def _files(workspace, lecture, prior, saved=False, configuration=None):
         if saved:
             row = next((row for row in prior['sources'] if row['path'] == str(path)), {})
             return row['sha256'] if [row.get('modified_ns'), row.get('size')] == now else seen[str(path)][1] if seen.get(str(path), [None])[0] == now else None
-        looked[str(path)] = [now, file_sha256(path)]
+        looked[str(path)] = [now, fingerprint(path)]
         return looked[str(path)][1]
     hashes = {sha for path, sha, _ in before if path.is_file()}
     fresh, materials, files, lost, doubts, mine = {}, [], [], [], [], None
@@ -317,10 +318,11 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         prior = _prior(workspace, lecture)
         if away and not prior: raise away
         code, number = lecture.rsplit('-L', 1)
+        resumed = bool(resuming and prior) and not now_of(workspace, lecture, prior)  # A text that went to another lesson is not paid for here.
         matches = lesson_texts(rows.get(lecture), [row for row in transcripts if row.get('lecture_id') == lecture or (
             not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
             and row.get('course_code') in {None, code})], choices)
-        if resuming and prior:
+        if resumed:
             matches = []
         if len(matches) > 1:
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches)
@@ -339,7 +341,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             name = _outside(prior)[1] if inspect else collect(workspace, lecture)
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches, [Path(name).stem])
             continue
-        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior, saved, configuration) if prior and not resuming else ([], None, [], [], [])
+        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior, saved, configuration) if prior and not resumed else ([], None, [], [], [])
         if spoken == 'unreadable':
             doubts.append(_change(given, spoken))
         if replaced:
@@ -347,11 +349,11 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             files.insert(0, _change(text, 'changed' if corrected else 'new', shown_title(text.stem, [matches[0].get('recording_id')], choices['imports']) + text.suffix, role='transcript'))
         # A doubt about a lesson without notes is settled by reading it again, which costs nothing.
         intact = not doubts and all(Path(s['path']).is_file() and (Path(s['path']) in materials or [s.get('modified_ns'), s.get('size')] == _stat(Path(s['path']))
-                                                                   or not saved and file_sha256(Path(s['path'])) == s['sha256']) for s in sources)
+                                                                   or not saved and fingerprint(Path(s['path'])) == s['sha256']) for s in sources)
         if used == given and spoken is False:
             files.insert(0, _change(used, 'changed', role='transcript'))
         # The text went to another lesson, or was deleted: found now, not after paying for the notes.
-        relinked = replaced or bool(prior and not matches and not resuming) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
+        relinked = replaced or bool(prior and not matches and not resumed) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
         if files:
             changed[lecture] = files + lost
         elif doubts and unsure is not None:
@@ -426,32 +428,45 @@ def file_warnings(workspace, lectures):
 
     Notes that were written with a file keep it, wherever it is now: nothing is said about those.
     """
-    from .sourcepack import SourcePackError
-    warnings = []
+    from .lesson_registry import source_number
+    from .sourcepack import SourcePackError, course_for, unread_materials
+    from .workflow import parse_lecture_id
+    warnings, settings = [], workspace.configuration_store().load()
     for lecture in lectures:
         absent, prior = [], _prior(workspace, lecture, keep=False)
         try:
-            discovered(workspace, lecture, absent=absent)
+            discovered(workspace, lecture, settings, absent=absent)
+            code, number = parse_lecture_id(lecture)
+            other = [path.name for path in unread_materials(course_for(settings, code), source_number(workspace, code, number))]
         except (SourcePackError, OSError):
             continue
-        number = int(lecture.rsplit('-L', 1)[1])
         read = [Path(source['path']) for source in (prior or {}).get('sources', [])]
-        missing = ', '.join(f'«{path.name}» ({path.parent})' for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read))
-        shut = lambda why: ', '.join(f'«{Path(source["path"]).name}»' for source in (prior or {}).get('sources', []) if source.get('unreadable') == why
-                                     and Path(source['path']).is_file() and file_sha256(Path(source['path'])) == source['sha256'])
-        closed, old = shut('damaged'), shut('old_format')
+        gone = [path for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read)]
+        missing = ', '.join(f'«{path.name}» ({path.parent})' for path in gone)
+        shut = lambda why: [Path(source['path']).name for source in (prior or {}).get('sources', []) if source.get('unreadable') == why
+                                     and Path(source['path']).is_file() and fingerprint(Path(source['path'])) == source['sha256']]
+        listed = lambda names: ', '.join(f'«{name}»' for name in names)
+        closed, old, away = shut('damaged'), shut('old_format'), shut('closed')
         if missing:
-            warnings.append({'lecture_id': lecture, 'code': 'file_missing', 'reason': (
-                f'Non trovo {missing}: forse è su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti della lezione {number} '
+            warnings.append({'lecture_id': lecture, 'code': 'file_missing', 'names': [path.name for path in gone], 'reason': (
+                f'Non trovo {missing}, o non posso aprirlo: forse è ancora nel cloud o su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti della lezione {number} '
                 'ne fanno a meno. Se ti serve, rimettilo dov’era oppure scegli di nuovo la cartella nelle impostazioni del corso.')})
         if closed:
-            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
-                f'{closed}: il file non si apre, è rovinato, vuoto o protetto da password. Gli appunti della lezione {number} ne fanno a meno. '
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': closed, 'why': 'damaged', 'reason': (
+                f'{listed(closed)}: il file non si apre, è rovinato, vuoto o protetto da password. Gli appunti della lezione {number} ne fanno a meno. '
                 'Se lo sostituisci con uno che si apre, puoi chiederli di nuovo.')})
+        if away:
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': away, 'why': 'closed', 'reason': (
+                f'{listed(away)}: il computer non mi lascia aprire il file, forse perché è ancora nel cloud o mancano i permessi. Gli appunti della lezione {number} '
+                'ne fanno a meno. Aprilo una volta per controllare, poi puoi chiederli di nuovo.')})
         if old:
-            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
-                f'{old}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': old, 'why': 'old_format', 'reason': (
+                f'{listed(old)}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
                 'Salva la presentazione come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.')})
+        if other:
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': other, 'why': 'other_format', 'reason': (
+                f'{listed(other)}: MyNotes non apre questo formato. Gli appunti della lezione {number} ne fanno a meno. '
+                'Esporta il file in PDF nella stessa cartella, poi puoi chiederli di nuovo.')})
     return warnings
 
 
@@ -470,7 +485,7 @@ def left_out(workspace, lectures):
     except ValueError:  # The collection is away, and says so by itself.
         return file_warnings(workspace, lectures)
     choices = policy(workspace)
-    warnings, title = file_warnings(workspace, lectures), lambda name, recording: f'«{shown_title(name, [recording], choices["imports"])}»'
+    warnings, title = file_warnings(workspace, lectures), lambda name, recording: shown_title(name, [recording], choices["imports"])
     for lecture in lectures:
         row = rows.get(lecture)
         if row is None:
@@ -487,11 +502,12 @@ def left_out(workspace, lectures):
         written = {text['recording_id'] for text in mine if text.get('recording_id')}
         decided = used and row.get('preferred_transcript') == used['id']
         out = [key for key in row['recording_ids'] if key in heard and key not in inside and key not in choices['excluded'] and not (key in written and decided)]
-        name = title(used['title'], used.get('recording_id')) if used else f'«{next(iter(spoken.values()))}»'
+        name = title(used['title'], used.get('recording_id')) if used else next(iter(spoken.values()))
         if out:
-            names = ', '.join(title(heard[key]['title'], key) + ('' if key in written else ' (non ancora trascritto)') for key in out)
-            warnings.append({'lecture_id': lecture, 'code': 'part_left_out', 'recordings': out, 'reason': (
-                f'Gli appunti della lezione {number} usano solo {name}: resta fuori {names}. Se è un’altra parte della lezione, '
+            names = {key: title(heard[key]['title'], key) for key in out}
+            apart = ', '.join(f'«{names[key]}»' + ('' if key in written else ' (non ancora trascritto)') for key in out)
+            warnings.append({'lecture_id': lecture, 'code': 'part_left_out', 'recordings': out, 'names': [*names.values()], 'reason': (
+                f'Gli appunti della lezione {number} usano solo «{name}»: resta fuori {apart}. Se è un’altra parte della lezione, '
                 + ('unisci i testi' if set(out) <= written else 'riammettilo, trascrivilo e poi unisci i testi' if set(choices['preferred'].values()) & set(row['recording_ids'])
                    else 'trascrivilo e poi unisci i testi') + '; se non serve, escludilo.')})
         old = [texts[key]['title'] for key, sha in (used or {}).get('parts', {}).items() if key in texts and file_sha256(Path(texts[key]['path'])) != sha]

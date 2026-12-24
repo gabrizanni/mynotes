@@ -20,7 +20,8 @@ export interface AssistantStore {
   /** Open the most recent conversation once (on first show). */
   readonly restore: () => Promise<void>;
   readonly send: (message: string, context: PageContext) => Promise<void>;
-  readonly stop: () => Promise<void>;
+  /** False when the reply goes on: the request to stop did not get through. */
+  readonly stop: () => Promise<boolean>;
   readonly reset: () => void;
 }
 
@@ -81,8 +82,11 @@ export function createAssistantStore(rpc: RpcClient): AssistantStore {
         const { sessions } = await rpc.call("assistant.list", { limit: 1 });
         const latest = sessions[0];
         const session = latest ? await rpc.call("assistant.get", { sessionId: latest.id }) : null;
-        if (view.status === "restoring") dispatch({ type: "restored", session });
+        // Asked again after a failure: only over a panel where nothing was written meanwhile.
+        if (view.status !== "ready") dispatch({ type: "restored", session });
       } catch {
+        // Not read, which is not the same as none: the next time the panel opens it asks again.
+        restored = false;
         if (view.status === "restoring") dispatch({ type: "restored", session: null });
       }
     },
@@ -103,16 +107,19 @@ export function createAssistantStore(rpc: RpcClient): AssistantStore {
     },
     async stop() {
       const sessionId = currentSession();
-      if (!sessionId || !isBusy(view)) return;
+      if (!sessionId || !isBusy(view)) return true;
       try {
         await rpc.call("assistant.cancel", { sessionId });
+        return true;
       } catch {
-        // The reply ends on its own; its done or error notification still arrives.
+        // The reply ends on its own; its done or error notification still arrives. It may have ended meanwhile.
+        return !isBusy(view);
       }
     },
     reset() {
       if (isBusy(view)) return;
       early = [];
+      restored = true;
       dispatch({ type: "reset" });
     },
   };

@@ -1,5 +1,5 @@
 import { CalendarPlus, FolderOpen, LifeBuoy, Mic, RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
@@ -9,6 +9,8 @@ import { shallowEqual, useActions, useAppState, type AppState } from "../../stat
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
+import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
+import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
 import { canReveal, isWindows, recordShortcut, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
@@ -28,6 +30,30 @@ function useRun() {
     return result.ok;
   };
   return { busy, run };
+}
+
+/**
+ * A number the −/+ buttons change faster than it is saved: each click counts from what is on screen,
+ * and only the last value goes out when the save before it has ended.
+ */
+function useSavedNumber(saved: number, save: (value: number) => Promise<unknown>) {
+  const [chosen, setChosen] = useState<number | null>(null);
+  const wanted = useRef<number | null>(null);
+  const saving = useRef(false);
+  const set = async (value: number) => {
+    setChosen(value);
+    wanted.current = value;
+    if (saving.current) return;
+    saving.current = true;
+    while (wanted.current !== null) {
+      const next = wanted.current;
+      wanted.current = null;
+      await save(next);
+    }
+    saving.current = false;
+    setChosen(null);
+  };
+  return { value: chosen ?? saved, set: (value: number) => void set(value) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -52,7 +78,16 @@ export function TranscriptionSection() {
   return (
     <div className={styles.stack}>
       <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : "missing"} /> : undefined}>
-        <p className={styles.muted}>{engine === undefined ? s.intro : engine === "ready" ? `${s.intro} ${s.engineReady}` : s.engineMissing}</p>
+        <div className={styles.cardStack}>
+          <p className={styles.muted}>{engine === undefined ? s.intro : engine === "ready" ? `${s.intro} ${s.engineReady}` : s.engineMissing}</p>
+          {engine !== undefined && engine !== "ready" && (
+            <div className={styles.buttonRow}>
+              <Button variant="soft" onClick={() => actions.ui.navigate({ name: "welcome", step: "assistant" })}>
+                {t.settings.diagnostics.fixes.installation}
+              </Button>
+            </div>
+          )}
+        </div>
       </Card>
       <Card>
         <div className={styles.cardStack}>
@@ -81,7 +116,7 @@ export function TranscriptionSection() {
                 <p className={styles.rowTitle}>{s.windowsModel}</p>
                 <p className={styles.muted}>{s.windowsModelBody}</p>
               </div>
-              <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.started)}>
+              <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
                 {s.download}
               </Button>
             </div>
@@ -91,7 +126,7 @@ export function TranscriptionSection() {
                 <p className={styles.rowTitle}>{s.verify}</p>
                 <p className={styles.muted}>{s.verifyBody}</p>
               </div>
-              <Button variant="outline" loading={busy === "verify"} onClick={() => void run("verify", () => actions.settings.verifySpeech(lang), s.started)}>
+              <Button variant="outline" loading={busy === "verify"} onClick={() => void run("verify", () => actions.settings.verifySpeech(lang), s.verified, s.verifyFailed)}>
                 {s.verify}
               </Button>
             </div>
@@ -106,19 +141,85 @@ export function TranscriptionSection() {
 // Recording
 // ---------------------------------------------------------------------------------------------
 
+/** The test recording from start to "I hear myself", in the same place: the last one can still be heard. */
+function MicrophoneTest() {
+  const { t, format } = useI18n();
+  const r = t.settings.recording;
+  const m = t.onboarding.microphone;
+  const actions = useActions();
+  const now = useNow(1000);
+  const { busy, run } = useRun();
+  const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null);
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const [unheard, setUnheard] = useState(false);
+  const { phase, audio, startedAt } = micPhase({
+    permission: runtime?.microphonePermission,
+    requested: true,
+    current: runtime?.currentSession ?? null,
+    exporting: askedAt !== null && runtime?.exporting === true,
+    sessions: runtime?.sessions ?? [],
+    requestedAt: askedAt,
+    now: now.getTime(),
+  });
+  const playback = usePlayback(phase === "recorded" ? audio : null);
+  const live = phase === "recording" || phase === "saving" || (phase === "starting" && askedAt !== null);
+  const left = Math.max(0, MIC_TEST_SECONDS - (startedAt ? (now.getTime() - Date.parse(startedAt)) / 1000 : 0));
+
+  const test = async () => {
+    setUnheard(false);
+    const at = Date.now();
+    if (await run("test", () => actions.capture.testMicrophone(), r.testStarted)) setAskedAt(at);
+  };
+  const confirm = async () => {
+    setUnheard(!playback.played);
+    if (audio && playback.played) await run("confirm", () => actions.capture.confirmTest(audio), r.testConfirmed, m.confirmFailed);
+  };
+
+  return (
+    <>
+      {live && (
+        <p className={styles.muted} role="status">
+          {phase === "recording" ? r.testLive(format.clock(left)) : phase === "saving" ? m.saving : m.starting}
+        </p>
+      )}
+      {phase === "late" && <Banner tone="danger">{m.failed}</Banner>}
+      {phase === "recorded" && (
+        <>
+          <TestPlayer playback={playback} />
+          <p>{m.question}</p>
+          {unheard && <Banner tone="warning">{m.listenFirst}</Banner>}
+        </>
+      )}
+      <div className={styles.buttonRow}>
+        {phase === "recorded" && (
+          <Button variant="soft" loading={busy === "confirm"} onClick={() => void confirm()}>
+            {m.yes}
+          </Button>
+        )}
+        <Button variant="outline" icon={Mic} loading={busy === "test"} disabled={live} onClick={() => void test()}>
+          {r.testMic}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export function RecordingSection() {
   const { t } = useI18n();
   const r = t.settings.recording;
   const actions = useActions();
   const dashboard = useAppState((state) => state.capture.dashboard);
   const { busy, run } = useRun();
+  const before = useSavedNumber(Math.round((dashboard?.recordBeforeSeconds ?? 0) / 60), (value) => run("margins", () => actions.capture.configure({ recordBeforeSeconds: value * 60 }), t.settings.saved));
+  const after = useSavedNumber(Math.round((dashboard?.recordAfterSeconds ?? 0) / 60), (value) => run("margins", () => actions.capture.configure({ recordAfterSeconds: value * 60 }), t.settings.saved));
   if (!dashboard) return <div className={styles.skeleton} aria-busy="true" aria-label={t.common.loading} />;
 
-  const before = Math.round(dashboard.recordBeforeSeconds / 60);
-  const after = Math.round(dashboard.recordAfterSeconds / 60);
   const mic = dashboard.runtime.microphonePermission;
   const micDenied = mic === "DENIED" || mic === "RESTRICTED";
   const folder = dashboard.outputDirectory ?? null;
+  const reveal = async (path: string) => {
+    if (!(await revealPath(path))) actions.ui.toast({ message: t.settings.revealFailed, tone: "danger" });
+  };
 
   return (
     <div className={styles.stack}>
@@ -138,8 +239,8 @@ export function RecordingSection() {
 
       <Card title={r.margins} headingLevel={3}>
         <div className={styles.fieldRow}>
-          <Stepper label={r.before} value={before} min={0} max={30} valueText={r.minutes} onChange={(value) => void run("margins", () => actions.capture.configure({ recordBeforeSeconds: value * 60 }), t.settings.saved)} />
-          <Stepper label={r.after} value={after} min={0} max={30} valueText={r.minutes} onChange={(value) => void run("margins", () => actions.capture.configure({ recordAfterSeconds: value * 60 }), t.settings.saved)} />
+          <Stepper label={r.before} value={before.value} min={0} max={30} valueText={r.minutes} onChange={before.set} />
+          <Stepper label={r.after} value={after.value} min={0} max={30} valueText={r.minutes} onChange={after.set} />
           <Select
             label={r.refresh}
             value={String(dashboard.refreshHours)}
@@ -152,11 +253,7 @@ export function RecordingSection() {
       <Card title={r.microphone} headingLevel={3} actions={micDenied ? <StatusChip kind="recording" status="MIC_BLOCKED" /> : undefined}>
         <div className={styles.cardStack}>
           <p className={styles.muted}>{micDenied ? r.micDenied : mic === "AUTHORIZED" ? r.micAllowed : r.micUnknown}</p>
-          <div className={styles.buttonRow}>
-            <Button variant="outline" icon={Mic} loading={busy === "test"} onClick={() => void run("test", () => actions.capture.testMicrophone(), r.testStarted)}>
-              {r.testMic}
-            </Button>
-          </div>
+          <MicrophoneTest />
           <div className={styles.divider} />
           <div className={styles.actionRow}>
             <div>
@@ -178,7 +275,7 @@ export function RecordingSection() {
               <p className={styles.path}>{folder ?? t.settings.general.noFolder}</p>
             </div>
             {folder && canReveal() && (
-              <Button variant="ghost" icon={FolderOpen} onClick={() => void revealPath(folder)}>
+              <Button variant="ghost" icon={FolderOpen} onClick={() => void reveal(folder)}>
                 {r.reveal}
               </Button>
             )}
@@ -248,12 +345,13 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
       <Dialog
         open={confirm}
         role="alertdialog"
+        dismissible={busy !== "remove"}
         onClose={() => setConfirm(false)}
         title={c.removeTitle(source.label)}
         description={c.removeBody}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setConfirm(false)}>
+            <Button variant="ghost" disabled={busy === "remove"} onClick={() => setConfirm(false)}>
               {t.common.cancel}
             </Button>
             <Button
@@ -286,6 +384,7 @@ export function CalendarsSection() {
   const [from, setFrom] = useState(() => today(zone));
   const [until, setUntil] = useState(() => today(zone, 180));
   const [error, setError] = useState<string | null>(null);
+  const [datesError, setDatesError] = useState(false);
   const [focusAdd, setFocusAdd] = useState(0);
 
   useEffect(() => {
@@ -301,6 +400,10 @@ export function CalendarsSection() {
       return;
     }
     setError(null);
+    // An emptied date is "", which comes before any other.
+    const wrongDates = from === "" || until <= from;
+    setDatesError(wrongDates);
+    if (wrongDates) return;
     const ok = await run("connect", () => actions.capture.connectCalendar({ url: url.trim(), timezone: zone, periodStart: from, periodEnd: until }), c.connected, c.connectFailed);
     if (ok) setUrl("");
   };
@@ -321,7 +424,7 @@ export function CalendarsSection() {
           <TextField id="settings-calendar-url" label={c.url} type="url" placeholder={c.urlPlaceholder} value={url} error={error ?? undefined} onChange={(event) => setUrl(event.target.value)} />
           <div className={styles.fieldRow}>
             <TextField label={c.from} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-            <TextField label={c.until} type="date" value={until} onChange={(event) => setUntil(event.target.value)} />
+            <TextField label={c.until} type="date" value={until} error={datesError ? c.invalidDates : undefined} onChange={(event) => setUntil(event.target.value)} />
           </div>
           <p className={styles.muted}>{t.calendar.dialog.zoneHint(zone)}</p>
           <div className={styles.buttonRow}>

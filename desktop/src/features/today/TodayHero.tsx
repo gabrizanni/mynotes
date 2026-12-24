@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, FilePen, FileSearch, HardDrive, Mic, Settings, Square, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, FilePen, FileSearch, HardDrive, Mic, MicOff, Settings, Square, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
 import { Button, Icon, StatusChip } from "../../components";
@@ -25,6 +25,7 @@ function actionCopy(t: Messages, action: HeroAction): ActionCopy {
   const a = t.today.action;
   switch (action.kind) {
     case "stop":
+      if (action.waiting) return { label: a.stop, body: a.stopWaitingBody, icon: Square, note: MicOff, problem: true };
       return { label: a.stop, body: a.stopBody, icon: Square, note: HardDrive, problem: false };
     case "fix":
       if (action.problem === "microphone") return { label: a.fixMic, body: a.fixMicBody, icon: Settings, note: CircleAlert, problem: true };
@@ -74,7 +75,7 @@ export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
         <div className={styles.heroTop}>
           {/* Live: the pulsing chip says it all; a text label would repeat it. */}
           {hero.mode !== "live" && <p className={styles.heroLabel}>{label}</p>}
-          {hero.mode === "live" && <span className="visually-hidden">{label}</span>}
+          {hero.mode === "live" && hero.recorderChip.status === "RECORDING" && <span className="visually-hidden">{label}</span>}
           <StatusChip kind={hero.recorderChip.kind} status={hero.recorderChip.status} />
         </div>
       )}

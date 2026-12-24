@@ -1,7 +1,7 @@
 import { Pause, Play, RotateCcw, RotateCw } from "lucide-react";
-import { useEffect, useId, useRef, type Dispatch } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch } from "react";
 
-import { Button, Card, IconButton, Segmented, Slider } from "../../components";
+import { Banner, Button, Card, IconButton, Segmented, Slider } from "../../components";
 import { useI18n } from "../../i18n";
 import type { LibraryRecording } from "../../rpc";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
@@ -14,34 +14,44 @@ import styles from "./Lesson.module.css";
  * keys and transcript seeking behave the same.
  */
 function useAudioEngine(path: string | null, state: PlayerState, dispatch: Dispatch<PlayerAction>) {
-  const audio = useRef<HTMLAudioElement | null>(null);
+  // State, not a ref: Play can come before the file is open, and must start it once it is.
+  const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [round, setRound] = useState(0);
   const tauri = isTauriRuntime();
 
   useEffect(() => {
     if (!tauri || !path) return undefined;
     let element: HTMLAudioElement | null = null;
     let cancelled = false;
+    // Refused by Rust (outside the recording folders), gone, or a format this computer cannot play.
+    const fail = () => {
+      if (cancelled) return;
+      setFailed(true);
+      dispatch({ type: "pause" });
+    };
     const attach = (url: string) => {
       if (cancelled) return;
       element = new Audio(url);
       element.preload = "metadata";
-      element.addEventListener("timeupdate", () => element && dispatch({ type: "tick", position: element.currentTime }));
-      element.addEventListener("loadedmetadata", () => element && Number.isFinite(element.duration) && dispatch({ type: "duration", duration: element.duration }));
-      element.addEventListener("ended", () => dispatch({ type: "ended" }));
-      audio.current = element;
+      element.addEventListener("timeupdate", () => element && !cancelled && dispatch({ type: "tick", position: element.currentTime }));
+      element.addEventListener("loadedmetadata", () => element && !cancelled && Number.isFinite(element.duration) && dispatch({ type: "duration", duration: element.duration }));
+      element.addEventListener("ended", () => !cancelled && dispatch({ type: "ended" }));
+      element.addEventListener("error", fail);
+      setAudio(element);
     };
-    // Rust allows this one file in the asset scope first; a refusal (outside the recording
-    // folders, or the file is gone) leaves the player paused.
+    // Rust allows this one file in the asset scope first.
     void import("../../rpc/native")
       .then((native) => native.playableUrl(path))
       .then(attach)
-      .catch(() => dispatch({ type: "pause" }));
+      .catch(fail);
     return () => {
       cancelled = true;
       element?.pause();
-      audio.current = null;
+      setAudio(null);
+      setFailed(false);
     };
-  }, [tauri, path, dispatch]);
+  }, [tauri, path, round, dispatch]);
 
   // Simulated clock for the browser preview.
   const position = useRef(state.position);
@@ -54,15 +64,15 @@ function useAudioEngine(path: string | null, state: PlayerState, dispatch: Dispa
   }, [tauri, state.playing, state.rate, dispatch]);
 
   useEffect(() => {
-    const element = audio.current;
-    if (!element) return;
-    element.playbackRate = state.rate;
-    if (Math.abs(element.currentTime - state.position) > 0.75) element.currentTime = state.position;
-    if (state.playing && element.paused) void element.play().catch(() => dispatch({ type: "pause" }));
-    if (!state.playing && !element.paused) element.pause();
-  }, [state.playing, state.rate, state.position, dispatch]);
+    if (failed && state.playing) dispatch({ type: "pause" });
+    if (!audio || failed) return;
+    audio.playbackRate = state.rate;
+    if (Math.abs(audio.currentTime - state.position) > 0.75) audio.currentTime = state.position;
+    if (state.playing && audio.paused) void audio.play().catch(() => dispatch({ type: "pause" }));
+    if (!state.playing && !audio.paused) audio.pause();
+  }, [audio, failed, state.playing, state.rate, state.position, dispatch]);
 
-  return { preview: !tauri };
+  return { preview: !tauri, failed, retry: () => setRound((value) => value + 1) };
 }
 
 export interface AudioPlayerProps {
@@ -76,7 +86,7 @@ export interface AudioPlayerProps {
 export function AudioPlayer({ recording, alternatives, state, dispatch, onUseForTranscription }: AudioPlayerProps) {
   const { t, format } = useI18n();
   const p = t.lesson.player;
-  const { preview } = useAudioEngine(recording.path, state, dispatch);
+  const { preview, failed, retry } = useAudioEngine(recording.path, state, dispatch);
   const hintId = useId();
   const position = format.clock(state.position);
   const duration = format.clock(state.duration);
@@ -89,6 +99,7 @@ export function AudioPlayer({ recording, alternatives, state, dispatch, onUseFor
           label={state.playing ? p.pause : p.play}
           icon={state.playing ? Pause : Play}
           aria-describedby={hintId}
+          disabled={failed}
           onClick={() => dispatch({ type: "toggle" })}
         />
         <div className={styles.playerTrack}>
@@ -122,6 +133,11 @@ export function AudioPlayer({ recording, alternatives, state, dispatch, onUseFor
           {preview ? p.preview : p.keys}
         </p>
       </div>
+      {failed && (
+        <Banner tone="danger" action={{ label: t.common.retry, onSelect: retry }}>
+          {p.failed}
+        </Banner>
+      )}
       {alternatives.length > 0 && (
         <div className={styles.alternatives}>
           <p className={styles.alternativesTitle}>{p.alternatives}</p>

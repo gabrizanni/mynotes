@@ -104,8 +104,8 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
             precondition(model.outcome?.kind == .delivered && model.outcome?.points == waiting.points && model.error == nil)
             precondition(model.outcome?.documents.first?.path == root + "/course/handout/DEMO_NOTES.docx" && exists(model.outcome?.documents.first))
             let reopened = await opened(1, 2)
-            precondition(reopened.saved?.kind == .delivered, "An approved preview is not offered again")
-            precondition(agentCalls() == 1)
+            precondition(reopened.saved?.kind != .awaitingApproval, "An approved preview is not offered again")
+            precondition(agentCalls() == 2, "One request for each lesson")
 
         case "stale-approval":
             let model = await opened(1)

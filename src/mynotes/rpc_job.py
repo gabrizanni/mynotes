@@ -22,6 +22,8 @@ import threading
 import time
 from pathlib import Path
 
+from .utils import replace_file
+
 
 def _interrupt(signum, frame):
     # A second signal terminates the job if the interrupt path hangs.
@@ -32,7 +34,7 @@ def _interrupt(signum, frame):
 def _write_atomically(path: Path, text: str) -> None:
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    replace_file(temporary, path)
 
 
 def _watch_cancel_file(path: Path) -> None:
@@ -66,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
                           **{key: stop[key] for key in ("batch_id", "lectures", "answer_saved") if key in stop}},
                          ensure_ascii=False), file=sys.stderr, flush=True)
         # The line a command that failed ends with: it is what the apps show.
-        print("mynotes: " + stop.get("message", "Operazione interrotta."), flush=True)
+        print("mynotes: " + stop.get("message", "Il lavoro è stato interrotto: quello che era già salvato è intatto."), flush=True)
         code = 130
     except SystemExit as error:
         if isinstance(error.code, int) or error.code is None:

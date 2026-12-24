@@ -1,4 +1,4 @@
-import { AudioLines, EyeOff, FileAudio, FileText, FolderInput } from "lucide-react";
+import { AudioLines, EyeOff, FileAudio, FileText, FolderInput, Plus } from "lucide-react";
 import { useId, useState } from "react";
 
 import { Button, Icon, Select, StatusChip, TextField } from "../../components";
@@ -6,6 +6,7 @@ import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
 import { useWhy } from "../useWhy";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
+import { AddCourseDialog } from "../courses/AddCourseDialog";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { RestoreLesson } from "../lesson/RestoreLesson";
 import { useOpenFile } from "../lesson/useOpenFile";
@@ -31,7 +32,10 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
   const why = useWhy();
   const titleId = useId();
   const [busy, setBusy] = useState<"transcribe" | "assign" | null>(null);
-  const [course, setCourse] = useState(courses[0]?.code ?? "");
+  const [picked, setCourse] = useState<string | null>(null);
+  // The courses can arrive after the recording: the one the list shows is the one it goes to.
+  const course = picked ?? courses[0]?.code ?? "";
+  const [addingCourse, setAddingCourse] = useState(false);
   const [number, setNumber] = useState("");
   const [numberError, setNumberError] = useState<string | null>(null);
 
@@ -96,7 +100,19 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
       )}
       {item.hidden && item.lessonId && <RestoreLesson key={item.lessonId} registryId={item.lessonId} />}
 
-      {item.unassigned && item.recordings.length > 0 && !item.hidden && (
+      {item.unassigned && item.recordings.length > 0 && !item.hidden && courses.length === 0 && (
+        <section className={styles.assign} aria-label={d.assignTitle}>
+          <Sub className={styles.detailSubtitle}>{d.assignTitle}</Sub>
+          <p className={styles.detailBody}>{t.library.noCoursesBody}</p>
+          <div>
+            <Button variant="soft" icon={Plus} onClick={() => setAddingCourse(true)}>
+              {t.courses.addCourse}
+            </Button>
+          </div>
+          {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
+        </section>
+      )}
+      {item.unassigned && item.recordings.length > 0 && !item.hidden && courses.length > 0 && (
         <section className={styles.assign} aria-label={d.assignTitle}>
           <Sub className={styles.detailSubtitle}>{d.assignTitle}</Sub>
           <p className={styles.detailBody}>{d.assignBody}</p>

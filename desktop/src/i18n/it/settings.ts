@@ -1,4 +1,5 @@
 import type { Messages } from "../en";
+import { plural } from "../plural";
 import { to } from "./to";
 
 export const settings: Messages["settings"] = {
@@ -21,6 +22,7 @@ export const settings: Messages["settings"] = {
   saved: "Salvato.",
   saveFailed: "Impossibile salvare. Controlla che MyNotes sia attivo e riprova.",
   loadError: "Impossibile leggere le impostazioni. Riprova.",
+  revealFailed: "La cartella non si apre. Forse è stata spostata, o il suo disco non è collegato.",
   save: "Salva le modifiche",
   assistant: {
     intro: "Il tuo assistente scrive gli appunti. MyNotes non vede mai la tua password.",
@@ -67,7 +69,10 @@ export const settings: Messages["settings"] = {
     download: "Scarica il modello",
     verify: "Verifica la trascrizione",
     verifyBody: "Trascrive un breve campione su questo computer.",
-    started: "Avviato. Seguilo in Attività.",
+    downloaded: "Il modello vocale è pronto.",
+    downloadFailed: "Il modello vocale non è stato scaricato. Controlla la connessione e riprova.",
+    verified: "La trascrizione funziona su questo computer.",
+    verifyFailed: "La verifica della trascrizione non è finita. Le registrazioni sono al sicuro: riprova.",
   },
   recording: {
     intro: "MyNotes registra le lezioni in programma con il suo registratore. L'audio resta qui.",
@@ -88,7 +93,9 @@ export const settings: Messages["settings"] = {
     micDenied: "Il microfono è spento per MyNotes Capture.",
     micUnknown: "Non ancora verificato. Fai una prova.",
     testMic: "Prova il microfono",
-    testStarted: "Registro una breve prova. Ascoltala quando è salvata.",
+    testStarted: "Registro una prova di un minuto. Parla: quando è salvata la ascolti qui.",
+    testLive: (left: string) => `Registro la prova. Parla come a lezione: mancano ${left}.`,
+    testConfirmed: "Microfono confermato.",
     recover: "Recupera l'audio salvato",
     recoverBody: "Completa il salvataggio di una registrazione interrotta da un arresto.",
     recoverStarted: "Recupero in corso. L'audio comparirà nella Raccolta.",
@@ -100,7 +107,7 @@ export const settings: Messages["settings"] = {
     empty: "Ancora nessun calendario collegato.",
     lastRefresh: (when: string) => `Aggiornato ${when}`,
     neverRefreshed: "Non ancora aggiornato",
-    summary: (lessons: number, courses: number) => `${lessons} lezioni · ${courses} corsi`,
+    summary: (lessons: number, courses: number) => `${plural("it", lessons, { one: "1 lezione", other: `${lessons} lezioni` })} · ${plural("it", courses, { one: "1 corso", other: `${courses} corsi` })}`,
     mode: "Registra",
     modeMapped: "I corsi riconosciuti",
     modeAll: "Ogni evento con orario",
@@ -112,6 +119,22 @@ export const settings: Messages["settings"] = {
     refreshed: "Calendario aggiornato.",
     problems: {
       GOOGLE_FEED_UNAVAILABLE: "Google non condivide pubblicamente questo calendario.",
+      INVALID_URL: "Questo non è il link di un calendario: deve iniziare con https:// o webcal://.",
+      GOOGLE_MULTIPLE_CALENDARS: "Questo link ha più calendari: collegali uno alla volta, ognuno con il suo indirizzo iCal.",
+      GOOGLE_LINK_UNSUPPORTED: "Questo link di Google non è quello di un calendario: copia l'indirizzo iCal dalle impostazioni del calendario.",
+      WEBPAGE_NOT_CALENDAR: "Questo indirizzo apre una pagina web: incolla il link iCal del calendario.",
+      ACCESS_DENIED: "Questo calendario chiede l'accesso: usa un link iCal che si apre senza.",
+      FEED_UNAVAILABLE: "A questo indirizzo il calendario non c'è più: controlla il link.",
+      NETWORK_ERROR: "Il calendario non è raggiungibile: controlla la connessione, poi aggiorna.",
+      TIMEOUT: "Il calendario non ha risposto in tempo: aggiorna tra poco.",
+      TLS_ERROR: "La connessione a questo calendario non è sicura: controlla la data del computer e la rete.",
+      INVALID_CALENDAR: "Quello che dà questo link non è un calendario: controlla che sia quello iCal.",
+      FEED_TOO_LARGE: "Questo calendario è troppo grande (più di 10 MB): usane uno con meno eventi.",
+      APP_ONLY: "Per sicurezza l'assistente non collega calendari nuovi: incolla tu il link, in Impostazioni, Calendari.",
+      INSECURE_REDIRECT: "Questo link porta a un indirizzo non sicuro: usa un link iCal che inizia con https://.",
+      RECORDER_INCOMPATIBLE: "Il registratore è più vecchio di MyNotes: aggiornalo, poi aggiorna il calendario.",
+      SOURCE_CHANGED: "Questo link ora è di un altro calendario: collegalo come nuovo.",
+      INVALID_SOURCE: "Nelle impostazioni di questo calendario qualcosa non va: controlla nome, fuso orario, date e corsi.",
       generic: "Impossibile leggere questo calendario.",
     },
     fixes: {
@@ -127,6 +150,7 @@ export const settings: Messages["settings"] = {
     connect: "Collega",
     connected: "Calendario collegato.",
     connectFailed: "Impossibile leggere quel calendario. Controlla il link e riprova.",
+    invalidDates: "Scegli entrambe le date, con la fine dopo l’inizio.",
     invalidUrl: "Incolla un link che inizi con https:// o webcal://.",
   },
   general: {
@@ -175,7 +199,8 @@ export const settings: Messages["settings"] = {
       capture: "Prova il microfono",
     },
     verifyWord: "Verifica il Word",
-    verifyStarted: "Verifico la resa del Word. Seguila in Attività.",
+    verifyDone: "La resa del Word funziona.",
+    verifyFailed: "La verifica del Word non è finita. Gli appunti non sono cambiati: riprova.",
     copyReport: "Copia il resoconto",
     copyBody: "Cartelle personali e link dei calendari vengono rimossi.",
     copied: "Resoconto copiato. Incollalo dove chiedi aiuto.",

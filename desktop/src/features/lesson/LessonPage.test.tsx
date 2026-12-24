@@ -5,10 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
-import type { LibraryLesson, LibraryRecording } from "../../rpc";
+import { RpcCode, RpcError, type LibraryLesson, type LibraryRecording } from "../../rpc";
 import { toJob } from "../../rpc/jobs";
 import { StoreProvider } from "../../state";
 import { LessonPage } from "./index";
+import type * as Platform from "./platform";
+import { pickFiles } from "./platform";
+
+vi.mock("./platform", async (original) => ({ ...(await original<typeof Platform>()), pickFiles: vi.fn(() => Promise.resolve([])) }));
 
 const NOW = "2026-11-26T09:42:00Z";
 
@@ -90,6 +94,20 @@ describe("lesson identity", () => {
   });
 });
 
+it("starts one transcription, however many times the button is pressed", async () => {
+  const { answered, answer } = pending();
+  const { user, sent } = await openEdited("STAT-L07", ({ lesson, recording }) => {
+    Object.assign(lesson("STAT", 7), { transcript_ids: [] });
+    Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true });
+  }, { answers: { "transcription.run": () => answered } });
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Transcribe now" });
+  await user.dblClick(button);
+  expect(sent("transcription.run")).toHaveLength(1);
+  expect(button.disabled).toBe(true);
+  answer();
+  await waitFor(() => expect(button.isConnected && button.disabled).toBe(false));
+});
+
 describe("a lesson whose number changed", () => {
   const generate = () => screen.queryByRole("button", { name: "Generate notes" });
 
@@ -120,7 +138,7 @@ describe("a lesson whose number changed", () => {
       Object.assign(lesson("STAT", 7), { revision_required: true, transcript_ids: ["tstat07", "tother"] });
     });
     // The number is the one it always had: it is only the text that is not decided.
-    expect(screen.getByRole("region", { name: "Choose the transcript" }).textContent).toMatch(/more than one transcript.+the others are kept/);
+    expect(screen.getByRole("region", { name: "Choose the transcript" }).textContent).toMatch(/more than one transcript.+They are all kept/);
     await user.click(screen.getByRole("radio", { name: /office hours/ }));
     await user.click(screen.getByRole("button", { name: "Confirm this transcript" }));
     await waitFor(() => expect(sent("library.editLesson")).toEqual([{ edit: { action: "review-sources", id: find("STAT", 7).id, transcript: "tother" } }]));
@@ -211,11 +229,60 @@ describe("what the page shows for the files a lesson has", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   });
 
-  it("says an audio file is missing, and takes it again", async () => {
-    await openEdited("STAT-L07", away(["relink"]));
-    expect(screen.getByRole("region", { name: "The audio file is missing" }).textContent).toMatch(/STAT-L07\.m4a/);
+  /** STAT-L07 with its audio moved: the engine keeps the recording's name in the lesson and lists it no more. */
+  const moved = (transcribed: boolean) => (library: LibraryEdit) => {
+    const row = library.lesson("STAT", 7);
+    row.audio_missing = true;
+    if (!transcribed) row.transcript_ids = [];
+    library.recordings.splice(library.recordings.findIndex((recording) => recording.id === "rstat07aa71c2"), 1);
+  };
+  const choosing = (path: string | null) => vi.mocked(pickFiles).mockResolvedValueOnce(path ? [path] : []);
+
+  it("finds an audio file that was moved", async () => {
+    const { app, user, sent } = await openEdited("STAT-L07", moved(false));
+    const card = screen.getByRole("region", { name: "The audio file is missing" });
     expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
     expect(screen.getByText("Or add the recording again, or its text")).toBeTruthy();
+    choosing(null);
+    await user.click(within(card).getByRole("button", { name: "Find the file" }));
+    expect(sent("library.relink")).toEqual([]);
+
+    const path = `${app.store.getState().library.library?.folder ?? ""}/STAT found.m4a`;
+    choosing(path);
+    await user.click(within(card).getByRole("button", { name: "Find the file" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Audio found."));
+    expect(sent("library.relink")).toEqual([{ recordingId: "rstat07aa71c2", path }]);
+  });
+
+  it.each([
+    ["OUTSIDE_COLLECTION", /^Statistics\.m4a isn't in the recordings folder/],
+    ["OTHER_AUDIO", /^Statistics\.m4a isn't the audio this lesson had/],
+    ["REFUSED", /^Statistics\.m4a can't take its place.*recordings folder/],
+  ])("offers a copy of a file that cannot take the place of the lost one (%s)", async (code, words) => {
+    const refuse = () => {
+      throw new RpcError("library.relink", RpcCode.CliError, "Scegli un altro file", { exitCode: 2, code });
+    };
+    const { app, user, sent } = await openEdited("STAT-L07", moved(true), { answers: { "library.relink": refuse } });
+    const card = screen.getByRole("region", { name: "The audio file is missing" });
+    expect(card.textContent).toMatch(/The transcript and the notes don't need it/);
+    choosing("/elsewhere/Statistics.m4a");
+    await user.click(within(card).getByRole("button", { name: "Find the file" }));
+    expect(await within(card).findByText(words)).toBeTruthy();
+    expect(sent("library.importAudio")).toEqual([]);
+    await user.click(within(card).getByRole("button", { name: "Add a copy" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Statistics.m4a is linked."));
+    expect(sent("library.importAudio")).toMatchObject([{ items: [{ path: "/elsewhere/Statistics.m4a" }] }]);
+  });
+
+  it("says what the engine said when it is not about the file", async () => {
+    const busy = () => {
+      throw new RpcError("library.relink", RpcCode.CliError, "MyNotes sta usando la raccolta", { exitCode: 2, code: "LIBRARY_BUSY" });
+    };
+    const { user } = await openEdited("STAT-L07", moved(false), { answers: { "library.relink": busy } });
+    choosing("/elsewhere/Statistics.m4a");
+    await user.click(screen.getByRole("button", { name: "Find the file" }));
+    expect(await screen.findByText("The audio couldn't be linked again. Nothing changed. Try again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a copy" })).toBeNull();
   });
 });
 
@@ -530,6 +597,16 @@ describe("what a run that ended leaves on the page", () => {
     expect(states()).toContain("Notes ready");
   });
 
+  it("does not offer to pay again for notes that an undo took back to the earlier version", async () => {
+    const done = { status: "COMPLETED", batch_id: "b7", publication: { status: "PUBLISHED", lectures: ["STAT-L07"] } };
+    const { user } = await openAfter(done, ({ lesson }) => Object.assign(lesson("STAT", 7), { ...inWord, notes_updated_at: "2026-11-20T09:00:00Z" }));
+    expect(screen.getByText(/^Your course notes have the earlier version: the last update was undone\. The notes are saved\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Write from scratch…" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Put back in the Word" }));
+    expect(await screen.findByText("The last update was undone: Lesson 7 is back to the earlier version in your course notes.")).toBeTruthy();
+  });
+
   it("says that the notes are older than the files, and offers to update them", async () => {
     const old = { ...inWord, notes_outdated: { reason: "…", files: [{ name: "Lecture 7.pdf", change: "changed" }] } };
     const done = { status: "COMPLETED", requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"] };
@@ -593,6 +670,68 @@ describe("audio that has no transcript", () => {
       Object.assign(lesson("STAT", 7), { transcript_ids: [] });
       Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true, audio_available: true }, change);
     });
+
+  it("says why a cancelled lesson goes no further, and takes it back", async () => {
+    const { user, sent } = await openEdited("STAT-L07", ({ lesson, recording }) => {
+      Object.assign(lesson("STAT", 7), { transcript_ids: [], cancelled: true });
+      Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: false, audio_available: true, actions: [], blocking_reasons: [{ code: "LESSON_STATE", message: "…" }] });
+    });
+    const card = screen.getByRole("region", { name: "This lesson is marked as cancelled" });
+    expect(card.textContent).toMatch(/without a transcript there are no notes to write/);
+    expect(screen.queryByRole("button", { name: /Transcribe|Check again/ })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "It took place" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "This lesson is marked as cancelled" })).toBeNull());
+    expect(sent("library.editLesson")).toMatchObject([{ edit: { action: "uncancelled" } }]);
+  });
+
+  describe("a past lesson without audio", () => {
+    const empty = (change: Partial<LibraryLesson> = {}) => ({ lesson }: LibraryEdit) => void Object.assign(lesson("STAT", 7), { recording_ids: [], transcript_ids: [], in_course_word: false, notes_updated_at: null, course_word: null, date: "2026-11-20T09:00:00Z", event_ids: [], ...change });
+
+    it("marked as not recorded says what the notes need, takes the text, and takes the mark back", async () => {
+      const { user, sent } = await openEdited("STAT-L07", empty({ not_recorded: true }));
+      const card = screen.getByRole("region", { name: "This lesson is marked as not recorded" });
+      expect(card.textContent).toMatch(/There is nothing to transcribe/);
+      expect(screen.getByText(/the slides alone aren't enough/)).toBeTruthy();
+      expect(screen.queryByText("Missed")).toBeNull();
+      vi.mocked(pickFiles).mockResolvedValueOnce(["/downloads/Lezione 7.txt"]);
+      await user.click(screen.getByRole("button", { name: "I already have the transcript" }));
+      await waitFor(() => expect(sent("library.importTranscript")).toMatchObject([{ path: "/downloads/Lezione 7.txt", course: "STAT", lesson: 7 }]));
+    });
+
+    it("can be marked from the menu, and the notice undoes it", async () => {
+      const { app, user, sent } = await openEdited("STAT-L07", empty());
+      const choose = async (name: string) => {
+        await user.click(screen.getByRole("button", { name: "Lesson actions" }));
+        await user.click(screen.getByRole("menuitem", { name }));
+      };
+      await choose("Mark as not recorded");
+      expect(await screen.findByRole("region", { name: "This lesson is marked as not recorded" })).toBeTruthy();
+      act(() => app.store.getState().ui.toasts.at(-1)?.action?.run());
+      await waitFor(() => expect(screen.queryByRole("region", { name: "This lesson is marked as not recorded" })).toBeNull());
+      await choose("Mark as cancelled");
+      await user.click(within(await screen.findByRole("region", { name: "This lesson is marked as cancelled" })).getByRole("button", { name: "It took place" }));
+      await waitFor(() => expect(sent("library.editLesson").map((params) => (params as { edit: { action: string } }).edit.action)).toEqual(["not-recorded", "recorded", "cancelled", "uncancelled"]));
+    });
+
+    it("cannot be called not recorded before it ends, nor cancelled once it has something", async () => {
+      const ahead = await openEdited("STAT-L07", empty({ date: "2027-01-20T09:00:00Z" }));
+      await ahead.user.click(screen.getByRole("button", { name: "Lesson actions" }));
+      expect(screen.getByRole("menuitem", { name: "Mark as cancelled" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Mark as not recorded" })).toBeNull();
+      cleanup();
+      const full = await openEdited("STAT-L07", () => undefined);
+      await full.user.click(screen.getByRole("button", { name: "Lesson actions" }));
+      expect(screen.queryByRole("menuitem", { name: /^Mark as/ })).toBeNull();
+    });
+  });
+
+  it("lets a cancelled lesson with a transcript have its notes", async () => {
+    await openEdited("STAT-L07", ({ lesson }) => {
+      lesson("STAT", 7).cancelled = true;
+    });
+    expect(screen.getByRole("region", { name: "This lesson is marked as cancelled" }).textContent).toMatch(/Nothing it has was touched/);
+    expect(screen.getAllByRole("button", { name: /Generate notes/ }).length).toBeGreaterThan(0);
+  });
 
   it("says why the attempt failed, and tries again", async () => {
     const { user, sent } = await withAudio({ transcription_status: "FAILED", warnings: [{ code: "TRANSCRIPTION_FAILED", cause: "NO_SPEECH", message: "…" }] });

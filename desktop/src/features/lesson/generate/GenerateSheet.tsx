@@ -701,7 +701,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     if (params) onAsk({ kind: "rewrite", params: { ...params, lessons: numbersOf([lectureId]).join(",") } });
   };
   const words = outcomeWords(t, lang, outcome, { assistant, lessons: outcome.takenOut ? t.lesson.lessonsLabel(numbersOf(outcome.takenOut)) : lessons, count: outcome.takenOut?.length ?? count, points: warnings.length, separate: separate.length > 0, leftOut: kept.length > 0 ? { lessons: t.lesson.lessonsLabel(kept), count: kept.length } : null });
-  const place = placeWords(t, outcome, job ? numbersOf(lessonsOf(job)) : [], (number) => (library?.lessons ?? []).some((lesson) => lesson.course === courseCode && lesson.number === number && publishedNotes(lesson)?.inWord));
+  const place = placeWords(t, lang, outcome, job ? numbersOf(lessonsOf(job)) : [], (number) => (library?.lessons ?? []).some((lesson) => lesson.course === courseCode && lesson.number === number && publishedNotes(lesson)?.inWord));
   // Only the last update of the course can be undone: offered here, it must be the one on screen.
   const undoable = outcome.others.includes("undo") && canUndo(notesSummary(courseCode, { library, config, backups: [], jobs }), numbers, job);
 

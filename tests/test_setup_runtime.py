@@ -518,3 +518,27 @@ def test_first_start_stops_with_a_reason(mac_package):
     (root / "bin/uv").write_text("#!/bin/sh\ntouch \"$HOME/ran\"\n")
     code, last, _ = start("--provider", "claude")
     assert (code, last["code"]) == (2, "DAMAGED") and not (home.parent / "ran").exists()  # A changed tool never runs.
+
+
+def test_a_full_disk_is_said_also_when_nothing_can_be_written(tmp_path, monkeypatch, capsys):
+    """The progress file cannot be written either: the app hears why all the same, and the old version is selected again."""
+    release, home = fake_release(tmp_path, monkeypatch)
+    old = home / "app/versions/0.1.1"
+    old.mkdir(parents=True)
+    (home / "app/current").symlink_to(old)
+    runtime.atomic_json(home / "setup.json", {"workspace": str(tmp_path / "Mine"), "provider": "agy"})
+    runtime.atomic_json(home / "tools.json", {"argmax": "/old/argmax"})
+    monkeypatch.setattr(runtime, "install_components", lambda *args: {"argmax": "/new/argmax"})
+    installed = installer_double(home, [])
+    def full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+    def run(command, **kwargs):
+        if command[0] == "/bin/zsh":
+            installed(command)
+            monkeypatch.setattr(runtime.tempfile, "mkstemp", full)
+        return subprocess.CompletedProcess(command, 0, stdout="{}")
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    assert runtime.main(["--release-root", str(release)]) == 2
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["code"] == "DISK_FULL"
+    assert (home / "app/current").resolve() == old.resolve()
+    assert json.loads((home / "setup.json").read_text())["provider"] == "agy"

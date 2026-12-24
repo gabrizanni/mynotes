@@ -54,6 +54,7 @@
 - **Sign-in states:** `missing` → "Claude Code isn't installed. [Open install guide] then [Check again]". `incompatible` → "Update Claude Code to continue. [Open update guide]". `unverified` (Antigravity has no status check) → "Finish sign-in in Antigravity, then [I've signed in]". `ready` → a check mark and auto-advance after 800 ms.
 - **Calendar codes** from `capture_links` map one-to-one. For example, `GOOGLE_FEED_UNAVAILABLE` → "Google won't share this calendar publicly. [Paste your private iCal address]".
 - **Mic denied:** "Microphone is off for MyNotes Capture. [Open Privacy settings]".
+- **Mic test:** it counts as heard once it sounds. One that never started, or that this computer cannot play, says so and is made again; an earlier test never stands in for it.
 
 ## 3. Main screens
 
@@ -65,7 +66,7 @@
 - Closing the window leaves the app in the tray. Quitting during a job asks: "A notes job is running. Quit anyway? Progress is saved."
 
 **Today**
-- **Hero:** a light feature panel (deeper cream, hairline, coral bookmark) showing the next lesson, its time, course and recorder chip, plus **one** primary action chosen in this order: live recording (Stop), blocking error (Fix), `AWAITING_APPROVAL` (Review), a transcribed lesson without notes (Generate notes), otherwise Record now.
+- **Hero:** a light feature panel (deeper cream, hairline, coral bookmark) showing the next lesson, its time, course and recorder chip, plus **one** primary action chosen in this order: live recording (Stop), a recording that waits for its microphone (Stop, "Waiting for the microphone"; a denied permission comes first), blocking error (Fix), `AWAITING_APPROVAL` (Review), a transcribed lesson without notes (Generate notes), otherwise Record now.
 - **Below the hero:** "Needs you" (up to 5 rows, "See all" goes to Activity), a timeline of today's lessons, and the Finish-setup card.
 - **Empty state:** "No lessons today. [Import a recording]".
 
@@ -74,31 +75,35 @@
 - **List:** cards showing name, next lesson and "Notes updated 2 days ago · Lesson 6".
 - **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons"; lessons without a number or with files still to confirm are left out, and the page says so. Each row opens its own lesson by registry id, so two lessons with one number stay apart.
 - **Notes tab, course notes card:** Open in Word, Show in folder, History, Undo last update.
-  - History is a drawer listing `history CODE`; Restore runs `restore ID` after a confirmation.
+  - History is a drawer listing `history CODE`. Each copy opens to be read (`restore ID --copy`: a file apart, never the saved copy itself); Restore runs `restore ID` after a confirmation.
   - Undo ("Undo this update…", never just "Cancel") asks first: the Word goes back to how it was, today's Word stays in History, putting the notes back costs nothing, and a Word that held nothing else leaves the folder. It runs `undo CODE`. Afterwards every page says so, with "Put back in the Word".
   - A Word that was deleted or moved: when the engine can (`can_restore_word`), "Put the Word back…" (`course.restoreWord`) wherever the Word would open. Writing the notes again is never offered for this.
 - **Notes tab, notebook card:** Open notebook, plus a NOTA AI tip.
-- **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`). Leaving with changes not saved asks: save, leave without saving, or stay.
+- **Style tab:** the step-7 controls plus "Reset to defaults" (`style edit --reset`). With changes not saved, the sample button reads "Save and open sample in Word". Leaving with changes not saved asks: save, leave without saving, or stay.
 - **Profile tab:** the step-6 form, saved via `course edit CODE --file`.
 - **A course changed elsewhere:** every `course.edit` sends the revision it read (`expectedRevision`). A refused save keeps what was typed, shows the new answers in the other fields and asks to save again; an answer changed in both places is named, with "Use the other version".
 - **Files tab:** linked folders (Change / Reveal) with a drag-and-drop re-link preview, and per-lesson attachments (`lesson_sources`: by lesson number, `materials` and `personal_notes`). When the folder has more than one notebook or notes folder the preview asks which, and Connect sends the answer; "Folder connected" appears only for `LINKED`.
 
 **Lesson detail**
-- **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Add audio or transcript, Remove or Delete). Edit changes the title, the day, the course and the number, also after they were given.
+- **Header:** course · Lesson 3 · date, status chips, and a ⋯ menu (Edit lesson, Add audio or transcript, Remove or Delete). Edit changes the title, the day, the start time, the course and the number, also after they were given.
 - **Main column, audio player:** play, ±15 s, speed 1×/1.5×/2×, and keys Space/←/→. Alternative recordings are listed with "Use for transcription".
 - **Main column, transcript:** ⌘F search with match count and ↑/↓, timestamps that seek the audio, and "Open full TXT".
 - **Right rail (320 px):** a Notes card (Generate notes button or job status), "Materials found" (the slides and files gathered for the lesson), and recording metadata. With notes in the Word it always offers Open in Word and "Write from scratch…".
 - **One state:** what the engine says is in the Word stays said, whatever a later attempt did. An attempt whose reason is over (the transcript came since) is not shown.
 - **Delete:** only a lesson added by hand with no files and no notes (`inventory`, then `delete`). Any other is removed, that is hidden.
-- **Removed:** "Remove lesson" offers Undo in its notice. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
+- **Removed:** "Remove lesson" offers Undo in its notice, which also says where to find it later; a lesson with the same number can be made again. Opened, a removed lesson says so and offers "Restore lesson" instead of edits. If its number is taken, the message says to remove that lesson first and opens it.
 - **File names:** saving asks which files to rename only when the title or the number changed.
-- **States:** no audio → drop zone. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe". Audio only in the cloud → "Download" in place of the player (`library.download`). Audio file missing → its name, and a drop zone to add it again. A TXT the engine can't name (no lesson number, or a shared one) → "Open full TXT" and "Add the number".
+- **States:** no audio → drop zone, "I already have the transcript", and the slides alone are said not to be enough. Transcribing → stage label and elapsed time, never a percentage. Multiple sources → "Choose which recording to transcribe". Audio only in the cloud → "Download" in place of the player (`library.download`). Audio file missing → its name and "Find the file" (`library.relink`); a file that is another audio, or outside the recordings folder, is refused with its reason, and a copy of it can be added; the transcript of an audio found again counts at once. Every recording left out → "Use again" in place of Transcribe. A refused transcription says why in the engine's words, with the way out. A TXT the engine can't name (no lesson number, or a shared one) → "Open full TXT" and "Add the number".
+- **Cancelled or not recorded:** the page says that MyNotes does not transcribe the lesson meanwhile, and one button takes the mark back ("It took place", "It was recorded"). A lesson without audio gets either mark from the ⋯ menu, with Undo in the notice. "Missed" is only for a past lesson with neither audio nor text.
+- **Lesson transcripts (⋯ menu):** which text the notes are written from, "Use this one", "Move…" to another lesson, and "Join them into one text" in the order they were said. The parts are kept.
+- **Lesson audio (⋯ menu):** leave a recording out or use it again, move it to another lesson or back to the files to sort (the page shows first what goes with it: `move-audio` with a preview), or add one MyNotes already has. No file is moved or deleted. Two recordings that are parts of one lesson: "They are parts: transcribe all".
 - **Files to confirm:** after a new number over existing files the engine writes no notes (`revision_required`). The page says which number it had and asks for the right transcript, or recording when there is no transcript (`review-sources`); Generate comes back after that. A lesson whose number another one had, still to confirm, links to that one.
 
 **Calendar**
 - Week view by default, with a now-line. Month view is also available.
 - Blocks use neutral course tints. Conflicts show a striped border, an icon and a label.
 - Toolbar: Today, ‹ ›, view switch, Add ▾ (Schedule lesson, Import audio), Refresh.
+- A lesson without a course leads to Courses: adding the course is what makes MyNotes recognize it.
 - Local edits come with "Restore from calendar". A lesson added here can be deleted, or hidden when it has files or notes; one of the university's calendar can only be left out of the recordings.
 
 **Library**
@@ -106,6 +111,7 @@
 - Lessons still to come go last, soonest first.
 - Drag audio anywhere to import: `inspect-audio`, then pick a target per file, then `import-audio`. Files the engine can't take are listed by name, each with the reason, and the others go on. A copy that has begun can't be stopped: the dialog offers "Keep working" and a notice tells how it ended.
 - On a wide window the first item opens by itself and stays open while newer files arrive.
+- Without courses, an empty Library and a recording to sort offer "Add course" instead of an empty choice.
 - "Add to course" says "Added" only when the library then shows the recording in that course.
 - "Verify files" runs `verify-library`.
 
@@ -118,7 +124,7 @@
 **Settings**
 - **Assistant:** assistant and model, thinking depth, a "Use a different assistant for notes" toggle, Refresh models, Sign in / Check again. Uses `preferences --show`, `--models-json --expected-revision` and `models --refresh --json`.
 - **Transcription:** parallel jobs; on Windows, `install-speech-model` and `verify-transcription`.
-- **Recording:** recorder on/off, automatic schedule, margins, refresh interval, recordings folder, mic test, "Recover saved audio", shortcut.
+- **Recording:** recorder on/off, automatic schedule, margins, refresh interval, recordings folder, mic test (made, heard and confirmed there), "Recover saved audio", shortcut.
 - **Calendars:** connected calendars and their actions.
 - **General:** language, theme, folders.
 - **About you:** edit the background answer.
@@ -138,13 +144,13 @@
    - **"More":** extra instructions (`--instructions`), max images (`--image-limit`), focus on lecturer (`--speaker-focus professor`), other lessons for context.
    - **Footer:** "Sends the transcript and selected slides to Claude Code, model X. It uses one request of your subscription.", or that nothing is sent when the notes are saved already.
    - **Every further request asks first**, and names the assistant and the model that will really be used: the saved settings, read again at that moment.
-3. **Run:** `notes CODE --lessons 3 --quality X --json`, reading stage lines from stderr. A stepper shows **Checking sources → Writing notes (GENERATING) → Formatting Word (BUILDING_WORD) → Updating course notes (UPDATING_WORD) → Done**, with elapsed time per stage and no fake percentage. The sheet can be minimized; the job lives on in Activity and the Today hero. Stop kills the process; Resume runs `--resume BATCH`.
+3. **Run:** `notes CODE --lessons 3 --quality X --json`, reading stage lines from stderr. A stepper shows **Checking sources → Writing notes (GENERATING) → Formatting Word (BUILDING_WORD) → Updating course notes (UPDATING_WORD) → Done**, with elapsed time per stage and no fake percentage. The sheet can be minimized; the job lives on in Activity and the Today hero. Stop kills the process; Resume runs `--resume BATCH`. Several lessons are written one at a time, one request each: the sheet says "Lesson 4, 2 of 5" and the Word is updated after each, so a stop keeps the lessons already written.
 4. **Outcomes (problem + one fix):** a run that stopped says why in `stop`: its `message` is shown as it is in Italian, its `code` picks the words in English, `next` is the button and `cost` decides whether to ask first. The app deduces none of these.
 
 | Status | Copy | Fix |
 |---|---|---|
 | COMPLETED | "Lesson 3 is in your course notes." | Open in Word (Undo appears in the toast) |
-| COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list |
+| COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list · Undo |
 | the same, with `lesson_not_written` | "5 of 13 lessons written." and which are missing | Write the other 8… (asks first) |
 | `incomplete` (notes that stop before the end) | the engine's reason; never "ready": the lesson's chip says "Notes incomplete" | Write from scratch… (those lessons only, asks first) · Open in Word |
 | `stop: lesson_incomplete` | the course Word keeps the fuller notes of before, the part is in the lesson's own Word | Write from scratch… · Open the new notes |
@@ -167,7 +173,7 @@
 - **Suggested prompts when empty:** "Prepare notes for lesson 3", "Make this course's notes more concise", "From now on show every calculation step", "Quiz me on lessons 1–4", "Set up recordings from my calendar", "Undo the last update".
 - **Messages:** Markdown. Tool runs appear as collapsed rows ("Prepared notes for STAT lesson 3 · 2 min") that expand to show the raw command.
 - **Permission requests:** inline cards with Allow once / Deny.
-- **Composer:** ⏎ sends, ⇧⏎ adds a new line, dropped files become path chips, Stop button.
+- **Composer:** ⏎ sends, ⇧⏎ adds a new line, dropped files become path chips, Stop button. If Stop does not get through, a notice says that the reply goes on.
 - **Footer:** "Messages go to Claude Code (Anthropic)."
 - **Notice above the composer:** when `restrictedToMyNotes` is false (Codex, Antigravity), one sentence says that the agent can also run other commands without asking first.
 - **Backend:** each prompt starts `mynotes chat "<message>"`. A real streaming adapter doesn't exist yet (see Gaps). Fallback for v1: a themed embedded terminal (PTY + xterm.js) running `mynotes chat`.
@@ -181,6 +187,7 @@
 | Upcoming (≤5 min) | "Statistics in 3 min" · Skip |
 | Starting (PENDING) | Spinner, "Starting…" |
 | Recording | Red dot + "REC", mm:ss from `currentSession.actualStart`, 5 level bars (only with a real level feed; otherwise no bars), Stop |
+| Waiting (`waitingSession`) | "Waiting for the microphone", Stop: the recorder tries again by itself until the lesson ends |
 | Saving (exporting) | "Saving audio…" |
 | Saved | "Saved · 1:24:10 ✓" · Transcribe, collapses after 4 s |
 | Problem | "Microphone blocked · Fix" / "Recording failed · Details" |
