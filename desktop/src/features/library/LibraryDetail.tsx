@@ -4,6 +4,8 @@ import { useId, useMemo, useState } from "react";
 import { Button, Icon, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { useActions, useAppState } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
 import { CourseChoice } from "../courses/CourseChoice";
@@ -31,6 +33,7 @@ function AssignForm({ item, courses, waiting, Sub }: Pick<LibraryDetailProps, "i
   const [number, setNumber] = useState<string | null>(left?.number ?? null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, place] = usePlacedError();
 
   const files = useMemo(() => looseFiles([item]), [item]);
   const [file] = files;
@@ -59,13 +62,14 @@ function AssignForm({ item, courses, waiting, Sub }: Pick<LibraryDetailProps, "i
 
   const assign = async () => {
     setChecked(true);
+    place(null);
     if (!course || problem === "invalid") return;
     setBusy(true);
     const result = await actions.library.assign(assignmentRows(files, course.code, numbers));
     setBusy(false);
-    if (!result.ok) actions.ui.toast({ message: why(result, d.assignFailed(course.name)), tone: "danger" });
+    if (!result.ok) place(why(result, d.assignFailed(course.name)));
     else if (result.value.kind === "assigned") actions.ui.toast({ message: d.assigned(course.name), tone: "success" });
-    else actions.ui.toast({ message: result.value.kind === "later" ? d.assignLater : d.assignTaken(course.name, result.value.number), tone: "warning" });
+    else place(result.value.kind === "later" ? d.assignLater : d.assignTaken(course.name, result.value.number));
   };
 
   return (
@@ -84,6 +88,7 @@ function AssignForm({ item, courses, waiting, Sub }: Pick<LibraryDetailProps, "i
           onChange={(event) => setNumber(event.target.value)}
         />
       </div>
+      <PlacedError>{failed}</PlacedError>
       <div>
         <Button variant="primary" icon={FolderInput} loading={busy} onClick={() => void assign()}>
           {d.assign}

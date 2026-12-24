@@ -109,8 +109,8 @@ describe("a lesson without its course", () => {
     await page.user.click(seminar());
     await page.user.selectOptions(within(panel()).getByRole("combobox", { name: "Corso" }), "STAT");
     await page.user.click(within(panel()).getByRole("button", { name: "Assegna il corso" }));
-    await waitFor(() => expect(page.said()).toEqual(["Una di queste lezioni si sta registrando: riprova quando finisce."]));
-    expect(panel()).toBeTruthy();
+    expect((await within(panel()).findByRole("alert")).textContent).toBe("Una di queste lezioni si sta registrando: riprova quando finisce.");
+    expect(page.said()).toEqual([]);
   });
 });
 
@@ -127,7 +127,42 @@ describe("what is not recorded, and why", () => {
     await waitFor(() => expect(page.asked("capture.editLesson")[1]).toEqual({ event: "uni-timetable:DIRCOM-L03", patch: { recordingEnabled: false } }));
   });
 
+  const REFUSED = "Impossibile modificare la lezione. Ferma la registrazione e riprova.";
+  const refuse = () => {
+    throw new RpcError("capture", RpcCode.CliError, "");
+  };
+
+  it.each(["Registra questa", "Non registrare"])("keeps the panel open, with the reason in it, when «%s» does not work", async (button) => {
+    const page = await open("workspace", { answers: { "capture.editLesson": refuse } });
+    await page.user.click(screen.getByRole("button", { name: /^Diritto commerciale, Lezione 3, .*Sovrapposizione/ }));
+    await page.user.click(within(panel()).getByRole("button", { name: button }));
+    expect((await within(panel()).findByRole("alert")).textContent).toBe(REFUSED);
+    expect(page.said()).toEqual([]);
+  });
+
+  it("says it with a notice once the student is on another lesson, whose panel stays", async () => {
+    let answer = () => {};
+    const waits = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const page = await open("workspace", { answers: { "capture.editLesson": () => waits.then(refuse) } });
+    await page.user.click(screen.getByRole("button", { name: /^Diritto commerciale, Lezione 3, .*Sovrapposizione/ }));
+    await page.user.click(within(panel()).getByRole("button", { name: "Non registrare" }));
+    await page.user.click(seminar());
+    answer();
+    await waitFor(() => expect(page.said()).toEqual([REFUSED]));
+    expect(within(panel()).getByRole("heading", { name: "Research methods seminar" })).toBeTruthy();
+    expect(within(panel()).queryByRole("alert")).toBeNull();
+  });
+
   const change = (edit: (dashboard: CaptureDashboard) => void) => ({ fixtures: dashboardWith(edit) });
+
+  it("says under the notice that the recorder did not start again", async () => {
+    const page = await open("default", { ...change((dashboard) => (dashboard.paused = true)), answers: { "capture.resume": refuse } });
+    await page.user.click(screen.getByRole("button", { name: "Riprendi" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("La registrazione non è ripartita. Riprova, oppure riavvia il computer.");
+    expect(page.said()).toEqual([]);
+  });
 
   it.each<[string, (dashboard: CaptureDashboard) => void, string, string, string]>([
     ["off", (dashboard) => (dashboard.enabled = false), "La registrazione è spenta: nessuna lezione si registra da sola.", "Accendi", "capture.enable"],

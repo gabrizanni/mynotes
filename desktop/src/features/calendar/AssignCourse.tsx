@@ -5,6 +5,8 @@ import { useI18n } from "../../i18n";
 import { useActions, useAppState } from "../../state";
 import { CourseChoice } from "../courses/CourseChoice";
 import { askNewCourse, type Waiting } from "../onboarding/newCourse";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { CalendarLesson } from "./model";
 import styles from "./Calendar.module.css";
@@ -32,10 +34,12 @@ export function AssignCourse({ lesson, same, makesRule, courses, waiting, onDone
   const [all, setAll] = useState(waiting?.all ?? true);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, place] = usePlacedError();
   // One alone, with no rule for the next ones: there is nothing else to give the course to.
   const canAll = same.length > 1 || makesRule;
 
   const save = async () => {
+    place(null);
     const course = courses.find((candidate) => candidate.code === code);
     if (!course) return setMissing(true);
     setBusy(true);
@@ -43,8 +47,8 @@ export function AssignCourse({ lesson, same, makesRule, courses, waiting, onDone
     const rows = chosen.flatMap(({ recordingId, takesRules }) => (recordingId ? [{ recordingId, takesRules }] : []));
     const result = await actions.capture.assignCourse(rows, course.code, makesRule && all ? lesson.title : null);
     setBusy(false);
-    if (result.ok && result.value === "later") return actions.ui.toast({ message: a.later, tone: "neutral" });
-    if (!result.ok) return actions.ui.toast({ message: why(result, a.failed), tone: "danger" });
+    if (!result.ok) return place(why(result, a.failed));
+    if (result.value === "later") return place(a.later);
     actions.ui.toast({ message: a.done(rows.length, course.name), tone: "success" });
     onDone();
   };
@@ -67,6 +71,7 @@ export function AssignCourse({ lesson, same, makesRule, courses, waiting, onDone
       <p>{a.why}</p>
       <CourseChoice value={code} courses={courses} missing={missing} disabled={busy} onChange={setCode} onNew={addCourse} />
       {canAll && courses.length > 0 && <Toggle label={a.all(same.length)} description={makesRule ? a.allLater : undefined} checked={all} disabled={busy} onChange={setAll} />}
+      <PlacedError>{failed}</PlacedError>
       {courses.length > 0 && (
         <Button type="submit" size="sm" variant="soft" loading={busy}>
           {a.submit}

@@ -108,7 +108,8 @@
 
 **Calendar**
 - Week view by default, with a now-line. Month view is also available.
-- Blocks use neutral course tints. Conflicts show a dashed border, an icon and a label.
+- Blocks use neutral course tints. Conflicts show a dashed border, an icon and a label. In a narrow day the name of the course stays on one line and ends in an ellipsis; all of it is in the tooltip, in the details and for screen readers.
+- A change that fails from the details of a lesson leaves them open, with the reason in them; so does a course that could not be given. A recorder that does not start again says so under its notice.
 - Toolbar: Today, ‹ ›, view switch, Schedule lesson, Refresh. Without a calendar and without lessons only Schedule lesson is left, with one way to connect a calendar.
 - **What is recorded:** the subtitle says that scheduled lessons record by themselves, and names the flags of the exceptions. What stops all of them (recorder off, stopped or paused, no microphone) is a notice over the grid that fixes it there. The details of a lesson say "Records by itself" or why not: at the same time as another one, same course and number, left out here, cancelled, gone from its calendar.
 - **Conflicts:** the recorder takes neither lesson. "Record this one" leaves the others out; "Don't record" leaves this one out. Two lessons with one number can also change it.
@@ -125,7 +126,7 @@
 - Without courses, an empty Library and a recording to sort offer "Add course" instead of an empty choice. With courses, a recording to sort offers it beside the list of them.
 - **Next step:** the details have one main button, what the file needs now: course, number, audio, transcript, notes, Word. A lesson that is only recorded has the two buttons of its page: "Transcribe and create the notes", which opens the same sheet, and "Transcribe only". A lesson that is done, or being worked on, says so and links to its page.
 - **Sort into courses:** with two or more files without a course a notice opens one window for all of them. One course at a time; MyNotes ticks those whose name looks like it and proposes the numbers; "Transcribe now" is off, and says how many it would start.
-- "Added" is said only when the library then shows the files in that course.
+- "Added" is said only when the library then shows the files in that course. Why it was not stays beside the button until the next try.
 - "Check files again" (`library.verify`) is in the ⋯ menu, with what it is for: MyNotes does it by itself when it opens.
 - **A new course** is never made from its name alone: "Add course", here and in the calendar, opens its pages (`#/courses/new/…`) and comes back with the course chosen, and with the numbers, the ticks and the switches as they were left. Called off, nothing has changed.
 

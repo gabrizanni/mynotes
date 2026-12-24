@@ -5,6 +5,8 @@ import { useNow } from "../../app/useNow";
 import { AnchoredPopover, Banner, Button, EmptyState, IconButton, PageHeader, Segmented } from "../../components";
 import { useI18n } from "../../i18n";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { CalendarView, Route } from "../../state/routes";
 import type { LibraryLesson } from "../../rpc";
@@ -90,6 +92,8 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     [actions, zone],
   );
   const closePopover = useCallback(() => setOpen(null), []);
+  /** Not the panel of another lesson, opened while this one was being changed. */
+  const closeOf = (lesson: CalendarLesson) => setOpen((now) => (now?.lesson.id === lesson.id ? null : now));
 
   // Today, and the pages of a new course, send here for one lesson: its panel opens as if the student had chosen it.
   const asked = lessons.find((lesson) => lesson.eventId === route.event);
@@ -120,20 +124,20 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     setBusy("lesson");
     const result = await actions.capture.resetLesson(lesson.eventId);
     setBusy(null);
-    setOpen(null);
-    actions.ui.toast(result.ok ? { message: t.calendar.popover.restored, tone: "success" } : { message: why(result, t.calendar.popover.restoreFailed), tone: "danger" });
+    if (!result.ok) return why(result, t.calendar.popover.restoreFailed);
+    closeOf(lesson);
+    actions.ui.toast({ message: t.calendar.popover.restored, tone: "success" });
+    return null;
   };
 
   const toggleRecording = async (lesson: CalendarLesson, record: boolean) => {
     setBusy("lesson");
     const result = await actions.capture.editLesson(lesson.eventId, { recordingEnabled: record });
     setBusy(null);
-    setOpen(null);
-    actions.ui.toast(
-      result.ok
-        ? { message: record ? t.calendar.popover.recordOn : t.calendar.popover.skipped, tone: "neutral" }
-        : { message: why(result, t.calendar.popover.changeFailed), tone: "danger" },
-    );
+    if (!result.ok) return why(result, t.calendar.popover.changeFailed);
+    closeOf(lesson);
+    actions.ui.toast({ message: record ? t.calendar.popover.recordOn : t.calendar.popover.skipped, tone: "neutral" });
+    return null;
   };
 
   /** One recording at a time: the others at that hour, or with that number, are left out. */
@@ -145,18 +149,22 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
       if (!result.ok) break;
     }
     setBusy(null);
-    setOpen(null);
-    if (!result) return;
-    actions.ui.toast(result.ok ? { message: t.calendar.popover.recordOn, tone: "neutral" } : { message: why(result, t.calendar.popover.changeFailed), tone: "danger" });
+    if (result && !result.ok) return why(result, t.calendar.popover.changeFailed);
+    closeOf(lesson);
+    if (result) actions.ui.toast({ message: t.calendar.popover.recordOn, tone: "neutral" });
+    return null;
   };
 
   /** Does what the notice says, here: as Today, which starts the recorder again. */
+  const [asleep, place] = usePlacedError();
   const wakeRecorder = async (reason: "off" | "stopped" | "paused") => {
+    place(null);
     setBusy("recorder");
     const result = reason === "paused" ? await actions.capture.setAutomatic(true) : await actions.capture.setEnabled(true);
     await actions.capture.refresh();
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: t.calendar.recorder.on, tone: "success" } : { message: why(result, t.calendar.recorder.failed), tone: "danger" });
+    if (result.ok) actions.ui.toast({ message: t.calendar.recorder.on, tone: "success" });
+    else place(why(result, t.calendar.recorder.failed));
   };
 
   const submit = async (draft: LessonDraft) => {
@@ -285,6 +293,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               {t.calendar.recorder[recorder]}
             </Banner>
           )}
+          {recorder && <PlacedError>{asleep}</PlacedError>}
           {trouble && (
             <Banner tone="warning" action={{ label: t.calendar.stale.action, onSelect: () => actions.ui.navigate({ name: "settings", section: "calendars" }) }}>
               {t.calendar.stale.message(trouble.labels, trouble.since && fmt.dayLong(trouble.since))}
@@ -322,6 +331,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
       <AnchoredPopover open={open !== null} anchor={open?.anchor ?? null} onClose={closePopover} title={open ? t.calendar.popover.label(open.lesson.courseName) : ""}>
         {open && (
           <LessonPopover
+            key={open.lesson.id}
             lesson={open.lesson}
             rivals={rivals(open.lesson, lessons)}
             same={sameName(open.lesson, lessons)}
@@ -338,14 +348,14 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               setOpen(null);
               element.focus();
             }}
-            onRestore={() => void restore(open.lesson)}
+            onRestore={() => restore(open.lesson)}
             onEdit={() => {
               setDialogError(null);
               setDialog({ editing: open.lesson });
               setOpen(null);
             }}
-            onToggleRecording={(record) => void toggleRecording(open.lesson, record)}
-            onPrefer={() => void prefer(open.lesson)}
+            onToggleRecording={(record) => toggleRecording(open.lesson, record)}
+            onPrefer={() => prefer(open.lesson)}
             removal={
               openRow
                 ? {

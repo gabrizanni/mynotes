@@ -7,6 +7,7 @@ import dashboard from "../../../tests/fixtures/rpc/capture.dashboard.json";
 import config from "../../../tests/fixtures/rpc/config.get.json";
 import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { RpcCode, RpcError } from "../../rpc";
 import { StoreProvider } from "../../state";
 import { LibraryPage } from "./index";
 
@@ -70,6 +71,7 @@ describe("without courses", () => {
 
 describe("Add to course", () => {
   const courseField = () => within(screen.getByRole("region", { name: "Choose a course" })).getByRole<HTMLSelectElement>("combobox", { name: "Course" });
+  const form = () => within(screen.getByRole("region", { name: "Choose a course" }));
   const choose = (user: ReturnType<typeof userEvent.setup>, name = "Statistics") => user.selectOptions(courseField(), name);
 
   it("never picks a course by itself when nothing says which", async () => {
@@ -122,8 +124,29 @@ describe("Add to course", () => {
     const { user, toasts, rowOf } = await open({ answers: { "capture.assign": () => ({ exitCode: 0, data }) } });
     await choose(user);
     await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual([message]));
+    // Beside the button, where it stays: a notice would leave by itself.
+    expect((await form().findByRole("alert")).textContent).toBe(message);
+    expect(toasts()).toEqual([]);
     expect(rowOf(IMPORTED)?.course).toBeNull();
+  });
+
+  it("takes the reason away at the next try", async () => {
+    let first = true;
+    const { user, toasts } = await open({
+      answers: {
+        "capture.assign": () => {
+          if (!first) return undefined;
+          first = false;
+          throw new RpcError("capture.assign", RpcCode.CliError, "");
+        },
+      },
+    });
+    await choose(user);
+    await user.click(add());
+    expect((await form().findByRole("alert")).textContent).toBe("It wasn't added to Statistics. The recording is safe in Library. Try again later.");
+    await user.click(add());
+    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("joins the lesson with that number when it has no audio yet", async () => {
@@ -141,7 +164,8 @@ describe("Add to course", () => {
     await choose(user);
     await user.type(numberField(), "7");
     await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual(["Not added: Statistics already has a Lesson 7. Choose another number, or open that lesson and link this recording there."]));
+    expect((await form().findByRole("alert")).textContent).toBe("Not added: Statistics already has a Lesson 7. Choose another number, or open that lesson and link this recording there.");
+    expect(toasts()).toEqual([]);
     expect(rowOf(IMPORTED)?.course).toBeNull();
   });
 
@@ -257,8 +281,23 @@ describe("Sort into courses", () => {
   it("says in the engine's words why nothing was added, and keeps the choices", async () => {
     const { user } = await start({ answers: { "capture.assign": () => ({ exitCode: 0, data: { status: "DEFERRED", message: "Termina e salva" } }) } });
     await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
-    expect(await dialog().findByText(/^Not added yet: MyNotes is still recording/)).toBeTruthy();
+    expect((await dialog().findByRole("alert")).textContent).toMatch(/^Not added yet: MyNotes is still recording/);
     expect(tickedNames()).toHaveLength(2);
+  });
+
+  it("says apart that they were added and that their transcription did not start", async () => {
+    const { user, toasts } = await start({
+      answers: {
+        "queue.enqueue": () => {
+          throw new RpcError("queue.enqueue", RpcCode.CliError, "");
+        },
+      },
+    });
+    await user.click(dialog().getByRole("switch", { name: "Transcribe now" }));
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    expect((await dialog().findByRole("alert")).textContent).toBe("Couldn't start the transcription. Try again.");
+    expect(dialog().getByText("2 added to Statistics. 2 left.")).toBeTruthy();
+    expect(toasts()).toEqual([]);
   });
 });
 

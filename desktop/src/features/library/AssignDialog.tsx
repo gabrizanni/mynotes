@@ -7,6 +7,8 @@ import type { Library, PendingAssignments } from "../../rpc";
 import { useActions, useAppState } from "../../state";
 import { CourseChoice } from "../courses/CourseChoice";
 import { askNewCourse, type Waiting } from "../onboarding/newCourse";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { assignmentRows, proposeNumbers, suggestedCourse, type LooseFile } from "./assignment";
 import styles from "./AssignDialog.module.css";
@@ -53,7 +55,7 @@ export function AssignDialog({ files, library, courses, waiting, onClose }: Assi
   const [transcribe, setTranscribe] = useState(waiting?.transcribe ?? false);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, place] = usePlacedError();
   const [done, setDone] = useState<string | null>(null);
 
   const suggested = useMemo(() => new Map(files.flatMap((file) => {
@@ -82,7 +84,7 @@ export function AssignDialog({ files, library, courses, waiting, onClose }: Assi
     setChosen(next);
     setEdited(NOTHING); // Numbers are of one course.
     setChecked(false);
-    setError(null);
+    place(null);
   };
 
   const addCourse = () => {
@@ -93,11 +95,11 @@ export function AssignDialog({ files, library, courses, waiting, onClose }: Assi
 
   const submit = async () => {
     setChecked(true);
-    setError(null);
+    place(null);
     setDone(null);
     if (!course || problems.size > 0) return;
     if (ticked.length === 0) {
-      setError(a.nothingTicked);
+      place(a.nothingTicked);
       return;
     }
     setBusy(true);
@@ -105,28 +107,27 @@ export function AssignDialog({ files, library, courses, waiting, onClose }: Assi
       const result = await actions.library.assign(assignmentRows(ticked, course.code, numbers));
       if (!result.ok) throw result.cause;
       if (result.value.kind !== "assigned") {
-        setError(result.value.kind === "later" ? t.library.detail.assignLater : t.library.detail.assignTaken(course.name, result.value.number));
+        place(result.value.kind === "later" ? t.library.detail.assignLater : t.library.detail.assignTaken(course.name, result.value.number));
         return;
       }
-      let words = a.done(ticked.length, course.name);
-      let failed = false;
-      if (transcribe && audio.length > 0) {
-        const queued = await actions.queue.enqueue(audio.map((file) => file.fileId));
-        failed = !queued.ok;
-        words = `${words} ${queued.ok ? t.activity.done.enqueued(queued.value.added, queued.value.skipped) : t.library.detail.transcribeFailed}`;
-      }
+      const words = [a.done(ticked.length, course.name)];
+      const queued = transcribe && audio.length > 0 ? await actions.queue.enqueue(audio.map((file) => file.fileId)) : null;
+      if (queued?.ok) words.push(t.activity.done.enqueued(queued.value.added, queued.value.skipped));
+      const failed = queued && !queued.ok ? why(queued, t.library.detail.transcribeFailed) : null;
       if (ticked.length === files.length) {
-        actions.ui.toast({ message: words, tone: failed ? "warning" : "success" });
+        // The window has nothing left to show. Those recordings say by themselves that they are still to transcribe.
+        actions.ui.toast({ message: [...words, ...(failed ? [failed] : [])].join(" "), tone: failed ? "warning" : "success" });
         onClose();
         return;
       }
-      setDone(words);
+      place(failed);
+      setDone(words.join(" "));
       setChosen(null);
       setTicks(NOTHING);
       setEdited(NOTHING);
       setChecked(false);
     } catch (cause) {
-      setError(why(cause, a.failed(course.name)));
+      place(why(cause, a.failed(course.name)));
     } finally {
       setBusy(false);
     }
@@ -209,7 +210,7 @@ export function AssignDialog({ files, library, courses, waiting, onClose }: Assi
       </div>
       {course && ticked.length > 0 && <p className={styles.hint}>{a.numbersHint}</p>}
       {audio.length > 0 && <Toggle label={a.transcribe} description={transcribe ? a.transcribeOn(audio.length, format.minutes(seconds)) : a.transcribeOff} checked={transcribe} disabled={busy} onChange={setTranscribe} />}
-      {error && <Banner tone="danger">{error}</Banner>}
+      <PlacedError>{error}</PlacedError>
     </Dialog>
   );
 }

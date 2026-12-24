@@ -4,6 +4,8 @@ import { Button, Icon, IconButton, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import { routeToHash } from "../../state";
 import { recordingWords } from "../useRecoverAudio";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { AssignCourse, type AssignCourseProps } from "./AssignCourse";
 import type { CalendarFormat } from "./format";
 import { originalTimeLabel, type CalendarLesson } from "./model";
@@ -24,11 +26,12 @@ export interface LessonPopoverProps {
   busy: boolean;
   now: Date;
   onClose: () => void;
-  onRestore: () => void;
+  /** This and the next two change the lesson: null when it is done, or why it is not. */
+  onRestore: () => Promise<string | null>;
   onEdit: () => void;
-  onToggleRecording: (record: boolean) => void;
+  onToggleRecording: (record: boolean) => Promise<string | null>;
   /** Leave the rivals out, so that this one is recorded. */
-  onPrefer: () => void;
+  onPrefer: () => Promise<string | null>;
   /** For a lesson added here: `label` says whether it is deleted or only hidden. */
   removal?: { label: string; onSelect: () => void };
 }
@@ -37,6 +40,11 @@ export interface LessonPopoverProps {
 export function LessonPopover({ lesson, rivals, same, makesRule, courses, waiting = null, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
   const { t, lang } = useI18n();
   const p = t.calendar.popover;
+  const [failed, place] = usePlacedError();
+  const change = async (work: Promise<string | null>) => {
+    place(null);
+    place(await work);
+  };
   const original = originalTimeLabel(lesson.start, lesson.timezone, zone, locale);
   const future = lesson.start.getTime() > now.getTime();
   const { plan } = lesson;
@@ -121,13 +129,14 @@ export function LessonPopover({ lesson, rivals, same, makesRule, courses, waitin
         </div>
       )}
 
+      <PlacedError>{failed}</PlacedError>
       <div className={styles.popoverActions}>
         {lesson.clash && future && (
           <>
-            <Button size="sm" variant="soft" icon={Mic} loading={busy} disabled={rivals.length === 0} onClick={onPrefer}>
+            <Button size="sm" variant="soft" icon={Mic} loading={busy} disabled={rivals.length === 0} onClick={() => void change(onPrefer())}>
               {p.recordThis}
             </Button>
-            <Button size="sm" variant="ghost" icon={CircleSlash} disabled={busy} onClick={() => onToggleRecording(false)}>
+            <Button size="sm" variant="ghost" icon={CircleSlash} disabled={busy} onClick={() => void change(onToggleRecording(false))}>
               {p.skip}
             </Button>
           </>
@@ -138,7 +147,7 @@ export function LessonPopover({ lesson, rivals, same, makesRule, courses, waitin
           </a>
         )}
         {lesson.localChanges && (
-          <Button size="sm" variant="soft" icon={History} loading={busy} onClick={onRestore}>
+          <Button size="sm" variant="soft" icon={History} loading={busy} onClick={() => void change(onRestore())}>
             {p.restore}
           </Button>
         )}
@@ -148,7 +157,7 @@ export function LessonPopover({ lesson, rivals, same, makesRule, courses, waitin
           </Button>
         )}
         {canToggle && (
-          <Button size="sm" variant="ghost" icon={lesson.recordingEnabled ? CircleSlash : Mic} disabled={busy} onClick={() => onToggleRecording(!lesson.recordingEnabled)}>
+          <Button size="sm" variant="ghost" icon={lesson.recordingEnabled ? CircleSlash : Mic} disabled={busy} onClick={() => void change(onToggleRecording(!lesson.recordingEnabled))}>
             {lesson.recordingEnabled ? p.skip : p.record}
           </Button>
         )}
