@@ -108,6 +108,8 @@ _MATH_ACCENTS = {"hat": "\u0302", "widehat": "\u0302", "bar": "\u0305", "overlin
 _MATH_LAYOUT = {"displaystyle", "textstyle", "scriptstyle", "limits", "nolimits", "big", "Big", "bigg", "Bigg",
                 "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr"}
 _MATH_SPACES = {",": " ", ":": " ", ";": " ", " ": " ", "!": ""}
+# What encloses the rows and columns of a TeX environment.
+_MATH_GRIDS = {"cases": ("{", ""), "matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("{", "}"), "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖")}
 LITERAL_FORMULA = 'Una formula contiene un simbolo che Word non ha saputo convertire: controllala.'
 LEFTOVER_MARKUP = 'Qui il testo conteneva segni di formattazione rimasti aperti: controlla che si legga bene.'
 
@@ -150,6 +152,8 @@ class _FormulaParser:
                 raise PublicationError("Unclosed substack group")
             body = value[start:end-1].replace("\\\\", "MYNOTESROWSEPARATOR")
             value = value[:start] + body + value[end-1:]
+        value = re.sub(r"(?<!\\)\\begin\{(" + "|".join(_MATH_GRIDS) + r")\}.*?\\end\{\1\}",
+                       lambda grid: grid[0].replace("\\\\", "MYNOTESROWSEPARATOR"), value, flags=re.DOTALL)
         value = value.replace("\\\\", "\\")
         for left, right in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
             if value.startswith(left) and value.endswith(right):
@@ -347,6 +351,22 @@ class _FormulaParser:
                             else char for char in text.text
                         )
             return items
+        if name == "begin" and (grid := re.match(r"\{(\w+)\}(.*?)\\end\{\1\}", self.source[self.position:], flags=re.DOTALL)) and grid[1] in _MATH_GRIDS:
+            self.position += grid.end()
+            rows = [row.split("&") for row in grid[2].split("MYNOTESROWSEPARATOR") if row.strip()]
+            matrix = _m("m")
+            for row in rows:
+                line = _m("mr"); matrix.append(line)
+                for cell in row + [""] * (max(map(len, rows)) - len(row)):
+                    expression = _m("e"); line.append(expression)
+                    for item in _FormulaParser(cell).parse() if cell.strip() else (): expression.append(item)
+            if not any(_MATH_GRIDS[grid[1]]):
+                return [matrix]
+            delimiter = _m("d"); properties = _m("dPr"); delimiter.append(properties)
+            for tag, value in zip(("begChr", "endChr"), _MATH_GRIDS[grid[1]]):
+                character = _m(tag); character.set(qn("m:val"), value); properties.append(character)
+            delimiter.append(_m("e")); delimiter[-1].append(matrix)
+            return [delimiter]
         if name in {"mathrm", "mathbf", "mathit", "mathsf", "mathtt", "boldsymbol", "bm", "boxed", "underline"}:
             return self._argument()
         error = PublicationError(f"Unsupported formula command: \\{name}")

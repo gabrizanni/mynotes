@@ -193,6 +193,19 @@ def test_a_root_keeps_its_degree():
     assert plain(root.find(qn('m:deg'))) == '3' and plain(root.find(qn('m:e'))) == 'x'
 
 
+@pytest.mark.parametrize('formula,cells,around', [
+    (r'f(x)=\begin{cases}1 & x>0\\0 & \text{altrimenti}\end{cases}', [['1', 'x>0'], ['0', 'altrimenti']], ('{', '')),
+    (r'A=\begin{pmatrix}1 & \frac{a}{b}\\3\end{pmatrix}', [['1', 'ab'], ['3', '']], ('(', ')')),
+])
+def test_cases_and_matrices_are_equations_and_not_raw_tex(formula, cells, around):
+    for block in (text(f'Vale ${formula}$.'), {'kind': 'formula', 'expression': formula}):
+        document = rendered(block)
+        grid, = document._body._element.iter(qn('m:d'))
+        assert [[plain(cell).strip() for cell in row.findall(qn('m:e'))] for row in grid.iter(qn('m:mr'))] == cells
+        assert tuple(grid.find(f"{qn('m:dPr')}/{qn('m:' + side)}").get(qn('m:val')) for side in ('begChr', 'endChr')) == around
+        assert not any('begin' in row.text for row in document.paragraphs) and not list(document.comments)
+
+
 def test_questions_and_headings_show_no_raw_marks():
     document = rendered({'kind': 'heading', 'level': 3, 'text': 'Il costo $C_1$ **fisso**'},
                         {'kind': 'qa', 'question': 'Quanto vale $x^2$ *qui*?', 'answer': 'Molto.'})
