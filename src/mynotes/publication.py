@@ -966,11 +966,13 @@ def _ensure_template_styles(document: Document) -> None:
     paragraphs retain their own definitions.
     """
     template = Document(str(files("mynotes").joinpath("resources/base-template.docx")))
-    style_ids = {s.style_id for s in document.styles}
+    style_ids, named = {s.style_id for s in document.styles}, {}
+    for style in document.styles:  # Read once: python-docx looks through all of them for every name.
+        named.setdefault(style.name, style.style_id)
     mapping = {}; missing = []
     for style in template.styles:
-        if style.name in document.styles:
-            mapping[style.style_id] = document.styles[style.name].style_id
+        if style.name in named:
+            mapping[style.style_id] = named[style.name]
         else:
             identifier = style.style_id
             while identifier in style_ids: identifier = "MyNotesBase" + identifier
