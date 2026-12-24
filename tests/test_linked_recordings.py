@@ -127,6 +127,15 @@ def test_putting_a_large_folder_in_order_reads_the_catalogue_a_fixed_number_of_t
     assert len(reads) == few and len(records(ws)) == 40
 
 
+def test_a_subfolder_already_given_to_mynotes_keeps_its_names_once_the_folder_is_linked(folders):
+    ws, audio = folders
+    path = make_audio(audio / 'Storia' / 'Storia 1.wav')
+    ws.configuration_store().update(lambda s: (s['paths']['recording_dirs'].insert(0, str(path.parent)), s)[1])
+    link(ws, 'HIST', audio)
+    row, = discover_recordings(ws, ws.configuration_store().load(), apply_renames=True)
+    assert (row['path'], row['status'], row['lecture_id']) == (str(path), 'DISCOVERED', 'HIST-L01') and path.is_file()
+
+
 def test_shared_and_replaced_folder_updates_watcher(folders):
     ws, audio = folders
     path = make_audio(audio / 'Storia' / 'lez 1.wav')
