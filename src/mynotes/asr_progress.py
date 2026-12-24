@@ -1,6 +1,5 @@
 """Per-attempt stopwatch and liveness; a heartbeat is not inference progress."""
 from __future__ import annotations
-import os
 import sys
 import threading
 import time

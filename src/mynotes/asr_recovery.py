@@ -123,7 +123,7 @@ def _word_segments(words):
 
 
 def repair(primary, *, audio, duration, engine, settings, directory, update):
-    from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip, parse_asr_payload
+    from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip
     issues, groups = assessment(primary.segments, duration, settings)
     report = directory/'repair-plan.json'
     plan = {'policy_version': POLICY_VERSION, 'parser_version': PARSER_VERSION,

@@ -1524,7 +1524,7 @@ def test_the_lessons_stay_the_same_when_the_collection_folder_changes(student, c
     assert same(after) == same(before)
     assert all(Path(row['path']).is_relative_to(reply.data['folder']) for row in [*after['recordings'], *after['transcripts']])
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
-    assert student.transcribe(waiting).status == 'COMPLETED' and json.loads(Path(item['transcript_json']).read_text())['segments']
+    assert student.transcribe(waiting).status == 'COMPLETED' and student.voice.calls == 2
 
 
 def test_a_folder_that_cannot_be_written_changes_nothing(student):

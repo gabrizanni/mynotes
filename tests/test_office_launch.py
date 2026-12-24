@@ -1,4 +1,5 @@
 """Prevent native macOS renderer crashes before spawning a process."""
+import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -6,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from mynotes import extraction, office, publication
+from mynotes import extraction, office, onboarding, publication
 
 
 @pytest.mark.parametrize("denied", [False, True])
@@ -121,3 +122,17 @@ def test_failed_conversion_does_not_accept_old_pdf_or_retry(failure, tmp_path, m
     assert len(calls) == 1
     assert stale.read_bytes() == b"old PDF"
     assert len(list(output.iterdir())) == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows looks for LibreOffice in its own places")
+def test_the_slides_find_the_libreoffice_that_the_word_finds(tmp_path, monkeypatch):
+    """One of them outside PATH laid out the Word, while the slides lost their pictures and a .ppt was refused."""
+    program = tmp_path / ".cache/codex-runtimes/one/dependencies/bin/override/soffice"
+    program.parent.mkdir(parents=True)
+    program.write_text("")
+    monkeypatch.delenv("MYNOTES_SOFFICE", raising=False)
+    monkeypatch.setattr(onboarding, "managed_tool", lambda _name: None)
+    monkeypatch.setattr(office.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(office.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(office.Path, "is_file", lambda self: self == program)
+    assert extraction.libreoffice_executable() == office.find_soffice() == str(program)

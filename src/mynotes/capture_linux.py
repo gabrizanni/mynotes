@@ -211,9 +211,9 @@ def create_private_file(path: Path):
 
 # ------------------------------------------------------------- recording
 
-def segment_name(now_ns: int | None = None) -> str:
+def segment_name() -> str:
     """Same 19-digit UTC-tick prefix as the Windows recorder, so order is stable."""
-    ticks = (time.time_ns() if now_ns is None else now_ns) // 100 + DOTNET_EPOCH_TICKS
+    ticks = time.time_ns() // 100 + DOTNET_EPOCH_TICKS
     return f"{ticks:019d}-{uuid.uuid4().hex}.wav"
 
 

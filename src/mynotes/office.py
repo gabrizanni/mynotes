@@ -46,7 +46,7 @@ def find_soffice(managed: str | None = None) -> str | None:
         return next((str(item) for item in candidates if item and Path(item).is_absolute()
                      and Path(item).suffix.lower() in {".com", ".exe"} and Path(item).is_file()), None)
     bundled = sorted((Path.home() / ".cache" / "codex-runtimes").glob("*/dependencies/bin/override/soffice"))
-    candidates = [override, managed, shutil.which("soffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    candidates = [override, managed, shutil.which("soffice"), shutil.which("libreoffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice",
                   *(str(item) for item in bundled)]
     return next((str(Path(item)) for item in candidates if item and Path(item).is_file()), None)
 

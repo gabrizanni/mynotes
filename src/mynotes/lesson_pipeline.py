@@ -52,7 +52,7 @@ def _watch_transcription(workspace: Workspace, lecture_id: str, emit: Progress, 
                                   "elapsed_seconds": state.get("elapsed_seconds")})
 
 
-def _prepare_with_audio(workspace: Workspace, lecture_id: str, audio: Path, engines=None) -> dict:
+def _prepare_with_audio(workspace: Workspace, lecture_id: str, audio: Path) -> dict:
     """Bind an explicit recording to this lesson, as `prepare LECTURE --audio FILE` does.
 
     `run_transcription` keeps the library identity of a recording it lists, so a
@@ -67,7 +67,7 @@ def _prepare_with_audio(workspace: Workspace, lecture_id: str, audio: Path, engi
     from .transcription import transcription_status
     from .workflow import WorkflowError
     try:
-        pack = build_source_pack(workspace, lecture_id, audio=audio, **({"engines": engines} if engines is not None else {}))
+        pack = build_source_pack(workspace, lecture_id, audio=audio)
     except WorkflowError as error:
         if isinstance(error.__cause__, BlockingIOError):  # the lesson lock is held by another run
             raise ASRBusyError(f"BUSY: {said(error)}", transcription_status(workspace, lecture_id)) from error
@@ -80,7 +80,7 @@ def _prepare_with_audio(workspace: Workspace, lecture_id: str, audio: Path, engi
             "source_pack": str(workspace.runs_dir / lecture_id / "source_pack.json")}
 
 
-def _transcribe(workspace: Workspace, lecture_id: str, audio: Path | None, emit: Progress, engines=None) -> tuple[int, dict]:
+def _transcribe(workspace: Workspace, lecture_id: str, audio: Path | None, emit: Progress) -> tuple[int, dict]:
     """Run transcription like `transcribe --json`; returns (exit code, result)."""
     from .asr import ASRBusyError, ASRError, ASRReviewError
     from .configuration import ConfigurationError
@@ -95,10 +95,9 @@ def _transcribe(workspace: Workspace, lecture_id: str, audio: Path | None, emit:
     watcher.start()
     try:
         if audio is not None:
-            result = _prepare_with_audio(workspace, lecture_id, audio, engines)
+            result = _prepare_with_audio(workspace, lecture_id, audio)
         else:
-            result = run_transcription(workspace, lecture_id, audio=None, progress=False,
-                                       **({"engines": engines} if engines is not None else {}))
+            result = run_transcription(workspace, lecture_id, audio=None, progress=False)
     except ASRBusyError as error:
         return 3, {"status": "BUSY", **identity, "message": said(error), "current": getattr(error, "state", {})}
     except ASRReviewError as error:
@@ -170,7 +169,7 @@ def _use_for_notes(workspace: Workspace, text: dict) -> None:
 def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None = None, transcript: Path | None = None,
                    provider: str | None = None, quality: str | None = None, instructions: str | None = None,
                    resume: str | None = None, regenerate: bool = False,
-                   progress: Progress | None = None, engines=None, provider_adapter=None) -> tuple[int, dict[str, Any]]:
+                   progress: Progress | None = None, provider_adapter=None) -> tuple[int, dict[str, Any]]:
     """Run the four stages for one lesson; returns (exit code, result)."""
     from .notes_sources import prepare, request
     from .workflow import WorkflowError, parse_lecture_id
@@ -207,7 +206,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
     pending, scope = ([], None) if audio is not None else request(workspace, course, [number], instructions=instructions, regenerate=regenerate, resume=resume)
     transcribed = audio is not None or (pending and all(item["reason"] in TRANSCRIPT_REASONS for item in pending))
     if transcribed:
-        code, transcription = _transcribe(workspace, lecture, audio, emit, engines)
+        code, transcription = _transcribe(workspace, lecture, audio, emit)
         result["transcription"] = transcription
         if code:
             return code, {**result, "status": transcription["status"], "stage": "TRANSCRIBING"}

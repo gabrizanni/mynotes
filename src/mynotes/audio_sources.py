@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from copy import deepcopy
 import hashlib
 import json
 import os

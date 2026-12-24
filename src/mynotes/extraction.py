@@ -5,9 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
-import os
 import re
-import shutil
 import tempfile
 import zipfile
 from pathlib import Path
@@ -15,7 +13,7 @@ from typing import Any
 
 from docx import Document
 
-from .office import OfficeError, convert_to_pdf
+from .office import OfficeError, convert_to_pdf, find_soffice
 from .refusals import said
 from .utils import file_sha256
 
@@ -115,8 +113,9 @@ def _pptx_visual_scores(path: Path) -> dict[int, dict[str, int | float]]:
 
 
 def libreoffice_executable() -> str | None:
+    """The same LibreOffice that lays out the Word: slides must not stay without pictures when the Word finds one."""
     from .onboarding import managed_tool
-    return os.environ.get("MYNOTES_LIBREOFFICE") or managed_tool("soffice") or shutil.which("soffice") or shutil.which("libreoffice")
+    return find_soffice(managed_tool("soffice"))
 
 
 def _render_pptx_as_pdf(path: Path, output_dir: Path) -> Path | None:
@@ -252,10 +251,10 @@ def _docx_items(path: Path) -> list[dict[str, Any]]:
 
 
 def extract_docx(path: Path, lesson_number: int | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    return _scope_lesson(path, _docx_items(path), lesson_number)
+    return _scope_lesson(_docx_items(path), lesson_number)
 
 
-def _scope_lesson(path, items, lesson_number):
+def _scope_lesson(items, lesson_number):
     if lesson_number is None:
         return items, []
     headings = [(index, int(match.group(1))) for index, item in enumerate(items)
@@ -294,7 +293,7 @@ def extract_material(path: Path, *, visual_dir: Path | None = None, lesson_numbe
             content = decode(path.read_bytes()).strip()
             if lesson_number is not None and any(LECTURE_HEADING_RE.match(line) for line in content.splitlines()):
                 items = [{"content": line, "paragraph": number} for number, line in enumerate(content.splitlines(), 1) if line.strip()]
-                return _scope_lesson(path, items, lesson_number)
+                return _scope_lesson(items, lesson_number)
             return ([{"content": content, "paragraph": 1}] if content else []), []
         if suffix == ".ipynb":
             payload = json.loads(path.read_text(encoding="utf-8"))

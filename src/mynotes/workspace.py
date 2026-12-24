@@ -24,10 +24,6 @@ CHOICES = ("config/capture.json", *(f"state/capture/{name}.json" for name in ("s
            *(f"state/recording-library/{name}.json" for name in ("lessons", "audio-sources", "transcripts", "settings", "verified-audio")))
 
 
-class WorkspaceError(RuntimeError):
-    """Raised when a requested workspace is invalid."""
-
-
 def _is_record(content: bytes | None) -> bool:
     try:
         return isinstance(json.loads(content or b""), dict)

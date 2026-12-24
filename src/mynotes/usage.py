@@ -299,7 +299,6 @@ def batch_usage(workspace: Workspace, batch_id: str) -> dict[str, Any]:
             records[identifier] = (data, path, digest)
         except (OSError, ValueError, KeyError, TypeError) as error:
             warnings.append({"path": str(path), "reason": f"Invalid shared attempt; consumption unknown ({type(error).__name__})"})
-    from .providers import reported_usage
     attempts, providers, cumulative = [], {}, {}
     for identifier, (data, path, _) in records.items():
         if identifier in conflicts:
