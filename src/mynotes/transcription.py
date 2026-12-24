@@ -133,8 +133,7 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
     """Use the Capture identity and frozen queued profile, without a window lease."""
     from . import transcription_queue as queue
     from .capture_associations import validated_transcript
-    from .asr import write_transcript_text
-    from .utils import file_sha256
+    from .asr import wav_intact, write_transcript_text
     if not item["stable"]:
         messages = "; ".join(row["message"] for row in item.get("blocking_reasons", []))
         raise ASRError("AUDIO_UNAVAILABLE: " + (messages or "Audio non ancora disponibile"))
@@ -144,10 +143,8 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
     existing = validated_transcript(workspace, item)
     if existing:
         path, manifest = existing
-        normalized = manifest.get("normalized_audio_path")
-        if normalized or manifest.get("normalized_audio_sha256"):
-            if not normalized or not Path(normalized).is_file() or file_sha256(Path(normalized)) != manifest.get("normalized_audio_sha256"):
-                raise ASRError("TRANSCRIPT_INVALID: l’audio normalizzato della trascrizione non supera i controlli di integrità")
+        if not wav_intact(manifest):
+            raise ASRError("TRANSCRIPT_INVALID: l’audio normalizzato della trascrizione non supera i controlli di integrità")
         if not path.with_suffix(".txt").exists():
             write_transcript_text(path.with_suffix(".txt"), manifest)
         from .recording_library import finish

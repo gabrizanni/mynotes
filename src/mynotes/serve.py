@@ -385,13 +385,14 @@ class Server:
         return {"sessionId": session}
 
     def _tidy(self) -> None:
-        """The app was opened: remove the copies of recordings that a stopped import left behind."""
-        from .recording_library import tidy
+        """The app was opened: remove the copies of recordings that a stopped import, or an earlier version, left behind."""
+        from .recording_library import drop_copies, tidy
         from .workspace import Workspace
         workspace = Workspace.from_value(self.workspace)
         try:
             if workspace.is_initialized():
                 tidy(workspace)
+                drop_copies(workspace)
         except (OSError, ValueError, RuntimeError) as error:
             print(f"tidy: {error}", file=sys.stderr)
 

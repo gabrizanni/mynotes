@@ -518,7 +518,7 @@ def status(workspace):
 
 
 def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=None):
-    from .asr import cache_identity, validate_transcript, segments_digest, write_transcript_text
+    from .asr import cache_identity, validate_transcript, segments_digest, wav_intact, write_transcript_text
     if parallel is not None and (type(parallel) is not int or not 1 <= parallel <= 4):
         raise ValueError("Puoi trascrivere da 1 a 4 registrazioni insieme.")
     from .recording_library import sync, discover
@@ -583,11 +583,10 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
         transcript = asr_directory(workspace, item) / "transcript.json"
         if transcript.is_file():
             saved = _read(transcript, {})
-            normalized = Path(saved.get("normalized_audio_path", ""))
             if (saved.get("cache_key") == key and saved.get("status") == "COMPLETED"
                     and not validate_transcript(saved, saved.get("audio_duration_seconds"))
                     and saved.get("segments_sha256") == segments_digest(saved.get("segments"))
-                    and normalized.is_file() and file_sha256(normalized) == saved.get("normalized_audio_sha256")):
+                    and wav_intact(saved)):
                 if not transcript.with_suffix(".txt").exists():
                     write_transcript_text(transcript.with_suffix(".txt"), saved)
                 continue
@@ -792,7 +791,7 @@ NOT_HERE = 'Audio non ancora disponibile sul computer o in aggiornamento'
 
 
 def _no_room(workspace, recording):
-    """A transcription keeps a copy of the recording and its WAV, 32 KB a second. Better to wait than to fail thirty times."""
+    """A transcription works on a copy of the recording and on its WAV, 32 KB a second. Better to wait than to fail thirty times."""
     try:
         needed = 2 * Path(recording['path']).stat().st_size + 32000 * (recording.get('duration') or 4 * 3600) + 50_000_000
         return shutil.disk_usage(workspace.root).free < needed
