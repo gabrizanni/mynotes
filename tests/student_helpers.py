@@ -121,6 +121,8 @@ class Student:
             monkeypatch.setenv(key, str(value))
         self.voice, self.writer = Voice(), Writer()
         monkeypatch.setattr(asr, 'default_engines', lambda *_: {'argmax': self.voice, 'fluidaudio': self.voice})
+        # Only the agent of this student: the one of the Mac that runs the tests is never found.
+        monkeypatch.setattr(providers, 'provider_environment', lambda: {**os.environ, 'PATH': str(root / 'bin')})
         self.agent(True)
         monkeypatch.setattr(providers, '_run_structured_worker', self.writer.run)
         monkeypatch.setattr(publication, '_render_and_validate', fake_render)

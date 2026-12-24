@@ -137,17 +137,33 @@ def _import_transcript(workspace: Workspace, lecture_id: str, transcript: Path, 
                "source_pack": str(workspace.runs_dir / lecture_id / "source_pack.json")}
 
 
-def _another_source(workspace: Workspace, course: str, number: int, audio: Path) -> dict | None:
-    """The lesson has a text or notes that do not come from this audio: the student decides, before anything is heard."""
+def _given_audio(workspace: Workspace, course: str, number: int, audio: Path, replace: bool) -> tuple[Path | None, dict | None]:
+    """The audio to hear, None when its text is already there; and what else the lesson has: the student decides, before anything is heard."""
     import json
-    from .transcript_library import occupied
+    from .recording_library import discover
+    from .transcript_library import from_audio, occupied
     from .utils import file_sha256
-    taken = occupied(workspace, course, number, audio.name)
-    pack = workspace.runs_dir / f"{course}-L{number:02d}" / "source_pack.json"
-    if not taken or not audio.is_file():
-        return None
-    used = {source["sha256"] for source in json.loads(pack.read_text(encoding="utf-8"))["sources"]} if pack.is_file() else set()
-    return None if file_sha256(audio) in used else taken
+    if not audio.is_file():
+        return audio, None
+    lecture, digest = f"{course}-L{number:02d}", file_sha256(audio)
+    other = occupied(workspace, course, number, audio.name, but=digest)
+    mine = from_audio(workspace, lecture, digest)
+    if mine:
+        if other and replace:
+            _use_for_notes(workspace, mine)
+        return None, None if replace or mine["chosen"] else other
+    pack = workspace.runs_dir / lecture / "source_pack.json"
+    if pack.is_file() and digest in {source["sha256"] for source in json.loads(pack.read_text(encoding="utf-8"))["sources"]}:
+        return audio, None
+    size = audio.stat().st_size
+    copy = next((Path(row["path"]) for row in discover(workspace) if row.get("lecture_id") == lecture and row["audio_available"]
+                 and Path(row["path"]).stat().st_size == size and file_sha256(Path(row["path"])) == digest), None)
+    return copy or audio, other
+
+
+def _use_for_notes(workspace: Workspace, text: dict) -> None:
+    from .lesson_registry import action
+    action(workspace, {"action": "review-sources", "id": text["lesson_id"], "transcript": text["id"]})
 
 
 def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None = None, transcript: Path | None = None,
@@ -180,8 +196,11 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         return _write_notes(workspace, course, number, result, provider=provider, quality=quality,
                             instructions=instructions, resume=resume, regenerate=regenerate, emit=emit,
                             provider_adapter=provider_adapter)
-    if audio is not None and not regenerate and (taken := _another_source(workspace, course, number, audio)):
-        return 2, {**result, "status": "FAILED", "stage": "CHECKING", "transcription": {**taken, "status": "FAILED"}, "message": taken["message"]}
+    taken, given = None, Path(audio).expanduser() if audio is not None else None
+    if given is not None:
+        audio, taken = _given_audio(workspace, course, number, given, regenerate)
+        if taken and not regenerate:
+            return 2, {**result, "status": "FAILED", "stage": "CHECKING", "transcription": {**taken, "status": "FAILED"}, "message": taken["message"]}
     pending = [] if audio is not None else _notes_preparation(workspace, [lecture])
     transcribed = audio is not None or (pending and all(item["reason"] in TRANSCRIPT_REASONS for item in pending))
     if transcribed:
@@ -190,6 +209,14 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         if code:
             return code, {**result, "status": transcription["status"], "stage": "TRANSCRIBING"}
         emit("PREPARING", {"lecture_id": lecture})
+        if taken:  # The student has just said that this audio is the right one: its text wins over the others.
+            from .transcript_library import from_audio, import_transcript
+            from .utils import file_sha256
+            if mine := from_audio(workspace, lecture, file_sha256(given)):
+                _use_for_notes(workspace, mine)
+            else:
+                import_transcript(workspace, workspace.runs_dir / lecture / "asr/transcript.txt", course=course, lesson=number,
+                                  replace=True, name=given.with_suffix(".txt").name)
         pending = _notes_preparation(workspace, [lecture])
     else:
         result["transcription"] = {"status": "REUSED"} if not pending else {"status": "NOT_STARTED"}

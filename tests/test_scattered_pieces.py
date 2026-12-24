@@ -282,6 +282,75 @@ def test_two_texts_with_one_number_are_never_chosen_in_silence(student, arrive, 
     assert wanted in text and ({'TEXTONE', 'VOICE5'} - {wanted}).pop() not in text
 
 
+@pytest.mark.parametrize('ready', ['imported', 'transcribed', 'transcribed, original deleted'])
+@pytest.mark.parametrize('folder', [False, True], ids=['no folder', 'folder'])
+def test_the_same_audio_given_again_is_neither_heard_twice_nor_refused(student, folder, ready):
+    if folder:
+        student.call('library.folder', path=str(student.root / 'Raccolta'))
+    course, audio = student.course(), student.audio('Lezione.wav', 4)
+    recording = student.import_audio(audio, course, 3)
+    if ready != 'imported':
+        assert student.transcribe(recording).status == 'COMPLETED'
+    if ready == 'transcribed, original deleted':
+        audio.unlink()
+        done = student.notes(course, 3)
+    else:
+        done = student.process(course, 3, audio=audio)
+    assert done.code == 0 and 'VOICE4' in section(done.word, f'{course}-L03') and student.voice.calls == 1
+    assert len(student.library()['transcripts']) == 1 and not student.lesson(course, 3)['revision_required']
+
+
+@pytest.mark.parametrize('extra', [False, True], ids=['only the other text', 'both texts'])
+def test_an_audio_for_a_lesson_with_another_text_waits_for_the_student(student, extra):
+    course, audio = student.course(), student.audio('Mio audio.wav', 5)
+    student.call('library.importTranscript', path=str(student.text('Dal professore.txt', 'TEXTONE')), course=course, lesson=3)
+    if extra:
+        student.transcribe(student.import_audio(audio, course, 3))
+    heard = student.voice.calls
+    refused = student.process(course, 3, audio=audio)
+    assert refused.code == 2 and '«Dal professore»' in refused.message and plain(refused.message)
+    assert student.voice.calls == heard and not student.writer.requests
+    text = section(student.process(course, 3, audio=audio, regenerate=True).word, f'{course}-L03')
+    assert 'VOICE5' in text and 'TEXTONE' not in text and student.voice.calls == 1
+    assert 'VOICE5' in section(student.notes(course, 3).word, f'{course}-L03') and len(student.writer.requests) == 1
+    assert any('TEXTONE' in Path(row['path']).read_text() for row in student.library()['transcripts'])
+
+
+def test_an_imported_audio_is_named_as_the_student_named_it(student):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione di lunedì.wav', 5), course, 3))
+    reply = student.call('library.importTranscript', path=str(student.text('Mio.txt', 'TEXTONE')), course=course, lesson=3)
+    assert reply.status == 'CONFLICT' and '«Lezione di lunedì»' in reply.message
+
+
+@pytest.mark.parametrize('piece', ['a text', 'an audio'])
+def test_a_try_that_failed_can_simply_be_repeated(student, piece, monkeypatch):
+    course = student.course()
+    given = {'transcript': student.text('Mio.txt', 'TEXTONE')} if piece == 'a text' else {'audio': student.audio('Lezione.wav', 4)}
+    student.agent(False)
+    assert student.process(course, 3, **given).code != 0 and not student.writer.requests
+    student.agent(True)
+    done = student.process(course, 3, **given)
+    assert done.code == 0 and ('TEXTONE' if piece == 'a text' else 'VOICE4') in section(done.word, f'{course}-L03')
+    assert student.process(course, 3, **given).code == 0
+    assert len(student.writer.requests) == 1 and student.voice.calls == (piece == 'an audio')
+
+
+@pytest.mark.parametrize('where', [dict(course='NONCE', lesson=1), dict(lesson=3), 0, 1000], ids=str)
+def test_a_transcript_for_a_lesson_that_cannot_exist_is_refused_plainly(student, where):
+    course = student.course()
+    where = where if isinstance(where, dict) else dict(course=course, lesson=where)
+    reply = student.call('library.importTranscript', path=str(student.text('Mio.txt', 'TEXTONE')), **where)
+    assert reply.code == 2 and plain(reply.message) and not student.library()['transcripts']
+
+
+def test_the_same_words_in_another_format_are_the_same_text(student):
+    course = student.course()
+    for name, encoding, known in (('Mio.txt', 'utf-8', False), ('Copia.txt', 'utf-16', True)):
+        reply = student.call('library.importTranscript', path=str(student.text(name, 'TEXTONE', encoding=encoding)), course=course, lesson=3)
+        assert (reply.status, reply.data['duplicate']) == ('OK', known)
+
+
 @pytest.mark.parametrize('source', ['a TXT', 'a recording'])
 def test_a_transcript_corrected_after_the_notes_is_the_one_used_next(student, source):
     course = student.course()

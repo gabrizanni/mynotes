@@ -252,17 +252,43 @@ def _is_utf8(content):
         return False
 
 
-def occupied(ws, course, lesson, name):
-    """What a lesson already has, when something else is given to it: an answer for the student, or None."""
+def heard_from(transcript_json):
+    """The fingerprint of the audio this text was heard from, kept with the transcription: it outlives the audio."""
+    try:
+        return json.loads(Path(transcript_json).read_text()).get('audio_sha256') if transcript_json else None
+    except (OSError, ValueError):
+        return None
+
+
+def _of_lesson(ws, lecture):
     from .lesson_registry import lecture_key, snapshot
+    row = next((row for row in snapshot(ws)['lessons'].values() if not row['hidden'] and lecture_key(row) == lecture), None)
+    return row, [item for item in scan(ws) if row and item['id'] in row['transcript_ids']]
+
+
+def from_audio(ws, lecture, digest):
+    """The text of this lesson that was heard from this very audio, and whether the student chose it."""
+    row, texts = _of_lesson(ws, lecture)
+    text = next((item for item in texts if heard_from(item.get('transcript_json')) == digest), None)
+    return text and {**text, 'lesson_id': row['id'], 'chosen': row.get('preferred_transcript') == text['id']}
+
+
+def occupied(ws, course, lesson, name, *, but=None):
+    """What a lesson already has, when something else is given to it: an answer for the student, or None.
+
+    `but` is the fingerprint of the audio that is given: its own text, and notes that come only from it, are not something else.
+    """
+    from .audio_sources import policy, shown_title
     from .published_lessons import published_lessons
     lecture = f'{course}-L{lesson:02d}'
-    row = next((row for row in snapshot(ws)['lessons'].values() if not row['hidden'] and lecture_key(row) == lecture), None)
-    texts = [item for item in scan(ws) if row and item['id'] in row['transcript_ids']]
+    known = _of_lesson(ws, lecture)[1]
+    texts = [item for item in known if not but or heard_from(item.get('transcript_json')) != but]
     written = lecture in published_lessons(ws)
-    if not texts and not written:
+    if not texts and (known or not written):
         return None
-    what = f'ha già una trascrizione, «{texts[0]["title"]}»' if texts else 'ha già i suoi appunti nel Word del corso'
+    what = 'ha già i suoi appunti nel Word del corso'
+    if texts:
+        what = f'ha già una trascrizione, «{shown_title(texts[0]["title"], [texts[0].get("recording_id")], policy(ws)["imports"])}»'
     return {'status': 'CONFLICT', 'code': 'LESSON_HAS_TRANSCRIPT', 'lecture_id': lecture, 'existing': texts, 'in_course_word': written,
             'message': f'La lezione {lesson} {what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «{name}» al suo posto. Quello che c’è resta conservato.'}
 

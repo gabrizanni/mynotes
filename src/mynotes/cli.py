@@ -1037,7 +1037,7 @@ def _notes_preparation(workspace, lectures, *, contiguous=False, inspect=False, 
     from .ingestion import parse_recording_name
     from .lesson_registry import lecture_key, lesson_texts, load as lesson_registry, source_revision
     from .recording_library import folder, records
-    from .transcript_library import import_transcript, scan
+    from .transcript_library import heard_from, import_transcript, scan
     configuration, choices = workspace.configuration_store().load(), policy(workspace)
     rows = {lecture_key(row): row for row in lesson_registry(workspace)['lessons'].values() if not row['hidden']}
     recordings, home, away = records(workspace), folder(workspace) / 'Trascrizioni', None
@@ -1056,7 +1056,9 @@ def _notes_preparation(workspace, lectures, *, contiguous=False, inspect=False, 
         path, recording = Path(match['path']), recordings.get(match.get('recording_id'), {})
         if used == path or used.is_file() and file_sha256(used) == file_sha256(path):
             return True
-        return str(used) == (recording.get('transcript_json') or match.get('transcript_json')) and recording.get('export_sha256') in {None, file_sha256(path)}
+        heard = recording.get('transcript_json') or match.get('transcript_json')
+        return (recording.get('export_sha256') in {None, file_sha256(path)}
+                and (str(used) == heard or used.suffix == '.json' and used.is_file() and heard_from(heard) is not None and heard_from(used) == heard_from(heard)))
     for lecture in lectures:
         if contiguous and pending: break
         path = workspace.runs_dir / lecture / 'source_pack.json'
