@@ -69,6 +69,16 @@ describe("going on after a stop", () => {
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
   });
 
+  it("says why a run of an earlier version stopped, and asks first: what it costs is not known", async () => {
+    const { stop: _none, ...old } = stoppedJob(stop("quota_exhausted", "resume", "one_request"));
+    const { run, user } = await openSheet({ jobs: [{ ...old, result: { exitCode: 2, data: { status: "PAUSED_QUOTA", batch_id: "b7" } } }] });
+    expect(await screen.findByText(/usage limit is reached/)).toBeTruthy();
+    await user.click(await button("Resume"));
+    expect(run).not.toHaveBeenCalled();
+    await user.click(within(await question()).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
+  });
+
   it("asks first when resuming uses a request", async () => {
     const { run, user } = await openSheet({ jobs: [stoppedJob(stop("offline", "resume", "one_request"))] });
     await user.click(await button("Resume"));

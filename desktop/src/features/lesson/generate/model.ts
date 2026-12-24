@@ -169,6 +169,15 @@ const STOPS: Record<string, StopSpec> = {
   disk_full: { kind: "diskFull", status: "STOPPED" },
   already_running: { kind: "running", status: "GENERATING" },
 };
+/** The `stop.code` of the statuses that earlier versions saved without one: a job stopped before an update keeps its reason. */
+const EARLIER: Record<string, string> = {
+  PAUSED_QUOTA: "quota_exhausted",
+  PAUSED_AUTH: "sign_in_needed",
+  PAUSED_NETWORK: "offline",
+  PAUSED_SLEEP: "computer_slept",
+  TIMED_OUT: "agent_timeout",
+  INTERRUPTED: "interrupted",
+};
 /** The request broke before anything was saved: asking the same again is not a second time. */
 const NOT_STARTED: Outcome = { kind: "notStarted", status: "STOPPED", tone: "danger", fix: "resume", others: ["askAssistant"], cost: null, message: null };
 /** What opens the way, when it is not trying again. */
@@ -386,6 +395,8 @@ export function outcomeOf(job: Job): Outcome | null {
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
   if (spec?.kind === "warnings" && blocks.length > 0) return { ...spec, others: ["openLesson", ...(spec.others ?? [])], status, cost: null, message: null };
   if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };
+  const earlier = EARLIER[status];
+  if (earlier && job.batchId) return { ...stopped({ code: earlier, next: "resume", message: null }), ...cancelled };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   const message = job.refusal?.message ?? sentence(job.result?.message);
   if (job.state === "failed" && !job.batchId) return { ...NOT_STARTED, message, ...(REFUSED[job.refusal?.code ?? ""] ?? {}) };

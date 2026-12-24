@@ -99,6 +99,18 @@ describe("outcome mapping", () => {
     expect(STOP_CODES).toContain(code);
   });
 
+  it.each([
+    ["PAUSED_QUOTA", { kind: "quota", fix: "resume", status: "PAUSED_QUOTA" }],
+    ["PAUSED_AUTH", { kind: "signIn", fix: "signIn", others: ["resume"] }],
+    ["PAUSED_NETWORK", { kind: "offline", fix: "resume" }],
+    ["PAUSED_SLEEP", { kind: "slept", fix: "resume" }],
+    ["TIMED_OUT", { kind: "timeout", fix: "resume" }],
+    ["INTERRUPTED", { kind: "interrupted", fix: "resume" }],
+    ["FAILED", { kind: "needsReview", fix: "resume" }],
+  ])("keeps the reason of a run stopped before an update (%s)", (status, outcome) => {
+    expect(outcomeOf(ended("FAILED", { status, batch_id: "b1", message: "Batch paused: provider limit" }))).toMatchObject({ ...outcome, cost: "unsaid" });
+  });
+
   it("never calls ready the notes that stop before the end, and writes only those again", () => {
     const row = (lecture: string, change = {}) => ({ lecture_id: lecture, code: "lesson_incomplete", reason: "Si fermano al minuto 9 di 80.", next: "regenerate", cost: "one_request", ...change });
     const run = (data: Record<string, unknown>) => ended("COMPLETED", { requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], batch_id: "b1", ...data });
@@ -118,7 +130,7 @@ describe("outcome mapping", () => {
   });
 
   it("works nothing out when the engine gives no reason, and going on asks first", () => {
-    for (const status of ["PAUSED_QUOTA", "FAILED", "SOMETHING_NEW"]) {
+    for (const status of ["FAILED", "SOMETHING_NEW"]) {
       const outcome = outcomeOf(ended("FAILED", { batch_id: "b1", status, problem: { kind: "ProviderQuotaError" } }));
       expect(outcome).toMatchObject({ kind: "needsReview", fix: "resume", cost: "unsaid", message: null });
       expect(outcome && mayCost(outcome)).toBe(true);
