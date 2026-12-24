@@ -1,23 +1,22 @@
 import { useEffect, useState } from "react";
 
-import { Banner, ChoiceCards, ChoiceChips, Segmented, Select, Stepper, TagInput, TextArea, TextField, Toggle } from "../../../components";
+import { Banner, ChoiceCards, ChoiceChips, Disclosure, Segmented, Select, Stepper, TagInput, TextArea, TextField, Toggle } from "../../../components";
 import { catalogs, useT, type Lang } from "../../../i18n";
 import { courseNamed } from "../../../rpc/courses";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { useOnboarding } from "../controller";
 import {
   COURSE_KINDS,
-  DEFAULT_STYLE,
   DETAILS,
   GOALS,
   IMAGE_LIMIT,
   IMAGE_POLICIES,
   LAYOUTS,
   LECTURE_LANGUAGES,
+  OWN_WORDS_MAX,
   QUESTIONS,
   RECAP_LANGUAGES,
   continueWith,
-  defaultCourse,
   markStep,
   reopenStep,
   startCourse,
@@ -67,15 +66,14 @@ export function StudiesStep() {
 
 /** 6 · The course the next steps are about: one that is there already, or a new one. */
 export function CourseStep() {
-  const { record, otherCourses } = useOnboarding();
-  return !record.course && otherCourses.length > 0 ? <ExistingCourse /> : <NewCourse />;
+  const { flow, record, otherCourses } = useOnboarding();
+  return flow === "setup" && !record.course && otherCourses.length > 0 ? <ExistingCourse /> : <NewCourse />;
 }
 
 /** Courses added before are never asked for again, nor changed from here: they have their own page. */
 function ExistingCourse() {
   const t = useT();
-  const { update, complete, courseCode, otherCourses } = useOnboarding();
-  const lang = useAppState((state) => state.ui.lang);
+  const { update, complete, courseCode, otherCourses, starting } = useOnboarding();
   const c = t.onboarding.course;
   const [picked, setPicked] = useState<string | null>(null);
   const code = picked ?? courseCode ?? otherCourses[0]?.code ?? "";
@@ -84,22 +82,22 @@ function ExistingCourse() {
       title={c.existingTitle}
       lede={c.existingLede}
       primary={{ label: t.common.continue, onSelect: () => complete("course", (current) => continueWith(current, code)) }}
-      secondary={[{ label: c.another, onSelect: () => update((current) => startCourse(current, defaultCourse(lang))) }]}
+      secondary={[{ label: c.another, onSelect: () => update((current) => startCourse(current, starting.course)) }]}
     >
       <ChoiceCards label={c.existingTitle} hideLabel columns={2} options={otherCourses.map((course) => ({ value: course.code, title: course.name }))} value={code} onChange={setPicked} />
     </StepLayout>
   );
 }
 
-/** Name, languages, type, exam, hard topics, anything else. */
+/** What the course is like, in the student's words; hard topics and the exam only for who wants to add them. */
 function NewCourse() {
   const t = useT();
-  const { record, update, complete, otherCourses } = useOnboarding();
-  const lang = useAppState((state) => state.ui.lang);
+  const { flow, record, update, complete, close, otherCourses, starting } = useOnboarding();
   const c = t.onboarding.course;
-  const course: CourseDraft = record.course ?? defaultCourse(lang);
+  const course: CourseDraft = record.course ?? starting.course;
   const [touched, setTouched] = useState(false);
-  const errors = validateCourse(course, courseNamed({ courses: [...otherCourses] }, course.name) !== null);
+  const same = courseNamed({ courses: [...otherCourses] }, course.name);
+  const errors = validateCourse(course, same !== null);
   const set = (patch: Partial<CourseDraft>) => update((current) => ({ ...reopenStep(current, "course"), course: { ...course, ...patch } }));
   const nameError = touched && errors.name ? { required: c.nameRequired, tooLong: c.nameTooLong, taken: c.nameTaken }[errors.name] : undefined;
 
@@ -115,10 +113,10 @@ function NewCourse() {
   return (
     <StepLayout
       title={otherCourses.length > 0 ? c.newTitle : t.onboarding.steps.course}
-      lede={otherCourses.length > 0 ? undefined : c.lede}
+      lede={c.lede}
       width="narrow"
       primary={{ label: t.common.continue, onSelect: onContinue }}
-      secondary={otherCourses.length > 0 ? [{ label: c.useExisting, onSelect: () => update((current) => ({ ...current, course: null, style: null })) }] : []}
+      secondary={flow === "setup" && otherCourses.length > 0 ? [{ label: c.useExisting, onSelect: () => update((current) => ({ ...current, course: null, style: null })) }] : []}
     >
       <TextField
         id="course-name"
@@ -133,25 +131,33 @@ function NewCourse() {
         onChange={(event) => set({ name: event.target.value })}
         onBlur={() => course.name && setTouched(true)}
       />
-      <div className={styles.row2}>
-        <Select
-          label={c.lectureLanguage}
-          options={LECTURE_LANGUAGES.map((lang) => ({ value: lang, label: c.languages[lang] }))}
-          value={course.lectureLanguage}
-          onChange={(event) => {
-            const value = LECTURE_LANGUAGES.find((lang) => lang === event.target.value);
-            if (value) set({ lectureLanguage: value });
-          }}
-        />
-        <Segmented<Lang>
-          label={c.notesLanguage}
-          options={[
-            { value: "en", label: c.languages.en },
-            { value: "it", label: c.languages.it },
-          ]}
-          value={course.notesLanguage}
-          onChange={(notesLanguage) => set({ notesLanguage })}
-        />
+      {flow === "course" && touched && same && (
+        <Banner tone="info" action={{ label: t.onboarding.newCourse.useExisting, onSelect: () => close(same.code) }}>
+          {same.name}
+        </Banner>
+      )}
+      <div className={styles.partHead}>
+        <div className={styles.row2}>
+          <Select
+            label={c.lectureLanguage}
+            options={LECTURE_LANGUAGES.map((lang) => ({ value: lang, label: c.languages[lang] }))}
+            value={course.lectureLanguage}
+            onChange={(event) => {
+              const value = LECTURE_LANGUAGES.find((lang) => lang === event.target.value);
+              if (value) set({ lectureLanguage: value });
+            }}
+          />
+          <Segmented<Lang>
+            label={c.notesLanguage}
+            options={[
+              { value: "en", label: c.languages.en },
+              { value: "it", label: c.languages.it },
+            ]}
+            value={course.notesLanguage}
+            onChange={(notesLanguage) => set({ notesLanguage })}
+          />
+        </div>
+        {starting.from && <p className={styles.note}>{c.startsFrom(starting.from)}</p>}
       </div>
       <Segmented
         label={c.kind}
@@ -159,11 +165,26 @@ function NewCourse() {
         value={course.kind}
         onChange={(kind) => set({ kind })}
       />
-      <div className={styles.stack}>
+      <TextArea
+        label={c.about}
+        hint={c.aboutHint}
+        placeholder={c.aboutPlaceholder}
+        rows={5}
+        maxLength={2000}
+        value={course.anythingElse}
+        onChange={(event) => set({ anythingElse: event.target.value })}
+      />
+      <Disclosure label={c.details} defaultOpen={course.hardTopics.length > 0 || course.examFormat !== "" || course.examUnknown}>
+        <TagInput
+          label={c.hardTopics}
+          hint={c.hardTopicsHint}
+          placeholder={c.hardTopicsPlaceholder}
+          value={course.hardTopics}
+          onChange={(hardTopics) => set({ hardTopics })}
+        />
         <TextField
           label={c.exam}
           placeholder={c.examPlaceholder}
-          optional
           disabled={course.examUnknown}
           value={course.examUnknown ? "" : course.examFormat}
           onChange={(event) => set({ examFormat: event.target.value })}
@@ -175,24 +196,7 @@ function NewCourse() {
           selected={course.examUnknown ? ["unknown"] : []}
           onChange={(selected) => set({ examUnknown: selected.includes("unknown") })}
         />
-      </div>
-      <TagInput
-        label={c.hardTopics}
-        hint={c.hardTopicsHint}
-        placeholder={c.hardTopicsPlaceholder}
-        optional
-        value={course.hardTopics}
-        onChange={(hardTopics) => set({ hardTopics })}
-      />
-      <TextArea
-        label={c.anythingElse}
-        hint={c.anythingElseHint}
-        optional
-        rows={3}
-        maxLength={2000}
-        value={course.anythingElse}
-        onChange={(event) => set({ anythingElse: event.target.value })}
-      />
+      </Disclosure>
     </StepLayout>
   );
 }
@@ -249,7 +253,7 @@ export function StylePreview({ style, course, notesLanguage }: { style: StyleDra
           </ol>
         </div>
       </div>
-      <figcaption className={styles.previewCaption}>{ui.caption}</figcaption>
+      <figcaption className={styles.previewCaption}>{style.ownWords.trim() ? ui.ownWords : ui.caption}</figcaption>
     </figure>
   );
 }
@@ -259,9 +263,9 @@ export function StyleStep() {
   const t = useT();
   const rpc = useRpc();
   const { ui } = useActions();
-  const { record, update, complete, setup, courseCode, courseName, pending, queue } = useOnboarding();
+  const { record, update, complete, setup, courseCode, courseName, pending, queue, starting } = useOnboarding();
   const s = t.onboarding.style;
-  const style: StyleDraft = record.style ?? DEFAULT_STYLE;
+  const style: StyleDraft = record.style ?? starting.style;
   const notesLanguage = record.course?.notesLanguage ?? record.language ?? "en";
   const set = (patch: Partial<StyleDraft>) => update((current) => ({ ...reopenStep(current, "style"), style: { ...style, ...patch } }));
   const [wantSample, setWantSample] = useState(false);
@@ -294,7 +298,7 @@ export function StyleStep() {
   return (
     <StepLayout
       title={t.onboarding.steps.style}
-      lede={s.lede}
+      lede={starting.from ? `${s.lede} ${s.startsFrom(starting.from)}` : s.lede}
       width="wide"
       primary={{ label: s.use, onSelect: () => complete("style", (current) => ({ ...current, style })) }}
       secondary={[{ label: s.openSample, onSelect: openSample, disabled: !ready, loading: wantSample && queue.error === null }]}
@@ -303,6 +307,15 @@ export function StyleStep() {
         <div className={styles.controls}>
           <Segmented label={s.detail} options={DETAILS.map((value) => ({ value, label: s.details[value] }))} value={style.detail} onChange={(detail) => set({ detail })} />
           <Segmented label={s.layout} options={LAYOUTS.map((value) => ({ value, label: s.layouts[value] }))} value={style.layout} onChange={(layout) => set({ layout })} />
+          <TextArea
+            label={s.ownWords}
+            hint={s.ownWordsHint}
+            placeholder={s.ownWordsPlaceholder}
+            rows={4}
+            maxLength={OWN_WORDS_MAX}
+            value={style.ownWords}
+            onChange={(event) => set({ ownWords: event.target.value })}
+          />
           <Segmented label={s.images} options={IMAGE_POLICIES.map((value) => ({ value, label: s.imagePolicies[value] }))} value={style.images} onChange={(images) => set({ images })} />
           {style.images !== "none" && (
             <Stepper

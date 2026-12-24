@@ -51,20 +51,20 @@ describe("without courses", () => {
 
   it("asks for the first one, where the student needs it", async () => {
     const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
-    const { user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
+    const { app, user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
     const form = screen.getByRole("region", { name: "Choose a course" });
     expect(within(form).queryByRole("combobox")).toBeNull();
     await user.click(within(form).getByRole("button", { name: "Add course" }));
-    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 
   it("invites to add one when there is nothing at all", async () => {
     const empty = { exitCode: 0, data: { lessons: [], recordings: [], transcripts: [], folder: "/srv" } };
     const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
-    const { user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
+    const { app, user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
     expect(screen.getByText(/^Add your first course/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Add course" }));
-    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 });
 
@@ -108,18 +108,11 @@ describe("Add to course", () => {
     expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: null }] } }]);
   });
 
-  it("adds a course that is not there yet, once", async () => {
-    const { app, user, sent, toasts, rowOf } = await open();
-    await choose(user, "New course…");
-    await user.click(add());
-    expect(screen.getByText("Type the name of the course.")).toBeTruthy();
-    await user.type(screen.getByRole("textbox", { name: "Name of the new course" }), "Econometrics");
-    expect(numberField().value).toBe("1");
-    await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual(["Added to Econometrics."]));
-    expect(sent("course.add")).toHaveLength(1);
-    const code = app.store.getState().config.config?.courses?.find((course) => course.name === "Econometrics")?.code;
-    expect(rowOf(IMPORTED)).toMatchObject({ course: code, number: 1 });
+  it("adds no course by itself: a new one has its own pages", async () => {
+    const { app, user, sent } = await open();
+    await user.click(within(screen.getByRole("region", { name: "Choose a course" })).getByRole("button", { name: "Add course" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
+    expect([sent("course.add"), sent("capture.assign")]).toEqual([[], []]);
   });
 
   it.each([
@@ -259,20 +252,6 @@ describe("Sort into courses", () => {
     await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
     await dialog().findByText(/2 left\.$/);
     expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["rs8", "rs9"] }]);
-  });
-
-  it("puts them in a new course, numbered from the first", async () => {
-    const { user, toasts, rowOf } = await start();
-    await user.selectOptions(dialog().getByRole("combobox", { name: "Course" }), "New course…");
-    await user.type(dialog().getByRole("textbox", { name: "Name of the new course" }), "Econometrics");
-    for (const box of dialog().getAllByRole("checkbox")) if (!(box as HTMLInputElement).checked) await user.click(box);
-    // The name of a file still says its own number.
-    expect(lessonNumber("Recording 19 Nov 14:02").value).toBe("");
-    await user.type(lessonNumber("Recording 19 Nov 14:02"), "1");
-    await user.click(dialog().getByRole("button", { name: "Add 4 to Econometrics" }));
-    await waitFor(() => expect(toasts()).toEqual(["4 added to Econometrics."]));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(rowOf(IMPORTED)?.number).toBe(1);
   });
 
   it("says in the engine's words why nothing was added, and keeps the choices", async () => {

@@ -37,7 +37,6 @@ export const library: Messages["library"] = {
     transcriptOnly: "Solo trascrizione",
     onlyNotes: "Solo appunti",
     noAudio: "Senza audio",
-    audioCount: (n: number) => plural("it", n, { one: "1 registrazione", other: `${n} registrazioni` }),
   },
   detail: {
     empty: "Seleziona una lezione per vederne i file.",
@@ -79,15 +78,10 @@ export const library: Messages["library"] = {
     created: (date: string) => `Salvata ${date}`,
     close: "Chiudi i dettagli",
   },
-  /** A course, from those there are or new. */
   course: {
     label: "Corso",
     placeholder: "Scegli un corso…",
-    new: "Nuovo corso…",
-    newName: "Nome del nuovo corso",
-    newHint: "Lingua, materiali e stile si scelgono dopo, nella pagina del corso.",
     required: "Scegli un corso.",
-    nameRequired: "Scrivi il nome del corso.",
   },
   assign: {
     banner: (n: number) => `${n} registrazioni o testi non hanno ancora un corso.`,

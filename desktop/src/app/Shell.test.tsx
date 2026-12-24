@@ -63,11 +63,12 @@ describe("Shell", () => {
   });
 
   it("keeps the page, and what was typed, under an open dialog", async () => {
-    const { app, user } = await open("#/courses");
-    await user.click(screen.getByRole("button", { name: "Add course" }));
+    const { app, user } = await open("#/calendar");
+    await user.click(screen.getByRole("button", { name: "Schedule lesson" }));
+    await user.click(screen.getByRole("textbox", { name: /^Title/ }));
     await user.keyboard("Law{Control>}1{/Control}{Control>}k{/Control}{Control>}j{/Control}");
-    expect(app.store.getState().ui).toMatchObject({ route: { name: "courses" }, assistantOpen: false });
+    expect(app.store.getState().ui).toMatchObject({ route: { name: "calendar" }, assistantOpen: false });
     expect(screen.queryByRole("combobox", { name: "Type a command or a course" })).toBeNull();
-    expect(screen.getByRole<HTMLInputElement>("textbox", { name: /Course name/ }).value).toBe("Law");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: /^Title/ }).value).toBe("Law");
   });
 });

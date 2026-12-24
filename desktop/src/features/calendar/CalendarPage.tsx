@@ -1,5 +1,5 @@
 import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useNow } from "../../app/useNow";
 import { AnchoredPopover, Banner, Button, EmptyState, IconButton, PageHeader, Segmented } from "../../components";
@@ -9,8 +9,10 @@ import { useWhy } from "../useWhy";
 import type { CalendarView, Route } from "../../state/routes";
 import type { LibraryLesson } from "../../rpc";
 import { lessonOfEvent } from "../../rpc/lessons";
+import { courseList } from "../courses/model";
 import { canDelete, RemoveLesson } from "../lesson/RemoveLesson";
 import { calendarFormat, systemZone } from "./format";
+import { consumeWaiting } from "../onboarding/newCourse";
 import { LessonDialog, type LessonDraft } from "./LessonDialog";
 import { LessonPopover } from "./LessonPopover";
 import {
@@ -39,6 +41,7 @@ const select = (state: AppState) => ({
   dashboard: state.capture.dashboard,
   library: state.library.library,
   load: state.capture.load,
+  config: state.config.config,
 });
 
 export interface CalendarPageProps {
@@ -55,7 +58,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const now = useNow(30_000);
   const zone = useMemo(() => zoneProp ?? systemZone(), [zoneProp]);
   const fmt = useMemo(() => calendarFormat(locale, zone), [locale, zone]);
-  const { dashboard, library, load } = useAppState(select, shallowEqual);
+  const { dashboard, library, load, config } = useAppState(select, shallowEqual);
 
   const anchor = useMemo(() => parseDayKey(route.date, zone) ?? now, [route.date, zone, now]);
   const lessons = useMemo(() => calendarLessons({ dashboard, library, now }), [dashboard, library, now]);
@@ -63,10 +66,28 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const cells = useMemo(() => (route.view === "month" ? monthCells(anchor, zone, lessons, now) : []), [route.view, anchor, zone, lessons, now]);
   const firstHour = useMemo(() => firstVisibleHour(columns), [columns]);
 
-  const [opened, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement } | null>(null);
+  // The recorder knows a course only after its next look at the configuration.
+  const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
+
+  // Back from adding the course of a lesson: its details open again, as they were left.
+  const [reopen, setReopen] = useState(() => consumeWaiting("lesson"));
+  const [opened, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement; waiting?: typeof reopen } | null>(null);
+  useEffect(() => {
+    const lesson = reopen && lessons.find((row) => row.eventId === reopen.event);
+    const block = lesson && [...document.querySelectorAll<HTMLElement>("[data-lesson]")].find((element) => element.dataset.lesson === lesson.id);
+    if (!block) return undefined;
+    // The grid has just moved to its first hour, and moves again to show the lesson: the panel, which a
+    // scroll closes, opens after that.
+    block.scrollIntoView?.({ block: "nearest" });
+    const frame = requestAnimationFrame(() => {
+      setReopen(null);
+      setOpen({ lesson, anchor: block, waiting: reopen });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reopen, lessons]);
   // As it is now: the recorder and the calendar go on while the panel is open.
   const current = opened && lessons.find((lesson) => lesson.id === opened.lesson.id);
-  const open = opened && current ? { lesson: current, anchor: opened.anchor } : null;
+  const open = opened && current ? { ...opened, lesson: current } : null;
   const [dialog, setDialog] = useState<{ editing: CalendarLesson | null } | null>(null);
   const [removing, setRemoving] = useState<LibraryLesson | null>(null);
   // The calendar of a university decides its own lessons: only those added here can be taken out.
@@ -77,6 +98,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const go = useCallback(
     (view: CalendarView, date: Date | null) => {
       setOpen(null);
+      setReopen(null);
       actions.ui.navigate({ name: "calendar", view, date: date ? dayKey(date, zone) : null });
     },
     [actions, zone],
@@ -304,7 +326,8 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
             rivals={rivals(open.lesson, lessons)}
             same={sameName(open.lesson, lessons)}
             makesRule={nameMakesRule(open.lesson, lessons)}
-            courses={dashboard.courses}
+            courses={courses}
+            waiting={open.waiting}
             fmt={fmt}
             zone={zone}
             locale={locale}
@@ -342,7 +365,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
       <LessonDialog
         open={dialog !== null}
         editing={dialog?.editing ?? null}
-        courses={dashboard.courses}
+        courses={courses}
         zone={zone}
         now={now}
         busy={busy === "dialog"}

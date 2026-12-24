@@ -483,7 +483,32 @@
   font: var(--text-label);
 }
 
-/* ---------- Files ---------- */
+/* ---------- Files and Word ---------- */
+
+.part {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.partHead {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.partTitle {
+  font: var(--text-heading);
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.choicesMore {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 
 .folderRow {
   display: flex;

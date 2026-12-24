@@ -5,7 +5,7 @@ import { Button } from "../../components";
 import { cx } from "../../design/cx";
 import { useT } from "../../i18n";
 import { useOnboarding } from "./controller";
-import { keyIntent, prevStepId } from "./model";
+import { keyIntent } from "./model";
 import styles from "./Onboarding.module.css";
 
 export interface StepAction {
@@ -50,11 +50,11 @@ function describe(target: EventTarget | null): Parameters<typeof keyIntent>[1] {
  */
 export function StepLayout({ title, lede, display = false, width = "narrow", primary, secondary = [], escapeBack = true, children }: StepLayoutProps) {
   const t = useT();
-  const { step, record, back } = useOnboarding();
+  const { step, previous, back } = useOnboarding();
   const heading = useRef<HTMLHeadingElement>(null);
   const primaryRef = useRef(primary);
   primaryRef.current = primary;
-  const canGoBack = prevStepId(step, record) !== null;
+  const canGoBack = previous !== null;
 
   // New step: announce it by moving focus to its heading.
   useEffect(() => {

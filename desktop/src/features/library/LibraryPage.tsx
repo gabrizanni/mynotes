@@ -9,14 +9,14 @@ import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
-import { AddCourseDialog } from "../courses/AddCourseDialog";
 import { courseList } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
+import { askNewCourse, consumeWaiting } from "../onboarding/newCourse";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
 import { looseFiles } from "./assignment";
-import { AssignDialog } from "./AssignDialog";
+import { AssignDialog, type AssignDialogProps } from "./AssignDialog";
 import { buildItems, deriveLibrary, followItem, type LibraryItem } from "./model";
 import { TRANSCRIPT_EXTENSIONS } from "./transcripts";
 import { useAudioExtensions } from "./useAudioExtensions";
@@ -70,11 +70,13 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const [course, setCourse] = useState<string | null>(route.course);
   const [unassigned, setUnassigned] = useState(route.unassigned);
   const [hidden, setHidden] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [addingCourse, setAddingCourse] = useState(false);
+  // Back from adding a course: what was waiting for it is open again, as it was left.
+  const [waiting] = useState(() => consumeWaiting("recording", "sort"));
+  const recording = waiting?.kind === "recording" ? waiting : null;
+  const [selectedId, setSelectedId] = useState<string | null>(recording?.item ?? null);
   const [importing, setImporting] = useState<ImportRequest | null>(() => (consumeImportRequest() ? { kind: "choose" } : null));
   const [verifying, setVerifying] = useState(false);
-  const [assigning, setAssigning] = useState(false);
+  const [sorting, setSorting] = useState<{ waiting: AssignDialogProps["waiting"] } | null>(waiting?.kind === "sort" ? { waiting } : null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // A link from another screen (Today's "Needs a course") changes the route while mounted.
@@ -163,8 +165,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const dialog = (
     <>
       <ImportDialog request={importing} library={library} courses={courses} onClose={() => setImporting(null)} />
-      {assigning && <AssignDialog files={loose} library={library} courses={courses} onClose={() => setAssigning(false)} />}
-      {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
+      {sorting && <AssignDialog files={loose} library={library} courses={courses} waiting={sorting.waiting} onClose={() => setSorting(null)} />}
     </>
   );
 
@@ -195,7 +196,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
             title={t.library.empty}
             body={courses.length === 0 ? t.library.noCoursesBody : t.library.emptyBody}
             align="start"
-            action={courses.length === 0 ? <Button variant="soft" icon={Plus} onClick={() => setAddingCourse(true)}>{t.courses.addCourse}</Button> : undefined}
+            action={courses.length === 0 ? <Button variant="soft" icon={Plus} onClick={() => askNewCourse(actions.ui, route)}>{t.courses.addCourse}</Button> : undefined}
           />
         )}
       </div>
@@ -248,7 +249,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
       {/* One by one is enough for one: its details have the form. */}
       {loose.length > 1 && (
         <div className={styles.sort}>
-          <Banner tone="info" action={{ label: t.library.assign.open, onSelect: () => setAssigning(true) }}>
+          <Banner tone="info" action={{ label: t.library.assign.open, onSelect: () => setSorting({ waiting: null }) }}>
             {t.library.assign.banner(loose.length)}
           </Banner>
         </div>
@@ -258,14 +259,14 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         {list}
         {wide && (
           <aside className={styles.detailPane} aria-label={selected ? itemLabel(t, selected) : t.library.detail.empty}>
-            {selected ? <LibraryDetail key={selected.id} item={selected} courses={courses} /> : <p className={styles.detailEmpty}>{t.library.detail.empty}</p>}
+            {selected ? <LibraryDetail key={selected.id} item={selected} courses={courses} waiting={recording} /> : <p className={styles.detailEmpty}>{t.library.detail.empty}</p>}
           </aside>
         )}
       </div>
 
       {!wide && (
         <Sheet open={selected !== null} onClose={() => setSelectedId(null)} title={selected ? itemLabel(t, selected) : ""}>
-          {selected && <LibraryDetail key={selected.id} item={selected} courses={courses} headingLevel={3} />}
+          {selected && <LibraryDetail key={selected.id} item={selected} courses={courses} waiting={recording} headingLevel={3} />}
         </Sheet>
       )}
 

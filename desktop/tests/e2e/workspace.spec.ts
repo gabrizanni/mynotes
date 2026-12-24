@@ -27,9 +27,13 @@ test("calendar: a lesson without a course gets a new one, with all those of its 
   await page.goto("/?lang=en&scenario=workspace&simulate=0#/calendar");
   await page.getByRole("button", { name: /^Research methods seminar/ }).click();
   const panel = page.getByRole("dialog", { name: "Research methods seminar, details" });
-  await panel.getByRole("combobox", { name: "Course" }).selectOption({ label: "New course…" });
-  await expect(panel.getByRole("textbox")).toHaveValue("Research methods seminar");
-  // The panel grew: all of it is still on the screen.
+  await panel.getByRole("button", { name: "Add course" }).click();
+  await expect(page.getByRole("textbox", { name: /^Course name/ })).toHaveValue("Research methods seminar");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Use this style" }).click();
+  await page.getByRole("button", { name: "Finish later" }).click();
+  // Back on the calendar, the details are open again beside their lesson, all of them on the screen.
+  await expect(panel.getByRole("combobox", { name: "Course" }).locator("option:checked")).toHaveText("Research methods seminar");
   await expect(panel.getByRole("button", { name: "Edit time" })).toBeInViewport({ ratio: 1 });
   await panel.getByRole("button", { name: "Set the course" }).click();
   await expect(page.getByRole("status").getByText("2 lessons added to Research methods seminar.")).toBeVisible();

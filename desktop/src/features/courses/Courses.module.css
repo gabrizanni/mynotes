@@ -175,6 +175,29 @@
   text-decoration: underline;
 }
 
+/* Side by side with the sidebar, the last column (the notes) would end outside the card. */
+@media (max-width: 1080px) {
+  .lessonsTable table th,
+  .lessonsTable table td {
+    padding-inline: var(--space-2);
+  }
+
+  .lessonsTable table tr > :first-child {
+    padding-inline-start: var(--space-4);
+  }
+}
+
+/* No room for the chips' icons: squeezed to dots they say nothing, the words and the colour do. */
+@media (max-width: 959px) {
+  .lessonsTable td svg {
+    display: none;
+  }
+}
+
+.lessonsTable .rowLink {
+  white-space: nowrap;
+}
+
 .date {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -191,7 +214,6 @@
 
 .notesCard {
   display: grid;
-  grid-template-rows: auto auto 1fr;
   align-content: start;
   gap: var(--space-4);
 }
@@ -358,20 +380,36 @@
 
 /* ---------- Files ---------- */
 
-.cardPad {
-  padding: 0 var(--space-6) var(--space-5);
-  font: var(--text-small);
-  color: var(--color-text-muted);
-}
-
 .path {
   overflow-wrap: anywhere;
 }
 
-.pickedFolder {
-  display: flex;
-  align-items: center;
+.fileWhere {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.fileWhere .path {
+  color: var(--color-text-primary);
+}
+
+.dropping {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.publication {
+  display: grid;
   gap: var(--space-2);
+}
+
+.previewTarget {
+  border-radius: var(--radius-card);
+  scroll-margin: var(--space-6);
+}
+
+.previewTarget:focus-visible {
+  outline-offset: 2px;
 }
 
 .rowActions {

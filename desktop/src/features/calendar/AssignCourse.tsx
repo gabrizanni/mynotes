@@ -2,9 +2,9 @@ import { useState } from "react";
 
 import { Button, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
-import { useActions } from "../../state";
-import { attempt } from "../../state/result";
-import { CourseChoice, existingCourse, pickedCourse, useEnsureCourse, type CoursePick } from "../courses/CourseChoice";
+import { useActions, useAppState } from "../../state";
+import { CourseChoice } from "../courses/CourseChoice";
+import { askNewCourse, type Waiting } from "../onboarding/newCourse";
 import { useWhy } from "../useWhy";
 import type { CalendarLesson } from "./model";
 import styles from "./Calendar.module.css";
@@ -16,38 +16,42 @@ export interface AssignCourseProps {
   /** Its calendar can give the course to the next ones too. */
   makesRule: boolean;
   courses: ReadonlyArray<{ code: string; name: string }>;
+  /** What was chosen before leaving to add a course. */
+  waiting: Extract<Waiting, { kind: "lesson" }> | null;
   onDone: () => void;
 }
 
 /** The course of a lesson the calendar did not say, or of all those with its name. */
-export function AssignCourse({ lesson, same, makesRule, courses, onDone }: AssignCourseProps) {
+export function AssignCourse({ lesson, same, makesRule, courses, waiting, onDone }: AssignCourseProps) {
   const { t } = useI18n();
   const a = t.calendar.assign;
   const actions = useActions();
   const why = useWhy();
-  const ensure = useEnsureCourse();
-  // A new course is most often called as the lesson is.
-  const [pick, setPick] = useState<CoursePick>({ ...existingCourse(""), name: lesson.title });
-  const [all, setAll] = useState(true);
+  const route = useAppState((state) => state.ui.route);
+  const left = waiting?.event === lesson.eventId ? waiting : null;
+  const [code, setCode] = useState(left?.course ?? "");
+  const [all, setAll] = useState(left?.all ?? true);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   // One alone, with no rule for the next ones: there is nothing else to give the course to.
   const canAll = same.length > 1 || makesRule;
 
   const save = async () => {
-    const course = pickedCourse(pick, courses);
+    const course = courses.find((candidate) => candidate.code === code);
     if (!course) return setMissing(true);
     setBusy(true);
     const chosen = canAll && all ? same : [lesson];
     const rows = chosen.flatMap(({ recordingId, takesRules }) => (recordingId ? [{ recordingId, takesRules }] : []));
-    const code = await attempt(() => ensure(course));
-    const result = code.ok ? await actions.capture.assignCourse(rows, code.value, makesRule && all ? lesson.title : null) : code;
+    const result = await actions.capture.assignCourse(rows, course.code, makesRule && all ? lesson.title : null);
     setBusy(false);
     if (result.ok && result.value === "later") return actions.ui.toast({ message: a.later, tone: "neutral" });
     if (!result.ok) return actions.ui.toast({ message: why(result, a.failed), tone: "danger" });
     actions.ui.toast({ message: a.done(rows.length, course.name), tone: "success" });
     onDone();
   };
+
+  // A new course is most often called as the lesson is.
+  const addCourse = () => askNewCourse(actions.ui, route, { name: lesson.title, waiting: { kind: "lesson", event: lesson.eventId, all, course: code || null } });
 
   return (
     <form
@@ -59,11 +63,13 @@ export function AssignCourse({ lesson, same, makesRule, courses, onDone }: Assig
       }}
     >
       <p>{a.why}</p>
-      <CourseChoice value={pick} courses={courses} missing={missing} disabled={busy} onChange={setPick} />
-      {canAll && <Toggle label={a.all(same.length)} description={makesRule ? a.allLater : undefined} checked={all} disabled={busy} onChange={setAll} />}
-      <Button type="submit" size="sm" variant="soft" loading={busy}>
-        {a.submit}
-      </Button>
+      <CourseChoice value={code} courses={courses} missing={missing} disabled={busy} onChange={setCode} onNew={addCourse} />
+      {canAll && courses.length > 0 && <Toggle label={a.all(same.length)} description={makesRule ? a.allLater : undefined} checked={all} disabled={busy} onChange={setAll} />}
+      {courses.length > 0 && (
+        <Button type="submit" size="sm" variant="soft" loading={busy}>
+          {a.submit}
+        </Button>
+      )}
     </form>
   );
 }

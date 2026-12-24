@@ -35,7 +35,6 @@ export const library = {
     transcriptOnly: "Transcript only",
     onlyNotes: "Notes only",
     noAudio: "No audio",
-    audioCount: (n: number) => plural("en", n, { one: "1 recording", other: `${n} recordings` }),
   },
   detail: {
     empty: "Select a lesson to see its files.",
@@ -77,15 +76,10 @@ export const library = {
     created: (date: string) => `Saved ${date}`,
     close: "Close details",
   },
-  /** A course, from those there are or new. */
   course: {
     label: "Course",
     placeholder: "Choose a course…",
-    new: "New course…",
-    newName: "Name of the new course",
-    newHint: "Language, materials and style can be chosen later, on the course page.",
     required: "Choose a course.",
-    nameRequired: "Type the name of the course.",
   },
   assign: {
     banner: (n: number) => `${n} recordings or texts still need a course.`,

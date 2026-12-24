@@ -74,6 +74,34 @@ export function configView(settings: JsonObject): JsonObject {
   return { ...settings, courseRevisions: Object.fromEntries(courses.map((course) => [text(course.code) ?? "", revisionOf(course)])) };
 }
 
+function courseRow(settings: JsonObject | null, code: unknown): JsonObject | undefined {
+  return (settings && Array.isArray(settings.courses) ? settings.courses.filter(isObject) : []).find((course) => course.code === code);
+}
+
+/** course_links.py: what each named choice becomes. With the folder the course has already, only those change. */
+function answerChoices(answer: JsonObject, row: JsonObject | undefined, request: Record<string, unknown>): void {
+  const [recordings, notesFile, handoutFile] = [text(request.recordings), text(request.notesFile), text(request.handoutFile)];
+  const folders = isObject(row?.folders) ? row.folders : {};
+  const files = isObject(row?.files) ? row.files : {};
+  const code = text(row?.code) ?? "";
+  if (recordings) {
+    const recorder = recordings.endsWith("/MyNotes/Recordings");
+    answer.recordings_found = recorder ? { folder: recordings, total: 0, by_course: {}, unknown: 0 } : { folder: recordings, total: 12, by_course: { [code]: 5, MICRO: 6 }, unknown: 1 };
+  }
+  if (handoutFile) {
+    const name = handoutFile.split("/").at(-1) ?? "";
+    answer.course_word = {
+      path: handoutFile, previous: text(files.handout), edited_since: null, also_here: [],
+      ...(name === `${code}_COURSE_NOTES.docx`
+        ? { status: "NOT_YET", message: `Il Word del corso nascerà con i prossimi appunti: ${handoutFile}.` }
+        : { status: "CONTINUES", message: `Le nuove lezioni si aggiungono in fondo a «${name}». Quello che c’è già resta com’è, e prima di ogni aggiornamento ne salvo una copia.` }),
+    };
+  }
+  if (!row || folders.materials !== request.path || !(recordings ?? notesFile ?? handoutFile)) return;
+  answer.connections = { ...folders, ...(recordings ? { recordings } : {}) };
+  answer.note_files = { ...files, ...(notesFile ? { personal_notes: notesFile } : {}), ...(handoutFile ? { handout: handoutFile } : {}) };
+}
+
 /** Derive a course code the way a student would abbreviate it (STAT, MICRO, …). */
 export function mockCourseCode(name: string, taken: readonly string[]): string {
   const letters = name
@@ -288,7 +316,18 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       const courses = current && Array.isArray(current.courses) ? current.courses : [];
       const taken = courses.filter(isObject).map((course) => (typeof course.code === "string" ? course.code : ""));
       const code = mockCourseCode(name, taken);
-      const course: JsonObject = { code, name, notes_language: text(request.notesLanguage) ?? "en" };
+      const settings = isObject(request.settings as Json) ? (request.settings as JsonObject) : {};
+      const home = `~/Documents/MyNotes/${code}`;
+      const course: JsonObject = {
+        code,
+        name,
+        notes_language: text(request.notesLanguage) ?? "en",
+        ...structuredClone(settings),
+        context: text(request.contextAnswer) ?? "",
+        folders: { materials: text(request.materials) ?? `${home}/Materials`, personal_notes: `${home}/Personal Notes`, handout: `${home}/Handouts`, recordings: "" },
+        files: { personal_notes: "", handout: "" },
+        publication: { mode: "automatic" },
+      };
       if (current) current.courses = [...courses, course];
       const board = dashboard();
       if (board && Array.isArray(board.courses)) board.courses = [...board.courses, { code, name, contextPending: false }];
@@ -319,11 +358,32 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       return answer;
     },
 
+    // The choices saved with the course win over the fixture, like memory.edit; the engine's defaults are not known here.
+    "style.show": (raw) => {
+      const shown = fixture("style.show", ok({}));
+      const own = courseRow(config(), params(raw).course)?.style;
+      if (isObject(shown) && isObject(shown.data) && isObject(shown.data.effective) && isObject(own)) shown.data.effective = { ...shown.data.effective, ...own };
+      return shown;
+    },
+    "style.edit": (raw) => {
+      const { course, style, reset } = jobParams(raw);
+      const current = config();
+      const row = courseRow(current, course);
+      if (current && row) {
+        row.style = reset === true ? {} : { ...(isObject(row.style) ? row.style : {}), ...(isObject(style) ? style : {}) };
+        emit("config.changed", current);
+      }
+      return fixture("style.edit", ok({}));
+    },
+
     "course.link": (raw) => {
       const request = params(raw);
       const result = fixture("course.link", { exitCode: 0, data: { status: "READY" } });
       if (!isObject(result) || !isObject(result.data)) return result;
       const answer = result.data;
+      const current = config();
+      const row = courseRow(current, request.code);
+      answerChoices(answer, row, request);
       const chosen = text(request.notesFile);
       if (answer.status === "NEEDS_SELECTION" && (chosen || request.notes || request.recordings)) {
         const proposed = isObject(answer.proposed_files) ? answer.proposed_files : {};
@@ -336,6 +396,14 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
         answer.status = "LINKED";
         answer.saved = true;
         answer.publication_mode = text(request.publicationMode) ?? "automatic";
+        if (row) {
+          const [folders, files] = [isObject(row.folders) ? row.folders : {}, isObject(row.files) ? row.files : {}];
+          const recordings = text(request.recordings);
+          const born = `${text(folders.handout) ?? ""}/${text(row.code) ?? ""}_COURSE_NOTES.docx`;
+          row.folders = { ...folders, ...(isObject(answer.connections) ? answer.connections : {}), ...(recordings ? { recordings } : {}) };
+          row.files = { ...files, ...(isObject(answer.note_files) ? answer.note_files : {}), ...(chosen ? { personal_notes: chosen } : {}), handout: text(request.handoutFile) ?? (text(files.handout) || born) };
+          if (text(request.publicationMode)) row.publication = { mode: text(request.publicationMode) };
+        }
         completeGroup("paths");
       }
       return result;

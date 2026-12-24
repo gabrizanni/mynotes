@@ -6,8 +6,8 @@ import { useI18n, type Messages } from "../../i18n";
 import { useActions, useAppState } from "../../state";
 import { useWhy } from "../useWhy";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
-import { AddCourseDialog } from "../courses/AddCourseDialog";
-import { CourseChoice, existingCourse, NO_COURSE, pickedCourse, useEnsureCourse, type CoursePick } from "../courses/CourseChoice";
+import { CourseChoice } from "../courses/CourseChoice";
+import { askNewCourse, type Waiting } from "../onboarding/newCourse";
 import { assignmentRows, looseFiles, proposeNumbers, suggestedCourse } from "./assignment";
 import type { LibraryItem } from "./model";
 import { NextAction } from "./NextAction";
@@ -19,40 +19,40 @@ export function itemLabel(t: Messages, item: LibraryItem): string {
 }
 
 /** A recording without a course: which one, and which lesson of it. */
-function AssignForm({ item, courses, Sub }: { item: LibraryItem; courses: LibraryDetailProps["courses"]; Sub: "h3" | "h4" }) {
+function AssignForm({ item, courses, waiting, Sub }: Pick<LibraryDetailProps, "item" | "courses" | "waiting"> & { Sub: "h3" | "h4" }) {
   const { t } = useI18n();
   const d = t.library.detail;
   const actions = useActions();
   const why = useWhy();
-  const ensureCourse = useEnsureCourse();
   const library = useAppState((state) => state.library.library);
-  const [addingCourse, setAddingCourse] = useState(false);
-  const [chosen, setChosen] = useState<CoursePick | null>(null);
-  const [number, setNumber] = useState<string | null>(null);
+  const route = useAppState((state) => state.ui.route);
+  const left = waiting?.item === item.id ? waiting : null;
+  const [chosen, setChosen] = useState<string | null>(left?.course ?? null);
+  const [number, setNumber] = useState<string | null>(left?.number ?? null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const files = useMemo(() => looseFiles([item]), [item]);
   const [file] = files;
   if (!file) return null;
+  const addCourse = () => askNewCourse(actions.ui, route, { waiting: { kind: "recording", item: item.id, number, course: chosen } });
   if (courses.length === 0) {
     return (
       <section className={styles.assign} aria-label={d.assignTitle}>
         <Sub className={styles.detailSubtitle}>{d.assignTitle}</Sub>
         <p className={styles.detailBody}>{t.library.noCoursesBody}</p>
         <div>
-          <Button variant="primary" icon={Plus} onClick={() => setAddingCourse(true)}>
+          <Button variant="primary" icon={Plus} onClick={addCourse}>
             {t.courses.addCourse}
           </Button>
         </div>
-        {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
       </section>
     );
   }
 
   const evident = suggestedCourse(file, courses, library, null) ?? (courses.length === 1 ? courses[0]?.code : null);
-  const pick = chosen ?? (evident ? existingCourse(evident) : NO_COURSE);
-  const course = pickedCourse(pick, courses);
+  const code = chosen ?? evident ?? "";
+  const course = courses.find((candidate) => candidate.code === code);
   const { numbers, problems } = proposeNumbers(files, course ?? { code: "", name: "" }, library, number === null ? undefined : new Map([[file.id, number]]));
   const shown = course ? (numbers.get(file.id) ?? "") : (number ?? "");
   const problem = problems.get(file.id);
@@ -61,16 +61,11 @@ function AssignForm({ item, courses, Sub }: { item: LibraryItem; courses: Librar
     setChecked(true);
     if (!course || problem === "invalid") return;
     setBusy(true);
-    try {
-      const result = await actions.library.assign(assignmentRows(files, await ensureCourse(course), numbers));
-      if (!result.ok) throw result.cause;
-      if (result.value.kind === "assigned") actions.ui.toast({ message: d.assigned(course.name), tone: "success" });
-      else actions.ui.toast({ message: result.value.kind === "later" ? d.assignLater : d.assignTaken(course.name, result.value.number), tone: "warning" });
-    } catch (error) {
-      actions.ui.toast({ message: why(error, d.assignFailed(course.name)), tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
+    const result = await actions.library.assign(assignmentRows(files, course.code, numbers));
+    setBusy(false);
+    if (!result.ok) actions.ui.toast({ message: why(result, d.assignFailed(course.name)), tone: "danger" });
+    else if (result.value.kind === "assigned") actions.ui.toast({ message: d.assigned(course.name), tone: "success" });
+    else actions.ui.toast({ message: result.value.kind === "later" ? d.assignLater : d.assignTaken(course.name, result.value.number), tone: "warning" });
   };
 
   return (
@@ -78,7 +73,7 @@ function AssignForm({ item, courses, Sub }: { item: LibraryItem; courses: Librar
       <Sub className={styles.detailSubtitle}>{d.assignTitle}</Sub>
       <p className={styles.detailBody}>{d.assignBody}</p>
       <div className={styles.assignFields}>
-        <CourseChoice value={pick} courses={courses} missing={checked && !course} disabled={busy} onChange={setChosen} />
+        <CourseChoice value={code} courses={courses} missing={checked && !course} disabled={busy} onChange={setChosen} onNew={addCourse} />
         <TextField
           label={d.assignNumber}
           optional
@@ -101,11 +96,13 @@ function AssignForm({ item, courses, Sub }: { item: LibraryItem; courses: Librar
 export interface LibraryDetailProps {
   item: LibraryItem;
   courses: ReadonlyArray<{ code: string; name: string }>;
+  /** What was chosen before leaving to add a course. */
+  waiting?: Extract<Waiting, { kind: "recording" }> | null;
   headingLevel?: 2 | 3;
 }
 
 /** The selected lesson: what to do next with it, then its files. */
-export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetailProps) {
+export function LibraryDetail({ item, courses, waiting = null, headingLevel = 2 }: LibraryDetailProps) {
   const { t, format } = useI18n();
   const d = t.library.detail;
   const titleId = useId();
@@ -136,7 +133,7 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
         </p>
       )}
       <NextAction item={item} />
-      {item.unassigned && !item.hidden && <AssignForm item={item} courses={courses} Sub={Sub} />}
+      {item.unassigned && !item.hidden && <AssignForm item={item} courses={courses} waiting={waiting} Sub={Sub} />}
 
       {!item.onlyNotes && (
         <>

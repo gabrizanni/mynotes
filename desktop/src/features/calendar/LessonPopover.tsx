@@ -4,7 +4,7 @@ import { Button, Icon, IconButton, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import { routeToHash } from "../../state";
 import { recordingWords } from "../useRecoverAudio";
-import { AssignCourse } from "./AssignCourse";
+import { AssignCourse, type AssignCourseProps } from "./AssignCourse";
 import type { CalendarFormat } from "./format";
 import { originalTimeLabel, type CalendarLesson } from "./model";
 import styles from "./Calendar.module.css";
@@ -16,7 +16,8 @@ export interface LessonPopoverProps {
   /** The lessons with this name and no course, this one included. */
   same: readonly CalendarLesson[];
   makesRule: boolean;
-  courses: ReadonlyArray<{ code: string; name: string }>;
+  courses: AssignCourseProps["courses"];
+  waiting?: AssignCourseProps["waiting"];
   fmt: CalendarFormat;
   zone: string;
   locale: string;
@@ -33,7 +34,7 @@ export interface LessonPopoverProps {
 }
 
 /** Lesson details from the calendar grid: whether it will be recorded, why not, and one fix each. */
-export function LessonPopover({ lesson, rivals, same, makesRule, courses, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
+export function LessonPopover({ lesson, rivals, same, makesRule, courses, waiting = null, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
   const { t, lang } = useI18n();
   const p = t.calendar.popover;
   const original = originalTimeLabel(lesson.start, lesson.timezone, zone, locale);
@@ -105,7 +106,7 @@ export function LessonPopover({ lesson, rivals, same, makesRule, courses, fmt, z
             <p>{lesson.live ? p.courseAfter : p.courseGone}</p>
           </div>
         ) : (
-          <AssignCourse key={lesson.id} lesson={lesson} same={same} makesRule={makesRule} courses={courses} onDone={onClose} />
+          <AssignCourse key={lesson.id} lesson={lesson} same={same} makesRule={makesRule} courses={courses} waiting={waiting} onDone={onClose} />
         ))}
       {lesson.failed?.failure && (
         <div className={styles.notice}>

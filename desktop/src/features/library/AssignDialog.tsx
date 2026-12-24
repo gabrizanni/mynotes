@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Banner, Button, Dialog, Icon, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Library, PendingAssignments } from "../../rpc";
-import { useActions } from "../../state";
-import { CourseChoice, existingCourse, NO_COURSE, pickedCourse, useEnsureCourse, type CoursePick } from "../courses/CourseChoice";
+import { useActions, useAppState } from "../../state";
+import { CourseChoice } from "../courses/CourseChoice";
+import { askNewCourse, type Waiting } from "../onboarding/newCourse";
 import { useWhy } from "../useWhy";
 import { assignmentRows, proposeNumbers, suggestedCourse, type LooseFile } from "./assignment";
 import styles from "./AssignDialog.module.css";
@@ -14,41 +15,42 @@ export interface AssignDialogProps {
   files: readonly LooseFile[];
   library: Library | null;
   courses: ReadonlyArray<{ code: string; name: string }>;
+  /** What was chosen before leaving to add a course. */
+  waiting: Extract<Waiting, { kind: "sort" }> | null;
   onClose: () => void;
 }
 
 const NOTHING: ReadonlyMap<string, never> = new Map<string, never>();
 
 /** The course most files look like they are of, or the only one there is. */
-function firstCourse(files: readonly LooseFile[], suggested: ReadonlyMap<string, string>, courses: AssignDialogProps["courses"]): CoursePick {
+function firstCourse(files: readonly LooseFile[], suggested: ReadonlyMap<string, string>, courses: AssignDialogProps["courses"]): string {
   const counts = new Map<string, number>();
   for (const file of files) {
     const code = suggested.get(file.id);
     if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
   }
   const [most] = [...counts].sort((a, b) => b[1] - a[1]);
-  const code = most?.[0] ?? (courses.length === 1 ? courses[0]?.code : undefined);
-  return code ? existingCourse(code) : NO_COURSE;
+  return most?.[0] ?? (courses.length === 1 ? courses[0]?.code : undefined) ?? "";
 }
 
 /** Many recordings without a course, sorted one course at a time. Everything proposed can be changed before it is saved. */
-export function AssignDialog({ files, library, courses, onClose }: AssignDialogProps) {
+export function AssignDialog({ files, library, courses, waiting, onClose }: AssignDialogProps) {
   const { t, format } = useI18n();
   const a = t.library.assign;
   const actions = useActions();
   const why = useWhy();
-  const ensureCourse = useEnsureCourse();
+  const route = useAppState((state) => state.ui.route);
 
   const [pending, setPending] = useState<PendingAssignments | null>(null);
   useEffect(() => {
     void actions.library.pendingAssignments().then(setPending);
   }, [actions]);
 
-  const [chosen, setChosen] = useState<CoursePick | null>(null);
+  const [chosen, setChosen] = useState<string | null>(waiting?.course ?? null);
   /** What the student ticked or unticked; the rest follows the proposals. */
-  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(NOTHING);
-  const [edited, setEdited] = useState<ReadonlyMap<string, string>>(NOTHING);
-  const [transcribe, setTranscribe] = useState(false);
+  const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(waiting?.ticks ?? NOTHING);
+  const [edited, setEdited] = useState<ReadonlyMap<string, string>>(waiting?.numbers ?? NOTHING);
+  const [transcribe, setTranscribe] = useState(waiting?.transcribe ?? false);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,16 +60,16 @@ export function AssignDialog({ files, library, courses, onClose }: AssignDialogP
     const code = suggestedCourse(file, courses, library, pending);
     return code ? [[file.id, code] as const] : [];
   })), [files, courses, library, pending]);
-  const pick = chosen ?? firstCourse(files, suggested, courses);
-  const course = pickedCourse(pick, courses);
+  const code = chosen ?? firstCourse(files, suggested, courses);
+  const course = courses.find((candidate) => candidate.code === code) ?? null;
 
-  const ticked = files.filter((file) => ticks.get(file.id) ?? (course !== null && course.code !== "" && suggested.get(file.id) === course.code));
+  const ticked = files.filter((file) => ticks.get(file.id) ?? (course !== null && suggested.get(file.id) === course.code));
   const { numbers, problems } = course ? proposeNumbers(ticked, course, library, edited) : { numbers: NOTHING, problems: NOTHING };
   const selected = new Set(ticked.map((file) => file.id));
   const audio = ticked.filter((file) => file.canTranscribe);
   const seconds = audio.reduce((total, file) => total + (file.duration ?? 0), 0);
 
-  const mine = course?.code ? files.filter((file) => suggested.get(file.id) === course.code) : [];
+  const mine = course ? files.filter((file) => suggested.get(file.id) === course.code) : [];
   const elsewhere = files.filter((file) => suggested.has(file.id) && !mine.includes(file));
   const groups = [
     { id: "mine", title: course ? a.looksLike(course.name) : "", files: mine },
@@ -76,11 +78,17 @@ export function AssignDialog({ files, library, courses, onClose }: AssignDialogP
   ].filter((group) => group.files.length > 0);
 
   const tick = (list: readonly LooseFile[], on: boolean) => setTicks(new Map([...ticks, ...list.map((file) => [file.id, on] as const)]));
-  const choose = (next: CoursePick) => {
+  const choose = (next: string) => {
     setChosen(next);
     setEdited(NOTHING); // Numbers are of one course.
     setChecked(false);
     setError(null);
+  };
+
+  const addCourse = () => {
+    // What the student ticked goes along; what was ticked for the course shown is of that course.
+    const kept = ticks.size > 0 ? new Map([...ticks, ...ticked.map((file) => [file.id, true] as const)]) : ticks;
+    askNewCourse(actions.ui, route, { waiting: { kind: "sort", ticks: kept, numbers: edited, transcribe, course: chosen } });
   };
 
   const submit = async () => {
@@ -94,11 +102,9 @@ export function AssignDialog({ files, library, courses, onClose }: AssignDialogP
     }
     setBusy(true);
     try {
-      const code = await ensureCourse(course);
-      const result = await actions.library.assign(assignmentRows(ticked, code, numbers));
+      const result = await actions.library.assign(assignmentRows(ticked, course.code, numbers));
       if (!result.ok) throw result.cause;
       if (result.value.kind !== "assigned") {
-        setChosen(existingCourse(code)); // Added by now, if it was new.
         setError(result.value.kind === "later" ? t.library.detail.assignLater : t.library.detail.assignTaken(course.name, result.value.number));
         return;
       }
@@ -146,7 +152,7 @@ export function AssignDialog({ files, library, courses, onClose }: AssignDialogP
       }
     >
       {done && <Banner tone="success">{`${done} ${a.left(files.length)}`}</Banner>}
-      <CourseChoice value={pick} courses={courses} missing={checked && !course} disabled={busy} onChange={choose} />
+      <CourseChoice value={code} courses={courses} missing={checked && !course} disabled={busy} onChange={choose} onNew={addCourse} />
       <div className={styles.list}>
         {groups.map((group) => (
           <section key={group.id} aria-label={group.title || a.files(files.length)}>

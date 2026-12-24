@@ -71,6 +71,7 @@ function LessonBlock({ placement, fmt, open, onOpen }: BlockProps) {
           flag && styles.flagged,
           shared && styles.shared,
         )}
+        data-lesson={lesson.id}
         aria-label={lessonSummary(t, fmt, lesson)}
         aria-haspopup="dialog"
         aria-expanded={open}

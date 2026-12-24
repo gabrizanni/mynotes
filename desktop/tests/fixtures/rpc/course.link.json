@@ -39,7 +39,10 @@
           "~/Documents/University/Statistics/Lecture 14.pdf"
         ],
         "personal_notes": [],
-        "recordings": [],
+        "recordings": [
+          "~/Documents/University/Statistics/Audio/Statistics 1.m4a",
+          "~/Documents/University/Statistics/Audio/Statistics 2.m4a"
+        ],
         "transcripts": []
       }
     }

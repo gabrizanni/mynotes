@@ -4,7 +4,7 @@ import { CoursePage, CoursesPage } from "../features/courses";
 import { GalleryPage } from "../features/gallery";
 import { LessonPage } from "../features/lesson";
 import { LibraryPage } from "../features/library";
-import { WelcomePage } from "../features/onboarding";
+import { NewCourseWindow, WelcomePage } from "../features/onboarding";
 import { SettingsPage } from "../features/settings";
 import { TodayPage } from "../features/today";
 import type { Route } from "../state/routes";
@@ -20,6 +20,8 @@ export function AppRoutes({ route }: { route: Route }) {
       return <CoursesPage />;
     case "course":
       return <CoursePage route={route} />;
+    case "new-course":
+      return <NewCourseWindow route={route} />;
     case "library":
       return <LibraryPage route={route} />;
     case "activity":

@@ -56,14 +56,19 @@ export const WORKSPACE_SCENES: Scene[] = [
     },
   },
   {
-    name: "calendar-new-course",
+    // The details as they come back from the pages of a new course, with it chosen.
+    name: "calendar-course",
     path: "/",
     hash: "#/calendar",
     scenario: "workspace",
     time: "2026-11-26T09:42:00Z",
     act: async (page) => {
       await page.getByRole("button", { name: /^Research methods seminar/ }).click();
-      await page.getByRole("dialog").getByRole("combobox").selectOption("+");
+      await page.getByRole("button", { name: /^(Add course|Aggiungi corso)$/ }).click();
+      await page.getByRole("button", { name: /^(Continue|Continua)$/ }).click();
+      await page.getByRole("button", { name: /^(Use this style|Usa questo stile)$/ }).click();
+      await page.getByRole("button", { name: /^(Finish later|Finisci dopo)$/ }).click();
+      await page.getByRole("dialog").getByRole("combobox").waitFor();
     },
   },
   {
@@ -188,6 +193,7 @@ const outcome = (name: string, scenario: string, lesson = "STAT-L06", extra: Sce
 export const LESSON_SCENES: FlowScene[] = [
   { name: "courses", hash: "#/courses", scenario: "course", time: T0 },
   { name: "courses-lessons", hash: "#/courses/STAT/lessons", scenario: "course", time: T0 },
+  { name: "courses-lessons-missing", hash: "#/courses/STAT/lessons", scenario: "generate", time: T0, steps: [{ shot: "courses-lessons-missing" }, { click: (t) => t.courses.lessons.missing(1) }, { shot: "courses-lessons-missing-sheet" }] },
   {
     name: "courses-lessons-selected",
     hash: "#/courses/STAT/lessons",
@@ -208,7 +214,9 @@ export const LESSON_SCENES: FlowScene[] = [
   { name: "courses-style", hash: "#/courses/STAT/style", scenario: "course", time: T0 },
   { name: "courses-profile", hash: "#/courses/STAT/profile", scenario: "course", time: T0 },
   { name: "courses-files", hash: "#/courses/STAT/files", scenario: "course", time: T0 },
-  { name: "courses-files-preview", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.chooseFolder }, { shot: "courses-files-preview" }] },
+  { name: "courses-files-preview", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.materials }, { shot: "courses-files-preview" }] },
+  { name: "courses-files-recordings", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.recordings }, { shot: "courses-files-recordings" }] },
+  { name: "courses-files-word", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.handout_file }, { shot: "courses-files-word" }] },
 
   { name: "lesson", hash: "#/lessons/STAT-L07", scenario: "generate", time: T0 },
   { name: "lesson-transcribing", hash: "#/lessons/STAT-L07", scenario: "default", time: T0 },
@@ -252,7 +260,8 @@ export const LESSON_SCENES: FlowScene[] = [
     ],
   },
   outcome("lesson-outcome-warnings", "notes-warnings", "STAT-L06", [{ click: (t) => t.lesson.outcome.viewList, inDialog: true }]),
-  outcome("lesson-outcome-transcript", "notes-transcript", "DIRCOM-L02"),
+  // No details to open: without a transcript, the page itself has what to do.
+  { name: "lesson-outcome-transcript", hash: "#/lessons/DIRCOM-L02", scenario: "notes-transcript", time: T0, steps: [{ shot: "lesson-outcome-transcript" }] },
   outcome("lesson-outcome-quota", "notes-quota"),
   outcome("lesson-outcome-auth", "notes-auth"),
   outcome("lesson-outcome-network", "notes-network"),

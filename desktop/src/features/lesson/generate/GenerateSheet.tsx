@@ -6,13 +6,13 @@ import { Banner, Button, Icon, Sheet, StageStepper, type Stage } from "../../../
 import { cx } from "../../../design/cx";
 import { useI18n } from "../../../i18n";
 import { refusalOf, type Job, type MethodParams } from "../../../rpc";
-import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
+import { roleProvider } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
 import { backendDate, courseWord, publishedNotes } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useAppStore, useRpc } from "../../../state";
 import { useWhy } from "../../useWhy";
 import type { StageTiming } from "../../../state/slices/jobs";
-import { courseRecord, notesSummary, reviewFirst, withPublicationMode } from "../../courses/model";
+import { courseRecord, notesSummary } from "../../courses/model";
 import { RestoreWord } from "../../courses/RestoreWord";
 import { UndoUpdate } from "../../courses/UndoUpdate";
 import { useOpenAssistant } from "../../assistant";
@@ -117,8 +117,6 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const [jobId, setJobId] = useState<string | null>(initialJobId);
   const [options, setOptions] = useState<GenerateOptions>(DEFAULT_OPTIONS);
   const [busy, setBusy] = useState(false);
-  const [review, setReview] = useState(() => reviewFirst(course));
-  const [savingReview, setSavingReview] = useState(false);
   const [contextError, setContextError] = useState(false);
   /** What waits for a yes: a new writing, which is paid again, or stopping one that is under way. */
   const [asking, setAsking] = useState<Question | { kind: "stop" } | null>(null);
@@ -145,7 +143,6 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     setRestoring(false);
     // Each opening starts from the lesson's current job; edits made while open stay.
   }, [open, initialJobId, lectureKey]);
-  useEffect(() => setReview(reviewFirst(course)), [course]);
 
   const job = useAppState((state) => (jobId ? (state.jobs.byId[jobId] ?? null) : null));
   const history = useAppState((state) => (jobId ? (state.jobs.stages[jobId] ?? NO_TIMINGS) : NO_TIMINGS));
@@ -288,25 +285,6 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     else void start(run);
   };
 
-  const onReviewChange = async (next: boolean) => {
-    if (!course) return;
-    setReview(next);
-    setSavingReview(true); // A second choice waits for the revision this one makes.
-    try {
-      const result = await saveCourse(rpc, courseCode, withPublicationMode(course, next), courseRevision(config, courseCode));
-      if (result === "changed") {
-        setReview(!next);
-        actions.ui.toast({ message: g.reviewFirstChanged, tone: "warning" });
-      }
-      await actions.config.refresh(); // The toggle follows the course as it is now.
-    } catch (error) {
-      setReview(!next);
-      actions.ui.toast({ message: why(error, g.reviewFirstError), tone: "danger" });
-    } finally {
-      setSavingReview(false);
-    }
-  };
-
   const close = () => {
     if (view.view === "running") actions.ui.toast({ message: g.minimized, tone: "neutral", action: { label: g.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } });
     onClose();
@@ -383,9 +361,6 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           if (contextError) setContextError(false);
         }}
         contextError={contextError}
-        review={review}
-        onReviewChange={(next) => void onReviewChange(next)}
-        reviewDisabled={!course || savingReview}
         courseCode={courseCode}
         course={course}
         notes={setupNotes}

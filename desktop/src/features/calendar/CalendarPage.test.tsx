@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import config from "../../../tests/fixtures/rpc/config.get.json";
 import { dashboardWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { RpcCode, RpcError, type CaptureDashboard } from "../../rpc";
@@ -85,16 +86,22 @@ describe("a lesson without its course", () => {
     expect(page.asked("capture.assign")[1]).toEqual({ assignments: { assignments: [{ recordingID: SEMINAR, courseCode: "STAT", lessonNumber: null }] } });
   });
 
-  it("goes to a new course, called as the lesson unless the student changes it", async () => {
+  it("asks for the course before anything is saved", async () => {
     const page = await open("workspace");
     await page.user.click(seminar());
     await page.user.click(within(panel()).getByRole("button", { name: "Assegna il corso" }));
     expect(within(panel()).getByText("Scegli un corso.")).toBeTruthy();
-    await page.user.selectOptions(within(panel()).getByRole("combobox", { name: "Corso" }), "Nuovo corso…");
-    expect(within(panel()).getByRole<HTMLInputElement>("textbox", { name: "Nome del nuovo corso" }).value).toBe("Research methods seminar");
-    await page.user.click(within(panel()).getByRole("button", { name: "Assegna il corso" }));
-    await waitFor(() => expect(page.said()).toEqual(["2 lezioni assegnate a Research methods seminar."]));
-    expect(page.asked("course.add")).toMatchObject([{ name: "Research methods seminar" }]);
+    expect(page.asked("capture.assign")).toEqual([]);
+  });
+
+  it("only offers to add a course while there is none", async () => {
+    const none = { exitCode: 0, data: { ...config.data, courses: [] } };
+    const page = await open("workspace", { fixtures: { "config.get": none, ...dashboardWith((dashboard) => (dashboard.courses = [])) } });
+    await page.user.click(seminar());
+    expect(within(panel()).queryByRole("combobox")).toBeNull();
+    expect(within(panel()).queryByRole("button", { name: "Assegna il corso" })).toBeNull();
+    await page.user.click(within(panel()).getByRole("button", { name: "Aggiungi corso" }));
+    expect(page.app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 
   it("waits for a recording that is going on", async () => {

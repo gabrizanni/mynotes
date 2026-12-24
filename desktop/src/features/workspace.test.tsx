@@ -191,8 +191,8 @@ describe("Activity", () => {
   it("transcribes every ready recording with the one primary button", async () => {
     const { app, user } = await setup("workspace", () => <ActivityPage />);
     const enqueue = vi.spyOn(app.actions.queue, "enqueue");
-    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Transcribe all"]);
-    await user.click(screen.getByRole("button", { name: "Transcribe all" }));
+    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Transcribe all (2)"]);
+    await user.click(screen.getByRole("button", { name: "Transcribe all (2)" }));
     expect(enqueue).toHaveBeenCalledWith();
     expect(screen.getByRole("radio", { name: "2", checked: true })).toBeTruthy();
   });
