@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Banner, Button } from "../../components";
 import { useI18n } from "../../i18n";
@@ -32,11 +32,31 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
   const names = useAppState((state) => ({ config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
   const [step, setStep] = useState<Step>({ kind: "choose" });
   const [error, setError] = useState<string | null>(null);
+  // The window can be closed while the file is copied, and the copy goes on: what comes of it is said anyway.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
+  const fail = (message: string) => {
+    setError(message);
+    if (!open.current) actions.ui.toast({ message, tone: "danger" });
+  };
+  const ask = (step: Step, question: string) => {
+    setStep(step);
+    if (!open.current) actions.ui.toast({ message: question, tone: "warning" });
+  };
+
+  const elsewhereWords = (name: string, owner: LibraryLesson) =>
+    (owner.hidden ? l.elsewhereRemoved : l.elsewhere)(name, owner.number ? t.common.courseLesson(courseNameOf(owner.course ?? null, names), owner.number) : owner.title);
 
   const done = (message: string) => {
     setStep({ kind: "choose" });
     actions.ui.toast({ message, tone: "success" });
-    onLinked?.();
+    if (open.current) onLinked?.();
   };
 
   /** `choice`: the student wants this text in place of what the lesson has, or as its next part. */
@@ -49,7 +69,8 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     setStep({ kind: "copying", name });
     const result = await actions.library.importTranscript({ path, course: lesson.courseCode, lesson: lesson.number, ...(choice ? { [choice]: true } : {}) });
     if (result.ok && result.value.kind === "taken") {
-      setStep({ kind: "taken", name, path, words: takenWords(t, lang, result.value, lesson.number), hasText: result.value.hasText });
+      const words = takenWords(t, lang, result.value, lesson.number);
+      ask({ kind: "taken", name, path, words, hasText: result.value.hasText }, words);
       return;
     }
     if (result.ok && result.value.kind === "joined") {
@@ -61,8 +82,8 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
       return;
     }
     setStep({ kind: "choose" });
-    if (!result.ok) setError(why(result, l.textError));
-    else if (result.value.kind === "refused") setError(l.refused(name, lang === "it" ? result.value.message : t.library.transcript.unreadable));
+    if (!result.ok) fail(why(result, l.textError));
+    else if (result.value.kind === "refused") fail(l.refused(name, lang === "it" ? result.value.message : t.library.transcript.unreadable));
   };
 
   const link = async (paths: string[]) => {
@@ -82,9 +103,9 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     if (!result.ok) {
       setStep({ kind: "choose" });
       const refusal = audioRefusal(result.error);
-      setError(refusal ? l.refused(name, t.library.import.refusals[refusal]) : why(result, l.error));
+      fail(refusal ? l.refused(name, t.library.import.refusals[refusal]) : why(result, l.error));
     } else if (result.value.kind === "elsewhere") {
-      setStep({ kind: "elsewhere", name, recordingId: result.value.recordingId, lesson: result.value.lesson, moving: false });
+      ask({ kind: "elsewhere", name, recordingId: result.value.recordingId, lesson: result.value.lesson, moving: false }, elsewhereWords(name, result.value.lesson));
     } else {
       done(result.value.kind === "already" ? l.already(name) : l.linked(name));
     }
@@ -99,7 +120,7 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
       return;
     }
     setStep({ ...from, moving: false });
-    setError(why(result, l.moveError));
+    fail(why(result, l.moveError));
   };
 
   return (
@@ -108,17 +129,14 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
       {step.kind === "copying" && (
         <div className={styles.muted} role="status" aria-busy="true">
           <p>{l.copying(step.name)}</p>
-          <p>{t.library.import.justSaved}</p>
+          <p>
+            {t.library.import.justSaved} {l.goesOn}
+          </p>
         </div>
       )}
       {step.kind === "elsewhere" && (
         <>
-          <p>
-            {(step.lesson.hidden ? l.elsewhereRemoved : l.elsewhere)(
-              step.name,
-              step.lesson.number ? t.common.courseLesson(courseNameOf(step.lesson.course ?? null, names), step.lesson.number) : step.lesson.title,
-            )}
-          </p>
+          <p>{elsewhereWords(step.name, step.lesson)}</p>
           <div className={styles.stateActions}>
             <Button variant="ghost" disabled={step.moving} onClick={() => setStep({ kind: "choose" })}>
               {t.common.cancel}

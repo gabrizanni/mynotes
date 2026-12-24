@@ -4,7 +4,7 @@
  * client, not on a mounted screen.
  */
 import type { Lang, Messages } from "../../../i18n";
-import type { RpcClient } from "../../../rpc";
+import type { Job, RpcClient } from "../../../rpc";
 import { finishedFields, jobState } from "../../../rpc/jobs";
 import type { CourseWord } from "../../../rpc/lessons";
 import type { AppActions } from "../../../state";
@@ -57,14 +57,14 @@ export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
   return off;
 }
 
-/** Calls `onReady` once every transcription job succeeded, or `onFail` at the first that did not. */
-export function afterTranscriptions(rpc: RpcClient, jobIds: readonly string[], onReady: () => void, onFail: () => void): () => void {
+/** Calls `onReady` once every transcription job succeeded, or `onFail` at the first that did not, with the engine's reason if it gave one. */
+export function afterTranscriptions(rpc: RpcClient, jobIds: readonly string[], onReady: () => void, onFail: (refusal: Job["refusal"]) => void): () => void {
   const pending = new Set(jobIds);
   const off = rpc.on("job.finished", (event) => {
     if (!pending.has(event.jobId)) return;
     if (jobState(event.state) !== "succeeded") {
       off();
-      onFail();
+      onFail(finishedFields(event, "").refusal);
       return;
     }
     pending.delete(event.jobId);

@@ -147,8 +147,8 @@ function notesStop(record: { stop?: unknown; result?: unknown }): NotesStop | nu
 /** Why a command did nothing: its error, or an answer that says it failed (`lesson.process` nests the one of the audio). */
 function refusalIn(record: { error?: unknown; result?: unknown }): Job["refusal"] {
   const data = isBag(record.result) && isBag(record.result.data) ? record.result.data : null;
-  const told = refusalCode(record.error) !== null ? record.error : data?.status === "FAILED" ? (isBag(data.transcription) ? data.transcription : data) : null;
-  const code = refusalCode(told) ?? (isBag(told) ? text(told.code) : null);
+  const told = refusalCode(record.error) !== null ? record.error : data?.status === "FAILED" || data?.status === "BUSY" ? (isBag(data.transcription) ? data.transcription : data) : null;
+  const code = refusalCode(told) ?? (isBag(told) ? (text(told.code) ?? (told.status === "BUSY" ? "BUSY" : null)) : null);
   const message = isBag(told) ? text(told.message) : null;
   return code && message ? { code, message } : null;
 }

@@ -92,7 +92,8 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const kept = selectedId !== null || wide ? followItem(model.items, shown.current) : null;
   const selected: LibraryItem | null = model.items.find((item) => item.id === selectedId) ?? kept ?? (wide ? (model.items[0] ?? null) : null);
   shown.current = selected;
-  const filtered = q.trim() !== "" || course !== null || unassigned || hidden;
+  // With nothing in it at all, no filter is to blame.
+  const filtered = model.total + model.counts.hidden > 0 && (q.trim() !== "" || course !== null || unassigned || hidden);
 
   // The backend needs real paths: the app asks its native dialog, the browser mock takes names.
   const choose = async () => {

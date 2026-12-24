@@ -317,7 +317,7 @@ describe("Add audio or a transcript", () => {
     const { user } = await setup(page("STAT-L05"), "workspace", { answers });
     const dialog = await start(user);
     await drop("/srv/in/five.wav");
-    expect((await within(dialog).findByRole("status")).textContent).toBe("Copying five.wav…A file saved a moment ago can take a few seconds.");
+    expect((await within(dialog).findByRole("status")).textContent).toBe("Copying five.wav…A file saved a moment ago can take a few seconds. You can close this: the copy goes on, and a notice tells you how it went.");
     refuse();
     expect((await within(dialog).findByRole("alert")).textContent).toBe("five.wav wasn't linked. It's still being copied. Wait for it to finish, then try again.");
   });
@@ -369,6 +369,19 @@ describe("Add audio or a transcript", () => {
     await waitFor(() => expect(toasts()).toEqual(["sbobina.txt is now this lesson's transcript."]));
     expect(sent("library.importTranscript").at(-1)).toEqual({ path: "/srv/in/sbobina.txt", course: "STAT", lesson: 6, replace: true });
     expect(lesson("STAT", 6).transcript_ids).toHaveLength(before.length + 1);
+  });
+
+  it("says how the copy went even when the window was closed before the end", async () => {
+    let end = () => {};
+    const copied = new Promise<void>((resolve) => (end = resolve));
+    const refuse = () => copied.then(() => Promise.reject(new RpcError("library.importTranscript", RpcCode.CliError, "Il file è vuoto.")));
+    const { user, toasts } = await setup(page("STAT-L06"), "workspace", { answers: { "library.importTranscript": refuse } });
+    const dialog = await start(user);
+    await drop("/srv/in/vuoto.txt");
+    expect(await within(dialog).findByText(/You can close this: the copy goes on/)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    end();
+    await waitFor(() => expect(toasts()).toEqual([expect.stringMatching(/^vuoto\.txt/)]));
   });
 
   it("adds a text as the next part of the lesson, and says in which order", async () => {

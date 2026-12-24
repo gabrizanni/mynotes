@@ -51,6 +51,7 @@ export const lesson = {
     recordingBody: "The recording of this lesson, or its text if you already have one. MyNotes keeps a copy; your file stays where it is.",
     formats: "Audio, or a text: TXT, MD, DOCX, PDF, SRT or VTT.",
     copying: (name: string) => `Copying ${name}…`,
+    goesOn: "You can close this: the copy goes on, and a notice tells you how it went.",
     linked: (name: string) => `${name} is linked.`,
     already: (name: string) => `${name} is already linked to this lesson.`,
     elsewhere: (name: string, lesson: string) => `${name} already belongs to ${lesson}. Move it to this lesson, with its transcript?`,

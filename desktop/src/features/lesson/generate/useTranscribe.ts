@@ -18,7 +18,7 @@ export interface Transcribe {
 
 /** Transcribing the lessons that miss it. Notes never start by themselves afterwards: a toast says they can. `watched`: the sheet is open, and shows it. */
 export function useTranscribe(watched: boolean): Transcribe {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const actions = useActions();
   const why = useWhy();
   const rpc = useRpc();
@@ -48,13 +48,13 @@ export function useTranscribe(watched: boolean): Transcribe {
           () => {
             if (!shown.current) actions.ui.toast({ message: o.transcriptReady(lessons, numbers.length), tone: "success", ...(first ? { action: { label: t.lesson.generateNotes, run: () => actions.ui.navigate({ name: "lesson", id: first }) } } : {}) });
           },
-          () => actions.ui.toast({ message: o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } }),
+          (refusal) => actions.ui.toast({ message: lang === "it" && refusal ? refusal.message : o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } }),
         );
       } catch (error) {
         actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
       }
     },
-    [rpc, actions, t, why],
+    [rpc, actions, t, lang, why],
   );
 
   return useMemo(() => {

@@ -50,6 +50,7 @@ export const activity = {
     ENGINE_FAILED: "The transcription engine stopped with an error. Retry; if it happens again, check Transcription in Settings.",
     DISK_FULL: "The disk is full: free some space, then retry. The audio is saved.",
     BUSY: "Waiting: other transcriptions are using the free places.",
+    ENGINE_MISSING: "The transcription engine isn't complete on this computer: check Transcription in Settings, then retry. The audio is saved.",
   },
   historyDone: (time: string) => `Transcribed in ${time}`,
   historyRemoved: "Removed from the queue. The audio is kept.",

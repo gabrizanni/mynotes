@@ -330,7 +330,11 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const transcriptSource: LessonSource | null = !transcribed ? null : lectureId && !sharedNumber ? { lectureId } : heard ? { recordingId: heard } : null;
   const notes = lessonNotes(lesson, input, inCourseNotes);
   const hasAudio = recordings.some(isLocal);
-  const transcriptionJob = input.jobs.find((job) => job.kind === "transcription" && job.state === "running" && (job.lectureIds ?? []).includes(id)) ?? null;
+  // Newest first; a lesson without a number is transcribed by its recording.
+  const lastTranscription = input.jobs.find((job) => job.kind === "transcription" && ((job.lectureIds ?? []).includes(id) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
+  const transcriptionJob = lastTranscription?.state === "running" ? lastTranscription : null;
+  // Refused before it touched the audio: the recording has nothing to say about it.
+  const refused = lastTranscription?.state === "failed" ? (lastTranscription.refusal ?? null) : null;
 
   let state: LessonState;
   if (lesson.hidden) state = "removed";
@@ -342,10 +346,10 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   else if (recordings.filter(isLocal).length > 1) state = "chooseSource";
   // The queue was cleared, or the attempt was made elsewhere.
   else if (TRANSCRIPTION_PROBLEM.has(preferred?.transcription_status ?? "")) state = "transcriptProblem";
-  else state = "notTranscribed";
+  else state = refused ? "transcriptProblem" : "notTranscribed";
 
   const courseCode = lesson.course ?? null;
-  const trouble = state === "transcriptProblem" || state === "notTranscribed" ? audioTrouble(preferred, transcription) : null;
+  const trouble = state === "transcriptProblem" || state === "notTranscribed" ? (audioTrouble(preferred, transcription) ?? (refused && { code: refused.code, words: refused.message })) : null;
   const chips = lessonChips({ lesson, recordings, transcription, notes, input });
   return {
     id,

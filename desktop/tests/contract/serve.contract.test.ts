@@ -413,7 +413,7 @@ describe("mynotes serve contract (protocol 1)", () => {
     const call = rpc.call.bind(rpc) as (name: MethodName, params?: unknown) => Promise<unknown>;
     await expect(call("library.transcript", { lectureId: "../../../etc/passwd" })).rejects.toMatchObject({ code: RpcCode.InvalidParams });
     await expect(call("library.transcript", { recordingId: "../../../etc/passwd" })).rejects.toMatchObject({ code: -32009 });
-    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: expect.stringMatching(/^Questa lezione non ha ancora/) });
+    await expect(call("library.transcript", { lectureId: `${courseCode}-L09` })).rejects.toMatchObject({ code: -32009, message: expect.stringMatching(/^Questa lezione non ha ancora/) as string });
   });
 
   describe("job-lane methods end in the answer the app reads (runJob)", () => {
@@ -448,8 +448,8 @@ describe("mynotes serve contract (protocol 1)", () => {
     it("notes.publish: runs `mynotes publish` (no candidate yet: the CLI's own error)", async () => {
       await expect(runJob(rpc, "notes.publish", { lecture: `${courseCode}-L01` })).rejects.toMatchObject({
         code: RpcCode.CliError,
-        data: { code: expect.stringMatching(/^[A-Z_]+$/) },
-        message: expect.not.stringMatching(/mynotes build|Traceback/),
+        data: { code: expect.stringMatching(/^[A-Z_]+$/) as string },
+        message: expect.not.stringMatching(/mynotes build|Traceback/) as string,
       });
     }, 120_000);
 

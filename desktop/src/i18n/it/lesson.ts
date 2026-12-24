@@ -53,6 +53,7 @@ export const lesson: Messages["lesson"] = {
     recordingBody: "La registrazione di questa lezione, oppure il suo testo se lo hai già. MyNotes ne conserva una copia; il tuo file resta dov'è.",
     formats: "Audio, oppure un testo: TXT, MD, DOCX, PDF, SRT o VTT.",
     copying: (name: string) => `Copia di ${name}…`,
+    goesOn: "Puoi chiudere: la copia continua, e un avviso ti dice com'è andata.",
     linked: (name: string) => `${name} è collegato.`,
     already: (name: string) => `${name} è già collegato a questa lezione.`,
     elsewhere: (name: string, lesson: string) => `${name} appartiene già ${to(lesson)}. Vuoi spostarlo in questa lezione, con la sua trascrizione?`,

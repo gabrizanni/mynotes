@@ -51,6 +51,7 @@ export const activity: Messages["activity"] = {
     ENGINE_FAILED: "Il motore di trascrizione si è fermato con un errore. Riprova; se succede ancora, controlla la Trascrizione nelle Impostazioni.",
     DISK_FULL: "Lo spazio sul disco è finito: liberane un po' e riprova. L'audio è salvato.",
     BUSY: "In attesa: altre trascrizioni occupano i posti liberi.",
+    ENGINE_MISSING: "Il motore che trascrive non è completo su questo computer: controlla Trascrizione nelle Impostazioni, poi riprova. L'audio è al sicuro.",
   },
   historyDone: (time: string) => `Trascritta in ${time}`,
   historyRemoved: "Tolta dalla coda. L'audio resta salvato.",

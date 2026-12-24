@@ -240,6 +240,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             onSeek={(to) => dispatch({ type: "seek", to })}
             onTranscribe={(recording) => void transcribe(recording)}
             onRecheck={() => void actions.library.refresh()}
+            onEngine={() => actions.ui.navigate({ name: "settings", section: "transcription" })}
             onOpenFull={transcriptPath ? () => void openFile(transcriptPath) : null}
             onNumber={lesson.number === null && lesson.courseCode && lesson.registryId ? () => setNumbering(true) : null}
           />
@@ -284,12 +285,13 @@ interface MainStateProps {
   onTranscribe: (recording?: LibraryRecording) => void;
   /** Reads the library again: the audio could not be used yet. */
   onRecheck: () => void;
+  onEngine: () => void;
   onOpenFull: (() => void) | null;
   /** Opens Edit lesson, for a lesson that still needs its number. */
   onNumber: (() => void) | null;
 }
 
-function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onRecheck, onOpenFull, onNumber }: MainStateProps) {
+function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, onTranscribe, onRecheck, onEngine, onOpenFull, onNumber }: MainStateProps) {
   const { t, format, lang } = useI18n();
   const text = transcript.status === "ready" ? transcript.data.data.text : null;
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text)), [text]);
@@ -441,6 +443,11 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
             <p className={styles.stateTitle}>{problem ? s.problemTitle : s.notTranscribedTitle}</p>
             <p className={styles.muted}>{why ?? (problem ? s.problemBody : s.notTranscribedBody)}</p>
           </div>
+          {lesson.trouble?.code === "ENGINE_MISSING" && (
+            <Button variant="soft" onClick={onEngine}>
+              {t.lesson.outcome.settings}
+            </Button>
+          )}
           <Button variant={waiting ? "soft" : "primary"} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
             {waiting ? t.lesson.generate.checkFiles : problem ? s.transcribeAgain : s.transcribeNow}
           </Button>

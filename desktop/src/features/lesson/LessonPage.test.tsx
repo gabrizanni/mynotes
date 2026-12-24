@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import type { LibraryLesson, LibraryRecording } from "../../rpc";
+import { toJob } from "../../rpc/jobs";
 import { StoreProvider } from "../../state";
 import { LessonPage } from "./index";
 
@@ -613,6 +614,19 @@ describe("audio that has no transcript", () => {
     const before = sent("library.list").length;
     await user.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(sent("library.list").length).toBeGreaterThan(before));
+  });
+
+  it("says why the engine refused before it touched the audio, and where to look", async () => {
+    const { app, user, sent } = await withAudio({});
+    expect(screen.getByRole("button", { name: "Transcribe now" })).toBeTruthy();
+    const job = { method: "transcription.run", params: { lectureId: "STAT-L07" }, startedAt: 1795684320, finishedAt: 1795684321, exitCode: 2 };
+    const refused = toJob({ id: "t1", ...job, state: "FAILED", result: { exitCode: 2, data: { status: "FAILED", code: "ENGINE_MISSING", message: "…" } } });
+    act(() => app.store.setState((state) => ({ ...state, jobs: { ...state.jobs, byId: { ...state.jobs.byId, t1: refused }, order: ["t1", ...state.jobs.order] } })));
+    expect(screen.getByText(/^The transcription engine isn't complete on this computer/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Transcribe again" }));
+    await waitFor(() => expect(sent("transcription.run")).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "Open Settings" }));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "settings", section: "transcription" });
   });
 
   it("never shows the technical words of an engine that has no others", async () => {
