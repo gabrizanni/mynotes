@@ -30,7 +30,7 @@ from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
-from .utils import atomic_json_write, file_sha256, set_aside
+from .utils import SHORT_HASH, atomic_json_write, checkpoint_folder, file_sha256, set_aside
 from .lesson_organization import UNASSIGNED_PAGE
 from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGenerationNeeded, WorkflowError,
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
@@ -1464,7 +1464,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                                            "prompt_contract": plan["prompt_contract"], "continuity": continuity,
                                            **({'autonomous_organization':True} if autonomous_organization else {}),
                                            **({'risk_policy_version':plan['risk_policy_version']} if plan.get('risk_policy_version') else {})})
-                group_dir = root / "generation-checkpoints" / group_fingerprint
+                group_dir = checkpoint_folder(root, group_fingerprint)
                 activity['checkpoint']=str(group_dir)
                 version_group = version_dir / f"group-{group_index:03d}"
                 request, maps = _request(runtime, lectures, group_dir, continuity)
@@ -1770,7 +1770,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         # Preserve any prior candidate as an immutable version before replacing.
                         if path.exists():
                             old = path.read_bytes()
-                            backup = version_dir / "previous-candidates" / f"{lecture}-{hashlib.sha256(old).hexdigest()}.json"
+                            backup = version_dir / "previous-candidates" / f"{lecture}-{hashlib.sha256(old).hexdigest()[:SHORT_HASH]}.json"
                             backup.parent.mkdir(parents=True, exist_ok=True)
                             if not backup.exists():
                                 backup.write_bytes(old)
@@ -1785,7 +1785,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                 completed_payload = {"candidates": group_candidates, "phases": phases,"repair_lineage":repair_lineage}
                 if review_defects is not None and completed_path.exists():
                     old_complete = completed_path.read_bytes()
-                    history = group_dir / 'prior-completions' / (hashlib.sha256(old_complete).hexdigest() + '.json')
+                    history = group_dir / 'prior-completions' / (hashlib.sha256(old_complete).hexdigest()[:SHORT_HASH] + '.json')
                     if not history.exists():
                         history.parent.mkdir(exist_ok=True)
                         history.write_bytes(old_complete)

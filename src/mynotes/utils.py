@@ -97,6 +97,16 @@ def forget_temporaries(target: Path) -> None:
         pass  # Only untidy: never a reason to stop.
 
 
+SHORT_HASH = 16  # Enough to name a file or a folder: what is inside says, or proves, the whole hash.
+
+
+def checkpoint_folder(job: Path, fingerprint: str) -> Path:
+    """Where a notes job keeps one request. Windows refuses a path over 260 characters, and a job holds hashes inside
+    hashes: a new folder has a short name, one from an earlier version keeps its long one."""
+    earlier = job / "generation-checkpoints" / fingerprint
+    return earlier if earlier.is_dir() else earlier.with_name(fingerprint[:SHORT_HASH])
+
+
 def set_aside(path: Path) -> Path:
     """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
     kept = path.with_name(f"{path.name}.damaged-{now_compact_utc()}")
