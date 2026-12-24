@@ -72,6 +72,20 @@ def test_a_damaged_file_already_in_the_folder_is_said_once_and_plainly(setup, m4
     assert 'Invalid data' in logs  # The technical detail is kept for whoever has to look into it.
 
 
+def test_an_empty_file_says_that_waiting_is_useless(setup, tmp_path):
+    ws, folder, _ = setup
+    with pytest.raises(ValueError, match='Aspettare non serve'):
+        sources.import_audio(ws, [str(saved(tmp_path / 'Phone', b''))])
+    fresh = saved(tmp_path / 'Phone', b'', 'Adesso.m4a'); os.utime(fresh)
+    with pytest.raises(ValueError, match='Se lo stai ancora scaricando aspetta'):
+        sources.import_audio(ws, [str(fresh)])
+    saved(folder, b'')
+    item, = queue.library(ws)
+    assert [row['code'] for row in item['blocking_reasons']] == ['AUDIO_EMPTY'] and not item['can_transcribe']
+    os.utime(item['path'])
+    assert [row['code'] for row in queue.library(ws)[0]['blocking_reasons']] == ['AUDIO_NOT_FINAL']
+
+
 @pytest.mark.parametrize('error,code', [
     ('Audio normalization failed with afconvert and PyAV: [Errno 1094995529] Invalid data found when processing input', 'AUDIO_DAMAGED'),
     ('Audio normalization failed with afconvert and PyAV: [Errno 28] No space left on device', 'DISK_FULL'),

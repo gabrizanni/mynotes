@@ -93,6 +93,15 @@ def _failure(message):
     return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": "Trascrizione non riuscita. " + sentence}
 
 
+def _left_empty(path):
+    """An empty file that nobody has written for a while: it is not being saved, it stays like that."""
+    try:
+        state = path.stat()
+        return state.st_size == 0 and time.time() - state.st_mtime > 60
+    except OSError:
+        return False
+
+
 def library(workspace, *, query=None, date=None, course=None):
     """Read configured folders only; no renames, ASR, hashing large audio or writes."""
     from .capture import CaptureStore, read_json
@@ -150,6 +159,8 @@ def library(workspace, *, query=None, date=None, course=None):
         state = "NOT_STARTED" if item["stable"] else "WAITING"
         if not item["audio_available"]:
             item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul Mac prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
+        elif not item["stable"] and item["id"] not in active_ids and _left_empty(Path(item["path"])):
+            item["blocking_reasons"].append({"code": "AUDIO_EMPTY", "message": "Il file audio è vuoto e aspettare non serve: copialo di nuovo dal registratore o dal telefono."})
         elif not item["stable"]:
             item["blocking_reasons"].append({"code": "AUDIO_NOT_FINAL", "message": "Audio ancora in registrazione, salvataggio o aggiornamento. Attendi che il salvataggio termini."})
         path = Path(item.get("transcript_json") or asr_directory(workspace, item) / "transcript.json")
