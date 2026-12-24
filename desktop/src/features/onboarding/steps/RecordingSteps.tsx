@@ -1,17 +1,17 @@
-import { CalendarClock, CircleCheck, Clock, FileAudio, FileText, Info, Keyboard, X } from "lucide-react";
+import { CalendarClock, CircleCheck, Clock, FileAudio, FileText, Info, Keyboard, LoaderCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Banner, Card, ChoiceCards, Icon, IconButton, List, ListRow, StatusChip } from "../../../components";
+import { Banner, Card, ChoiceCards, Icon, IconButton, List, ListRow } from "../../../components";
 import { useT } from "../../../i18n";
 import type { Job } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
-import { shallowEqual, useAppState, useRpc } from "../../../state";
+import { useAppState, useRpc } from "../../../state";
 import { isMac } from "../../../app/platform";
 import { fileName } from "../../courses/model";
 import { PathDropZone } from "../../library/PathDropZone";
 import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
-import { classifyImport, isRecordShortcut, lectureIdFor, readySummary } from "../model";
+import { classifyImport, isRecordShortcut, lectureIdFor, readySummary, TODAY_SETUP, type StepId } from "../model";
 import styles from "../Onboarding.module.css";
 import { StepLayout } from "../StepLayout";
 
@@ -197,14 +197,19 @@ export function FirstNotesStep() {
 /** 13 · You're ready: what's done, what's left for later (Today's Finish setup card). */
 export function ReadyStep() {
   const t = useT();
-  const { record, backend, finish } = useOnboarding();
+  const { record, backend, courseCode, finish } = useOnboarding();
   const r = t.onboarding.ready;
-  const summary = readySummary(record, backend);
-  const lessonJob = useAppState((state) => {
-    const job = state.jobs.order.map((id) => state.jobs.byId[id]).find((item): item is Job => item?.kind === "lesson" && item.state === "running");
-    return job ? { stage: job.stage ?? "GENERATING" } : null;
-  }, shallowEqual);
-  const later = summary.some((item) => item.state === "later");
+  const lectureId = courseCode ? lectureIdFor(courseCode) : null;
+  const firstNotes = useAppState(
+    (state) => state.jobs.order.map((id) => state.jobs.byId[id]).find((job): job is Job => (job?.kind === "lesson" || job?.kind === "notes") && lectureId !== null && (job.lectureIds ?? []).includes(lectureId)) ?? null,
+  );
+  const summary = readySummary(record, backend, firstNotes);
+  const itemName = (step: StepId) => r.items[step as keyof typeof r.items];
+  const left = summary.filter((item) => item.state === "later" && item.step !== "first-notes").map((item) => item.step);
+  const inToday = left.filter((step) => TODAY_SETUP.has(step));
+  const elsewhere = left.filter((step) => !TODAY_SETUP.has(step));
+  const notes = firstNotes ? summary.find((item) => item.step === "first-notes")?.state : undefined;
+  const transcribing = firstNotes?.stage === "TRANSCRIBING";
   return (
     <StepLayout display title={t.onboarding.steps.ready} lede={r.lede} primary={{ label: r.open, onSelect: finish }}>
       <section aria-labelledby="ready-summary">
@@ -215,7 +220,7 @@ export function ReadyStep() {
           {summary.map((item) => (
             <li key={item.step}>
               <ListRow
-                title={r.items[item.step as keyof typeof r.items]}
+                title={itemName(item.step)}
                 meta={
                   item.state === "done" ? (
                     <span className={`${styles.tag} ${styles.tagSuccess}`}>
@@ -224,8 +229,8 @@ export function ReadyStep() {
                     </span>
                   ) : (
                     <span className={styles.tag}>
-                      <Icon icon={Clock} size={14} />
-                      {r.later}
+                      <Icon icon={item.state === "running" ? LoaderCircle : Clock} size={14} className={item.state === "running" ? styles.spin : undefined} />
+                      {item.state === "running" ? r.running : r.later}
                     </span>
                   )
                 }
@@ -234,13 +239,13 @@ export function ReadyStep() {
           ))}
         </List>
       </section>
-      {lessonJob && (
-        <p className={styles.liveLine}>
-          {lessonJob.stage === "TRANSCRIBING" ? <StatusChip kind="transcription" status="RUNNING" /> : <StatusChip kind="notes" status={lessonJob.stage} />}
-          {r.notesRunning}
+      {notes && (
+        <p className={styles.note} role="status">
+          {notes === "running" ? (transcribing ? r.notesTranscribing : r.notesRunning) : notes === "done" ? r.notesReady : r.notesStopped}
         </p>
       )}
-      {later && <p className={styles.note}>{r.laterHint}</p>}
+      {inToday.length > 0 && <p className={styles.note}>{r.laterToday(inToday.map(itemName).join(", "))}</p>}
+      {elsewhere.length > 0 && <p className={styles.note}>{r.laterElsewhere(elsewhere.map(itemName).join(", "))}</p>}
     </StepLayout>
   );
 }

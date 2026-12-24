@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Job } from "../../rpc";
 import { WELCOME_STEPS } from "../../state/routes";
 import {
   AUTO_ADVANCE_MS,
@@ -394,10 +395,22 @@ describe("microphone, shortcut and first notes", () => {
 
   it("summarizes done and finish-later steps", () => {
     const record = markStep(markStep(through("schedule"), "schedule", "skipped"), "sign-in", "done");
-    const summary = readySummary(record, NO_BACKEND);
+    const summary = readySummary(record, NO_BACKEND, null);
     expect(summary.find((item) => item.step === "files")?.state).toBe("done");
     expect(summary.find((item) => item.step === "schedule")?.state).toBe("later");
     expect(summary.find((item) => item.step === "microphone")?.state).toBe("later");
+  });
+
+  it("calls the first notes done only once they are written", () => {
+    const record = through("ready");
+    const job = (change: Partial<Job>): Job => ({ jobId: "job-1", kind: "lesson", state: "running", startedAt: "2026-11-26T09:42:00Z", lectureIds: ["STAT-L01"], ...change });
+    const state = (first: Job | null) => readySummary(record, NO_BACKEND, first).find((item) => item.step === "first-notes")?.state;
+    expect(state(job({ stage: "GENERATING" }))).toBe("running");
+    expect(state(job({ state: "succeeded", result: { status: "COMPLETED" } }))).toBe("done");
+    expect(state(job({ state: "succeeded", result: { status: "COMPLETED_WITH_WARNINGS" } }))).toBe("done");
+    expect(state(job({ state: "failed", result: { status: "PAUSED_QUOTA" } }))).toBe("later");
+    // Opened again on another day: that job is no longer listed, the step stays done.
+    expect(state(null)).toBe("done");
   });
 });
 

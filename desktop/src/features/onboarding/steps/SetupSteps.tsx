@@ -56,7 +56,7 @@ export function LanguageStep() {
 /** 2 · AI assistant: three cards; Continue starts the background install. */
 export function AssistantStep() {
   const t = useT();
-  const { record, update, complete, startSetup, setup } = useOnboarding();
+  const { record, provider, savedProvider, update, complete, startSetup, setup, setupKnown } = useOnboarding();
   const a = t.onboarding.assistant;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,12 +64,13 @@ export function AssistantStep() {
   const confirmed = useRef(record.marks.assistant === "done" ? record.provider : null);
 
   const onContinue = async () => {
-    const provider = record.provider;
     if (!provider) {
       setError(a.required);
       return;
     }
-    const needsStart = setup.phase === "idle" || setup.phase === "failed" || confirmed.current !== provider;
+    // Installed, with this assistant already saved: nothing to download and nothing to write.
+    const settled = setup.phase === "complete" && savedProvider ? savedProvider === provider : confirmed.current === provider;
+    const needsStart = setup.phase === "idle" || setup.phase === "failed" || !settled;
     if (needsStart) {
       setBusy(true);
       const started = await startSetup(provider);
@@ -79,7 +80,7 @@ export function AssistantStep() {
         return;
       }
     }
-    complete("assistant");
+    complete("assistant", (current) => ({ ...current, provider }));
   };
 
   return (
@@ -94,10 +95,10 @@ export function AssistantStep() {
         label={a.groupLabel}
         hideLabel
         options={PROVIDERS.map((provider) => ({ value: provider, title: a.providers[provider].name, description: a.providers[provider].account }))}
-        value={record.provider}
-        onChange={(provider: Provider) => {
+        value={provider}
+        onChange={(next: Provider) => {
           setError(null);
-          update((current) => ({ ...current, provider }));
+          update((current) => ({ ...current, provider: next }));
         }}
       />
       {error && <Banner tone="danger">{error}</Banner>}
@@ -106,7 +107,8 @@ export function AssistantStep() {
           {a.whichBody}
         </p>
       )}
-      <p className={styles.note}>{a.startsSetup}</p>
+      {setup.phase === "complete" && <p className={styles.note}>{a.installed}</p>}
+      {setupKnown && (setup.phase === "idle" || setup.phase === "failed") && <p className={styles.note}>{a.startsSetup}</p>}
     </StepLayout>
   );
 }
@@ -115,9 +117,9 @@ export function AssistantStep() {
 export function SignInStep() {
   const t = useT();
   const rpc = useRpc();
-  const { record, complete, skip, providerName, now } = useOnboarding();
+  const { provider: chosen, complete, skip, providerName, now } = useOnboarding();
   const s = t.onboarding.signIn;
-  const provider: Provider = record.provider ?? "claude";
+  const provider: Provider = chosen ?? "claude";
   const [status, setStatus] = useState<string | null>(null);
   const [loginAt, setLoginAt] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -270,9 +272,9 @@ export function SignInStep() {
 /** 4 · Privacy: what stays here, what goes to the provider and when. */
 export function PrivacyStep() {
   const t = useT();
-  const { record, complete, providerName } = useOnboarding();
+  const { provider, complete, providerName } = useOnboarding();
   const p = t.onboarding.privacy;
-  const company = t.onboarding.assistant.providers[record.provider ?? "claude"].company;
+  const company = t.onboarding.assistant.providers[provider ?? "claude"].company;
   const localIcons = [Mic, AudioLines, NotebookPen, Settings];
   const sentIcons = [FileText, Presentation, Image];
   return (

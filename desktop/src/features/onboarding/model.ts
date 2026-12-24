@@ -8,8 +8,10 @@
  * - Validation and small mappers for setup progress, sign-in, folders, calendars and imports.
  */
 import { isLang, type Lang } from "../../i18n/lang";
+import type { Job } from "../../rpc";
 import type { SelectionRole } from "../../rpc/courses";
 import { WELCOME_STEPS, type WelcomeStep } from "../../state/routes";
+import { outcomeOf } from "../lesson/generate/model";
 
 export type StepId = WelcomeStep;
 export type Segment = "setup" | "course" | "recording";
@@ -736,9 +738,23 @@ export function lectureIdFor(code: string, lesson = 1): string {
 
 export const SUMMARY_STEPS: readonly StepId[] = ["sign-in", "studies", "course", "style", "files", "schedule", "microphone", "automatic", "first-notes"];
 
-export function readySummary(record: OnboardingRecord, backend: BackendProgress): Array<{ step: StepId; state: "done" | "later" }> {
-  return SUMMARY_STEPS.map((step) => ({ step, state: stepState(record, backend, step) === "done" ? "done" : "later" }));
+export interface SummaryItem {
+  step: StepId;
+  state: "done" | "running" | "later";
 }
+
+/** `firstNotes`: the job that writes them. The step is done once it started, the notes only when they are there. */
+export function readySummary(record: OnboardingRecord, backend: BackendProgress, firstNotes: Job | null): SummaryItem[] {
+  return SUMMARY_STEPS.map((step): SummaryItem => {
+    if (stepState(record, backend, step) !== "done") return { step, state: "later" };
+    if (step !== "first-notes" || !firstNotes) return { step, state: "done" };
+    const outcome = outcomeOf(firstNotes)?.kind;
+    return { step, state: !outcome ? "running" : outcome === "completed" || outcome === "warnings" ? "done" : "later" };
+  });
+}
+
+/** What Today lists under "Finish setup"; the rest is finished in Courses and Settings. */
+export const TODAY_SETUP: ReadonlySet<StepId> = new Set(["studies", "schedule", "microphone", "automatic"]);
 
 // ---------------------------------------------------------------------------------------------
 // Keyboard: Enter = primary action, Esc = back where safe
