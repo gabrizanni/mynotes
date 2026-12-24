@@ -21,7 +21,7 @@ def policy(ws):
         return {'schemaVersion': 1, 'preferred': {}, 'excluded': [], 'imports': {}}
     value = json.loads(path.read_text())
     if value.get('schemaVersion') != 1:
-        raise ValueError('Versione del registro audio non supportata')
+        raise ValueError('Gli audio sono stati importati con una versione più nuova di MyNotes: aggiornalo, poi riprova.')
     return value
 
 

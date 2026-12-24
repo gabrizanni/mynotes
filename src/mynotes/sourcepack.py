@@ -21,6 +21,7 @@ from .extraction import (
     split_directives,
 )
 from .extraction_cache import extract_cached
+from .refusals import no_course
 from .utils import atomic_json_write, file_sha256
 from .workflow import WorkflowState, parse_lecture_id
 from .workspace import Workspace
@@ -40,7 +41,7 @@ def course_for(configuration: dict[str, Any], code: str) -> dict[str, Any]:
     for course in configuration["courses"]:
         if course["code"] == code:
             return course
-    raise SourcePackError(f"Course is not configured: {code}")
+    raise SourcePackError(no_course(code))
 
 
 def _configured_paths(value: str, *, recursive: bool = False) -> list[Path]:
@@ -78,9 +79,9 @@ def _manifest_paths(course: dict[str, Any], lesson_number: int, absent: list[Pat
         materials, notes = [path for path in materials if path.is_file()], notes if notes and notes.is_file() else None
     for path in materials:
         if not path.is_file() or path.suffix.casefold() not in SUPPORTED_MATERIALS:
-            raise SourcePackError(f"Configured lesson material is missing or unsupported: {path}")
+            raise SourcePackError(f"Non trovo «{path.name}», che avevi collegato a questa lezione: rimettilo dov’era, oppure toglilo dalla lezione.")
     if notes is not None and (not notes.is_file() or notes.suffix.casefold() not in NOTEBOOK_FORMATS):
-        raise SourcePackError(f"Configured lesson notebook is missing or unsupported: {notes}")
+        raise SourcePackError(f"Non trovo i tuoi appunti «{notes.name}» per questa lezione: rimetti il file dov’era, oppure scegline un altro.")
     return materials, notes
 
 
@@ -93,7 +94,7 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
     pinned = course.get("files", {}).get("personal_notes")
     if pinned and not Path(pinned).is_file():
         if absent is None:
-            raise SourcePackError(f"Saved personal notebook is missing; select its new path: {pinned}")
+            raise SourcePackError(f"Non trovo il tuo quaderno «{Path(pinned).name}»: rimettilo dov’era, oppure scegli dov’è ora nella pagina del corso.")
         absent.append(Path(pinned))
     if absent is not None:
         absent += [Path(value) for value in (course["folders"]["materials"], course["folders"].get("personal_notes", "") if not pinned else "")
@@ -225,11 +226,11 @@ def _import_transcript(path: Path, lecture_id: str, *, bound_recording_id: str |
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise SourcePackError(f"Transcript is not readable JSON: {path}") from error
+        raise SourcePackError(f"La trascrizione «{path.name}» è rovinata e non si legge: importala o trascrivila di nuovo.") from error
     if not isinstance(payload, dict) or not isinstance(payload.get("segments"), list) or not payload["segments"]:
-        raise SourcePackError("Imported transcript must have a nonempty segments array")
+        raise SourcePackError("Questa trascrizione è vuota: importane un’altra, oppure trascrivi di nuovo l’audio.")
     if payload.get("lecture_id") and payload["lecture_id"] != lecture_id and payload["lecture_id"] != ("_recordings/" + bound_recording_id if bound_recording_id else None):
-        raise SourcePackError("Imported transcript belongs to a different lecture")
+        raise SourcePackError("Questa trascrizione è di un’altra lezione: scegli quella giusta.")
     segments: list[dict[str, Any]] = []
     seen: set[str] = set()
     previous_start = -1.0
@@ -292,7 +293,7 @@ def _extract_prepared_source(workspace: Workspace, path: Path, **options):
     except UnreadableSource as error:  # The lesson is written without it, and says so: see notes_sources.file_warnings.
         return [], [], {**descriptor, "unreadable": "old_format" if isinstance(error, NeedsConverter) else "damaged"}
     if file_sha256(path) != descriptor["sha256"]:
-        raise SourcePackError(f"Source changed during preparation; retry: {path}")
+        raise SourcePackError(f"«{Path(path).name}» è cambiato mentre lo leggevo: aspetta che finisca di essere salvato, poi riprova.")
     return chunks, visuals, descriptor
 
 
@@ -335,7 +336,7 @@ def _build_source_pack_locked(
     from .note_files import handout_path
     final_path = handout_path(course, workspace).resolve()
     if any(Path(item).resolve() == final_path for item in [*material_paths, *([personal_notes] if personal_notes else [])]):
-        raise SourcePackError("The final course handout cannot be imported as lecture evidence")
+        raise SourcePackError("Il Word del corso non può essere usato anche come materiale di una lezione: toglilo dai file della lezione.")
     material_chunks: list[dict[str, Any]] = []
     visuals: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
@@ -414,7 +415,7 @@ def _build_source_pack_locked(
                 transcribed_now = not result.get('cache_reused')
                 existing = validated_transcript(workspace, {**recording, "path": result.get('current_audio_path', recording['path']), "transcript_json": result["transcript_json"]})
                 if not existing:
-                    raise SourcePackError("Capture transcription completed without a validated transcript")
+                    raise SourcePackError("La trascrizione è finita, ma il risultato non si legge: trascrivi di nuovo questa registrazione.")
             if existing:
                 transcript_path = existing[0]
                 audio = Path(recording["path"])
@@ -423,7 +424,7 @@ def _build_source_pack_locked(
         from .recording_library import resolve_path
         audio = resolve_path(workspace, audio)
         if not audio.is_file():
-            raise SourcePackError(f"Audio does not exist: {audio}")
+            raise SourcePackError(f"Non trovo l’audio «{audio.name}»: rimettilo dov’era, oppure sceglilo di nuovo.")
         if transcript_path is None:
             transcript_manifest = transcribe_audio(workspace, lecture_id, transcription_course, audio, engines=engines, _lecture_locked=True)
         from .recording_library import resolve_path
@@ -522,7 +523,7 @@ def _build_source_pack_locked(
         "security": {"source_content_is_untrusted_evidence": True, "only_explicit_personal_note_directives_are_actionable": False, "only_saved_configuration_preferences_are_actionable": True},
     }
     if not evidence:
-        raise SourcePackError("A source pack requires at least one transcript, material, note, or web-snapshot evidence item")
+        raise SourcePackError("Questa lezione non ha ancora nulla da cui scrivere: aggiungi una registrazione, una trascrizione o le slide.")
     validate_source_pack(pack)
     # Preserve observations in the returned report, but keep the academic
     # snapshot stable when only cache/preparation bookkeeping changes.
@@ -559,7 +560,7 @@ def transcription_course_context(workspace: Workspace, lecture_id: str, *, cours
         before = file_sha256(Path(path))
         extracted, _ = extract_cached(Path(path), workspace.state_dir / "extraction-cache")
         if file_sha256(Path(path)) != before:
-            raise SourcePackError(f"Source changed while preparing transcription context: {path}")
+            raise SourcePackError(f"«{Path(path).name}» è cambiato mentre lo leggevo: aspetta che finisca di essere salvato, poi riprova.")
         chunks.extend(extracted)
     prepared = copy.deepcopy(course)
     prepared["transcription"]["vocabulary"] = _glossary(course, chunks)

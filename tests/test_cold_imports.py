@@ -37,10 +37,10 @@ def test_deferred_errors_are_still_reported_as_plain_failures(tmp_path, monkeypa
     from mynotes import publication
     from mynotes.cli import main
     def refuse(*_args, **_kwargs):
-        raise publication.PublicationError("synthetic refusal")
+        raise publication.PublicationError("Il Word non è pronto.")
     monkeypatch.setattr(publication, "build_word_candidate", refuse)
     assert main(["build", "OPS-L01", "--workspace", str(tmp_path / "ws")]) == 2
-    assert capsys.readouterr().out == "mynotes: synthetic refusal\n"
+    assert capsys.readouterr().out == "mynotes: Il Word non è pronto.\n"
 
 
 def test_source_pack_wrapper_forwards_and_keeps_error_handling(tmp_path, monkeypatch, capsys):
@@ -51,11 +51,11 @@ def test_source_pack_wrapper_forwards_and_keeps_error_handling(tmp_path, monkeyp
     calls = []
     def refuse(*args, **kwargs):
         calls.append(args[1])
-        raise sourcepack.SourcePackError("synthetic pack refusal")
+        raise sourcepack.SourcePackError("Il testo non è pronto.")
     monkeypatch.setattr(sourcepack, "build_source_pack", refuse)
     assert main(["prepare", "OPS-L01", "--workspace", str(tmp_path / "ws"), "--transcript", str(transcript)]) == 2
     assert calls == ["OPS-L01"]
-    assert capsys.readouterr().out == "mynotes: synthetic pack refusal\n"
+    assert capsys.readouterr().out == "mynotes: Il testo non è pronto.\n"
 
 
 def test_one_parser_serves_repeated_calls(tmp_path, capsys):

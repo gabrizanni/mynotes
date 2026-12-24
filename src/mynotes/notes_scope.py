@@ -14,7 +14,7 @@ from .file_lock import held
 from .note_files import opens_as_word
 from .notes_outcome import WHOLE, answer_saved, stop
 from .published_lessons import published_lessons, recorded_lessons
-from .utils import file_sha256, set_aside
+from .utils import file_sha256, read_state, set_aside
 from .whole_lesson import CODE, said
 from .workflow import WorkflowError
 
@@ -32,8 +32,8 @@ BEFORE = ('Gli appunti di questa lezione sono già pagati e pronti, ma scritti p
 
 def _candidate(workspace, lecture):
     try:
-        return json.loads((workspace.runs_dir / lecture / 'lecture_notes.candidate.json').read_text())
-    except (OSError, ValueError):
+        return read_state(workspace.runs_dir / lecture / 'lecture_notes.candidate.json') or {}  # Half a file is made again from the saved answer.
+    except OSError:
         return {}
 
 

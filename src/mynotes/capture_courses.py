@@ -5,6 +5,7 @@ import re
 import unicodedata
 
 from .configuration import ConfigurationError, normalize_course
+from .refusals import no_course
 
 
 def _name_key(name: str) -> str:
@@ -53,7 +54,7 @@ def add_course(workspace, name: str, *, notes_language: str | None = None, lesso
     from .onboarding import documents_root, managed_tools
     name = name.strip()
     if not name or len(name) > 120 or any(ord(c) < 32 for c in name):
-        raise ConfigurationError("Course name must contain 1–120 printable characters")
+        raise ConfigurationError("Dai al corso un nome di 120 caratteri al massimo, su una riga.")
     selected = {}
 
     def edit(settings):
@@ -85,7 +86,7 @@ def defer_context(workspace, code: str) -> dict:
     def edit(settings):
         course = next((c for c in settings["courses"] if c["code"] == code.upper()), None)
         if course is None:
-            raise ConfigurationError("Unknown course")
+            raise ConfigurationError(no_course(code))
         if course.get("context_setup") == "pending":
             course["context_setup"] = "deferred"
         return settings

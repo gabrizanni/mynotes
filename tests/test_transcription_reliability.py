@@ -86,9 +86,9 @@ def test_duplicate_and_missing_audio_do_not_start_engine(setup):
     workspace, _, audio = setup
     fake = Fake()
     audio.with_name('sample lecture 1.wav').write_bytes(audio.read_bytes())
-    with pytest.raises(ASRError, match='unambiguous'):
+    with pytest.raises(ASRError, match='AUDIO_UNAVAILABLE'):
         run_transcription(workspace, 'DEMO-L01', engines={'fake': fake})
-    with pytest.raises(ASRError, match='unambiguous'):
+    with pytest.raises(ASRError, match='AUDIO_UNAVAILABLE'):
         run_transcription(workspace, 'DEMO-L02', engines={'fake': fake})
     assert fake.calls == 0
     assert transcription_status(workspace, 'DEMO-L02')['status'] == 'FAILED'

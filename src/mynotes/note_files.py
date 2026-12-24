@@ -22,14 +22,9 @@ def handout_path(course, workspace):
 VOLUMES = Path('/Volumes')
 
 
-def missing_place(target):
-    """What to tell the student when the disk or the cloud that holds this file is not there; None when it is.
-
-    A Word on a disk that is not connected has not disappeared, and creating its folders
-    would leave two different files once the disk, or the cloud, is back.
-    """
-    target, home = Path(target), Path.home()
-    parts, clouds = target.parts, home / 'Library/CloudStorage'
+def missing_disk(target):
+    """What to tell the student when the disk or the cloud that holds this file is not there; None when it is."""
+    target, clouds = Path(target), Path.home() / 'Library/CloudStorage'
     if target.is_relative_to(clouds) and target != clouds:
         root = clouds / target.relative_to(clouds).parts[0]
         name = root.name.split('-')[0].replace('GoogleDrive', 'Google Drive')
@@ -42,8 +37,20 @@ def missing_place(target):
             return None if there else f'Il disco «{root.name}» non è collegato.'
     if target.drive and not Path(target.anchor).exists():
         return f'Il disco {target.drive} non è collegato.'
-    # Elsewhere the first folder tells: ~/OneDrive, ~/Dropbox, ~/Corsi. A course folder below it can be created again.
-    root = home / target.relative_to(home).parts[0] if target.is_relative_to(home) and target != home else Path(*parts[:2])
+    return None
+
+
+def missing_place(target):
+    """`missing_disk`, and the first folder of a path that is gone.
+
+    A Word on a disk that is not connected has not disappeared, and creating its folders
+    would leave two different files once the disk, or the cloud, is back.
+    """
+    if absent := missing_disk(target):
+        return absent
+    target, home = Path(target), Path.home()
+    # The first folder tells: ~/OneDrive, ~/Dropbox, ~/Corsi. A course folder below it can be created again.
+    root = home / target.relative_to(home).parts[0] if target.is_relative_to(home) and target != home else Path(*target.parts[:2])
     return None if root == target or root.is_dir() else (
         f'La cartella «{root}» non c’è: se è di un disco o di un cloud, ricollegalo; se l’hai eliminata, creala di nuovo.')
 

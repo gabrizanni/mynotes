@@ -19,7 +19,7 @@ def save_preferences(workspace: Workspace, provider: str, model: str, language: 
         raise ConfigurationError("Model must be text")
     model = model.strip()
     if not valid_model(model):
-        raise ConfigurationError("Enter a model identifier without spaces or control characters")
+        raise ConfigurationError("Il nome del modello non può avere spazi: sceglilo dall’elenco.")
     if effort is not None:
         if not isinstance(effort, str):
             raise ConfigurationError("Effort must be text")
@@ -47,7 +47,7 @@ def save_preferences(workspace: Workspace, provider: str, model: str, language: 
 
 def save_background(workspace: Workspace, background: str, *, skip: bool = False) -> dict:
     if not isinstance(background, str) or (not background.strip() and not skip):
-        raise ConfigurationError("Tell us about your background, or choose to skip it")
+        raise ConfigurationError("Scrivi qualcosa su di te e sui tuoi studi, oppure salta questo passaggio.")
     workspace.initialize()
     def edit(settings):
         # A deliberate skip acknowledges this step without erasing a saved profile.
@@ -60,15 +60,8 @@ def save_background(workspace: Workspace, background: str, *, skip: bool = False
 
 def model_preferences(workspace: Workspace) -> dict:
     """Read model choices without initializing a workspace or contacting providers."""
-    import hashlib
-    import json
-    from .configuration import validate_configuration
-    # Read one atomically replaced file once: the revision must describe the
-    # same bytes as the returned settings, even if another editor saves now.
-    content = workspace.configuration_path.read_bytes()
-    settings = validate_configuration(json.loads(content))
-    revision = hashlib.sha256(content).hexdigest()
-    return _model_preferences_snapshot(settings, revision)
+    # The revision must describe the same bytes as the returned settings, even if another editor saves now.
+    return _model_preferences_snapshot(*workspace.configuration_store().read())
 
 
 def _model_preferences_snapshot(settings: dict, revision: str) -> dict:
@@ -106,7 +99,7 @@ def save_model_preferences(workspace: Workspace, payload: dict, expected_revisio
         from copy import deepcopy
         before.update(deepcopy(settings))
         if file_sha256(workspace.configuration_path) != expected_revision:
-            raise ConfigurationError('CONFIGURATION_CONFLICT: settings changed; reread before saving')
+            raise ConfigurationError('CONFIGURATION_CONFLICT: Le impostazioni sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.')
         shared = payload['default']
         settings['providers']['default'] = shared['provider']
         settings['providers']['configured'].setdefault(shared['provider'], {}).update(model=shared['model'], effort=shared['effort'])

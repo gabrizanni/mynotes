@@ -8,6 +8,7 @@ from docx import Document
 
 from mynotes import publication as pub
 from mynotes.cli import main
+from mynotes.refusals import told
 from mynotes.utils import atomic_json_write, file_sha256
 from test_publication import prepared, fake_render
 
@@ -117,9 +118,9 @@ def test_external_addition_is_preserved_by_automatic_update(setup):
     workspace, target = setup
     pub.update_course_notes(workspace, 'OPS7-L01')
     document = Document(target); document.add_paragraph('User edit.'); document.save(target)
-    with pytest.raises(pub.PublicationError, match='perderesti quelle modifiche') as refused:
+    with pytest.raises(pub.PublicationError, match='toglierebbe anche le tue modifiche') as refused:
         pub.undo_last_update(workspace, 'OPS7')
-    assert refused.value.code == 'word_edited'
+    assert told(refused.value)[0] == 'WORD_CHANGED'
     result = pub.update_course_notes(workspace, 'OPS7-L01')
     assert result['status'] == 'PUBLISHED'
     assert 'User edit.' in '\n'.join(p.text for p in Document(target).paragraphs)

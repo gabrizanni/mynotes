@@ -28,7 +28,7 @@ def test_failed_bootstrap_preserves_previous_preferences(store, tmp_path, monkey
         return subprocess.CompletedProcess(args, 5 if args[1] == 'bootstrap' else 0, '', 'Synthetic launch failure')
 
     monkeypatch.setattr(subprocess, 'run', run)
-    with pytest.raises(capture.CaptureError, match='bootstrap failed'):
+    with pytest.raises(capture.CaptureError, match='non ha avviato il registratore'):
         capture.set_enabled(store, True)
     after = store.config()
     assert {k: v for k, v in after.items() if k != 'revision'} == {k: v for k, v in before.items() if k != 'revision'}

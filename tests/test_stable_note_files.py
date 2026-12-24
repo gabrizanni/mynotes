@@ -104,7 +104,7 @@ def test_final_handout_with_custom_name_is_never_input(tmp_path):
     course = workspace.configuration_store().load()['courses'][0]
     assert final not in discover_materials(course, 1)[0]
     for options in ({'personal_notes': final}, {'materials': [final]}):
-        with pytest.raises(SourcePackError, match='cannot be imported'):
+        with pytest.raises(SourcePackError, match='non può essere usato anche come materiale'):
             build_source_pack(workspace, 'HIST-L01', **options)
 
 

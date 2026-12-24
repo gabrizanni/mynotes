@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .refusals import no_course, record, said
 from .workspace import Workspace
 
 Progress = Callable[[str, dict[str, Any]], None]
@@ -69,7 +70,7 @@ def _prepare_with_audio(workspace: Workspace, lecture_id: str, audio: Path, engi
         pack = build_source_pack(workspace, lecture_id, audio=audio, **({"engines": engines} if engines is not None else {}))
     except WorkflowError as error:
         if isinstance(error.__cause__, BlockingIOError):  # the lesson lock is held by another run
-            raise ASRBusyError(f"BUSY: {error}", transcription_status(workspace, lecture_id)) from error
+            raise ASRBusyError(f"BUSY: {said(error)}", transcription_status(workspace, lecture_id)) from error
         raise
     manifest = pack.get("transcription") or {}
     has_transcript = bool(pack.get("availability", {}).get("transcript"))
@@ -99,12 +100,12 @@ def _transcribe(workspace: Workspace, lecture_id: str, audio: Path | None, emit:
             result = run_transcription(workspace, lecture_id, audio=None, progress=False,
                                        **({"engines": engines} if engines is not None else {}))
     except ASRBusyError as error:
-        return 3, {"status": "BUSY", **identity, "message": str(error), "current": getattr(error, "state", {})}
+        return 3, {"status": "BUSY", **identity, "message": said(error), "current": getattr(error, "state", {})}
     except ASRReviewError as error:
-        return 4, {"status": "NEEDS_REVIEW", **identity, "message": str(error), "issues": getattr(error, "issues", []),
+        return 4, {"status": "NEEDS_REVIEW", **identity, "message": said(error), "issues": getattr(error, "issues", []),
                    "raw_path": str(getattr(error, "path", ""))}
     except (ASRError, ConfigurationError, SourcePackError, IngestionError, WorkflowError, OSError, ValueError) as error:
-        return 2, {"status": "FAILED", **identity, "message": str(error)}
+        return 2, {"status": "FAILED", **identity, **record(error)}
     finally:
         stop.set()
         watcher.join(timeout=5)
@@ -132,7 +133,7 @@ def _import_transcript(workspace: Workspace, lecture_id: str, transcript: Path, 
             transcript = Path(copied["transcript"]["path"])
         build_source_pack(workspace, lecture_id, audio=None, transcript_path=transcript)
     except (SourcePackError, IngestionError, OSError, ValueError) as error:
-        return 2, {"status": "FAILED", "lecture_id": lecture_id, "message": str(error)}
+        return 2, {"status": "FAILED", "lecture_id": lecture_id, **record(error)}
     return 0, {"status": "IMPORTED", "lecture_id": lecture_id, "path": str(transcript),
                "source_pack": str(workspace.runs_dir / lecture_id / "source_pack.json")}
 
@@ -182,7 +183,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         raise WorkflowError("--resume continues a saved notes job: give no audio, transcript or --regenerate")
     emit("CHECKING", {"lecture_id": lecture})
     if not any(item["code"] == course for item in workspace.configuration_store().load()["courses"]):
-        raise WorkflowError(f"Course not found: {course}")
+        raise WorkflowError(no_course(course))
     result: dict[str, Any] = {"lecture_id": lecture, "provider_invoked": False}
     if transcript is not None:
         code, imported = _import_transcript(workspace, lecture, transcript, emit, replace=regenerate)

@@ -442,7 +442,7 @@ def test_selection_and_preparation_manifests_can_resume_without_initial_lessons(
     missing = plan_batch(workspace, "OPS", [2])
     assert missing["status"] == "NEEDS_PREPARATION"
     assert missing["lessons_needing_preparation"][0]["lecture_id"] == "OPS-L02"
-    with pytest.raises(WorkflowError, match="Invalid batch ID"):
+    with pytest.raises(WorkflowError, match="non è più nell’elenco"):
         load_batch_manifest(workspace, "../escape")
 
 

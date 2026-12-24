@@ -19,7 +19,7 @@ def test_default_model_download_is_verified_before_publish(tmp_path, monkeypatch
     monkeypatch.setattr(windows_speech, "MODEL_SIZE", len(download))
     monkeypatch.setattr(windows_speech, "MODEL_SHA256", hashlib.sha256(download).hexdigest())
     monkeypatch.setattr(windows_speech, "urlopen", lambda *a, **k: Response(b"x" * len(download)))
-    with pytest.raises(ValueError, match="checksum"):
+    with pytest.raises(ValueError, match="modello scaricato è rovinato"):
         windows_speech.install_default_model()
     assert not list(tmp_path.glob("ggml-*.bin"))
     assert not list(tmp_path.glob("*.download"))
@@ -28,7 +28,7 @@ def test_default_model_download_is_verified_before_publish(tmp_path, monkeypatch
     model = windows_speech.install_default_model()
     assert model.read_bytes() == download
     model.write_bytes(b"existing local model")
-    with pytest.raises(ValueError, match="Unexpected model"):
+    with pytest.raises(ValueError, match="un modello che non riconosco"):
         windows_speech.install_default_model()
     assert model.read_bytes() == b"existing local model"
 

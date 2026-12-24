@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import errno
-import json
 from pathlib import Path
 
 from . import batch
@@ -17,6 +16,7 @@ from .providers import (ProviderAnswerError, ProviderAuthenticationError, Provid
 from .publication import PublicationError
 from .published_lessons import published_lessons
 from .quota_reset import in_words, quota_returns
+from .refusals import DENIED
 from .utils import iso_utc
 from .workflow import NewGenerationNeeded, WorkflowError
 
@@ -55,7 +55,6 @@ GONE = {'course_word_missing': 'Se non c’è più,',
         'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
 # The saved answer gives no lesson, whatever is done with it again.
-DENIED = {errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY}
 UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed', 'lesson_incomplete'}
 
 
@@ -68,7 +67,9 @@ def cause(error: BaseException) -> str:
         return 'disk_full'
     if any(isinstance(link, BlockingIOError) for link in chain):
         return 'already_running'
-    return getattr(error, 'code', None) or next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
+    if (code := getattr(error, 'code', None)) in CAUSES:
+        return code
+    return next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
 
 
 def answer_saved(root: Path, style: dict) -> bool:

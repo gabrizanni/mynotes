@@ -521,6 +521,7 @@ def left_by_an_older_version(student):
     from mynotes.recording_library import directory, folder, records
     workspace = student.workspace
     shutil.rmtree(folder(workspace) / 'Trascrizioni')
+    shutil.rmtree(workspace.state_dir / 'last-good')  # That version kept no copies to bring them back from.
     for name in ('transcripts.json', 'kept-texts.json'):
         (directory(workspace) / name).unlink(missing_ok=True)
     with queue.database(workspace) as connection:

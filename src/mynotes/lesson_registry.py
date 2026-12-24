@@ -29,7 +29,7 @@ def load(ws):
     except FileNotFoundError:
         return {'schemaVersion': 1, 'lessons': {}}
     if value.get('schemaVersion') != 1:
-        raise ValueError('Versione del registro lezioni non supportata')
+        raise ValueError('Le lezioni sono state salvate da una versione più nuova di MyNotes: aggiornalo, poi riprova.')
     return value
 
 

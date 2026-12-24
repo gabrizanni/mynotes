@@ -14,7 +14,7 @@ from . import batch, notes_outcome, notes_run, notes_scope, notes_sources, whole
 from .publication import PublicationError, _load_candidate
 from .refusals import said
 from .utils import atomic_json_write, read_state
-from .workflow import WorkflowError, parse_lecture_id
+from .workflow import WorkflowError, parse_lecture_id, resolve_model
 
 # This lesson is settled: the next one can start. What a personal edit kept out of the course Word is in the lesson's own.
 SETTLED = {'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'AWAITING_APPROVAL', 'PARTIALLY_PUBLISHED', 'PERSONAL_CONTENT_CONFLICT'}
@@ -143,7 +143,10 @@ def run(workspace, course, numbers=None, *, resume=None, regenerate=False, conti
         for ready in work:
             known.setdefault('saved_work', []).append(ready)
             known['rewritten'] = notes_scope.overdue(known['rewritten'], ready)
-    record = {'lectures': todo if contiguous_transcripts else order, 'jobs': jobs, 'free': [lecture for ready in work for lecture in ready['lectures']],
+    free = [lecture for ready in work for lecture in ready['lectures']]
+    if len(todo) > 1 and not {*todo} <= {*free}:  # Without an agent nothing begins.
+        resolve_model(workspace.configuration_store().load(), options['provider'], options['quality'] or 'standard')
+    record = {'lectures': todo if contiguous_transcripts else order, 'jobs': jobs, 'free': free,
               'before': {lecture: notes_scope.writer(workspace, lecture) for lecture in todo}, 'regenerate': identity, 'options': options,
               'known': known, 'waiting': waiting, 'done': {}}
     path = workspace.runs_dir / '_chains' / f'{code}-{time.time_ns()}.json'
@@ -190,8 +193,9 @@ def _go_on(workspace, path, record, progress, way, *, resume=None, scope=None, f
         except (WorkflowError, PublicationError, OSError, ValueError) as error:
             if not several:
                 raise
-            last = {'batch_id': job, 'status': 'STOPPED',
-                    'stop': notes_outcome.stop(workspace, job, notes_outcome.cause(error), lectures=[lecture], said=said(error))}
+            reason = notes_outcome.cause(error)
+            last = {'batch_id': job, 'status': 'STOPPED', 'stop': notes_outcome.stop(
+                workspace, job, reason, lectures=[lecture], said=said(error) if reason in {'stopped', 'text_elsewhere'} else None)}
         fresh = False
         if last['status'] == 'NEEDS_TRANSCRIPT' and several:  # Its text has gone away since: the others do not wait for it.
             record['waiting'] += last['lessons_needing_preparation']

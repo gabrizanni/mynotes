@@ -14,10 +14,14 @@ from mynotes import batch, batch_documents, course_update, generation_budget, no
 from mynotes.batch_recovery import batch_status
 from mynotes.course_restore import restore_course_word
 from mynotes.note_files import handout_path
+from mynotes.refusals import told
 from mynotes.utils import atomic_json_write
+from mynotes.workflow import WorkflowError
 from serve_helpers import Client
+from student_helpers import plain
 from test_stops_and_resumes import DONE, Desk, kill, left_running, seen, stop_after_the_answer
 from test_students_words_survive import new_computer
+from test_words_for_students import JARGON
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the stand-in agent is a POSIX script')
 STAGES = {'PREPARING', 'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
@@ -59,7 +63,7 @@ class Course(Desk):
 
     def go_on(self, stop):
         """What the app calls for `next`, whatever the lesson."""
-        assert stop['next'] in {'resume', 'regenerate'}
+        assert stop['next'] in {'resume', 'regenerate'} and plain(stop['message']) and not JARGON.search(stop['message'])
         numbers = [int(lecture[-2:]) for lecture in stop['lectures']]
         return self.ask(numbers, resume=stop['batch_id']) if stop['next'] == 'resume' else self.ask(numbers, regenerate=True)
 
@@ -454,3 +458,12 @@ def test_a_lesson_has_a_limit_with_every_agent(desk, monkeypatch, provider):
     stop = desk.ask([1], provider=provider)['stop']
     assert (stop['code'], stop['next'], stop['cost'], stop['lectures']) == ('agent_timeout', 'regenerate', 'one_request', names([1]))
     assert batch_status(desk.ws, stop['batch_id'])['lessons'][0]['phase_budget']['phase_limit_seconds'] == 1.5
+
+
+def test_without_an_agent_nothing_begins(desk):
+    settings = desk.ws.configuration_store().load()
+    settings['providers'].update(default=None, configured={})
+    desk.ws.configuration_store().save(settings)
+    with pytest.raises(WorkflowError) as refused:
+        notes_chain.run(desk.ws, 'OPS', [1, 2])
+    assert told(refused.value)[0] == 'AGENT_NOT_CHOSEN' and not (desk.ws.runs_dir / '_chains').exists()

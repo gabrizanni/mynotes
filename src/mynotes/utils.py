@@ -38,18 +38,28 @@ def atomic_bytes_write(path: Path, content: bytes) -> None:
 
 def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> None:
     """Persist JSON atomically so an interrupted write cannot corrupt settings."""
+    atomic_write(path, (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=sort_keys) + "\n").encode())
+
+
+def atomic_write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False, indent=2, sort_keys=sort_keys)
-            handle.write("\n")
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def read_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
 
 
 def give_name(temporary: Path, target: Path) -> None:
@@ -87,9 +97,11 @@ def forget_temporaries(target: Path) -> None:
         pass  # Only untidy: never a reason to stop.
 
 
-def set_aside(path: Path) -> None:
+def set_aside(path: Path) -> Path:
     """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
-    os.replace(path, path.with_name(f"{path.name}.damaged-{now_compact_utc()}"))
+    kept = path.with_name(f"{path.name}.damaged-{now_compact_utc()}")
+    os.replace(path, kept)
+    return kept
 
 
 def read_state(path: Path) -> Any:

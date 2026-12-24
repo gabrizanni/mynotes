@@ -67,7 +67,7 @@ def test_idempotence_history_and_stale_revision_preserve_latest(workspace):
         update_memory(workspace, scope="global", area="notes", expected_revision=stale,
                       set_rules={"examples": "Stale edit"})
     assert read(workspace)["effective"]["examples"] == "Use examples."
-    workspace.configuration_store().restore(history[-1].name)
+    workspace.configuration_store().restore(history[-2].name)  # The last one kept is what is saved now.
     assert workspace.configuration_store().load() == before
 
 
@@ -178,7 +178,7 @@ def test_cli_markdown_json_edits_context_and_reset_are_local(workspace, monkeypa
     context = json.loads(capsys.readouterr().out)
     assert context["memory"]["dialogue"]["effective"]["questions"] == "One at a time."
     assert main(["memory", "reset", *base, "--expected-revision", initial["revision"]]) == 2
-    assert "MEMORY_CONFLICT" in capsys.readouterr().out
+    assert '"code": "MEMORY_CONFLICT"' in capsys.readouterr().err
     assert main(["memory", "reset", *base, "--expected-revision", saved["revision"], "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["effective"] == {}
 

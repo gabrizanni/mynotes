@@ -20,6 +20,7 @@ from . import batch, notes_outcome, notes_scope, whole_lesson
 from .note_files import missing_course_place
 from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
+from .refusals import said
 from .review_points import summary
 from .utils import file_sha256
 from .workflow import NewGenerationNeeded, WorkflowError, parse_lecture_id, settle_database
@@ -90,7 +91,7 @@ def _transcript_boundary(workspace, lectures):
             or row.get('coverage_warning') or row.get('coverage_warnings')) for row in descriptors)
         if partial:
             return usable, warnings + [{'lecture_id': lecture, 'code': 'PARTIAL_TRANSCRIPT',
-                                       'message': 'Source metadata declares incomplete coverage; stop before this lesson.'}]
+                                       'message': 'La registrazione di questa lezione è incompleta: mi fermo alla precedente.'}]
         usable.append(lecture)
     return usable, warnings
 
@@ -487,7 +488,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             if 'NEEDS_REVIEW' in str(error) and (current_stage=='REVIEWING_OBSERVED_DEFECTS' or state.get('observed_defects_unresolved')):
                 state['observed_defects_unresolved']=True
             reason = notes_outcome.cause(error)
-            state['problem'] = {'kind': type(error).__name__, 'code': reason, 'message': str(error),
+            state['problem'] = {'kind': type(error).__name__, 'code': reason, 'message': said(error), 'detail': str(error),
                                 'saved_content_preserved': True, 'failed_phase': state.get('status'),
                                 # Resuming a spent writing only repeats this error.
                                 'next_action': f'mynotes notes {code} ' + (

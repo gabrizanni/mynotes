@@ -29,6 +29,7 @@ from .providers import (
     with_phase,
     invoke_provider,
 )
+from .refusals import NO_AGENT, no_course
 from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, set_aside, temporary_beside
 from .workspace import Workspace
 
@@ -69,7 +70,7 @@ class NewGenerationNeeded(WorkflowError):
 def parse_lecture_id(value: str) -> tuple[str, int]:
     match = LECTURE_ID_RE.fullmatch(value.upper())
     if not match or not 1 <= int(match["number"]) <= 999:
-        raise WorkflowError("Identificativo lezione non valido: usa CODICE-L01 fino a CODICE-L999 con un codice corso alfanumerico")
+        raise WorkflowError("Questa lezione non si riconosce: sceglila dall’elenco del corso.")
     return match["course"], int(match["number"])
 
 
@@ -85,9 +86,9 @@ def resolve_model(configuration: dict[str, Any], provider: str | None, quality: 
     selection = resolve_role_selection(configuration, 'notes', provider)
     selected, model, effort = (selection[key] for key in ('provider', 'model', 'effort'))
     if not selected:
-        raise WorkflowError("No provider is selected; configure codex, agy or claude before processing")
+        raise WorkflowError(NO_AGENT)
     if not isinstance(configuration['providers']['configured'].get(selected), dict):
-        raise WorkflowError(f"Provider is not configured: {selected}")
+        raise WorkflowError(NO_AGENT)
     return RequestedModel(
         selected,
         model,
@@ -104,6 +105,8 @@ def settle_database(path: Path) -> None:
     if not path.is_file():
         return
     try:
+        if not path.stat().st_size:
+            raise sqlite3.DatabaseError("empty")
         with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
             if connection.execute("PRAGMA quick_check(1)").fetchone() == ("ok",):
                 return
@@ -111,7 +114,9 @@ def settle_database(path: Path) -> None:
         return
     except sqlite3.DatabaseError:
         pass
-    set_aside(path)
+    for part in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+        if part.exists():
+            set_aside(part)
 
 
 class WorkflowState:
@@ -318,7 +323,7 @@ def _course(configuration: dict[str, Any], code: str) -> dict[str, Any]:
     for course in configuration["courses"]:
         if course["code"] == code:
             return course
-    raise WorkflowError(f"Course is not configured: {code}")
+    raise WorkflowError(no_course(code))
 
 
 def _text(path: Path | None) -> str:

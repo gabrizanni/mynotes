@@ -58,7 +58,7 @@ def test_restricted_conversion_never_starts_process_or_validates(kind, tmp_path,
     monkeypatch.setattr(extraction, "libreoffice_executable", lambda: "soffice")
     function = publication._render_and_validate if kind == "word" else extraction._render_pptx_as_pdf
     error = publication.PublicationError if kind == "word" else extraction.ExtractionError
-    with pytest.raises(error, match="was not started.*prevent.*crash"):
+    with pytest.raises(error, match="LibreOffice non può partire da qui"):
         function(tmp_path / "source.docx", tmp_path / "output")
     assert not (tmp_path / "output").exists()
 
@@ -96,7 +96,7 @@ def test_pptx_keeps_text_and_records_unverified_visuals_without_launch(tmp_path,
     chunks, visuals = extraction.extract_pptx(path, tmp_path / "visuals")
     assert "Evidence remains available" in chunks[0]["content"]
     assert visuals[0]["image_path"] is None
-    assert "was not started" in visuals[0]["render_error"]
+    assert "LibreOffice non può partire da qui" in visuals[0]["render_error"]
 
 
 @pytest.mark.parametrize("failure", ["missing", "empty", "abort", "timeout"])

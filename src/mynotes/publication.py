@@ -32,6 +32,7 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 
 from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
+from .refusals import no_course
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
 from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, temporary_beside
 from .workspace import Workspace
@@ -40,11 +41,7 @@ from .workspace import Workspace
 class PublicationError(RuntimeError):
     """Publication stopped before damaging a cumulative handout."""
 
-
-class UndoRefused(PublicationError):
-    def __init__(self, message, code):
-        super().__init__(message)
-        self.code = code
+    in_plain_words = 'Non è stato possibile creare o aggiornare il Word. Quello di prima è intatto: riprova.'
 
 
 class CourseWordMissing(PublicationError):
@@ -1280,7 +1277,7 @@ def _course(configuration: dict[str, Any], code: str) -> dict[str, Any]:
     for course in configuration["courses"]:
         if course["code"] == code:
             return course
-    raise PublicationError(f"Course is not configured: {code}")
+    raise PublicationError(no_course(code))
 
 
 def _target(course: dict[str, Any], workspace: Workspace) -> Path:
@@ -1828,8 +1825,8 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
         # This candidate replaces the whole lesson: only text that is MyNotes' own may go.
         from .course_update import holds_edits
         if not accept_current_word and current is not None and holds_edits(workspace, code, lecture_id, target):
-            raise PublicationError(f"Nel Word del corso la lezione {lecture_id} contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: "
-                                   f"non l'ho sostituita. «mynotes update {lecture_id}» aggiorna la lezione e conserva le tue aggiunte.")
+            raise PublicationError("Nel Word del corso questa lezione contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: non l’ho sostituita. "
+                                   "Genera di nuovo gli appunti per aggiornarla: le tue aggiunte restano.")
         source_candidate = workspace.runs_dir / lecture_id / "lecture_notes.candidate.json"
         source_candidate_hash = validation.get("source_candidate_hash")
         if not source_candidate_hash:
@@ -1924,10 +1921,6 @@ def _restore_locks(workspace, target, extra=()):
         yield
 
 
-EDITED = ('Il Word del corso è stato modificato dopo l’ultimo aggiornamento. Annullandolo perderesti quelle modifiche, '
-          'perciò non ho cambiato nulla.')
-
-
 def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     """Undo one completed publication, including a document's first creation."""
     course = _course(workspace.configuration_store().load(), course_code.upper())
@@ -1944,25 +1937,25 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
                     'output_exists': target.is_file(), 'pre_restore_backup': record.get('undo', {}).get('backup')}
     records = [r for r in _transactions(workspace, target) if r.get('status') == 'COMPLETED']
     if not records:
-        raise UndoRefused('Non c’è un aggiornamento da annullare in questo corso.', 'nothing_to_undo')
+        raise PublicationError('NOTHING_TO_UNDO: Non c’è un aggiornamento da annullare nel Word di questo corso.')
     digest = file_sha256(target) if target.is_file() else None
     record = next((r for r in records if r.get('target_hash') == digest), None)
     if record is None and digest is None:
         raise CourseWordMissing('Non trovo più il Word del corso, quindi non posso annullare l’ultimo aggiornamento. '
                                 'Rimettilo dov’era, oppure ripristinalo: non ho cambiato nulla.')
     if record is None:
-        raise UndoRefused(EDITED, 'word_edited')
+        raise PublicationError('WORD_CHANGED: Hai modificato il Word dopo l’ultimo aggiornamento: annullarlo toglierebbe anche le tue modifiche. Non ho cambiato nulla.')
     with _restore_locks(workspace, target, record.get('lecture_ids', [record['lecture_id']])):
         current = file_sha256(target) if target.is_file() else None
         if current != record.get('target_hash'):
-            raise UndoRefused(EDITED, 'word_edited')
+            raise PublicationError('WORD_CHANGED: Hai modificato il Word dopo l’ultimo aggiornamento: annullarlo toglierebbe anche le tue modifiche. Non ho cambiato nulla.')
         backup = record.get('backup')
         source = Path(backup['path']) if backup else None
         if source is not None and (not source.is_file() or file_sha256(source) != backup['sha256']):
-            raise PublicationError('La copia di prima dell’ultimo aggiornamento non c’è più, oppure è rovinata: non posso annullarlo. Il Word non è stato toccato.')
+            raise PublicationError('BACKUP_GONE: La copia di prima non c’è più o è rovinata, quindi non posso annullare. Il Word è rimasto com’era.')
         safety = _archive(workspace, target, course['code'], reason=f"before undo {record['transaction_id']}")
         if safety is None:
-            raise PublicationError('Non riesco a conservare una copia del Word di adesso, perciò non ho annullato nulla.')
+            raise PublicationError('Non riesco a salvare una copia del Word di adesso, quindi non ho annullato nulla. Controlla lo spazio sul disco e riprova.')
         record['undo'] = {'status': 'PREPARED', 'backup': safety,
                           'restored_hash': backup['sha256'] if backup else None}
         _journal(workspace, record)
@@ -1971,13 +1964,13 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
             try:
                 shutil.copy2(source, temporary)
                 if file_sha256(temporary) != backup['sha256'] or file_sha256(target) != current:
-                    raise PublicationError('Il Word è cambiato mentre annullavo l’aggiornamento: non l’ho toccato. Riprova.')
+                    raise PublicationError('WORD_CHANGED: Il Word è cambiato mentre annullavo: chiudilo e riprova. Non ho cambiato nulla.')
                 os.replace(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
         else:
             if file_sha256(target) != current:
-                raise PublicationError('Il Word è cambiato mentre annullavo l’aggiornamento: non l’ho toccato. Riprova.')
+                raise PublicationError('WORD_CHANGED: Il Word è cambiato mentre annullavo: chiudilo e riprova. Non ho cambiato nulla.')
             target.unlink()  # The removed first creation remains in the verified safety backup.
         _restore_publication_state(workspace, target, record.get('publication_state'))
         record['status'] = 'UNDONE'
@@ -2003,10 +1996,10 @@ def publication_history(workspace: Workspace, course_code: str | None = None) ->
 def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     matches = [item for item in publication_history(workspace) if item.get("backup_id") == backup_id]
     if len(matches) != 1:
-        raise PublicationError("Backup id was not found or is ambiguous")
+        raise PublicationError("BACKUP_GONE: Questa copia non è più nell’elenco: aggiorna la pagina. Il Word è rimasto com’era.")
     metadata = matches[0]; source = Path(metadata["path"]); target = Path(metadata["source"])
     if not source.is_file() or file_sha256(source) != metadata["sha256"]:
-        raise PublicationError("Backup is missing or corrupted")
+        raise PublicationError("BACKUP_GONE: Questa copia non c’è più o è rovinata: scegline un’altra. Il Word è rimasto com’era.")
     from .workflow import settle_database
     settle_database(workspace.database_path)
     if not target.is_file():  # The course may have its Word elsewhere since then.
@@ -2021,7 +2014,7 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
         try:
             shutil.copy2(source, temporary)
             if file_sha256(temporary) != metadata['sha256'] or (file_sha256(target) if target.is_file() else None) != current_hash:
-                raise PublicationError("Word or backup changed during restore")
+                raise PublicationError("WORD_CHANGED: Il Word è cambiato mentre lo ripristinavo: chiudilo e riprova. Non ho cambiato nulla.")
             os.replace(temporary, target)
             _restore_publication_state(workspace, target, metadata.get('publication_state'))
         finally:

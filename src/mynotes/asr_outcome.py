@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import re
 
+from .refusals import CODE, for_students
+
 DAMAGED = 'Il file audio è incompleto o rovinato: copialo di nuovo dal registratore o dal telefono.'
 KEPT = ' La registrazione è conservata.'
+FAILED = 'La trascrizione non è riuscita: riprova. Se succede ancora, ripara i componenti dalle Impostazioni.' + KEPT
 CAUSES = (  # The first that matches the error of an attempt, also one saved by an earlier version.
     ('DISK_FULL', r'No space left|\bErrno (28|69|122)\b|DISK_FULL', 'Lo spazio sul disco è finito: libera spazio e riprova.' + KEPT),
     ('AUDIO_DAMAGED', r'AUDIO_DAMAGED|INVALID_AUDIO|normalization failed.*(Invalid data|1094995529|End of file)', DAMAGED),
@@ -19,23 +22,17 @@ CAUSES = (  # The first that matches the error of an attempt, also one saved by 
     ('INTERRUPTED', r'Worker stopped before completion|interrupted by SIGTERM', 'La trascrizione si è interrotta prima di finire: riprova.' + KEPT),
     ('ENGINE_TIMEOUT', r'^TIMEOUT:', 'Il motore di trascrizione non ha risposto in tempo e l’ho fermato: riprova.' + KEPT),
     ('BUSY', r'^BUSY: (a legacy|all configured)', 'In attesa: altre trascrizioni occupano i posti disponibili.'),
-    ('ENGINE_FAILED', r'^ENGINE_|^CONFIGURATION|^Local tool|Argmax|FluidAudio|Whisper\.cpp|Sherpa|ASR engine|requested JSON',
+    ('ENGINE_FAILED', r'^ENGINE_(?!MISSING)|^CONFIGURATION|^Local tool|Argmax|FluidAudio|Whisper\.cpp|Sherpa|ASR engine|requested JSON',
      'Il motore di trascrizione si è fermato per un errore. Riprova; se succede ancora, controlla i componenti nelle impostazioni.' + KEPT),
 )
 
 
-def failure(error) -> dict:
-    """The fields of a command that failed: the sentence, and a code when the cause is known."""
-    code, sentence = explain(error)
-    known = code in {row[0] for row in CAUSES}
-    return {'message': sentence, 'code': code} if known else {'message': str(error)}
-
-
 def explain(error) -> tuple[str | None, str]:
-    """(stable code or None, sentence). A sentence written for the student is returned as it is, without its technical prefix."""
+    """(stable code or None, sentence). A sentence written for the student is returned as it is, without its code in front."""
     text = str(error).strip()
     for code, pattern, sentence in CAUSES:
         if re.search(pattern, text, re.S):
             return code, sentence
-    prefix = re.match(r'([A-Z][A-Z_]{3,}): (.+)', text, re.S)
-    return (prefix[1], prefix[2]) if prefix else (None, text)
+    prefix = CODE.match(text)
+    sentence = text[prefix.end():] if prefix else text
+    return prefix and prefix[1], sentence if for_students(sentence) else FAILED

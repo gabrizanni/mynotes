@@ -131,11 +131,11 @@ def test_another_workspaces_recorder_is_refused_and_the_advice_works(store, mac,
     if hinted:
         point_hint_to({"this": store.workspace.root, "other": other.workspace.root, "neither": tmp_path}[hinted])
     config = store.config_path.read_bytes()
-    with pytest.raises(capture.CaptureError, match="belongs to another workspace.*Nothing was changed") as refused:
+    with pytest.raises(capture.CaptureError, match="è già di un’altra cartella di lavoro.*Non ho cambiato nulla") as refused:
         capture.set_enabled(store, wanted)
     assert mac.actions == [] and mac.plist.read_bytes() == before and store.config_path.read_bytes() == config
 
-    command = shlex.split(str(refused.value).split("first: ", 1)[1])
+    command = shlex.split(str(refused.value.__cause__))
     assert command == ["mynotes", "capture", "disable", "--workspace", str(other.workspace.root)]
     assert main(command[1:]) == 0, capsys.readouterr().out
     assert mac.loaded is None and not mac.plist.exists()

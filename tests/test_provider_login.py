@@ -66,7 +66,7 @@ def test_an_agent_that_needs_a_terminal_is_not_started_and_never_succeeds(client
     assert finished["state"] == "FAILED" and finished["exitCode"] == 1
     data = finished["result"]["data"]
     assert (data["provider"], data["status"], data["reason"]) == ("agy", "unverified", "terminal_required")
-    assert "Open Terminal" in data["message"] and "agy" in data["message"] and "TTY" not in data["message"]
+    assert "apri il Terminale" in data["message"] and "agy" in data["message"] and "TTY" not in data["message"]
     assert "" not in (tmp_path / "agy.log").read_text().split("\n")[:-1]  # Only --version and --help ran.
 
 
@@ -104,8 +104,8 @@ def signed_in_by_hand(monkeypatch, provider, status):
 
 
 @pytest.mark.parametrize(("status", "code", "text"), [
-    ("ready", 0, "Signed in to claude"), ("login_required", 1, "claude auth login"),
-    ("unverified", 1, "cannot check"), ("incompatible", 1, "Update claude.")])
+    ("ready", 0, "accesso a claude"), ("login_required", 1, "claude auth login"),
+    ("unverified", 1, "non può controllare"), ("incompatible", 1, "Update claude.")])
 def test_in_a_terminal_the_command_says_what_really_happened(monkeypatch, capsys, status, code, text):
     calls = signed_in_by_hand(monkeypatch, "claude", status)
     assert cli.main(["provider-login", "--provider", "claude"]) == code
@@ -118,7 +118,7 @@ def test_agy_opens_in_a_terminal_but_its_sign_in_stays_unverified(monkeypatch, c
     calls = signed_in_by_hand(monkeypatch, "agy", "unverified")
     assert cli.main(["provider-login", "--provider", "agy"]) == 1
     assert calls == [["/fake/agy"]]
-    assert "cannot check" in capsys.readouterr().out
+    assert "non può controllare" in capsys.readouterr().out
 
 
 def test_a_script_without_a_terminal_gets_the_same_answer_as_the_app(tmp_path):
@@ -131,5 +131,5 @@ def test_a_script_without_a_terminal_gets_the_same_answer_as_the_app(tmp_path):
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, start_new_session=True)
         assert result.returncode == 1, result
         message = json.loads(result.stdout)["message"] if options else result.stdout
-        assert "Open Terminal" in message
+        assert "apri il Terminale" in message
     assert not log.exists() or "\n\n" not in "\n" + log.read_text()

@@ -36,6 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .refusals import record
+
 VISIBLE_SECONDS, HIDDEN_SECONDS = 1.0, 5.0
 QUIET_SECONDS, QUIET_AFTER_SECONDS = 2.0, 30.0  # Visible, but nothing changed for 30 s.
 LEASE_SECONDS = 5.0
@@ -263,7 +265,8 @@ class Watcher:
             topic.data, topic.error = data, None
             topic.digest = digest(data)
         except Exception as error:  # Reported to the client; the CLI would print `mynotes: ...`.
-            topic.data, topic.error = None, {"code": -32001, "message": str(error), "type": type(error).__name__}
+            said = record(error)
+            topic.data, topic.error = None, {"code": -32001, "message": said.pop("message"), "type": type(error).__name__, "data": said}
             topic.digest = digest(topic.error)
         topic.signature, topic.computed_at = current, time.monotonic()
 

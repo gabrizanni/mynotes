@@ -988,7 +988,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if (autonomous_organization and len(lectures) > 1 and plan['organization_mode'] == 'joint'
             and plan['budget_basis'] == 'cli_only_model_limits_unknown'):
         plan['warnings'] = [{'code': 'UNVERIFIED_MODEL_LIMITS',
-            'message': 'Il provider non dichiara tutti i limiti del modello. Si tenta la richiesta congiunta senza tagliare fonti; un errore conserva il lavoro disponibile senza rigenerazioni complete automatiche.'}]
+            'message': 'L’agente non dichiara quanto testo può leggere: provo con tutti i file, senza tagliare nulla. Se si ferma, il lavoro fatto resta salvato.'}]
     moved = {lecture: sorted({row['name'] for row in gone if row['lecture_id'] == lecture}) for lecture in lectures} if gone else {}
     notices = [{'lecture_id': lecture, 'code': 'source_missing', 'reason': f"Questi file sono stati spostati o modificati: {', '.join(names)}. Ho usato il testo e le immagini già letti."}
                for lecture, names in moved.items() if names]
@@ -1315,7 +1315,7 @@ def _stage_visuals(request: ProviderRequest) -> None:
 
 def load_batch_manifest(workspace: Workspace, batch_id: str) -> dict:
     if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", batch_id):
-        raise WorkflowError("Invalid batch ID")
+        raise WorkflowError("Questo lavoro non è più nell’elenco: aggiorna la pagina. Gli appunti già nel Word sono al loro posto.")
     manifest = _read(workspace.runs_dir / "_batches" / batch_id / "manifest.json")
     if manifest.get("batch_id") != batch_id:
         raise WorkflowError("Saved manifest does not match the requested batch ID")

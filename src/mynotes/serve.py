@@ -13,15 +13,17 @@ import os
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import __version__
 from . import cli_invoke
+from .refusals import Refusal, said
 from .serve_methods import (BY_NAME, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, METHODS,
                             PARSE_ERROR, PROTOCOL, PROTOCOL_MISMATCH, REQUEST_CANCELLED, SHUTTING_DOWN, RpcError,
-                            build_argv, cli_result, describe, lane, remove, validate)
+                            build_argv, cli_result, describe, lane, refused, remove, validate)
 from .serve_assistant import ASSISTANT_METHODS, AfterResponse, Assistant, method_rows as assistant_rows
 from .serve_jobs import JobManager
 from .serve_watch import Lease, Watcher
@@ -207,7 +209,8 @@ class Server:
             self._error(identifier, error)
             return
         except Exception as error:
-            self._error(identifier, RpcError(INTERNAL_ERROR, f"{type(error).__name__}: {error}"))
+            traceback.print_exc()
+            self._error(identifier, refused(error, INTERNAL_ERROR))
             return
         if isinstance(result, AfterResponse):  # Answer first, then start what notifies.
             self.send({"jsonrpc": "2.0", "id": identifier, "result": result.result})
@@ -222,9 +225,11 @@ class Server:
             if not isinstance(params, dict):
                 raise RpcError(INVALID_PARAMS, "Parameters must be a JSON object")
             return getattr(self, "m_" + method.replace(".", "_"))(params)
+        spec = BY_NAME.get(method)
+        if (spec is None or spec.workspace) and method not in {"doctor.get", "workspace.create"}:
+            self._require_workspace()  # Before a request file, a job or a reply creates the folder again.
         if method in ASSISTANT_METHODS:
             return self.assistant.dispatch(method, params)
-        spec = BY_NAME[method]
         params = validate(spec, params)
         if lane(spec, params) == "job":
             return self.start_job(spec, params)
@@ -245,6 +250,15 @@ class Server:
             if data.get("status") == "PENDING" and isinstance(data.get("requestID"), str):
                 self.watcher.track_request(data["requestID"])
         return result
+
+    def _require_workspace(self) -> None:
+        from .workspace import Workspace
+        try:
+            workspace = Workspace.from_value(self.workspace)
+            workspace.check()
+        except Refusal as error:
+            raise refused(error) from error
+        workspace.mend()
 
     def run_command(self, spec, params: dict) -> dict:
         from .workspace import Workspace
@@ -300,7 +314,7 @@ class Server:
             try:
                 state = agent_check(Workspace.from_value(self.workspace), provider)
             except Exception as error:
-                state = {"status": "unverified", "error": str(error)}
+                state = {"status": "unverified", "error": said(error)}
             if state.get("status") != previous:
                 previous = state.get("status")
                 self.notify("provider.authChanged", {"provider": provider, "jobId": job_id, "status": state})

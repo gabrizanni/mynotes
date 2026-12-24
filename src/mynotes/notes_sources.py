@@ -11,6 +11,7 @@ import re
 import tempfile
 import unicodedata
 
+from .refusals import said
 from .utils import atomic_json_write, file_sha256, read_state
 
 STOPS = {
@@ -586,6 +587,6 @@ def unread(workspace, lectures, stops):
             materials, notebook = discovered(workspace, lecture)
             row.update(materials=list(map(str, materials)), personal_notes=str(notebook) if notebook else None)
         except (SourcePackError, OSError) as error:
-            row.update(materials=[], personal_notes=None, problem=str(error))
+            row.update(materials=[], personal_notes=None, problem=said(error))
         rows.append(row)
     return rows

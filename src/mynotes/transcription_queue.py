@@ -15,8 +15,9 @@ import sys
 import time
 import uuid
 
-from .asr_outcome import explain
+from .asr_outcome import FAILED, explain
 from .process_status import probe_process
+from .refusals import said
 from .utils import atomic_json_write, file_sha256
 
 
@@ -87,10 +88,10 @@ def profile(workspace, recording):
 
 def _failure(message):
     if 'timestamp' in message.casefold() and explain(message)[0] is None or 'invalid timestamps' in message:
-        return {"code": "TRANSCRIPTION_FAILED", "cause": "INVALID_TIMESTAMPS", "message": "Il motore ha prodotto timestamp non validi. "
-                + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato."}
+        return {"code": "TRANSCRIPTION_FAILED", "cause": "INVALID_TIMESTAMPS", "message": "Trascrizione non riuscita. "
+                "I tempi segnati dal programma che trascrive non tornano: puoi riprovare da zero. L’audio è conservato."}
     cause, sentence = explain(message)
-    return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": "Trascrizione non riuscita. " + sentence}
+    return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": sentence if sentence == FAILED else "Trascrizione non riuscita. " + sentence}
 
 
 def _left_empty(path):
@@ -494,7 +495,7 @@ def status(workspace):
 def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=None):
     from .asr import cache_identity, validate_transcript, segments_digest, write_transcript_text
     if parallel is not None and (type(parallel) is not int or not 1 <= parallel <= 4):
-        raise ValueError("Choose between 1 and 4 simultaneous recordings")
+        raise ValueError("Puoi trascrivere da 1 a 4 registrazioni insieme.")
     from .recording_library import sync, discover
     if recording_id is not None and not any(item['id'] == recording_id for item in discover(workspace)):
         raise ValueError("Registrazione non trovata")
@@ -651,7 +652,7 @@ def configure(workspace, *, parallel=None, paused=None):
         value = settings(workspace)
         if parallel is not None:
             if type(parallel) is not int or not 1 <= parallel <= 4:
-                raise ValueError("Choose between 1 and 4 simultaneous recordings")
+                raise ValueError("Puoi trascrivere da 1 a 4 registrazioni insieme.")
             value["parallel"] = parallel
         if paused is not None:
             value["paused"] = bool(paused)
@@ -674,7 +675,7 @@ def clear(workspace):
         running = conn.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('RUNNING','CANCELLING')").fetchone()[0]
         paused = settings(workspace)['paused']
     return {'status':'OK', 'removed':len(rows), 'running':running, 'paused':paused,
-            'message':(f'{len(rows)} lavori rimossi' if len(rows) != 1 else '1 lavoro rimosso') + '; ' + (f'{running} già avviati continuano.' if running != 1 else '1 già avviato continua.') + ' Audio conservato.'}
+            'message':(f'{len(rows)} lavori rimossi' if len(rows) != 1 else '1 lavoro rimosso') + '; ' + (f'{running} già avviati continuano.' if running != 1 else '1 già avviato continua.') + ' L’audio è conservato.'}
 
 
 def ui_lease(workspace, session, *, opened=True):
@@ -786,7 +787,7 @@ def run_job(workspace, identifier, *, engines=None):
 
 
 def _run_job(workspace, identifier, *, engines=None):
-    from .asr import ASRBusyError, ASRReviewError, ASRError, ArgmaxEngine, cache_identity, transcribe_audio
+    from .asr import ENGINE_MISSING, ASRBusyError, ASRReviewError, ASRError, ArgmaxEngine, cache_identity, transcribe_audio
     if hasattr(os, "nice"):
         try:
             os.nice(10)
@@ -826,9 +827,9 @@ def _run_job(workspace, identifier, *, engines=None):
             for name in ("primary_engine", "secondary_engine", "extra_pass_engine"):
                 engine = registry.get(course["transcription"].get(name))
                 if name == "primary_engine" and engine is None:
-                    raise ValueError("Completa il setup della trascrizione locale")
+                    raise ValueError(ENGINE_MISSING)
                 if isinstance(engine, ArgmaxEngine) and not any((p / "AudioEncoder.mlmodelc").is_dir() for p in engine.model_dir.rglob("*" + course["transcription"][name.replace("engine", "model")])):
-                    raise ValueError("Completa il download del modello nel setup prima di trascrivere")
+                    raise ValueError(ENGINE_MISSING)
         prep.finish('HANDED_OFF')
         manifest = transcribe_audio(workspace, item.get('lecture_id') or item['id'], course, Path(item['path']),
             recording_id=item['id'] if item.get('storage_recording_id') or not item.get('lecture_id') else None,
@@ -843,16 +844,16 @@ def _run_job(workspace, identifier, *, engines=None):
             **{k: manifest[k] for k in ('archive_status', 'archive_error', 'current_audio_path', 'export_text', 'quality_summary') if k in manifest}}
         outcome = "COMPLETED"
         if result.get('archive_status') == 'PENDING' and not result.get('export_text'):
-            outcome, error = 'FAILED', 'Salvataggio TXT non riuscito: ' + result.get('archive_error', '')
+            outcome, error = 'FAILED', 'La trascrizione è pronta, ma non riesco a salvarne il testo. ' + (result.get('archive_error') or '')
     except ASRBusyError as e:
-        outcome, error = "QUEUED", str(e)
+        outcome, error = "QUEUED", said(e)
     except ASRReviewError as e:
         from .asr_recovery import review_message
         outcome, error = "NEEDS_REVIEW", review_message(e)
     except (KeyboardInterrupt, SystemExit) as e:
         outcome, error = "INTERRUPTED", str(e)
     except (ValueError, OSError, ASRError) as e:
-        outcome, error = "FAILED", str(e)
+        outcome, error = "FAILED", str(e) if isinstance(e, ASRError) else said(e)  # Of these the technical words tell the cause: see asr_outcome.
     finally:
         if not prep.state.get('finished_at'):
             prep.finish(outcome, error=error)
@@ -893,7 +894,7 @@ def run(workspace, *, tick=1):
                     with database(workspace) as conn:
                         conn.execute(
                             "UPDATE jobs SET status=CASE status WHEN 'CANCELLING' THEN 'CANCELLED' ELSE 'INTERRUPTED' END,"
-                            "error=CASE status WHEN 'CANCELLING' THEN NULL ELSE 'Worker stopped before completion' END,"
+                            "error=CASE status WHEN 'CANCELLING' THEN NULL ELSE 'La trascrizione è stata interrotta prima della fine.' END,"
                             "pid=NULL,updated=? WHERE id=? AND pid=? AND status IN ('RUNNING','CANCELLING')",
                             (time.time(), key, child.pid),
                         )
@@ -931,7 +932,7 @@ def run(workspace, *, tick=1):
                             continue
                     except (OSError, ValueError, ASRError) as error:
                         with database(workspace) as conn:
-                            conn.execute("UPDATE jobs SET status='FAILED',error=?,updated=? WHERE id=? AND status='QUEUED'", ('Preparazione della trascrizione non riuscita: ' + str(error), time.time(), pending['id']))
+                            conn.execute("UPDATE jobs SET status='FAILED',error=?,updated=? WHERE id=? AND status='QUEUED'", ('Preparazione della trascrizione non riuscita. ' + said(error), time.time(), pending['id']))
                         continue
                     with database(workspace) as conn:
                         conn.execute("BEGIN IMMEDIATE")
@@ -1090,9 +1091,7 @@ def add_parser(subparsers):
 
 def run_cli(args):
     from .workspace import Workspace
-    ws, action = Workspace.from_value(args.workspace), args.queue_command
-    if not ws.is_initialized():
-        raise ValueError("Initialize MyNotes first")
+    ws, action = Workspace.from_value(args.workspace).require(), args.queue_command
     if action == 'lessons':
         from .lesson_registry import listing
         value = {'status': 'OK', 'lessons': listing(ws)}
