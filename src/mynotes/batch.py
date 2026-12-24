@@ -99,7 +99,7 @@ def _interrupted_answer(root, group_dir, request, plan, lectures, continuity, ma
     for directory in directories:
         intent_path = directory / 'request-intent.json'
         if intent_path.is_file():
-            prior = _read(intent_path)
+            prior = _intent(directory)
             if all(prior.get(key, {}) == value for key, value in scope.items()):
                 response = recovered_attempt(directory, request)
                 if response is not None:
@@ -166,7 +166,7 @@ def _paid_before(root, request, plan, lectures, maps):
             requested = RequestedModel(**json.loads(path.read_text())['requested'])
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        intent = _read(directory / 'request-intent.json')
+        intent = _intent(directory)
         # Notes written with other instructions answer another request: never delivered as if they followed these.
         if intent.get('lectures') == lectures and intent.get('style', plan['style']) == plan['style']:
             found.append((path.stat().st_mtime, directory, requested))
@@ -187,8 +187,7 @@ PAUSED = ('paused_quota', 'paused_auth', 'paused_network')
 def _asked_with(root, style):
     """The checkpoints of this job for the same instructions and style, whatever the other inputs were."""
     for directory in (root / 'generation-checkpoints').glob('*'):
-        intent = directory / 'request-intent.json'
-        if not intent.is_file() or _read(intent).get('style', style) == style:
+        if _intent(directory).get('style', style) == style:
             yield directory
 
 
@@ -199,9 +198,10 @@ def _spent(root, phase, style):
 
 
 def _attempts(group_dir, phase):
-    """The saved attempts, oldest first."""
-    return [json.loads(path.read_text()) for path in sorted((group_dir / 'provider-attempts').glob(f'{phase}-*.json'),
-            key=lambda path: path.stat().st_mtime_ns) if not path.name.endswith(('.schema.json', '.final.json'))]
+    """The saved attempts that can be read, oldest first."""
+    from .batch_recovery import attempt_record
+    return [record for path in sorted((group_dir / 'provider-attempts').glob(f'{phase}-*.json'), key=lambda path: path.stat().st_mtime_ns)
+            if not path.name.endswith(('.schema.json', '.final.json')) and (record := attempt_record(path))]
 
 
 UNREACHED = re.compile(r'no such host|dial tcp|name resolution|getaddrinfo|enotfound|connection refused|error sending request', re.I)
@@ -244,7 +244,7 @@ def _invocation_guard(root, phase, plan, lectures, continuity):
             intent_path = marker.parent / 'request-intent.json'
             if not intent_path.is_file():
                 continue
-            prior = _read(intent_path)
+            prior = _intent(marker.parent)
             if all(prior.get(key, {}) == value for key, value in scope.items() if key != 'phase'):
                 _save(path, {**_read(marker), 'historical_checkpoint': str(marker.parent)})
                 break
@@ -272,11 +272,11 @@ def _autonomous_retained(root, request, runtime, lectures, continuity, maps):
                 'context_sources': runtime.get('context_sources', {}),
                 **({'risk_policy_version':runtime['risk_policy_version']} if runtime.get('risk_policy_version') else {})}
     current = request.run_dir / 'request-intent.json'
-    if current.exists() and _read(current) != identity:
+    if _spare(current) not in (None, identity):
         raise WorkflowError('Saved autonomous source intent changed; no automatic writing retry')
     if not current.exists(): _save(current, identity)
     for path in sorted(root.glob('generation-checkpoints/*/request-intent.json')):
-        if path == current or _read(path) != identity:
+        if path == current or _intent(path.parent) != identity:
             continue
         returned = path.parent / ('returned-writing-' + _hash(continuity)[:12] + '.json')
         response = _load_generation_phase(returned, previous=None)
@@ -318,6 +318,44 @@ def _read(path: Path) -> dict[str, Any]:
         return envelope["payload"]
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise WorkflowError(f"Batch checkpoint is damaged or edited: {path.name}; inspect it before retrying. No automatic provider call.") from error
+
+
+def receipt_intact(candidate: Path) -> bool:
+    """True when the record of the slides that goes with these notes is as it was saved: the Word is not made without it."""
+    try:
+        receipt = json.loads(candidate.read_text()).get('organization_receipt')
+        return not receipt or file_sha256(Path(receipt['path'])) == receipt['sha256']
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def _spare(path: Path) -> dict[str, Any] | None:
+    """A job file that is worked out again, or None when it is not there. A spoiled one is set aside: the answer is in other files."""
+    try:
+        return _read(path)
+    except WorkflowError:
+        if path.is_file():
+            set_aside(path)
+        return None
+
+
+def _intent(directory: Path) -> dict[str, Any]:
+    """What was asked for in this folder, or nothing when that file is gone or spoiled."""
+    try:
+        return _read(directory / 'request-intent.json')
+    except WorkflowError:
+        return {}
+
+
+def _saved_phase(path: Path, previous, *, spare: bool) -> ProviderResponse | None:
+    """The answer kept in this file. With `spare`, a spoiled copy is set aside: the attempt still holds the same answer."""
+    try:
+        return _load_generation_phase(path, previous=previous)
+    except WorkflowError:
+        if not spare:
+            raise
+        set_aside(path)
+        return None
 
 
 def _style(configuration: dict, code: str, instructions: str, image_limit: int | None) -> dict:
@@ -1412,8 +1450,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
             _save(root / "revisions" / (plan["fingerprint"] + ".json"), revision)
         runtime["organization_revision"] = revision
         prior_word_candidates = (prior_manifest or {}).get("word_candidates",{})
-        if manifest.exists():
-            saved = _read(manifest)
+        if (saved := _spare(manifest)) is not None:
             if saved["fingerprint"] != plan["fingerprint"]:
                 raise WorkflowError("Batch manifest fingerprint mismatch")
             prior_word_candidates = {**prior_word_candidates, **saved.get('word_candidates', {})}
@@ -1440,7 +1477,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             'saved_content_preserved': True}, 'warnings': warnings}
                     _save(manifest, waiting); _save(root/'manifest.json', waiting)
                     return waiting
-                from .batch_recovery import compatible_response, historical_active_seconds, intent, repair_coverage, revised_response, bound_budget_checkpoints
+                from .batch_recovery import attempt_record, compatible_response, historical_active_seconds, intent, repair_coverage, revised_response, bound_budget_checkpoints
                 from .generation_budget import PhaseBudget, PhaseRecord, GenerationBudgetError
                 budget_path = root / "active-budgets" / (_hash(intent(runtime,lectures,continuity)) + ".json")
                 try:
@@ -1486,15 +1523,15 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                 group_reused = completed_path.exists()
                 if reference_review is not None and group_reused:
                     raise WorkflowError('Reference rectification cannot overwrite a completed candidate')
-                if (version_group / "complete.json").exists():
-                    _read(version_group / "complete.json")
+                _spare(version_group / "complete.json")
+                if completed_path.exists() and (completed := _spare(completed_path)) is None:
+                    group_reused = False
                 if completed_path.exists():
-                    completed = _read(completed_path)
                     notes = [(workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json", saved["sha256"])
                              for saved in completed["candidates"] if saved["lecture_id"] not in (leave_out or {})]
                     if any(path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
                         raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
-                    if all(path.is_file() for path, _ in notes):
+                    if all(path.is_file() and receipt_intact(path) for path, _ in notes):
                         repair_lineage = completed.get("repair_lineage")
                     else:  # A lost file is made again from the saved answer.
                         set_aside(completed_path)
@@ -1506,10 +1543,10 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     phase_started = time.monotonic()
                     phase_wall = time.time()
                     validation_started = None
-                    response = _load_generation_phase(checkpoint, previous=previous)
+                    response = _saved_phase(checkpoint, previous, spare=progressive_protocol == 3)
                     returned = checkpoint.with_name("returned-" + checkpoint.name)
                     if response is None:
-                        response = _load_generation_phase(returned, previous=previous)
+                        response = _saved_phase(returned, previous, spare=progressive_protocol == 3)
                     if response is None and phase == 'writing' and retained_response is not None:
                         response, origin, repair_lineage = retained_response, retained_origin, retained_lineage
                     if response is None and phase == "writing":
@@ -1533,7 +1570,8 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     if reused and progressive_protocol == 3:
                         if response.attempt_path and (written_in := Path(response.attempt_path).parent.parent) != group_dir and (written_in / 'request-intent.json').is_file():
                             readable, changed = _as_read(active, written_in, lectures, runtime, maps)
-                            active = replace(active, requested=RequestedModel(**json.loads(Path(response.attempt_path).read_text())['requested']))
+                            if asked := attempt_record(response.attempt_path).get('requested'):
+                                active = replace(active, requested=RequestedModel(**asked))
                             if changed:
                                 warnings += [{'lecture_id': lecture, 'code': 'source_changed', 'reason': 'I file di questa lezione sono cambiati dopo la scrittura: '
                                               'gli appunti seguono la versione precedente. Per usare quella di adesso, genera da capo.'} for lecture in lectures]
@@ -1629,7 +1667,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                                 from .codex_notes import project
                             else:
                                 from .simple_notes import project
-                            record=json.loads(Path(response.attempt_path).read_text()) if response.attempt_path else {}
+                            record=attempt_record(response.attempt_path) if response.attempt_path else {}
                             proof=record.get('envelope') or {}
                             response=replace(response,notes=tidy(response.notes,{l:[i for i in maps[l].values() if readable is None or i in readable] for l in lectures},
                                 interrupted=bool(record.get('error')) or (proof.get('transport') in {'agy_joint_v1','codex_joint_v1'} and proof.get('status','SUCCESS')!='SUCCESS')))
@@ -1670,7 +1708,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                                     if active.requested.provider == 'codex':
                                         suffix += '-placement-' + _hash(codex_placements.get(lecture, {}))[:12]
                                 organization_path = group_dir / f'organization-{lecture}{suffix}.json'
-                                if organization_path.exists() and _read(organization_path) != organization:
+                                if _spare(organization_path) not in (None, organization):
                                     raise WorkflowError('Saved integrated organization changed; no automatic writing retry')
                                 if not organization_path.exists(): _save(organization_path, organization)
                                 plan.setdefault('organization_receipts', {})[lecture] = {'path': str(organization_path), 'sha256': file_sha256(organization_path)}

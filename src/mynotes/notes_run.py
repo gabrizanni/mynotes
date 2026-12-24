@@ -379,7 +379,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 if not reusable:
                     break
                 path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
-                reusable = path.is_file() and _candidate_hash(path) == state.get('candidate_hashes', {}).get(lecture)
+                reusable = path.is_file() and _candidate_hash(path) == state.get('candidate_hashes', {}).get(lecture) and batch.receipt_intact(path)
                 if reusable:
                     _load_candidate(workspace, lecture)
             if not reusable and finished:

@@ -7,6 +7,7 @@ and figure ledgers stay in the saved notes. Nothing is invented.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 
@@ -26,7 +27,8 @@ LESSON_FIELDS = {'title', 'summary', 'blocks', 'sections', 'bullets', 'table', '
 _TERM = re.compile(r'\[\[term:([^\[\]\n]*)\]\]')
 _LINKED_TERM = re.compile(r'\[\[term:[^\[\]\n|()$]+\|([^\[\]\n|()$]+)\]\]')  # Link syntax: the shown form comes last.
 _ESCAPED = re.compile(r'(?:\\u[0-9a-fA-F]{4})+')
-_CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]')  # Not allowed inside a Word file.
+# Not allowed inside a Word file; and the hidden marks around each lesson, which only MyNotes writes.
+_CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]|MYNOTES (?:START|END) [A-Z0-9]+-L\d+')
 
 
 def _decoded(match):
@@ -54,6 +56,18 @@ def _list(value):
 def _many(value):
     """The entries of a field that should be a list."""
     return value if isinstance(value, list) else [value] if value else []
+
+
+def _opened(value):
+    """A part of the answer written as JSON inside a text, as models do with nested fields: the student never reads the braces."""
+    if isinstance(value, str) and value.lstrip()[:1] in ('{', '['):
+        try:
+            inside = json.loads(value)
+        except ValueError:
+            return value
+        if isinstance(inside, dict) or any(isinstance(row, dict) for row in inside):
+            return inside
+    return value
 
 
 def _words(value):
@@ -291,6 +305,7 @@ def _ledger(rows, index, allowed, field, default):
 
 def _rows_of(lessons):
     """The lesson entries, also when an answer lists them by name."""
+    lessons = _opened(lessons)
     if isinstance(lessons, dict) and not {'lecture_id', 'notes', 'blocks'} & set(lessons):
         return [{'lecture_id': name, 'notes': note} for name, note in lessons.items()]
     return _many(lessons)
@@ -303,7 +318,9 @@ def has_text(lessons):
 
 
 def _requested(name, lectures):
-    """The requested lesson this name means: `OPS-L2` and `Lecture 2` are `OPS-L02`."""
+    """The requested lesson this name means: `OPS-L2` and `Lecture 2` are `OPS-L02`, and so is `OPS-L02 part 1`."""
+    if part := next((lecture for lecture in lectures if re.match(re.escape(lecture) + r'(?!\d)', name)), None):
+        return part
     number = re.search(r'(\d+)$', name)
     same = [lecture for lecture in lectures if number and int(re.search(r'(\d+)$', lecture)[1]) == int(number[1])]
     return same[0] if name not in lectures and same else name
@@ -313,16 +330,20 @@ def _returned(source, lectures):
     """The returned parts of each requested lesson, and the points about their names."""
     parts = []
     for row in _rows_of(source.get('lessons')):
+        row = _opened(row)
         row = row if isinstance(row, dict) else {'blocks': row}
-        inner = row.get('notes') if isinstance(row.get('notes'), dict) else {'blocks': row.get('notes')} if row.get('notes') else {}
+        inner = _opened(row.get('notes'))
+        inner = inner if isinstance(inner, dict) else {'blocks': inner} if inner else {}
         beside = {key: [value, inner[key]] if key in inner else value for key, value in row.items() if key not in {'lecture_id', 'notes'}}
-        parts.append((_requested(str(row.get('lecture_id') or '').upper(), lectures), {**inner, **beside}))
+        part = {**inner, **beside}
+        part['blocks'] = [_opened(block) for block in _many(_opened(part.get('blocks')))]
+        parts.append((_requested(str(row.get('lecture_id') or '').upper(), lectures), part))
     result = {lecture: ([part for name, part in parts if name == lecture], None) for lecture in lectures}
     others = [(name, part) for name, part in parts if name not in result]
     for lecture in lectures:
-        if not result[lecture][0] and others:
+        if not has_text(result[lecture][0]) and others:
             name, part = others.pop(0)
-            result[lecture] = ([part], name and f'La risposta chiamava questa lezione «{name}»: controlla che il testo sia quello giusto.')
+            result[lecture] = ([*result[lecture][0], part], name and f'La risposta chiamava questa lezione «{name}»: controlla che il testo sia quello giusto.')
     if others:
         names = ', '.join(f"«{name or _text(part.get('title')) or '?'}»" for name, part in others)
         rows, reason = result[lectures[-1]]
