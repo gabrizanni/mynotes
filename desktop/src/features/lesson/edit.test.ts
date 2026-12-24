@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { backendDate } from "../../rpc/lessons";
 import { draftOf, editPatch, namesLesson, validNumber } from "./edit";
 
-const lesson = { title: "Sampling", number: 7, startsAt: backendDate("2026-11-26T08:00:00Z"), endsAt: backendDate("2026-11-26T09:30:00Z") };
+const lesson = { title: "Sampling", courseCode: "STAT", number: 7, startsAt: backendDate("2026-11-26T08:00:00Z"), endsAt: backendDate("2026-11-26T09:30:00Z") };
 
 describe("lesson edit", () => {
   beforeEach(() => {
@@ -14,7 +14,7 @@ describe("lesson edit", () => {
   });
 
   it("starts from the lesson's own title and the student's day", () => {
-    expect(draftOf(lesson)).toEqual({ title: "Sampling", day: "2026-11-26", number: "" });
+    expect(draftOf(lesson)).toEqual({ title: "Sampling", day: "2026-11-26", number: "7", course: "STAT" });
     expect(draftOf({ ...lesson, startsAt: backendDate("2026-12-23T23:30:00+00:00") }).day).toBe("2026-12-24");
     expect(draftOf({ ...lesson, startsAt: null }).day).toBe("");
   });
@@ -31,7 +31,7 @@ describe("lesson edit", () => {
   });
 
   it("dates a lesson that had none, at noon", () => {
-    expect(editPatch({ ...lesson, startsAt: null, endsAt: null }, { title: "Sampling", day: "2026-11-27", number: "" })).toEqual({ date: "2026-11-27T11:00:00Z" });
+    expect(editPatch({ ...lesson, startsAt: null, endsAt: null }, { ...draftOf(lesson), day: "2026-11-27" })).toEqual({ date: "2026-11-27T11:00:00Z" });
   });
 
   it("asks about file names only when the lesson's name changes", () => {
@@ -40,8 +40,10 @@ describe("lesson edit", () => {
     expect(namesLesson(editPatch({ ...lesson, number: null }, { ...draftOf(lesson), number: "8" }))).toBe(true);
   });
 
-  it("adds the number a lesson lacks", () => {
+  it("adds the number or the course a lesson lacks, and corrects a wrong one", () => {
     expect(editPatch({ ...lesson, number: null }, { ...draftOf(lesson), number: "8" })).toEqual({ number: 8 });
+    expect(editPatch(lesson, { ...draftOf(lesson), number: " 8 " })).toEqual({ number: 8 });
+    expect(editPatch({ ...lesson, courseCode: null }, { ...draftOf(lesson), course: "MICRO" })).toEqual({ course: "MICRO" });
     expect(["1", "999", " 12 "].every(validNumber)).toBe(true);
     expect(["", "0", "-1", "1.5", "1000", "x"].some(validNumber)).toBe(false);
   });

@@ -566,11 +566,11 @@ describe("mynotes serve contract (protocol 1)", () => {
       const before = await lesson(SECOND);
       expect(before.title).toBe("Seminar 22");
       const patch = editPatch(before, { ...draftOf(before), title: "Seminar, moved", day: "2030-04-25" });
-      const preview = await previewEdit(rpc, before.registryId, patch);
+      const preview = await previewEdit(rpc, { id: before.registryId, patch, swap: false });
       if (preview.kind !== "ready") throw new Error("unexpected conflict");
       expect((await lesson(SECOND)).title).toBe("Seminar 22");
 
-      await saveEdit(rpc, before.registryId, patch, preview.token, []);
+      await saveEdit(rpc, { id: before.registryId, patch, swap: false }, preview.token, []);
       const after = await lesson(SECOND);
       expect(after.registryId).toBe(before.registryId);
       expect(after.title).toBe("Seminar, moved");
@@ -578,7 +578,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect((after.endsAt?.getTime() ?? 0) - (after.startsAt?.getTime() ?? 0)).toBe(90 * 60_000);
       expect(backendDate(row(before.registryId)?.date)).toEqual(after.startsAt);
       // The library changed since the preview: its token is spent.
-      await expect(saveEdit(rpc, before.registryId, patch, preview.token, [])).rejects.toMatchObject({ code: RpcCode.CliError });
+      await expect(saveEdit(rpc, { id: before.registryId, patch, swap: false }, preview.token, [])).rejects.toMatchObject({ code: RpcCode.CliError });
     });
 
     it("library.editLesson: refuses fields outside the patch, a day without offset, and a taken number", async () => {
@@ -589,7 +589,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       // What the app used to send: accepted without a word, and nothing in the preview changes.
       const flat = (await edit({ title: "Ignored" })) as { data: { before: { title: string }; after: { title: string } } };
       expect(flat.data.after.title).toBe(flat.data.before.title);
-      expect(await previewEdit(rpc, registryId, { number: SECOND })).toEqual({ kind: "conflict" });
+      expect(await previewEdit(rpc, { id: registryId, patch: { number: SECOND }, swap: false })).toMatchObject({ kind: "conflict", other: { number: SECOND } });
     });
 
     it("library.editLesson: hide removes the lesson from its course, restore brings it back", async () => {
@@ -613,12 +613,12 @@ describe("mynotes serve contract (protocol 1)", () => {
       const removed = (await lesson(FIRST)).registryId;
       const holder = (await lesson(SECOND)).registryId;
       const renumber = async (number: number) => {
-        const preview = await previewEdit(rpc, holder, { number });
+        const preview = await previewEdit(rpc, { id: holder, patch: { number }, swap: false });
         if (preview.kind !== "ready") throw new Error("unexpected conflict");
-        await saveEdit(rpc, holder, { number }, preview.token, []);
+        await saveEdit(rpc, { id: holder, patch: { number }, swap: false }, preview.token, []);
       };
       await rpc.call("library.editLesson", { edit: { action: "hide", id: removed } });
-      await expect(previewEdit(rpc, removed, { title: "Too late" })).rejects.toMatchObject({ code: RpcCode.CliError });
+      await expect(previewEdit(rpc, { id: removed, patch: { title: "Too late" }, swap: false })).rejects.toMatchObject({ code: RpcCode.CliError });
 
       await renumber(FIRST);
       expect(await app.actions.library.restoreLesson(removed)).toMatchObject({ ok: true, value: { kind: "taken", lesson: { id: holder, number: FIRST } } });
@@ -766,9 +766,9 @@ describe("mynotes serve contract (protocol 1)", () => {
 
     let seminar = "";
     const renumber = async (id: string, number: number) => {
-      const preview = await previewEdit(app.rpc, id, { number });
+      const preview = await previewEdit(app.rpc, { id, patch: { number }, swap: false });
       if (preview.kind !== "ready") throw new Error("unexpected conflict");
-      await saveEdit(app.rpc, id, { number }, preview.token, []);
+      await saveEdit(app.rpc, { id, patch: { number }, swap: false }, preview.token, []);
     };
 
     it("library.editLesson: a TXT without a number can be read here once it has one", async () => {

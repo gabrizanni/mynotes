@@ -285,6 +285,56 @@ describe("Edit lesson", () => {
     expect(sent("library.editLesson")[1]).not.toHaveProperty("edit.rename_paths");
   });
 
+  /** Opens Edit lesson, types the number and saves. */
+  const renumber = async ({ user, menu }: Awaited<ReturnType<typeof openLesson>>, number: string) => {
+    const dialog = await menu("Edit lesson");
+    const field = within(dialog).getByRole<HTMLInputElement>("textbox", { name: "Lesson number" });
+    await user.clear(field);
+    await user.type(field, number);
+    return { dialog, field, save: () => user.click(within(dialog).getByRole("button", { name: "Save" })) };
+  };
+
+  it("corrects a number given before, and follows the lesson to its new page", async () => {
+    const page = await openLesson("STAT-L07");
+    act(() => page.app.actions.ui.navigate({ name: "lesson", id: "STAT-L07" }));
+    const { id } = page.find("STAT", 7);
+    const { field, save } = await renumber(page, "12");
+    expect(field.value).toBe("12");
+    await save();
+    await waitFor(() => expect(page.app.store.getState().ui.route).toEqual({ name: "lesson", id: "STAT-L12" }));
+    expect(page.sent("library.editLesson")[0]).toEqual({ edit: { action: "update", id, patch: { number: 12 }, preview: true } });
+    expect(page.find("STAT", 12).id).toBe(id);
+  });
+
+  it("moves a lesson to another course", async () => {
+    const page = await openLesson("STAT-L07");
+    const { id } = page.find("STAT", 7);
+    const { dialog, save } = await renumber(page, "42");
+    await page.user.selectOptions(within(dialog).getByRole("combobox", { name: "Course" }), "MICRO");
+    await save();
+    await waitFor(() => expect(page.find("MICRO", 42).id).toBe(id));
+  });
+
+  it("names the lesson that has the number, and swaps the two only when told to", async () => {
+    const page = await openLesson("STAT-L07");
+    const [seven, six] = [page.find("STAT", 7).id, page.find("STAT", 6).id];
+    const { dialog, save } = await renumber(page, "6");
+    await save();
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/^This course already has a Lesson 6.*Nothing was changed/);
+    expect(page.find("STAT", 7).id).toBe(seven);
+    await page.user.click(within(dialog).getByRole("button", { name: "Swap the numbers" }));
+    await waitFor(() => expect([page.find("STAT", 6).id, page.find("STAT", 7).id]).toEqual([seven, six]));
+  });
+
+  it("says that notes in the Word keep the old number, and never swaps them", async () => {
+    const page = await openEdited("STAT-L07", ({ lesson }) => Object.assign(lesson("STAT", 7), { in_course_word: true, notes_updated_at: "2026-11-26T09:30:00Z", course_word: "/srv/Stat.docx" }));
+    const { dialog, save } = await renumber(page, "6");
+    expect(within(dialog).getByText(/^The notes already in your Word stay under Lesson 7\./)).toBeTruthy();
+    await save();
+    expect(await within(dialog).findByRole("alert")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Swap the numbers" })).toBeNull();
+  });
+
   it("sends nothing the student did not touch, even if it changed under the form", async () => {
     const { app, user, sent, menu } = await openLesson("STAT-L07");
     const dialog = await menu("Edit lesson");

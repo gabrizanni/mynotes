@@ -85,12 +85,14 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       if (field !== undefined && !(typeof field === "string" && WITH_OFFSET.test(field))) throw refuse(method, "La data deve includere il fuso orario");
     }
     const conflicts = lessons().filter((other) => other !== row && !other.hidden && other.course === after.course && other.number === after.number);
-    if (conflicts.length > 0) return { exitCode: 0, data: { status: "CONFLICT", conflicts, message: "Numero occupato: confronta le lezioni." } };
-    const token = `mock-${JSON.stringify([row, patch])}`;
+    const other = edit.conflict === "swap" && row.course === after.course ? conflicts[0] : undefined;
+    if (conflicts.length > 0 && !other) return { exitCode: 0, data: { status: "CONFLICT", conflicts, message: "Numero occupato: confronta le lezioni." } };
+    const token = `mock-${JSON.stringify([row, patch, edit.conflict ?? null])}`;
     if (edit.preview === true) {
       return { exitCode: 0, data: { status: "OK", token, new_id: row.id ?? null, before: { ...row }, after, affected: [{ ...row }], renames: dataOf(method).renames ?? [] } };
     }
     if (edit.token !== token) throw refuse(method, "I collegamenti sono cambiati. Aggiorna l’anteprima.");
+    if (other) Object.assign(other, revision(other, { ...other, number: row.number ?? null }), { number: row.number ?? null });
     const { end, ...fields } = patch;
     Object.assign(row, revision(row, after), fields, end === undefined ? {} : { end_override: end });
     changed();

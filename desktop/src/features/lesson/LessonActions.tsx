@@ -1,12 +1,13 @@
 import { FileAudio, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { Banner, Button, Dialog, Menu, TextField, Toggle, type MenuItem } from "../../components";
+import { Banner, Button, Dialog, Menu, Select, TextField, Toggle, type MenuItem } from "../../components";
 import { useI18n } from "../../i18n";
-import type { LessonEditPatch } from "../../rpc";
+import type { LibraryLesson } from "../../rpc";
+import { lectureIdOf, publishedNotes } from "../../rpc/lessons";
 import { useActions, useAppState, useRpc } from "../../state";
-import { fileName } from "../courses/model";
-import { draftOf, editPatch, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview } from "./edit";
+import { courseList, fileName } from "../courses/model";
+import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview, type LessonEditRequest } from "./edit";
 import { LinkRecording } from "./LinkRecording";
 import type { LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
@@ -49,10 +50,9 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   };
 
   // Edit and Remove act on the library's own row; a lesson only the calendar knows has none yet.
-  // The engine edits lessons of a course only: the others get theirs in Library.
   const items: MenuItem[] = [{ id: "recording", label: m.linkRecording, icon: FileAudio, onSelect: () => setOpen("recording") }];
   if (registryId) {
-    if (lesson.courseCode) items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
+    items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
     items.push({ id: "remove", label: m.remove, icon: Trash2, tone: "danger", onSelect: () => setOpen("remove") });
   }
 
@@ -85,9 +85,9 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   );
 }
 
-type Review = { patch: LessonEditPatch; preview: Extract<EditPreview, { kind: "ready" }> };
+type Review = { request: LessonEditRequest; preview: Extract<EditPreview, { kind: "ready" }> };
 
-/** Title and day. A new name can reach the lesson's files: a second step asks which, before saving. */
+/** Title, course, number and day. A new name can reach the lesson's files: a second step asks which, before saving. */
 export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; registryId: string; onClose: () => void }) {
   const { t } = useI18n();
   const e = t.lesson.edit;
@@ -100,12 +100,25 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
   const [renaming, setRenaming] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const needsNumber = opened.number === null;
-  const complete = draft.title.trim() !== "" && (draft.day !== "" || opened.startsAt === null) && (!needsNumber || validNumber(draft.number));
+  /** The lesson that has the number asked for. */
+  const [taken, setTaken] = useState<LibraryLesson | null>(null);
+  const route = useAppState((state) => state.ui.route);
+  const config = useAppState((state) => state.config.config);
+  const dashboard = useAppState((state) => state.capture.dashboard);
+  const courses = courseList({ config, dashboard });
+  const complete = draft.title.trim() !== "" && (draft.day !== "" || opened.startsAt === null) && draft.course !== "" && validNumber(draft.number);
+  const moves = complete && movesLesson(editPatch(opened, draft, lesson));
+  // The Word has no numbers to swap: each lesson's notes would pass for the other's.
+  const canSwap = taken !== null && opened.number !== null && draft.course === opened.courseCode && !lesson.notes.inWord && !publishedNotes(taken)?.inWord;
+  const change = (next: Partial<typeof draft>) => {
+    setTaken(null);
+    setDraft({ ...draft, ...next });
+  };
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
+    setTaken(null);
     try {
       await work();
     } catch {
@@ -118,26 +131,33 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
     }
   };
 
-  const save = async ({ patch, preview }: Review) => {
-    await saveEdit(rpc, registryId, patch, preview.token, [...renaming]);
+  const save = async ({ request, preview }: Review) => {
+    await saveEdit(rpc, request, preview.token, [...renaming]);
     await actions.library.refresh();
+    // The page was the old number's, which another lesson may have now.
+    const id = movesLesson(request.patch) ? lectureIdOf(draft.course, Number(draft.number)) : null;
+    if (id) actions.ui.navigateFrom(route, { name: "lesson", id });
     actions.ui.toast({ message: e.saved, tone: "success" });
     onClose();
   };
 
-  const check = () =>
+  const check = (swap = false) =>
     run(async () => {
       const patch = editPatch(opened, draft, lesson);
       if (Object.keys(patch).length === 0) {
         onClose();
         return;
       }
-      const preview = await previewEdit(rpc, registryId, patch);
-      if (preview.kind === "conflict") setError(e.conflict);
+      const request = { id: registryId, patch, swap };
+      const preview = await previewEdit(rpc, request);
+      if (preview.kind === "conflict") {
+        setTaken(preview.other);
+        setError(e.taken(Number(draft.number), preview.other && !/^(lezione|lesson)\s+\d+$/i.test(preview.other.title) ? preview.other.title : null));
+      }
       else if (namesLesson(patch) && preview.renames.length > 0) {
         setRenaming(new Set());
-        setReview({ patch, preview });
-      } else await save({ patch, preview });
+        setReview({ request, preview });
+      } else await save({ request, preview });
     });
 
   const toggle = (path: string, on: boolean) => {
@@ -174,12 +194,23 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
           </>
         ) : (
           <>
-            <TextField label={e.name} value={draft.title} maxLength={300} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
-            {needsNumber && <TextField label={e.number} hint={e.numberHint} inputMode="numeric" value={draft.number} onChange={(event) => setDraft({ ...draft, number: event.target.value })} />}
-            <TextField label={e.date} type="date" value={draft.day} onChange={(event) => setDraft({ ...draft, day: event.target.value })} />
+            <TextField label={e.name} value={draft.title} maxLength={300} onChange={(event) => change({ title: event.target.value })} />
+            <Select
+              label={e.course}
+              value={draft.course}
+              options={[...(opened.courseCode ? [] : [{ value: "", label: e.chooseCourse, disabled: true }]), ...courses.map(({ code, name }) => ({ value: code, label: name }))]}
+              onChange={(event) => change({ course: event.target.value })}
+            />
+            <TextField label={e.number} hint={opened.number === null ? e.numberHint : undefined} inputMode="numeric" value={draft.number} onChange={(event) => change({ number: event.target.value })} />
+            <TextField label={e.date} type="date" value={draft.day} onChange={(event) => change({ day: event.target.value })} />
+            {moves && lesson.notes.inWord && !error && <Banner tone="warning">{e.notesStay(opened.number)}</Banner>}
           </>
         )}
-        {error && <Banner tone="danger">{error}</Banner>}
+        {error && (
+          <Banner tone="danger" action={canSwap ? { label: e.swap, onSelect: () => void check(true) } : undefined}>
+            {error}
+          </Banner>
+        )}
       </div>
     </Dialog>
   );

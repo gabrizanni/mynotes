@@ -617,15 +617,16 @@ export const audioImportSchema = z.looseObject({
 });
 
 /** The fields `update` changes (lesson_registry.update_lesson); dates carry their offset. */
-export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), date: str.optional(), end: str.optional(), number: z.number().int().optional() });
+export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), date: str.optional(), end: str.optional(), course: str.optional(), number: z.number().int().optional() });
 
 /**
  * `transcription-queue lesson-edit` request; every `id` and `target` is a registry id.
  * `update` is asked twice with the same `patch`: `preview: true` answers with the consequences and
- * a `token`, then the token saves. `rename_paths` picks files from the preview's `renames`.
+ * a `token`, then the token saves. `rename_paths` picks files from the preview's `renames`; a number
+ * another lesson has is a CONFLICT, unless `conflict: "swap"` gives that lesson the old one.
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), rename_paths: z.array(str).optional() }),
+  z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
   z.strictObject({ action: z.enum(["hide", "restore"]), id: str }),
   z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),
   /** Confirms the lesson's files after a new number (`revision_required`), by one of its own. */

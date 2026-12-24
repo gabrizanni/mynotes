@@ -1,10 +1,10 @@
 /**
  * "Edit lesson" against `library.editLesson` (lesson_registry.update_lesson), unit-tested in
  * edit.test.ts. The engine saves in two steps: a preview that lists the consequences and gives a
- * token, then the same patch with that token, refused if the library changed in between. The app
- * never asks to swap or merge lessons, so an edit touches this lesson alone.
+ * token, then the same patch with that token, refused if the library changed in between. A number
+ * another lesson has is saved only by swapping the two, when the student says so.
  */
-import type { LessonEditPatch, LessonRename, RpcClient } from "../../rpc";
+import type { LessonEditPatch, LessonRename, LibraryLesson, RpcClient } from "../../rpc";
 import { localDay } from "../../rpc/lessons";
 import type { LessonDetail } from "./model";
 
@@ -12,14 +12,15 @@ export interface LessonDraft {
   title: string;
   /** `YYYY-MM-DD` in the student's zone; empty while unknown. */
   day: string;
-  /** Asked only while the lesson has none: the engine edits numbered lessons only. */
+  /** Empty while the lesson has none: the engine saves no lesson without them. */
   number: string;
+  course: string;
 }
 
-type Editable = Pick<LessonDetail, "title" | "startsAt" | "endsAt" | "number">;
+type Editable = Pick<LessonDetail, "title" | "startsAt" | "endsAt" | "number" | "courseCode">;
 
 export function draftOf(lesson: Editable): LessonDraft {
-  return { title: lesson.title, day: localDay(lesson.startsAt) ?? "", number: "" };
+  return { title: lesson.title, day: localDay(lesson.startsAt) ?? "", number: lesson.number === null ? "" : String(lesson.number), course: lesson.courseCode ?? "" };
 }
 
 /** UTC with whole seconds, as the engine writes its own times (capture.iso compares them as text). */
@@ -36,7 +37,8 @@ export function editPatch(opened: Editable, draft: LessonDraft, lesson: Editable
   const patch: LessonEditPatch = {};
   const title = draft.title.trim();
   if (title !== opened.title) patch.title = title;
-  if (opened.number === null) patch.number = Number(draft.number);
+  if (Number(draft.number) !== opened.number) patch.number = Number(draft.number);
+  if (draft.course !== (opened.courseCode ?? "")) patch.course = draft.course;
   const [year, month, date] = draft.day.split("-").map(Number);
   if (draft.day !== (localDay(opened.startsAt) ?? "") && year && month && date) {
     // Another day, same clock time; the end moves along, or it would fall before the start.
@@ -53,7 +55,12 @@ export function editPatch(opened: Editable, draft: LessonDraft, lesson: Editable
  * a lesson with files, whatever changed: after a new day alone they are not worth a question.
  */
 export function namesLesson(patch: LessonEditPatch): boolean {
-  return patch.title !== undefined || patch.number !== undefined;
+  return patch.title !== undefined || movesLesson(patch);
+}
+
+/** Another place in the course notes: what is already in the Word stays under the old one. */
+export function movesLesson(patch: LessonEditPatch): boolean {
+  return patch.number !== undefined || patch.course !== undefined;
 }
 
 export function validNumber(value: string): boolean {
@@ -61,17 +68,27 @@ export function validNumber(value: string): boolean {
 }
 
 export type EditPreview =
-  | { kind: "conflict" }
+  /** `other` has the number already. */
+  | { kind: "conflict"; other: LibraryLesson | null }
   /** `renames`: files that can take the lesson's name, if the student wants. */
   | { kind: "ready"; token: string; renames: LessonRename[] };
 
-export async function previewEdit(rpc: RpcClient, id: string, patch: LessonEditPatch): Promise<EditPreview> {
-  const { data } = await rpc.call("library.editLesson", { edit: { action: "update", id, patch, preview: true } });
-  if (data.status === "CONFLICT") return { kind: "conflict" };
+/** An edit as the engine takes it, twice: `swap` also gives the lesson that has the number this one's. */
+export interface LessonEditRequest {
+  id: string;
+  patch: LessonEditPatch;
+  swap: boolean;
+}
+
+const update = ({ id, patch, swap }: LessonEditRequest) => ({ action: "update", id, patch, ...(swap ? { conflict: "swap" as const } : {}) }) as const;
+
+export async function previewEdit(rpc: RpcClient, request: LessonEditRequest): Promise<EditPreview> {
+  const { data } = await rpc.call("library.editLesson", { edit: { ...update(request), preview: true } });
+  if (data.status === "CONFLICT") return { kind: "conflict", other: data.conflicts?.[0] ?? null };
   if (!data.token) throw new Error("lesson-edit preview without a token");
   return { kind: "ready", token: data.token, renames: data.renames ?? [] };
 }
 
-export async function saveEdit(rpc: RpcClient, id: string, patch: LessonEditPatch, token: string, renamePaths: readonly string[]): Promise<void> {
-  await rpc.call("library.editLesson", { edit: { action: "update", id, patch, token, ...(renamePaths.length > 0 ? { rename_paths: [...renamePaths] } : {}) } });
+export async function saveEdit(rpc: RpcClient, request: LessonEditRequest, token: string, renamePaths: readonly string[]): Promise<void> {
+  await rpc.call("library.editLesson", { edit: { ...update(request), token, ...(renamePaths.length > 0 ? { rename_paths: [...renamePaths] } : {}) } });
 }
