@@ -16,7 +16,7 @@
  *   workspace cannot produce.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -710,6 +710,42 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)).toMatchObject({ can_transcribe: false });
       expect(await app.actions.library.takeBack(id, "cancelled")).toMatchObject({ ok: true });
       expect((await rowWith(unsorted))?.cancelled).toBe(false);
+    }, 60_000);
+
+    it("library.editLesson: the texts of a lesson are chosen, joined in order and moved", async () => {
+      const write = (name: string, words: string) => {
+        writeFileSync(incoming(name), `${words} `.repeat(40));
+        return incoming(name);
+      };
+      const lesson = (number: number) => app.store.getState().library.library?.lessons?.find((row) => row.course === courseCode && row.number === number && !row.hidden);
+      const named = (id: string | undefined) => app.store.getState().library.library?.transcripts?.find((row) => row.id === id);
+      const add = async (path: string, number: number, replace = false) => expect(await app.actions.library.importTranscript({ path, course: courseCode, lesson: number, ...(replace ? { replace: true } : {}) })).toMatchObject({ ok: true, value: { kind: "added" } });
+      await add(write("second half.txt", "la varianza del campione si riduce"), 33);
+      await add(write("first half.txt", "la media della popolazione è fissa"), 33, true);
+      await add(write("other lesson.txt", "gli intervalli di confidenza"), 34);
+      const [row, other] = [lesson(33), lesson(34)];
+      if (!row || !other) throw new Error("the lessons are not in the library");
+      const id = (name: string) => row.transcript_ids.find((candidate) => named(candidate)?.title === name) ?? "";
+      const [first, second] = [id("first half"), id("second half")];
+      expect(row.preferred_transcript).toBe(first);
+
+      expect(await app.actions.library.preferTranscript(row.id, second)).toMatchObject({ ok: true });
+      expect(lesson(33)?.preferred_transcript).toBe(second);
+
+      expect(await app.actions.library.joinTranscripts(row.id, [first, second])).toEqual({ ok: true, value: ["first half", "second half"] });
+      const joined = lesson(33)?.preferred_transcript ?? "";
+      expect([first, second]).not.toContain(joined);
+      expect(named(joined)?.parts_titles).toEqual(["first half", "second half"]);
+      expect(lesson(33)?.revision_required).toBe(false);
+      const words = readFileSync(named(joined)?.path ?? "", "utf8");
+      expect(words.indexOf("media")).toBeGreaterThan(-1);
+      expect(words.indexOf("media")).toBeLessThan(words.indexOf("varianza"));
+
+      expect(await app.actions.library.moveTranscript(row.id, second, other.id)).toMatchObject({ ok: true });
+      expect(lesson(34)?.transcript_ids).toContain(second);
+      expect(lesson(33)?.transcript_ids).not.toContain(second);
+      // Two texts and no choice: the notes wait for the student.
+      expect(lesson(34)?.revision_required).toBe(true);
     }, 60_000);
 
     it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {

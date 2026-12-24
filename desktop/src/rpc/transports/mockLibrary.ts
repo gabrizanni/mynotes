@@ -101,6 +101,11 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "OK", id: row.id ?? null, message: "Lezione aggiornata." } };
   };
 
+  /** Two texts and no choice: the notes wait for the student. */
+  const ask = (row: JsonObject) => {
+    if (ids(row.transcript_ids).length > 1 && !row.preferred_transcript) row.revision_required = true;
+  };
+
   const move = (method: string, recording: string, target: JsonObject) => {
     const texts = rows(dataOf("library.list").transcripts)
       .filter((transcript) => transcript.recording_id === recording)
@@ -116,6 +121,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     }
     target.recording_ids = [...ids(target.recording_ids), recording];
     target.transcript_ids = [...ids(target.transcript_ids), ...texts];
+    ask(target);
     changed();
   };
 
@@ -124,10 +130,46 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     const edit = isObject(params) && isObject(params.edit) ? params.edit : {};
     if (edit.action === "update") return update(edit);
     if (edit.action === "move-audio") {
-      move(method, text(edit.recording), available(method, edit.target));
+      const recording = text(edit.recording);
+      const token = `mock-${recording}-${text(edit.target)}`;
+      if (edit.preview === true) {
+        const follow = rows(dataOf("library.list").transcripts).filter((transcript) => transcript.recording_id === recording);
+        return { exitCode: 0, data: { status: "OK", token, transcripts: follow.map((transcript) => text(transcript.title)) } };
+      }
+      if (edit.token !== undefined && edit.token !== token) throw refuse(method, "I collegamenti sono cambiati. Aggiorna l’anteprima.");
+      if (edit.target === null) {
+        const alone: JsonObject = { id: `lesson-alone-${recording}`, aliases: [`audio:${recording}`], course: null, number: null, title: baseName(text(recordingOf(method, recording).path)), date: null, recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false };
+        dataOf("library.list").lessons = [...lessons(), alone];
+        move(method, recording, alone);
+      } else move(method, recording, available(method, edit.target));
       return { exitCode: 0, data: { status: "OK", message: "Registrazione aggiornata." } };
     }
-    if (edit.action === "review-sources") return review(method, edit);
+    if (edit.action === "review-sources" || edit.action === "prefer-transcript") return review(method, edit);
+    if (edit.action === "move-transcript") {
+      const [from, to, transcript] = [available(method, edit.id), available(method, edit.target), text(edit.transcript)];
+      const known = rows(dataOf("library.list").transcripts).find((row) => row.id === transcript);
+      if (!known || known.recording_id || !ids(from.transcript_ids).includes(transcript)) throw refuse(method, "Scegli un TXT indipendente e una lezione disponibile");
+      from.transcript_ids = ids(from.transcript_ids).filter((id) => id !== transcript);
+      if (from.preferred_transcript === transcript) from.preferred_transcript = null;
+      to.transcript_ids = [...ids(to.transcript_ids), transcript];
+      ask(to);
+      changed();
+      return { exitCode: 0, data: { status: "OK", files: [], message: "Stato della lezione aggiornato." } };
+    }
+    if (edit.action === "join-transcripts") {
+      const row = available(method, edit.id);
+      const library = dataOf("library.list");
+      const chosen = ids(edit.transcripts).flatMap((id) => rows(library.transcripts).filter((transcript) => transcript.id === id));
+      if (chosen.length < 2) throw refuse(method, "Per unirle servono almeno due trascrizioni diverse di questa lezione.");
+      const parts = chosen.map((transcript) => text(transcript.title));
+      const name = `Lezione ${typeof row.number === "number" ? row.number : ""} unita`;
+      counter += 1;
+      const id = `tmock${counter}`;
+      library.transcripts = [...rows(library.transcripts), { ...chosen[0], id, recording_id: null, path: `~/Documents/MyNotes/Trascrizioni/${text(row.course)}/${name}.txt`, title: name, parts_titles: parts }];
+      Object.assign(row, { transcript_ids: [...ids(row.transcript_ids), id], preferred_transcript: id, revision_required: false });
+      changed();
+      return { exitCode: 0, data: { status: "OK", parts } };
+    }
     const row = lessons().find((lesson) => lesson.id === edit.id);
     if (row && (edit.action === "uncancelled" || edit.action === "recorded")) {
       row[edit.action === "recorded" ? "not_recorded" : "cancelled"] = false;
@@ -270,6 +312,13 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "OK" } };
   };
 
+  const leaveOut = (method: string, out: boolean) => (params: unknown): Json => {
+    const recording = recordingOf(method, text(isObject(params) ? params.recordingId : undefined));
+    Object.assign(recording, { source_excluded: out, can_transcribe: !out });
+    changed();
+    return { exitCode: 0, data: { status: "OK", recording_id: recording.id ?? null } };
+  };
+
   const enqueue = (params: unknown): Json => {
     const request = isObject(params) ? params : {};
     const asked = request.recordingId ? [text(request.recordingId)] : request.readyRecordings ? ids(request.readyRecordings) : null;
@@ -279,5 +328,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "library.relink": relink, "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "queue.enqueue": enqueue };
 }

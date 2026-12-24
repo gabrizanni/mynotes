@@ -262,6 +262,15 @@ export function registryLesson(id: string, library: Library | null): LibraryLess
   return named.find((candidate) => !candidate.hidden) ?? named[0] ?? null;
 }
 
+/** The text the notes are written from, as far as the engine says it: the one chosen, or the one of the audio chosen. */
+export function usedTranscript(lesson: Pick<LibraryLesson, "transcript_ids" | "preferred_transcript">, recordings: readonly LibraryRecording[], transcripts: readonly LibraryTranscript[] = []): string | null {
+  const { preferred_transcript: preferred, transcript_ids: ids } = lesson;
+  if (preferred && ids.includes(preferred)) return preferred;
+  if (ids.length < 2) return ids[0] ?? null;
+  const heard = recordings.find((recording) => recording.source_selected);
+  return transcripts.find((transcript) => ids.includes(transcript.id) && heard !== undefined && transcript.recording_id === heard.id)?.id ?? null;
+}
+
 /** Read from the registry, so a lesson the engine would refuse says so before the student asks. */
 export function notesBlockOf(lesson: LibraryLesson, library: Library | null): NotesBlock | null {
   if (lesson.revision_required) {
@@ -328,7 +337,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     recordings.find(isLocal) ??
     recordings[0] ??
     null;
-  const transcriptId = lesson.transcript_ids[0] ?? null;
+  const transcriptId = usedTranscript(lesson, recordings, input.library?.transcripts) ?? lesson.transcript_ids[0] ?? null;
   const transcript = input.library?.transcripts?.find((candidate) => candidate.id === transcriptId) ?? null;
   const transcribed = isTranscribed(lesson, recordings);
   const sharedNumber = lectureId !== null && (input.library?.lessons ?? []).filter((row) => !row.hidden && lectureIdOfLesson(row) === lectureId).length > 1;

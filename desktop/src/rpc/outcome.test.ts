@@ -55,6 +55,8 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "library.finish": { recordingId: "r1" },
   "library.preferAudio": { recordingId: "r1" },
   "library.relink": { recordingId: "r1", path: "/srv/a.m4a" },
+  "library.excludeAudio": { recordingId: "r1" },
+  "library.restoreAudio": { recordingId: "r1" },
   "library.associate": { recordingId: "r1", course: "STAT" },
   "library.editLesson": { edit: { action: "hide", id: "lesson-1" } },
   "notes.undo": { course: "STAT" },
