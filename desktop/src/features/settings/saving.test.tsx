@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import doctorFixture from "../../../tests/fixtures/rpc/doctor.get.json";
 import preferencesFixture from "../../../tests/fixtures/rpc/preferences.get.json";
 import { dashboardWith, loadAll, mockApp, type Answers } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
@@ -67,6 +68,19 @@ it("leads out of a microphone that is off", async () => {
   );
   await userEvent.click(screen.getByRole("button", { name: "Open Privacy settings" }));
   expect(openSystemSettings).toHaveBeenCalledWith("microphone");
+});
+
+it("on Windows says to download the speech model that is missing, without another setup", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  const asked: string[] = [];
+  const doctor = structuredClone(doctorFixture);
+  doctor.data.checks.transcription.status = "missing";
+  await open("transcription", { "doctor.get": () => doctor, "speech.installModel": () => void asked.push("model") });
+  expect(await screen.findByText(en.settings.transcription.modelMissing)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: en.settings.diagnostics.fixes.installation })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Download model" }));
+  expect(asked).toEqual(["model"]);
+  vi.restoreAllMocks();
 });
 
 describe("the language", () => {

@@ -91,8 +91,9 @@ export function TranscriptionSection() {
     <div className={styles.stack}>
       <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : "missing"} /> : undefined}>
         <div className={styles.cardStack}>
-          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : s.engineMissing}</p>
-          {engine !== undefined && engine !== "ready" && (
+          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : isWindows() ? s.modelMissing : s.engineMissing}</p>
+          {/* On Windows setup has nothing to install: what is missing is the model, below. */}
+          {engine !== undefined && engine !== "ready" && !isWindows() && (
             <div className={styles.buttonRow}>
               <Button variant="soft" onClick={() => actions.ui.navigate({ name: "welcome", step: "assistant" })}>
                 {t.settings.diagnostics.fixes.installation}

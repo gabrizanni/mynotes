@@ -58,6 +58,7 @@ export const settings = {
     engine: "Speech engine",
     engineReady: "Installed and checked.",
     engineMissing: "Not ready yet. Open setup to finish installing.",
+    modelMissing: "Not ready yet. Download the speech model below: it's needed once.",
     parallel: "At the same time",
     parallelHint: "More at once is faster but uses more of this computer.",
     background: "Transcribe new recordings",

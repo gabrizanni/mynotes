@@ -60,6 +60,7 @@ export const settings: Messages["settings"] = {
     engine: "Motore vocale",
     engineReady: "Installato e verificato.",
     engineMissing: "Non ancora pronto. Apri la configurazione per finire.",
+    modelMissing: "Non ancora pronto. Scarica il modello vocale qui sotto: serve una volta sola.",
     parallel: "In contemporanea",
     parallelHint: "Più lavori insieme sono più rapidi ma impegnano di più il computer.",
     background: "Trascrivi le nuove registrazioni",
