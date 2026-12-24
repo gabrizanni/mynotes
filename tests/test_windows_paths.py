@@ -1,5 +1,7 @@
 """Windows refuses a path of 260 characters or more, a folder of 248, and to replace a file that something is reading."""
+import ast
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -90,3 +92,23 @@ def test_a_course_never_has_the_name_of_a_windows_device():
     from mynotes.capture_courses import new_code
     assert new_code({"courses": []}, "Com 1") == "COM12" and new_code({"courses": []}, "Aux") == "AUX2"
     assert new_code({"courses": []}, "Comunicazione 1") == "COMUNICAZION" and new_code({"courses": []}, "Console") == "CONSOLE"
+
+
+def test_sentences_for_every_system_do_not_name_the_mac():
+    """Only what runs on a Mac alone may: its recorder and the Finder aliases."""
+    source = Path(utils.__file__).parent
+    for path in sorted(source.glob("*.py")):
+        if path.name in {"capture.py", "path_links.py", "cli.py"}:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and " " in node.value and "\n" not in node.value:
+                assert not re.search(r"\b(sul|del|il|dal) (Mac|Finder)\b", node.value, re.IGNORECASE), f"{path.name}:{node.lineno}: {node.value}"
+
+
+def test_a_windows_update_leaves_nothing_of_the_version_before():
+    """The app reads the version from `mynotes-<version>.dist-info`: with the old one still there it would ask for an update for ever."""
+    script = (Path(__file__).parents[1] / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
+    removed = re.findall(r'^Type: filesandordirs; Name: "\{app\}\\(.+)"$', script.partition("[InstallDelete]")[2].partition("[Files]")[0], re.MULTILINE)
+    assert removed == [r"runtime\Lib\site-packages\mynotes", r"runtime\Lib\site-packages\*.dist-info"]
+    prepare = script.partition("function PrepareToInstall")[2].partition("\nend;")[0]
+    assert prepare.index("MaintainCapture('quiesce'") < prepare.index("EngineIsRunning")
