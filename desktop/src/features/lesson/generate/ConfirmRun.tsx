@@ -2,8 +2,8 @@ import { Button, Dialog } from "../../../components";
 import { useI18n } from "../../../i18n";
 import type { MethodParams } from "../../../rpc";
 import { useRpcData } from "../useRpcData";
-import { jobLessonNumbers, partsOf, rewrittenIn } from "./model";
-import { pointWords } from "./texts";
+import { jobLessonNumbers, knowBefore, rewrittenIn } from "./model";
+import { pointLines } from "./texts";
 import { useRunModel } from "./useRunModel";
 
 export interface ConfirmRunProps {
@@ -21,14 +21,14 @@ export interface ConfirmRunProps {
   kept: number | null;
   /** What leads to this, when the sheet does not say it. */
   reason?: string | null;
-  /** The sheet behind it says already which parts of the lesson stay out. */
-  partsSaid: boolean;
+  /** The sheet behind it shows already what there is to know before the notes start. */
+  beforeSaid: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
 
 /** Asked before every request that the subscription pays for. Read again each time: the settings may have changed. */
-export function ConfirmRun({ kind, params, assistant: saved, inWord, requests, kept, reason, partsSaid, onClose, onConfirm }: ConfirmRunProps) {
+export function ConfirmRun({ kind, params, assistant: saved, inWord, requests, kept, reason, beforeSaid, onClose, onConfirm }: ConfirmRunProps) {
   const { t, lang } = useI18n();
   const o = t.lesson.outcome;
   const plan = useRpcData("notes.plan", params, JSON.stringify(params));
@@ -37,8 +37,8 @@ export function ConfirmRun({ kind, params, assistant: saved, inWord, requests, k
   // Asked to write from scratch, the engine names the lessons whose text in the Word will not be replaced.
   const stays = params.regenerate ? rewrittenIn(answer) : [];
   const staysWords = lang === "it" && stays.every((row) => row.words) ? stays.map((row) => row.words).join(" ") : stays.length > 0 ? o.notOurs(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: stays.map((row) => row.lectureId) }))) : null;
-  const parts = partsSaid ? [] : partsOf(answer).map((point) => pointWords(t, lang, point));
   const numbers = (params.lessons ?? "").split(",").map(Number).filter(Boolean);
+  const before = beforeSaid ? [] : pointLines(t, lang, knowBefore(answer), numbers.length > 1);
   // An older engine writes them all in one request, and does not count.
   const n = answer ? (answer.requests ?? 1) : requests;
   const words = {
@@ -53,7 +53,7 @@ export function ConfirmRun({ kind, params, assistant: saved, inWord, requests, k
       role="alertdialog"
       onClose={onClose}
       title={words.title}
-      description={[reason, ...parts, words.body, model && o.runsWith(assistant, model), staysWords, inWord && kind !== "keep" && stays.length === 0 && o.rewriteKeeps].filter(Boolean).join(" ")}
+      description={[reason, ...before, words.body, model && o.runsWith(assistant, model), staysWords, inWord && kind !== "keep" && stays.length === 0 && o.rewriteKeeps].filter(Boolean).join(" ")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>

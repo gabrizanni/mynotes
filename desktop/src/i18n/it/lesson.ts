@@ -335,8 +335,11 @@ export const lesson: Messages["lesson"] = {
       file_unreadable: "Un file della lezione non si può leggere: può essere danneggiato, vuoto o protetto da password. Gli appunti sono scritti senza.",
       slide_not_seen: "Alcune slide sono solo immagini e MyNotes non ha potuto vederle: quello che mostrano manca negli appunti. Salvale in PDF e chiedi di nuovo gli appunti.",
       source_missing: "Alcuni file sono stati spostati o modificati: gli appunti usano il testo e le immagini già letti.",
+      source_changed: "Un file della lezione è cambiato mentre gli appunti venivano scritti: usano la versione di prima.",
       earlier_lesson_unread: "Alcune slide sono anche di una lezione precedente: controlla che gli appunti non ne ripetano le spiegazioni.",
     },
+    /** Two lessons with the same content, asked for as if they were two. */
+    sameLecture: (lessons: string) => `${lessons} contengono la stessa lezione: controlla prima di pagarne due volte gli appunti.`,
     writeOthers: (n: number) => plural("it", n, { one: "Scrivi quella che manca…", other: `Scrivi le altre ${n}…` }),
     writeTitle: (lessons: string) => `Creare gli appunti di ${lessons}?`,
     /** `n`: how many times the agent is called, once for each lesson. */
@@ -360,6 +363,7 @@ export const lesson: Messages["lesson"] = {
       wordUnreadable: () => "Gli appunti sono scritti, ma il Word del corso non si apre: il file è rovinato, oppure protetto da una password.",
       wordLocked: () => "Gli appunti sono scritti, ma MyNotes non può scrivere nel Word del corso: se è aperto in Word chiudilo, altrimenti controlla i permessi della cartella.",
       partOnly: (assistant) => `${assistant} ha scritto solo una parte della lezione. Nel Word del corso resta la versione di prima, più completa.`,
+      changedMeanwhile: () => "I file della lezione sono cambiati durante il lavoro.",
       textElsewhere: () => "Il testo da cui sono scritti questi appunti ora è di un'altra lezione, quindi il Word non è stato toccato.",
       diskFull: () => "Lo spazio sul disco è finito: prima liberane un po'.",
       running: () => "Questi appunti sono già in lavorazione: aspetta che finiscano.",

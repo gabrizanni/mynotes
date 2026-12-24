@@ -337,8 +337,11 @@ export const lesson = {
       file_unreadable: "A file of the lesson can't be read: it may be damaged, empty or protected by a password. The notes do without it.",
       slide_not_seen: "Some slides are only pictures and MyNotes couldn't see them: what they show is missing from the notes. Save them as PDF, then ask for the notes again.",
       source_missing: "Some files were moved or changed: the notes use the text and the pictures already read.",
+      source_changed: "A file of the lesson changed while the notes were being written: they use the earlier version.",
       earlier_lesson_unread: "Some slides also belong to an earlier lesson: check that the notes don't repeat its explanations.",
     },
+    /** Two lessons with the same content, asked for as if they were two. */
+    sameLecture: (lessons: string) => `${lessons} contain the same lecture: check them before you pay for the same notes twice.`,
     writeOthers: (n: number) => plural("en", n, { one: "Write the one that's missing…", other: `Write the other ${n}…` }),
     writeTitle: (lessons: string) => `Write the notes of ${lessons}?`,
     /** `n`: how many times the agent is called, once for each lesson. */
@@ -363,6 +366,7 @@ export const lesson = {
       wordUnreadable: () => "The notes are written, but the course Word doesn't open: the file is damaged, or locked by a password.",
       wordLocked: () => "The notes are written, but MyNotes can't write in the course Word. If it's open in Word, close it; otherwise check the folder's permissions.",
       partOnly: (assistant: string) => `${assistant} wrote only a part of the lesson. The course Word keeps the earlier, fuller version.`,
+      changedMeanwhile: () => "The lesson's files changed while the notes were being made.",
       textElsewhere: () => "The text these notes were written from belongs to another lesson now, so the Word was left as it was.",
       diskFull: () => "The disk is full. Free some space first.",
       running: () => "These notes are already being written. Wait for them to finish.",

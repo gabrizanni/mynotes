@@ -37,9 +37,22 @@ export function rewrittenWords(t: Messages, lang: Lang, { code, words, was, file
 }
 
 /** One thing to check in the notes, or to know before they start. */
-export function pointWords(t: Messages, lang: Lang, { text, code }: ReviewPoint): string {
+export function pointWords(t: Messages, lang: Lang, { text, code, lessonNumber, sameAs }: ReviewPoint): string {
+  if (lang !== "it" && code === "same_lecture" && lessonNumber !== null && sameAs !== undefined) return t.lesson.outcome.sameLecture(t.lesson.lessonsLabel([lessonNumber, sameAs].sort((a, b) => a - b)));
   const points: Readonly<Record<string, string>> = t.lesson.outcome.points;
   return (lang !== "it" && code && points[code]) || text || t.lesson.outcome.lookCloser;
+}
+
+/** One line for each thing to know. With `several` lessons it names them, and those with the same thing share the line. */
+export function pointLines(t: Messages, lang: Lang, points: readonly ReviewPoint[], several: boolean): string[] {
+  const lines = new Map<string, number[]>();
+  for (const point of points) {
+    const words = pointWords(t, lang, point);
+    // The sentence about two equal lessons names them both already.
+    const numbers = point.lessonNumber === null || point.code === "same_lecture" ? [] : [point.lessonNumber];
+    lines.set(words, [...new Set([...(lines.get(words) ?? []), ...numbers])]);
+  }
+  return [...lines].map(([words, numbers]) => (several && numbers.length > 0 ? `${t.lesson.lessonsLabel(numbers.sort((a, b) => a - b))}: ${words}` : words));
 }
 
 /** How far the notes of these lessons go, and what a whole version costs. */

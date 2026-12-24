@@ -91,6 +91,7 @@ describe("outcome mapping", () => {
     ["already_running", "wait", "free", { kind: "running", fix: null, others: [], cost: null }],
     ["course_word_unreadable", "resume", "free", { kind: "wordUnreadable", fix: "resume", cost: "free" }],
     ["course_word_not_writable", "resume", "free", { kind: "wordLocked", fix: "resume", cost: "free" }],
+    ["changed_meanwhile", "resume", "free", { kind: "changedMeanwhile", fix: "resume", cost: "free" }],
     ["text_elsewhere", "regenerate", "one_request", { kind: "textElsewhere", fix: "rewrite", cost: "rewrite" }],
     ["lesson_incomplete", "regenerate", "one_request", { kind: "partOnly", fix: "rewrite", cost: "rewrite" }],
   ])("%s, then %s (%s)", (code, next, cost, outcome) => {

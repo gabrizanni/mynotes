@@ -620,6 +620,44 @@ describe("three lessons asked for together", () => {
   });
 });
 
+describe("what the plan warns of", () => {
+  const SAME = "Le lezioni 6 e 7 contengono la stessa lezione: controlla prima di chiedere gli appunti.";
+  const MISSING = "Non trovo la cartella delle slide: può essere su un disco scollegato.";
+  const warnings = [
+    { lecture_id: "STAT-L06", code: "same_lecture", same_as: "STAT-L07", reason: SAME },
+    { lecture_id: "STAT-L07", code: "same_lecture", same_as: "STAT-L06", reason: SAME },
+    { lecture_id: "STAT-L07", code: "file_missing", reason: MISSING },
+    { lecture_id: "STAT-L06", code: "file_missing", reason: MISSING },
+    { lecture_id: "STAT-L07", code: "never_seen_before", reason: "Una cosa nuova." },
+    { lecture_id: "STAT-L07", code: "code_only" },
+    { lecture_id: "STAT-L06", code: "not_ready", reason: "Manca la trascrizione." },
+  ];
+
+  it("is read before paying, whatever its code, once for all the lessons it is about", async () => {
+    await openSheet({ lang: "it", lessons: [6, 7], answers: { "notes.plan": planOf({ warnings }) } });
+    expect(await screen.findByText(SAME)).toBeTruthy();
+    expect(screen.getByText(`Lezioni 6 e 7: ${MISSING}`)).toBeTruthy();
+    expect(screen.getByText("Lezione 7: Una cosa nuova.")).toBeTruthy();
+    // It has its own place, and a code is never shown.
+    expect(document.body.textContent).not.toMatch(/Manca la trascrizione\.|code_only|guardata da vicino/);
+  });
+
+  it("is in the question too, in the words of the app where the engine has only Italian", async () => {
+    const { user } = await openSheet({ jobs: [stoppedJob(stop("no_answer", "regenerate", "one_request"))], answers: { "notes.plan": planOf({ warnings }) } });
+    await user.click(await button("Write from scratch…"));
+    const dialog = within(await question());
+    expect(await dialog.findByText(/Lessons 6 and 7 contain the same lecture/)).toBeTruthy();
+    expect(dialog.getByText(/A file or folder the course remembers can't be found/).textContent).toContain("Una cosa nuova.");
+  });
+
+  it("is not said twice when the row of the lesson says it already", async () => {
+    const WHY = "Questi appunti sono già pagati, ma scritti prima che cambiasse «slide.pdf».";
+    const saved = [{ batch_id: "b", lectures: ["STAT-L07"], answer_saved: true, outdated: [{ lecture_id: "STAT-L07", code: "notes_outdated", reason: WHY, files: [] }] }];
+    await openSheet({ lang: "it", answers: { "notes.plan": planOf({ saved_work: saved, warnings: [{ lecture_id: "STAT-L07", code: "notes_outdated", reason: WHY }] }) } });
+    expect(await screen.findAllByText(WHY)).toHaveLength(1);
+  });
+});
+
 describe("a lesson in several pieces", () => {
   const LEFT = "Gli appunti della lezione 7 usano solo «Prima parte»: resta fuori «Seconda parte».";
   const left = [{ lecture_id: "STAT-L07", code: "part_left_out", reason: LEFT, recordings: ["r2"] }];

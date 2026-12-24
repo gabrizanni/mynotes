@@ -65,6 +65,7 @@ export type StopKind =
   // Like `partWritten`, but the Word kept the fuller notes of before.
   | "partOnly"
   // Its text is another lesson's now.
+  | "changedMeanwhile"
   | "textElsewhere"
   | "diskFull"
   | "running"
@@ -159,6 +160,7 @@ const STOPS: Record<string, StopSpec> = {
   course_word_unreadable: { kind: "wordUnreadable", status: "STOPPED" },
   course_word_not_writable: { kind: "wordLocked", status: "STOPPED" },
   lesson_incomplete: { kind: "partOnly", status: "INCOMPLETE" },
+  changed_meanwhile: { kind: "changedMeanwhile", status: "STOPPED" },
   text_elsewhere: { kind: "textElsewhere", status: "STOPPED" },
   disk_full: { kind: "diskFull", status: "STOPPED" },
   already_running: { kind: "running", status: "GENERATING" },
@@ -662,8 +664,8 @@ export function missingTranscripts(rows: readonly SourceRow[]): SourceRow[] {
 // ---------------------------------------------------------------------------------------------
 
 const warningSchema = z.union([
-  z.string().transform((message) => ({ message, reason: null, lecture_id: null, code: null })),
-  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText, code: optionalText }),
+  z.string().transform((message) => ({ message, reason: null, lecture_id: null, code: null, same_as: null })),
+  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText, code: optionalText, same_as: optionalText }),
 ]);
 const resultWarningsSchema = z.looseObject({ warnings: z.array(z.unknown()).optional() });
 
@@ -673,6 +675,8 @@ export interface ReviewPoint {
   /** The lesson it is about, when the engine says so. */
   lessonNumber: number | null;
   code: string | null;
+  /** For `same_lecture`: the other lesson. */
+  sameAs?: number;
 }
 
 /** What is worth checking in the notes: the engine writes it for the student, in `reason`. */
@@ -684,7 +688,8 @@ export function warningsOf(source: unknown): ReviewPoint[] {
     // A lesson that was not written is no point to check in the notes: the outcome says it.
     if (!warning.success || warning.data.code === NOT_WRITTEN) continue;
     const written = [warning.data.message, warning.data.reason].map((value) => value?.trim() ?? "").find((value) => value !== "") ?? "";
-    const point = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? ""), code: warning.data.code ?? null };
+    const sameAs = lessonNumberOf(warning.data.same_as ?? "");
+    const point: ReviewPoint = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? ""), code: warning.data.code ?? null, ...(sameAs === null ? {} : { sameAs }) };
     if (!points.some((other) => other.text === point.text && other.lessonNumber === point.lessonNumber)) points.push(point);
   }
   return points;
@@ -694,9 +699,10 @@ const deliverySchema = z.looseObject({
   delivery: z.looseObject({ files: z.array(z.looseObject({ kind: z.string(), lecture_id: optionalText, path: z.string() })) }),
 });
 
-const BEFORE: ReadonlySet<string | null> = new Set(["part_left_out", "part_corrected", "file_missing", "file_unreadable"]);
-/** What to know before the notes start: a part or a file of the lesson stays out, or a part was corrected after they were joined. */
-export const partsOf = (plan: unknown): ReviewPoint[] => warningsOf(plan).filter((point) => BEFORE.has(point.code));
+/** What the plan says elsewhere on the sheet, with a button of its own. */
+const SAID_APART: ReadonlySet<string | null> = new Set(["not_ready"]);
+/** What to know before the notes start: everything the engine gives a reason for, also with a code this app has never seen. */
+export const knowBefore = (plan: unknown): ReviewPoint[] => warningsOf(plan).filter((point) => point.text !== null && !SAID_APART.has(point.code));
 
 /** The course Word kept these lessons because nothing proves that MyNotes wrote them, not because of an edit. */
 export function notOurs(result: unknown): boolean {

@@ -39,7 +39,6 @@ import {
   NOTES_STAGES,
   notComparedBy,
   othersParams,
-  partsOf,
   planBlocks,
   replaceTextParams,
   resumeParams,
@@ -51,6 +50,7 @@ import {
   sourcesStamp,
   stageTimeline,
   warningsOf,
+  knowBefore,
   lessonsOf,
   writtenBy,
   type GenerateOptions,
@@ -59,7 +59,7 @@ import {
 } from "./model";
 import { SetupView, type SetupNote, type WayOut } from "./SetupView";
 import { StopNotes } from "./StopNotes";
-import { halvesWords, notComparedWords, outcomeWords, placeWords, pointWords, rewrittenWords, type OutcomeWords } from "./texts";
+import { halvesWords, notComparedWords, outcomeWords, placeWords, pointLines, rewrittenWords, type OutcomeWords } from "./texts";
 import { useRunModel } from "./useRunModel";
 import { useTranscribe, type Transcribe } from "./useTranscribe";
 import { completedToast, watchNotesJob } from "./watch";
@@ -232,7 +232,9 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const planOut = plan.status === "error" ? wayOut(plan.error) : undefined;
   const named = (lectureId: string, words: string) => (lectureIds.length > 1 ? `${t.lesson.lessonsLabel(numbersOf([lectureId]))}: ${words}` : words);
   const rewriteReasons = rewritten.map((row) => named(row.lectureId, rewrittenWords(t, lang, row)));
-  const parts = partsOf(planned).map((point): SetupNote => ({ text: lectureIds.length > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${pointWords(t, lang, point)}` : pointWords(t, lang, point), tone: "warning" }));
+  // The same sentence may come with the row of the lesson it is about.
+  const saidByRows = new Set([...scope.before, ...scope.notCompared, ...scope.rewritten, ...scope.halves].map((row) => row.words));
+  const toKnow = pointLines(t, lang, knowBefore(planned).filter((point) => !saidByRows.has(point.text)), lectureIds.length > 1).map((text): SetupNote => ({ text, tone: "warning" }));
   const rewriteOnly = (lectureId: string): SetupNote["action"] =>
     again && lectureIds.length === 1 ? undefined : { label: t.lesson.outcome.rewrite, onSelect: () => setAsking({ kind: "rewrite", params: { ...runParams(courseCode, numbersOf([lectureId]), options), regenerate: true } }) };
   const doubts = scope.notCompared.map((row): SetupNote => ({ text: named(row.lectureId, notComparedWords(t, lang, row)), action: rewriteOnly(row.lectureId) }));
@@ -256,7 +258,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           ...(ready.length > 0 ? [{ text: g.ready(t.lesson.lessonsLabel(numbersOf(ready))) }] : []),
           ...scope.before.map((row) => ({ text: lang === "it" && row.words ? (lectureIds.includes(row.lectureId) ? named(row.lectureId, row.words) : `${t.lesson.lessonsLabel(numbersOf([row.lectureId]))}: ${row.words}`) : g.readyBefore(t.lesson.lessonsLabel(numbersOf([row.lectureId])), row.files.join(", ")) })),
         ]),
-    ...parts,
+    ...toKnow,
     ...halves,
     ...doubts,
   ];
@@ -417,7 +419,7 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           reason={asking.reason}
           kept={asking.kept ?? null}
           requests={asking.requests ?? askedLessons(asking.params, askedKey.split(",")).length}
-          partsSaid={view.view === "setup"}
+          beforeSaid={view.view === "setup"}
           inWord={alreadyWritten(library, askedLessons(asking.params, askedKey.split(","))).length > 0}
           onClose={() => setAsking(null)}
           onConfirm={() => void start(asking.params, asking.process)}
@@ -537,10 +539,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const answer = job ? runAnswer(job) : null;
   // Which lesson a point is about matters only when there are more.
   const saidAlready = outcome.halves?.map((half) => half.words) ?? [];
-  const warnings = warningsOf(answer).filter((point) => !saidAlready.includes(point.text)).map((point) => {
-    const line = pointWords(t, lang, point);
-    return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
-  });
+  const warnings = pointLines(t, lang, warningsOf(answer).filter((point) => !saidAlready.includes(point.text)), count > 1);
   const apart = ["partial", "conflict", "wordMissing", "wordUnreadable", "wordLocked", "partOnly"].includes(outcome.kind) || outcome.halves?.some((half) => half.kept);
   const separate = apart ? lessonWords(answer) : [];
 
