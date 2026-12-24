@@ -924,12 +924,13 @@ def change_job(workspace, identifier, action):
         payload = json.loads(row['payload'])
         if action in {'retry', 'restart', 'recover'}:
             previous = payload['recording']
-            current_recording = next((r for r in library(workspace) if r['id'] == previous['id']), previous)
+            listed = next((r for r in library(workspace) if r['id'] == previous['id']), None)
+            current_recording = listed or previous
             item = current_recording if current_recording.get('association_source') == 'filename' else previous
             payload['recording'] = item
             item['path'] = str(resolve_path(workspace, item['path'], recording_id=item['id']))
             from .ingestion import is_stable
-            if not Path(item['path']).is_file() or not is_stable(Path(item['path']), workspace.configuration_store().load()['ingestion']['stable_seconds']):
+            if not Path(item['path']).is_file() or not (listed['stable'] if listed else is_stable(Path(item['path']), workspace.configuration_store().load()['ingestion']['stable_seconds'])):
                 raise ValueError('Audio mancante o ancora in aggiornamento')
             from .asr import cache_identity
             changed_association = item.get('association_source') == 'filename' and (item.get('course_code'), item.get('lecture_id')) != (previous.get('course_code'), previous.get('lecture_id'))

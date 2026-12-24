@@ -90,7 +90,8 @@ def project(ws, items):
         key = 'event:' + event_id if event_id else ('lesson:' + item['lecture_id'] if item.get('lecture_id') and len(matches) < 2 else 'audio:' + item['id'])
         item['lesson_key'] = key
         item['source_excluded'] = item['id'] in value['excluded']
-        project_audio(ws, [item])
+    project_audio(ws, items)
+    for item in items:
         groups[item['lesson_key']].append(item)
     for key, group in groups.items():
         candidates = [i for i in group if not i['source_excluded']]
@@ -164,8 +165,24 @@ def choose(ws, identifier, action):
     return {'status': 'OK', 'recording_id': identifier, 'path': item['path'], 'was_excluded': was_excluded}
 
 
-def inspect_audio(ws, source):
-    from .ingestion import is_stable
+def untouched_copy(imports, identifier, stat):
+    """A copy made by an import and not written since: it was complete when it got its name, whatever its date."""
+    return imports.get(identifier, {}).get('copy') == [stat.st_mtime_ns, stat.st_size]
+
+
+def recognised(results):
+    """What an import did, in one sentence for the user."""
+    count, known = len(results), sum(item['duplicate'] for item in results)
+    message = '1 audio riconosciuto nella raccolta.' if count == 1 else f'{count} audio riconosciuti nella raccolta.'
+    if known:
+        message += (' Era già presente: non è stato copiato di nuovo.' if count == 1 else
+                    ' Uno era già presente e non è stato copiato di nuovo.' if known == 1 else
+                    f' {known} erano già presenti e non sono stati copiati di nuovo.')
+    return message
+
+
+def _picked(ws, source):
+    """A file the user chose, after the checks that need no waiting."""
     from .recording_library import local_audio
     path = Path(source).expanduser()
     if path.is_symlink(): raise ValueError('Scegli un file audio locale, non un collegamento')
@@ -176,8 +193,25 @@ def inspect_audio(ws, source):
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
         raise ValueError('Formato audio non supportato')
     if not local_audio(path): raise ValueError('Scarica il file dal cloud prima di importarlo')
-    if not is_stable(path, ws.configuration_store().load()['ingestion']['stable_seconds']):
-        raise ValueError('Il file è ancora in copia o è stato modificato da poco. Attendi e riprova.')
+    return path
+
+
+def settled(ws, sources):
+    """The chosen files as they are once nobody writes them: one wait for all, before the library is locked."""
+    from .ingestion import settle
+    paths = [_picked(ws, source) for source in sources]
+    try:
+        return settle(paths, ws.configuration_store().load()['ingestion']['stable_seconds'])
+    except FileNotFoundError as error:
+        raise ValueError(f'File audio non trovato: {error.filename}. Controlla che non sia stato spostato o eliminato.') from error
+
+
+def inspect_audio(ws, source, ready=None):
+    from .ingestion import file_state
+    path = _picked(ws, source)
+    ready = settled(ws, [source]) if ready is None else ready
+    if file_state(path) != ready[path]:
+        raise ValueError(f'Il file è ancora in copia: {path.name} è cambiato durante la verifica. Aspetta che finisca e riprova.')
     import av
     try:
         with av.open(str(path)) as container:
@@ -199,18 +233,22 @@ def inspect_audio(ws, source):
             'mtime_ns': stat.st_mtime_ns, 'device': stat.st_dev, 'inode': stat.st_ino}
 
 
+def import_audio(ws, paths, *, event_id=None, course=None, lesson=None, ready=None):
+    if not isinstance(paths, list) or not paths or len(paths) > 100: raise ValueError('Scegli da 1 a 100 file audio')
+    return _import_audio(ws, paths, settled(ws, paths) if ready is None else ready, event_id, course, lesson)
+
+
 @locked
-def import_audio(ws, paths, *, event_id=None, course=None, lesson=None):
+def _import_audio(ws, paths, ready, event_id, course, lesson):
     from .capture import CaptureStore
     from .recording_library import folder, discover, sync
     from .utils import file_sha256
-    if not isinstance(paths, list) or not paths or len(paths) > 100: raise ValueError('Scegli da 1 a 100 file audio')
     store = CaptureStore(ws)
     if event_id and not any(e['id'] == event_id for e in store.source_events()): raise ValueError('Lezione non trovata')
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     if course and (course not in codes or lesson is not None and (type(lesson) is not int or not 1 <= lesson <= 999)):
         raise ValueError('Associazione corso/lezione non valida')
-    inputs = [inspect_audio(ws, p) for p in paths]
+    inputs = [inspect_audio(ws, p, ready) for p in paths]
     destination = folder(ws); destination.mkdir(parents=True, exist_ok=True)
     value = policy(ws); existing = discover(ws); results = []
     hashes = {}
@@ -263,7 +301,8 @@ def import_audio(ws, paths, *, event_id=None, course=None, lesson=None):
                     if published.exists() and published.stat().st_ino == identity.st_ino: published.unlink()
                     raise
             identifier = hashlib.sha256(str(published.resolve()).encode()).hexdigest()[:32]
-            metadata = {'duration': source['duration'], 'origin': 'Importato', 'original_name': source['name'], 'imported_from': str(path), 'recorded_at': source['recorded_at']}
+            copied = published.stat()
+            metadata = {'copy': [copied.st_mtime_ns, copied.st_size], 'duration': source['duration'], 'origin': 'Importato', 'original_name': source['name'], 'imported_from': str(path), 'recorded_at': source['recorded_at']}
             if event_id: metadata['event_id'] = event_id
             value['imports'][identifier] = metadata
             if not event_id:
@@ -293,8 +332,9 @@ def import_audio(ws, paths, *, event_id=None, course=None, lesson=None):
         finally:
             temporary.unlink(missing_ok=True)
     duplicates = sum(item['duplicate'] for item in results)
-    notes = [{'message': f'{duplicates} file già presenti: sono stati riconosciuti senza creare copie o cambiare le associazioni.'}] if duplicates else []
-    return {'status': 'OK', 'imported': results, 'message': f"{len(results)} audio riconosciuti nella raccolta.", 'notices': notes}
+    notes = [{'message': 'Un file era già presente: è stato riconosciuto senza creare copie o cambiare le associazioni.' if duplicates == 1 else
+              f'{duplicates} file già presenti: sono stati riconosciuti senza creare copie o cambiare le associazioni.'}] if duplicates else []
+    return {'status': 'OK', 'imported': results, 'message': recognised(results), 'notices': notes}
 
 
 @locked

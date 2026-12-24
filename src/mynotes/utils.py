@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,3 +40,9 @@ def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> No
 def now_compact_utc() -> str:
     """Return a collision-resistant, filename-safe UTC timestamp."""
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def iso_utc(compact: Any) -> str | None:
+    """`20261224T101112345678Z`, as the records write it, in ISO 8601 for the apps."""
+    found = re.fullmatch(r"(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)\d*Z", str(compact))
+    return "{}-{}-{}T{}:{}:{}Z".format(*found.groups()) if found else None

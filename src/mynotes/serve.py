@@ -261,6 +261,10 @@ class Server:
         with lock:  # One probe per provider at a time; the others reuse it.
             cached = self.doctor_cache.get(key)
             if cached and not params.get("refresh") and time.monotonic() - cached[0] < DOCTOR_TTL_SECONDS:
+                from .usage import last_success
+                from .workspace import Workspace
+                agent = cached[1]["data"]["checks"]["agent"]  # Notes may have been written since the probe.
+                agent["last_success_at"] = last_success(Workspace.from_value(self.workspace), agent.get("provider"))
                 return {**cached[1], "cached": True}
             result = self.run_command(spec, params)
             self.doctor_cache[key] = (time.monotonic(), result)
@@ -288,12 +292,13 @@ class Server:
             return None  # Progress then comes only from the job's own output.
 
     def _watch_login(self, job_id: str, provider: str) -> None:
-        from .onboarding import provider_check
+        from .onboarding import agent_check
+        from .workspace import Workspace
         previous = None
         job = self.jobs.get(job_id)
         while not job.done.is_set() and not self.shutting_down.is_set():
             try:
-                state = provider_check(provider)
+                state = agent_check(Workspace.from_value(self.workspace), provider)
             except Exception as error:
                 state = {"status": "unverified", "error": str(error)}
             if state.get("status") != previous:
