@@ -5,6 +5,7 @@ import { Banner, Button, Card, IconButton, Segmented, Slider } from "../../compo
 import { useI18n } from "../../i18n";
 import type { LibraryRecording } from "../../rpc";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
+import { releaseUrl } from "../releaseUrl";
 import { RATES, SKIP_SECONDS, type PlayerAction, type PlayerState, type Rate } from "./model";
 import styles from "./Lesson.module.css";
 
@@ -23,6 +24,7 @@ function useAudioEngine(path: string | null, state: PlayerState, dispatch: Dispa
   useEffect(() => {
     if (!tauri || !path) return undefined;
     let element: HTMLAudioElement | null = null;
+    let source: string | null = null;
     let cancelled = false;
     // Refused by Rust (outside the recording folders), gone, or a format this computer cannot play.
     const fail = () => {
@@ -31,7 +33,8 @@ function useAudioEngine(path: string | null, state: PlayerState, dispatch: Dispa
       dispatch({ type: "pause" });
     };
     const attach = (url: string) => {
-      if (cancelled) return;
+      if (cancelled) return releaseUrl(url);
+      source = url;
       element = new Audio(url);
       element.preload = "metadata";
       element.addEventListener("timeupdate", () => element && !cancelled && dispatch({ type: "tick", position: element.currentTime }));
@@ -48,6 +51,7 @@ function useAudioEngine(path: string | null, state: PlayerState, dispatch: Dispa
     return () => {
       cancelled = true;
       element?.pause();
+      releaseUrl(source);
       setAudio(null);
       setFailed(false);
     };

@@ -146,6 +146,9 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   inside a recording folder the backend reports (`paths.recording_dirs`, course recording
   folders, the Capture output folder and microphone tests, the library's managed folder), and
   only that file is added to the scope. The CSP adds the asset origin to `media-src` only.
+  WebKitGTK's players open no such address (WebKit bug 146351): on Linux the page reads the file
+  and plays its copy, so `tauri.linux.conf.json` allows `asset:` in `connect-src` and `blob:` in
+  `media-src`. Recordings are AAC: the .deb recommends `gstreamer1.0-libav`, which plays them.
 - **Links and settings.** Install guides open in the browser through Rust (`open_external`:
   https only, on the guides' hosts). "Open settings" opens the microphone privacy pane on
   macOS and Windows and the first sound settings program found on Linux (GNOME Settings, KDE

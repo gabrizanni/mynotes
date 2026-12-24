@@ -347,6 +347,23 @@ mod tests {
         }
     }
 
+    /// On Linux the page reads the recording that `audio_source` allowed and plays its copy, since WebKitGTK's players
+    /// open no `asset:` address. The rest of the policy is the common one: it still reaches no other computer.
+    #[test]
+    fn on_linux_only_the_way_a_recording_is_played_changes() {
+        let common: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let linux: Value = serde_json::from_str(include_str!("../tauri.linux.conf.json")).unwrap();
+        for key in ["csp", "devCsp"] {
+            let expected = common["app"]["security"][key]
+                .as_str()
+                .unwrap()
+                .replace("media-src 'self' asset: http://asset.localhost", "media-src 'self' blob:")
+                .replace("connect-src ipc: http://ipc.localhost", "connect-src ipc: http://ipc.localhost asset:");
+            assert_eq!(linux["app"]["security"][key], serde_json::json!(expected), "{key}");
+        }
+        assert_eq!(linux["app"]["security"].as_object().unwrap().len(), 2, "the asset scope stays empty");
+    }
+
     #[test]
     fn the_capsule_window_only_reads_and_stops_capture() {
         assert!(is_allowed_for_window(CAPSULE_LABEL, "capture.stop"));

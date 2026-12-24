@@ -28,6 +28,23 @@ describe("native commands", () => {
     expect(url).toBe("asset://localhost/%2Fsrv%2Frec%2FSTAT-L01.m4a");
   });
 
+  it("reads the recording itself on Linux, whose players open no asset address", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15");
+    const sound = new Blob(["sound"], { type: "audio/mp4" });
+    const read = vi.fn(() => Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(sound) }));
+    const copy = vi.fn(() => "blob:tauri://localhost/1");
+    vi.stubGlobal("fetch", read);
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: copy }));
+    invoke.mockResolvedValue("/srv/rec/STAT-L01.m4a");
+    expect(await native.playableUrl("/srv/rec/STAT-L01.m4a")).toBe("blob:tauri://localhost/1");
+    expect(read).toHaveBeenCalledWith("asset://localhost/%2Fsrv%2Frec%2FSTAT-L01.m4a");
+    expect(copy).toHaveBeenCalledWith(sound);
+    read.mockResolvedValue({ ok: false, status: 403, blob: () => Promise.resolve(sound) });
+    await expect(native.playableUrl("/srv/rec/STAT-L01.m4a")).rejects.toThrow(/cannot be read/);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it("builds no URL for a recording Rust refuses", async () => {
     invoke.mockRejectedValue({ code: -32602, message: "the path is outside your MyNotes folders" });
     await expect(native.playableUrl("/etc/passwd")).rejects.toThrow(/outside/);
