@@ -19,12 +19,14 @@ from mynotes import publication
 from mynotes.cli import main
 from mynotes.configuration import course_template
 from mynotes.context import render_context, task_context
-from mynotes.course_links import recordings_found
+from mynotes.course_links import link_course_folder, recordings_found
+from mynotes.course_restore import restore_course_word
 from mynotes.course_update import build_course_revision, publish_course_revision
 from mynotes.memory import writing_configuration
-from mynotes.published_lessons import published_lessons
+from mynotes.published_lessons import lessons_in, published_lessons
 from mynotes.providers import ProviderRequest, RequestedModel, _context, _prompt
 from mynotes.serve_methods import BY_NAME, build_argv, validate
+from mynotes.sourcepack import build_source_pack
 from mynotes.utils import atomic_json_write, file_sha256
 from test_publication import fake_render, prepared
 
@@ -236,6 +238,115 @@ def test_a_course_that_goes_on_in_another_word_leaves_the_earlier_lessons_in_the
     assert link(workspace, folder, first, capsys)[0] == 0
     assert publication.undo_last_update(workspace, "OPS7")["output"] == str(first)
     assert places() == {}
+
+
+@pytest.fixture
+def two_words(course, capsys):
+    """Lesson 1 is in the first Word, and the course goes on in the second one."""
+    workspace, folder = course
+    words = [folder / "Primo.docx", folder / "Secondo.docx"]
+    for word in words:
+        document = Document()
+        document.add_paragraph(f"Miei appunti in {word.name}")
+        document.save(word)
+    assert link(workspace, folder, words[0], capsys)[0] == 0
+    publish(workspace, save_lesson(workspace, 1, "Prima lezione."))
+    assert link(workspace, folder, words[1], capsys)[0] == 0
+    return workspace, folder, *words
+
+
+def places(workspace):
+    return {lecture: word and Path(word).name for lecture, (_, word) in published_lessons(workspace).items()}
+
+
+def test_a_restored_word_does_not_take_the_lessons_of_the_other_one(two_words):
+    workspace, _, first, second = two_words
+    publish(workspace, save_lesson(workspace, 2, "Seconda lezione."))
+    other = first.read_bytes()
+    second.unlink()
+    result = restore_course_word(workspace, "OPS7")
+    assert result["status"] == "RESTORED" and result["added"] == [] and result["lectures"] == ["OPS7-L02"]
+    assert lessons_in(second) == {"OPS7-L02"}
+    assert places(workspace) == {"OPS7-L01": "Primo.docx", "OPS7-L02": "Secondo.docx"}
+    assert first.read_bytes() == other
+
+
+def test_a_word_that_vanished_is_missed_also_when_the_last_update_was_in_the_other_one(two_words, capsys):
+    workspace, folder, first, second = two_words
+    publish(workspace, save_lesson(workspace, 2, "Seconda lezione."))
+    assert link(workspace, folder, first, capsys)[0] == 0
+    publish(workspace, save_lesson(workspace, 3, "Terza lezione."))
+    assert link(workspace, folder, second, capsys)[0] == 0
+    second.unlink()
+    with pytest.raises(publication.CourseWordMissing):
+        build_course_revision(workspace, [save_lesson(workspace, 4, "Quarta lezione.")])
+    assert restore_course_word(workspace, "OPS7")["lectures"] == ["OPS7-L02"]
+    assert "Miei appunti in Secondo.docx" in [paragraph.text for paragraph in Document(second).paragraphs]
+
+
+@pytest.mark.parametrize("way", ["undo", "backup"])
+def test_undo_of_a_lesson_written_again_in_the_second_word_leaves_it_in_the_first(two_words, way):
+    workspace, _, first, second = two_words
+    before = second.read_bytes()
+    publish(workspace, save_lesson(workspace, 1, "Prima lezione, riscritta."))
+    assert places(workspace) == {"OPS7-L01": "Secondo.docx"}
+    if way == "undo":
+        publication.undo_last_update(workspace, "OPS7")
+    else:
+        copy = publication.publication_history(workspace, "OPS7")[-1]
+        publication.restore_backup(workspace, copy["backup_id"])
+    assert second.read_bytes() == before
+    assert places(workspace) == {"OPS7-L01": "Primo.docx"}
+
+
+def test_back_in_the_first_word_nothing_is_called_edited(two_words, capsys):
+    workspace, folder, first, second = two_words
+    publish(workspace, save_lesson(workspace, 2, "Seconda lezione."))
+    word = link(workspace, folder, first, capsys)[1]["course_word"]
+    assert word["edited_since"] is False and "modifiche" not in word["message"]
+
+
+def test_each_of_two_copies_keeps_its_own_last_update(course, capsys):
+    """The course goes on in a copy made in the Finder, then in the first Word, then in the copy again."""
+    workspace, folder = course
+    first, copy = folder / "Primo.docx", folder / "Copia.docx"
+    Document().save(first)
+    assert link(workspace, folder, first, capsys)[0] == 0
+    publish(workspace, save_lesson(workspace, 1, "Prima lezione."))
+    copy.write_bytes(first.read_bytes())
+    assert link(workspace, folder, copy, capsys)[0] == 0
+    before = copy.read_bytes()
+    publish(workspace, save_lesson(workspace, 2, "Seconda lezione."))
+    assert link(workspace, folder, first, capsys)[0] == 0
+    assert publication.undo_last_update(workspace, "OPS7")["output"] == str(first)
+    assert link(workspace, folder, copy, capsys)[0] == 0
+    assert publication.undo_last_update(workspace, "OPS7")["output"] == str(copy)
+    assert copy.read_bytes() == before
+
+
+def test_two_courses_cannot_choose_the_same_word_before_it_is_there(course, capsys):
+    workspace, folder = course
+    store = workspace.configuration_store()
+    settings = store.load()
+    word = folder / "Dispensa.docx"
+    settings["courses"][1]["files"]["handout"] = str(word)
+    store.save(settings)
+    status, error = link(workspace, folder, word, capsys)
+    assert status == 2 and "è già il Word del corso «History»" in error
+
+
+def test_the_notes_that_became_the_course_word_do_not_stop_the_lessons(course, capsys):
+    workspace, folder = course
+    mine = folder / "Appunti.docx"
+    document = Document()
+    document.add_paragraph("I miei appunti")
+    document.save(mine)
+    assert link_course_folder(workspace, "OPS7", folder)["note_files"]["personal_notes"] == str(mine)
+    status, result = link(workspace, folder, mine, capsys)
+    assert status == 0 and result["note_files"] == {"personal_notes": "", "handout": str(mine)}
+    transcript = workspace.root / "lezione.txt"
+    transcript.write_text("Oggi parliamo di scorte.")
+    assert not build_source_pack(workspace, "OPS7-L05", transcript_path=transcript)["availability"]["personal_notes"]
 
 
 def test_empty_word_does_not_become_a_guest(course):

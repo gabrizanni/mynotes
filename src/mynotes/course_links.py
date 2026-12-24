@@ -156,7 +156,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         if other := course_word_moved.owner(workspace, settings['courses'], code, root, words):
             raise ConfigurationError(f"COURSE_FOLDER_TAKEN: Questa è la cartella del corso «{other['name']}». Scegli quella di «{course['name']}»: non ho cambiato nulla.")
         chosen = file_path(handout_file, handout=True) if handout_file is not None else None
-        if chosen and chosen.is_file() and (other := course_word_moved.word_of_another(workspace, settings['courses'], code, chosen)):
+        if chosen and (other := course_word_moved.word_of_another(workspace, settings['courses'], code, chosen)):
             raise ConfigurationError(f"«{chosen.name}» è già il Word del corso «{other}»: scegline un altro.")
         final, several, course_word = course_word_moved.look(workspace, course, root, words, chosen)
         if same_notebook and pinned and file_path(pinned) == chosen:

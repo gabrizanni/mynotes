@@ -1871,14 +1871,15 @@ def _content_fingerprint(payload):
         if k not in {"published_to_word", "published_path", "published_hash"}}, sort_keys=True).encode()).hexdigest()
 
 
-def _publication_state(workspace, target, code):
+def _publication_state(workspace, target, code, updated=()):
+    """What the records say of the lessons in this Word, and of those `updated` in it now: until now they can have been in another one."""
     from .workflow import WorkflowState
     bootstrap = WorkflowState(workspace.database_path)
     bootstrap.close()
     with sqlite3.connect(workspace.database_path) as connection:
         connection.row_factory = sqlite3.Row
         rows = [dict(row) for row in connection.execute("SELECT * FROM lesson_runs")
-                if Path(row["output_path"]).resolve() == target.resolve()]
+                if row["lecture_id"] in updated or Path(row["output_path"]).resolve() == target.resolve()]
     candidates = {}
     for row in rows:
         path = workspace.runs_dir / row['lecture_id'] / 'lecture_notes.candidate.json'
@@ -1904,7 +1905,7 @@ def _restore_publication_state(workspace, target, snapshot):
                                [(now_compact_utc(), lecture) for lecture in affected])
         for row in snapshot['lessons']:
             row = dict(row)
-            if row['status'] == 'PUBLISHED' and digest:  # A Word that was missing before is still missed.
+            if row['status'] == 'PUBLISHED' and digest and Path(row['output_path']).resolve() == target.resolve():  # A Word that was missing before is still missed.
                 row['output_hash'] = digest
             columns = ['lecture_id','input_hash','status','provider','model','effort','quality','output_path','output_hash','sources_json','updated_at']
             connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', [row[k] for k in columns])
@@ -1926,7 +1927,7 @@ def _restore_publication_state(workspace, target, snapshot):
             payload['published_to_word'] = False
             if matches:
                 payload.update(saved['publication'])
-                if payload.get('published_to_word'):
+                if payload.get('published_to_word') and Path(payload.get('published_path') or target).resolve() == target.resolve():
                     payload['published_hash'] = digest
             atomic_json_write(path, payload)
             connection.execute('UPDATE candidate_runs SET status=?,candidate_hash=?,updated_at=? WHERE lecture_id=?',
@@ -1944,7 +1945,7 @@ def _restore_publication_state(workspace, target, snapshot):
         state.close()
 
 
-def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: str) -> dict[str, Any] | None:
+def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: str, updated: Any = ()) -> dict[str, Any] | None:
     if not target.is_file():
         return None
     directory = workspace.archives_dir / "word" / course_code; directory.mkdir(parents=True, exist_ok=True)
@@ -1953,7 +1954,7 @@ def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: st
     path = directory / f"{backup_id}.docx"; shutil.copy2(target, path)
     if file_sha256(path) != original_hash or file_sha256(target) != original_hash:
         raise PublicationError("Word changed while saving its safety backup; no update was made")
-    metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target, course_code)}
+    metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target, course_code, updated)}
     atomic_json_write(directory / f"{backup_id}.json", metadata); return metadata
 
 
@@ -2022,8 +2023,8 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
             transaction["status"] = "NEEDS_REVIEW"; transaction["reason"] = "target_changed"; _journal(workspace, transaction)
             raise PublicationError("Cumulative Word changed after candidate creation; rebuild on the current file or explicitly accept it")
         transaction["content_hash"] = _content_fingerprint(payload)
-        transaction["publication_state"] = _publication_state(workspace, target, code)
-        transaction["backup"] = _archive(workspace, target, code, reason=f"before {lecture_id} publication")
+        transaction["publication_state"] = _publication_state(workspace, target, code, [lecture_id])
+        transaction["backup"] = _archive(workspace, target, code, reason=f"before {lecture_id} publication", updated=[lecture_id])
         transaction["status"] = "BACKED_UP"; _journal(workspace, transaction)
         temporary = temporary_beside(target)
         try:
