@@ -119,7 +119,8 @@ export const onboarding = {
 
   signIn: {
     title: (provider: string) => `Sign in to ${provider}`,
-    lede: "Choose Sign in: your browser opens. Come back when you're done.",
+    lede: "Sign-in opens in your browser. Come back when you're done.",
+    ledeGet: "MyNotes uses it to write your notes. Come back here when that's done.",
     ledeReady: "All set: MyNotes can write your notes.",
     ledeByHand: "This sign-in happens in a terminal, just once.",
     ledeInstalling: "MyNotes is still installing: you can go on in the meantime.",

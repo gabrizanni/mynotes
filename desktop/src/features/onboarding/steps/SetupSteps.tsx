@@ -236,7 +236,7 @@ export function SignInStep() {
   return (
     <StepLayout
       title={s.title(providerName)}
-      lede={phase === "installing" ? s.ledeInstalling : phase === "ready" ? s.ledeReady : provider === "agy" ? s.ledeByHand : s.lede}
+      lede={phase === "installing" ? s.ledeInstalling : phase === "ready" ? s.ledeReady : phase === "missing" || phase === "incompatible" ? s.ledeGet : provider === "agy" ? s.ledeByHand : s.lede}
       primary={primary}
       secondary={phase === "ready" || phase === "installing" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
     >

@@ -121,7 +121,8 @@ export const onboarding: Messages["onboarding"] = {
 
   signIn: {
     title: (provider: string) => `Accedi ${to(provider)}`,
-    lede: "Premi «Accedi»: si apre il browser. Torna qui quando hai finito.",
+    lede: "L'accesso si apre nel browser. Torna qui quando hai finito.",
+    ledeGet: "MyNotes lo usa per scrivere gli appunti. Quando è a posto, torna qui.",
     ledeReady: "Tutto a posto: MyNotes può scrivere i tuoi appunti.",
     ledeByHand: "Questo accesso si fa dal terminale, una volta sola.",
     ledeInstalling: "MyNotes si sta ancora installando: intanto puoi andare avanti.",
