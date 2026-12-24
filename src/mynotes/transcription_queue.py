@@ -19,7 +19,7 @@ import uuid
 from .asr_outcome import FAILED, explain
 from .process_status import probe_process
 from .refusals import said
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, file_stamp
 
 
 def root(workspace):
@@ -106,13 +106,12 @@ def _left_empty(path):
 
 def _checked_transcript(path):
     """(True when a saved transcript passes its integrity checks, what the library shows of it), read again only when the file changes."""
-    state = os.stat(path)
-    valid, saved = _checked(str(path), state.st_mtime_ns, state.st_ino, state.st_size)
+    valid, saved = _checked(str(path), file_stamp(os.stat(path)))
     return valid, deepcopy(saved)
 
 
 @lru_cache(4096)
-def _checked(path, _changed, _file, _size):
+def _checked(path, _stamp):
     from .asr import validate_transcript, segments_digest
     saved = json.loads(Path(path).read_text())
     valid = (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))

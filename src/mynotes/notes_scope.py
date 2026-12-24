@@ -15,7 +15,7 @@ from .file_lock import held
 from .note_files import opens_as_word
 from .notes_outcome import WHOLE, answer_saved, stop
 from .published_lessons import published_lessons, recorded_lessons
-from .utils import file_sha256, read_state, set_aside
+from .utils import file_sha256, file_stamp, read_state, set_aside
 from .whole_lesson import CODE, said
 from .workflow import WorkflowError
 
@@ -49,11 +49,11 @@ def _job(workspace, batch_id):
         state = (workspace.runs_dir / '_batches' / batch_id / 'manifest.json').stat()
     except OSError:
         return batch.load_batch_manifest(workspace, batch_id)  # It puts back the copy, or says what is wrong.
-    return deepcopy(_described(workspace.root, batch_id, state.st_mtime_ns, state.st_ino, state.st_size))
+    return deepcopy(_described(workspace.root, batch_id, file_stamp(state)))
 
 
 @lru_cache(1024)
-def _described(root, batch_id, _changed, _file, _size):
+def _described(root, batch_id, _stamp):
     from .workspace import Workspace
     job = batch.load_batch_manifest(Workspace.from_value(root), batch_id)
     return {key: job[key] for key in ('lectures', 'unwritten', 'progressive_protocol', 'style', 'requested_model', 'sources') if key in job}
@@ -167,20 +167,19 @@ def _in_word(word, lecture):
         return True
     from .publication import PublicationError
     try:
-        state = Path(word).stat()
-        return _holds(word, state.st_mtime_ns, state.st_ino, state.st_size, lecture)
+        return _holds(word, file_stamp(Path(word).stat()), lecture)
     except (PublicationError, OSError, ValueError, KeyError):
         return True  # Unreadable or ambiguous: the update itself says so.
 
 
 @lru_cache(4096)
-def _holds(word, changed, file, size, lecture):
+def _holds(word, stamp, lecture):
     from .publication import _boundaries
-    return _boundaries(_document(word, changed, file, size), lecture) is not None
+    return _boundaries(_document(word, stamp), lecture) is not None
 
 
 @lru_cache(1)
-def _document(word, _changed, _file, _size):
+def _document(word, _stamp):
     from docx import Document
     return Document(word)
 
