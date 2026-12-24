@@ -54,7 +54,7 @@ def missing_place(target):
     # The first folder tells: ~/OneDrive, ~/Dropbox, ~/Corsi. A course folder below it can be created again.
     root = home / target.relative_to(home).parts[0] if target.is_relative_to(home) and target != home else Path(*target.parts[:2])
     return None if root == target or root.is_dir() else (
-        f'La cartella «{root}» non c’è: se è di un disco o di un cloud, ricollegalo; se l’hai eliminata, creala di nuovo.')
+        f'La cartella «{root.name}» non c’è: se è di un disco o di un cloud, ricollegalo; se l’hai eliminata, creala di nuovo.')
 
 
 def main_part(archive):

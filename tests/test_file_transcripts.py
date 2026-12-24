@@ -138,7 +138,7 @@ def test_export_write_failure_offers_save_retry_without_asr(setup,monkeypatch,ca
         result=transcribe(ws,item['id'])
         assert result['status']=='FAILED' and source.exists() and not list(closed.iterdir())
         shown=queue.library(ws)[0]
-        assert shown['actions']==['finish'] and f'Non posso scrivere o leggere in «{closed}»' in json.dumps([shown,queue.status(ws)],ensure_ascii=False)
+        assert shown['actions']==['finish'] and f'Non posso scrivere o leggere in «Trascrizioni/Dubbi»' in json.dumps([shown,queue.status(ws)],ensure_ascii=False)
     finally:closed.chmod(0o755)
     queue.run_cli(Namespace(workspace=str(ws.root),queue_command='finish',recording=item['id']))
     assert json.loads(capsys.readouterr().out)['archive_status']=='COMPLETED'

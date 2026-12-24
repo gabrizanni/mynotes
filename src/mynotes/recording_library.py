@@ -157,7 +157,7 @@ def assert_reachable(base):
     try:
         list(base.iterdir())
     except OSError as error:
-        raise ValueError(f'Cartella audio non accessibile: {base}. Se è su un disco esterno, ricollegalo. '
+        raise ValueError(f'Cartella audio non accessibile: «{base.name}». Se è su un disco esterno, ricollegalo. '
                          'Se l’hai spostata o rinominata, scegli di nuovo la cartella nelle impostazioni: le lezioni restano come sono.') from error
 
 
@@ -840,7 +840,9 @@ def relink(ws, identifier, path):
         raise ValueError('Scegli un file audio supportato')
     stat = path.stat()
     if not path.is_file() or not allowed(ws, path):
-        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{folder(ws)}». '
+        base = folder(ws)
+        # The whole path only for a file in another folder of the same name.
+        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{base if path.parent.name == base.name else base.name}». '
                                             'Spostalo lì e sceglilo di nuovo, oppure aggiungine una copia alla lezione.')
     # Put back in the folder, the file was already listed as a new recording: it is this one.
     twins = {x['id'] for x in known.values() if x['path'] == str(path)} - {identifier}

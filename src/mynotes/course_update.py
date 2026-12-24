@@ -385,9 +385,9 @@ def course_word(workspace, code):
     if absent := missing_place(target):
         raise CourseWordMissing(absent)
     if target.is_file() and not opens_as_word(target):
-        raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}')
+        raise CourseWordUnreadable(f'Il Word del corso non si apre: «{target.name}»')
     if vanished(workspace, code, target):
-        raise CourseWordMissing(f'Non trovo più il Word del corso: {target}')
+        raise CourseWordMissing(f'Non trovo più il Word del corso: «{target.name}»')
     return target, expected
 
 
@@ -434,7 +434,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         try:
             return Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
         except (KeyError, ValueError, etree.LxmlError) as error:  # A template, a file with macros, «Strict Open XML»: Word itself may open it.
-            raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}') from error
+            raise CourseWordUnreadable(f'Il Word del corso non si apre: «{target.name}»') from error
     current, generated = opened(), opened()
     # Existing handouts may predate the shared MyNotes style names. Configure
     # the private generated copy exactly as the ordinary Word builder does.
