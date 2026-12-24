@@ -613,6 +613,13 @@ describe("a lesson that is only recorded", () => {
     }
   });
 
+  it("offers both again after a transcription that was interrupted", async () => {
+    const interrupted = libraryWith("to-transcribe", ({ recording }) => Object.assign(recording("rstat07aa71c2"), { transcription_status: "INTERRUPTED" }));
+    await openRecorded({ fixtures: interrupted });
+    const card = within(screen.getByRole("region", { name: "The transcript has to be made again" }));
+    expect(card.getAllByRole("button").map((button) => button.textContent)).toEqual(["Transcribe again", "Transcribe and create the notes"]);
+  });
+
   it("says why it waits in the queue, and where a queue in pause goes on", async () => {
     const queue = (change: Record<string, unknown>, status = "QUEUED") => ({ "queue.status@to-transcribe": { data: { parallel: 1, paused: false, jobs: [{ id: "q7", recording_id: "rstat07aa71c2", title: "STAT-L07", status, queue_position: 1 }], ...change } } });
     await openRecorded({ fixtures: queue({}) });
@@ -624,6 +631,15 @@ describe("a lesson that is only recorded", () => {
     const { app, user } = await openRecorded({ fixtures: queue({ paused: true }) });
     await user.click(screen.getByRole("button", { name: "Open Activity" }));
     expect(app.store.getState().ui.route.name).toBe("activity");
+  });
+
+  it("while it is being recorded asks for no file, and before it takes place says so", async () => {
+    await openLesson("STAT-L07", "recording");
+    expect(screen.getByRole("region", { name: "Recording now" }).textContent).toMatch(/When it ends, you can transcribe it/);
+    expect(screen.queryByText(/Add the recording/)).toBeNull();
+    cleanup();
+    await openLesson("STAT-L08", "generate");
+    expect(screen.getByText("This lesson hasn't taken place yet")).toBeTruthy();
   });
 
   it("tells a student who has left the page that the transcript is ready", async () => {
@@ -823,9 +839,9 @@ describe("audio that has no transcript", () => {
       expect(card.textContent).toMatch(/There is nothing to transcribe/);
       expect(screen.getByText(/the slides alone aren't enough/)).toBeTruthy();
       expect(screen.queryByText("Missed")).toBeNull();
-      vi.mocked(pickFiles).mockResolvedValueOnce(["/downloads/Lezione 7.txt"]);
-      await user.click(screen.getByRole("button", { name: "I already have the transcript" }));
-      await waitFor(() => expect(sent("library.importTranscript")).toMatchObject([{ path: "/downloads/Lezione 7.txt", course: "STAT", lesson: 7 }]));
+      // One button takes both: the audio and the text.
+      await user.upload(document.querySelector<HTMLInputElement>("input[type=file]") as HTMLInputElement, new File(["testo"], "Lezione 7.txt"));
+      await waitFor(() => expect(sent("library.importTranscript")).toMatchObject([{ path: "Lezione 7.txt", course: "STAT", lesson: 7 }]));
     });
 
     it("can be marked from the menu, and the notice undoes it", async () => {

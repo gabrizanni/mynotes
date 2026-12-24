@@ -45,7 +45,7 @@ export const today = {
     title: "Needs you",
     count: (n: number) => plural("en", n, { one: "1 item", other: `${n} items` }),
     empty: "All caught up.",
-    transcriptionToCheck: "The transcript needs a closer look. The audio is saved.",
+    transcriptionToCheck: "The transcript has to be made again. The audio is saved.",
     transcriptionWaiting: "The audio isn't ready yet. It may still be saving.",
     notesApproval: "Review the new pages before they join the course Word.",
     notesConflict: "Your edits overlap the new lesson. Nothing was changed.",

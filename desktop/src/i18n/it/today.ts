@@ -46,7 +46,7 @@ export const today: Messages["today"] = {
     title: "Tocca a te",
     count: (n: number) => plural("it", n, { one: "1 elemento", other: `${n} elementi` }),
     empty: "Tutto in ordine.",
-    transcriptionToCheck: "La trascrizione va controllata. L'audio è salvato.",
+    transcriptionToCheck: "La trascrizione va rifatta. L'audio è salvato.",
     transcriptionWaiting: "L'audio non è ancora pronto. Potrebbe essere in salvataggio.",
     notesApproval: "Rivedi le nuove pagine prima che entrino nel Word del corso.",
     notesConflict: "Le tue modifiche si sovrappongono alla nuova lezione. Nulla è cambiato.",

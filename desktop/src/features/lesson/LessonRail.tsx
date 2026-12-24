@@ -197,39 +197,35 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         </Card>
       )}
 
-      {!onlyNotes && (
+      {recording && (
         <Card as="section" aria-labelledby={recordingId} className={styles.railCard}>
           <h2 id={recordingId} className={styles.cardTitle}>
             {r.recordingTitle}
           </h2>
-          {recording ? (
-            <dl className={styles.meta}>
-              {recording.duration ? (
-                <div>
-                  <dt>{r.length}</dt>
-                  <dd className={styles.tabular}>{format.minutes(recording.duration)}</dd>
-                </div>
-              ) : null}
-              {recorded && (
-                <div>
-                  <dt>{r.recorded}</dt>
-                  <dd className={styles.tabular}>
-                    {format.dayShort(recorded)} · {format.time(recorded)}
-                  </dd>
-                </div>
-              )}
+          <dl className={styles.meta}>
+            {recording.duration ? (
               <div>
-                <dt>{r.source}</dt>
-                <dd>{r.origin(recording.origin ?? "")}</dd>
+                <dt>{r.length}</dt>
+                <dd className={styles.tabular}>{format.minutes(recording.duration)}</dd>
               </div>
+            ) : null}
+            {recorded && (
               <div>
-                <dt>{r.file}</dt>
-                <dd className={styles.fileName}>{recordingFile(recording)}</dd>
+                <dt>{r.recorded}</dt>
+                <dd className={styles.tabular}>
+                  {format.dayShort(recorded)} · {format.time(recorded)}
+                </dd>
               </div>
-            </dl>
-          ) : (
-            <p className={styles.muted}>{r.noRecording}</p>
-          )}
+            )}
+            <div>
+              <dt>{r.source}</dt>
+              <dd>{r.origin(recording.origin ?? "")}</dd>
+            </div>
+            <div>
+              <dt>{r.file}</dt>
+              <dd className={styles.fileName}>{recordingFile(recording)}</dd>
+            </div>
+          </dl>
         </Card>
       )}
     </aside>

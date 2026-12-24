@@ -59,7 +59,6 @@ export const lesson = {
     copying: (name: string) => `Copying ${name}…`,
     goesOn: "You can close this: the copy goes on, and a notice tells you how it went.",
     addCopy: "Add a copy",
-    haveText: "I already have the transcript",
     linked: (name: string) => `${name} is linked.`,
     already: (name: string) => `${name} is already linked to this lesson.`,
     elsewhere: (name: string, lesson: string) => `${name} already belongs to ${lesson}. Move it to this lesson, with its transcript?`,
@@ -240,6 +239,11 @@ export const lesson = {
   },
   states: {
     onlyNotesBody: "There is no audio or transcript here, and none is needed. If you have the recording, you can add it from the lesson's menu.",
+    recordingTitle: "Recording now",
+    recordingBody: "When it ends, you can transcribe it and create the notes from here.",
+    recordingWaits: "The microphone went away: reconnect it. MyNotes keeps trying.",
+    aheadTitle: "This lesson hasn't taken place yet",
+    aheadBody: "If you already have its audio or its text, drag it here.",
     noAudioTitle: "Add its recording or its transcript",
     noAudioBody: "Drop audio, or a text if you already have one: the slides alone aren't enough for the notes. MyNotes keeps a copy; your file stays where it is.",
     transcribingTitle: "Transcribing on this computer",
@@ -258,6 +262,7 @@ export const lesson = {
     processBody: "MyNotes transcribes it on this computer, then the AI assistant writes the notes in the course Word.",
     transcribeOnly: "Transcribe only",
     transcribeNow: "Transcribe now",
+    failedTitle: "The transcription didn't work",
     problemTitle: "The transcript has to be made again",
     problemBody: "The audio is saved. Transcribe it again.",
     transcribeAgain: "Transcribe again",
@@ -300,7 +305,6 @@ export const lesson = {
     file: "File",
     /** `origin` as the engine names it (audio_sources.py): MyNotes · Importato · File esterno. */
     origin: (origin: string): string => (origin === "MyNotes" ? "Recorder" : origin === "Importato" ? "Imported" : "Added by hand"),
-    noRecording: "No recording yet.",
   },
   generate: {
     title: (lessons: string, course: string) => `Notes for ${lessons} · ${course}`,

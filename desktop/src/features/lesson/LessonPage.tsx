@@ -1,4 +1,4 @@
-import { AudioLines, CircleAlert, CircleDashed, Clock, EyeOff, FilePen, FileText, LibraryBig } from "lucide-react";
+import { AudioLines, CircleAlert, CircleDashed, Clock, EyeOff, FilePen, FileText, LibraryBig, Mic } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 
 import { useNow } from "../../app/useNow";
@@ -443,14 +443,28 @@ function MainState({ lesson, transcriptRef, transcript, position, onSeek, starti
       return null; // AbsentAudio, where the player would be, says it all.
     case "lostAudio":
       return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
-    case "noAudio":
+    case "recording":
+      return (
+        <Card as="section" aria-label={s.recordingTitle} className={styles.stateCard}>
+          <span className={styles.stateIcon} aria-hidden="true">
+            <Icon icon={Mic} size={20} />
+          </span>
+          <div className={styles.stateText}>
+            <p className={styles.stateTitle}>{s.recordingTitle}</p>
+            <p className={styles.muted}>{lesson.chips.recording?.status === "MIC_WAITING" ? s.recordingWaits : s.recordingBody}</p>
+          </div>
+        </Card>
+      );
+    case "noAudio": {
       if (lesson.setAside === "cancelled") return null;
+      const ahead = lesson.chips.recording?.status === "SCHEDULED";
       return (
         <>
           {lesson.failed && <FailedRecording key={lesson.failed.id} attempt={lesson.failed} />}
-          <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />
+          <LinkRecording lesson={lesson} title={ahead ? s.aheadTitle : s.noAudioTitle} body={ahead ? s.aheadBody : s.noAudioBody} />
         </>
       );
+    }
     case "transcribing": {
       const { transcription: queued, transcriptionJob: job } = lesson;
       if (!job && queued && queued.status !== "RUNNING") return <Queued status={queued.status} position={queued.queue_position ?? null} queue={queue} />;
@@ -533,14 +547,15 @@ function MainState({ lesson, transcriptRef, transcript, position, onSeek, starti
       if (needsAnotherFile(lesson.trouble)) return <LinkRecording lesson={lesson} title={s.problemTitle} body={why ?? s.noAudioBody} />;
       // Not usable yet: the engine would refuse it.
       const waiting = !problem && lesson.trouble !== null;
+      const title = !problem ? s.notTranscribedTitle : why ? s.failedTitle : s.problemTitle;
       return (
-        <Card as="section" aria-label={problem ? s.problemTitle : s.notTranscribedTitle} className={styles.chooseCard}>
+        <Card as="section" aria-label={title} className={styles.chooseCard}>
           <div className={styles.removedHead}>
             <span className={problem ? styles.stateIconWarning : styles.stateIcon} aria-hidden="true">
               <Icon icon={problem ? CircleAlert : AudioLines} size={20} />
             </span>
             <div className={styles.stateText}>
-              <p className={styles.stateTitle}>{problem ? s.problemTitle : s.notTranscribedTitle}</p>
+              <p className={styles.stateTitle}>{title}</p>
               <p className={styles.muted}>{why ?? (problem ? s.problemBody : onProcess ? s.processBody : s.notTranscribedBody)}</p>
             </div>
           </div>

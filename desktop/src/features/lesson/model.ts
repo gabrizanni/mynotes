@@ -22,10 +22,11 @@ export interface Chip {
  * What the main column shows (UX-SPEC §3 Lesson detail › States).
  * - `removed`: hidden in the registry; the engine refuses every change but restoring it.
  * - `inCloud`: its audio is known, but only a placeholder of the file is on this computer.
- * - `lostAudio`: its audio is known, but the file is not where MyNotes saved it.
+ * - `lostAudio`: its audio is known, but the file is not where MyNotes saved it;
+ * - `recording`: its first recording is under way, or waits for the microphone.
  */
 /** `onlyNotes`: written from a text file, or found in an existing Word: it needs no audio and no transcript. */
-export type LessonState = "removed" | "onlyNotes" | "noAudio" | "inCloud" | "lostAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
+export type LessonState = "removed" | "onlyNotes" | "recording" | "noAudio" | "inCloud" | "lostAudio" | "chooseSource" | "transcribing" | "notTranscribed" | "transcriptProblem" | "ready";
 
 /**
  * Why the engine writes no notes for this lesson, whatever it has (lesson_registry.assert_generation_allowed):
@@ -102,6 +103,7 @@ export interface LessonInput {
 
 const TRANSCRIPTION_ACTIVE = new Set(["QUEUED", "RUNNING", "CANCELLING", "WAITING"]);
 const TRANSCRIPTION_PROBLEM = new Set(["FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"]);
+const LIVE = new Set(["RECORDING", "MIC_WAITING"]);
 const NOTES_RUNNING = new Set(["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"]);
 
 export function courseNameOf(code: string | null, input: Pick<LessonInput, "config" | "dashboard">): string {
@@ -223,12 +225,11 @@ interface ChipInput {
 function lessonChips({ lesson, recordings, transcription, notes, input }: ChipInput): LessonChips {
   if (hasOnlyNotes(notes, lesson, recordings)) {
     const status = noAudioStatus(lesson, input);
-    return { recording: status === "RECORDING" || status === "MIC_WAITING" ? { kind: "recording", status } : null, transcript: null, notes: notes.chip };
+    return { recording: LIVE.has(status) ? { kind: "recording", status } : null, transcript: null, notes: notes.chip };
   }
   const audio = recordings.some(isLocal);
-  const recording: Chip = audio
-    ? { kind: "recording", status: "COMPLETED" }
-    : { kind: "recording", status: lesson.recording_ids.length > 0 && !lesson.not_recorded ? "PARTIAL" : noAudioStatus(lesson, input) };
+  // Recorded, wherever the file is now: the page says when it has to be downloaded or found.
+  const recording: Chip = { kind: "recording", status: audio || (lesson.recording_ids.length > 0 && !lesson.not_recorded) ? "COMPLETED" : noAudioStatus(lesson, input) };
   const transcribed = isTranscribed(lesson, recordings);
   // A lesson with a transcript took place, whatever the day of its file says, and one not recorded missed nothing.
   if ((transcribed && recording.status === "SCHEDULED") || (["MISSED", "FAILED", "INTERRUPTED"].includes(recording.status) && !needsAudio(lesson, recordings))) recording.status = "NONE";
@@ -375,7 +376,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   // Its audio may still be only where the student took it from.
   else if (transcriptionJob?.kind === "lesson") state = "transcribing";
   else if (hasOnlyNotes(notes, lesson, recordings)) state = "onlyNotes";
-  else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : lostAudio ? "lostAudio" : "noAudio";
+  else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : lostAudio ? "lostAudio" : LIVE.has(noAudioStatus(lesson, input)) ? "recording" : "noAudio";
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
   else if (usable.length > 1 && !usable.some((recording) => recording.source_selected)) state = "chooseSource";
@@ -427,7 +428,9 @@ const JUST_STOPPED = new Set(["INTERRUPTED", "JOB_INTERRUPTED", "ENGINE_TIMEOUT"
 
 /** `lesson.process` can take this lesson from its audio to the course Word: all it lacks is a transcript that nothing prevents. */
 export function canProcess(lesson: LessonDetail): boolean {
-  const open = lesson.state === "notTranscribed" ? lesson.trouble === null : lesson.state === "transcriptProblem" && JUST_STOPPED.has(lesson.trouble?.code ?? lesson.transcription?.status ?? "");
+  // The queue may have forgotten the attempt, or remember an earlier one that went well.
+  const ended = lesson.trouble ? [lesson.trouble.code] : [lesson.transcription?.status, lesson.recording?.transcription_status];
+  const open = lesson.state === "notTranscribed" ? lesson.trouble === null : lesson.state === "transcriptProblem" && ended.some((code) => JUST_STOPPED.has(code ?? ""));
   if (!open || !lesson.lectureId || (lesson.number ?? 0) > LAST_NUMBER || lesson.sharedNumber || lesson.notesBlock || lesson.setAside || lesson.leftOut) return false;
   // With its notes in the Word the engine has nothing to hear the audio for.
   return !lesson.notes.inWord && lesson.notes.undone === null;
