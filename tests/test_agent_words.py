@@ -87,6 +87,16 @@ def test_a_notice_before_the_events_of_agy_does_not_stop_it(tmp_path):
     assert [answer['status'] for answer in answers] == ['SUCCESS']
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='a POSIX pipe')
+def test_an_agent_that_ends_without_listening_still_says_why(tmp_path):
+    from mynotes.agy_parts import run_session
+    said = 'You are not logged in. Please sign in.'
+    with pytest.raises(providers.ProviderError) as stopped:  # More than a pipe holds: the write ends when the agent does.
+        run_session(['/bin/sh', '-c', f'echo "{said}" >&2; exit 1'], 'Write ' * 100_000, lambda _answer: None, cwd=str(tmp_path),
+                    env=dict(os.environ), total_seconds=20)
+    assert cause(providers.failure_type(stopped.value.stderr.decode())(said)) == 'sign_in_needed'  # As `simple_notes` reads it.
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='Windows gives the agent an empty input already')
 def test_an_agent_that_asks_something_reads_an_empty_input(tmp_path):
     """The input of MyNotes can be the channel of the app: an agent must neither wait on it nor read from it."""
