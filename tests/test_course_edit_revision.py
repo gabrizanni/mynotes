@@ -35,7 +35,7 @@ def test_a_stale_course_save_is_refused_and_the_first_edit_survives(clients):
     assert saved["exitCode"] == 0 and saved["data"]["status"] == "SAVED" and saved["data"]["code"] == COURSE
 
     refused = second.request("course.edit", {"code": COURSE, "course": course_b, "expectedRevision": revision_b})["error"]
-    assert refused["code"] == -32001 and refused["message"].startswith("COURSE_CONFLICT: ")
+    assert refused["code"] == -32001 and refused["data"]["code"] == "COURSE_CONFLICT"
     stored, current = read(second)
     assert stored["name"] == "Renamed by the first client" and stored["assessment"] != "Oral exam"
     assert current == saved["data"]["revision"] != revision_b
@@ -100,7 +100,7 @@ def test_only_changes_to_the_same_course_conflict(workspace, tmp_path, capsys):
 def test_a_wrong_or_empty_revision_saves_nothing(workspace, tmp_path, capsys, stale):
     before = workspace.configuration_path.read_bytes()
     exit_code, output = edit(workspace, tmp_path, capsys, "QNT9", {"name": "Lost"}, "--expected-revision", stale)
-    assert exit_code != 0 and "COURSE_CONFLICT" in output
+    assert exit_code != 0 and "altra finestra" in output
     assert workspace.configuration_path.read_bytes() == before
 
 
@@ -112,7 +112,7 @@ def test_the_revisions_are_never_stored(workspace, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("other,revised,refused", [
-    ("QNT9", True, "COURSE_CONFLICT"), ("OPS7", True, None), ("OPS7", False, "CONFIGURATION_CONFLICT")],
+    ("QNT9", True, "altra finestra"), ("OPS7", True, None), ("OPS7", False, "altra finestra")],
     ids=["same course", "another course", "no revision"])
 def test_a_save_that_lands_after_the_settings_were_read(workspace, tmp_path, capsys, monkeypatch, other, revised, refused):
     """The other client saves between this command's read and its own save, so only a check under the lock sees it."""

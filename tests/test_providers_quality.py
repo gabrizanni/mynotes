@@ -230,7 +230,7 @@ def test_codex_adapter_uses_structured_read_only_cli_and_logs_attempt(tmp_path, 
         final = Path(command[command.index("--output-last-message") + 1])
         atomic_json_write(final, valid_notes())
         return subprocess.CompletedProcess(command, 0, '{"type":"turn.completed","usage":{"total_tokens":42}}\n', "")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", fake_run)
+    monkeypatch.setattr("mynotes.providers.run_leashed", fake_run)
     response = CodexAdapter().generate(request)
     assert "--sandbox" in captured and captured[captured.index("--sandbox") + 1] == "read-only"
     assert "--output-schema" in captured and 'model_reasoning_effort="medium"' in captured
@@ -598,7 +598,7 @@ def test_simultaneous_same_lesson_generation_never_starts_second_paid_call(tmp_p
     source_pack(workspace)
     class ReentrantProvider(CandidateProvider):
         def generate(self, request):
-            with pytest.raises(WorkflowError, match='already running'):
+            with pytest.raises(WorkflowError, match='già un lavoro in corso'):
                 generate_candidate(workspace, 'OPS7-L01', provider_adapter=self)
             return super().generate(request)
     adapter = ReentrantProvider()

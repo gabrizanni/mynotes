@@ -36,6 +36,9 @@ def answer(prompt, mode):
     words = settings.get('style', {}).get('lesson_instructions', '')
     value = {'lessons': [lesson(lecture, [turns[min(n, len(turns) - 1)]], slides if n == 0 else [], words=words + ' ' if words else '',
                                 times=400 if mode == 'huge' else 1) for n, lecture in enumerate(lessons)], 'slides_not_explained': []}
+    if mode in {'one topic', 'one topic of the first'}:  # Every topic listed, one written, and it ends as if it had finished.
+        for row in value['lessons'][:None if mode == 'one topic' else 1]:
+            notes = row['notes']; notes['blocks'] = [{'kind': 'overview', 'items': [f'Topic {n}' for n in range(1, 11)]}, *notes['blocks'][1:3]]
     if mode == 'other lesson':
         for n, row in enumerate(value['lessons']):
             row['lecture_id'] = f'OTHER-L{n + 50}'

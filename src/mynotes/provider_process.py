@@ -1,10 +1,12 @@
-"""Owned Windows provider processes and bounded reads from anonymous pipes."""
+"""Agent processes that end with MyNotes, and bounded reads from anonymous pipes."""
 from __future__ import annotations
 
 import errno
 import os
 import queue
 import selectors
+import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -65,6 +67,69 @@ def popen_detached(command: list[str], *, popen: Callable[..., subprocess.Popen]
     if WINDOWS:
         return popen_breakaway(command, creation_flags(console=False, suspended=False), popen=popen, **options)[0]
     return popen(command, start_new_session=True, **options)
+
+
+# Windows closes the agent's job object when MyNotes dies, kill -9 included. Elsewhere a tiny shell in the agent's
+# own process group waits on a pipe that only MyNotes holds: a line means "finished", the end of the pipe means that
+# MyNotes is gone, and the shell stops its group. `kill 0` names no process ID, so a reused one is never hit.
+_LEASH = ('( ( trap "" HUP INT TERM; read -r line </dev/fd/$0 && exit; kill -TERM 0; sleep 2; kill -KILL 0 ) & ) '
+          '</dev/null >/dev/null 2>&1; exec "$@"')
+
+
+def popen_leashed(command: list[str], **options) -> subprocess.Popen:
+    """Start an agent in its own process group (POSIX) that cannot outlive this process. Pair with `release`."""
+    environment = options.get("env")
+    if not shutil.which(command[0], path=(os.environ if environment is None else environment).get("PATH")):
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), command[0])
+    reading, writing = os.pipe()
+    try:
+        process = subprocess.Popen(["/bin/sh", "-c", _LEASH, str(reading), *command], start_new_session=True,
+                                   pass_fds=(reading,), **options)
+    except BaseException:
+        os.close(writing)
+        raise
+    finally:
+        os.close(reading)
+    process.args, process.leash = command, writing
+    return process
+
+
+def release(process: subprocess.Popen | None) -> None:
+    """The agent has ended, or was stopped: nothing is left to watch."""
+    leash = getattr(process, "leash", None)
+    if leash is None:
+        return
+    process.leash = None
+    try:
+        os.write(leash, b"\n")
+    except OSError:
+        pass
+    os.close(leash)
+
+
+def run_leashed(command: list[str], *, timeout: float | None, input: str | None = None, **options) -> subprocess.CompletedProcess[str]:
+    """`subprocess.run` for a program that may start others: whatever stops the wait stops them all, in a few seconds."""
+    if input is not None:
+        options["stdin"] = subprocess.PIPE
+    with popen_leashed(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options) as process:
+        try:
+            stdout, stderr = process.communicate(input, timeout=timeout)
+            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        except BaseException as error:
+            for number in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(process.pid, number)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                try:
+                    said = process.communicate(timeout=3)
+                    break
+                except subprocess.TimeoutExpired as left:  # Something out of the group still holds the pipes.
+                    said = left.output, left.stderr
+            error.output, error.stderr = (part.decode(errors="replace") if isinstance(part, bytes) else part or "" for part in said)
+            raise
+        finally:
+            release(process)
 
 
 if os.name == "nt":

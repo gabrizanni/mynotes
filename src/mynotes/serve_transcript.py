@@ -24,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, NOT_FOUND, RpcError
+from .serve_methods import INVALID_PARAMS, NOT_FOUND, RpcError, refused
 
 DEFAULT_MAX_BYTES = 2 * 1024 * 1024
 LIMIT_MAX_BYTES = 8 * 1024 * 1024
@@ -35,10 +35,10 @@ def _library(workspace: str) -> dict[str, Any]:
     """The `library.list` view: recordings, lessons and transcripts, as the app sees them."""
     from .transcription_queue import library_view
     from .workspace import Workspace
-    ws = Workspace.from_value(workspace)
-    if not ws.is_initialized():
-        raise RpcError(COMMAND_FAILED, "Initialize MyNotes first")
-    return library_view(ws)
+    try:
+        return library_view(Workspace.from_value(workspace).require())
+    except ValueError as error:
+        raise refused(error) from error
 
 
 def _runs(workspace: str) -> Path:
@@ -156,7 +156,7 @@ def transcript(workspace: str, params: dict) -> dict[str, Any]:
             raise RpcError(INVALID_PARAMS, "recordingId is too long")
         paths = recording_candidates(_library(workspace), recording_id)
         if paths is None:
-            raise RpcError(NOT_FOUND, "Recording not found", {"recordingId": recording_id})
+            raise RpcError(NOT_FOUND, "Questa registrazione non c’è più: aggiorna l’elenco.", {"recordingId": recording_id})
         subject = {"recordingId": recording_id}
     else:
         lecture, code, number = _lecture(params["lectureId"])
@@ -171,4 +171,4 @@ def transcript(workspace: str, params: dict) -> dict[str, Any]:
             return read_text(path, limit)
         except OSError:
             continue  # Moved or unreadable since the library listed it: try the next record.
-    raise RpcError(NOT_FOUND, "No transcript yet", subject)
+    raise RpcError(NOT_FOUND, "Questa lezione non ha ancora una trascrizione.", subject)

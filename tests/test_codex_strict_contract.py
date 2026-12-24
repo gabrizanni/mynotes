@@ -40,7 +40,7 @@ def test_codex_adapter_passes_strict_schema_and_normalizes_result(tmp_path, monk
         assert set(schema['properties']['blocks']['items']['required']) == set(schema['properties']['blocks']['items']['properties'])
         Path(command[command.index('--output-last-message') + 1]).write_text(json.dumps({'formula': None, 'blocks': [{'kind': 'paragraph', 'text': 'Concept.', 'answer': None, 'evidence_ids': ['T001']}]}))
         return subprocess.CompletedProcess(command, 0, '{"type":"turn.completed"}\n', '')
-    monkeypatch.setattr('mynotes.providers.subprocess.run', run)
+    monkeypatch.setattr('mynotes.providers.run_leashed', run)
     request = ProviderRequest('OPS-L01', {'name': 'Ops'}, {}, RequestedModel('codex', '', '', 'standard'), run_dir=tmp_path)
     notes = CodexAdapter().generate(request).notes
     assert notes['formula'] is None

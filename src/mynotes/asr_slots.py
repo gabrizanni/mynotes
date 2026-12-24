@@ -24,7 +24,7 @@ def admission(workspace):
         try:
             file_lock.flock(legacy, file_lock.LOCK_SH | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise ASRBusyError("BUSY: a legacy transcription is running", _active(workspace)) from error
+            raise ASRBusyError("BUSY: Un’altra trascrizione è in corso: questa parte appena finisce.", _active(workspace)) from error
         with (root / ".asr-admission.lock").open("a+") as gate:
             file_lock.flock(gate, file_lock.LOCK_EX)
             try:
@@ -48,7 +48,7 @@ def admission(workspace):
             for handle in free:
                 handle.close()
         if slot is None:
-            raise ASRBusyError("BUSY: all configured transcription slots are occupied", _active(workspace))
+            raise ASRBusyError("BUSY: Altre trascrizioni sono in corso: questa parte appena ne finisce una.", _active(workspace))
         yield
     finally:
         if slot is not None:

@@ -5,12 +5,15 @@ One case is one row. Everything goes through the methods of `mynotes serve` (see
 import json
 import os
 import shutil
+import sqlite3
 import textwrap
 from pathlib import Path
 
 import pytest
+from docx import Document
 
-from mynotes import transcription_queue as queue
+from mynotes import providers, transcription_queue as queue
+from mynotes.transcript_text import decode
 from student_helpers import Student, plain, section, words
 
 
@@ -394,6 +397,101 @@ def test_the_plan_names_the_slides_it_would_read(student, transcript):
         assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
 
 
+# --- The number in the name of a file is a hint, the lesson the student chose is not ------------------
+
+def collection(student):
+    """{lesson: (title, texts, audios)} of everything the student sees."""
+    view = student.library()
+    names = {row['id']: Path(row['path']).name for row in view['transcripts']}
+    audio = {row['id']: row.get('original_name') or Path(row['path']).name for row in view['recordings']}
+    return {(row['course'], row['number'], row['title']): (sorted(names[key] for key in row['transcript_ids']), sorted(audio[key] for key in row['recording_ids']))
+            for row in view['lessons'] if not row['hidden']}
+
+
+def furnish(student, course, number, state, kind):
+    title = f'Lezione numero {number}'
+    if state != 'missing':
+        new = {'action': 'create', 'patch': {'course': course, 'number': number, 'title': title}}
+        seen = student.call('library.editLesson', edit={**new, 'preview': True}).data
+        assert student.call('library.editLesson', edit={**new, 'new_id': seen['new_id'], 'token': seen['token']}).status == 'OK'
+    if state in ('a text', 'text and audio'):
+        assert student.call('library.importTranscript', path=str(student.text(f'primo {number}.txt', 'TEXTONE')), course=course, lesson=number).status == 'OK'
+    if state == 'text and audio':
+        student.import_audio(student.audio(f'aula {number}.wav', number + 10), course, number)
+
+
+@pytest.mark.parametrize('kind', ['text', 'text, replace', 'audio', 'audio already in the collection'])
+@pytest.mark.parametrize('chosen', ['missing', 'empty', 'text and audio'], ids=lambda value: f'chosen lesson {value}')
+@pytest.mark.parametrize('name,named', [*(('Lezione 1', state) for state in ('missing', 'empty', 'a text', 'text and audio')),
+                                        ('Lezione 3', 'text and audio'), ('Appunti', 'text and audio')])
+def test_only_the_file_that_was_given_moves(student, name, named, chosen, kind):
+    course = student.course()
+    furnish(student, course, 1, named, kind)
+    furnish(student, course, 3, chosen, kind)
+    furnish(student, course, 8, 'text and audio', kind)
+    before = collection(student)
+    if 'text' in kind:
+        path, options = student.text(f'{name}.txt', 'TEXTTWO'), {'replace': True} if 'replace' in kind else {}
+        reply = student.call('library.importTranscript', path=str(path), course=course, lesson=3, **options)
+    elif kind == 'audio':
+        path = student.audio(f'{name}.wav', 5)
+        reply = student.call('library.importAudio', items=[{'path': str(path), 'course': course, 'lesson': 3}])
+    else:
+        path = student.audio(f'{name}.wav', 5)
+        identifier = student.import_audio(path)
+        reply = student.call('library.associateAudio', recordingId=identifier, course=course, lesson=3)
+    assert not reply.error, reply.error
+    expected = dict(before)
+    if kind == 'text' and 'text' in chosen:
+        assert reply.status == 'CONFLICT'
+    else:
+        key = (course, 3, name if chosen == 'missing' else 'Lezione numero 3')
+        texts, audios = expected.get(key, ([], []))
+        expected[key] = (sorted([*texts, path.name]), audios) if 'text' in kind else (texts, sorted([*audios, path.name]))
+    assert collection(student) == expected
+    assert student.call('library.verify').code == 0 and collection(student) == expected
+
+
+@pytest.mark.parametrize('named', ['missing', 'empty', 'a text'])
+def test_a_text_without_a_chosen_number_never_enters_a_lesson_that_has_one(student, named):
+    course = student.course()
+    furnish(student, course, 1, named, 'text')
+    before = collection(student)
+    reply = student.call('library.importTranscript', path=str(student.text('Lezione 1.txt', 'TEXTTWO')), course=course)
+    assert reply.status == 'OK' and plain(reply.message)
+    after = collection(student)
+    if named == 'a text':
+        assert after == {**before, (course, None, 'Lezione 1'): (['Lezione 1.txt'], [])} and 'da associare' in reply.message
+    else:
+        assert after == {(course, 1, 'Lezione 1' if named == 'missing' else 'Lezione numero 1'): (['Lezione 1.txt'], [])}
+        assert 'nella lezione 1' in reply.message and reply.data['lecture_id'] == f'{course}-L01'
+        again = student.call('library.importTranscript', path=str(student.downloads / 'Lezione 1.txt'), course=course)
+        assert again.data['duplicate'] and collection(student) == after
+
+
+@pytest.mark.parametrize('chosen', ['missing', 'empty', 'text and audio'])
+def test_an_audio_given_to_another_lesson_leaves_the_text_of_its_own(student, chosen):
+    course = student.course()
+    furnish(student, course, 1, 'text and audio', 'audio')
+    furnish(student, course, 3, chosen, 'audio')
+    before = collection(student)
+    audio = next(row['id'] for row in student.library()['recordings'] if row['original_name'] == 'aula 1.wav')
+    assert not student.call('library.associateAudio', recordingId=audio, course=course, lesson=3).error
+    title = 'Lezione numero 3' if chosen != 'missing' else 'Lezione numero 1'
+    texts, audios = before.get((course, 3, title), ([], []))
+    assert collection(student) == {**before, (course, 1, 'Lezione numero 1'): (['primo 1.txt'], []), (course, 3, title): (texts, sorted([*audios, 'aula 1.wav']))}
+
+
+def test_an_empty_text_in_a_lesson_does_not_refuse_the_good_one(student):
+    course = student.course()
+    furnish(student, course, 3, 'a text', 'text')
+    Path(student.library()['transcripts'][0]['path']).write_text('')
+    path = str(student.text('Giusto.txt', 'TEXTTWO'))
+    assert student.call('library.importTranscript', path=path, course=course, lesson=3).status == 'CONFLICT'
+    assert student.call('library.importTranscript', path=path, course=course, lesson=3, replace=True).status == 'OK'
+    assert 'TEXTTWO' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
 # --- The audio goes away after its transcription ------------------------------------------------------
 
 def left_by_an_older_version(student):
@@ -507,7 +605,7 @@ def replaced(student, course):
 
 def corrected(student, course):
     copy = next(Path(row['path']) for row in student.library()['transcripts'] if row['lecture_id'] == f'{course}-L03')
-    copy.write_text(copy.read_text() + ' TEXTNEW')
+    copy.write_text(decode(copy.read_bytes()) + ' TEXTNEW')
 
 
 def nothing(student, course):
@@ -546,7 +644,113 @@ def test_the_plan_says_what_the_run_does_with_a_lesson_that_has_notes(student, h
         assert reply.data['already_in_word'] == ([] if again else [f'{course}-L03']), step
         assert {row['name']: row['change'] for item in reply.data['rewritten'] for row in item['files']} == again, step
         assert all(plain(item['reason']) and all(f'«{name}»' in item['reason'] for name in again) for item in reply.data['rewritten'])
+        row = row_of(student, course)  # The list of lessons has the same judgement, in the same words.
+        judged = {item['reason'] for item in reply.data['rewritten']} if step == 'plan' else set()
+        assert ({row['notes_outdated']['reason']} if row['notes_outdated'] else set()) == judged and not row['notes_to_check'], step
         assert len(student.writer.requests) - paid == (step == 'run' and bool(files)), step
+
+
+def row_of(student, course):
+    return student.lesson(course, 3)
+
+
+def edited(**edit):
+    def gesture(student, course, copy):
+        row = row_of(student, course)
+        reply = student.call('library.editLesson', edit={'id': row['id'], **{key: row['transcript_ids'][0] if value == 'its text' else value for key, value in edit.items()}})
+        assert not reply.error, reply.error
+    return gesture
+
+
+def then(*gestures):
+    def all_of_them(student, course, copy):
+        for gesture in gestures: gesture(student, course, copy)
+    return all_of_them
+
+
+def patched(*patches):
+    def gesture(student, course, copy):
+        identifier = row_of(student, course)['id']
+        for patch in patches:
+            assert student.edit_lesson(identifier, **patch).status == 'OK'
+        if row_of(student, course)['revision_required']:
+            CONFIRM(student, course, copy)
+    return gesture
+
+
+def moved_text(name):
+    def gesture(student, course, copy):
+        (copy.parent / name).parent.mkdir(exist_ok=True)
+        copy.rename(copy.parent / name)
+    return gesture
+
+
+CONFIRM = edited(action='review-sources', transcript='its text')
+GESTURES = {
+    'title': patched({'title': 'La scorta di sicurezza'}), 'date': patched({'date': '2026-10-05T08:30:00+00:00'}),
+    'another number and back': patched({'number': 9}, {'number': 3}), 'another course and back': patched({'course': 'DIRITTOPRIVA'}, {'course': 'GESTIONEOPER'}),
+    'source confirmed again': CONFIRM, 'text chosen again': edited(action='prefer-transcript', transcript='its text'),
+    'cancelled and not': then(edited(action='cancelled'), edited(action='uncancelled')),
+    'removed and restored': lambda student, course, copy: [student.call('library.editLesson', edit={'action': action, 'id': identifier})
+                                                          for identifier in [row_of(student, course)['id']] for action in ('hide', 'restore')],
+    'list of its files': edited(action='inventory'),
+    'marked as not recorded and back': lambda student, course, copy: [
+        patched({'date': '2026-10-05T08:30:00+00:00'})(student, course, copy),
+        *[student.call('library.editLesson', edit={'action': action, 'id': row_of(student, course)['id']}) for action in ('not-recorded', 'recorded')]],
+    'text renamed in the app': lambda student, course, copy: student.call('library.renameTranscript', transcript=row_of(student, course)['transcript_ids'][0], name='Scorta'),
+    'text renamed in the Finder': moved_text('Scorta.txt'), 'text moved into a folder': moved_text('Primo mese/Lezione.txt'),
+    'text renamed, then links verified': then(moved_text('Scorta.txt'), lambda student, *_: student.call('library.verify')),
+    'text saved again by another program': lambda student, course, copy: copy.write_bytes(b'\xef\xbb\xbf' + copy.read_text().replace(' ', '\r\n', 3).encode() + b'\r\n'),
+    'text saved again and renamed': then(lambda student, course, copy: copy.write_text(copy.read_text() + '\n', encoding='utf-16'), moved_text('Scorta.txt')),
+    'dates of the file': lambda student, course, copy: os.utime(copy, (1_600_000_000, 1_600_000_000)),
+    'an audio nobody transcribed': lambda student, course, copy: student.import_audio(student.audio('Altro.wav', 9), course, 3),
+    'the same text given again': lambda student, course, copy: student.call('library.importTranscript', path=str(student.downloads / 'Testo.txt'), course=course, lesson=3),
+}
+
+
+@pytest.mark.parametrize('heard', [False, True], ids=['a text file', 'a recording'])
+def test_deleting_a_file_of_a_finished_lesson_costs_nothing(student, heard):
+    course = student.course()
+    if heard:
+        student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    else:
+        student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    student.notes(course, 3)
+    for path in student.call('library.editLesson', edit={'action': 'inventory', 'id': row_of(student, course)['id']}).data['files']:
+        if '/runs/' in path: continue  # The engine's own records are not files of the student.
+        identifier = row_of(student, course)['id']
+        assert not student.call('library.editLesson', edit={'action': 'delete-file', 'id': identifier, 'path': path}).error
+        Path(path).unlink()
+        assert not student.call('library.editLesson', edit={'action': 'trash-completed', 'id': identifier, 'completed': [path]}).error
+        assert student.call('notes.plan', course=course, lessons='3').data['already_in_word'] == [f'{course}-L03']
+        assert student.notes(course, 3).code == 0 and len(student.writer.requests) == 1
+        assert row_of(student, course)['notes_outdated'] is None
+
+
+@pytest.mark.parametrize('heard', [False, True], ids=['a text file', 'a recording'])
+@pytest.mark.parametrize('gesture', GESTURES.values(), ids=GESTURES)
+def test_a_gesture_that_leaves_the_words_alone_never_costs_a_request(student, gesture, heard):
+    course, other = student.course(), student.course('Diritto privato')
+    assert (course, other) == ('GESTIONEOPER', 'DIRITTOPRIVA')
+    text = student.text('Testo.txt', 'TEXTONE')
+    if heard:
+        student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    else:
+        student.call('library.importTranscript', path=str(text), course=course, lesson=3)
+    slides()(student, course)
+    notebook((3, 'NOTEONE'))(student, course)
+    word = section(student.notes(course, 3).word, f'{course}-L03')
+    copy, = [Path(row['path']) for row in student.library()['transcripts']]
+    gesture(student, course, copy)
+    plan = student.call('notes.plan', course=course, lessons='3')
+    if heard and row_of(student, course)['revision_required']:  # A recording and another text: the student chooses, nothing is paid.
+        assert plan.data['lessons_needing_preparation'][0]['code'] == 'AMBIGUOUS_TRANSCRIPT' and gesture is GESTURES['the same text given again']
+        return
+    assert plan.data['already_in_word'] == [f'{course}-L03'] and not plan.data['rewritten']
+    done = student.notes(course, 3)
+    assert done.code == 0 and len(student.writer.requests) == 1 and section(done.word, f'{course}-L03') == word
+    corrected(student, course)  # And a correction made after any of them is still seen.
+    assert student.call('notes.plan', course=course, lessons='3').data['rewritten'][0]['code'] == 'sources_changed'
 
 
 def deck(*pages, name='Lezione 3.pptx', marked=False, author='Docente'):
@@ -631,6 +835,423 @@ def test_slides_saved_again_do_not_write_a_finished_lesson_with_the_missing_one(
     deck(ONE, marked=True)(student.folder(course, 'materials'))
     student.notes(course, 3, 4)
     assert [request.batch_context['lessons'] for request in student.writer.requests] == [[f'{course}-L03'], [f'{course}-L04']]
+
+
+def test_a_lesson_whose_text_was_swapped_says_that_its_notes_are_of_another(student):
+    economics, statistics = student.course('Economia'), student.course('Statistica')
+    student.call('library.importTranscript', path=str(student.text('Economia.txt', 'TEXTONE')), course=statistics, lesson=1)
+    student.notes(statistics, 1)
+    wrong = student.lesson(statistics, 1)
+    student.edit_lesson(wrong['id'], course=economics, number=1)
+    edited_row = student.lesson(economics, 1)
+    student.call('library.editLesson', edit={'action': 'review-sources', 'id': edited_row['id'], 'transcript': edited_row['transcript_ids'][0]})
+    student.call('library.importTranscript', path=str(student.text('Statistica.txt', 'TEXTTWO')), course=statistics, lesson=1, replace=True)
+    student.call('library.verify')
+    row = student.lesson(statistics, 1)
+    assert row['in_course_word'] and plain(row['notes_outdated']['reason']) and '«Statistica.txt»' in row['notes_outdated']['reason']
+    done = student.notes(statistics, 1)
+    assert 'TEXTTWO' in section(done.word, f'{statistics}-L01') and 'TEXTONE' not in section(done.word, f'{statistics}-L01')
+    assert student.lesson(statistics, 1)['notes_outdated'] is None
+
+
+def test_a_lesson_whose_text_went_away_says_where_it_is(student):
+    course = student.course()
+    for number, word in ((1, 'TEXTONE'), (2, 'TEXTTWO')):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', word)), course=course, lesson=number)
+    student.notes(course, 1)
+    first, second = student.lesson(course, 1), student.lesson(course, 2)
+    assert not student.call('library.editLesson', edit={'action': 'move-transcript', 'id': first['id'], 'transcript': first['transcript_ids'][0], 'target': second['id']}).error
+    reason = student.lesson(course, 1)['notes_outdated']['reason']
+    assert plain(reason) and f'della lezione 2 di {course}' in reason
+
+
+def test_the_list_opens_no_slides_and_says_what_it_does_not_know(student, monkeypatch):
+    from mynotes import notes_sources
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    deck(ONE)(student.folder(course, 'materials'))
+    student.notes(course, 3)
+    for change, outdated in ((deck(ONE, marked=True), False), (deck(TWO), True)):
+        change(student.folder(course, 'materials'))
+        with monkeypatch.context() as patch:
+            patch.setattr(notes_sources, '_same_slides', lambda *_: pytest.fail('The list opened the slides'))
+            row = row_of(student, course)
+            assert row['notes_to_check'] and row['notes_outdated'] is None
+        plan = student.call('notes.plan', course=course, lessons='3').data
+        row = row_of(student, course)
+        assert not row['notes_to_check'] and bool(row['notes_outdated']) == outdated == bool(plan['rewritten'])
+
+
+def while_writing(student, monkeypatch, gesture):
+    """The student does something while the agent is writing."""
+    write = student.writer.run
+    def run(*args, **options):
+        answer = write(*args, **options)
+        gesture()
+        return answer
+    monkeypatch.setattr(providers, '_run_structured_worker', run)
+
+
+@pytest.mark.parametrize('what', ['transcript', 'slides', 'notebook'])
+def test_a_correction_made_while_the_agent_writes_does_not_waste_the_answer(student, monkeypatch, what):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    deck(ONE)(student.folder(course, 'materials'))
+    notebook((3, 'NOTEONE'))(student, course)
+    text = Path(student.library()['transcripts'][0]['path'])
+    change = {'transcript': lambda: text.write_text(text.read_text() + ' TEXTNEW'), 'slides': lambda: deck(TWO)(student.folder(course, 'materials')),
+              'notebook': lambda: notebook((3, 'NOTETWO'))(student, course)}[what]
+    with monkeypatch.context() as patch:
+        while_writing(student, patch, change)
+        done = student.notes(course, 3)
+    assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and len(student.writer.requests) == 1
+    plan = student.call('notes.plan', course=course, lessons='3').data
+    row = row_of(student, course)
+    assert plain(row['notes_outdated']['reason']) and row['notes_outdated']['reason'] == plan['rewritten'][0]['reason']
+    assert ('tua correzione' in row['notes_outdated']['reason']) == (what == 'transcript')
+    student.notes(course, 3)
+    assert len(student.writer.requests) == 2 and row_of(student, course)['notes_outdated'] is None
+
+
+def test_notes_whose_text_went_to_another_lesson_while_the_agent_wrote_stay_out_of_the_word(student, monkeypatch):
+    from mynotes import lesson_registry
+    course = student.course()
+    for number, word in ((1, 'TEXTONE'), (2, 'TEXTTWO')):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', word)), course=course, lesson=number)
+    first, second = student.lesson(course, 1), student.lesson(course, 2)
+    move = lambda source, target: lesson_registry.action(student.workspace, {'action': 'move-transcript', 'id': source['id'],
+                                                                             'transcript': first['transcript_ids'][0], 'target': target['id']})
+    monkeypatch.setattr(lesson_registry, '_idle', lambda *_, **__: None)
+    with monkeypatch.context() as patch:
+        while_writing(student, patch, lambda: move(first, second))
+        stopped = student.notes(course, 1)
+    stop = stopped.data['stop']
+    assert plain(stop['message']) and f'della lezione 2 di {course}' in stop['message'] and (stop['code'], stop['cost']) == ('text_elsewhere', 'free')
+    assert not student.lesson(course, 1)['in_course_word']
+    move(second, first)
+    assert 'TEXTONE' in section(student.notes(course, 1).word, f'{course}-L01') and len(student.writer.requests) == 1
+
+
+# --- A lesson changes number, before or after its notes -----------------------------------------
+
+MOVES = {
+    # case: (lessons written before, {old number: new one}, lessons asked after)
+    'never written': ((), {3: 7}, (7,)), 'never written, swapped': ((), {3: 4, 4: 3}, (3, 4)), 'never written, shifted': ((), {3: 4, 4: 5}, (4, 5)),
+    'written': ((3,), {3: 7}, (7,)), 'written, swapped': ((3, 4), {3: 4, 4: 3}, (3, 4)), 'written, shifted': ((3, 4), {3: 4, 4: 5}, (4, 5)),
+    'one written, swapped': ((3,), {3: 4, 4: 3}, (3, 4)), 'one written, shifted': ((4,), {3: 4, 4: 5}, (4, 5)),
+}
+
+
+def two_texts(student):
+    course = student.course()
+    for number in (3, 4):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{number}X')), course=course, lesson=number)
+    return course
+
+
+def move_numbers(student, course, numbers):
+    changes = [{'id': student.lesson(course, old)['id'], 'before': old, 'number': new} for old, new in numbers.items()]
+    token = student.call('library.editLesson', edit={'action': 'renumber', 'changes': changes, 'preview': True}).data['token']
+    assert not student.call('library.editLesson', edit={'action': 'renumber', 'changes': changes, 'token': token}).error
+
+
+def confirm(student, course, number):
+    row = student.lesson(course, number)
+    return student.call('library.editLesson', edit={'action': 'review-sources', 'id': row['id'], 'transcript': row['transcript_ids'][0]})
+
+
+@pytest.mark.parametrize('written,numbers,asked', MOVES.values(), ids=MOVES)
+def test_a_lesson_that_changes_number_has_its_own_notes_there(student, written, numbers, asked):
+    course = two_texts(student)
+    if written:
+        student.notes(course, *written)
+    paid = len(student.writer.requests)
+    move_numbers(student, course, numbers)
+    for old, new in numbers.items():
+        row = student.lesson(course, new)
+        assert row['revision_required'] == (old in written)  # Nothing to confirm where nothing was written.
+        assert row['in_course_word'] == (old in written)
+    for old, new in numbers.items():
+        if old in written:
+            refused = student.call('notes.plan', course=course, lessons=str(new))
+            assert refused.detail.get('code') == 'LESSON_NEEDS_REVIEW' and plain(refused.error) and f'Prima era la {old}' in refused.error
+            confirm(student, course, new)
+    lessons = ','.join(map(str, asked))
+    plan = student.call('notes.plan', course=course, lessons=lessons).data
+    assert all(plain(row['reason']) for row in plan['rewritten']) and not plan['already_in_word']
+    done = student.notes(course, *asked)
+    assert done.code == 0 and len(student.writer.requests) == paid + 1
+    for old, new in numbers.items():
+        assert f'TEXT{old}X' in section(done.word, f'{course}-L{new:02d}')
+        assert words(done.word).count(f'TEXT{old}X') == 1  # Not under the old number too.
+        row = student.lesson(course, new)
+        assert row['in_course_word'] and row['notes_outdated'] is None
+    assert student.call('notes.plan', course=course, lessons=lessons).data['already_in_word'] == [f'{course}-L{new:02d}' for new in asked]
+
+
+def test_the_section_of_the_old_number_stays_when_the_student_wrote_in_it(student):
+    course = two_texts(student)
+    word = student.notes(course, 3).word
+    document = Document(word)
+    next(p for p in document.paragraphs if 'TEXT3X' in p.text).add_run(' MIOTESTO')
+    document.save(word)
+    move_numbers(student, course, {3: 7})
+    confirm(student, course, 7)
+    done = student.notes(course, 7)
+    assert 'MIOTESTO' in section(done.word, f'{course}-L03') and 'TEXT3X' in section(done.word, f'{course}-L07')
+    said = [row['reason'] for row in done.data['warnings'] if row['code'] == 'old_number_kept']
+    assert len(said) == 1 and plain(said[0]) and 'lezione 3' in said[0]
+
+
+def test_an_undo_after_a_new_number_costs_nothing(student):
+    course = two_texts(student)
+    student.notes(course, 3)
+    move_numbers(student, course, {3: 7})
+    confirm(student, course, 7)
+    word = student.notes(course, 7).word
+    assert not student.call('notes.undo', course=course).error
+    assert 'TEXT3X' in section(word, f'{course}-L03') and f'{course}-L07' not in words(word)
+    student.notes(course, 7)
+    assert 'TEXT3X' in section(word, f'{course}-L07') and len(student.writer.requests) == 2
+
+
+def test_a_lesson_moved_to_another_course_leaves_the_other_word_alone(student):
+    course, other = two_texts(student), student.course('Diritto privato')
+    before = student.notes(course, 3).word
+    kept = before.read_bytes()
+    student.edit_lesson(student.lesson(course, 3)['id'], course=other)
+    confirm(student, other, 3)
+    reason, = [row['reason'] for row in student.call('notes.plan', course=other, lessons='3').data['rewritten']]
+    assert plain(reason) and course in reason and 'toglila tu' in reason
+    done = student.notes(other, 3)
+    assert 'TEXT3X' in section(done.word, f'{other}-L03') and before.read_bytes() == kept
+
+
+@pytest.mark.parametrize('gesture,code', [('hide', 'LESSON_REMOVED'), ('move', 'LESSON_RENUMBERED')])
+def test_a_refused_lesson_says_why_and_the_apps_get_a_code(student, gesture, code):
+    course = two_texts(student)
+    student.notes(course, 3)
+    if gesture == 'hide':
+        student.call('library.editLesson', edit={'action': 'hide', 'id': student.lesson(course, 3)['id']})
+    else:
+        move_numbers(student, course, {3: 7})
+    refused = student.call('notes.plan', course=course, lessons='3')
+    assert refused.detail.get('code') == code and plain(refused.error)
+
+
+# --- A lesson in several pieces -----------------------------------------------------------------
+
+def left_out(reply):
+    return [row['reason'] for row in reply.data['warnings'] if row['code'] == 'part_left_out']
+
+
+def halves(student, course):
+    return [student.import_audio(student.audio(f'{name} parte.wav', seconds), course, 2) for name, seconds in (('Prima', 4), ('Seconda', 5))]
+
+
+def join(student, course, **more):
+    return student.call('library.editLesson', edit={'action': 'join-transcripts', 'id': student.lesson(course, 2)['id'], **more})
+
+
+@pytest.mark.parametrize('first_alone', [False, True], ids=['both recordings at once', 'the second one after the notes'])
+def test_a_lesson_recorded_in_two_parts_becomes_one_lesson(student, first_alone):
+    course = student.course()
+    if first_alone:
+        first = student.import_audio(student.audio('Prima parte.wav', 4), course, 2)
+        student.transcribe(first)
+        student.notes(course, 2)
+        second = student.import_audio(student.audio('Seconda parte.wav', 5), course, 2)
+        said, = left_out(student.call('notes.plan', course=course, lessons='2'))
+        assert plain(said) and '«Seconda parte»' in said and 'trascrivilo' in said
+    else:
+        first, second = halves(student, course)
+        plan = student.call('notes.plan', course=course, lessons='2').data['lessons_needing_preparation'][0]
+        assert plan['code'] == 'MISSING_TRANSCRIPT' and '«Prima parte», «Seconda parte»' in plan['reason']
+        student.transcribe(first)
+    assert student.transcribe(second).status == 'COMPLETED'
+    paid = len(student.writer.requests)
+    stopped = student.notes(course, 2)
+    assert stopped.data['lessons_needing_preparation'][0]['reason'] == 'AMBIGUOUS_TRANSCRIPT'
+    assert 'unisci' in stopped.message and len(student.writer.requests) == paid
+    done = join(student, course)
+    assert done.data['parts'] == ['Prima parte', 'Seconda parte'] and plain(done.data['message'])
+    assert len(student.lesson(course, 2)['transcript_ids']) == 3  # The parts stay.
+    done = student.notes(course, 2)
+    assert all(word in section(done.word, f'{course}-L02') for word in ('VOICE4', 'VOICE5'))
+    assert not left_out(done) and len(student.writer.requests) == paid + 1
+    assert student.call('notes.plan', course=course, lessons='2').data['already_in_word'] == [f'{course}-L02']
+
+
+def test_an_audio_chosen_among_two_can_be_reconsidered(student):
+    course = student.course()
+    first, second = halves(student, course)
+    student.call('library.preferAudio', recordingId=first)
+    student.transcribe(first)
+    done = student.notes(course, 2)
+    assert '«Seconda parte»' in left_out(done)[0] and 'riammettilo' in left_out(done)[0]  # Half a lesson is never silent.
+    student.call('library.excludeAudio', recordingId=second)
+    assert not left_out(student.notes(course, 2)) and len(student.writer.requests) == 1
+    student.call('library.restoreAudio', recordingId=second)
+    assert student.transcribe(second).status == 'COMPLETED' and not join(student, course).error
+    assert 'VOICE5' in section(student.notes(course, 2).word, f'{course}-L02')
+
+
+def test_notes_written_in_one_step_can_get_their_other_part(student):
+    course = student.course()
+    first = student.import_audio(student.audio('Prima parte.wav', 4), course, 2)
+    done = student.process(course, 2, audio=student.audio('Seconda parte.wav', 5))
+    assert any(row['code'] == 'part_left_out' for row in done.data['notes']['warnings'])
+    student.transcribe(first)
+    assert join(student, course).data['parts'] == ['Prima parte', 'Seconda parte']
+    text = section(student.notes(course, 2).word, f'{course}-L02')
+    assert 'VOICE4' in text and 'VOICE5' in text
+
+
+def test_a_text_continues_the_one_of_the_lesson(student):
+    course = student.course()
+    give = lambda name, word, **more: student.call('library.importTranscript', path=str(student.text(name, word)), course=course, lesson=2, **more)
+    give('Parte 1.txt', 'TEXTONE')
+    asked = give('Parte 2.txt', 'TEXTTWO')
+    assert asked.status == 'CONFLICT' and 'come seguito' in asked.message
+    joined = Path(give('Parte 2.txt', 'TEXTTWO', join=True).data['transcript']['path'])
+    joined.write_text(joined.read_text().replace('TEXTTWO', 'TEXTTWO TEXTMINE'))  # The student corrects the joined text.
+    last = give('Parte 10.txt', 'TEXTTEN', join=True)
+    assert last.data['parts'] == ['Parte 1', 'Parte 2', 'Parte 10']
+    text = Path(last.data['transcript']['path']).read_text()
+    assert [text.index(word) for word in ('TEXTONE', 'TEXTTWO TEXTMINE', 'TEXTTEN')] == sorted(text.index(word) for word in ('TEXTONE', 'TEXTTWO TEXTMINE', 'TEXTTEN'))
+    assert student.notes(course, 2).code == 0 and len(student.writer.requests) == 1
+
+
+def test_parts_are_joined_in_the_order_the_student_gives(student):
+    course = student.course()
+    for name, word in (('A.txt', 'TEXTONE'), ('B.txt', 'TEXTTWO')):
+        student.call('library.importTranscript', path=str(student.text(name, word)), course=course, lesson=2, replace=True)
+    ids = {row['title']: row['id'] for row in student.library()['transcripts']}
+    assert join(student, course, transcripts=[ids['B'], ids['A']]).data['parts'] == ['B', 'A']
+    corrected_part = next(Path(row['path']) for row in student.library()['transcripts'] if row['title'] == 'A')
+    corrected_part.write_text(corrected_part.read_text() + ' TEXTNEW')
+    said, = [row['reason'] for row in student.call('notes.plan', course=course, lessons='2').data['warnings'] if row['code'] == 'part_corrected']
+    assert plain(said) and '«A»' in said
+    for wrong in ([ids['A']], [ids['A'], ids['A']], [ids['A'], 'no such text']):
+        assert plain(join(student, course, transcripts=wrong).error)
+
+
+@pytest.mark.parametrize('same', [True, False])
+def test_two_copies_of_a_text_are_one_text(student, same):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=2)
+    text = Path(student.library()['transcripts'][0]['path'])
+    text.with_name('Lezione 2.txt').write_text(text.read_text().replace(' ', '\n', 2) if same else 'Altra cosa TEXTTWO')
+    student.call('library.verify')
+    assert student.lesson(course, 2)['revision_required'] != same
+    done = student.notes(course, 2)
+    assert (done.code == 0) == same and len(student.writer.requests) == int(same)
+
+
+# --- The student goes on while an audio is being transcribed ------------------------------------
+
+DURING = {
+    # case: (changes to the lesson, its number after, True when it is in the other course after)
+    'title and number': ({'title': 'La scorta', 'number': 5}, 5, False), 'course and number': ({'number': 1}, 1, True),
+    'only the course': ({}, 2, True), 'date': ({'date': '2026-10-05T08:30:00+00:00'}, 2, False),
+}
+
+
+def while_transcribing(student, monkeypatch, gesture):
+    hear = student.voice.transcribe
+    def transcribe(*args, **options):
+        heard = hear(*args, **options)
+        gesture()
+        return heard
+    monkeypatch.setattr(student.voice, 'transcribe', transcribe)
+
+
+@pytest.mark.parametrize('collection', [False, True], ids=['no collection', 'a chosen collection'])
+@pytest.mark.parametrize('changes,number,moved', DURING.values(), ids=DURING)
+def test_a_lesson_edited_during_its_transcription_gets_its_text(student, monkeypatch, collection, changes, number, moved):
+    if collection:
+        student.call('library.folder', path=str(student.root / 'Raccolta'))
+    course, other = student.course(), student.course('Diritto privato')
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course, 2)
+    after, replies = other if moved else course, []
+    while_transcribing(student, monkeypatch, lambda: replies.append(student.edit_lesson(student.lesson(course, 2)['id'], course=after, **changes)))
+    assert not student.transcribe(recording).error and [reply.error for reply in replies] == ['']
+    assert [row['transcription_status'] for row in student.library()['recordings']] == ['COMPLETED']
+    text, = student.library()['transcripts']
+    assert text['lecture_id'] == f'{after}-L{number:02d}' and not student.lesson(after, number)['revision_required']
+    assert 'VOICE4' in section(student.notes(after, number).word, f'{after}-L{number:02d}') and student.voice.calls == 1
+
+
+def test_only_moving_the_audio_waits_and_says_why(student, monkeypatch):
+    course = student.course()
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course, 2)
+    said = []
+    while_transcribing(student, monkeypatch, lambda: said.extend([
+        student.call('library.editLesson', edit={'action': 'move-audio', 'recording': recording, 'target': None}).error,
+        student.call('library.excludeAudio', recordingId=recording).error]))
+    assert not student.transcribe(recording).error
+    assert len(said) == 2 and all(plain(row) and 'aspetta che finisca' in row and 'Titolo, corso e numero' in row for row in said)
+
+
+@pytest.mark.parametrize('field,value', [('timezone', 'Roma'), ('timezone', '../Rome'), ('timezone', 5), ('date', 'domani'), ('date', '2026-12-01'),
+                                         ('end', 'più tardi'), ('title', ''), ('title', 5), ('number', 0), ('number', 'tre'), ('course', 'NESSUNO')])
+def test_a_wrong_field_is_explained_and_changes_nothing(student, field, value):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=2)
+    before = student.lesson(course, 2)
+    assert plain(student.edit_lesson(before['id'], **{field: value}).error)
+    assert student.lesson(course, 2) == before
+
+
+# --- Slides that say nothing, or that two lessons share ------------------------------------------
+
+def pictures(folder):
+    """A slide with words, one with only a picture and an empty one."""
+    from io import BytesIO
+    from PIL import Image
+    from pptx import Presentation
+    deck, image = Presentation(), BytesIO()
+    first = deck.slides.add_slide(deck.slide_layouts[1])
+    first.shapes.title.text, first.placeholders[1].text = 'Scorta di sicurezza', 'SLIDEONE'
+    Image.new('RGB', (60, 40), 'red').save(image, 'PNG')
+    deck.slides.add_slide(deck.slide_layouts[6]).shapes.add_picture(image, 0, 0, 4000000)
+    deck.slides.add_slide(deck.slide_layouts[6])
+    deck.save(folder / 'Lezione 3.pptx')
+
+
+def with_blank_page(folder):
+    path = folder / 'Lezione 3.pdf'
+    write_pdf(path, 'La scorta di sicurezza SLIDEONE', 'QQQQ', 'Il lotto economico SLIDETWO')
+    path.write_bytes(path.read_bytes().replace(b'(QQQQ) Tj', b'(    ) Tj'))
+
+
+@pytest.mark.parametrize('write,unseen', [(pictures, True), (with_blank_page, False)], ids=['a picture and an empty slide', 'an empty page'])
+def test_a_slide_without_words_never_stops_the_lesson(student, monkeypatch, write, unseen):
+    from mynotes import extraction
+    def no_office(*_): raise extraction.ExtractionError('LibreOffice is not installed')
+    monkeypatch.setattr(extraction, '_render_pptx_as_pdf', no_office)
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    write(student.folder(course, 'materials'))
+    done = student.notes(course, 3)
+    text = section(done.word, f'{course}-L03')
+    assert done.code == 0 and 'TEXTONE' in text and 'SLIDEONE' in text
+    said = [row['reason'] for row in done.data['warnings'] if row['code'] == 'slide_not_seen']
+    assert len(said) == unseen and all(plain(row) and 'Lezione 3.pptx p. 2' in row and 'LibreOffice' in row for row in said)
+
+
+def test_two_lessons_with_the_same_slides_are_both_written(student):
+    course = two_texts(student)
+    folder = student.folder(course, 'materials')
+    deck(ONE)(folder)
+    student.notes(course, 3)
+    shutil.copy(folder / 'Lezione 3.pptx', folder / 'Lezione 4.pptx')
+    with sqlite3.connect(student.workspace.database_path) as db:  # Lesson 3 was prepared again and not written since.
+        db.execute("UPDATE candidate_runs SET status='CANDIDATE_READY'")
+    done = student.notes(course, 4)
+    assert done.code == 0 and 'TEXT4X' in section(done.word, f'{course}-L04')
+    said, = [row['reason'] for row in done.data['warnings'] if row['code'] == 'earlier_lesson_unread']
+    assert plain(said) and 'lezione 3' in said and f'{course}-L03' not in said
 
 
 def test_writing_again_on_request_reads_the_files_of_today(student):

@@ -10,12 +10,12 @@ import sys
 from threading import Lock, RLock
 import time
 
-from . import progressive_wire as wire
+from . import progressive_wire as wire, providers
 from .progressive_review import digest, review_unit, review_task, apply_review, review_schema, merge_visual_updates, packets, replacement_blocks
 from .providers import (ProviderError, ProviderCancelledError, joint_writing, ProviderResponse, ProviderRequest, RequestedModel,
     _agy_schema, _context, _decode_agy, _normalize_transport_notes, _prompt,
     _save_attempt, _stage_agy_context, _stage_agy_writer, agy_writer_environment,
-    provider_executable, provider_override_flags, agy_writer_limits)
+    provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
 from .execution import AttemptStart, prevent_idle_sleep
 
@@ -71,7 +71,7 @@ def stage_images(request):
 
 def command(request, schema, log):
     from .provider_limits import validate_command_size
-    executable = provider_executable('agy')
+    executable = providers.provider_executable('agy')
     if not executable: raise ProviderError('Agy executable unavailable; no model call started')
     schema = _agy_schema(schema if joint_writing(request) else wire.native_schema(schema))
     args = [executable,'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',

@@ -43,6 +43,8 @@ MAX_FEED_BYTES = 10 * 1024 * 1024
 class CaptureError(ValueError):
     """A capture operation could not be safely completed."""
 
+    in_plain_words = "Questa modifica alle registrazioni o al calendario non è riuscita, e non ho cambiato nulla. Aggiorna la pagina e riprova."
+
 
 def read_json(path: Path, default: Any = None) -> Any:
     if not path.exists():
@@ -60,7 +62,7 @@ def timestamp(value: str | datetime, timezone: str | None = None) -> datetime:
         zone = ZoneInfo(timezone)
         first, second = result.replace(tzinfo=zone, fold=0), result.replace(tzinfo=zone, fold=1)
         if first.utcoffset() != second.utcoffset():
-            raise CaptureError("Ambiguous or nonexistent local time; provide an explicit UTC offset")
+            raise CaptureError("Questo orario non esiste, o esiste due volte, per il cambio dell’ora: spostalo di un’ora.")
         result = first
     return result.astimezone(UTC)
 
@@ -82,9 +84,7 @@ def service_home() -> Path:
 
 class CaptureStore:
     def __init__(self, workspace: Workspace):
-        if not workspace.is_initialized():
-            raise CaptureError("Initialize the MyNotes workspace before configuring Capture")
-        self.workspace = workspace
+        self.workspace = workspace.require()
         self.config_path = workspace.config_dir / "capture.json"
         self.directory = workspace.state_dir / "capture"
         self.schedule_path = self.directory / "schedule.json"
@@ -149,27 +149,27 @@ def normalize_event(raw: dict, courses: set[str], source_id: str = "static") -> 
             raise CaptureError("An independent recording needs a valid recordingID")
         course, number = raw.get("courseCode"), raw.get("lessonNumber")
         if course is not None and (course not in courses or not re.fullmatch(r"[A-Z0-9]+", str(course))):
-            raise CaptureError("Unknown course")
+            raise CaptureError("Questo corso non c’è più: scegline un altro dall’elenco.")
         if number is not None and (type(number) is not int or not 1 <= number <= 999):
-            raise CaptureError("Invalid lesson number")
+            raise CaptureError("Il numero della lezione deve essere da 1 a 999.")
         title = raw.get("title")
         if not isinstance(title, str) or not title.strip() or len(title) > 8192 or any(ord(c) < 32 for c in title):
-            raise CaptureError("Recording title must contain 1–8192 printable characters")
+            raise CaptureError("Dai un titolo alla registrazione, su una riga.")
     else:
         course, number = str(raw.get("courseCode", "")).upper(), raw.get("lessonNumber")
         if course not in courses or not re.fullmatch(r"[A-Z0-9]+", course):
             raise CaptureError("Event must identify one configured course")
         if type(number) is not int or not 1 <= number <= 999:
-            raise CaptureError("lessonNumber must be an integer between 1 and 999")
+            raise CaptureError("Il numero della lezione deve essere da 1 a 999.")
     timezone = raw.get("timezone")
     if timezone:
         try:
             ZoneInfo(timezone)
         except KeyError as error:
-            raise CaptureError("Unknown timezone") from error
+            raise CaptureError("Questo fuso orario non è riconosciuto: sceglilo dall’elenco.") from error
     start, end = timestamp(raw["startsAt"], timezone), timestamp(raw["endsAt"], timezone)
     if end <= start or end - start > timedelta(hours=12):
-        raise CaptureError("Recording windows must last between zero and twelve hours")
+        raise CaptureError("Una registrazione può durare dodici ore al massimo, e deve finire dopo l’inizio.")
     identity = raw.get("id") or (f"recording:{raw['recordingID']}" if standalone else f"{source_id}:{course}-L{number:02d}")
     if not isinstance(identity, str) or not identity or len(identity) > 2048:
         raise CaptureError("Invalid event identifier")
@@ -238,10 +238,10 @@ def configure(store: CaptureStore, patch: dict) -> dict:
         state = capture_status(store)
         active = state["running"] is not False and (state["runtime"].get("recording", False) or state["runtime"].get("exporting", False))
         if active and "outputDirectory" in patch:
-            raise CaptureError("Stop the recording before changing its output directory")
+            raise CaptureError("Ferma la registrazione prima di cambiare la cartella in cui viene salvata.")
         for key in ("recordBeforeSeconds", "recordAfterSeconds"):
             if key in patch and (type(patch[key]) is not int or not 0 <= patch[key] <= 1800):
-                raise CaptureError("Recording margins must be integers from 0 to 1800 seconds")
+                raise CaptureError("L’anticipo e il ritardo della registrazione possono essere da 0 a 30 minuti.")
         if "refreshHours" in patch and (type(patch["refreshHours"]) not in {int, float} or not 0.25 <= patch["refreshHours"] <= 168):
             raise CaptureError("refreshHours must be between 0.25 and 168")
         if "outputDirectory" in patch:
@@ -306,10 +306,10 @@ def prepare_source(store: CaptureStore, source: dict) -> dict:
     try:
         ZoneInfo(timezone)
     except KeyError as error:
-        raise CaptureError("Unknown calendar timezone") from error
+        raise CaptureError("Il fuso orario di questo calendario non è riconosciuto: sceglilo dall’elenco.") from error
     start, end = timestamp(source["periodStart"], timezone), timestamp(source["periodEnd"], timezone)
     if not start < end or end - start > timedelta(days=550):
-        raise CaptureError("Set a teaching period of at most 550 days")
+        raise CaptureError("Scegli un periodo di lezioni di 18 mesi al massimo, con la fine dopo l’inizio.")
     mode = source.get("importMode", "mapped")
     if mode not in {"mapped", "all_timed"}:
         raise CaptureError("Unknown calendar import mode")
@@ -329,7 +329,7 @@ def prepare_source(store: CaptureStore, source: dict) -> dict:
             raise CaptureError("Every mapping needs an explicit firstLesson number")
     label = source.get("label", parsed.hostname)
     if not isinstance(label, str) or not label.strip() or len(label) > 200:
-        raise CaptureError("Calendar label must contain between 1 and 200 characters")
+        raise CaptureError("Dai al calendario un nome di 200 caratteri al massimo.")
     source = {"sourceID": str(source_id), "label": label.strip(), "url": url, "timezone": timezone,
               "periodStart": iso(start), "periodEnd": iso(end), "mappings": mappings, "importMode": mode}
     return source
@@ -365,7 +365,7 @@ def subscribe(store: CaptureStore, source: dict) -> dict:
         check_source_replacement(store, current, source, metadata["sources"].get(source_id, {}))
         sources = [s for s in config["sources"] if s["sourceID"] != source_id] + [source]
         if len(sources) > 10:
-            raise CaptureError("At most ten calendar sources are supported")
+            raise CaptureError("Puoi collegare dieci calendari al massimo: scollegane uno, poi riprova.")
         if current and current != source:
             metadata["sources"].pop(source_id, None)
             atomic_json_write(path, metadata)
@@ -489,10 +489,10 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
 
     calendar = icalendar.Calendar.from_ical(data)
     if calendar.name != "VCALENDAR":
-        raise CaptureError("Response is not a calendar")
+        raise CaptureError("A questo indirizzo non c’è un calendario: copia il link di sottoscrizione iCal.")
     # Reject malformed components instead of silently removing scheduled lectures.
     if any(component.errors for component in calendar.walk()):
-        raise CaptureError("Calendar contains malformed properties")
+        raise CaptureError("Questo calendario ha dati che non si leggono: scaricalo di nuovo, oppure copia il link di sottoscrizione iCal.")
     start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
     from .capture_calendar import prepare_event_timezones
     for component in calendar.walk("VEVENT"):
@@ -515,10 +515,10 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
         dtstart = component.decoded("DTSTART")
         dtend = component.decoded("DTEND", None)
         if not isinstance(dtstart, datetime) or not isinstance(dtend, datetime):
-            raise CaptureError("Selected lectures need start/end times; all-day events are unsupported")
+            raise CaptureError("Gli eventi che durano tutto il giorno non si possono registrare: scegli lezioni con un’ora di inizio e di fine.")
         uid = str(component.get("UID", ""))
         if not uid:
-            raise CaptureError("Selected events need stable UID values")
+            raise CaptureError("Gli eventi di questo calendario non si distinguono l’uno dall’altro: usa il link di sottoscrizione iCal.")
         original = component.decoded("RECURRENCE-ID", dtstart)
         occurrence = iso(timestamp(original, source["timezone"])) if str(component.get("UID", "")) in recurring_uids else "single"
         identity = source["sourceID"] + ":" + uid + ":" + occurrence
@@ -570,7 +570,7 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
         config = store.config()
         events = store.source_events()
         if source_id is not None and not any(s["sourceID"] == source_id for s in config["sources"]):
-            raise CaptureError("Calendar source not found")
+            raise CaptureError("Questo calendario non è più collegato: aggiorna la pagina.")
         path = store.directory / "sync.json"
         metadata = read_json(path, {"sources": {}})
         course_details = store.workspace.configuration_store().load()["courses"]
@@ -670,7 +670,7 @@ def request(store: CaptureStore, action: str, payload: dict | None = None, *, wa
         if answer:
             return answer
         time.sleep(0.1)
-    return {"status": "PENDING", "requestID": request_id, "message": "No app acknowledgement yet; the action is not confirmed"}
+    return {"status": "PENDING", "requestID": request_id, "message": "Il registratore non ha ancora risposto: la richiesta è partita, ma non è confermata."}
 
 
 def app_path() -> Path:
@@ -682,7 +682,7 @@ def app_path() -> Path:
     for candidate in candidates:
         if (candidate / "Contents/MacOS/MyNotesCapture").is_file():
             return candidate.absolute()
-    raise CaptureError("MyNotes Capture.app is not installed; build or install the release package")
+    raise CaptureError("Il registratore di MyNotes non è installato: apri le Impostazioni e installalo, poi riprova.")
 
 
 def capture_executable() -> Path:
@@ -723,8 +723,9 @@ def require_own_recorder(store: CaptureStore, owner: str | None) -> None:
     if owner is None or is_workspace_of(store, owner) or not Workspace(Path(owner)).is_initialized():
         return
     quoted = f'"{owner}"' if os.name == "nt" else shlex.quote(owner)
-    raise CaptureError(f"The recorder on this computer belongs to another workspace: {owner}. Nothing was changed. "
-                       f"Disable it there first: mynotes capture disable --workspace {quoted}")
+    raise CaptureError(f"Il registratore di questo computer è già di un’altra cartella di lavoro di MyNotes: «{owner}». "
+                       "Apri quella e disattiva la registrazione automatica, poi attivala qui. Non ho cambiato nulla."
+                       ) from RuntimeError(f"mynotes capture disable --workspace {quoted}")
 
 
 @contextmanager
@@ -754,7 +755,7 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
         return enable_linux_capture(store, enabled)
     import plistlib
     if sys.platform != "darwin":
-        raise CaptureError("The recording app requires macOS or Windows 11")
+        raise CaptureError("La registrazione automatica non è disponibile su questo computer. Puoi sempre importare un audio registrato altrove.")
     root = store.workspace.root
     active_path = runtime_home() / "active.json"
     plist_path = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
@@ -781,7 +782,7 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
             return {"status": "DISABLED"}
         app = app_path()
         if not store.config_path.exists() or not store.schedule_path.exists():
-            raise CaptureError("Configure Capture and import or synchronize a calendar first")
+            raise CaptureError("Prima collega un calendario oppure aggiungi una lezione, poi attiva la registrazione automatica.")
         log_dir = runtime_home() / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         for name in ("capture.out.log", "capture.err.log"):
@@ -801,7 +802,7 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
     completed = subprocess.run(["launchctl", "bootstrap", domain, str(plist_path)], capture_output=True, text=True)
     if completed.returncode:
         _save_enabled(store, was_enabled)
-        raise CaptureError("LaunchAgent bootstrap failed: " + completed.stderr.strip())
+        raise CaptureError("Il Mac non ha avviato il registratore. Riprova; se succede di nuovo, riavvia il Mac. Motivo: " + completed.stderr.strip())
     atomic_json_write(active_path, {"workspace": str(root)})
     return {"status": "ENABLED", "audioReadinessVerified": False}
 
@@ -873,14 +874,14 @@ def run_cli(arguments) -> int:
     elif action == "source":
         source = next((s for s in store.config()["sources"] if s["sourceID"] == arguments.source), None)
         if source is None:
-            raise CaptureError("Calendar source not found")
+            raise CaptureError("Questo calendario non è più collegato: aggiorna la pagina.")
         output = {"status": "SOURCE", "source": source}
     elif action == "subscribe":
         output = subscribe(store, read_json(Path(arguments.file)))
     elif action == "set-import-mode":
         source = next((s for s in store.config()["sources"] if s["sourceID"] == arguments.source), None)
         if source is None:
-            raise CaptureError("Calendar source not found")
+            raise CaptureError("Questo calendario non è più collegato: aggiorna la pagina.")
         output = subscribe(store, {**source, "importMode": arguments.mode})
     elif action == "schedule":
         output = store.schedule()

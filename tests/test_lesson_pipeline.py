@@ -114,9 +114,9 @@ def test_unfinished_notes_and_missing_sources_exit_2(ops, monkeypatch):
 
 def test_unknown_course_or_lesson_is_a_plain_failure(ops, capsys):
     assert main(["lesson", "process", "XYZ-L01", "--workspace", str(ops.root)]) == 2
-    assert capsys.readouterr().out == "mynotes: Course not found: XYZ\n"
+    assert capsys.readouterr().out.startswith("mynotes: Non trovo il corso «XYZ»")
     assert main(["lesson", "process", "OPS-1", "--workspace", str(ops.root)]) == 2
-    assert capsys.readouterr().out.startswith("mynotes: Identificativo lezione non valido")
+    assert capsys.readouterr().out.startswith("mynotes: Questa lezione non si riconosce")
 
 
 def test_explicit_audio_listed_by_the_library_is_bound_to_the_lesson(ws, monkeypatch):

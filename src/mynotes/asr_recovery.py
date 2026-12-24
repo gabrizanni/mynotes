@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import re
 
+from .refusals import said
 from .utils import atomic_json_write, file_sha256
 
 POLICY_VERSION = 3
@@ -389,7 +390,7 @@ def review_message(error):
         'EMPTY_REPAIR': 'Il secondo motore non ha restituito testo utilizzabile nel passaggio dubbio.',
         'UNRESOLVED_REPAIR': 'Restano problemi dopo l’unico passaggio automatico di riparazione.',
     }
-    return messages[code] + ' Audio e diagnosi sono conservati; nessuna trascrizione finale è stata pubblicata.' if code in messages else str(error)
+    return messages[code] + ' Audio e diagnosi sono conservati; nessuna trascrizione finale è stata pubblicata.' if code in messages else said(error)
 
 
 

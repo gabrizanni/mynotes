@@ -234,7 +234,7 @@ def test_style_edit_rejects_invalid_values_without_changing_config(tmp_path) -> 
     bad.write_text('{"question_count":7}', encoding="utf-8")
     assert main(["style", "edit", "--workspace", str(workspace.root), "--file", str(bad)]) == 2
     assert file_sha256(workspace.configuration_path) == original
-    with pytest.raises(ConfigurationError, match="Course not found"):
+    with pytest.raises(ConfigurationError, match="Non trovo il corso"):
         effective_style(workspace.configuration_store().load(), "MISSING")
 
 

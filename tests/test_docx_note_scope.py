@@ -83,7 +83,7 @@ def test_duplicate_target_lesson_in_notebook_still_rejected(tmp_path):
     document.add_paragraph("Second occurrence")
     document.save(notes)
     original = file_sha256(notes)
-    with pytest.raises(ExtractionError, match="More than one heading"):
+    with pytest.raises(ExtractionError, match="due titoli per la lezione 1"):
         extract_docx(notes, lesson_number=1)
     assert file_sha256(notes) == original
 

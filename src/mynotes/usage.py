@@ -272,7 +272,7 @@ def last_success(workspace: Workspace, provider: str | None) -> str | None:
 def batch_usage(workspace: Workspace, batch_id: str) -> dict[str, Any]:
     """Count shared immutable attempts once across all versions of one batch."""
     if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", batch_id):
-        raise ValueError("Use a batch ID returned by generate-batch")
+        raise ValueError("Questo lavoro non è più nell’elenco: aggiorna la pagina. Gli appunti già nel Word sono al loro posto.")
     root = workspace.runs_dir / "_batches" / batch_id
     warnings, records, conflicts = [], {}, set()
     for path in sorted(root.rglob("provider-attempts/*.json")):

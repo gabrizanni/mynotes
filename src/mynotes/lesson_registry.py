@@ -15,6 +15,7 @@ import uuid
 from zoneinfo import ZoneInfo
 
 from .recording_library import locked
+from .refusals import Refusal
 from .utils import atomic_json_write
 
 
@@ -28,7 +29,7 @@ def load(ws):
     except FileNotFoundError:
         return {'schemaVersion': 1, 'lessons': {}}
     if value.get('schemaVersion') != 1:
-        raise ValueError('Versione del registro lezioni non supportata')
+        raise ValueError('Le lezioni sono state salvate da una versione più nuova di MyNotes: aggiornalo, poi riprova.')
     return value
 
 
@@ -246,11 +247,12 @@ def project_events(ws, events):
     return events
 
 
-def _notes_lectures(rows):
+def _notes_lectures(ws, rows, published):
     """{lesson: the lecture whose notes it has}. A renumbered one has those of its old number until it is reviewed.
 
     The same notes are never given to two lessons, unless both really have that number.
     """
+    from .notes_sources import written_for
     claims = {}
     for row in rows:
         review = row.get('revision_required')
@@ -260,11 +262,23 @@ def _notes_lectures(rows):
     strongest = {}
     for lecture, weight in claims.values():
         strongest[lecture] = min(weight, strongest.get(lecture, weight))
+    for lecture in [lecture for lecture, weight in strongest.items() if weight == 0 and lecture in published and (lecture, 1) in claims.values()]:
+        # A lesson has now the number of one that waits for its review: the notes are its own only if it was written since.
+        if not written_for(ws, lecture, next(row for row in rows if claims[row['id']] == (lecture, 0))):
+            strongest[lecture] = 1
     return {identifier: lecture for identifier, (lecture, weight) in claims.items() if weight == strongest[lecture]}
+
+
+def named(row):
+    """A lesson in a sentence, after “è”: never the code of a run."""
+    if row['hidden']:
+        return 'di una lezione tolta dal corso'
+    return f'della lezione {row["number"]} di {row["course"]}' if row['course'] and row['number'] else f'della lezione «{row["title"]}», ancora senza numero'
 
 
 def listing(ws, audio=None, transcripts=None):
     from .audio_sources import policy, project, shown_title
+    from .notes_sources import outdated
     from .published_lessons import published_lessons
     from .recording_library import discover
     from .transcript_library import scan
@@ -273,7 +287,9 @@ def listing(ws, audio=None, transcripts=None):
     audio = project(ws, discover(ws)) if audio is None else audio
     present = {item['id'] for item in audio}
     rows = list(snapshot(ws, audio, transcripts, published)['lessons'].values())
-    sources, lectures = policy(ws), _notes_lectures(rows)
+    sources, lectures = policy(ws), _notes_lectures(ws, rows, published)
+    # A lesson whose number is still to be confirmed already asks for the student; its notes have the old one.
+    judged = outdated(ws, [lectures[row['id']] for row in rows if not row['revision_required'] and not row['hidden'] and lectures.get(row['id']) in published], transcripts)
     imports = sources['imports']
     @lru_cache(None)
     def restorable(code):
@@ -284,9 +300,10 @@ def listing(ws, audio=None, transcripts=None):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)
         notes = published.get(lectures.get(row['id']))
         updated, word = notes or (None, None)
+        row.update(judged.get(lectures.get(row['id']) if not row['revision_required'] else None, {'notes_outdated': None, 'notes_to_check': False}))
         row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word,
-                   can_restore_word=notes is not None and word is None and restorable(lectures[row['id']].rsplit('-L', 1)[0]),
-                   audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']))
+                   audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']),
+                   can_restore_word=notes is not None and word is None and restorable(lectures[row['id']].rsplit('-L', 1)[0]))
         # Two texts for one lesson: the apps ask which one is right, as after a new number.
         if len(lesson_texts(row, [text for text in transcripts if text['id'] in row['transcript_ids']], sources)) > 1:
             row['revision_required'] = True
@@ -328,7 +345,7 @@ def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
                 try: state = json.loads(status_file.read_text())
                 except (OSError, ValueError): continue
                 from .transcription_queue import _alive
-                if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid')):
+                if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid'), ws):
                     raise ValueError('Interrompi il lavoro attivo prima di modificare la lezione')
 
 
@@ -356,6 +373,11 @@ def release_overrides(ws):
         locked(lambda ws: _publish(ws, load(ws)))(ws)
 
 
+def _has_notes(ws, lecture):
+    from .published_lessons import published_lessons
+    return (ws.runs_dir / lecture / 'lecture_notes.candidate.json').is_file() or lecture in published_lessons(ws)
+
+
 def _revision(ws, old, row):
     before, after = lecture_key(old), lecture_key(row)
     if before == after:
@@ -370,9 +392,8 @@ def _revision(ws, old, row):
         row['revision_required'] = False
         row.pop('review_original', None)
         row.pop('review_course', None)
-    # A first number renumbers nothing: earlier notes exist only after another number, or in the folder of the new one.
-    elif (row.get('revision_required') or row['transcript_ids'] and (before or row.get('detached'))
-          or any((ws.runs_dir / key).exists() for key in (before, after) if key)):
+    # Only notes that were written can be under the wrong number: any other lesson just changes.
+    elif row.get('revision_required') or before and _has_notes(ws, before):
         row.setdefault('review_original', old['number'])
         row.setdefault('review_course', old['course'])
         row['revision_required'] = True
@@ -445,6 +466,13 @@ def resume_renames(ws, identifier):
     return {'status': 'OK', 'message': 'Rinomina completata.'}
 
 
+def _moment(value):
+    try:
+        return datetime.fromisoformat(value)
+    except (ValueError, TypeError) as error:
+        raise ValueError(f'Non capisco la data «{value}». Sceglila di nuovo dal calendario. Non ho cambiato nulla.') from error
+
+
 @locked
 def update_lesson(ws, payload):
     value = snapshot(ws)
@@ -472,7 +500,7 @@ def update_lesson(ws, payload):
     row.update(course=course, number=number)
     _refresh_title(before, row)
     if 'title' in patch:
-        title = patch['title'].strip()
+        title = patch['title'].strip() if isinstance(patch['title'], str) else ''
         if not title or len(title) > 300 or any(ord(char) < 32 for char in title):
             raise ValueError('Inserisci un titolo da 1 a 300 caratteri')
         row.update(title=title, title_override=title)
@@ -481,17 +509,20 @@ def update_lesson(ws, payload):
             row[override] = patch[field]
     if row.get('date_override'):
         row['date'] = row['date_override']
-        starts = datetime.fromisoformat(row['date'])
+        starts = _moment(row['date'])
         if starts.tzinfo is None:
-            raise ValueError('La data deve includere il fuso orario')
+            raise ValueError(f'Alla data «{row["date"]}» manca l’ora con il fuso orario. Sceglila di nuovo dal calendario. Non ho cambiato nulla.')
     if row.get('end_override'):
-        end = datetime.fromisoformat(row['end_override'])
+        end = _moment(row['end_override'])
         if end.tzinfo is None or not row['date'] or end <= datetime.fromisoformat(row['date']):
             raise ValueError('La fine deve essere successiva all’inizio')
         if row['event_ids'] and end - datetime.fromisoformat(row['date']) > timedelta(hours=12):
             raise ValueError('Una lezione del calendario può durare al massimo 12 ore')
     if row.get('timezone_override'):
-        ZoneInfo(row['timezone_override'])
+        try:
+            ZoneInfo(row['timezone_override'])
+        except (ValueError, TypeError, OSError, KeyError) as error:  # ZoneInfoNotFoundError is a KeyError.
+            raise ValueError(f'Non conosco il fuso orario «{row["timezone_override"]}». Scrivilo come Europe/Rome, oppure lascia quello che c’era. Non ho cambiato nulla.') from error
     conflicts = [other for other in rows.values() if other['id'] != identifier and not other['hidden']
                  and other['course'] == course and other['number'] == number]
     mode = payload.get('conflict', 'stop')
@@ -500,7 +531,7 @@ def update_lesson(ws, payload):
         other = conflicts[0]
         if len(conflicts) != 1 or mode not in {'swap', 'merge'}:
             return {'status': 'CONFLICT', 'conflicts': conflicts, 'message': 'Numero occupato: confronta le lezioni.'}
-        _idle(ws, [other])
+        _idle(ws, [other], allow_queued=True)
         affected.append(deepcopy(other))
         if mode == 'swap':
             if before['course'] != course or before['number'] is None:
@@ -517,7 +548,8 @@ def update_lesson(ws, payload):
                 row[field] = list(dict.fromkeys(row[field] + other[field]))
                 other[field] = []
             other.update(hidden=True, merged_into=identifier)
-    _idle(ws, [before, row])
+    # The text of a recording finds its lesson when it is ready: only the file being read has to keep its name.
+    _idle(ws, [before, row], allow_queued=not payload.get('rename_paths'))
     token = _token([snapshot(ws), payload.get('patch'), mode])
     if payload.get('preview'):
         return {'status': 'OK', 'token': token, 'new_id': identifier, 'before': before, 'after': row, 'affected': affected,
@@ -556,13 +588,15 @@ def lesson_texts(row, texts, sources):
     """Which of these transcripts of one lesson the notes use: more than one means that the student has to choose.
 
     The student chooses a TXT in the lesson; choosing or excluding a recording settles it among recordings.
+    Two copies of the same words are one text.
     """
+    from .transcript_library import different
     chosen = [text for text in texts if row and row.get('preferred_transcript', '') == text.get('id')]
     if chosen or len(texts) < 2:
         return chosen or texts
     texts = [text for text in texts if text.get('recording_id') not in sources['excluded']] or texts
     heard = [text for text in texts if text.get('recording_id') in sources['preferred'].values()]
-    return heard if len(heard) == 1 and all(text.get('recording_id') for text in texts) else texts
+    return heard if len(heard) == 1 and all(text.get('recording_id') for text in texts) else different(texts)
 
 
 def source_revision(ws, lecture):
@@ -598,7 +632,7 @@ def renumber(ws, changes, *, preview=False, expected=None):
         key = (row['course'], row['number'])
         if key in claims and (row['id'] in seen or claims[key] in seen): raise ValueError(f"Lezione {row['number']} già occupata nel corso {row['course']}. Sposta gli audio nella lezione esistente oppure includila nella rinumerazione.")
         claims.setdefault(key, row['id'])
-    _idle(ws, [*originals, *[rows[key] for key in seen]])
+    _idle(ws, [*originals, *[rows[key] for key in seen]], allow_queued=True)
     token = _token([originals, result])
     if not preview:
         if expected is not None and expected != token:
@@ -637,8 +671,7 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
             'date': sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
             'not_recorded': False, 'hidden': False, 'revision_required': False, 'course': None, 'number': None,
         }
-        destination.update(hidden=False, detached=destination.get('detached') or any(map(lecture_key, sources)))
-        destination.update(course=None, number=None)
+        destination.update(hidden=False, course=None, number=None)
         rows[identifier] = destination
         if destination in sources:
             save(ws, value)
@@ -731,7 +764,7 @@ def action(ws, payload):
         row.pop('pending_trash_mode')
         save(ws, value)
         return {'status': 'OK', 'message': 'Spostamento annullato. Il file è ancora nella raccolta.'}
-    _idle(ws, [row])
+    _idle(ws, [row], allow_queued=action not in {'delete', 'delete-file'})
     if action in {'prefer-transcript', 'review-sources'}:
         transcript = payload.get('transcript')
         recording_review = action == 'review-sources' and payload.get('recording') in row['recording_ids']
@@ -874,13 +907,32 @@ def assert_generation_allowed(ws, code, number):
     lecture = f'{code}-L{number:02d}'
     taken = any(not row['hidden'] and lecture_key(row) == lecture for row in rows)
     for row in rows:
-        if row['hidden'] and taken:
-            continue  # Removed: its number belongs to another lesson now, which answers for itself.
         active = lecture_key(row) == lecture
-        historical = row['revision_required'] and 'lesson:' + lecture in row['aliases']
-        if active or historical:
-            if row['hidden'] or row['revision_required']:
-                raise ValueError('Lezione rimossa o rinumerata con risultati esistenti: verifica i collegamenti del corso prima di generare.')
+        if row['hidden']:
+            if active and not taken:  # Else its number belongs to another lesson now, which answers for itself.
+                raise Refusal('LESSON_REMOVED', f'La lezione {number} è stata tolta dal corso. Per scriverne gli appunti ripristinala '
+                              'dalle lezioni rimosse, oppure dai questo numero a un’altra lezione. Il Word non è stato toccato.')
+        elif row['revision_required'] and active:
+            old = row.get('review_original')
+            before = f' Prima era la {old}.' if old and old != number else ''
+            raise Refusal('LESSON_NEEDS_REVIEW', f'La lezione {number} è cambiata dopo gli ultimi appunti.{before} Aprila, conferma da quale '
+                          'trascrizione scrivere e chiedi di nuovo gli appunti. Il Word non è stato toccato.')
+        elif row['revision_required'] and not taken and 'lesson:' + lecture in row['aliases']:
+            now = f'la {row["number"]}' if row['course'] == code else f'la {row["number"]} di {row["course"]}'
+            raise Refusal('LESSON_RENUMBERED', f'La lezione {number} ora è {now}: aprila, conferma da quale trascrizione scrivere '
+                          'e chiedi gli appunti con il numero nuovo. Il Word non è stato toccato.')
+
+
+def former_lectures(ws, lecture):
+    """{number this lesson had: True when another lesson has it now}. Notes under a free one are only its own."""
+    rows = [row for row in load(ws)['lessons'].values() if not row['hidden']]
+    row = next((row for row in rows if lecture_key(row) == lecture), None)
+    if row is None:
+        return {}
+    taken = {lecture_key(other) for other in rows}
+    others = {alias for other in rows if other is not row for alias in other['aliases']}
+    return {alias[7:]: alias[7:] in taken for alias in row['aliases']
+            if alias.startswith('lesson:') and alias != 'lesson:' + lecture and alias not in others}
 
 
 def inspect_imports(ws, paths):
@@ -919,7 +971,9 @@ def rebind(ws, source, course, number, event_id=None, *, deleted=None):
               or next((r for r in visible if course and number and (r['course'], r['number']) == (course, number)), None))
     if target is current: return save(ws, value)
     is_audio = source in current['recording_ids']
-    alone = not set(current['recording_ids']) - {source, deleted} and (is_audio or current['transcript_ids'] == [source])
+    from .transcript_library import scan
+    texts = {t['id'] for t in scan(ws) if source in {t['id'], t.get('recording_id')}}
+    alone = not set(current['recording_ids']) - {source, deleted} and not set(current['transcript_ids']) - texts
     if not target and alone and not current['event_ids']:
         _classify(ws, current, course, number)
         save(ws, value); return
@@ -929,8 +983,6 @@ def rebind(ws, source, course, number, event_id=None, *, deleted=None):
                   'recording_ids': [], 'transcript_ids': [], 'event_ids': [event_id] if event_id else [],
                   'not_recorded': False, 'hidden': False, 'revision_required': False}
         rows[target['id']] = target
-    from .transcript_library import scan
-    texts = {t['id'] for t in scan(ws) if source in {t['id'], t.get('recording_id')}}
     _transfer(ws, value, [current], target, {source} if is_audio else set(), texts)
 
 

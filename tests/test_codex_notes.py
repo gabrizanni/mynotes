@@ -56,7 +56,7 @@ def test_joint_transport_uses_stdin_compact_schema_previews_and_requested_settin
         Path(command[command.index('--output-last-message')+1]).write_text(json.dumps(result))
         stdout = '\n'.join(json.dumps(e) for e in [dict(type='item.completed',item=dict(type='agent_message',text=json.dumps(result))),dict(type='turn.completed')])
         return subprocess.CompletedProcess(command, 0, stdout, '')
-    monkeypatch.setattr('mynotes.providers.subprocess.run', run)
+    monkeypatch.setattr('mynotes.providers.run_leashed', run)
     response = CodexAdapter().generate(req)
     record = json.loads(Path(response.attempt_path).read_text())
     assert codex_notes.certified(record,req) == response.notes
@@ -95,7 +95,7 @@ def test_launch_denial_is_saved_and_not_retried(tmp_path, monkeypatch):
     monkeypatch.setattr('mynotes.providers.provider_executable', lambda _: '/synthetic/codex')
     def run(cmd, **kwargs):
         calls.append(cmd);return subprocess.CompletedProcess(cmd,1,'','failed to initialize in-process app-server client: Operation not permitted')
-    monkeypatch.setattr('mynotes.providers.subprocess.run',run)
+    monkeypatch.setattr('mynotes.providers.run_leashed',run)
     with pytest.raises(ProviderError,match='CODEX_LAUNCH_DENIED'):CodexAdapter().generate(req)
     assert len(calls)==1
     assert any('CODEX_LAUNCH_DENIED' in json.loads(f.read_text()).get('error','') for f in req.run_dir.glob('provider-attempts/writing-*.json') if '.schema.' not in f.name)

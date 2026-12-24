@@ -117,9 +117,12 @@ class JobManager:
 
     # Lifecycle -----------------------------------------------------------
     def reattach(self) -> None:
+        """Take in the jobs of earlier servers, and those that another window started since."""
         if not self.directory.is_dir():
             return
         for path in sorted(self.directory.glob("*.json")):
+            if path.stem in self.jobs:
+                continue
             try:
                 record = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -128,7 +131,8 @@ class JobManager:
                 continue
             job = Job(self.directory, record)
             with self.lock:
-                self.jobs[job.id] = job
+                if self.jobs.setdefault(job.id, job) is not job:
+                    continue
             if job.state in FINAL:
                 job.done.set()
                 continue
@@ -163,10 +167,10 @@ class JobManager:
                 job.windows_job.close()
             raise
         record["pid"] = job.process.pid
-        job.save()
         with self.lock:
             self.jobs[identifier] = job
             self.started += 1
+        job.save()
         self.notify("job.started", {"jobId": identifier, "method": method, "params": params, "pid": job.process.pid})
         threading.Thread(target=self._monitor, args=(job,), name=f"job-{identifier}", daemon=True).start()
         return job.public()
@@ -186,6 +190,8 @@ class JobManager:
 
     # Queries -------------------------------------------------------------
     def get(self, identifier: str) -> Job:
+        if identifier not in self.jobs:
+            self.reattach()
         with self.lock:
             job = self.jobs.get(identifier)
         if job is None:
@@ -193,6 +199,7 @@ class JobManager:
         return job
 
     def list(self, *, limit: int = 50) -> list[dict]:
+        self.reattach()
         with self.lock:
             jobs = list(self.jobs.values())
         jobs.sort(key=lambda job: job.record.get("startedAt", 0), reverse=True)
@@ -362,10 +369,15 @@ class JobManager:
         stderr = self._text(job.sibling(".err"))
         with job.lock:
             record = job.record
+            try:  # It may have been cancelled from another window.
+                if json.loads(job.path.read_text(encoding="utf-8")).get("cancelRequested"):
+                    record["cancelRequested"] = True
+            except (OSError, ValueError, AttributeError):
+                pass
             record.update(finishedAt=time.time(), exitCode=code)
             if code is None or not record.get("cancelRequested") and not job.sibling(".exit").exists():
                 record["state"] = "INTERRUPTED"  # Every job writes its exit file last: this one was killed.
-                record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire."}
+                record["error"] = {"code": -32001, "message": "Il lavoro si è interrotto prima di finire: quello che era già salvato è intatto. Riprova.", "data": {"code": "JOB_INTERRUPTED"}}
             else:
                 try:
                     record["result"] = cli_result(Invocation(code, stdout, stderr))

@@ -166,7 +166,7 @@ def test_existing_result_corruption_never_silently_runs_asr_again(ws, monkeypatc
         path.write_bytes(path.read_bytes() + b'changed')
     else:
         Path(saved['normalized_audio_path']).write_bytes(b'changed')
-    with pytest.raises((ValueError, ASRError), match='integrity|integrità|match|validation'):
+    with pytest.raises((ValueError, ASRError), match='integrità|non corrisponde'):
         run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     assert engine.calls == 1
 
@@ -252,7 +252,7 @@ def test_direct_failure_and_interrupted_state_are_visible_without_queue(ws, monk
         run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     item = queue.library(ws)[0]
     assert item['transcription_status'] == 'FAILED' and item['can_transcribe']
-    assert 'model is missing' in item['warnings'][-1]['message']
+    assert item['warnings'][-1]['message'].endswith(ASRError.in_plain_words)
     state = queue.asr_directory(ws, item) / 'status.json'
     payload = json.loads(state.read_text()); payload.update(status='RUNNING', pid=99999999)
     atomic_json_write(state, payload)

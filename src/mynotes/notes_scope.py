@@ -5,26 +5,33 @@ and says what it left out, what it writes again and why: the apps show it before
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+from pathlib import Path
 
 from . import batch
 from .file_lock import held
-from .notes_outcome import answer_saved, stop
-from .published_lessons import published_lessons
-from .utils import file_sha256
+from .note_files import opens_as_word
+from .notes_outcome import WHOLE, answer_saved, stop
+from .published_lessons import published_lessons, recorded_lessons
+from .utils import file_sha256, read_state, set_aside
+from .whole_lesson import CODE, said
 from .workflow import WorkflowError
 
 AGAIN = {
-    'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word{files}: viene riscritta con quelli di adesso.',
+    'sources_changed': 'Gli appunti nel Word sono scritti prima che cambiassero i file di questa lezione{files}. Se li chiedi di nuovo vengono riscritti con quelli di adesso.',
+    'text_corrected': 'Gli appunti nel Word sono scritti prima della tua correzione a {files}. Se li chiedi di nuovo vengono riscritti con il testo di adesso.',
     'sources_unknown': 'Questa lezione è nel Word, ma MyNotes non sa da quali file è stata scritta: viene riscritta.',
+    'not_ours': 'Questa lezione è già nel Word del corso, ma MyNotes non può distinguere il suo testo dal tuo: '
+                'lì resta com’è, e la versione nuova va nel Word della singola lezione.',
     'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
 }
 
 
 def _candidate(workspace, lecture):
     try:
-        return json.loads((workspace.runs_dir / lecture / 'lecture_notes.candidate.json').read_text())
-    except (OSError, ValueError):
+        return read_state(workspace.runs_dir / lecture / 'lecture_notes.candidate.json') or {}  # Half a file is made again from the saved answer.
+    except OSError:
         return {}
 
 
@@ -51,11 +58,14 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
         return False
 
 
-def _again(lecture, code, files):
+def rewrite(workspace, lecture, code, files):
+    """Why a lesson that is in the Word is written again: the same words in the plan and in the list of lessons."""
     words = {'new': 'nuovo', 'changed': 'modificato', 'gone': 'non c’è più'}
-    names = ', '.join(f'«{row["name"]}» {words[row["change"]]}' for row in files)
-    return {'lecture_id': lecture, 'code': code, 'reason': AGAIN[code].replace('{files}', f' ({names})' if names else ''),
-            **({'files': files} if files else {})}
+    corrected = code == 'sources_changed' and files and all(row.get('role') == 'transcript' and row['change'] == 'changed' for row in files)
+    names = ', '.join(f'«{row["name"]}»' + ('' if corrected else ' ' + words[row['change']]) for row in files)
+    reason = AGAIN['text_corrected' if corrected else code].replace('{files}', names if corrected else f' ({names})' if names else '')
+    reason = reason if _ours(workspace, lecture) else AGAIN['not_ours']
+    return {'lecture_id': lecture, 'code': code, 'reason': reason, **({'files': files} if files else {})}
 
 
 def not_compared(lecture, files):
@@ -68,17 +78,94 @@ def not_compared(lecture, files):
         'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
 
 
-def scope(workspace, lectures, instructions=None, changed=None):
+def _still_there(word, lecture):
+    """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
+    if word is None or not opens_as_word(word):
+        return True
+    from .publication import PublicationError, _boundaries
+    try:
+        return _boundaries(_document(word, Path(word).stat().st_mtime_ns), lecture) is not None
+    except (PublicationError, OSError, ValueError, KeyError):
+        return True  # Unreadable or ambiguous: the update itself says so.
+
+
+@lru_cache(1)
+def _document(word, _changed):
+    from docx import Document
+    return Document(word)
+
+
+def _former_notes(workspace, lecture, published):
+    """(number under which this lesson's notes are in a Word, True when another lesson has that number now)."""
+    from .lesson_registry import former_lectures
+    from .notes_sources import now_of
+    for old, taken in reversed(former_lectures(workspace, lecture).items()):
+        if old in published and _in_word(published[old][1], old):
+            if not taken:
+                return old, False
+            try:  # The lesson that has the number now may have replaced them with its own.
+                pack = json.loads((workspace.runs_dir / old / 'source_pack.json').read_text())
+            except (OSError, ValueError):
+                continue
+            if now_of(workspace, old, pack):
+                return old, True
+    return None, False
+
+
+def renumbered(workspace, lectures, asked=()):
+    """Lessons whose notes are in a Word under the number they had before. They are written again: what an agent
+    returned, and which lesson has each slide, is recorded with the number of then."""
+    published, rows = published_lessons(workspace), []
+    for lecture in lectures:
+        old, taken = (None, False) if lecture in published else _former_notes(workspace, lecture, published)
+        if old:
+            course, number = old.rsplit('-L', 1)
+            here, number = course == lecture.rsplit('-L', 1)[0], int(number)
+            rows.append({'lecture_id': lecture, 'code': 'renumbered', 'was': old, 'reason': (
+                (f'Gli appunti di questa lezione sono nel Word come lezione {number}.' if here else
+                 f'Gli appunti di questa lezione sono nel Word di {course}, come lezione {number}.')
+                + ' Per il numero nuovo vengono riscritti, con una nuova richiesta all’agente.' + (
+                    ' La sezione nell’altro Word resta: se non ti serve più, toglila tu.' if not here else
+                    _old_section(old, asked) if taken else
+                    f' La sezione della lezione {number} esce dal Word, se non l’hai modificata a mano.'))})
+    return rows
+
+
+def _old_section(old, asked):
+    number = int(old.rsplit('-L', 1)[1])
+    return '' if old in asked else (f' Il numero {number} ora è di un’altra lezione: nel Word la sezione {number} ha ancora il testo di prima, '
+                                    f'finché non chiedi anche gli appunti della {number}.')
+
+
+def _in_word(word, lecture):
+    """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
+    if word is None or not opens_as_word(word):
+        return True
+    from .publication import PublicationError, _boundaries
+    try:
+        return _boundaries(_document(word, Path(word).stat().st_mtime_ns), lecture) is not None
+    except (PublicationError, OSError, ValueError, KeyError):
+        return True  # Unreadable or ambiguous: the update itself says so.
+
+
+@lru_cache(1)
+def _document(word, _changed):
+    from docx import Document
+    return Document(word)
+
+
+def scope(workspace, lectures, instructions=None, changed=None, asked=()):
     """The requested lessons that are done, and those that are done but will be written again, with the reason.
 
     `changed` has the files that `notes_sources` finds new, changed or gone: the saved ones do not tell.
     """
     changed = changed or {}
-    published, done, again = published_lessons(workspace), [], []
+    published, recorded, done, again = published_lessons(workspace), recorded_lessons(workspace), [], []
     for lecture in lectures:
-        if lecture in published:
+        if lecture in published and _in_word(published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
-            if not changed.get(lecture) and _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
+            if (not changed.get(lecture) and _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
+                    and (lecture in recorded or delivered(workspace, notes.get('batch_id')))):
                 done.append(lecture)
             else:
                 again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
@@ -86,7 +173,35 @@ def scope(workspace, lectures, instructions=None, changed=None):
         # Asking again for finished lessons with instructions none of them had can only mean that they must change.
         if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
             done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
-    return done, [_again(lecture, code, changed.get(lecture, [])) for lecture, code in again]
+    rows = [rewrite(workspace, lecture, code, changed.get(lecture, [])) for lecture, code in again]
+    for row in rows:
+        old, taken = _former_notes(workspace, row['lecture_id'], published)
+        if taken and old.rsplit('-L', 1)[0] == row['lecture_id'].rsplit('-L', 1)[0]:
+            row['reason'] += _old_section(old, asked or lectures)
+    return done, rows + renumbered(workspace, lectures, asked or lectures)
+
+
+def _ours(workspace, lecture):
+    """False when nothing proves what MyNotes wrote for a lesson: its text in the Word is then the student's and stays."""
+    from .course_update import own_text
+    try:
+        return own_text(workspace, lecture.rsplit('-L', 1)[0], lecture) is not None
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def kept_as_it_is(workspace, lectures):
+    """The lessons whose text in the Word will not be replaced, not even by a new writing."""
+    published = published_lessons(workspace)
+    return [{'lecture_id': lecture, 'code': 'sources_unknown', 'reason': AGAIN['not_ours']} for lecture in lectures
+            if lecture in published and _in_word(published[lecture][1], lecture) and not _ours(workspace, lecture)]
+
+
+def incomplete(workspace, lectures):
+    """The lessons whose notes stop halfway. Never asked again by itself: the student decides, and it costs a request."""
+    found = [(lecture, said(_candidate(workspace, lecture).get('notes') or {})) for lecture in lectures]
+    return [{'lecture_id': lecture, 'code': CODE, 'reason': f'{reason} {WHOLE}', 'next': 'regenerate', 'cost': 'one_request'}
+            for lecture, reason in found if reason]
 
 
 def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):
@@ -123,22 +238,33 @@ def saved_work(workspace, lectures, *wanted, changed=()):
     return None
 
 
+def job_state(path):
+    """What a job wrote about itself. Damaged, it is set aside: the saved answer and the Word are looked at again."""
+    try:
+        return batch._read(path) if path.is_file() else {}
+    except WorkflowError:
+        set_aside(path)
+        return {}
+
+
 def delivered(workspace, batch_id):
     """True when that job finished: a later try with other instructions may have reopened it and stopped."""
     path = workspace.runs_dir / '_batches' / str(batch_id) / 'notes-run.json'
-    return path.is_file() and batch._read(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
+    return job_state(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
 
 
 def all_done(workspace, code, lectures):
     """The result of a request whose lessons were all delivered, each by its own job."""
+    from .notes_sources import PART_WARNINGS, left_out
     published, files, warnings = published_lessons(workspace), [], []
     names = {lecture: writer(workspace, lecture) for lecture in lectures}
     for name in sorted(filter(None, set(names.values()))):
         path = workspace.runs_dir / '_batches' / name / 'notes-run.json'
-        state = batch._read(path) if path.is_file() else {}
+        state = job_state(path)
         mine = {lecture for lecture in lectures if names[lecture] == name}
         files += [row for row in state.get('delivery', {}).get('files', []) if row.get('lecture_id') in mine]
-        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine]
+        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine and row.get('code') not in PART_WARNINGS]
+    warnings += left_out(workspace, lectures)  # As it is now: the student may have settled it.
     missing = [lecture for lecture in lectures if published[lecture][1] is None]
     last = names[(missing or lectures)[-1]]
     return {'batch_id': last, 'course_code': code, 'lectures': lectures, 'reused': True, 'provider_invoked': False, 'warnings': warnings,

@@ -22,7 +22,8 @@ mynotes serve --stdio --workspace "$WORKSPACE"
 
 - The workspace is resolved like every command (`--workspace`, then
   `MYNOTES_WORKSPACE`, then the default) and passed to every command the
-  server runs. The server does not initialize it.
+  server runs. One that was never made is prepared by the first command; one
+  that is gone is not (see What the student reads).
 - Before anything else runs, the server moves the JSON-RPC streams to private
   file descriptors. File descriptor 0 then reads `/dev/null` and descriptor 1
   writes to stderr, so a stray `print` or a child process (an agent's
@@ -83,14 +84,14 @@ Two windows, the CLI or the assistant can edit the same settings. Read, change
 and save with the revision you read; a stale save is refused and writes
 nothing.
 
-| Save | Revision to send as `expectedRevision` | Where to read it | Refused with |
+| Save | Revision to send as `expectedRevision` | Where to read it | Refused with `data.code` |
 | --- | --- | --- | --- |
-| `course.edit` | optional | `config.get` (or the `config` topic): `data.courseRevisions[CODE]` | `COURSE_CONFLICT: ...` |
-| `memory.update`, `memory.reset` | required | `memory.show`: `data.revision` | `MEMORY_CONFLICT: ...` |
-| `preferences.saveModels` | required | `preferences.get`: `data.revision` | `CONFIGURATION_CONFLICT: ...` |
+| `course.edit` | optional | `config.get` (or the `config` topic): `data.courseRevisions[CODE]` | `COURSE_CONFLICT` |
+| `memory.update`, `memory.reset` | required | `memory.show`: `data.revision` | `MEMORY_CONFLICT` |
+| `preferences.saveModels` | required | `preferences.get`: `data.revision` | `CONFIGURATION_CONFLICT` |
 
-A refusal is error `-32001` whose `message` starts with the word above. Keep
-what the user typed, read again, apply it again and save.
+A refusal is error `-32001` with that `data.code`. Keep what the user typed,
+read again, apply it again and save.
 
 `course.edit` merges: top-level fields of `course` replace the saved ones,
 objects such as `style` and `folders` are merged key by key, and new
@@ -117,8 +118,8 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 | -32600 | Invalid request, batch, duplicate id, line over 16 MiB | — |
 | -32601 | Unknown method | — |
 | -32602 | Invalid parameters: unknown, missing, wrong type or choice, or a positional or `object<string>` value that starts with `-` | sometimes `topics` |
-| -32603 | Internal server error | — |
-| -32001 | The command failed with text such as `mynotes: Course not found: X`; `message` is that text without the prefix | `{exitCode, stdout, stderr}` |
+| -32603 | Internal server error; `message` is a sentence for the student, the traceback is in the log (stderr) | `{exitCode, code?, detail?}` |
+| -32001 | The command failed; `message` is a sentence for the student | `{exitCode, code, detail?, stdout?, stderr?}` |
 | -32002 | BUSY: exit 3 with `status: BUSY` | `{exitCode, data}` |
 | -32003 | NEEDS_REVIEW: exit 4 with `status: NEEDS_REVIEW` | `{exitCode, data}` |
 | -32004 | Unknown job id | — |
@@ -128,6 +129,54 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 | -32008 | A reply is still running in this conversation, or 3 replies already run | — |
 | -32009 | `library.transcript`: unknown recording, or no transcript yet | `{lectureId}` or `{recordingId}` |
 | -32800 | Request cancelled before it started | — |
+
+### What the student reads
+
+`message` is always one sentence in Italian: what happened, what is safe, what
+to do. Show it as it is. When an app has something to offer, it reads
+`error.data.code`, never the words; the technical detail is for the log only.
+Every `-32001` has a code.
+A command prints the same record as one line of JSON on stderr,
+`{"code", "message", "detail"?}`, when its output is not a terminal.
+
+| `data.code` | What happened | What an app can offer |
+| --- | --- | --- |
+| `SETTINGS_DAMAGED` | `config/settings.json` is missing or cannot be used, and an intact copy was kept | `config.restore` |
+| `SETTINGS_LOST` | The same, and no copy was kept | `config.restore`: new settings |
+| `SETTINGS_NEWER` | The settings were saved by a newer MyNotes | Update MyNotes |
+| `SETTINGS_UNREADABLE` | The computer does not let MyNotes read them | Try again |
+| `WORKSPACE_GONE` | A workspace that was in use is not there | Try again, or `workspace.create` after a confirmation |
+| `WORKSPACE_UNREACHABLE` | It is on a disk or a cloud that is not connected | Try again |
+| `COURSE_NOT_FOUND` | The course was removed | Read the courses again |
+| `COURSE_FOLDER_TAKEN` | `course.link`: that folder is the one of another course, which `message` names | Choose another folder |
+| `AGENT_NOT_CHOSEN` | No agent was chosen: `notes.plan` says it before anything else | The settings of the agent |
+| `ENGINE_MISSING` | The program that transcribes, or its model, is not complete on this computer | Install or repair the components |
+| `WORD_CHANGED` | The course Word is not the one of the last update | Undo and restore are refused; nothing was written |
+| `NOTHING_TO_UNDO`, `BACKUP_GONE` | There is no update to undo; the saved copy is missing or damaged | Read the history again |
+| `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
+| `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
+| `LESSON_REMOVED` | The lesson was removed from the list | `library.editLesson` with `restore` |
+| `DISK_FULL`, `NO_PERMISSION`, `FILE_GONE` | No space left; a file or folder that cannot be read or written; a file of the student that was moved | `message` says which: try again |
+| `SAVING_ELSEWHERE` | Another window is saving | Try again |
+| `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |
+| `JOB_INTERRUPTED` | The job was killed, or the computer restarted | Try again |
+| `UNEXPECTED` | An error nobody foresaw: `message` is general, `detail` says the rest to the log | Try again |
+| `REFUSED` | Anything else | `message` says it all |
+
+An error that starts in the agent has a code of the table of stopped jobs (`offline`, `quota_exhausted`…).
+
+With a `SETTINGS_` or `WORKSPACE_` code every method that needs the workspace
+answers the same error and nothing is written. `doctor.get` still answers: the same `code` is in
+`checks.installation`.
+
+`config.restore` answers `{status, saved_at, courses, damaged_file, message}`.
+`status` is `RESTORED` (the last version saved, from `config/history`), `RESET`
+(new settings: the same course name finds the same lessons again) or
+`ALREADY_FINE` (nothing changed). The damaged file is never deleted:
+`damaged_file` says where it is.
+
+A workspace counts as gone when this process has used it, or when setup
+recorded it in `setup.json` outside it. Any other one was never made.
 
 ## Lanes
 
@@ -223,6 +272,10 @@ the saved batch for notes and lesson jobs, otherwise the same call again.
 Records are kept; nothing is deleted. A job killed while the server watched it
 is `INTERRUPTED` too, never `FAILED`: it left no exit file.
 
+**Two windows.** `job.list` and `job.get` take in the jobs that another server on
+the same workspace started since; from then on this server sends their
+notifications too, and `job.cancel` works from either.
+
 ## Why a notes job stopped
 
 Every notes job that did not finish says why in `stop`, always with the same
@@ -243,7 +296,7 @@ not work either out from `status`, `problem` or the text of an error. When
 
 | `code` | When |
 | --- | --- |
-| `quota_exhausted` | The agent's allowance is finished |
+| `quota_exhausted` | The agent's allowance is finished. This `stop` also has `retry_at`: when it is back, ISO 8601, if the agent said so, otherwise `null`. `message` says the hour |
 | `sign_in_needed` | The agent is not signed in, or the sign-in expired |
 | `offline` | The agent's service could not be reached, or the line dropped |
 | `computer_slept` | The computer slept while the agent was writing |
@@ -253,10 +306,14 @@ not work either out from `status`, `problem` or the text of an error. When
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
 | `no_lesson_in_answer` | The agent answered, but without a usable lesson |
+| `lesson_incomplete` | The agent wrote only a part of the lesson, and the course Word already has a more complete version, which stays; result `status` is `INCOMPLETE_ANSWER`. `message` says what is missing and that the part is in the lesson's own Word. See `incomplete` below |
 | `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
+| `text_elsewhere` | The text of these notes belongs to another lesson now: `message` says which. Nothing was written in the Word |
 | `word_failed` | The notes are written; the Word could not be built or updated |
-| `course_word_missing` | The course's Word is not where it was. This `stop` also has `can_restore`: with `true`, offer `course.restoreWord` next to `resume` |
+| `course_word_missing` | The course's Word is not where it was. This `stop` also has `can_restore`: with `true`, offer `course.restoreWord` next to `resume`. When its disk is not connected or its cloud is signed out, `message` says that instead and `can_restore` is `false`: nothing was lost |
+| `course_word_unreadable` | There is a file, but it does not open: damaged, or locked by a password. It is never replaced. `can_restore` as above; the student moves that file first |
+| `course_word_not_writable` | The course's Word is open in Word, or its folder is read-only |
 | `disk_full` | No space left, at any step |
 | `already_running` | The same notes are being written by another window; result `status` is `ALREADY_RUNNING` |
 | `stopped` | Anything else |
@@ -282,7 +339,7 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 | `requested_lectures` | The lessons that were asked |
 | `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
 | `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
-| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason, files?}]`, `reason` in plain Italian. `files`, with `sources_changed`: `[{path, name, change}]`, `change` is `new`, `changed` or `gone`. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason, files?}]`, `reason` in plain Italian. `files`, with `sources_changed`: `[{path, name, change, role?}]`, `change` is `new`, `changed` or `gone`, `role: "transcript"` marks the text. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new), `renumbered` (its notes are in a Word under another number: `was` is that lecture. They are written again, one request; the notes already paid for do not follow the new number: a known limit, because what the agent returned is recorded with the number of then. The old section leaves the Word in the same update, unless the student edited it, another lesson has that number now, or it is another course's Word: `reason` says which) |
 | `not_compared` | Left out as well, but the student should know: `[{lecture_id, reason, files}]`, `reason` in plain Italian. A slide file is different and its pages have no text to compare (`change: "unsure"`: a scan), or it cannot be opened (`"unreadable"`). The notes stay as they are; `regenerate` writes them again. `[]` if none |
 | `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
 
@@ -293,10 +350,31 @@ first, in `rewritten` with the names, so the app can show the cost. Slides count
 the words of their pages, not for their bytes: a deck saved again, exported again,
 underlined, drawn on or with its pages in another order is the same deck, and so is a
 marked copy beside the original. In doubt nothing is paid: see `not_compared`. These do
-not count either: a file that was renamed or moved, a file that was only deleted (its text was
+not count either: a file that was renamed or moved, a transcript whose words are the
+same after another program saved it, any `library.editLesson` that leaves text and
+slides alone (title, date, a number changed and changed back, a source confirmed again), a file that was only deleted (its text was
 already read), the pages of the notebook about other lessons, the course programme.
 A lesson that is not asked for is never written again. `regenerate` reads every file
 of today, whatever changed.
+
+MyNotes replaces only text it can prove it wrote. When there is no such proof
+for a lesson (a new computer, a Word that was there already), `reason` in
+`rewritten` says that the Word keeps the lesson as it is and that the new version
+goes in the lesson's own Word. This row is there with `regenerate` too. The
+result then has the warning `personal_edits_kept`. To have the new version in the
+course Word, the student deletes the old lesson from it and asks again, for free.
+
+An agent can end as if it had finished after the first topic. MyNotes sees it from
+the structure of the notes, never from the length: neither questions nor recap,
+which are always asked for and written last. When the style has no recap it takes
+two signs: no questions, topics without a section, citations that stop early. It
+never asks again by itself. The result of `notes.run`, and a plan for a lesson
+whose current notes are like that, have `incomplete`: `[{lecture_id, code:
+"lesson_incomplete", reason, next: "regenerate", cost: "one_request", kept?}]`.
+`reason` is plain Italian, ready to show, with how far the notes go and the cost;
+the same sentence is in `warnings`. With `kept: true` the course Word still has
+the earlier version, and those are again the notes of the lesson; without it there
+was nothing better and the part was delivered, with a comment in the Word.
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
 without the lessons of `saved_work`: none left means that running it is free.
@@ -332,7 +410,7 @@ of each lesson. `result.data`:
 
 | Field | Value |
 | --- | --- |
-| `status` | `RESTORED` from a copy; `REBUILT` from the notes; `ALREADY_THERE`: the file is there, nothing was touched; `NOTHING_TO_RESTORE` (exit 2): no copy and no notes, or the Word is in another folder |
+| `status` | `RESTORED` from a copy; `REBUILT` from the notes; `ALREADY_THERE`: the file is there, nothing was touched; `NOTHING_TO_RESTORE` (exit 2): no copy and no notes, or the Word is in another folder, on a disk that is not connected or in a cloud that is signed out |
 | `message` | What happened, in plain Italian, ready to show: the date of the copy, what was added, what is not there any more |
 | `output` | Path of the Word |
 | `copy_date` | When that copy was published, ISO 8601; `null` unless `RESTORED`. What the student typed later is lost |
@@ -381,16 +459,23 @@ An app reads it before it offers to write a lesson.
 
 | Field | Value |
 | --- | --- |
-| `in_course_word` | `true` when the engine's records say the lesson is in the course Word: its last update was published and not undone, or the lesson was adopted from an existing Word |
+| `in_course_word` | `true` when the engine's records say the lesson is in the course Word: its last update was published and not undone, or the lesson is in that Word although no record says who wrote it (a new computer, a workspace made again). A Word that is only in the cloud is not downloaded to look |
 | `notes_updated_at` | When its notes were written, `2030-03-01T08:09:10Z`; `null` when not known (adopted lessons) or not in the Word |
 | `course_word` | Absolute path of that Word if the file is there now, otherwise `null`. After the Word was moved and chosen again for the course, the new path |
-
+| `notes_outdated` | `null`, or `{reason, files}`: the notes in the Word were written before the files of the lesson changed, or from a text that belongs to another lesson now. The judgement of `notes.plan`, with the same `reason`, in plain Italian, and the same `files` as in `rewritten` |
+| `notes_to_check` | `true`: a slide file or the notebook changed, and nobody has compared it yet. The list never opens them; `notes.plan` does, and then the list knows. Do not call the lesson outdated |
 | `can_restore_word` | `true` when the notes are in the Word, that file is missing, and `course.restoreWord` has something to put back |
+
+**Missing lessons** are those not in the Word and those with `notes_outdated`: an app
+that offers to write "the missing ones" counts both.
+
+A transcript corrected while the agent writes does not waste the answer: the notes go
+in the Word and `notes_outdated` says that they were written before the correction.
 
 `in_course_word: true` with `course_word: null` means that the notes exist and
 the file is not where it was: say so, do not offer to write them again. If the
-file was moved, `course.link` with `handoutFile` points to it; if it is gone for
-good, see "A course Word that is gone". After a
+file was moved, `course.link` with the folder it is in finds it (`handoutFile`
+names the file, when it is somewhere else); if it is gone for good, see "A course Word that is gone". After a
 renumber the notes stay with their lesson, under its old number, until its
 sources are reviewed (`revision_required`); two lessons never claim the same
 notes unless both have that number. A lesson without a number has none.
@@ -399,6 +484,53 @@ A lesson written from a text file, or adopted with an existing Word, is listed t
 as "Lezione N", with no recordings and no transcripts: show it as a lesson that has
 its notes, never as one that is missing its audio. Older engines do not send these
 fields and do not list these lessons.
+
+## A transcription that failed
+
+A recording that could not be transcribed has one warning in `library.list`,
+`{code: "TRANSCRIPTION_FAILED", cause, message}`, and its job in the queue has
+`error_code` and `error`. `message` and `error` are plain Italian, ready to show; the
+technical detail is only in the logs of the attempt. `cause` and `error_code` are
+the same code, or `null` when the sentence says it all. Codes that are not in this
+table may appear: show the sentence.
+
+| Code | What happened |
+| --- | --- |
+| `AUDIO_DAMAGED` | The file is incomplete or spoiled: it has to be copied again. An import refuses it with the same sentence |
+| `AUDIO_NOT_CONVERTED` | No converter reads this file |
+| `AUDIO_CHANGED` | The file changed during the transcription |
+| `NO_SPEECH` | The engine found no words |
+| `INTERRUPTED` | It was stopped before the end. `retry` uses what the engine had already written |
+| `ENGINE_TIMEOUT`, `ENGINE_FAILED` | The local engine did not answer, or stopped |
+| `DISK_FULL` | No space left |
+| `BUSY` | Waiting for a free place |
+
+A recording that cannot be used yet has a row in `blocking_reasons`. `AUDIO_NOT_FINAL`
+means wait; `AUDIO_EMPTY` means that the file has no content and waiting is useless.
+
+## Connecting a course folder again
+
+`course.link` finds the course Word in the folder that was chosen when it is no
+longer where it was: first by content, then by name with lessons of that course
+inside. Every answer, `dryRun` included, says which Word the course uses:
+
+```json
+"course_word": {"status": "RELINKED", "path": "/new/Handouts/OPS.docx", "previous": "/old/Handouts/OPS.docx",
+                "edited_since": true, "also_here": [], "message": "Il Word del corso è in questa posizione: …"}
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `RELINKED` | It was found (or named with `handoutFile`): the course, its records and undo now use it. `edited_since`: the student wrote in it after MyNotes did; that text stays |
+| `IN_USE` | The Word is still where it was, and stays the one in use. `also_here`: copies in the chosen folder, not used |
+| `NEEDS_SELECTION` | Several files can be it: `ambiguities.handout_file` lists them, the answer goes in `handoutFile` |
+| `MISSING` | It is neither there nor here. `course.restoreWord` puts the last copy in the new folder |
+| `NOT_YET` | The course has no Word yet: `path` is where it will be |
+
+`message` is ready to show. Jobs that stopped for `course_word_missing` finish for
+free when they are resumed. The folder of another course is refused with an error
+that names it. The folder of the course Word, and the Words MyNotes wrote, are never
+proposed as the personal notebook.
 
 ## Editing a lesson and importing audio
 
@@ -450,9 +582,10 @@ change. A lesson without a calendar event keeps its own `date` and `title`.
 | `action` | Other fields | Two calls |
 | --- | --- | --- |
 | `update`, `create` | as above | required |
-| `renumber` | `changes: [{id, number, before?}]` | `preview`, then `token` (recommended, not required) |
+| `renumber` | `changes: [{id, number, before?}]` | `preview`, then `token` (recommended, not required). Only a lesson that has notes gets `revision_required`: the others just change |
 | `move-audio` | `recording`, `target` (a lesson id, or `null` to detach) | `preview`, then `token` (recommended, not required) |
 | `hide`, `restore`, `cancelled`, `uncancelled`, `not-recorded`, `recorded` | `id` | no |
+| `join-transcripts` | `id`, `transcripts` (optional: ids in order) | no |
 | `prefer-transcript`, `review-sources`, `move-transcript` | `id`, `transcript`; `recording` for `review-sources`; `target` for `move-transcript` | no |
 | `inventory` | `id`; answers `files`, the managed files of the lesson | no |
 | `delete` | `id`, `files`: exactly the list `inventory` gave | after `inventory` |
@@ -525,12 +658,20 @@ and moves with `library.folder`.
 {"path": "/path/to/Lecture 4.docx", "course": "STAT", "lesson": 4}
 ```
 
+
+`course` and `lesson` are the student's choice and win over a number in the name of the
+file: only this file enters that lesson, and no other lesson changes. With `course`
+alone the number in the name is used if that lesson has no text yet; else the file waits
+without a number. `library.associateAudio` moves the audio and its own transcription,
+never another text of the lesson it leaves.
+
 - `{status: "OK", transcript, lecture_id, duplicate, message}`: `transcript` is a
   row of `library.list`, `duplicate` means that this lesson already had this text.
 - `{status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", existing, in_course_word,
   message}` with `exitCode: 0`: the lesson already has another text, or its notes.
   Nothing was written. Show `message`, then send the same request with another
-  `lesson`, or with `replace: true` to write from this text; the other one is kept.
+  `lesson`, with `replace: true` to write from this text, or with `join: true` if it
+  is the next part of the same lesson; the other one is kept.
 - Without `course` the text waits among the files to assign, as in Trascrizioni/Dubbi.
 - A file that is empty, damaged, protected or without text is refused with
   `-32001` and a sentence for the student.
@@ -550,7 +691,30 @@ A TXT and a recording, or two recordings, can end up with the same number. MyNot
 never picks one in silence: the lesson has `revision_required: true` in
 `library.lessons`, `notes.plan` and `notes.run` answer `AMBIGUOUS_TRANSCRIPT`, and
 `library.editLesson` with `review-sources` or `prefer-transcript` and the chosen
-`transcript` settles it. A resumed job keeps the text it was written from.
+`transcript` settles it. A resumed job keeps the text it was written from. Two copies
+of the same words are one text: nothing is asked.
+
+### A lesson in several parts
+
+Two texts can also be the two halves of one lesson. Beside the choice, offer to join them:
+
+- `library.editLesson {edit: {action: "join-transcripts", id, transcripts?}}` makes one
+  text with "Parte 1", "Parte 2"... in the collection and uses it for the notes; the parts
+  stay. `transcripts` are their ids in the order wanted; without it the order is that of
+  the recordings, else of the names. `data` is `{status: "OK", transcript, parts, message}`:
+  `parts` are the titles in the order used, so the student can check it.
+- `library.importTranscript` with `join: true` instead of `replace: true`, after
+  `LESSON_HAS_TRANSCRIPT`, adds the file as the next part.
+- Several recordings of one lesson can all be transcribed: until one is chosen each has the
+  warning `SOURCE_SELECTION` and `can_transcribe: true`. `queue.enqueue` without ids still
+  skips them: they may be two copies. `library.restoreAudio` brings back an excluded
+  recording, and one left aside when another was preferred.
+
+The whole lesson is one request to the agent. When the notes use only some of the parts,
+`warnings` of `notes.plan` and `notes.run` have `{lecture_id, code: "part_left_out",
+reason, recordings}`: show `reason` before the student starts. `library.excludeAudio` is
+how the student says that a recording is not a part. `part_corrected` means that a part
+was corrected after the texts were joined: join them again to use the correction.
 
 ## What `notes.plan` says about lessons not read yet
 
@@ -581,7 +745,7 @@ sends `<topic>.changed` only when a snapshot's hash changes.
 | `config` | Private configuration | `config.get` |
 
 Snapshot: `{topic, hash, data}`, or `{topic, hash, data: null, error}` when
-the computation fails (for example before the workspace is initialized).
+the computation fails; `error` is the one the method in the table would answer, `data.code` included.
 
 Every second while the window is visible (every 2 s once nothing has changed
 for 30 s and no queue job runs, no capture request is awaited and no request
@@ -773,6 +937,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
 | `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
+| `config.restore` | slow | — | `{exitCode, data}` of `mynotes config restore`: `{status, saved_at, courses, damaged_file, message}` (see What the student reads) | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
@@ -850,5 +1015,6 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `watch.subscribe` | server | `topics`?: string[] | `{topics, snapshots: {<topic>: Snapshot}}` | `<topic>.changed` (a Snapshot) | -32602 |
 | `watch.unsubscribe` | server | `topics`?: string[] | `{topics}` still subscribed | — | -32602 |
 | `word.verifyRenderer` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes verify-word-renderer` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
+| `workspace.create` | slow | — | `{exitCode, data: null, text}` of `mynotes init`; an existing workspace is not changed | — | -32602, -32001 |
 
 A parameter marked `?` is optional. Types: `json` is any JSON value, written to a request file when the flag takes a file; `string[]` repeats the flag; `object<string>` passes `--flag KEY VALUE` per entry.

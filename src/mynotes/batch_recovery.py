@@ -634,7 +634,10 @@ def apply_correction(original,patch,task):
 
 def _candidate_completion_digest(path):
     """Publication markers are mutable; the certified academic payload is not."""
-    value=json.loads(Path(path).read_text())
+    try:
+        value=json.loads(Path(path).read_text())
+    except ValueError:  # Half a file is not the one that was completed: it is made again from the saved answer.
+        return None
     value['published_to_word']=False
     value.pop('published_path',None);value.pop('published_hash',None)
     encoded=(json.dumps(value,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode()
@@ -660,7 +663,7 @@ def _notes_request_status(root):
     value['publication_file_valid']=target.is_file() and file_sha256(target)==publication.get('output_hash')
     if value.get('status') in {'COMPLETED','COMPLETED_WITH_WARNINGS'} and not (value['delivery_files_valid'] and value['publication_file_valid']):
         value={**value,'reported_status':value['status'],'status':'DELIVERY_CHANGED','problem':{
-            'kind':'DELIVERY_CHANGED','message':'A delivered document is missing or changed since completion; no generation was started.'}}
+            'kind':'DELIVERY_CHANGED','message':'Un Word di questo lavoro non è più al suo posto, oppure è cambiato dopo la consegna. Non è stato chiesto nulla all’agente.'}}
     return value
 
 
@@ -738,7 +741,7 @@ def batch_status(workspace,batch_id):
         row['active_seconds']=max([v for v in [*budgets,row.get('active_seconds')] if v is not None],default=None)
     notes_request=_notes_request_status(root)
     stopped=(notes_request or {}).get('stop') or ({'code':'interrupted'} if (notes_request or {}).get('status')=='INTERRUPTED' else None)
-    if stopped:
+    if stopped and stopped['code'] not in {'lesson_incomplete','text_elsewhere'}:
         # Said again from what is on disk now: files may have come back, or another window may have finished.
         from .notes_outcome import stop
         stopped=stop(workspace,batch_id,stopped['code'],lectures=manifest['lectures'])

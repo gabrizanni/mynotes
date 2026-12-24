@@ -30,5 +30,6 @@ undoing first creation. Use history/restore for a specifically requested older
 backup. Do not regenerate AI content for file recovery.
 
 When the course Word is missing (`COURSE_WORD_MISSING`), ask whether it was moved
-or is gone. Moved: `mynotes course link CODE ROOT --handout-file FILE`. Gone, and the
+or is gone. Moved: `mynotes course link CODE ROOT` finds it in the
+folder it is in now (`--handout-file FILE` when it is elsewhere); repeat `course_word.message`. Gone, and the
 user wants it back: `mynotes course restore-word CODE`; repeat its message.

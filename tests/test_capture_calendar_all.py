@@ -164,7 +164,7 @@ def test_association_rejects_duplicate_lesson_before_any_registry_write(ws,monke
     code=add_course(ws,'Example')['course']['code']
     _,first=audio(ws,'First');_,second=audio(ws,'Second')
     store=capture.CaptureStore(ws)
-    with pytest.raises(capture.CaptureError,match='already'):
+    with pytest.raises(capture.CaptureError,match='ha già un’altra registrazione'):
         links.assign(store,{'assignments':[{'recordingID':first,'courseCode':code,'lessonNumber':1},{'recordingID':second,'courseCode':code,'lessonNumber':1}]})
     assert not (store.directory/'associations.json').exists()
 

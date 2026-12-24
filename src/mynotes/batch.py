@@ -29,7 +29,7 @@ from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, set_aside
 from .lesson_organization import UNASSIGNED_PAGE
 from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGenerationNeeded, WorkflowError,
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
@@ -373,10 +373,25 @@ def _packs(workspace: Workspace, lectures: list[str], *, paths=None, gone=None, 
     return packs, snapshots, inventory
 
 
+def _drop_blank_pages(pack, reviewed):
+    """A page with no words and no image has nothing for the notes: it is no reason to stop. Those that have a picture
+    nobody could look at stay in `unseen_pages`, for the student."""
+    visuals = {row.get('evidence_id'): row for row in pack.get('visuals', [])}
+    seen = lambda row: row and row.get('image_path') and Path(row['image_path']).is_file()
+    blank = [row for row in pack['evidence'] if row.get('canonical_slide_id') and row['canonical_slide_id'] not in reviewed
+             and not str(row.get('content') or '').strip() and not seen(visuals.get(row['id']))]
+    pack['unseen_pages'] = [row for row in blank if visuals.get(row['id'], {}).get('render_error')]
+    gone = {row['id'] for row in blank}
+    pack['evidence'] = [row for row in pack['evidence'] if row['id'] not in gone]
+    pack['visuals'] = [row for row in pack.get('visuals', []) if row.get('evidence_id') not in gone]
+
+
 def _prepared_context(workspace, lectures, context_lessons=None, selection=None, autonomous_organization=False, joint_speech=False, carry_pending=False, gone=None):
     """Import explicitly relevant other lessons with stable local IDs/provenance."""
     context_lessons = sorted(set(context_lessons or []) - set(lectures))
     packs, snapshots, _ = _packs(workspace, lectures + context_lessons, gone=gone)
+    for pack in packs.values():
+        _drop_blank_pages(pack, selection or {})
     pending_snapshots = {}
     if carry_pending:
         for target in lectures:
@@ -958,13 +973,19 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if (autonomous_organization and len(lectures) > 1 and plan['organization_mode'] == 'joint'
             and plan['budget_basis'] == 'cli_only_model_limits_unknown'):
         plan['warnings'] = [{'code': 'UNVERIFIED_MODEL_LIMITS',
-            'message': 'Il provider non dichiara tutti i limiti del modello. Si tenta la richiesta congiunta senza tagliare fonti; un errore conserva il lavoro disponibile senza rigenerazioni complete automatiche.'}]
+            'message': 'L’agente non dichiara quanto testo può leggere: provo con tutti i file, senza tagliare nulla. Se si ferma, il lavoro fatto resta salvato.'}]
     moved = {lecture: sorted({row['name'] for row in gone if row['lecture_id'] == lecture}) for lecture in lectures} if gone else {}
     notices = [{'lecture_id': lecture, 'code': 'source_missing', 'reason': f"Questi file sono stati spostati o modificati: {', '.join(names)}. Ho usato il testo e le immagini già letti."}
                for lecture, names in moved.items() if names]
+    notices += [{'lecture_id': lecture, 'code': 'slide_not_seen', 'reason': f"Slide fatte solo di immagini, che MyNotes non ha potuto vedere: {page_list(packs[lecture]['unseen_pages'])}. "
+                 "Quello che mostrano manca negli appunti. Salvale in PDF, oppure installa LibreOffice, e chiedi di nuovo gli appunti."}
+                for lecture in lectures if packs[lecture]['unseen_pages']]
     if progressive_protocol == 3:
-        notices += [{'code': 'earlier_lesson_unread', 'reason': f"Non riesco a leggere gli appunti salvati di {row['lecture_id']}: controlla che questa lezione non ne ripeta le slide."}
-                    for row in prior_unresolved]
+        for row in prior_unresolved:
+            number = int(row['lecture_id'].rsplit('-L', 1)[1])
+            notices.append({'code': 'earlier_lesson_unread', 'reason': (
+                f"Non riesco a leggere gli appunti salvati della lezione {number}: controlla che questa lezione non ne ripeta le slide." if 'detail' in row else
+                f"Queste slide sono anche della lezione {number}, che è già nel Word: controlla che gli appunti non ripetano le stesse spiegazioni.")})
     if notices:
         plan['warnings'] = plan.get('warnings', []) + notices
     if unresolved:
@@ -1276,7 +1297,7 @@ def _stage_visuals(request: ProviderRequest) -> None:
 
 def load_batch_manifest(workspace: Workspace, batch_id: str) -> dict:
     if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", batch_id):
-        raise WorkflowError("Invalid batch ID")
+        raise WorkflowError("Questo lavoro non è più nell’elenco: aggiorna la pagina. Gli appunti già nel Word sono al loro posto.")
     manifest = _read(workspace.runs_dir / "_batches" / batch_id / "manifest.json")
     if manifest.get("batch_id") != batch_id:
         raise WorkflowError("Saved manifest does not match the requested batch ID")
@@ -1428,13 +1449,15 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     _read(version_group / "complete.json")
                 if completed_path.exists():
                     completed = _read(completed_path)
-                    repair_lineage=completed.get("repair_lineage")
-                    for saved in completed["candidates"]:
-                        if saved["lecture_id"] in (leave_out or {}):
-                            continue
-                        path = workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json"
-                        if not path.is_file() or _candidate_digest(path) != saved["sha256"]:
-                            raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
+                    notes = [(workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json", saved["sha256"])
+                             for saved in completed["candidates"] if saved["lecture_id"] not in (leave_out or {})]
+                    if any(path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
+                        raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
+                    if all(path.is_file() for path, _ in notes):
+                        repair_lineage = completed.get("repair_lineage")
+                    else:  # A lost file is made again from the saved answer.
+                        set_aside(completed_path)
+                        group_reused = False
                 phases_to_run = (("writing", "thorough"),) if progressive_protocol == 2 else QUALITY_PHASES[runtime["requested"].quality]
                 for phase, context_mode in phases_to_run:
                     active = with_phase(request, phase, context_mode, previous)

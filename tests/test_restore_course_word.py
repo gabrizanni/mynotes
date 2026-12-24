@@ -7,7 +7,7 @@ import shutil
 from docx import Document
 import pytest
 
-from mynotes import course_restore, publication
+from mynotes import course_restore, note_files, publication
 from mynotes.batch_recovery import batch_status
 from mynotes.cli import main
 from mynotes.course_restore import can_restore, restore_course_word
@@ -133,6 +133,40 @@ def test_a_full_disk_changes_nothing_and_the_command_can_be_repeated(course, mon
     assert not list(word(course).parent.glob('*.docx')) and can_restore(course.ws, 'OPS')
     assert course.notes([2])['status'] == 'COURSE_WORD_MISSING'
     assert restore_course_word(course.ws, 'OPS')['status'] == ('REBUILT' if spoiled else 'RESTORED')
+
+
+@pytest.mark.parametrize('place,says', [
+    ('home/Library/CloudStorage/OneDrive-School/Uni/OPS', 'La cartella di OneDrive non è disponibile: apri OneDrive e accedi.'),
+    ('home/Library/CloudStorage/GoogleDrive-me/OPS', 'La cartella di Google Drive non è disponibile'),
+    ('Volumes/STUDIO/Uni/OPS', 'Il disco «STUDIO» non è collegato.'),
+    ('home/OneDrive - School/Uni/OPS', 'se è di un disco o di un cloud, ricollegalo'),
+])
+def test_a_disk_or_a_cloud_that_is_not_there_is_not_a_deleted_word(desk, tmp_path, monkeypatch, place, says):
+    """Creating its folders would leave two different Word files when it is back."""
+    folder, home = tmp_path / place, tmp_path / 'home'
+    root = tmp_path / Path(*Path(place).parts[:4 if 'CloudStorage' in place else 2])
+    monkeypatch.setattr(note_files, 'VOLUMES', tmp_path / 'Volumes')
+    monkeypatch.setattr(note_files.os.path, 'ismount', lambda path: Path(path).is_dir())
+    folder.mkdir(parents=True)
+    settings = desk.ws.configuration_store().load()
+    settings['courses'][0]['files'] = {'handout': str(folder / 'OPS.docx')}
+    desk.ws.configuration_store().save(settings)
+    assert desk.notes([1])['publication']['output'] == str(folder / 'OPS.docx')
+    away = root.rename(tmp_path / 'away')
+    stopped = desk.notes([2])
+    stop = stopped['stop']
+    assert stopped['status'] == 'COURSE_WORD_MISSING' and says in stop['message'] and 'Non trovo' not in stop['message'] + str(stopped['warnings'])
+    assert stop['can_restore'] is False and can_restore(desk.ws, 'OPS') is False
+    refused = restore_course_word(desk.ws, 'OPS')
+    assert refused['status'] == 'NOTHING_TO_RESTORE' and says in refused['message']
+    with pytest.raises(publication.PublicationError, match='non ho cambiato nulla'):
+        publication.undo_last_update(desk.ws, 'OPS')
+    assert not root.exists()
+    away.rename(root)
+    assert desk.notes(resume=stopped['batch_id'])['status'] in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
+    assert restore_course_word(desk.ws, 'OPS')['status'] == 'ALREADY_THERE' and desk.calls() == 2
+    shutil.rmtree(root / Path(*folder.relative_to(root).parts[:1]))  # Only what is below the root: this was deleted.
+    assert restore_course_word(desk.ws, 'OPS')['lectures'] == ['OPS-L01', 'OPS-L02']
 
 
 def test_two_courses_are_restored_each_by_itself(course):

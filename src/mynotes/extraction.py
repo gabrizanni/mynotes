@@ -12,8 +12,9 @@ from typing import Any
 
 from docx import Document
 
-from .utils import file_sha256
 from .office import OfficeError, convert_to_pdf
+from .refusals import said
+from .utils import file_sha256
 
 
 class ExtractionError(RuntimeError):
@@ -102,7 +103,7 @@ def _render_pptx_as_pdf(path: Path, output_dir: Path) -> Path | None:
     try:
         return convert_to_pdf(executable, path, output_dir, timeout=300)
     except OfficeError as error:
-        raise ExtractionError(str(error)) from error
+        raise ExtractionError(said(error)) from error
 
 
 def extract_ppt(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -111,7 +112,7 @@ def extract_ppt(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[s
         pdf = _render_pptx_as_pdf(path, Path(temporary))
         if pdf is None:
             raise ExtractionError(
-                "Legacy .ppt extraction requires LibreOffice; configure MYNOTES_LIBREOFFICE or install soffice"
+                f"Per leggere «{path.name}», che è un PowerPoint di vecchio tipo, serve LibreOffice: installalo dalle Impostazioni, oppure salvalo come PowerPoint nuovo o PDF."
             )
         chunks, visuals = extract_pdf(pdf, visual_dir)
     for visual in visuals:
@@ -124,7 +125,7 @@ def extract_xlsx(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]
     try:
         from openpyxl import load_workbook
     except ImportError as error:
-        raise ExtractionError("Excel extraction requires openpyxl") from error
+        raise ExtractionError(f"Per ora non riesco a leggere «{path.name}»: salvalo come PDF e riprova.") from error
     formulas = load_workbook(path, read_only=True, data_only=False)
     values = load_workbook(path, read_only=True, data_only=True)
     chunks: list[dict[str, Any]] = []
@@ -237,7 +238,7 @@ def _scope_lesson(path, items, lesson_number):
     if not starts:
         return [], []
     if len(starts) > 1:
-        raise ExtractionError(f"More than one heading identifies lesson {lesson_number} in {path}")
+        raise ExtractionError(f"In «{path.name}» ci sono due titoli per la lezione {lesson_number}: lasciane uno, poi riprova.")
     start = starts[0]
     end = next(
         (index for index in range(start + 1, len(items)) if LECTURE_HEADING_RE.match(items[index]["content"])),
@@ -248,7 +249,7 @@ def _scope_lesson(path, items, lesson_number):
 
 def extract_material(path: Path, *, visual_dir: Path | None = None, lesson_number: int | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if not path.is_file():
-        raise ExtractionError(f"Source file does not exist: {path}")
+        raise ExtractionError(f"Non trovo «{path.name}»: rimettilo dov’era, oppure toglilo dalla lezione.")
     suffix = path.suffix.casefold()
     try:
         if suffix == ".pdf":
@@ -276,8 +277,8 @@ def extract_material(path: Path, *, visual_dir: Path | None = None, lesson_numbe
             ]
             return chunks, []
     except (OSError, ValueError, KeyError) as error:
-        raise ExtractionError(f"Could not extract {path}: {error}") from error
-    raise ExtractionError(f"Unsupported source format: {path.suffix}")
+        raise ExtractionError(f"Non riesco a leggere «{path.name}»: potrebbe essere rovinato o protetto da una password. Aprilo per controllare, poi salvalo di nuovo o sostituiscilo.") from error
+    raise ExtractionError(f"MyNotes non legge i file come «{path.name}»: salvalo in PDF, PowerPoint, Word o testo.")
 
 
 def split_directives(chunks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

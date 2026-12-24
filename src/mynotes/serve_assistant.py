@@ -44,9 +44,10 @@ from typing import Any
 
 from .providers import (ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
-                        PROVIDER_INSTALL_URLS, agy_denied, agy_environment, failure_type, provider_environment, provider_executable,
+                        agy_denied, agy_environment, failure_type, provider_environment, provider_executable,
                         provider_override_flags)
-from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError
+from .refusals import NO_AGENT, said
+from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError, refused
 
 # Limits --------------------------------------------------------------------
 MAX_MESSAGE_CHARS = 20_000
@@ -519,7 +520,8 @@ class Turn:
             self.windows_job = WindowsJob()
             self.process = self.windows_job.start(self.command.argv, **options)
         else:
-            self.process = subprocess.Popen(self.command.argv, start_new_session=True, **options)
+            from .provider_process import popen_leashed
+            self.process = popen_leashed(self.command.argv, **options)
 
     def alive(self) -> bool:
         return self.process is not None and self.process.poll() is None
@@ -676,6 +678,8 @@ class Turn:
                 self.windows_job.close()
                 self.windows_job = None
             return
+        from .provider_process import release
+        release(self.process)  # Its shell leaves the group too: what is left was started by the agent.
         if self._signal_group(signal.SIGTERM):
             deadline = time.monotonic() + 2
             while time.monotonic() < deadline and self._signal_group(0):
@@ -780,7 +784,7 @@ class Assistant:
                 session = Session(record, path)
                 if session.running():  # The server stopped while this reply ran.
                     record["turns"][-1].update(state="INTERRUPTED", finishedAt=time.time(),
-                                               error={"code": "INTERRUPTED", "message": "MyNotes stopped during this reply"})
+                                               error={"code": "INTERRUPTED", "message": "MyNotes si è chiuso durante questa risposta: manda di nuovo il messaggio."})
                     session.save()
                 self.sessions[session.id] = session
 
@@ -840,7 +844,7 @@ class Assistant:
             raise RpcError(INVALID_PARAMS, str(error)) from error
         provider = selection.get("provider")
         if provider not in PROVIDERS:
-            raise RpcError(COMMAND_FAILED, "Choose an assistant in MyNotes Setup: codex, agy or claude")
+            raise RpcError(COMMAND_FAILED, said(RuntimeError(NO_AGENT)), {"code": "AGENT_NOT_CHOSEN"})
         identifier = f"as-{secrets.token_hex(8)}"
         now = time.time()
         record = {"schemaVersion": 1, "id": identifier, "provider": provider,
@@ -863,7 +867,7 @@ class Assistant:
         with self.admission:
             with session.lock:
                 if session.running():
-                    raise RpcError(TURN_RUNNING, "A reply is still running in this conversation; stop it or wait")
+                    raise RpcError(TURN_RUNNING, "In questa conversazione c’è già una risposta in corso: aspetta che finisca, oppure fermala.")
             # Outside session.lock: running() takes self.lock, which m_list holds
             # while it takes each session's lock. Admission keeps this session idle.
             self._check_capacity()
@@ -873,17 +877,15 @@ class Assistant:
     def _check_capacity(self) -> None:
         """Call with self.admission held."""
         if self.running() >= MAX_RUNNING_TURNS:
-            raise RpcError(TURN_RUNNING, f"{MAX_RUNNING_TURNS} replies are already running; wait for one to finish")
+            raise RpcError(TURN_RUNNING, f"Ci sono già {MAX_RUNNING_TURNS} risposte in corso: aspetta che ne finisca una.")
 
     def _configuration(self):
         from .workspace import Workspace
-        workspace = Workspace.from_value(self.workspace)
-        if not workspace.is_initialized():
-            raise RpcError(COMMAND_FAILED, "Initialize MyNotes first")
         try:
+            workspace = Workspace.from_value(self.workspace).require()
             return workspace, workspace.configuration_store().load()
         except Exception as error:
-            raise RpcError(COMMAND_FAILED, f"Unable to read the MyNotes configuration: {error}") from error
+            raise refused(error) from error
 
     def _new_turn(self, session: Session, params: dict) -> dict:
         with session.lock:
@@ -912,14 +914,14 @@ class Assistant:
                               message=message) + PANEL_NOTE
 
     def _command(self, session: Session) -> tuple[TurnCommand, dict[str, str], str]:
-        from .chat import chat_instructions, write_startup_data
+        from .chat import chat_instructions, not_installed, write_startup_data
         from .integrations import install_integration, install_shared_chat_rules
         workspace, configuration = self._configuration()
         record = session.record
         provider = record["provider"]
         executable = provider_executable(provider)
         if not executable:
-            raise ProviderUnavailableError(f"Install {provider}: {PROVIDER_INSTALL_URLS[provider]}")
+            raise ProviderUnavailableError(not_installed(provider))
         shared_rules = install_shared_chat_rules(workspace.root)
         integration = install_integration(provider, workspace.root, shared_chat_rules=shared_rules)
         inputs = {"shared_rules": shared_rules, "data_path": write_startup_data(workspace, configuration)}
@@ -1001,7 +1003,7 @@ class Assistant:
             code = error_code(failure) if failure is not None else None
             turn_record.update(state="COMPLETED" if failure is None else "CANCELLED" if code == "CANCELLED" else "FAILED",
                                finishedAt=time.time(),
-                               error={"code": code, "message": str(failure)} if failure is not None else None)
+                               error={"code": code, "message": said(failure), "detail": str(failure)} if failure is not None else None)
             turn_record.pop("cancelRequested", None)
             session.turn = None
             session.save()
@@ -1010,7 +1012,7 @@ class Assistant:
             self.notify("assistant.done", {**ids, "text": turn_record["text"], "providerSession": provider_session,
                                            **({"usage": turn_record["usage"]} if turn_record.get("usage") else {})})
         else:
-            self.notify("assistant.error", {**ids, "code": code, "message": str(failure)})
+            self.notify("assistant.error", {**ids, "code": code, "message": said(failure), "detail": str(failure)})
 
     # Shutdown --------------------------------------------------------------------
     def close(self) -> None:

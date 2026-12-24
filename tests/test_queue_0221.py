@@ -34,7 +34,7 @@ with _model_read_lease(Path(sys.argv[1]),Path(sys.argv[2]),'fixture'):
 def test_missing_assets_never_launch_asr(tmp_path,monkeypatch):
     e=asr.ArgmaxEngine('/usr/bin/true',tmp_path/'models',tmp_path/'tokens')
     monkeypatch.setattr(asr,'_run',lambda *a:pytest.fail('No inference with incomplete components'))
-    with pytest.raises(asr.ASRError,match='MODEL_NOT_READY'):
+    with pytest.raises(asr.ASRError,match='ENGINE_MISSING'):
         e.transcribe(tmp_path/'a.wav',tmp_path/'out',model='fixture',language='en',vocabulary=[],prompt='')
 
 

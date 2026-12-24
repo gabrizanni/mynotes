@@ -8,6 +8,7 @@ from typing import Any
 
 from .configuration import ConfigurationError
 from .path_links import PathLinkError, resolve_course_directory
+from .refusals import no_course, said
 from .workspace import Workspace
 
 MATERIAL_TYPES = {'.pdf', '.ppt', '.pptx', '.xlsx'}
@@ -107,15 +108,15 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
                        notes_file: Path | None = None, handout_file: Path | None = None,
                        publication_mode: str | None = None) -> dict[str, Any]:
     """Pin one notebook and handout; inspect existing source files by metadata only."""
-    from .note_files import create_notebook, file_path, files_guidance, handout_path, NOTE_FORMATS
+    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
     code = code.upper()
     if not workspace.is_initialized():
-        raise ConfigurationError('Create the first course before linking its folder.')
+        raise ConfigurationError(no_course(code))
     store = workspace.configuration_store()
     settings = store.load()
     course = next((c for c in settings['courses'] if c['code'] == code), None)
     if course is None:
-        raise ConfigurationError(f'Course not found: {code}')
+        raise ConfigurationError(no_course(code))
     if publication_mode is not None and publication_mode not in {'automatic', 'review'}:
         raise ConfigurationError('Publication mode must be automatic or review')
     try:
@@ -125,8 +126,28 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
             selected['transcripts'] = inventory['role_candidates']['transcripts'][0]
         ambiguity = {}
         pinned = course['files']['personal_notes']
+        from . import course_word_moved
+        root = Path(inventory['resolved_folder'])
+        words = [Path(value) for value in inspect_course_folder(path, max_files_per_role=1000)['files']['personal_notes'] if value.casefold().endswith('.docx')]
+        if other := course_word_moved.owner(workspace, settings['courses'], code, root, words):
+            raise ConfigurationError(f"COURSE_FOLDER_TAKEN: Questa è la cartella del corso «{other['name']}». Scegli quella di «{course['name']}»: non ho cambiato nulla.")
+        final, several, course_word = course_word_moved.look(workspace, course, root, words, file_path(handout_file, handout=True) if handout_file is not None else None)
+        if several:
+            ambiguity['handout_file'] = [str(item) for item in several]
+
+        def written_by_mynotes(item):
+            """The course Word, its copies, the Words of single lessons and all that is in their folder: never the student's notebook."""
+            name = item.stem.casefold().replace('-', '_').replace(' ', '_')
+            return (item.resolve() == final or item in several or item.name == final.name or f'{code.casefold()}_l' in name
+                    or any(tag in name for tag in ('course_notes', 'generated_notes'))
+                    or item.parent == final.parent != root and _role(item.parent.name) != 'personal_notes')
+        by_folder = {}
+        for item in map(Path, inventory['files']['personal_notes']):
+            by_folder.setdefault(str(item.parent), []).append(written_by_mynotes(item))
         for role, explicit in [('personal_notes', notes), ('recordings', recordings)]:
             candidates = inventory['role_candidates'][role]
+            if role == 'personal_notes':
+                candidates = [folder for folder in candidates if not all(by_folder.get(folder, [False]))]
             if explicit is not None:
                 selected[role] = str(resolve_course_directory(explicit))
             elif role == 'personal_notes' and (notes_file is not None or pinned):
@@ -135,46 +156,48 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
                 selected[role] = candidates[0]
             elif len(candidates) > 1:
                 ambiguity[role] = candidates
-        final = file_path(handout_file, handout=True) if handout_file is not None else handout_path(course, workspace).resolve()
         incomplete = inventory['inventory_truncated'] or 'personal_notes' in inventory['file_list_truncated']
         if notes_file is not None or pinned:
             notebook = file_path(notes_file or pinned)
+            if notes_file is None and not notebook.is_file():  # The folder was moved with the notebook in it.
+                moved = [Path(value) for value in inventory['files']['personal_notes'] if Path(value).name == notebook.name and Path(value) != final]
+                if len(moved) == 1:
+                    notebook = moved[0]
+                    selected['personal_notes'] = str(notebook.parent)
             if pinned and notes_file is None and not notebook.is_file():
                 ambiguity['notes_file'] = [str(notebook)]
         else:
             note_inventory = inspect_course_folder(Path(selected['personal_notes'])) if notes is not None else inventory
             incomplete = incomplete or note_inventory['inventory_truncated'] or 'personal_notes' in note_inventory['file_list_truncated']
             choices = [Path(value) for value in note_inventory['files']['personal_notes']
-                       if Path(value).suffix.casefold() in NOTE_FORMATS and Path(value).resolve() != final
-                       and not any(tag in Path(value).stem.casefold().replace('-', '_').replace(' ', '_')
-                                   for tag in ('course_notes', 'generated_notes'))]
+                       if Path(value).suffix.casefold() in NOTE_FORMATS and not written_by_mynotes(Path(value))]
             if len(choices) > 1:
                 ambiguity['notes_file'] = [str(item) for item in choices]
             notebook = choices[0] if len(choices) == 1 else Path(selected.get('personal_notes', inventory['resolved_folder'])) / 'Appunti personali.docx'
         notebook = file_path(notebook)
         if notebook == final:
-            raise ConfigurationError('Personal notebook and final handout must be different files')
+            raise ConfigurationError('Il quaderno personale e il Word del corso devono essere due file diversi: scegline un altro per uno dei due.')
         if not notebook.exists() and notebook.suffix.casefold() != '.docx' and 'notes_file' not in ambiguity:
-            raise ConfigurationError('Select an existing text notebook or a new .docx path.')
+            raise ConfigurationError('Non trovo il quaderno scelto. Scegline uno che c’è, oppure un nuovo file Word.')
     except (PathLinkError, OSError) as error:
-        raise ConfigurationError(str(error)) from error
+        raise ConfigurationError(said(error)) from error
     planned_files = {'personal_notes': str(notebook), 'handout': str(final)}
     if ambiguity or incomplete or inventory['warnings']:
         return {'status': 'NEEDS_SELECTION', 'course': code, 'saved': False, 'proposed_connections': selected,
-                'proposed_files': planned_files, 'ambiguities': ambiguity, 'inventory': inventory,
-                'action': 'Select --notes-file or the accessible notes/recordings folder. A missing saved notebook is never recreated automatically.'}
+                'proposed_files': planned_files, 'course_word': course_word, 'ambiguities': ambiguity, 'inventory': inventory,
+                'action': 'Scegli quale file o quale cartella usare. Un quaderno che non c’è più non viene ricreato da solo.'}
     if dry_run:
         return {'status': 'READY', 'course': code, 'saved': False, 'connections': selected,
-                'note_files': planned_files, 'inventory': inventory}
+                'note_files': planned_files, 'course_word': course_word, 'inventory': inventory}
 
     explanation = []
     created = []
     def edit(settings):
         current = next((item for item in settings['courses'] if item['code'] == code), None)
         if current is None:
-            raise ConfigurationError(f'Course no longer configured: {code}')
+            raise ConfigurationError(no_course(code))
         if current['files'] != course['files']:
-            raise ConfigurationError('Course file selection changed concurrently; retry with the current configuration.')
+            raise ConfigurationError('I file di questo corso sono cambiati in un’altra finestra: riapri il corso e riprova. Non ho cambiato nulla.')
         created.append(create_notebook(notebook, current))
         current['folders']['materials'] = selected['materials']
         current['folders']['personal_notes'] = selected.get('personal_notes', str(notebook.parent))
@@ -191,7 +214,11 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         return settings
     saved = store.update(edit)
     course = next(item for item in saved['courses'] if item['code'] == code)
+    try:
+        course_word_moved.follow(workspace, code, final)
+    except (OSError, ValueError, RuntimeError):
+        pass  # Something is being written: the next request settles the records.
     return {'status': 'LINKED', 'course': code, 'saved': True, 'connections': selected,
-            'course_folders': course['folders'], 'note_files': course['files'], 'notebook_created': created[0],
+            'course_folders': course['folders'], 'note_files': course['files'], 'course_word': course_word, 'notebook_created': created[0],
             'publication_mode': course['publication']['mode'], 'guidance': explanation[0] if explanation else None,
-            'inventory': inventory, 'action': 'Reuse these saved files. Review lesson-to-slide matching before preparing sources.'}
+            'inventory': inventory, 'action': 'La cartella è collegata: le slide e gli appunti che contiene saranno usati per le lezioni di questo corso.'}

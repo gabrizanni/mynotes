@@ -1,4 +1,4 @@
-"""Which lessons are in their course Word, from the engine's own records.
+"""Which lessons are in their course Word, from the engine's own records and from the marks in the Word itself.
 
 Read-only and without the Word libraries: the apps ask on every library refresh.
 """
@@ -9,9 +9,11 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
+import zipfile
 
-from .utils import iso_utc
+from .utils import iso_utc, read_state
 
 
 def index_path(workspace, code):
@@ -19,12 +21,34 @@ def index_path(workspace, code):
 
 
 def baseline_index(workspace, code):
-    path = index_path(workspace, code)
-    return json.loads(path.read_text()) if path.is_file() else {}
+    return read_state(index_path(workspace, code)) or {}
 
 
-def published_lessons(workspace):
-    """{lecture id: (when its notes were written or None, its course Word or None when the file is not there)}."""
+MARKS = re.compile(rb'(?:MYNOTES (START|END) |-(START|END) course=[A-Z0-9]+ lecture=)([A-Z0-9]+-L\d+)')
+
+
+@lru_cache(64)
+def _marked(word, _changed, _size):
+    try:
+        with zipfile.ZipFile(word) as archive:
+            text = re.sub(rb'<[^>]*>', b'', archive.read('word/document.xml'))
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, RuntimeError):
+        return frozenset()
+    seen = [((start or end) == b'START', lecture.decode()) for start, end, lecture in MARKS.findall(text)]
+    return frozenset(lecture for start, lecture in seen if start and (False, lecture) in seen)
+
+
+def lessons_in(word):
+    """The lessons a Word has inside, whoever put them there. A file that is only in the cloud is not downloaded for this."""
+    from .recording_library import local_audio
+    if not word or not local_audio(word):
+        return frozenset()
+    state = os.stat(word)
+    return _marked(str(word), state.st_mtime_ns, state.st_size)
+
+
+def recorded_lessons(workspace):
+    """{lecture id: (when its notes were written or None, the Word they were written in or None)}, from the records alone."""
     try:
         with closing(sqlite3.connect(workspace.database_path.absolute().as_uri() + '?mode=ro', uri=True)) as connection:
             rows = connection.execute("SELECT lecture_id,updated_at,output_path FROM lesson_runs WHERE status='PUBLISHED'").fetchall()
@@ -37,12 +61,19 @@ def published_lessons(workspace):
             found.update({lecture: (None, None) for lecture in json.loads(path.read_text()) if lecture not in found})
         except (OSError, ValueError, TypeError):
             continue
-    if not found:
-        return {}
+    return found
+
+
+def published_lessons(workspace):
+    """{lecture id: (when its notes were written or None, its course Word or None when the file is not there)}."""
     from .note_files import handout_path
+    found = recorded_lessons(workspace)
     current = {course['code']: str(handout_path(course, workspace)) for course in workspace.configuration_store().load()['courses']}
     present = lru_cache(None)(os.path.isfile)  # One look per Word, not per lesson: it may be in a cloud folder.
 
     def word(output, code):  # A Word that was moved and chosen again is where the course says.
         return next((os.path.abspath(path) for path in (output, current.get(code)) if path and present(path)), None)
+    # The records may have been lost, or never made: a Word written on another computer says by itself what it has.
+    for code, path in current.items():
+        found.update({lecture: (None, None) for lecture in lessons_in(path) if lecture not in found and lecture.split('-L')[0] == code})
     return {lecture: (updated, word(output, lecture.split('-L')[0])) for lecture, (updated, output) in found.items()}

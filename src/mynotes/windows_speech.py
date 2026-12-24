@@ -54,11 +54,11 @@ def _download_model_part(staging: Path) -> None:
             expected_range = f"bytes {offset}-{MODEL_SIZE - 1}/{MODEL_SIZE}"
             if not offset or source.headers.get("Content-Range") != expected_range:
                 staging.unlink(missing_ok=True)
-                raise ValueError("The model server returned an unexpected byte range.")
+                raise ValueError("Il sito da cui scarico il modello ha risposto male: riprova tra poco.")
         elif source.status == 200:
             offset = 0
         else:
-            raise ValueError(f"The model server returned HTTP {source.status}.")
+            raise ValueError("Il sito da cui scarico il modello non risponde: riprova tra poco.")
         with staging.open("ab" if offset else "wb") as target:
             size = offset
             while chunk := source.read(1024 * 1024):
@@ -80,16 +80,16 @@ def install_default_model() -> Path:
         if model.is_file() and model.stat().st_size == MODEL_SIZE and file_sha256(model) == MODEL_SHA256:
             return model
         if model.exists():
-            raise ValueError(f"Unexpected model at {model}. Move it aside before downloading the verified default.")
+            raise ValueError(f"In «{model.parent}» c’è un modello che non riconosco: spostalo altrove, poi scarica di nuovo.")
         staging = model.with_suffix(".download")
         if staging.is_symlink() or (staging.exists() and not staging.is_file()):
-            raise ValueError("The speech model download path is occupied.")
+            raise ValueError("Un altro file occupa il posto del modello che trascrive: spostalo, poi riprova.")
         remaining = MODEL_SIZE - (staging.stat().st_size if staging.exists() else 0)
         if remaining < 0:
             staging.unlink()
             remaining = MODEL_SIZE
         if shutil.disk_usage(directory).free < remaining:
-            raise ValueError("The speech model needs at least 1.63 GB of free disk space.")
+            raise ValueError("Per scaricare il modello che trascrive servono 1,7 GB liberi sul disco: libera spazio, poi riprova.")
         for attempt in range(3):
             if staging.is_file() and staging.stat().st_size == MODEL_SIZE:
                 break
@@ -99,10 +99,10 @@ def install_default_model() -> Path:
                 if attempt == 2:
                     raise ValueError("The speech model download was interrupted. Retry to resume it.") from error
         if not staging.is_file() or staging.stat().st_size != MODEL_SIZE:
-            raise ValueError("The speech model download is incomplete. Retry to resume it.")
+            raise ValueError("Il download si è interrotto: riprova, riparte da dove era arrivato.")
         if file_sha256(staging) != MODEL_SHA256:
             staging.unlink()
-            raise ValueError("The speech model download did not match its expected checksum.")
+            raise ValueError("Il modello scaricato è rovinato: scaricalo di nuovo.")
         staging.replace(model)
     return model
 
@@ -155,7 +155,7 @@ try {
     result = run_windows_job([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
                               "-EncodedCommand", encoded], timeout=30, env=env)
     if result.returncode or not path.is_file():
-        raise ValueError("Windows could not generate the spoken test. Supply a short sample with --audio.")
+        raise ValueError("Windows non riesce a creare l’audio di prova: riprova più tardi. Puoi trascrivere lo stesso.")
 
 
 def verify_transcription(executable: str, model_dir: Path, *, model: str = DEFAULT_MODEL,
@@ -167,7 +167,7 @@ def verify_transcription(executable: str, model_dir: Path, *, model: str = DEFAU
         raise ValueError("Supply a short spoken sample with --audio, for example the public whisper.cpp samples/jfk.wav.")
     weights = model_dir / f"ggml-{model}.bin"
     if not weights.is_file():
-        raise ValueError(f"Install the local Whisper.cpp model {model} first.")
+        raise ValueError("Il modello che trascrive non è ancora scaricato: scaricalo dalle Impostazioni.")
     signature = _identity(executable, weights)
     with tempfile.TemporaryDirectory(prefix="mynotes-speech-check-") as temporary:
         root = Path(temporary)
@@ -184,9 +184,9 @@ def verify_transcription(executable: str, model_dir: Path, *, model: str = DEFAU
         elapsed = time.monotonic() - started
         words = " ".join(segment["text"] for segment in result.segments).casefold()
         if not words.strip() or (audio is None and not {"audio", "study"}.issubset(words.split())):
-            raise ValueError("The local engine did not recognize the expected speech sample.")
+            raise ValueError("La prova di trascrizione non ha riconosciuto le parole attese: ripara i componenti dalle Impostazioni.")
         if _identity(executable, weights) != signature:
-            raise ValueError("The local speech engine or model changed during validation.")
+            raise ValueError("I componenti che trascrivono sono cambiati durante la prova: riprova.")
     proof = {"identity": signature, "transcription": True, "model": model,
              "language": result.language, "segments": len(result.segments),
              "engine_seconds": round(elapsed, 3), "audio_seconds": duration,

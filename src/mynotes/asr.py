@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import contextvars
 from . import file_lock
@@ -23,7 +24,10 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
+from .asr_outcome import DAMAGED, FAILED, explain
 from .platform_paths import is_linux
+from .refusals import said
+from .provider_process import popen_leashed, release
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
@@ -36,8 +40,14 @@ class ASRBusyError(RuntimeError):
         self.state = state or {}
 
 
+ENGINE_MISSING = ("ENGINE_MISSING: Il programma che trascrive non è completo su questo computer. Apri le Impostazioni e installa o ripara i componenti, "
+                  "poi riprova: l’audio è al sicuro.")
+
+
 class ASRError(RuntimeError):
     """Raised when a requested local ASR capability is unavailable or fails."""
+
+    in_plain_words = FAILED
 
 
 def _number(value: Any, default: float = 0.0) -> float:
@@ -203,8 +213,8 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     paths = {name: log_dir / f"{prefix}.{name}.log" for name in ("stdout", "stderr")}
     buffers = {name: bytearray() for name in paths}
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   start_new_session=os.name != "nt")
+        # Killed or not, this process never leaves an engine working for nobody: it would hold gigabytes for an hour.
+        process = (subprocess.Popen if os.name == "nt" else popen_leashed)(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:
         raise ASRError(f"ENGINE_START: {Path(command[0]).name}: {error}") from error
     is_engine = len(command) > 1 and (command[1] == "transcribe" or "--output-json-full" in command)
@@ -250,6 +260,7 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
                 process.wait()
         raise
     finally:
+        release(process)
         if is_engine:
             update(None, engine_running=False, engine_finished_at=time.time())
         for thread in threads:
@@ -349,7 +360,7 @@ def _model_read_lease(model_dir, tokenizer_dir, model):
             # A setup process may have prepared the assets while we waited.
             path = _ready_model(model_dir, tokenizer_dir, model)
             if path is None:
-                raise ASRError("MODEL_NOT_READY: completa o ripara i componenti locali nel setup; nessun motore avviato")
+                raise ASRError(ENGINE_MISSING)
             if os.name == "nt":
                 # Win32 locks stack on the same handle instead of converting.
                 file_lock.flock(lease, file_lock.LOCK_SH)
@@ -371,7 +382,7 @@ class ArgmaxEngine:
 
     def transcribe(self, audio: Path, output_dir: Path, *, model: str, language: str, vocabulary: list[str], prompt: str, clips: list[tuple[float, float]] | None = None) -> EngineResult:
         if not Path(self.executable).is_file() and shutil.which(self.executable) is None:
-            raise ASRError(f"Argmax executable not found: {self.executable}")
+            raise ASRError(ENGINE_MISSING) from FileNotFoundError(self.executable)
         output_dir.mkdir(parents=True, exist_ok=True)
         if clips:
             combined: list[dict[str, Any]] = []
@@ -505,6 +516,19 @@ def _normalize_with_pyav(source: Path, destination: Path) -> None:
             output_container.mux(packet)
 
 
+def _not_converted(error: Exception) -> ASRError:
+    """What to say of a file that no converter reads. The technical detail goes to the logs of the attempt."""
+    import av
+    execution = _execution.get()
+    if execution is not None:
+        execution[0].mkdir(parents=True, exist_ok=True, mode=0o700)
+        (execution[0] / f"{uuid.uuid4().hex}.pyav.log").write_text(f"{type(error).__name__}: {error}\n")
+    if isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}:
+        return ASRError(f"DISK_FULL: {error}")
+    damaged = isinstance(error, (av.error.InvalidDataError, av.error.EOFError))
+    return ASRError(f"AUDIO_DAMAGED: {DAMAGED}" if damaged else f"AUDIO_NOT_CONVERTED: {explain('AUDIO_NOT_CONVERTED')[1]}")
+
+
 def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/bin/afconvert") -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix.casefold() == ".wav" and os.name != "nt":
@@ -514,7 +538,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as error:
-            raise ASRError(f"Audio normalization failed with PyAV: {error}") from error
+            raise _not_converted(error) from error
         if not destination.is_file():
             raise ASRError("Audio normalization did not create the expected WAV file")
         return destination
@@ -524,9 +548,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as fallback_error:
-            raise ASRError(
-                f"Audio normalization failed with afconvert and PyAV: {fallback_error}"
-            ) from native_error
+            raise _not_converted(fallback_error) from native_error
     if not destination.is_file():
         raise ASRError("Audio normalization did not create the expected WAV file")
     return destination
@@ -738,7 +760,7 @@ class WhisperCppEngine:
             raise ASRError("Invalid Whisper.cpp model name")
         weights = self.model_dir / f"ggml-{model}.bin"
         if not weights.is_file():
-            raise ASRError(f"Whisper.cpp model is not installed: {weights.name}")
+            raise ASRError(ENGINE_MISSING) from FileNotFoundError(str(weights))
         output_dir.mkdir(parents=True, exist_ok=True)
         prefix = output_dir / f"whisper-{uuid.uuid4().hex}"
         _run([self.executable, "--no-gpu", "--model", str(weights), "--file", str(audio),
@@ -919,7 +941,7 @@ def _transcribe_audio_locked(
     audio_hash, settings_hash, cache_key, registry = cache_identity(workspace, course, audio, engines=engines)
     for key in ("primary_engine",):
         if settings.get(key) and settings[key] not in registry:
-            raise ASRError(f"CONFIGURATION: requested ASR engine is unavailable: {settings[key]}")
+            raise ASRError(ENGINE_MISSING) from LookupError(settings[key])
     manifest_path = run_dir / "transcript.json"
     if manifest_path.is_file() and not force and not recover_from:
         try:
@@ -967,7 +989,7 @@ def _transcribe_audio_locked(
     snapshot = run_dir / ("original" + audio.suffix.lower())
     shutil.copy2(audio, snapshot)
     if file_sha256(snapshot) != audio_hash or file_sha256(audio) != audio_hash:
-        raise ASRError("SOURCE_CHANGED: audio modificato durante la copia privata")
+        raise ASRError("SOURCE_CHANGED: L’audio è cambiato mentre lo copiavo: aspetta che finisca di essere salvato, poi riprova.")
     normalized_audio = run_dir / "input.wav"
     update("normalizing")
     recovered_primary = None
@@ -985,12 +1007,12 @@ def _transcribe_audio_locked(
         normalize_audio(snapshot, normalized_audio, afconvert=settings.get("tools", {}).get("afconvert", "/usr/bin/afconvert"))
     duration = audio_duration(normalized_audio)
     if duration is None and engines is None:
-        raise ASRError("INVALID_AUDIO: normalized audio has no verifiable duration")
+        raise ASRError("INVALID_AUDIO: Questo file non contiene un audio che si può ascoltare: controlla di aver scelto quello giusto.")
     update("engine_started", audio_duration_seconds=duration)
 
     primary_name = settings["primary_engine"]
     if primary_name not in registry:
-        raise ASRError(f"Requested primary ASR engine is unavailable: {primary_name}")
+        raise ASRError(ENGINE_MISSING) from LookupError(primary_name)
     prompt = f"Spoken with {settings['accent']} accent" if settings.get("accent") else ""
     selective = primary_name == 'argmax' and settings.get('verification_mode', 'selective') == 'selective'
     passes: list[EngineResult] = []
@@ -1031,7 +1053,7 @@ def _transcribe_audio_locked(
     if settings.get("secondary_engine") and not selective:
         name = settings["secondary_engine"]
         if name not in registry:
-            raise ASRError(f"Requested secondary ASR engine is unavailable: {name}")
+            raise ASRError(ENGINE_MISSING) from LookupError(name)
         update("secondary_pass")
         secondary = _engine_pass(registry[name], pass_root / "secondary.json", duration,
             normalized_audio, run_dir / "secondary", model=settings["secondary_model"], language=settings["language"],
@@ -1050,7 +1072,7 @@ def _transcribe_audio_locked(
     if settings.get("extra_pass_engine") and review_windows and not selective:
         name = settings["extra_pass_engine"]
         if name not in registry:
-            raise ASRError(f"Requested extra-pass ASR engine is unavailable: {name}")
+            raise ASRError(ENGINE_MISSING) from LookupError(name)
         update("extra_pass")
         extra = _engine_pass(registry[name], pass_root / "extra.json", duration,
             normalized_audio, run_dir / "extra", model=settings["extra_pass_model"], language=settings["language"],
@@ -1087,7 +1109,7 @@ def _transcribe_audio_locked(
     update("validating")
     issues = validate_transcript(manifest, duration)
     if file_sha256(audio) != audio_hash:
-        raise ASRError("INPUT_CHANGED: audio changed while transcribing; previous transcript preserved")
+        raise ASRError("INPUT_CHANGED: L’audio è cambiato mentre lo trascrivevo: riprova. La trascrizione di prima è intatta.")
     if issues:
         manifest["status"] = "NEEDS_REVIEW"
         manifest["issues"] = issues
@@ -1103,6 +1125,8 @@ def _transcribe_audio_locked(
 
 
 class ASRReviewError(ASRError):
+    in_plain_words = "Questa trascrizione ha passaggi che non tornano e non è stata pubblicata. L’audio è al sicuro: trascrivilo di nuovo."
+
     def __init__(self, message, issues, path):
         super().__init__(message)
         self.issues, self.path = issues, path
@@ -1145,7 +1169,7 @@ def save_primary_text(workspace, lecture_id, course, audio, attempt, error, *, e
                     'language': raw.get('language') or course['transcription']['language'],
                     'timestamp_quality': 'mixed' if untimed else 'indicative',
                     'completion_policy': 'text_saved', 'human_verified': False,
-                    'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': str(error)}],
+                    'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': said(error)}],
                     'quality_summary': 'Trascrizione salvata. Il controllo successivo non è stato completato.' + (' Alcuni passaggi non hanno timestamp attendibili.' if untimed else ''),
                     'passes': [{k:raw.get(k) for k in ('engine','model','version')}], 'segments': segments}
         manifest['segments_sha256'] = segments_digest(segments)
@@ -1263,6 +1287,27 @@ def asr_workspace_lock(workspace: Workspace):
         yield
 
 
+def _drop_unused_audio(directory: Path, audio: Path) -> None:
+    """Attempts of this lesson that were stopped before any text keep a copy of the recording and its WAV, hundreds of MB
+    that no recovery can use. The caller holds the lock of the lesson, so none of them is running. A copy goes only when
+    the recording it was made from is still there, identical."""
+    digest = None
+    for attempt in sorted((directory / "attempts").glob("*")):
+        if (not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or (attempt / "primary-result.json").exists()
+                or (attempt / "transcript.json").exists()):
+            continue
+        try:
+            for copy in attempt.glob("original.*"):
+                if copy.stat().st_size == audio.stat().st_size:
+                    digest = digest or file_sha256(audio)
+                    if file_sha256(copy) == digest:
+                        copy.unlink()
+            if not any(attempt.glob("original.*")):
+                (attempt / "input.wav").unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
 def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, progress=False, _lecture_locked=False, recording_id=None, force=False, recover_from=None, queue_context=None):
     from contextlib import nullcontext
     from .workflow import _generation_lock, WorkflowError, parse_lecture_id
@@ -1275,8 +1320,10 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             raise ASRError("Invalid standalone recording ID")
         lecture_id = "_recordings/" + recording_id
     try:
-        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace):
+        from .transcription_queue import present
+        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace):
             directory = workspace.runs_dir / lecture_id / "asr"
+            _drop_unused_audio(directory, Path(audio))
             attempt_id = uuid.uuid4().hex
             attempt_dir = directory / "attempts" / attempt_id
             attempt_dir.mkdir(parents=True, mode=0o700)
@@ -1312,6 +1359,7 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             except BaseException as error:
                 status = "NEEDS_REVIEW" if isinstance(error, ASRReviewError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED"
                 update.finish(status, error=str(error), **({"issues": error.issues, "review_path": str(error.path)} if isinstance(error, ASRReviewError) else {}))
+                _drop_unused_audio(directory, Path(audio))
                 raise
             finally:
                 if previous_handler is not None:
