@@ -11,60 +11,29 @@ from test_autonomous_organization import prepared,IntegratedWriter
 from test_publication import fake_render
 
 
-def install(monkeypatch, calls, *, fail=False, transform=None, split=False, interrupt=False):
+def install(monkeypatch, calls, *, fail=False, transform=None):
     lookup=providers.provider_executable
     monkeypatch.setattr(providers,'provider_executable',lambda name:'/synthetic/agy' if name=='agy' else lookup(name))
     def run(command,prompt,accept,**kwargs):
         calls.append(1)
         request=active[0]
         assert request.batch_context['progressive_protocol']==3
-        if not split:
-            # New single-pass jobs let the native task finish and judge its
-            # terminal envelope, rather than cancelling on diagnostic log text.
-            assert kwargs['abort_errors'] is False
+        # The native task finishes and its terminal envelope is judged,
+        # rather than cancelling on diagnostic log text.
+        assert kwargs['abort_errors'] is False
         result=IntegratedWriter().generate(request).notes
         if transform:transform(result,request)
-        events=[{'event':'init','conversation_id':'one'}]
-        kwargs['on_event'](events[0])
-        if split:
-            block=result['lessons'][0]['notes']['blocks'][1]
-            for index in range(13):
-                result['lessons'][0]['notes']['blocks'].insert(1,{'kind':'paragraph','coverage_role':'full',
-                    'text':f'Distinct source-supported development {index}.','evidence_ids':block['evidence_ids']})
-            portions=[{'lessons':[row],'organization':[c for c in result['organization'] if c['owner']==row['lecture_id']]}
-                      for row in result['lessons']]
-            if split=='same_lesson':
-                first=deepcopy(portions[0]);second=deepcopy(portions[0])
-                first['lessons'][0]['notes']['blocks']=first['lessons'][0]['notes']['blocks'][:14]
-                first['lessons'][0]['notes']['review_questions']=[]
-                note=second['lessons'][0]['notes'];note['blocks']=note['blocks'][14:]
-                note.update(title='',summary='',evidence_coverage=[],visual_decisions=[])
-                second['organization']=[]
-                portions=[first,second,portions[1]]
-        else:portions=[result]
-        first=1 if '--conversation' in command else 0
-        for index in range(first,len(portions)):
-            part={'part_index':index,'complete':index==len(portions)-1,'next_topic':'' if index==len(portions)-1 else 'Next lesson', 'result':portions[index]}
-            value=part if split else result
-            envelope={'status':'ERROR','error':'test failure'} if fail else {'status':'SUCCESS','conversation_id':'one','response':json.dumps(value)}
-            events.append({'event':'result','result':envelope})
-            following=accept(envelope)
-            assert (following is None)==part['complete']
-            if following is not None:assert 'APPLICATION-STAGED REQUEST INPUTS' not in following
-            if interrupt and index==0:
-                from mynotes.providers import ProviderCancelledError
-                error=ProviderCancelledError('Explicit test interruption');error.output='\n'.join(json.dumps(e) for e in events);error.stderr=''
-                raise error
-        return subprocess.CompletedProcess(command,0,'\n'.join(json.dumps(e) for e in events),'')
+        kwargs['on_event']({'event':'init','conversation_id':'one'})
+        envelope={'status':'ERROR','error':'test failure'} if fail else {'status':'SUCCESS','conversation_id':'one','response':json.dumps(result)}
+        assert accept(envelope) is None
+        return subprocess.CompletedProcess(command,0,'\n'.join(json.dumps(e) for e in [{'event':'init','conversation_id':'one'},{'event':'result','result':envelope}]),'')
     active=[];original=simple.generate
     def generate(req):
-        if split:req=replace(req,batch_context={**req.batch_context,'writing_contract':'joint_topics_v1'})
         active[:]=[req];return original(req)
     monkeypatch.setattr(simple,'generate',generate)
     monkeypatch.setattr('mynotes.agy_progressive.command',lambda *a:['synthetic'])
     monkeypatch.setattr(simple,'_stage_agy_writer',lambda *a:None)
     monkeypatch.setattr(agy_parts,'run_session',run)
-    monkeypatch.setattr(agy_parts,'provider_executable',lambda _:'/synthetic/agy')
     monkeypatch.setattr('mynotes.agy_progressive.run_single',lambda *a:pytest.fail('No Standard reviewer'))
     monkeypatch.setattr('mynotes.batch_recovery.repair_coverage',lambda *a,**kw:pytest.fail('No Standard model repair'))
 
@@ -150,33 +119,6 @@ def test_lecture_boundary_carries_remaining_slides_to_next_request(tmp_path,monk
     assert calls==[1,1]
 
 
-@pytest.mark.parametrize('interrupt',[False,True])
-@pytest.mark.parametrize('split',[True,'same_lesson'])
-def test_broad_topics_deliver_without_block_cap_and_resume_saved_prefix(tmp_path,monkeypatch,interrupt,split):
-    from mynotes import notes_run,publication,batch_documents
-    ws=prepared(tmp_path);cfg=ws.configuration_store().load()
-    cfg['style']['profile']['slide_scope']='all_supplied'
-    cfg['providers']['configured']['agy']={'model':'gemini-test','effort':'medium'};ws.configuration_store().save(cfg)
-    calls=[];install(monkeypatch,calls,split=split,interrupt=interrupt)
-    monkeypatch.setattr(publication,'_render_and_validate',fake_render)
-    monkeypatch.setattr(batch_documents,'_render_and_validate',fake_render)
-    result=notes_run.run_notes(ws,'OPS',[1,2],provider='agy')
-    if interrupt:
-        assert result['status'] not in {'COMPLETED','COMPLETED_WITH_WARNINGS'}
-        saved=next(ws.runs_dir.glob('_batches/*/generation-checkpoints/*/writing-parts/*/part-000.json'))
-        original=saved.read_bytes()
-        result=notes_run.run_notes(ws,'OPS',resume=result['batch_id'])
-        assert saved.read_bytes()==original
-    assert result['status'] in {'COMPLETED','COMPLETED_WITH_WARNINGS'},result.get('problem')
-    assert len(result['delivery']['files'])==3 and len(calls)==1+int(interrupt)
-    assert notes_run.run_notes(ws,'OPS',resume=result['batch_id'])['reused']
-    assert len(calls)==1+int(interrupt)
-    receipts=list(ws.runs_dir.glob('_batches/*/generation-checkpoints/*/writing-parts/*/complete.json'))
-    assert len(receipts)==1
-    receipt=json.loads(receipts[0].read_text())
-    assert receipt['block_limit'] is None and len(receipt['parts'])==(3 if split=='same_lesson' else 2)
-
-
 def test_preview_sheets_are_grouped_hash_bound_but_do_not_claim_full_inspection(tmp_path):
     from PIL import Image
     from test_progressive_v2 import request
@@ -199,20 +141,11 @@ def test_new_joint_contract_never_activates_legacy_parts_even_when_forced(tmp_pa
     assert providers._agy_uses_parts(req) is False
 
 
-def test_compact_bookkeeping_preserves_content_and_canonical_contract(tmp_path):
+def test_coverage_is_derived_from_the_citations(tmp_path):
     from test_progressive_v2 import request,unit
     from mynotes import progressive_wire as wire
-    from mynotes.batch import batch_notes_schema
-    req=replace(request(tmp_path),response_schema=batch_notes_schema(autonomous_organization=True))
+    req=request(tmp_path)
     req.batch_context['ownership']=[{'evidence_id':i,'canonical_slide_id':'deck:'+i} for i in ('S001','S002')]
-    original=deepcopy(req.response_schema)
-    schema=simple.writing_schema(req)
-    assert schema['properties']['organization']['items']['properties']['canonical_slide_id']['enum']==['S001','S002']
-    assert schema['properties']['lessons']['items']['properties']['notes']['properties']['evidence_coverage']['maxItems']==0
-    assert req.response_schema==original
-    without_slides=replace(req,batch_context={**req.batch_context,'ownership':[]})
-    empty=simple.writing_schema(without_slides)['properties']['organization']
-    assert empty['maxItems']==0 and 'enum' not in empty['items']['properties']['canonical_slide_id']
     one,_=wire.validate_unit(req,unit(),[]);two,_=wire.validate_unit(req,unit(1,True),[one])
     notes=wire.assemble(req,[one,two]);blocks=deepcopy([r['notes']['blocks'] for r in notes['lessons']])
     for row in notes['lessons']:row['notes']['evidence_coverage']=[]
@@ -263,18 +196,19 @@ def test_joint_figure_assembly_uses_source_alias_then_preserves_canonical_owners
     assert notes==original
 
 
-def test_new_base_keeps_low_confidence_sources_and_import_uncertainty_losslessly(tmp_path):
+def test_uncertain_speech_reaches_the_writer_with_its_doubt(tmp_path):
     from test_progressive_v2 import request
     from mynotes.providers import _context
-    from mynotes.progressive_wire import restore_sources
     req=request(tmp_path,'base')
-    req=replace(req,context_mode='reduced',batch_context={**req.batch_context,'progressive_protocol':3,'risk_policy_version':6})
-    row=req.source_pack['evidence'][2]
-    row.update(confidence=.3,needs_review=True,alternative='Exact alternative',agreement=.42,source_engine='imported')
-    restored=restore_sources(json.loads(_context(req).splitlines()[-1]))
-    assert len(restored)==len(req.source_pack['evidence'])
-    target=next(r for r in restored if r['id']==row['id'])
-    assert all(target[k]==row[k] for k in ('confidence','needs_review','alternative','agreement','source_engine'))
+    req=replace(req,context_mode='reduced',batch_context={**req.batch_context,'progressive_protocol':3,'ownership':[]})
+    row,sure=req.source_pack['evidence'][2:4]
+    row.update(confidence=.3,needs_review=True,alternative='Exact alternative',agreement=.42)
+    sure.update(confidence=.97,needs_review=False)
+    lines=[json.loads(line) for line in _context(req).splitlines() if line.startswith('["')]
+    assert [line[0] for line in lines]==[r['id'] for r in req.source_pack['evidence']]
+    shown={line[0]:line for line in lines}
+    assert shown[row['id']][3]=={'alternative':'Exact alternative','needs_review':True,'confidence':.3,'agreement':.42}
+    assert len(shown[sure['id']])==3
 
 
 def test_minor_recap_language_issue_delivers_with_comment_not_model_repair(tmp_path,monkeypatch):

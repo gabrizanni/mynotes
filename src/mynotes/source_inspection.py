@@ -1,9 +1,29 @@
 """Truthful full/preview evidence for the simple joint transport."""
 from pathlib import Path
 import re
+from .note_repair import UNSTATED
 from .utils import file_sha256
 from .providers import ProviderError
 from .review_points import UNOPENED_FIGURE, degrade
+
+
+def register(notes, request, access):
+    """The figure register of a short answer: what is placed and what was opened.
+
+    Claude Code does not report the files it opens. There a placed figure stands
+    for the writer's own statement, as `inspected` did in the older answers.
+    """
+    visuals = {v['evidence_id']: Path(v['image_path']) for v in request.source_pack.get('visuals', []) if v.get('image_path')}
+    seen = {row['sha256'] for row in access or []}
+    for row in notes['lessons']:
+        note = row['notes']
+        placed = {block.get('visual_id') for block in note['blocks'] if block['kind'] == 'visual'}
+        stated = {choice['evidence_id'] for choice in note['visual_decisions']}
+        for identifier in sorted(visuals.keys() - stated):
+            opened = identifier in placed if access is None else visuals[identifier].is_file() and file_sha256(visuals[identifier]) in seen
+            if opened or identifier in placed:
+                note['visual_decisions'].append({'evidence_id': identifier, 'decision': 'include' if identifier in placed else 'exclude',
+                                                 'inspected': opened, 'reason': UNSTATED})
 
 
 def validate(notes, request, access, sheets):

@@ -12,7 +12,7 @@ import time
 
 from . import progressive_wire as wire
 from .progressive_review import digest, review_unit, review_task, apply_review, review_schema, merge_visual_updates, packets, replacement_blocks
-from .providers import (ProviderError, ProviderCancelledError, ProviderResponse, ProviderRequest, RequestedModel,
+from .providers import (ProviderError, ProviderCancelledError, joint_writing, ProviderResponse, ProviderRequest, RequestedModel,
     _agy_schema, _context, _decode_agy, _normalize_transport_notes, _prompt,
     _save_attempt, _stage_agy_context, _stage_agy_writer, provider_environment,
     provider_executable, provider_override_flags)
@@ -60,7 +60,9 @@ def image_check(request, unit, access):
 def stage_images(request):
     visuals = deepcopy(request.source_pack.get('visuals', []))
     for visual in visuals:
-        image = Path(visual['image_path']); target = request.run_dir/'visuals'/(file_sha256(image)+image.suffix)
+        image = Path(visual['image_path'])
+        if image.parent == request.run_dir/'visuals': continue
+        target = request.run_dir/'visuals'/(file_sha256(image)+image.suffix)
         target.parent.mkdir(parents=True, exist_ok=True)
         if image.resolve() != target.resolve(): shutil.copyfile(image, target)
         visual['image_path'] = str(target)
@@ -71,10 +73,11 @@ def command(request, schema, log):
     from .provider_limits import validate_command_size
     executable = provider_executable('agy')
     if not executable: raise ProviderError('Agy executable unavailable; no model call started')
+    schema = _agy_schema(schema if joint_writing(request) else wire.native_schema(schema))
     args = [executable,'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
         '--input-format','stream-json','--output-format','stream-json','--print-timeout','0',
         '--log-file',str(log),*provider_override_flags(request.requested),
-        '--json-schema',json.dumps(_agy_schema(wire.native_schema(schema)),separators=(',',':')),'--add-dir',str(request.run_dir)]
+        '--json-schema',json.dumps(schema,separators=(',',':')),'--add-dir',str(request.run_dir)]
     validate_command_size(args, provider_environment())
     return args
 

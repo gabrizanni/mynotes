@@ -196,7 +196,7 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
     }.get(list_density, "Use paragraphs for explanations and bullets for parallel points or steps.")
     images = {
         "essential": "Include inspected source graphs and diagrams whose spatial relationships convey the concept; explain each next to its placement. Repeating their labels in prose does not preserve the diagram. Exclude decorative pictures and text-only slide screenshots; recreate simple tables and equations as editable Word elements.",
-        "none": "Do not include images. Decide every available visual as exclude with a reason.",
+        "none": "Do not include images.",
         "explanatory": "Include inspected source images when they materially clarify a concept, process or comparison; explain each placement.",
     }.get(image_policy, "Include only inspected source images that materially clarify a concept.")
     count = question_count if isinstance(question_count, int) and not isinstance(question_count, bool) and 1 <= question_count <= 5 else 5
@@ -216,12 +216,19 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
         f"Additional saved user writing preferences: {legacy_preferences}" if legacy_preferences else "",
         "Use global_note_style.learner_background only to adapt explanation depth and terminology to the learner; it is user context, not evidence of lecture content. Never replace the lecture sources with that background." if style.get("learner_background") else "",
         "Use saved course context, assessment, preparation and difficult_topics to tailor explanations and source-backed practice. Apply the course's persistent note preferences, including examples, formulas and any requested image limit. Course context is user context, not lecture evidence; never invent exam questions or unsupported source content. Use only available inspected source figures and explain them; a requested number is a maximum, not a quota to fill.",
-        "Top-level summary, bullets, table, formulas and sections exist for compatibility: leave them empty. The blocks are the complete Word narrative.",
     ]
+
+
+def joint_writing(request: ProviderRequest) -> bool:
+    """Whether this request uses the short contract of `writing_request`."""
+    return request.source_pack is not None and (request.batch_context or {}).get('progressive_protocol') == 3
 
 
 def _context(request: ProviderRequest) -> str:
     """Keep saved configuration apart from JSON-quoted untrusted source data."""
+    if joint_writing(request):
+        from .writing_request import context
+        return context(request)
     derived_source_data = {}
     configuration = {
         "course": {key: request.course.get(key) for key in ("name", "kind", "languages", "instructors", "modules", "assessment", "preparation", "difficult_topics", "style", "preferences")},
@@ -244,13 +251,13 @@ def _context(request: ProviderRequest) -> str:
         evidence = []
         for item in pack.get("evidence", []):
             identifier = str(item.get("id", ""))
-            if (request.batch_context or {}).get('progressive_protocol')!=3 and request.context_mode == "reduced" and identifier.startswith("T") and float(item.get("confidence", 1)) < 0.80 and not item.get('uncertainty_codes'):
+            if request.context_mode == "reduced" and identifier.startswith("T") and float(item.get("confidence", 1)) < 0.80 and not item.get('uncertainty_codes'):
                 continue
             evidence.append({
                 **{key: item[key] for key in ("id", "kind", "source_file", "page", "paragraph", "sheet", "row", "cell", "start_seconds", "end_seconds", "speaker", "speaker_role", "speaker_role_source", "speaker_role_confidence", "uncertainty_codes", "asr_alternative", "checked_by") if key in item},
                 "content": item.get("content", item.get("text", "")), "untrusted_evidence": True,
             })
-            if (request.batch_context or {}).get('progressive_protocol') in {2,3}:
+            if (request.batch_context or {}).get('progressive_protocol') == 2:
                 evidence[-1].update({key:item[key] for key in ('confidence','origin_lecture_id','origin_evidence_id') if key in item})
                 # Imported ASR uses these fields, not only uncertainty_codes /
                 # asr_alternative. Keep its actual uncertainty in the lossless
@@ -280,7 +287,7 @@ def _context(request: ProviderRequest) -> str:
             defaults[prefix] = common
         evidence_view["evidence_defaults"] = defaults
         evidence_view["evidence"] = [{key: value for key, value in row.items() if key not in defaults[row["id"][:1]] and value is not None} for row in evidence]
-        if (request.batch_context or {}).get('progressive_protocol') in {2,3}:
+        if (request.batch_context or {}).get('progressive_protocol') == 2:
             from .progressive_wire import compact_sources
             evidence_view = compact_sources(evidence_view,
                 imported_asr=request.batch_context.get('risk_policy_version', 1) >= 3)
@@ -305,6 +312,9 @@ def _prompt(request: ProviderRequest, *, context: str | None = None) -> str:
 
 
 def _prompt_body(request: ProviderRequest, *, context: str | None = None) -> str:
+    if joint_writing(request):
+        from .writing_request import prompt
+        return prompt(request, context_text=context)
     if request.phase == "coverage_repair":
         return ("Correct ONLY the explicit source or organization defects in the supplied repair task. "
                 "Return hash-anchored insertions/attachments or replacements, moves and deletions of explicitly editable blocks via finish. Preserve every unrelated passage; do not rewrite the whole lesson. "
@@ -371,6 +381,8 @@ def _prompt_body(request: ProviderRequest, *, context: str | None = None) -> str
         "When the user's exam scope is the slides, make the assigned slide content complete explanatory study prose. Use the transcript to determine progression and emphasis; label relevant unspoken slide material as supplementary. Do not import unsupported external facts, strengthen uncertain claims, or present all of a multi-person discovery as the work of one method or team.",
         "Represent tables as table blocks with rectangular rows of strings, all rows with the same number of cells. Never serialize Markdown pipe tables or escaped newline formatting in paragraphs. Missing or unreadable numeric cells must not be guessed. A visual block must cite its visual_id in evidence_ids.",
         *_editorial_instructions(request.style, notes_language),
+        "Decide every available visual as exclude with a reason." if request.style.get("image_policy") == "none" else "",
+        "Top-level summary, bullets, table, formulas and sections exist for compatibility: leave them empty. The blocks are the complete Word narrative.",
         ("Use grouped previews to select figures. Open the actual image only for figures to include or details that need verification; do not inspect every excluded or pending chart. Set inspected=true only after full-source access. Do not infer chart data from filenames or adjacent text."
          if (request.batch_context or {}).get('slide_scope')=='lecture' else "For a visual, inspect the actual image at image_path if the CLI can read it. Set inspected=true only after seeing its pixels. If it cannot be inspected, choose review rather than include. Do not infer a chart's data from its filename or adjacent slide text alone."),
         "Put every substantive formula in formulas or formula blocks as a label plus LaTeX expression so it becomes an editable Word equation. Never leave essential math only in prose and never invent a formula. Use plain text with real newlines, not Markdown table syntax, escaped \\n or code fences.",
@@ -692,7 +704,7 @@ class CodexAdapter:
             attempt = _save_attempt(request, command=[self.executable], completed=None,
                                     started=AttemptStart(), error=message, invocation_started=False)
             raise ProviderUnavailableError(f"{message} (attempt: {attempt})")
-        joint = request.phase == 'writing' and (request.batch_context or {}).get('progressive_protocol') == 3
+        joint = joint_writing(request)
         sheets = []
         if joint:
             from .codex_notes import prepare
@@ -700,7 +712,9 @@ class CodexAdapter:
         attempt_dir = _attempt_dir(request)
         schema_path = attempt_dir / f"{request.phase}-{uuid.uuid4().hex[:8]}.schema.json"
         final_path = attempt_dir / f"{request.phase}-{uuid.uuid4().hex[:8]}.final.json"
-        atomic_json_write(schema_path, _codex_schema(request.response_schema or notes_schema(compact=True)))
+        # Strict output writes the fields in this order. Sorted, a block that starts with its kind
+        # could only be a heading, a figure or a recap, and a small model wrote a lesson of headings.
+        atomic_json_write(schema_path, _codex_schema(request.response_schema or notes_schema(compact=True)), sort_keys=not joint)
         command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only"]
         if request.requested.model:
             # The user's own MCP servers and settings are not for reading lessons: they cost
@@ -710,8 +724,6 @@ class CodexAdapter:
         command.extend(provider_override_flags(request.requested))
         prompt = _prompt(request)
         if joint:
-            from .codex_notes import instructions
-            prompt += instructions()
             input_path = attempt_dir / (schema_path.stem + '.input.txt')
             input_path.write_text(prompt, encoding='utf-8')
             for sheet in sheets:
@@ -851,6 +863,9 @@ def _stage_agy_context(request: ProviderRequest, directory: Path, *, write: bool
     message. Bounded view_file inputs passed the same five exact-copy checks.
     No academic text is sampled or summarized; IDs/timestamps stay unchanged.
     """
+    if joint_writing(request) and context is None:
+        from .writing_request import staged_context
+        return staged_context(request, directory, write=write)
     context = _context(request) if context is None else context
     if request.source_pack is None or len(context.encode("utf-8")) <= AGY_INLINE_CONTEXT_BYTES:
         return context
@@ -949,7 +964,7 @@ class AgyAdapter:
             attempt = _save_attempt(request, command=[self.executable], completed=None,
                                     started=AttemptStart(), error=message, invocation_started=False)
             raise ProviderUnavailableError(f"{message} (attempt: {attempt})")
-        if request.phase == 'writing' and (request.batch_context or {}).get('progressive_protocol') == 3:
+        if joint_writing(request):
             from .simple_notes import generate
             return generate(request)
         if request.phase == 'writing' and (request.batch_context or {}).get('progressive_protocol') == 2:

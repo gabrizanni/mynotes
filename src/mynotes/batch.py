@@ -26,6 +26,7 @@ from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, Prov
                         _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
+from .writing_request import answer_schema
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
 from .utils import atomic_json_write, file_sha256
@@ -587,7 +588,8 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
                     digest = file_sha256(original)
                     candidate["original_image_path"] = str(original)
                     candidate["image_sha256"] = digest
-                    candidate["image_path"] = str(run_dir / "visuals" / (digest + original.suffix))
+                    name = identifier if plan.get('progressive_protocol') == 3 else digest
+                    candidate["image_path"] = str(run_dir / "visuals" / (name + original.suffix))
                 alignment = deepcopy(candidate.get("alignment", {}))
                 if alignment.get("transcript_id") in maps[lecture]:
                     alignment["transcript_id"] = maps[lecture][alignment["transcript_id"]]
@@ -622,7 +624,10 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
         if any(not visuals.get(identifier,{}).get('image_path') for identifier in required):
             raise WorkflowError('A required source figure has no available image; prepare its source before generation')
         context['required_visual_ids']=required
-    if plan.get('autonomous_organization'):
+    joint=plan.get('progressive_protocol')==3  # writing_request states the task; the engine settles the pages.
+    if joint:
+        context['autonomous_organization']=bool(plan.get('autonomous_organization'))
+    elif plan.get('autonomous_organization'):
         context.update(autonomous_organization=True, final_selected_lesson=lectures[-1] == plan['lectures'][-1],
             organization_instructions=("Read all selected complete transcripts and the unique shared deck. While writing, assign each unresolved page an explicit owner lecture_id from the selected lessons. "
                 "Use taught only with that owner's T evidence_ids; use supplement for unspoken supplied slide content inline near its related concept. "
@@ -641,11 +646,6 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
                 'Pending does not mean permanently excluded or inspected: do not open future images just to classify exclusions. '
                 'Explicitly requested figures cannot be deferred. Use material only for inspected structural covers/dividers. '
                 'Follow the saved course writing style and detail; do not impose a page or word target.')
-        if plan.get('progressive_protocol')==3:
-            context['organization_instructions'] += (
-                ' Narrative explanations may cite clarifications from any selected transcript. '
-                'lesson_evidence identifies the original speaker lesson, not a ban on cross-lesson narrative citations; '
-                'a taught ownership decision still needs only the owner lesson\'s actual speech.')
         if plan.get('organization_mode') == 'progressive_legacy':
             context['organization_instructions'] = (
                 'Continue this historical progressive job without rewriting completed lessons. '
@@ -653,11 +653,11 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
                 'Use taught only with current T evidence, supplement for unspoken supplied content, '
                 'and settle every remaining page by the last selected lesson. Preserve settled prior ownership. '
                 'Structural exemptions still require inspected title/divider source image hashes.')
-    if plan.get('progressive_protocol') in {2,3}:
-        context['progressive_protocol'] = plan['progressive_protocol']
-        if plan.get('progressive_protocol')==3:
-            context['risk_policy_version']=6
-        elif plan.get('risk_policy_version'):
+    if joint:
+        context.update(progressive_protocol=3, risk_policy_version=6)
+    elif plan.get('progressive_protocol') == 2:
+        context['progressive_protocol'] = 2
+        if plan.get('risk_policy_version'):
             context['risk_policy_version'] = plan['risk_policy_version']
         from .visual_memory import load
         prior_proof = run_dir/'progressive-v2/request.json'
@@ -666,11 +666,10 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
         else:
             context['cached_visual_inspections'] = load(Path(plan['workspace_state'])/'visual-inspections',
                 pack['visuals'],plan['requested_model']) if plan.get('workspace_state') else []
+    schema = (answer_schema(by_kind=plan['requested'].provider == 'codex') if joint else
+              batch_notes_schema(autonomous_organization=plan.get('autonomous_organization', False)))
     request = ProviderRequest(lectures[0], plan["course"], {}, plan["requested"], source_pack=pack, run_dir=run_dir,
-                              style=plan["style"], response_schema=batch_notes_schema(autonomous_organization=plan.get('autonomous_organization', False)), batch_context=context)
-    if plan.get('progressive_protocol')==3:
-        visual=request.response_schema['properties']['lessons']['items']['properties']['notes']['properties']['visual_decisions']['items']['properties']
-        visual['content_kind']={'type':'string','enum':['text','table','formula','chart','diagram','decoration','uncertain']}
+                              style=plan["style"], response_schema=schema, batch_context=context)
     return request, maps
 
 
@@ -804,7 +803,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
                "related_lessons": sorted({choice["owner"] for key, choice in prior_choices.items() if key in explicit and explicit[key] != choice}),
                "selection": selection, "request_options": {"instructions": instructions, "image_limit": image_limit, **({"speaker_focus":speaker_focus} if speaker_focus else {})},
                "contract": BATCH_CONTRACT_VERSION, "generation_contract": GENERATION_CONTRACT_VERSION,
-               "prompt_contract": file_sha256(Path(__file__).with_name("providers.py"))}
+               "prompt_contract": _hash([file_sha256(Path(__file__).with_name(name)) for name in ("providers.py", "writing_request.py")])}
     if autonomous_organization:
         payload['autonomous_organization'] = True
         payload['organization_mode'] = (writing_snapshot or {}).get('organization_mode', 'joint')
@@ -1343,9 +1342,6 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         guard = _invocation_guard(root, phase, runtime, lectures, continuity)
                         resumable_parts = (_agy_uses_parts(active)
                             and (any(group_dir.glob('writing-parts/*/state.json')) or (group_dir/'progressive-v2/state.json').is_file()))
-                        if progressive_protocol==3 and active.requested.provider=='agy':
-                            resumable_parts = any(json.loads(path.read_text()).get('writing_contract')=='joint_topics_v1'
-                                                  for path in group_dir.glob('writing-parts/*/state.json'))
                         explicit_external_resume = (batch_id is not None and guard.exists()
                             and any(_read(guard).get(key) is True for key in ('paused_quota', 'paused_auth')))
                         if (guard.exists() or started_path.exists()) and not (resumable_parts or explicit_external_resume
@@ -1387,14 +1383,14 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         transformations = [] if tolerant() else normalize_references(response.notes,{r['id'] for r in active.source_pack['evidence']})[1]
                         if transformations:
                             atomic_json_write(group_dir/"reference-normalization.json",{"attempt":response.attempt_path,"transformations":transformations})
-                        if phase == 'writing' and repair_lineage is None:
+                        if (phase == 'writing' or progressive_protocol == 3) and repair_lineage is None:
                             from .batch_recovery import certify_response
                             response=certify_response(response,active,root)
                         if phase == 'writing' and (reference_review is not None or reference_path.exists()):
                             from .reference_review import rectify
                             response_before_reference_review = response
                             response, reference_lineage = rectify(response, active, returned, reference_path, reference_review)
-                        if progressive_protocol==3 and phase=='writing':
+                        if progressive_protocol==3:
                             if active.requested.provider == 'codex':
                                 from .codex_notes import project
                             else:
@@ -1481,7 +1477,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     if not checkpoint.exists() or (review_defects is not None and repair_lineage is not None):
                         _unchanged(runtime, written=True)
                         _save_generation_phase(checkpoint, previous, response_before_reference_review or response)
-                    if progressive_protocol in {2,3}:
+                    if progressive_protocol == 2:
                         from .visual_memory import save as save_inspections
                         try:
                             save_inspections(workspace.state_dir/'visual-inspections',active,response)
