@@ -90,7 +90,7 @@ export function TranscriptionSection() {
     <div className={styles.stack}>
       <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : "missing"} /> : undefined}>
         <div className={styles.cardStack}>
-          <p className={styles.muted}>{engine === undefined ? s.intro : engine === "ready" ? `${s.intro} ${s.engineReady}` : s.engineMissing}</p>
+          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : s.engineMissing}</p>
           {engine !== undefined && engine !== "ready" && (
             <div className={styles.buttonRow}>
               <Button variant="soft" onClick={() => actions.ui.navigate({ name: "welcome", step: "assistant" })}>
@@ -124,17 +124,21 @@ export function TranscriptionSection() {
       {isWindows() && (
         <Card>
           <div className={styles.cardStack}>
-            <div className={styles.actionRow}>
-              <div>
-                <p className={styles.rowTitle}>{s.windowsModel}</p>
-                <p className={styles.muted}>{s.windowsModelBody}</p>
-              </div>
-              <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
-                {s.download}
-              </Button>
-            </div>
-            {trouble("speech")}
-            <div className={styles.divider} />
+            {engine !== "ready" && (
+              <>
+                <div className={styles.actionRow}>
+                  <div>
+                    <p className={styles.rowTitle}>{s.windowsModel}</p>
+                    <p className={styles.muted}>{s.windowsModelBody}</p>
+                  </div>
+                  <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
+                    {s.download}
+                  </Button>
+                </div>
+                {trouble("speech")}
+                <div className={styles.divider} />
+              </>
+            )}
             <div className={styles.actionRow}>
               <div>
                 <p className={styles.rowTitle}>{s.verify}</p>

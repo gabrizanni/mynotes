@@ -154,7 +154,7 @@ export const settings = {
   },
   general: {
     intro: "Language, theme and where MyNotes keeps your files.",
-    languageHint: "Also the language MyNotes uses in Word.",
+    languageHint: "For the app only. The language of the notes is in the profile of each course.",
     folders: "Folders",
     recordings: "Recordings",
     library: "Library files",
