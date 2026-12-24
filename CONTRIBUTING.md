@@ -1,39 +1,57 @@
 # Contributing
 
-MyNotes uses `main` for stable source and `develop` for integrated development.
-Create a short-lived branch from `develop` for each coherent change:
+Read [the principles](docs/PRINCIPLES.md) first: they decide what to build, what may stop a
+delivery and what counts as done.
+
+## Set up and check
+
+You need Python 3.12 and `uv`; the app also needs Node 22.12 and Rust.
 
 ```sh
+git clone https://github.com/gabrizanni/mynotes.git
+cd mynotes
 git switch develop
-git pull --ff-only
-git switch -c feat/describe-the-change
-```
-
-Use `fix/`, `docs/`, `test/`, or `chore/` when those prefixes better describe the
-work. Commit related changes together with a concrete message such as
-`fix: preserve transcript identity during recovery`. Review `git diff --staged`
-before committing. Do not mix source changes with generated artifacts or personal
-data. Existing historical commit messages do not need rewriting.
-
-Set up Python 3.12 or later and the locked environment:
-
-```sh
 uv sync --locked
 uv run pytest
 uv run python scripts/check_public_tree.py
 git diff --check
 ```
 
-For native Capture or installer changes, also run the relevant native checks
-described in `scripts/README.md`. Local synthetic tests do not certify a real
-model call, microphone capture, Word review or installed-app update.
+Try things on a workspace of your own, never on your real courses: set `MYNOTES_HOME`,
+`MYNOTES_CAPTURE_HOME` and `MYNOTES_WORKSPACE` to temporary folders. Tests use synthetic lessons and
+fake agents: passing tests do not prove a real request, a microphone or a page in Microsoft Word.
+Say in the pull request what you did not try.
 
-Push the topic branch and open a pull request targeting `develop`. Explain the
-problem, resulting behavior, checks performed and any unresolved limitation.
-Keep meaningful commits; prefer merge commits when integrating so the branch
-context and individual commits remain visible. Delete merged topic branches
-when they are no longer needed.
+This repository is public. Never commit credentials, recordings, transcripts, course documents,
+calendar links or personal paths.
 
-Stable releases use a separate pull request from `develop` to `main`, followed by
-an appropriate version tag and the existing release process. Do not tag an
-unreviewed development snapshot as a release. See `docs/GIT_WORKFLOW.md`.
+## Branches and pull requests
+
+| Branch | For |
+| --- | --- |
+| `main` | Stable releases, only through a pull request from `develop` |
+| `develop` | Integrated development; every topic branch starts here and comes back here |
+| `feat/`, `fix/`, `docs/`, `test/`, `chore/` | One coherent change |
+
+Write commit messages that say the result, such as `fix: preserve transcript identity during
+recovery`. Open the pull request into `develop` with the problem, the new behavior, the checks you
+ran and the known limits. Both shared branches ask for a green `test-build-audit` check and closed
+review conversations. They are merged with a merge commit; never force-push them or rewrite what is
+published, use `git revert`. A release is a pull request from `develop` to `main`, then a tag.
+
+## Where things are
+
+| To change | Read |
+| --- | --- |
+| How notes are written and what may stop them | [NOTES_FLOW.md](docs/NOTES_FLOW.md) |
+| Commands, models, study guides, memory | [GENERATION.md](docs/GENERATION.md) |
+| What the app and the engine say to each other: a contract | [SERVE.md](docs/SERVE.md) |
+| The app | [desktop/README.md](desktop/README.md) |
+| Recorder, calendars, transcription | [CAPTURE.md](docs/CAPTURE.md) |
+| Linux and Windows | [LINUX.md](docs/LINUX.md), [windows/PARITY.md](windows/PARITY.md) |
+| Packages and scripts | [scripts/README.md](scripts/README.md) |
+| Speed of the engine | [PERFORMANCE.md](docs/PERFORMANCE.md) |
+| What was really tried | [VALIDATION.md](docs/VALIDATION.md) |
+| Name, logo, colors | [BRAND.md](docs/BRAND.md) |
+
+The older Mac app in `setup/` is frozen: fixes go to `desktop/`.

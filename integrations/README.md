@@ -1,10 +1,9 @@
 # Integrations
 
-Use `mynotes integrate codex --destination PROJECT` to create a repository-local
-Codex skill. Use `mynotes integrate agy --destination PROJECT` to create a
-workspace-local Antigravity plugin containing its manifest, skill, and primary
-agent. Both exports are generic and deliberately contain no private workspace
-path, course name, credential, or note.
+```sh
+mynotes integrate codex --destination PROJECT   # a Codex skill in that project
+mynotes integrate agy --destination PROJECT     # an Antigravity plugin: manifest, skill, agent
+```
 
-Platform installation and selector validation remain a separate user-facing
-step; see the release documentation before claiming an integration is live.
+Both are generic: they contain no private path, course name, credential or note. The command writes
+the files; whether the agent loads them has to be checked in the agent.

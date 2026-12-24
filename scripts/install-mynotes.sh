@@ -262,6 +262,7 @@ codesign --verify --strict "$version_dir/MyNotes Capture.app"
 mkdir -p "$version_dir/docs"
 cp "$release_root/docs/CAPTURE.md" "$version_dir/docs/CAPTURE.md"
 cp "$release_root/docs/GENERATION.md" "$version_dir/docs/GENERATION.md"
+cp "$release_root/docs/NOTES_FLOW.md" "$version_dir/docs/NOTES_FLOW.md"
 
 "$version_dir/venv/bin/mynotes" init --workspace "$verification_workspace" >/dev/null
 "$version_dir/venv/bin/mynotes" doctor --workspace "$verification_workspace"
