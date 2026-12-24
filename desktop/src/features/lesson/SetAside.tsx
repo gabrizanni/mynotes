@@ -12,10 +12,12 @@ export interface SetAsideProps {
   mark: "cancelled" | "notRecorded";
   /** Something is missing because of the mark: taking it back is the next step. */
   waiting: boolean;
+  /** There is no audio either: the page asks for a text under this card. */
+  noAudio: boolean;
 }
 
 /** Why a lesson marked as cancelled, or as not recorded, goes no further, and how to take that back. */
-export function SetAside({ registryId, mark, waiting }: SetAsideProps) {
+export function SetAside({ registryId, mark, waiting, noAudio }: SetAsideProps) {
   const t = useT();
   const s = t.lesson.setAside;
   const actions = useActions();
@@ -26,7 +28,8 @@ export function SetAside({ registryId, mark, waiting }: SetAsideProps) {
   const takeBack = async () => {
     setBusy(true);
     setFailed(null);
-    const result = await actions.library.takeBack(registryId, mark);
+    const result = await actions.library.markLesson(registryId, mark, false);
+    if (result.ok) await actions.capture.refresh(); // The calendar shows the mark, and the recorder follows it.
     setBusy(false);
     if (result.ok) actions.ui.toast({ message: s.done, tone: "success" });
     else setFailed(why(result, s.error));
@@ -40,7 +43,7 @@ export function SetAside({ registryId, mark, waiting }: SetAsideProps) {
         </span>
         <div className={styles.stateText}>
           <p className={styles.stateTitle}>{s[mark]}</p>
-          <p className={styles.muted}>{waiting ? s.waiting : s.ready}</p>
+          <p className={styles.muted}>{waiting ? s.waiting : noAudio && mark === "notRecorded" ? s.noAudio : s.ready}</p>
         </div>
         <Button variant={waiting ? "primary" : "soft"} loading={busy} onClick={() => void takeBack()}>
           {s.takeBack[mark]}

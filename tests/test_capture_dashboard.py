@@ -2,6 +2,7 @@
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -242,3 +243,56 @@ def test_concurrent_calendar_refresh_and_local_edit_both_survive(store,monkeypat
         jobs=[pool.submit(capture.sync,store),pool.submit(dashboard.edit_lesson,store,identity,{'title':'Concurrent local'})]
         for job in jobs:job.result(timeout=10)
     assert store.schedule()['events'][0]['title']=='Concurrent local'
+
+
+def test_a_lesson_deleted_by_mistake_can_be_made_again(store):
+    ws = store.workspace
+    first = dashboard.add_lesson(store, future())
+    old = lessons.listing(ws)[0]
+    with pytest.raises(capture.CaptureError, match='già una lezione con questo numero'):
+        dashboard.add_lesson(store, future())
+    lessons.action(ws, {'id': old['id'], 'action': 'delete', 'files': []})
+
+    again = dashboard.add_lesson(store, future())
+    shown = {e['id']: e['eligibility'] for e in store.schedule()['events']}
+    assert shown == {first['eventID']: 'CANCELLED', again['eventID']: 'SCHEDULED'}
+    rows = {row['hidden']: row for row in lessons.listing(ws)}
+    assert rows[False]['event_ids'] == [again['eventID']] and rows[False]['number'] == 5
+    with pytest.raises(ValueError, match='ha già questo numero'):
+        lessons.action(ws, {'id': old['id'], 'action': 'restore'})
+
+    # The number of the new one is taken; without it, the one deleted comes back as it was.
+    with pytest.raises(capture.CaptureError):
+        dashboard.add_lesson(store, future())
+    lessons.action(ws, {'id': rows[False]['id'], 'action': 'delete', 'files': []})
+    lessons.action(ws, {'id': old['id'], 'action': 'restore'})
+    assert [row['id'] for row in lessons.listing(ws) if not row['hidden']] == [old['id']]
+
+
+def test_the_audio_of_a_lesson_made_again_is_its_own(store, tmp_path):
+    from mynotes.recording_library import save
+    from mynotes.transcription_queue import library
+    from test_recording_library import audio
+    ws = store.workspace
+    dashboard.add_lesson(store, future())
+    lessons.action(ws, {'id': lessons.listing(ws)[0]['id'], 'action': 'delete', 'files': []})
+    again = dashboard.add_lesson(store, future())
+    audio(Path(store.config()['outputDirectory']), 'MATH_L05.wav')
+    item = library(ws)[0]
+    item['recorded_at'] = next(e['startsAt'] for e in store.schedule()['events'] if e['id'] == again['eventID'])
+    save(ws, item)
+    assert library(ws)[0]['lecture_id'] == 'MATH-L05'
+    row = next(row for row in lessons.listing(ws) if row['recording_ids'])
+    assert not row['hidden'] and row['event_ids'] == [again['eventID']]
+
+
+def test_a_number_left_by_a_lesson_is_free_and_its_new_one_is_not(store):
+    ws = store.workspace
+    dashboard.add_lesson(store, future())
+    lessons.renumber(ws, [{'id': lessons.listing(ws)[0]['id'], 'number': 6}])
+    with pytest.raises(capture.CaptureError):
+        dashboard.add_lesson(store, future(6))
+    start = datetime.now(UTC) + timedelta(days=4)
+    dashboard.add_lesson(store, future(startsAt=capture.iso(start), endsAt=capture.iso(start + timedelta(hours=1))))
+    assert sorted(row['number'] for row in lessons.listing(ws)) == [5, 6]
+    assert {e['eligibility'] for e in store.schedule()['events']} == {'SCHEDULED'}

@@ -38,6 +38,7 @@ export const status = {
     needsCourse: "Needs a course",
     excluded: "Not recorded",
     micBlocked: "Microphone blocked",
+    micWaiting: "Waiting for the microphone",
     off: "Recorder off",
   },
   assistant: {

@@ -8,7 +8,8 @@
  * Notes being written, and those just put in the course Word, are in `notes`, whoever wrote them.
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
-import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, needsAudio, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { liveRecording } from "../../rpc/recorder";
 import { doneInRun, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
@@ -39,7 +40,8 @@ export interface TodayLesson extends LessonRef {
 export type FixProblem = "microphone" | "recorderStopped" | "recordingFailed";
 
 export type HeroAction =
-  | { kind: "stop" }
+  /** `waiting`: the microphone went away, and the recorder tries again until the end. */
+  | { kind: "stop"; waiting?: true }
   | { kind: "fix"; problem: FixProblem }
   | { kind: "review"; jobId: string; lesson: LessonRef }
   | { kind: "generate"; lesson: LessonRef }
@@ -214,7 +216,8 @@ export function deriveToday(input: TodayInput): TodayModel {
 
   // Recorder state -----------------------------------------------------------------------------
   const runtime = dashboard?.runtime;
-  const live = dashboard?.running === true && runtime?.recording === true && runtime.currentSession ? runtime.currentSession : null;
+  const underWay = liveRecording(dashboard);
+  const live = underWay?.session ?? null;
   const micBlocked = runtime?.microphonePermission === "DENIED" || runtime?.microphonePermission === "RESTRICTED";
   const recorderStopped = dashboard?.enabled === true && dashboard.running === false;
   const recordingFailed = !live && runtime?.title === "Recording failed";
@@ -226,8 +229,10 @@ export function deriveToday(input: TodayInput): TodayModel {
   const events = [...(dashboard?.events ?? [])].sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
   const upcoming = events.find((event) => event.eligibility !== "CANCELLED" && Date.parse(event.endsAt) > nowMs && !saved.has(event.id));
 
+  const liveChip: Chip = { kind: "recording", status: !underWay?.waiting ? "RECORDING" : micBlocked ? "MIC_BLOCKED" : "MIC_WAITING" };
+
   const recorderChipFor = (event: CaptureEvent | undefined): Chip => {
-    if (live && event && live.event.id === event.id) return { kind: "recording", status: "RECORDING" };
+    if (event && live?.event.id === event.id) return liveChip;
     if (micBlocked) return { kind: "recording", status: "MIC_BLOCKED" };
     if (dashboard && (!dashboard.enabled || dashboard.running === false)) return { kind: "recording", status: "OFF" };
     if (event?.eligibility === "CONFLICT") return { kind: "recording", status: "CONFLICT" };
@@ -253,20 +258,23 @@ export function deriveToday(input: TodayInput): TodayModel {
   });
 
   function lessonChip(event: CaptureEvent, phase: LessonPhase, lectureId: string | null): Chip {
-    if (phase === "live") return { kind: "recording", status: "RECORDING" };
+    if (phase === "live") return liveChip;
     if (event.eligibility === "CANCELLED") return { kind: "recording", status: "CANCELLED" };
     if (phase !== "past") return recorderChipFor(event);
     const notes = notesChip(lectureId);
     if (notes) return notes;
     const transcription = lectureId ? transcriptionByLecture.get(lectureId) : undefined;
     if (transcription && transcription !== "NOT_STARTED") return { kind: "transcription", status: transcription };
+    const lesson = lessonOfEvent(event.id, library);
+    if (lesson && isTranscribed(lesson, [])) return { kind: "transcription", status: "COMPLETED" }; // A text the student added.
     return { kind: "recording", status: recordingOf(event) };
   }
 
   /** What became of a lesson that is over: an audio file added since counts as its recording. */
   function recordingOf(event: CaptureEvent): string {
     const lesson = lessonOfEvent(event.id, library);
-    return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? notesOf.get(lesson)?.inWord : false);
+    const audio = lesson ? recordingsOf(lesson, library) : [];
+    return pastRecording(sessionByEvent.get(event.id)?.status, audio, !lesson || (notesOf.get(lesson)?.inWord !== true && needsAudio(lesson, audio)));
   }
 
   /** Every lesson of the job has moved on since, in this app or another, or has its notes all the same: nothing is left to ask. */
@@ -310,6 +318,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     });
   }
   for (const event of todayEvents) {
+    if (live?.event.id === event.id) continue; // Not over: the hero speaks of it.
     const session = sessionByEvent.get(event.id);
     const lesson = ref(event.courseCode, event.lessonNumber, event.title);
     const calendar: Route = { name: "calendar", view: "week", date: null };
@@ -345,7 +354,8 @@ export function deriveToday(input: TodayInput): TodayModel {
     })
     .sort((a, b) => newestFirst(a.when, b.when))[0];
 
-  if (live) action = { kind: "stop" };
+  // Without the permission there is nothing to wait for: it comes first.
+  if (underWay && !(underWay.waiting && micBlocked)) action = underWay.waiting ? { kind: "stop", waiting: true } : { kind: "stop" };
   else if (micBlocked) action = { kind: "fix", problem: "microphone" };
   else if (recorderStopped) action = { kind: "fix", problem: "recorderStopped" };
   else if (recordingFailed) action = { kind: "fix", problem: "recordingFailed" };
@@ -397,13 +407,13 @@ export function deriveToday(input: TodayInput): TodayModel {
       start: new Date(live.actualStart ?? now),
       end: event ? new Date(event.endsAt) : now,
       phase: "live",
-      chip: { kind: "recording", status: "RECORDING" },
+      chip: liveChip,
     };
     hero = {
       mode: "live",
       lesson: lesson ?? fallback,
-      startedAt: live.actualStart ? new Date(live.actualStart) : null,
-      recorderChip: { kind: "recording", status: "RECORDING" },
+      startedAt: live.actualStart && !underWay?.waiting ? new Date(live.actualStart) : null,
+      recorderChip: liveChip,
       isToday: true,
       action,
     };

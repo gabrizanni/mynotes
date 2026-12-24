@@ -131,6 +131,7 @@ export function GalleryPage() {
     ["upcoming", { kind: "upcoming", course: "Statistics", minutes: 3 }],
     ["starting", { kind: "starting" }],
     ["recording", { kind: "recording", elapsed: "48:20", title: "Statistics · 7" }],
+    ["waiting", { kind: "waiting", title: "Statistics · Lesson 7" }],
     ["saving", { kind: "saving" }],
     ["saved", { kind: "saved", duration: "1:24:10" }],
     ["problem", { kind: "problem", problem: "microphone" }],
@@ -361,6 +362,7 @@ export function GalleryPage() {
             <div className={styles.chips}>
               <StatusChip kind="recording" status="RECORDING" onInverse />
               <StatusChip kind="recording" status="SCHEDULED" onInverse />
+              <StatusChip kind="recording" status="MIC_WAITING" onInverse />
               <StatusChip kind="recording" status="MIC_BLOCKED" onInverse />
             </div>
           </Card>

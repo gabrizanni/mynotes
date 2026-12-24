@@ -12,6 +12,8 @@ export interface LessonDraft {
   title: string;
   /** `YYYY-MM-DD` in the student's zone; empty while unknown. */
   day: string;
+  /** `HH:MM` in the student's zone; empty while unknown. */
+  time: string;
   /** Empty while the lesson has none: the engine saves no lesson without them. */
   number: string;
   course: string;
@@ -19,8 +21,10 @@ export interface LessonDraft {
 
 type Editable = Pick<LessonDetail, "title" | "startsAt" | "endsAt" | "number" | "courseCode">;
 
+const clockOf = (date: Date | null) => (date ? `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}` : "");
+
 export function draftOf(lesson: Editable): LessonDraft {
-  return { title: lesson.title, day: localDay(lesson.startsAt) ?? "", number: lesson.number === null ? "" : String(lesson.number), course: lesson.courseCode ?? "" };
+  return { title: lesson.title, day: localDay(lesson.startsAt) ?? "", time: clockOf(lesson.startsAt), number: lesson.number === null ? "" : String(lesson.number), course: lesson.courseCode ?? "" };
 }
 
 /** UTC with whole seconds, as the engine writes its own times (capture.iso compares them as text). */
@@ -40,10 +44,13 @@ export function editPatch(opened: Editable, draft: LessonDraft, lesson: Editable
   if (Number(draft.number) !== opened.number) patch.number = Number(draft.number);
   if (draft.course !== (opened.courseCode ?? "")) patch.course = draft.course;
   const [year, month, date] = draft.day.split("-").map(Number);
-  if (draft.day !== (localDay(opened.startsAt) ?? "") && year && month && date) {
-    // Another day, same clock time; the end moves along, or it would fall before the start.
+  const [hours, minutes] = draft.time.split(":").map(Number);
+  const newTime = draft.time !== clockOf(opened.startsAt) && hours !== undefined && minutes !== undefined;
+  if ((newTime || draft.day !== (localDay(opened.startsAt) ?? "")) && year && month && date) {
+    // What was not changed stays as it is now; the end moves along, or it would fall before the start.
     const start = lesson.startsAt ? new Date(lesson.startsAt) : new Date(year, month - 1, date, 12);
-    start.setFullYear(year, month - 1, date);
+    if (draft.day !== (localDay(opened.startsAt) ?? "")) start.setFullYear(year, month - 1, date);
+    if (newTime) start.setHours(hours, minutes, 0, 0);
     patch.date = stamp(start);
     if (lesson.startsAt && lesson.endsAt) patch.end = stamp(new Date(start.getTime() + lesson.endsAt.getTime() - lesson.startsAt.getTime()));
   }

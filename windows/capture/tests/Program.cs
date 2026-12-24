@@ -25,6 +25,7 @@ foreach (var byHand in new[] { false, true })
     MicrophoneRecording.Missing = true;
     await lab.Tick(1);
     Check(MicrophoneRecording.Live is null && lab.Title == "Recording failed", "A lost microphone is reported, not shown as recording.");
+    Check(lab.Status.WaitingSession?.Id == lab.Session.Id, "The app knows what waits for the microphone, to offer Stop.");
     await lab.Tick(4);
     Check(MicrophoneRecording.Attempts == 1, "The first retry waits five seconds.");
     await lab.Tick(1);
@@ -34,6 +35,7 @@ foreach (var byHand in new[] { false, true })
     Check(MicrophoneRecording.Attempts == 2, "After a failed start the next retry waits thirty seconds.");
     await lab.Tick(1);
     Check(MicrophoneRecording.Live is not null && lab.Title == "Recording", "The lesson goes on when the microphone is back.");
+    Check(lab.Status.WaitingSession is null, "Nothing waits any more.");
     MicrophoneRecording.Live!.Write("second half");
     await lab.FinishLesson();
     Check(lab.Session is { Status: "PARTIAL", Partial: true } && lab.Audio == "first half|second half|", "One partial file holds both halves.");
@@ -205,7 +207,8 @@ internal sealed class Lab : IDisposable
 
     internal Worker Worker { get; private set; }
     internal string ExportFails => Path.Combine(folder, "export-fails");
-    internal string Title => CaptureJson.Read<Runtime>(Path.Combine(folder, "state", "capture", "runtime.json")).Title;
+    internal string Title => Status.Title;
+    internal Runtime Status => CaptureJson.Read<Runtime>(Path.Combine(folder, "state", "capture", "runtime.json"));
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
         Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
     internal string Audio => File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "output")).Single());
@@ -253,7 +256,7 @@ internal sealed class Lab : IDisposable
         Directory.Delete(folder, recursive: true);
     }
 
-    private sealed record Runtime(string Title);
+    internal sealed record Runtime(string Title, CaptureSession? WaitingSession);
 }
 
 namespace MyNotes.Capture

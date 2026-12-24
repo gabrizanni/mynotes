@@ -111,6 +111,24 @@ describe("course screens", () => {
     expect(errors).toEqual([]);
   });
 
+  it("opens a saved copy to read it, without restoring it", async () => {
+    const copy = { backup_id: "b1", course: "STAT", reason: "before STAT-L02 publication", created_at: "20261126T093000000000Z", path: "/srv/b1.docx", source: "/srv/Stat.docx", sha256: "0", publication_state: { lessons: [] } };
+    let gone = false;
+    const answer = () => {
+      if (gone) throw new RpcError("notes.restore", RpcCode.CliError, "Questa copia non c’è più", { exitCode: 2, code: "BACKUP_GONE" });
+      return { exitCode: 0, data: { status: "COPIED", backup_id: "b1", output: "/srv/previews/STAT 2026-11-26 10.30.00.docx" } };
+    };
+    const { user, sent, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", { answers: { "notes.history": () => ({ exitCode: 0, data: [copy] }), "notes.restore": answer } });
+    await user.click(await screen.findByRole("button", { name: /History/ }));
+    await user.click(await screen.findByRole("button", { name: /^Open the copy from .+ to read it$/ }));
+    await waitFor(() => expect(toasts().join()).toContain("STAT 2026-11-26 10.30.00.docx"));
+    expect(sent("notes.restore")).toEqual([{ backupId: "b1", copy: true }]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    gone = true;
+    await user.click(screen.getByRole("button", { name: /^Open the copy from/ }));
+    await waitFor(() => expect(toasts().at(-1)).toMatch(/saved copy isn.t there any more/));
+  });
+
   it("leads to the saved copies when the student has edited the Word since", async () => {
     const message = "Il Word del corso è cambiato dopo l’ultimo aggiornamento: non l’ho sostituito.";
     const refuse = () => {

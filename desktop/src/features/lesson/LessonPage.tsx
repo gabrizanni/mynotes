@@ -242,7 +242,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
       <div className={styles.layout}>
         <div className={styles.main}>
-          {lesson.setAside && lesson.registryId && !removed && <SetAside key={`${lesson.id}:${lesson.setAside}`} registryId={lesson.registryId} mark={lesson.setAside} waiting={["notTranscribed", "transcriptProblem", "chooseSource"].includes(lesson.state)} />}
+          {lesson.setAside && lesson.registryId && !removed && <SetAside key={`${lesson.id}:${lesson.setAside}`} registryId={lesson.registryId} mark={lesson.setAside} waiting={["notTranscribed", "transcriptProblem", "chooseSource"].includes(lesson.state)} noAudio={lesson.state === "noAudio"} />}
           {lesson.notesBlock && !removed && <ReviewSources key={lesson.id} lesson={lesson} block={lesson.notesBlock} primary={lesson.state === "ready"} onOpen={(path) => void openFile(path)} />}
           {lesson.recording && isInCloud(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
           {lesson.lostAudio && !removed && <LostAudio key={lesson.lostAudio} lesson={lesson} recordingId={lesson.lostAudio} />}
@@ -406,7 +406,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, s
     case "lostAudio":
       return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
     case "noAudio":
-      if (lesson.setAside) return null;
+      if (lesson.setAside === "cancelled") return null;
       return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />;
     case "transcribing": {
       const queued = lesson.transcription && (lesson.transcription.status === "QUEUED" || lesson.transcription.status === "WAITING") && !lesson.transcriptionJob;

@@ -276,12 +276,15 @@ struct Regression {
         precondition(!lostEngine.isRecording && ToneRecorder.made.count == 2, "No input device yet: the attempt must be retried, not abandoned")
         let waiting = try CaptureJSON.load(RuntimeStatus.self, from: lostRoot.appendingPathComponent("state/capture/runtime.json"))
         precondition(waiting.title == "Recording failed", "The app must know that nothing is being recorded")
+        precondition(waiting.waitingSession?.id == lostEngine.sessions[0].id && !waiting.recording, "The app must know what waits for the microphone, to offer Stop")
         lostEngine.evaluate(now: Date().addingTimeInterval(8))
         precondition(ToneRecorder.made.count == 2, "Retries must not run in a tight loop")
         ToneRecorder.unavailable = false
         lostEngine.evaluate(now: Date().addingTimeInterval(40))
         precondition(lostEngine.isRecording && lostEngine.sessions.count == 1, "The rest of the lesson must join the same attempt")
         precondition(lostEngine.sessions[0].segments.count == 2 && lostEngine.sessions[0].partial)
+        let resumed = try CaptureJSON.load(RuntimeStatus.self, from: lostRoot.appendingPathComponent("state/capture/runtime.json"))
+        precondition(resumed.recording && resumed.waitingSession == nil)
         lostEngine.evaluate(now: lostEvent.stopAt)
         for _ in 0..<100 where lostEngine.sessions[0].outputPath == nil { try await Task.sleep(nanoseconds: 100_000_000) }
         precondition(lostEngine.sessions[0].status == "PARTIAL" && abs((lostEngine.sessions[0].durationSeconds ?? 0) - 2) < 0.2, "One file must hold the audio before and after the gap")

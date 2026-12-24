@@ -48,8 +48,8 @@ def shown_title(title, recording_ids, imports):
 def project(ws, items):
     """Read-only: never hash, hydrate, rename or persist during UI polling."""
     from .capture import CaptureStore
-    from .lesson_registry import project_audio, same_recording_day
-    value = policy(ws)
+    from .lesson_registry import project_audio, removed_events, same_recording_day
+    value, removed = policy(ws), removed_events(ws)
     events = CaptureStore(ws).source_events()
     by_lesson = defaultdict(list)
     by_event = {e['id']: e for e in events}
@@ -76,6 +76,7 @@ def project(ws, items):
         item.setdefault('original_name', Path(item['path']).name)
         item.setdefault('origin', 'MyNotes' if item.get('capture_status') else 'File esterno')
         matches = by_lesson.get(item.get('lecture_id'), [])
+        matches = [event for event in matches if event['id'] not in removed] or matches  # Made again after it was removed.
         event_id = item.get('event_id')
         explicit = item.get('association_source') in {'explicit', 'calendar', 'capture'}
         if not event_id and len(matches) == 1:
