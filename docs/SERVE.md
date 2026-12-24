@@ -222,6 +222,15 @@ jobs carry `resumeHint {method, params}`: `notes.run` with `resume` set to
 the saved batch for notes and lesson jobs, otherwise the same call again.
 Records are kept; nothing is deleted.
 
+## Languages of a new course
+
+`course.add` takes `lessonLanguage` (spoken in class) and `notesLanguage` (of the
+notes), as codes such as `it` and `en`. Without `lessonLanguage` the lessons are
+taken to be in the language of the notes, and the speech engine detects the
+language by itself; with it, the engine is told that language. Without either,
+both are `en`. A course that already exists (`status: "EXISTS"`, or the same name
+again) keeps its languages.
+
 ## Transcript text
 
 `library.transcript {lectureId | recordingId, maxBytes?}` answers
@@ -585,7 +594,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
 | `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
-| `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
+| `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
 | `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |

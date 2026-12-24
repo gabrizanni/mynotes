@@ -145,8 +145,9 @@ def course_setup_questions(language: str) -> str:
     )
 
 
-def add_first_course(workspace: Workspace, name: str, notes_language: str = "en", materials: str | None = None, recordings: str | None = None,
-                     context_answer: str | None = None, course_settings: dict | None = None) -> dict:
+def add_first_course(workspace: Workspace, name: str, notes_language: str | None = None, materials: str | None = None, recordings: str | None = None,
+                     context_answer: str | None = None, course_settings: dict | None = None, lesson_language: str | None = None) -> dict:
+    from .capture_courses import course_languages, spoken_language
     from .configuration import ConfigurationError, clean_path, merge_course, normalize_course, normalize_style_profile
     from .path_links import PathLinkError, resolve_course_directory
     patch = copy.deepcopy(course_settings) if course_settings is not None else {}
@@ -202,8 +203,10 @@ def add_first_course(workspace: Workspace, name: str, notes_language: str = "en"
         material_dir.mkdir(parents=True, exist_ok=True)
         note_dir.mkdir(parents=True, exist_ok=True)
         (root / "Handouts").mkdir(parents=True, exist_ok=True)
-        course = normalize_course({"code": code, "name": name, "languages": {"lesson": "en", "notes": notes_language},
+        course = normalize_course({"code": code, "name": name, "languages": course_languages(lesson_language, notes_language),
                                    "folders": {"materials": str(material_dir), "personal_notes": str(note_dir), "handout": str(root / "Handouts")}})
+        if lesson_language or notes_language:
+            course["transcription"]["language"] = spoken_language(lesson_language)
         course = apply_answer(course)
         if recordings:
             course['folders']['recordings'] = recordings

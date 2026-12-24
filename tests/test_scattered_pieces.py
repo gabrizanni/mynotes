@@ -76,3 +76,35 @@ def test_a_txt_copy_deleted_by_the_student_stays_deleted_and_the_notes_still_com
     student.call('library.verify')
     assert not copy.exists() and not student.library()['transcripts']
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+# --- The languages of a new course -----------------------------------------------------------------
+
+LANGUAGES = {
+    # case: (what the app sends, spoken in class, of the notes, told to the speech engine)
+    'both': ({'lessonLanguage': 'en', 'notesLanguage': 'it'}, 'en', 'it', 'en'),
+    'only the notes': ({'notesLanguage': 'it'}, 'it', 'it', 'auto'),
+    'only the lessons': ({'lessonLanguage': 'it'}, 'it', 'en', 'it'),
+    'a language that is not a code': ({'lessonLanguage': 'Italian and English', 'notesLanguage': 'it'}, 'Italian and English', 'it', 'auto'),
+}
+
+
+@pytest.mark.parametrize('by_name_only', [True, False], ids=['name only', 'first setup'])
+@pytest.mark.parametrize('sent,lesson,notes,engine', LANGUAGES.values(), ids=LANGUAGES)
+def test_a_new_course_has_the_languages_the_student_chose(student, sent, lesson, notes, engine, by_name_only):
+    reply = student.call('course.add', name='Gestione operativa', deferContext=by_name_only, **sent)
+    course = reply.data['course'] if by_name_only else reply.data
+    assert course['languages'] == {'lesson': lesson, 'notes': notes}
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course['code'], 1)
+    student.transcribe(recording)
+    assert student.voice.languages == [engine]
+    student.call('course.add', name='Gestione operativa', deferContext=True, lessonLanguage='fr', notesLanguage='fr')
+    saved, = student.workspace.configuration_store().load()['courses']
+    assert saved['languages'] == course['languages']
+
+
+def test_without_any_language_the_defaults_stay_as_they_were(student):
+    by_name = student.call('course.add', name='First', deferContext=True).data['course']
+    first_setup = student.call('course.add', name='Second').data
+    assert by_name['languages'] == first_setup['languages'] == {'lesson': 'en', 'notes': 'en'}
+    assert (by_name['transcription']['language'], first_setup['transcription']['language']) == ('auto', 'en')

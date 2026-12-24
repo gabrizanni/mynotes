@@ -304,7 +304,8 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--defer-context", action="store_true")
             command.add_argument("--json", action="store_true")
             command.add_argument("--name", help="create a first course with default folders and style")
-            command.add_argument("--notes-language", default="en")
+            command.add_argument("--notes-language", help="language of the notes, as a code such as it or en (default: en)")
+            command.add_argument("--lesson-language", help="language spoken in class; also used to transcribe (default: the language of the notes)")
             command.add_argument("--materials", help="existing materials folder")
             command.add_argument("--recordings", help="existing recordings folder")
             command.add_argument("--context-answer", help="original free-form answer to the two course questions")
@@ -625,7 +626,8 @@ def _course(arguments: argparse.Namespace) -> int:
             if arguments.file or arguments.settings_json or arguments.context_answer or arguments.materials or arguments.recordings:
                 raise ConfigurationError("Name-only course creation cannot replace course settings or folders")
             from .capture_courses import add_course
-            print(json.dumps(add_course(workspace, arguments.name), ensure_ascii=False))
+            print(json.dumps(add_course(workspace, arguments.name, notes_language=arguments.notes_language,
+                                        lesson_language=arguments.lesson_language), ensure_ascii=False))
             return 0
         if arguments.file:
             raise ConfigurationError("Choose --name or --file, not both")
@@ -633,7 +635,7 @@ def _course(arguments: argparse.Namespace) -> int:
         course_settings = json.loads(arguments.settings_json) if arguments.settings_json is not None else None
         if arguments.settings_json is not None and not isinstance(course_settings, dict):
             raise ConfigurationError("Course settings must be a JSON object")
-        result = add_first_course(workspace, arguments.name, notes_language=arguments.notes_language,
+        result = add_first_course(workspace, arguments.name, notes_language=arguments.notes_language, lesson_language=arguments.lesson_language,
                                  materials=arguments.materials, recordings=arguments.recordings,
                                  context_answer=arguments.context_answer,
                                  course_settings=course_settings)

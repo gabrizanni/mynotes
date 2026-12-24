@@ -153,7 +153,7 @@ METHODS: tuple[Method, ...] = (
            summary="Synthetic Word preview of a style (no LibreOffice)."),
     Method("course.pending", "fast", ("course", "pending"), json_flag=True, summary="Courses whose context is pending."),
     Method("course.add", "slow", ("course", "add"), (P("name", "--name", required=True), P("notesLanguage", "--notes-language"),
-           P("materials", "--materials"), P("recordings", "--recordings"), P("contextAnswer", "--context-answer"),
+           P("lessonLanguage", "--lesson-language"), P("materials", "--materials"), P("recordings", "--recordings"), P("contextAnswer", "--context-answer"),
            P("settings", "--settings-json", "json"), P("deferContext", "--defer-context", "bool")), json_flag=True,
            summary="Add a course by name."),
     Method("course.edit", "slow", ("course", "edit"), (P("code", required=True), P("course", "--file", "file", required=True),

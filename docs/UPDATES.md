@@ -105,6 +105,10 @@ Any pieces, in any order
 - Choosing the collection folder after transcribing no longer hides the transcripts that
   were already there. Notes start from them, and their TXT copies are written in the new
   folder. The lesson used to say "Transcribed" and then ask for a transcript.
+- A new course can be told which language is spoken in class (`course add
+  --lesson-language`), for the transcription and the notes. If only the language of the
+  notes is given, the lessons are taken to be in it. Every course created by the apps
+  used to be English.
 
 Not certified: Windows and Linux recording on real computers, and Codex or
 Antigravity confined to the workspace. One real 18,000-word lecture was written

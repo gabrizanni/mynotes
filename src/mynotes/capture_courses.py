@@ -16,7 +16,17 @@ def pending_courses(workspace) -> list[dict]:
             if c.get("context_setup") == "pending"]
 
 
-def add_course(workspace, name: str) -> dict:
+def course_languages(lesson: str | None, notes: str | None) -> dict:
+    """The languages of a new course: the lessons are in the language of the notes unless the learner said otherwise."""
+    return {"lesson": lesson or notes or "en", "notes": notes or "en"}
+
+
+def spoken_language(lesson: str | None) -> str:
+    """What the speech engine is told: a language only if the learner named the one spoken in class."""
+    return lesson if lesson and re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z]{2,4})?", lesson) else "auto"
+
+
+def add_course(workspace, name: str, *, notes_language: str | None = None, lesson_language: str | None = None) -> dict:
     from .onboarding import documents_root, managed_tools
     name = name.strip()
     if not name or len(name) > 120 or any(ord(c) < 32 for c in name):
@@ -37,9 +47,10 @@ def add_course(workspace, name: str) -> dict:
         root = documents_root() / code
         folders = {"materials": "Materials", "personal_notes": "Personal Notes", "handout": "Handouts"}
         course = normalize_course({"code": code, "name": name, "context_setup": "pending",
+                                   "languages": course_languages(lesson_language, notes_language),
                                    "folders": {k: str(root / v) for k, v in folders.items()}})
-        # Language remains unknown until the learner supplies it; capture works now.
-        course["transcription"]["language"] = "auto"
+        # Unknown until the learner supplies it; capture works now.
+        course["transcription"]["language"] = spoken_language(lesson_language)
         tools = managed_tools()
         course["transcription"]["tools"].update({k: tools[k] for k in ("argmax", "model_cache") if isinstance(tools.get(k), str)})
         for folder in folders.values():
