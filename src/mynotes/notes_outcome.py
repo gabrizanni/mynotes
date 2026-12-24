@@ -50,7 +50,7 @@ KINDS = ((ProviderAnswerError, 'no_lesson_in_answer'), (ProviderQuotaError, 'quo
          (NewGenerationNeeded, 'no_answer'), (PublicationError, 'word_failed'))
 
 
-WHOLE = 'Per averne una versione completa serve «Genera da capo», che costa una richiesta all’agente.'
+WHOLE = 'Per averne una versione completa serve un’altra richiesta all’agente.'  # No button: each app has its own two.
 GONE = {'course_word_missing': 'Se non c’è più,',
         'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
@@ -114,10 +114,10 @@ def _others(place, stopped, code, again, own):
         price = ('senza altri costi' if not paid else 'con un’altra richiesta all’agente' if own and paid == 1 else 'con una richiesta all’agente' if paid == 1 else
                  f'con {"altre " if own else ""}{paid} richieste all’agente')
         words.append(f'Poi chiedi di nuovo {names}.' if code == 'already_running' else
+                     f'{"Restano" if many else "Resta"} anche {names}, {price}: puoi scriver{them} dopo aver rifatto questa, oppure lasciando questa com’è.'
+                     if code == 'lesson_incomplete' else
                      f'{"Restano" if many else "Resta"} {"anche " if stopped else ""}{names}, {price}: {them} scrive {"«Genera da capo»" if again else "Riprendi"}'
                      + (', subito dopo.' if stopped else '.'))
-        if code == 'lesson_incomplete':
-            words.append(f'Riprendi lascia questa com’è e scrive solo {names}.')
     return ''.join(' ' + word for word in words)
 
 
