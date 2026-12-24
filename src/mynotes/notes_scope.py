@@ -74,7 +74,7 @@ def not_compared(lecture, files):
     unsure, unreadable = names('unsure'), names('unreadable')
     return {'lecture_id': lecture, 'files': files, 'reason': ' '.join(filter(None, (
         unsure and f'{unsure}: il file è diverso, ma ha pagine senza testo che MyNotes non può confrontare con quelle di prima.',
-        unreadable and f'{unreadable}: il file è cambiato e non si riesce ad aprirlo.',
+        unreadable and f'{unreadable}: il file non si apre, è rovinato, vuoto o protetto da password.',
         'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
 
 

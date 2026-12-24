@@ -11,12 +11,17 @@ BOMS = ((codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF32_LE, 'utf-32'), (codecs
 CUE = re.compile(r'^\s*(?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->')
 
 
-def decode(content: bytes) -> str:
-    """UTF-8 and UTF-16 as declared or as found; anything else is an old Windows text file."""
+def declared(content: bytes) -> str | None:
+    """The encoding that the first bytes of a text tell, if they do."""
     named = next((name for mark, name in BOMS if content.startswith(mark)), None)
     if named is None and b'\0' in content[:4000]:
         named = 'utf-16-le' if content[1:4000:2].count(0) > content[:4000:2].count(0) else 'utf-16-be'
-    for name in filter(None, (named, 'utf-8', 'cp1252')):
+    return named
+
+
+def decode(content: bytes) -> str:
+    """UTF-8 and UTF-16 as declared or as found; anything else is an old Windows text file."""
+    for name in filter(None, (declared(content), 'utf-8', 'cp1252')):
         try:
             return content.decode(name)
         except UnicodeDecodeError:

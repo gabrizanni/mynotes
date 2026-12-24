@@ -124,15 +124,17 @@ def test_rename_rejects_paths(setup,name):
 def test_export_write_failure_offers_save_retry_without_asr(setup,monkeypatch,capsys):
     from argparse import Namespace
     ws,folder,engine=setup;source=audio(folder);item=queue.library(ws)[0]
-    real=os.link
-    def denied(src,dst,*args,**kwargs):
-        if str(dst).endswith('.txt'):raise PermissionError('TXT destination denied')
-        return real(src,dst,*args,**kwargs)
-    monkeypatch.setattr(os,'link',denied)
+    real={name:getattr(os,name) for name in ('link','replace')}
+    def denied(name):  # Neither a link nor, on a disk without links, a rename.
+        def give(src,dst,*args,**kwargs):
+            if str(dst).endswith('.txt') and str(dst).startswith(str(folder)):raise PermissionError('TXT destination denied')
+            return real[name](src,dst,*args,**kwargs)
+        return give
+    for name in real:monkeypatch.setattr(os,name,denied(name))
     result=transcribe(ws,item['id'])
     assert result['status']=='FAILED' and source.exists()
     assert queue.library(ws)[0]['actions']==['finish']
-    monkeypatch.setattr(os,'link',real)
+    for name in real:monkeypatch.setattr(os,name,real[name])
     queue.run_cli(Namespace(workspace=str(ws.root),queue_command='finish',recording=item['id']))
     assert json.loads(capsys.readouterr().out)['archive_status']=='COMPLETED'
     assert engine.calls==1 and len(txt.scan(ws))==1

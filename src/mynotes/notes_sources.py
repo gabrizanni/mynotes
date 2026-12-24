@@ -21,7 +21,7 @@ STOPS = {
     'UNBOUND_CACHED_TRANSCRIPT': 'La trascrizione della lezione {number} non corrisponde più al suo audio. Trascrivi di nuovo l’audio, oppure aggiungi il testo che hai già.',
 }
 
-PART_WARNINGS = {'part_left_out', 'part_corrected'}  # About the lesson as it is now, never remembered from an earlier job.
+PART_WARNINGS = {'part_left_out', 'part_corrected', 'file_missing', 'file_unreadable'}  # About the lesson as it is now, never remembered from an earlier job.
 
 
 def _recording_transcript(workspace, lecture):
@@ -35,21 +35,19 @@ def _recording_transcript(workspace, lecture):
         return False
 
 
-def discovered(workspace, lecture, configuration=None):
+def discovered(workspace, lecture, configuration=None, absent=None):
     """(materials, notebook) that the course folders have now for this lesson."""
     from .lesson_registry import source_number
     from .sourcepack import course_for, discover_materials
     from .workflow import parse_lecture_id
     code, number = parse_lecture_id(lecture)
-    return discover_materials(course_for(configuration or workspace.configuration_store().load(), code), source_number(workspace, code, number))
+    return discover_materials(course_for(configuration or workspace.configuration_store().load(), code), source_number(workspace, code, number), absent)
 
 
 def _same_notes(workspace, path, lecture, prior):
     """True when the notebook says about this lesson what it said then."""
     from .extraction import split_directives
-    from .sourcepack import _extract_prepared_source
-    chunks, _, _ = _extract_prepared_source(workspace, path, lesson_number=int(lecture.rsplit('-L', 1)[1]))
-    notes, directives = split_directives(chunks)
+    notes, directives = split_directives(_read(workspace, path, lesson_number=int(lecture.rsplit('-L', 1)[1])))
     return ([chunk['content'] for chunk in notes], directives) == (
         [row['content'] for row in prior['evidence'] if row.get('kind') == 'personal_note'], prior.get('directives', []))
 
@@ -76,11 +74,19 @@ def _said(prior, used):
     return spoken_words(' '.join(row['text'] for row in prior['evidence'] if row.get('kind') == 'transcript'))
 
 
+def _read(workspace, path, **options):
+    from .extraction import NeedsConverter, UnreadableSource
+    from .sourcepack import _extract_prepared_source
+    chunks, _, descriptor = _extract_prepared_source(workspace, path, **options)
+    if descriptor.get('unreadable'):
+        raise (NeedsConverter if descriptor['unreadable'] == 'old_format' else UnreadableSource)(path.name)
+    return chunks
+
+
 def _same_slides(workspace, path, before, prior):
     """'same', 'changed', or 'unsure' for pages without words: what is in a picture cannot be compared."""
-    from .sourcepack import _extract_prepared_source
     then = _pages(row for row in prior['evidence'] if row.get('source_file') == str(before))
-    now = _pages(_extract_prepared_source(workspace, path)[0])
+    now = _pages(_read(workspace, path))
     return 'changed' if now != then else 'unsure' if [] in now else 'same'
 
 
@@ -112,7 +118,7 @@ def _known(workspace, lecture, **more):
     return known
 
 
-def _prior(workspace, lecture):
+def _prior(workspace, lecture, keep=True):
     path = workspace.runs_dir / lecture / 'source_pack.json'
     if not path.is_file():
         return None
@@ -122,7 +128,8 @@ def _prior(workspace, lecture):
         if not (pack := read_state(path)):
             return None  # A damaged one is prepared again: it costs nothing.
         header = {'of': now, **{key: pack.get(key) for key in ('sources', 'availability', 'lesson_sources_revision')}}
-        _known(workspace, lecture, pack=header)
+        if keep:
+            _known(workspace, lecture, pack=header)
     return _Pack(path, {key: value for key, value in header.items() if key != 'of'})
 
 
@@ -140,10 +147,13 @@ def _compared(workspace, lecture, then, now, look, saved=False):
         return known[f'{then}-{now}']
     if saved:
         return 'unchecked'
+    from .extraction import NeedsConverter, UnreadableSource
     try:
         found = look()
-    except Exception:  # Damaged, protected or still being copied: any reader has its own error.
-        return 'unreadable'
+    except Exception as error:  # Still being copied, or a reader that is not there now: the next look may go well.
+        if not isinstance(error, UnreadableSource) or isinstance(error, NeedsConverter):
+            return 'unreadable'
+        found = 'unreadable'
     return _known(workspace, lecture, **{f'{then}-{now}': found})[f'{then}-{now}']
 
 
@@ -208,9 +218,11 @@ def _files(workspace, lecture, prior, saved=False, configuration=None):
                 break
     lost = [_change(path, 'gone') for path, _ in lost]
     syllabus = {path for path in found if notebook != path and _is_syllabus(configuration or workspace.configuration_store().load(), lecture, path)}
-    for path in fresh.values():
+    for now, path in fresh.items():
         materials.append(path)
-        if path not in syllabus:
+        if path not in syllabus and _compared(workspace, lecture, '', now, lambda: bool(_read(workspace, path)) or 'same', saved) == 'unreadable':
+            doubts.append(_change(path, 'unreadable'))  # It adds nothing to the notes: nobody pays for it.
+        elif path not in syllabus:
             files.append(_change(path, 'new'))
     kept = mine if mine and mine.is_file() else notebook
     if kept:
@@ -377,7 +389,7 @@ def now_of(workspace, lecture, pack):
     """The other lesson that has the text of these notes now. Corrected, renamed or deleted, it is still of this one: None."""
     from .lesson_registry import lecture_key, load as lesson_registry
     from .transcript_library import scan
-    source = next((row for row in pack['sources'] if row.get('role') == 'imported_transcript'), None)
+    source = next((row for row in pack.get('sources', []) if row.get('role') == 'imported_transcript'), None)
     if source is None:
         return None
     path = Path(source['path'])
@@ -398,8 +410,42 @@ def written_for(workspace, lecture, row):
                                  or any(source.get('role') == 'imported_transcript' for source in pack['sources']) and not now_of(workspace, lecture, pack))
 
 
+def file_warnings(workspace, lectures):
+    """Warnings for the files of these lessons that are not there, or do not open: the notes do without them.
+
+    Notes that were written with a file keep it, wherever it is now: nothing is said about those.
+    """
+    from .sourcepack import SourcePackError
+    warnings = []
+    for lecture in lectures:
+        absent, prior = [], _prior(workspace, lecture, keep=False)
+        try:
+            discovered(workspace, lecture, absent=absent)
+        except (SourcePackError, OSError):
+            continue
+        number = int(lecture.rsplit('-L', 1)[1])
+        read = [Path(source['path']) for source in (prior or {}).get('sources', [])]
+        missing = ', '.join(f'«{path.name}» ({path.parent})' for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read))
+        shut = lambda why: ', '.join(f'«{Path(source["path"]).name}»' for source in (prior or {}).get('sources', []) if source.get('unreadable') == why
+                                     and Path(source['path']).is_file() and file_sha256(Path(source['path'])) == source['sha256'])
+        closed, old = shut('damaged'), shut('old_format')
+        if missing:
+            warnings.append({'lecture_id': lecture, 'code': 'file_missing', 'reason': (
+                f'Non trovo {missing}: forse è su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti della lezione {number} '
+                'ne fanno a meno. Se ti serve, rimettilo dov’era oppure scegli di nuovo la cartella nelle impostazioni del corso.')})
+        if closed:
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
+                f'{closed}: il file non si apre, è rovinato, vuoto o protetto da password. Gli appunti della lezione {number} ne fanno a meno. '
+                'Se lo sostituisci con uno che si apre, puoi chiederli di nuovo.')})
+        if old:
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
+                f'{old}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
+                'Salva la presentazione come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.')})
+    return warnings
+
+
 def left_out(workspace, lectures):
-    """Warnings for the lessons whose notes use only one of the parts that the student has: half a lesson is never written in silence.
+    """Warnings for the lessons whose notes use only some of what the student has: half a lesson is never written in silence.
 
     A recording that the student excluded is not a part, nor is a text when the student said which one to use.
     """
@@ -411,9 +457,9 @@ def left_out(workspace, lectures):
         texts, heard = {row['id']: row for row in scan(workspace)}, {row['id']: row for row in discover(workspace)}
         rows = {lecture_key(row): row for row in snapshot(workspace, list(heard.values()), list(texts.values()))['lessons'].values() if not row['hidden']}
     except ValueError:  # The collection is away, and says so by itself.
-        return []
+        return file_warnings(workspace, lectures)
     choices = policy(workspace)
-    warnings, title = [], lambda name, recording: f'«{shown_title(name, [recording], choices["imports"])}»'
+    warnings, title = file_warnings(workspace, lectures), lambda name, recording: f'«{shown_title(name, [recording], choices["imports"])}»'
     for lecture in lectures:
         row = rows.get(lecture)
         if row is None:

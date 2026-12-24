@@ -71,7 +71,7 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
     restriction = macos_launch_restriction()
     if restriction:
         raise OfficeUnavailable(
-            "LibreOffice non può partire da qui: riprova dall’app MyNotes. Il Word non è stato controllato."
+            "LibreOffice non può partire da qui: riprova dall’app MyNotes."
         ) from PermissionError(restriction)
     source = source.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)

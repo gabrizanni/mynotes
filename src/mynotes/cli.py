@@ -680,7 +680,17 @@ def _course(arguments: argparse.Namespace) -> int:
             before = current["courses"][positions[0]]
             if revision is not None and fingerprint(before) != revision:
                 raise ConfigurationError("COURSE_CONFLICT: Questo corso è cambiato in un’altra finestra. Riaprilo e ripeti la modifica: non ho salvato nulla.")
-            current["courses"][positions[0]] = merge_course(before, course)
+            from . import lesson_registry
+            from .capture_courses import named
+            after = merge_course(before, course)
+            if after["code"] != code and (any(row["course"] == code for row in lesson_registry.load(workspace)["lessons"].values())
+                                          or any(workspace.runs_dir.glob(f"{code}-L*"))):
+                raise ConfigurationError(f"Il codice di un corso non si cambia: le lezioni e il Word di «{before['name']}» sono salvati con {code}. "
+                                         "Puoi cambiare il nome. Non ho cambiato nulla.")
+            twin = named(current, after["name"]) if after["name"] != before["name"] else None
+            if twin and twin["code"] != code:
+                raise ConfigurationError(f"Hai già il corso «{twin['name']}» ({twin['code']}): scegli un altro nome. Non ho cambiato nulla.")
+            current["courses"][positions[0]] = after
             edited["position"] = positions[0]
         return current
     # A course revision, checked under the settings lock, is more precise than the whole file.
@@ -923,12 +933,13 @@ def _lesson_numbers(value: str) -> list[int]:
     """Parse explicit numeric selections before opening any source or provider."""
     numbers: set[int] = set()
     for part in value.split(","):
-        match = re.fullmatch(r"\s*(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s*", part)
+        match = re.fullmatch(r"\s*(\d{1,4})(?:\s*-\s*(\d{1,4}))?\s*", part)
         if not match:
             raise WorkflowError("Scrivi i numeri delle lezioni così: 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
-        if not 1 <= start <= end <= 99:
-            raise WorkflowError("Scrivi i numeri delle lezioni dal più piccolo al più grande, da 1 a 99: per esempio 1-6.")
+        if not 1 <= start <= end <= 99:  # The same limit as batch.plan_batch.
+            raise WorkflowError("MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: "
+                                "trascrizione e file restano dove sono.")
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 

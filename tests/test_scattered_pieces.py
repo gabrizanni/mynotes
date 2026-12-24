@@ -1,6 +1,7 @@
 """Whatever pieces a student has, and in whatever order: the right Word, or what is missing.
 
 One case is one row. Everything goes through the methods of `mynotes serve` (see student_helpers).
+Every combination takes minutes: `MYNOTES_EVERY_CASE=1` runs them all, the ordinary suite one row for each rule.
 """
 import json
 import os
@@ -15,6 +16,20 @@ from docx import Document
 from mynotes import providers, transcription_queue as queue
 from mynotes.transcript_text import decode
 from student_helpers import Student, plain, section, words
+
+
+ALL = bool(os.environ.get('MYNOTES_EVERY_CASE'))
+
+
+def rows(names, table, *daily):
+    """The rows of a table, or only the daily ones: another row of the same rule adds minutes, not certainty."""
+    chosen = table if ALL else {name: table[name] for name in daily}
+    return pytest.mark.parametrize(names, chosen.values(), ids=chosen)
+
+
+def also(name, daily, *others, ids=str):
+    """A second question about the same rows, asked with every answer only when every case runs."""
+    return pytest.mark.parametrize(name, [daily, *others] if ALL else [daily], ids=ids)
 
 
 @pytest.fixture
@@ -38,7 +53,7 @@ ORDERS = {
 }
 
 
-@pytest.mark.parametrize('collection,course_known,number_known', ORDERS.values(), ids=ORDERS)
+@rows('collection,course_known,number_known', ORDERS, 'no collection, course and number after', 'collection first, number given after', 'collection chosen after the transcription', 'collection chosen after, then the course')
 def test_a_transcribed_recording_becomes_notes_in_any_order(student, collection, course_known, number_known):
     choose = lambda: student.call('library.folder', path=str(student.root / 'Raccolta'))
     if collection == 'before':
@@ -164,7 +179,7 @@ PLACES = {
 }
 
 
-@pytest.mark.parametrize('place,name,course,number', PLACES.values(), ids=PLACES)
+@rows('place,name,course,number', PLACES, 'the collection itself', 'the folder of the course, with course and number')
 def test_a_txt_put_by_hand_in_the_collection_appears_with_its_text(student, place, name, course, number):
     student.call('library.folder', path=str(student.root / 'Raccolta'))
     code = student.course()
@@ -219,7 +234,7 @@ READABLE = {
 }
 
 
-@pytest.mark.parametrize('name,content', READABLE.values(), ids=READABLE)
+@rows('name,content', READABLE, 'UTF-16', 'old Windows text', 'web captions', 'Word', 'PDF', 'decomposed accents', 'a very long name')
 def test_a_transcript_is_read_whatever_program_wrote_it(student, name, content):
     course, path = student.course(), student.downloads / name
     content(path) if callable(content) else path.write_bytes(content)
@@ -243,7 +258,7 @@ UNREADABLE = {
 }
 
 
-@pytest.mark.parametrize('call', ['library.importTranscript', 'lesson.process'])
+@also('call', 'lesson.process', 'library.importTranscript')
 @pytest.mark.parametrize('name,content,said', UNREADABLE.values(), ids=UNREADABLE)
 def test_a_transcript_that_cannot_be_read_says_why_and_changes_nothing(student, name, content, said, call):
     course, path = student.course(), student.downloads / name
@@ -278,7 +293,7 @@ def notes_from_a_file_elsewhere_then_an_audio(student, course):
     student.transcribe(student.import_audio(student.audio('Mio audio.wav', 5), course, 4))
 
 
-@pytest.mark.parametrize('wanted', ['TEXTONE', 'VOICE5'])
+@also('wanted', 'VOICE5', 'TEXTONE')
 @pytest.mark.parametrize('arrive', [a_text_then_an_audio, an_audio_then_a_text_by_hand, notes_from_a_file_elsewhere_then_an_audio])
 def test_two_texts_with_one_number_are_never_chosen_in_silence(student, arrive, wanted):
     course = student.course()
@@ -300,7 +315,7 @@ def test_two_texts_with_one_number_are_never_chosen_in_silence(student, arrive, 
 
 
 @pytest.mark.parametrize('ready', ['imported', 'transcribed', 'transcribed, original deleted'])
-@pytest.mark.parametrize('folder', [False, True], ids=['no folder', 'folder'])
+@also('folder', True, False, ids=lambda folder: 'folder' if folder else 'no folder')
 def test_the_same_audio_given_again_is_neither_heard_twice_nor_refused(student, folder, ready):
     if folder:
         student.call('library.folder', path=str(student.root / 'Raccolta'))
@@ -420,10 +435,17 @@ def furnish(student, course, number, state, kind):
         student.import_audio(student.audio(f'aula {number}.wav', number + 10), course, number)
 
 
-@pytest.mark.parametrize('kind', ['text', 'text, replace', 'audio', 'audio already in the collection'])
-@pytest.mark.parametrize('chosen', ['missing', 'empty', 'text and audio'], ids=lambda value: f'chosen lesson {value}')
-@pytest.mark.parametrize('name,named', [*(('Lezione 1', state) for state in ('missing', 'empty', 'a text', 'text and audio')),
-                                        ('Lezione 3', 'text and audio'), ('Appunti', 'text and audio')])
+GIVEN = [  # (name of the file, what the lesson with that number has, what the chosen lesson has, what is given)
+    ('Lezione 1', 'missing', 'missing', 'text'), ('Lezione 1', 'a text', 'text and audio', 'text, replace'), ('Lezione 1', 'text and audio', 'empty', 'audio'),
+    ('Lezione 1', 'empty', 'missing', 'audio already in the collection'), ('Lezione 3', 'text and audio', 'empty', 'text'),
+    ('Appunti', 'text and audio', 'text and audio', 'audio already in the collection')]
+if ALL:
+    GIVEN = [(name, named, chosen, kind) for name, states in {'Lezione 1': ('missing', 'empty', 'a text', 'text and audio'), 'Lezione 3': ('text and audio',),
+                                                              'Appunti': ('text and audio',)}.items() for named in states
+             for chosen in ('missing', 'empty', 'text and audio') for kind in ('text', 'text, replace', 'audio', 'audio already in the collection')]
+
+
+@pytest.mark.parametrize('name,named,chosen,kind', GIVEN)
 def test_only_the_file_that_was_given_moves(student, name, named, chosen, kind):
     course = student.course()
     furnish(student, course, 1, named, kind)
@@ -499,6 +521,7 @@ def left_by_an_older_version(student):
     from mynotes.recording_library import directory, folder, records
     workspace = student.workspace
     shutil.rmtree(folder(workspace) / 'Trascrizioni')
+    shutil.rmtree(workspace.state_dir / 'last-good')  # That version kept no copies to bring them back from.
     for name in ('transcripts.json', 'kept-texts.json'):
         (directory(workspace) / name).unlink(missing_ok=True)
     with queue.database(workspace) as connection:
@@ -509,9 +532,9 @@ def left_by_an_older_version(student):
         os.utime(path, (1_700_000_000, 1_700_000_000))
 
 
-@pytest.mark.parametrize('verify', [False, True], ids=['', 'files verified'])
+@also('verify', True, False, ids=lambda verify: 'files verified' if verify else '')
 @pytest.mark.parametrize('made_by', ['this version', 'an older version', 'an older version, audio already gone'])
-@pytest.mark.parametrize('folder', [False, True], ids=['no folder', 'folder'])
+@also('folder', True, False, ids=lambda folder: 'folder' if folder else 'no folder')
 def test_the_text_outlives_its_audio(student, folder, made_by, verify):
     course = student.course()
     student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
@@ -727,8 +750,8 @@ def test_deleting_a_file_of_a_finished_lesson_costs_nothing(student, heard):
         assert row_of(student, course)['notes_outdated'] is None
 
 
-@pytest.mark.parametrize('heard', [False, True], ids=['a text file', 'a recording'])
-@pytest.mark.parametrize('gesture', GESTURES.values(), ids=GESTURES)
+@also('heard', True, False, ids=lambda heard: 'a recording' if heard else 'a text file')
+@rows('gesture', GESTURES, 'another number and back', 'source confirmed again', 'marked as not recorded and back', 'text renamed, then links verified', 'text saved again and renamed', 'an audio nobody transcribed', 'the same text given again')
 def test_a_gesture_that_leaves_the_words_alone_never_costs_a_request(student, gesture, heard):
     course, other = student.course(), student.course('Diritto privato')
     assert (course, other) == ('GESTIONEOPER', 'DIRITTOPRIVA')
@@ -804,7 +827,7 @@ SAME_FILE = {
 }
 
 
-@pytest.mark.parametrize('before,after,result', SAME_FILE.values(), ids=SAME_FILE)
+@rows('before,after,result', SAME_FILE, 'pptx saved again', 'pptx with shapes drawn on it', 'pptx with other words', 'pdf with highlights and margin notes', 'the pptx exported as pdf', 'a marked copy beside the original', 'a scan with marks', 'a damaged pptx')
 def test_slides_that_say_the_same_never_cost_a_second_request(student, monkeypatch, before, after, result):
     from mynotes import notes_sources
     course = student.course()
@@ -960,7 +983,7 @@ def confirm(student, course, number):
     return student.call('library.editLesson', edit={'action': 'review-sources', 'id': row['id'], 'transcript': row['transcript_ids'][0]})
 
 
-@pytest.mark.parametrize('written,numbers,asked', MOVES.values(), ids=MOVES)
+@rows('written,numbers,asked', MOVES, 'never written, swapped', 'written', 'written, swapped', 'one written, shifted')
 def test_a_lesson_that_changes_number_has_its_own_notes_there(student, written, numbers, asked):
     course = two_texts(student)
     if written:
@@ -1148,6 +1171,95 @@ def test_two_copies_of_a_text_are_one_text(student, same):
     assert (done.code == 0) == same and len(student.writer.requests) == int(same)
 
 
+# --- Files that do not open, or that are not there ----------------------------------------------
+
+BROKEN = {'damaged slides': ('Lezione 3.pptx', b'broken'), 'damaged PDF': ('Lezione 3.pdf', b'%PDF broken'), 'empty PDF': ('Lezione 3.pdf', b''),
+          'damaged Word': ('Lezione 3.docx', b'broken'), 'old PowerPoint without LibreOffice': ('Lezione 3.ppt', b'x' * 600)}
+
+
+def reasons(done, code):
+    return [row['reason'] for row in done.data['warnings'] if row['code'] == code]
+
+
+@rows('name,data', BROKEN, 'damaged slides', 'empty PDF', 'old PowerPoint without LibreOffice')
+def test_a_file_that_does_not_open_never_keeps_a_lesson_from_being_written(student, name, data):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    (student.folder(course, 'materials') / name).write_bytes(data)
+    done = student.notes(course, 3)
+    said, = reasons(done, 'file_unreadable')
+    assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and name in said and plain(said)
+
+
+def test_a_file_that_breaks_after_the_notes_costs_nothing_and_a_good_one_is_used(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    student.notes(course, 3)
+    deck = student.folder(course, 'materials') / 'Lezione 3.pdf'
+    for write, paid in ((lambda: deck.write_bytes(b'%PDF broken'), 1), (lambda: write_pdf(deck, 'La scorta SLIDEONE'), 2), (lambda: deck.write_bytes(b'%PDF broken again'), 2)):
+        write()
+        plan = student.call('notes.plan', course=course, lessons='3').data
+        done = student.notes(course, 3)
+        assert len(student.writer.requests) == paid and done.code == 0
+        if deck.read_bytes().startswith(b'%PDF broken'):
+            assert not plan['rewritten'] and 'non si apre' in plan['not_compared'][0]['reason'] and not student.lesson(course, 3)['notes_outdated']
+    assert 'SLIDEONE' in section(done.word, f'{course}-L03')
+
+
+@pytest.mark.parametrize('encoding', ['utf-16', 'latin-1', 'utf-8-sig'])
+def test_text_materials_of_any_encoding_are_read(student, encoding):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    (student.folder(course, 'materials') / 'Lezione 3.txt').write_bytes('Perché SLIDEONE'.encode(encoding))
+    assert 'SLIDEONE' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+def test_a_folder_that_is_away_is_said_and_used_when_it_comes_back(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder, away = student.folder(course, 'materials'), student.root / 'Disco'
+    student.slides('Lezione 3.pptx', 'SLIDEONE', folder)
+    folder.rename(away)
+    done = student.notes(course, 3)
+    said, = reasons(done, 'file_missing')
+    assert 'TEXTONE' in section(done.word, f'{course}-L03') and folder.name in said and plain(said)
+    away.rename(folder)
+    done = student.notes(course, 3)
+    assert 'SLIDEONE' in section(done.word, f'{course}-L03') and not reasons(done, 'file_missing')
+    folder.rename(away)  # The notes have these slides already: nothing to say, nothing to pay.
+    done = student.notes(course, 3)
+    assert not reasons(done, 'file_missing') and len(student.writer.requests) == 2 and 'SLIDEONE' in section(done.word, f'{course}-L03')
+
+
+def test_a_course_keeps_its_code_and_a_name_of_its_own(student):
+    course, other = student.course('Gestione operativa'), student.course('Diritto privato')
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=1)
+    student.notes(course, 1)
+    for change in ({'code': 'ALTRO'}, {'name': 'DIRITTO  privato'}):
+        assert plain(student.call('course.edit', code=course, course=change).error)
+    assert not student.call('course.edit', code=course, course={'name': 'Gestione nuova'}).error
+    again = student.notes(course, 1)
+    assert 'TEXTONE' in section(again.word, f'{course}-L01') and len(student.writer.requests) == 1
+
+
+def test_a_transcript_changed_to_another_encoding_is_shown_as_it_is(student):
+    course = student.course()
+    student.call('library.folder', path=str(student.root / 'Raccolta'))
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=1)
+    copy, = (student.root / 'Raccolta').rglob('*.txt')
+    copy.write_bytes('Perché 🎓 costa 5 €'.encode('utf-16'))
+    assert student.call('library.transcript', lectureId=f'{course}-L01').data['text'] == 'Perché 🎓 costa 5 €'
+
+
+def test_a_number_that_notes_cannot_have_says_what_to_do(student):
+    course = student.course()
+    assert student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=120).status == 'OK'
+    refused = student.notes(course, 120)
+    assert plain(refused.error) and 'da 1 a 99' in refused.error
+    assert not student.edit_lesson(student.lesson(course, 120)['id'], number=12).error
+    assert 'TEXTONE' in section(student.notes(course, 12).word, f'{course}-L12')
+
+
 # --- The student goes on while an audio is being transcribed ------------------------------------
 
 DURING = {
@@ -1166,8 +1278,8 @@ def while_transcribing(student, monkeypatch, gesture):
     monkeypatch.setattr(student.voice, 'transcribe', transcribe)
 
 
-@pytest.mark.parametrize('collection', [False, True], ids=['no collection', 'a chosen collection'])
-@pytest.mark.parametrize('changes,number,moved', DURING.values(), ids=DURING)
+@also('collection', True, False, ids=lambda collection: 'a chosen collection' if collection else 'no collection')
+@rows('changes,number,moved', DURING, 'title and number', 'course and number', 'date')
 def test_a_lesson_edited_during_its_transcription_gets_its_text(student, monkeypatch, collection, changes, number, moved):
     if collection:
         student.call('library.folder', path=str(student.root / 'Raccolta'))
@@ -1349,7 +1461,7 @@ LANGUAGES = {
 }
 
 
-@pytest.mark.parametrize('by_name_only', [True, False], ids=['name only', 'first setup'])
+@also('by_name_only', True, False, ids=lambda by_name: 'name only' if by_name else 'first setup')
 @pytest.mark.parametrize('sent,lesson,notes,engine', LANGUAGES.values(), ids=LANGUAGES)
 def test_a_new_course_has_the_languages_the_student_chose(student, sent, lesson, notes, engine, by_name_only):
     reply = student.call('course.add', name='Gestione operativa', deferContext=by_name_only, **sent)

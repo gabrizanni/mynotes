@@ -9,7 +9,7 @@ import time
 import pytest
 
 from mynotes.cli import main
-from mynotes import asr, recording_library as library, transcription_queue as queue
+from mynotes import asr, ingestion, recording_library as library, transcription_queue as queue
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='fork and signals')
@@ -83,6 +83,18 @@ def test_after_a_restart_another_program_with_the_same_number_is_not_the_transcr
         assert transcribe(ws, identifier)['status'] == 'COMPLETED'
     finally:
         other.kill(); other.wait()
+
+
+def test_a_recorder_with_the_wrong_date(setup):
+    """Its files are dated years from now: they are there, whole, and are not "still being copied" until that day."""
+    ws, folder, _ = setup
+    source = audio(folder); future = time.time() + 5 * 365 * 86400
+    os.utime(source, (future, future)); library.sync(ws)
+    item, = queue.library(ws)
+    assert item['can_transcribe'] and not item['blocking_reasons']
+    assert transcribe(ws, item['id'])['status'] == 'COMPLETED'
+    now = audio(folder, 'New.wav')
+    assert not ingestion.is_stable(now, 90)  # Just written: this one may still be arriving.
 
 
 def test_the_lid_closed_during_a_transcription_changes_nothing(setup):

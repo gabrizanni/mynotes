@@ -98,7 +98,7 @@ def test_failure_after_words_resumes_publication_without_generation(tmp_path, mo
     assert result['status'] == 'COMPLETED'
 
     assert 'problem' not in result
-    assert result['resolved_problems'][0]['message'] == 'synthetic commit defect'
+    assert 'creare o aggiornare il Word' in result['resolved_problems'][0]['message'] and result['resolved_problems'][0]['detail'] == 'synthetic commit defect'
 
 
 def test_review_mode_preserves_official_word_and_returns_candidate(tmp_path, monkeypatch):
@@ -336,4 +336,4 @@ def test_completed_batch_accepts_one_source_bound_review_then_reuses(tmp_path, m
     same = nr.run_notes(ws,'OPS',resume=batch_id,review_defects=review,provider_adapter=NoProvider())
     assert same['status'] in {'COMPLETED','COMPLETED_WITH_WARNINGS'}, same.get('problem')
     changed = nr.run_notes(ws,'OPS',resume=batch_id,review_defects={**review,'defects': [{**review['defects'][0], 'reason': 'Another review'}]},provider_adapter=NoProvider())
-    assert changed['status'] == 'FAILED' and 'already consumed' in changed['problem']['message']
+    assert changed['status'] == 'FAILED' and 'already consumed' in changed['problem']['detail']
