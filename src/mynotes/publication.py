@@ -592,7 +592,9 @@ def _inline_math_tokens(line: str) -> list[str]:
         simple = bool(re.fullmatch(r"[\w.,]+|\d[\d\s.,;]*\d", line[content:closing]))
         # Four plain words in a row are a sentence between two dollar signs.
         prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
-        incomplete = bool(re.search(r"(?<!\^)[+*/=<>_-]\s*$", body))
+        # "$x + $y$" opens again there; in "$R =$ revenue" the sentence goes on with words.
+        incomplete = bool(re.search(r"(?<!\^)[+*/=<>_-]\s*$", body)) and not (
+            re.match(r"[^\s\d].*[=<>]$", line[content:closing]) and not re.match(r"[\w\\({$]", next_character))
         currency = numeric and (next_character.isalnum() or not (mathematics or simple))
         if delimiter == "$" and (not body or currency or incomplete or prose or "\n" in body or _TEX_PAIR.search(body)):
             cursor = opening + 1

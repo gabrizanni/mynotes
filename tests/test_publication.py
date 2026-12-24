@@ -6,9 +6,11 @@ from pathlib import Path
 
 import pytest
 from docx import Document
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 from PIL import Image
 
+from mynotes import publication
 from mynotes.configuration import course_template
 from mynotes.publication import (
     PublicationError,
@@ -101,6 +103,19 @@ def test_inline_math_delimiters_never_reach_the_page() -> None:
         r"Utilization is \(\rho = \lambda/(c\mu)\) and it costs $5 to $10.", r"The limit is $Q^*$ and then $0, 1, 2$ follow.")]}, {"visuals": []})
     assert document.part.element.xml.count("</m:oMath>") == 3
     assert [p.text for p in document.paragraphs[before:]] == ["Utilization is  and it costs $5 to $10.", "The limit is  and then  follow."]
+
+
+@pytest.mark.parametrize("text,plain,formulas", [
+    ("Il ricavo è $R =$ «prezzo per quantità».", "Il ricavo è  «prezzo per quantità».", 1),
+    ("La condizione $p \\geq$ costo marginale.", "La condizione  costo marginale.", 1),
+    ("Somma $x + $y$ e basta.", "Somma $x +  e basta.", 1),
+    ("Costa $5 = $10 meno lo sconto.", "Costa $5 = $10 meno lo sconto.", 0),
+    ("Vale $a=$b oppure no.", "Vale $a=$b oppure no.", 0),
+])
+def test_a_formula_that_goes_on_in_words_is_a_formula(text, plain, formulas):
+    paragraph = Document().add_paragraph()
+    publication._append_inline(paragraph, text)
+    assert paragraph.text == plain and len(paragraph._p.findall(qn("m:oMath"))) == formulas
 
 
 def test_introductions_of_lists_and_tables_are_written() -> None:
