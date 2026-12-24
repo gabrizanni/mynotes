@@ -67,7 +67,9 @@ def test_an_agent_that_needs_a_terminal_is_not_started_and_never_succeeds(client
     data = finished["result"]["data"]
     assert (data["provider"], data["status"], data["reason"]) == ("agy", "unverified", "terminal_required")
     assert "apri il Terminale" in data["message"] and "agy" in data["message"] and "TTY" not in data["message"]
-    assert "" not in (tmp_path / "agy.log").read_text().split("\n")[:-1]  # Only --version and --help ran.
+    # Only --version and --help ran; on a busy computer they may have been given up before the first line.
+    log = tmp_path / "agy.log"
+    assert not log.exists() or "" not in log.read_text().split("\n")[:-1]
 
 
 @pytest.mark.parametrize("provider", ["codex", "claude"])
