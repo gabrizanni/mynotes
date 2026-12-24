@@ -216,7 +216,9 @@ downloads. `signal.signal` calls in providers, ASR and model discovery
 already skip non-main threads, and those paths are job methods anyway.
 `capture.start`, `.stop`, `.test` and `.recover` always pass
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
-server sends `capture.requestCompleted` when the recorder answers.
+server sends `capture.requestCompleted {requestId, response, expired}` when the
+recorder answers: `response` is its answer, `{requestID, status, message?}`. Without
+one in 70 s `response` is `null` and `expired` is `true`.
 `doctor.get` is cached for 60 s per provider; `refresh: true` probes again. Its
 `last_success_at` (see Signing in to an agent) is read again each time.
 
@@ -696,7 +698,7 @@ recordings, transcripts and queue jobs show the original name. Lessons saved
 with the code by earlier versions are shown without it and are not rewritten;
 a title the user typed is never changed.
 
-### `library.importTranscript {path, course?, lesson?, replace?}`
+### `library.importTranscript {path, course?, lesson?, replace? | join?}`
 
 A transcript the student already has, from any folder: TXT (UTF-8, UTF-16 or old
 Windows text), MD, DOCX, PDF with text, SRT or VTT. MyNotes copies its text into
@@ -1002,10 +1004,10 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `course.restoreWord` | job | `code`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes course restore-word` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
-| `job.cancel` | server | `jobId`?: string<br>`force`?: boolean | Job (`cancelRequested: true`) | `job.finished` (`CANCELLED`) | -32602, -32004 |
-| `job.get` | server | `jobId`?: string | Job | — | -32602, -32004 |
-| `job.list` | server | `limit`?: integer | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |
-| `job.wait` | server | `jobId`?: string<br>`timeoutSeconds`?: number | Job, when it ends or at the timeout | — | -32602, -32004 |
+| `job.cancel` | server | `jobId`: string<br>`force`?: boolean | Job (`cancelRequested: true`) | `job.finished` (`CANCELLED`) | -32602, -32004 |
+| `job.get` | server | `jobId`: string | Job | — | -32602, -32004 |
+| `job.list` | server | `limit`?: integer (1-500) | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |
+| `job.wait` | server | `jobId`: string<br>`timeoutSeconds`?: number (0-300) | Job, when it ends or at the timeout | — | -32602, -32004 |
 | `lesson.process` | job | `lectureId`: string<br>`audio`?: string<br>`transcript`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>at most one of `audio`, `transcript`, `resume`; at most one of `resume`, `regenerate` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes lesson process`; `transcript` skips transcription and imports the file as `prepare --transcript` does; `resume` (a batch id) and `regenerate` are those of `notes`: after a failed paid writing attempt, which a rerun refuses to repeat, `regenerate` starts a new generation and keeps the old attempts | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `library.associate` | slow | `recordingId`: string<br>`course`: string<br>`lesson`?: integer | `{exitCode, data}` of `mynotes transcription-queue associate` | — | -32602, -32001 |
 | `library.associateAudio` | slow | `recordingId`: string<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json | `{exitCode, data}` of `mynotes transcription-queue associate-audio` | — | -32602, -32001 |
@@ -1016,7 +1018,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
 | `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
-| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see A transcript the student already has) | — | -32602, -32001 |
+| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean<br>`join`?: boolean<br>at most one of `replace`, `join` | `{exitCode, data}` of `mynotes lesson import-transcript` (see A transcript the student already has) | — | -32602, -32001 |
 | `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
@@ -1053,9 +1055,9 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `queue.pause` | slow | — | `{exitCode, data}` of `mynotes transcription-queue pause` | — | -32602, -32001 |
 | `queue.resume` | slow | — | `{exitCode, data}` of `mynotes transcription-queue resume` | — | -32602, -32001 |
 | `queue.status` | fast | — | `{exitCode, data}` of `mynotes transcription-queue status`, computed in-process | — | -32602, -32001 |
-| `session.close` | server | `release`?: boolean | `{ok}` | — | — |
-| `session.open` | server | `visible`?: boolean | `{sessionId}` | — | — |
-| `session.setVisible` | server | `visible`?: boolean | `{visible}` | — | -32602 |
+| `session.close` | server | `release`?: boolean | `{ok}` | — | -32602 |
+| `session.open` | server | `visible`?: boolean | `{sessionId}` | — | -32602 |
+| `session.setVisible` | server | `visible`: boolean | `{visible}` | — | -32602 |
 | `speech.installModel` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes install-speech-model` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `speech.verify` | job | `audio`?: string<br>`language`?: string (en \| it) | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes verify-transcription` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `style.edit` | slow | `course`?: string<br>`style`?: json<br>`reset`?: boolean<br>exactly one of `style`, `reset` | `{exitCode, data}` of `mynotes style edit` | — | -32602, -32001 |
@@ -1068,9 +1070,9 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `transcription.run` | job | `lectureId`?: string<br>`recordingId`?: string<br>`audio`?: string<br>exactly one of `lectureId`, `recordingId` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes transcribe` | `job.started`, `job.progress`, `job.output`, `job.finished`; `job.progress` stage `TRANSCRIBING` with `phase`, `elapsedSeconds` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `transcription.status` | fast | `lectureId`?: string<br>`recordingId`?: string<br>exactly one of `lectureId`, `recordingId` | `{exitCode, data}` of `mynotes transcription-status` | — | -32602, -32001 |
 | `usage.get` | fast | `lectureId`?: string<br>`batchId`?: string<br>exactly one of `lectureId`, `batchId` | `{exitCode, data}` of `mynotes usage` | — | -32602, -32001 |
-| `watch.snapshot` | server | `topic`?: string<br>`fresh`?: boolean | Snapshot (cached unless `fresh`) | — | -32602 |
-| `watch.subscribe` | server | `topics`?: string[] | `{topics, snapshots: {<topic>: Snapshot}}` | `<topic>.changed` (a Snapshot) | -32602 |
-| `watch.unsubscribe` | server | `topics`?: string[] | `{topics}` still subscribed | — | -32602 |
+| `watch.snapshot` | server | `topic`: string<br>`fresh`?: boolean | Snapshot (cached unless `fresh`) | — | -32602 |
+| `watch.subscribe` | server | `topics`: string[] | `{topics, snapshots: {<topic>: Snapshot}}` | `<topic>.changed` (a Snapshot) | -32602 |
+| `watch.unsubscribe` | server | `topics`: string[] | `{topics}` still subscribed | — | -32602 |
 | `word.verifyRenderer` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes verify-word-renderer` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `workspace.create` | slow | — | `{exitCode, data: null, text}` of `mynotes init`; an existing workspace is not changed | — | -32602, -32001 |
 

@@ -23,7 +23,7 @@ from . import cli_invoke
 from .refusals import Refusal, said
 from .serve_methods import (BY_NAME, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, METHODS,
                             PARSE_ERROR, PROTOCOL, PROTOCOL_MISMATCH, REQUEST_CANCELLED, SHUTTING_DOWN, RpcError,
-                            build_argv, cli_result, describe, lane, refused, remove, validate)
+                            build_argv, check_row, cli_result, describe, lane, refused, remove, validate)
 from .serve_assistant import ASSISTANT_METHODS, AfterResponse, Assistant, method_rows as assistant_rows
 from .serve_jobs import JobManager
 from .serve_watch import Lease, Watcher
@@ -40,14 +40,14 @@ SERVER_METHODS: dict[str, dict] = {
     "system.shutdown": {"params": {}, "summary": "Answer, then exit; running jobs continue."},
     "session.open": {"params": {"visible": "boolean"}, "summary": "Start renewing the queue lease (window open)."},
     "session.close": {"params": {"release": "boolean"}, "summary": "Stop the lease; release marks the window closed."},
-    "session.setVisible": {"params": {"visible": "boolean"}, "summary": "Watch every 1 s when visible, 5 s when hidden."},
-    "watch.subscribe": {"params": {"topics": "string[]"}, "summary": "Current snapshots, then <topic>.changed notifications."},
-    "watch.unsubscribe": {"params": {"topics": "string[]"}, "summary": "Stop notifications for topics."},
-    "watch.snapshot": {"params": {"topic": "string", "fresh": "boolean"}, "summary": "Cached snapshot of one topic."},
+    "session.setVisible": {"params": {"visible": "boolean"}, "required": ("visible",), "summary": "Watch every 1 s when visible, 5 s when hidden."},
+    "watch.subscribe": {"params": {"topics": "string[]"}, "required": ("topics",), "summary": "Current snapshots, then <topic>.changed notifications."},
+    "watch.unsubscribe": {"params": {"topics": "string[]"}, "required": ("topics",), "summary": "Stop notifications for topics."},
+    "watch.snapshot": {"params": {"topic": "string", "fresh": "boolean"}, "required": ("topic",), "summary": "Cached snapshot of one topic."},
     "job.list": {"params": {"limit": "integer"}, "summary": "Jobs of this workspace, the running ones first, then the newest."},
-    "job.get": {"params": {"jobId": "string"}, "summary": "One job's state and result."},
-    "job.wait": {"params": {"jobId": "string", "timeoutSeconds": "number"}, "summary": "Return when the job ends or the timeout passes."},
-    "job.cancel": {"params": {"jobId": "string", "force": "boolean"}, "summary": "Interrupt, terminate, then kill the job."},
+    "job.get": {"params": {"jobId": "string"}, "required": ("jobId",), "summary": "One job's state and result."},
+    "job.wait": {"params": {"jobId": "string", "timeoutSeconds": "number"}, "required": ("jobId",), "summary": "Return when the job ends or the timeout passes."},
+    "job.cancel": {"params": {"jobId": "string", "force": "boolean"}, "required": ("jobId",), "summary": "Interrupt, terminate, then kill the job."},
 }
 
 
@@ -74,7 +74,7 @@ def write_message(message: dict) -> bytes:
 
 
 def method_table() -> list[dict]:
-    rows = [{"name": name, "lane": "server", "params": [{"name": key, "type": kind, "required": False}
+    rows = [{"name": name, "lane": "server", "params": [{"name": key, "type": kind, "required": key in spec.get("required", ())}
              for key, kind in spec["params"].items()], "command": None, "summary": spec["summary"]}
             for name, spec in SERVER_METHODS.items()]
     return sorted(rows + assistant_rows() + [describe(method) for method in METHODS], key=lambda row: row["name"])
@@ -255,6 +255,8 @@ class Server:
     # Dispatch ------------------------------------------------------------
     def dispatch(self, method: str, params: Any) -> Any:
         if method in SERVER_METHODS:
+            if method != "system.hello":  # A newer app may say more there, and has to read which protocols there are.
+                params = check_row(SERVER_METHODS[method], params)
             return getattr(self, "m_" + method.replace(".", "_"))(params or {})
         spec = BY_NAME.get(method)
         if (spec is None or spec.workspace or spec.lane == "job") and method not in {"doctor.get", "workspace.create"}:
@@ -398,51 +400,38 @@ class Server:
         return {"ok": True}
 
     def m_session_setVisible(self, params: dict) -> dict:
-        if not isinstance(params.get("visible"), bool):
-            raise RpcError(INVALID_PARAMS, "visible must be a boolean")
         self.watcher.set_visible(params["visible"])
         return {"visible": params["visible"]}
 
-    def _topics(self, params: dict) -> list[str]:
-        topics = params.get("topics")
-        if not isinstance(topics, list) or not all(isinstance(topic, str) for topic in topics):
-            raise RpcError(INVALID_PARAMS, "topics must be a list of strings", {"topics": sorted(self.watcher.topics)})
-        return topics
-
     def m_watch_subscribe(self, params: dict) -> dict:
-        return self.watcher.subscribe(self._topics(params))
+        return self.watcher.subscribe(params["topics"])
 
     def m_watch_unsubscribe(self, params: dict) -> dict:
-        return self.watcher.unsubscribe(self._topics(params))
+        return self.watcher.unsubscribe(params["topics"])
 
     def m_watch_snapshot(self, params: dict) -> dict:
-        topic = params.get("topic")
-        if not isinstance(topic, str) or topic not in self.watcher.topics:
+        topic = params["topic"]
+        if topic not in self.watcher.topics:
             raise RpcError(INVALID_PARAMS, "Unknown topic", {"topics": sorted(self.watcher.topics)})
         return self.watcher.snapshot(topic, force=params.get("fresh") is True)
 
     def m_job_list(self, params: dict) -> dict:
         limit = params.get("limit", 50)
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+        if not 1 <= limit <= 500:
             raise RpcError(INVALID_PARAMS, "limit must be an integer from 1 to 500")
         return {"jobs": self.jobs.list(limit=limit)}
 
-    def _job_id(self, params: dict) -> str:
-        if not isinstance(params.get("jobId"), str):
-            raise RpcError(INVALID_PARAMS, "jobId must be a string")
-        return params["jobId"]
-
     def m_job_get(self, params: dict) -> dict:
-        return self.jobs.get(self._job_id(params)).public()
+        return self.jobs.get(params["jobId"]).public()
 
     def m_job_wait(self, params: dict) -> dict:
         timeout = params.get("timeoutSeconds", 30)
-        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 <= timeout <= 300:
+        if not 0 <= timeout <= 300:
             raise RpcError(INVALID_PARAMS, "timeoutSeconds must be a number from 0 to 300")
-        return self.jobs.wait(self._job_id(params), timeout)
+        return self.jobs.wait(params["jobId"], timeout)
 
     def m_job_cancel(self, params: dict) -> dict:
-        return self.jobs.cancel(self._job_id(params), force=params.get("force") is True)
+        return self.jobs.cancel(params["jobId"], force=params.get("force") is True)
 
     # Shutdown --------------------------------------------------------------
     def close(self) -> None:
