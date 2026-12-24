@@ -50,17 +50,22 @@ def _own_comments(document):
     return {node.get(qn('w:id')) for node in etree.fromstring(part.blob) if node.get(qn('w:author')) == 'MyNotes'}
 
 
-LOOK = ('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'shd', 'vertAlign', 'sz')
+LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz'), ('val',)), 'shd': ('fill',), 'rFonts': ('ascii',)}
+PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind': ('left', 'right', 'firstLine', 'hanging'), 'shd': ('fill',)}
 MATH = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
 RELATED = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 
 
-def _look(run):
-    """The character formatting a student can add: bold, colour, highlight…"""
-    properties = run.find(qn('w:rPr'))
-    found = {} if properties is None else {child.tag: child for child in properties}
-    return tuple((name, (node.get(qn('w:fill')) if name == 'shd' else node.get(qn('w:val'))) or 'on')
-                 for name in LOOK if (node := found.get(qn('w:' + name))) is not None)
+def _look(node, properties, names):
+    """The formatting a student can add: bold, highlight, the colour of a cell…"""
+    found = node.find(qn('w:' + properties))
+    found = {} if found is None else {child.tag: child for child in found}
+    def value(chosen, key):
+        said = chosen.get(qn('w:' + key)) or ''
+        return '' if said in {'1', 'true', 'on'} else said  # Word writes a plain "yes" in several ways.
+    return tuple((name, *(value(chosen, key) for key in keys))
+                 for name, keys in names.items() if (chosen := found.get(qn('w:' + name))) is not None
+                 and not (name == 'pageBreakBefore' and value(chosen, 'val') in {'0', 'false', 'off'}))  # Word drops it.
 
 
 def _formula(node):
@@ -96,8 +101,7 @@ def _signature(element, document, own):
         if node.tag.startswith(MATH):
             add('formula', _formula(node))
         elif name in {'p', 'tbl', 'tr', 'tc'}:
-            chosen = [node.find('./' + qn('w:pPr') + '/' + qn(key)) for key in ('w:pStyle', 'w:jc')]
-            add(name, tuple(None if value is None else value.get(qn('w:val')) for value in chosen))
+            add(name, () if name == 'tr' else _look(node, name + 'Pr', PLACE))  # Word aligns the rows of a centred table.
             for child in node: visit(child)
             add('/' + name, '')
         elif name == 't':
@@ -111,7 +115,7 @@ def _signature(element, document, own):
             if name in {'drawing', 'pict', 'object'}:
                 add(name, '')
             linked(node)
-            look = _look(node) if name == 'r' else look
+            look = _look(node, 'rPr', LOOK) if name == 'r' else look
             for child in node: visit(child, look)
     visit(element)
     return tuple(seen)

@@ -106,8 +106,11 @@ def _interrupted_answer(root, group_dir, request, plan, lectures, continuity, ma
 
 
 def _marks(request):
-    """A mark for what each source id stands for, so that an answer is never read with other sources."""
-    return {row['id']: _hash([row.get(key) for key in ('canonical_slide_id', 'content', 'text')])[:16]
+    """A mark for what each source id stands for, so that an answer is never read with other sources.
+
+    A slide is its page and its words: a deck with the student's own marks on it is still the same deck.
+    """
+    return {row['id']: _hash([row.get('page'), row.get('content') or row.get('text') or row.get('canonical_slide_id')])[:16]
             for row in request.source_pack['evidence']}
 
 

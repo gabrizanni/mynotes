@@ -5,6 +5,7 @@ from docx import Document
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Pt
 import pytest
 
 from mynotes.course_update import _signature, merge_section
@@ -37,6 +38,8 @@ def saved_by_word(document):
         paragraph.runs[-2].text, paragraph.runs[-1].text = text[:half], text[half:]
         spacing = OxmlElement('w:spacing'); spacing.set(qn('w:before'), '0')
         paragraph._p.get_or_add_pPr().append(spacing)
+    for row in result.tables[0].rows:
+        align = OxmlElement('w:jc'); align.set(qn('w:val'), 'center'); row._tr.get_or_add_trPr().append(align)
     return result
 
 
@@ -64,12 +67,20 @@ def bold(document): document.paragraphs[1].runs[-1].bold = True
 def word(document): document.paragraphs[1].runs[-1].text += ' Ask the professor.'
 def cell(document): document.tables[0].cell(0, 1).text = 'Price, not cost'
 def removed(document): document.paragraphs[0]._p.getparent().remove(document.paragraphs[0]._p)
+def indent(document): document.paragraphs[0].paragraph_format.left_indent = Pt(40)
+def coloured_cell(document):
+    shade = OxmlElement('w:shd'); shade.set(qn('w:fill'), 'FFFF00')
+    document.tables[0].cell(0, 0)._tc.get_or_add_tcPr().append(shade)
+def own_comment(document): document.add_comment(document.paragraphs[0].runs[0], text='Ask about this', author='Student')
+def struck_with_review_on(document):
+    run = document.paragraphs[0].runs[-1]._r; mark = OxmlElement('w:del'); run.addprevious(mark); mark.append(run)
+    for text in run.iter(qn('w:t')): text.tag = qn('w:delText')
 def formula(document):
     math = OxmlElement('m:oMath'); run = OxmlElement('m:r'); text = OxmlElement('m:t'); text.text = 'Q'
     run.append(text); math.append(run); document.paragraphs[0]._p.append(math)
 
 
-@pytest.mark.parametrize('edit', [highlight, bold, word, cell, removed, formula])
+@pytest.mark.parametrize('edit', [highlight, bold, word, cell, removed, formula, indent, coloured_cell, own_comment, struck_with_review_on])
 def test_what_the_student_changed_is_still_theirs(edit):
     current = saved_by_word(lesson(*OLD)); edit(current)
     nodes, details = merged(current)

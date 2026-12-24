@@ -8,6 +8,7 @@ from docx import Document
 import pytest
 
 from mynotes import batch_documents, course_update, notes_run, publication
+from mynotes.utils import file_sha256
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
 
@@ -91,7 +92,6 @@ def reword(ws, lecture, prefix):
     for row in pack['evidence']:
         if row['id'].startswith(prefix):
             row['content' if 'content' in row else 'text'] = 'Different words, said on another day.'
-            row.pop('canonical_slide_id', None)
     path.write_text(json.dumps(pack))
 
 
@@ -110,6 +110,20 @@ def test_a_paid_answer_is_read_with_the_sources_it_was_written_from(lessons, mon
     result = done(lessons(resume=batch_id))
     assert not lessons.writer.calls
     assert 'source_changed' in {row['code'] for row in result['warnings']}
+
+
+def test_a_deck_with_the_students_marks_is_still_the_same_deck(lessons, monkeypatch):
+    batch_id = stopped(lessons, monkeypatch, lesson_numbers=[1])
+    path = lessons.workspace.runs_dir / 'OPS-L01/source_pack.json'
+    pack = json.loads(path.read_text()); deck = Path(pack['sources'][0]['path'])
+    deck.write_bytes(deck.read_bytes() + b'\n% circled by the student\n')
+    pack['sources'][0]['sha256'] = file_sha256(deck)
+    path.write_text(json.dumps(pack))
+    result = done(lessons(resume=batch_id))
+    assert not lessons.writer.calls and 'source_changed' not in {row['code'] for row in result['warnings']}
+    cited = {i for block in json.loads((lessons.workspace.runs_dir / 'OPS-L01/lecture_notes.candidate.json').read_text())['notes']['blocks']
+             for i in block.get('evidence_ids', [])}
+    assert any(i.startswith('S') for i in cited)
 
 
 def test_an_answer_that_no_longer_matches_any_source_is_not_paid_for_twice(lessons, monkeypatch):
