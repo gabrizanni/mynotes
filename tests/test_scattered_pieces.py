@@ -2,6 +2,10 @@
 
 One case is one row. Everything goes through the methods of `mynotes serve` (see student_helpers).
 """
+import json
+import os
+import shutil
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -181,14 +185,24 @@ def write_docx(path):
     document.save(path)
 
 
-def write_pdf(path, text=SAID.encode('ascii', 'ignore').decode()):
-    """One page; without text it is what a scanner makes."""
-    stream = f'BT /F1 12 Tf 20 100 Td ({text}) Tj ET'.encode() if text else b''
-    objects = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Kids[3 0 R]/Count 1>>',
-               b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
-               b'<</Length %d>>stream\n%s\nendstream' % (len(stream), stream), b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
-    body = b'%PDF-1.4\n' + b''.join(b'%d 0 obj%s endobj\n' % (number, value) for number, value in enumerate(objects, 1))
-    path.write_bytes(body + b'trailer<</Root 1 0 R/Size 6>>')
+SCAN = 'q 500 0 0 150 20 20 cm BI /W 2 /H 1 /CS /G /BPC 8 ID AZ EI Q'
+
+
+def write_pdf(path, *pages, line=60, marks=''):
+    """A page for each text; without words it is what a scanner makes. `marks` adds the student's highlights and margin notes."""
+    pages, objects = pages or (SAID.encode('ascii', 'ignore').decode(),), []
+    note = '/Annots[<</Type/Annot/Subtype/Highlight/Rect[20 90 90 120]/QuadPoints[20 120 90 120 20 90 90 90]/C[1 1 0]>>' \
+           f'<</Type/Annot/Subtype/Text/Rect[500 90 520 120]/Contents({marks})>>]' if marks else ''
+    for text in pages:
+        rows = textwrap.wrap(text, line)
+        stream = 'BT /F1 12 Tf 20 150 Td ' + ' 0 -14 Td '.join(f'({row}) Tj' for row in rows) + ' ET' if text else SCAN
+        number = 4 + len(objects)
+        objects += [f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 200]/Contents {number + 1} 0 R{note}/Resources<</Font<</F1 3 0 R>>>>>>',
+                    f'<</Length {len(stream)}>>stream\n{stream}\nendstream']
+    kids = ' '.join(f'{4 + 2 * index} 0 R' for index in range(len(pages)))
+    objects = ['<</Type/Catalog/Pages 2 0 R>>', f'<</Type/Pages/Kids[{kids}]/Count {len(pages)}>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', *objects]
+    body = '%PDF-1.4\n' + ''.join(f'{number} 0 obj{value} endobj\n' for number, value in enumerate(objects, 1))
+    path.write_bytes((body + f'trailer<</Root 1 0 R/Size {len(objects) + 1}>>').encode())
 
 
 READABLE = {
@@ -380,6 +394,271 @@ def test_the_plan_names_the_slides_it_would_read(student, transcript):
         assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
 
 
+# --- The audio goes away after its transcription ------------------------------------------------------
+
+def left_by_an_older_version(student):
+    """The text of each recording only beside it, as before the copies in the collection."""
+    from mynotes.recording_library import directory, folder, records
+    workspace = student.workspace
+    shutil.rmtree(folder(workspace) / 'Trascrizioni')
+    for name in ('transcripts.json', 'kept-texts.json'):
+        (directory(workspace) / name).unlink(missing_ok=True)
+    with queue.database(workspace) as connection:
+        for identifier, row in records(workspace).items():
+            old = {key: value for key, value in row.items() if not key.startswith(('export_', 'transcript_', 'archive_'))}
+            connection.execute('UPDATE recordings SET metadata=? WHERE id=?', (json.dumps(old), identifier))
+    for path in (workspace.runs_dir / '_recordings').glob('*/asr/transcript.json'):
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+
+
+@pytest.mark.parametrize('verify', [False, True], ids=['', 'files verified'])
+@pytest.mark.parametrize('made_by', ['this version', 'an older version', 'an older version, audio already gone'])
+@pytest.mark.parametrize('folder', [False, True], ids=['no folder', 'folder'])
+def test_the_text_outlives_its_audio(student, folder, made_by, verify):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    if folder:
+        student.call('library.folder', path=str(student.root / 'Raccolta'))
+    audio = Path(student.library()['recordings'][0]['path'])
+    assert not student.lesson(course, 3)['audio_missing']
+    if made_by != 'this version':
+        left_by_an_older_version(student)
+    if 'gone' not in made_by:
+        assert len(student.library()['transcripts']) == 1
+    audio.unlink()
+    if verify:
+        student.call('library.verify')
+    lesson = student.lesson(course, 3)
+    assert lesson['audio_missing'] and len(lesson['transcript_ids']) == 1 and not lesson['revision_required']
+    assert 'VOICE4' in student.call('library.transcript', lectureId=f'{course}-L03').data['text']
+    assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03') and student.voice.calls == 1
+    assert student.notes(course, 3).data['already_in_word'] and len(student.writer.requests) == 1
+    corrected(student, course)
+    assert 'TEXTNEW' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+def test_a_text_the_student_deleted_does_not_come_back(student):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    left_by_an_older_version(student)
+    copy, = student.library()['transcripts']
+    Path(copy['path']).unlink()
+    student.call('library.verify')
+    assert student.library()['transcripts'] == [] and student.library()['transcripts'] == []
+
+
+def test_slides_can_be_added_after_the_audio_heard_in_one_step_is_gone(student):
+    course, audio = student.course(), student.audio('Lezione.wav', 4)
+    student.process(course, 3, audio=audio)
+    audio.unlink()
+    slides()(student, course)
+    assert {'SLIDEONE', 'VOICE4'} <= set(section(student.notes(course, 3).word, f'{course}-L03').split())
+
+
+# --- Courses with the same or almost the same name ---------------------------------------------------
+
+@pytest.mark.parametrize('settings', [{}, {'settings': {'languages': {'lesson': 'en'}, 'style': {'writing_style': 'detailed'}}, 'notesLanguage': 'en',
+                                           'contextAnswer': 'Altro', 'materials': '.', 'recordings': '.'}, {'deferContext': True}], ids=['plain', 'other settings', 'name only'])
+@pytest.mark.parametrize('name', ['Economia dell’Università', 'economia  dell’università ', 'Economia dell’Universita\u0300', 'ECONOMIA DELL’UNIVERSITÀ'])
+def test_a_course_with_the_same_name_is_the_one_that_exists_and_stays_as_it_is(student, name, settings):
+    first = student.course('Economia dell’Università', notesLanguage='it')
+    path = student.workspace.configuration_path
+    before = path.read_bytes()
+    settings = {key: str(student.downloads) if value == '.' else value for key, value in settings.items()}
+    reply = student.call('course.add', name=name, **settings)
+    assert (reply.code, reply.status, reply.data['code'], reply.data['name']) == (0, 'EXISTS', first, 'Economia dell’Università')
+    assert plain(reply.message) and path.read_bytes() == before
+
+
+def test_courses_with_almost_the_same_name_keep_apart(student):
+    names = ['Economia', 'Economia 2', 'Economia aziendale A', 'Economia aziendale B', 'Economía', '経済学', 'Matematica 🎓']
+    codes = [student.course(name) for name in names[:3]] + [student.call('course.add', name=name).data['code'] for name in names[3:]]
+    assert len(set(codes)) == len(names) and all(code.isascii() and code.isalnum() for code in codes)
+    for number, code in enumerate(codes[:4]):
+        student.process(code, 1, transcript=student.text(f'{number}.txt', f'TEXT{"ABCD"[number]}'))
+    for number, code in enumerate(codes[:4]):
+        word = Path(student.lesson(code, 1)['course_word'])
+        assert set(words(word).split()) & {'TEXTA', 'TEXTB', 'TEXTC', 'TEXTD'} == {f'TEXT{"ABCD"[number]}'}
+
+
+# --- What changed since the notes: the plan says what the run does ------------------------------------
+
+def slides(name='Lezione 3.pptx', word='SLIDEONE'):
+    return lambda student, course: student.slides(name, word, student.folder(course, 'materials'))
+
+
+def notebook(*pages):
+    return lambda student, course: (student.folder(course, 'personal_notes') / 'Quaderno.txt').write_text(
+        ''.join(f'Lezione {number}\nPensieri sulla scorta {word}\n' for number, word in pages))
+
+
+def renamed(student, course):
+    next(student.folder(course, 'materials').glob('*.pptx')).rename(student.folder(course, 'materials') / 'L03 lucidi.pptx')
+
+
+def deleted(student, course):
+    next(student.folder(course, 'materials').glob('*.pptx')).unlink()
+
+
+def replaced(student, course):
+    deleted(student, course)
+    slides('Lezione 3 nuova.pptx', 'SLIDETWO')(student, course)
+
+
+def corrected(student, course):
+    copy = next(Path(row['path']) for row in student.library()['transcripts'] if row['lecture_id'] == f'{course}-L03')
+    copy.write_text(copy.read_text() + ' TEXTNEW')
+
+
+def nothing(student, course):
+    pass
+
+
+SINCE = {
+    # case: (what the lesson had, what happened after its notes, files that make it be written again)
+    'nothing': (slides(), nothing, {}),
+    'slides added': (nothing, slides(), {'Lezione 3.pptx': 'new'}),
+    'slides of another lesson added': (nothing, slides('Lezione 8.pptx'), {}),
+    'slides changed': (slides(), slides(word='SLIDETWO'), {'Lezione 3.pptx': 'changed'}),
+    'slides renamed': (slides(), renamed, {}),
+    'slides deleted': (slides(), deleted, {}),
+    'slides replaced by others': (slides(), replaced, {'Lezione 3 nuova.pptx': 'new', 'Lezione 3.pptx': 'gone'}),
+    'notebook: a page for another lesson': (notebook((3, 'NOTEONE')), notebook((3, 'NOTEONE'), (4, 'NOTETWO')), {}),
+    'notebook: the page of this lesson': (notebook((3, 'NOTEONE')), notebook((3, 'NOTETWO')), {'Quaderno.txt': 'changed'}),
+    'notebook added': (nothing, notebook((3, 'NOTEONE')), {'Quaderno.txt': 'new'}),
+    'transcript corrected': (nothing, corrected, {'Testo.txt': 'changed'}),
+}
+
+
+@pytest.mark.parametrize('had,then,files', SINCE.values(), ids=SINCE)
+def test_the_plan_says_what_the_run_does_with_a_lesson_that_has_notes(student, had, then, files):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    had(student, course)
+    student.notes(course, 3)
+    then(student, course)
+    request = dict(course=course, lessons='3')
+    for step in ('plan', 'run', 'plan again', 'run again'):
+        paid = len(student.writer.requests)
+        reply = student.call('notes.plan' if 'plan' in step else 'notes.run', **request)
+        again = files if 'again' not in step else {}
+        assert reply.code == 0 and reply.status in ('PLANNED', 'NEEDS_PREPARATION', 'COMPLETED_WITH_WARNINGS'), reply.message
+        assert reply.data['already_in_word'] == ([] if again else [f'{course}-L03']), step
+        assert {row['name']: row['change'] for item in reply.data['rewritten'] for row in item['files']} == again, step
+        assert all(plain(item['reason']) and all(f'«{name}»' in item['reason'] for name in again) for item in reply.data['rewritten'])
+        assert len(student.writer.requests) - paid == (step == 'run' and bool(files)), step
+
+
+def deck(*pages, name='Lezione 3.pptx', marked=False, author='Docente'):
+    def write(folder):
+        from pptx import Presentation
+        slides = Presentation()
+        slides.core_properties.author = author
+        for text in pages:
+            page = slides.slides.add_slide(slides.slide_layouts[1])
+            page.shapes.title.text, page.placeholders[1].text = 'Scorta di sicurezza', text
+            if marked: page.shapes.add_shape(1, 0, 0, 90000, 90000)
+        slides.save(folder / name)
+    return write
+
+
+def pdf(*pages, name='Lezione 3.pdf', **options):
+    return lambda folder: write_pdf(folder / name, *pages, **options)
+
+
+def damaged(name, content):
+    return lambda folder: (folder / name).write_bytes(content)
+
+
+def instead(write):
+    def swap(folder):
+        for path in folder.iterdir(): path.unlink()
+        write(folder)
+    return swap
+
+
+ONE, TWO = 'Il lotto economico bilancia ordini e giacenza SLIDEONE', 'Il livello di servizio decide la scorta SLIDETWO'
+SAME_FILE = {
+    # case: (the slides of the notes, the slides now, what happens: nothing, a doubt that is said, or written again)
+    'pptx saved again': (deck(ONE, TWO), deck(ONE, TWO, author='OneDrive'), 'same'),
+    'pptx with shapes drawn on it': (deck(ONE, TWO), deck(ONE, TWO, marked=True), 'same'),
+    'pptx with its pages moved': (deck(ONE, TWO), deck(TWO, ONE), 'same'),
+    'pptx with a page more': (deck(ONE), deck(ONE, TWO), 'changed'),
+    'pptx with other words': (deck(ONE), deck(TWO), 'changed'),
+    'pdf with highlights and margin notes': (pdf(ONE, TWO), pdf(ONE, TWO, marks='chiedere al docente'), 'same'),
+    'pdf exported again': (pdf(ONE, TWO), pdf(ONE, TWO, line=20), 'same'),
+    'pdf with its pages moved': (pdf(ONE, TWO), pdf(TWO, ONE), 'same'),
+    'pdf with other words': (pdf(ONE), pdf(TWO), 'changed'),
+    'the pptx exported as pdf': (deck(ONE), instead(pdf('Scorta di sicurezza ' + ONE)), 'same'),
+    'marked and renamed': (pdf(ONE), instead(pdf(ONE, marks='bene', name='L03 con note.pdf')), 'same'),
+    'a marked copy beside the original': (pdf(ONE), pdf(ONE, marks='bene', name='Lezione 3 annotata.pdf'), 'same'),
+    'a scan with marks': (pdf('', ''), pdf('', '', marks='bene'), 'doubt'),
+    'a marked copy of a scan': (pdf(''), pdf('', marks='bene', name='Lezione 3 annotata.pdf'), 'doubt'),
+    'a scan with a page more': (pdf(''), pdf('', ''), 'changed'),
+    'still being copied': (pdf(ONE), damaged('Lezione 3.pdf', b''), 'doubt'),
+    'a damaged pptx': (deck(ONE), damaged('Lezione 3.pptx', b'PK broken'), 'doubt'),
+}
+
+
+@pytest.mark.parametrize('before,after,result', SAME_FILE.values(), ids=SAME_FILE)
+def test_slides_that_say_the_same_never_cost_a_second_request(student, monkeypatch, before, after, result):
+    from mynotes import notes_sources
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder = student.folder(course, 'materials')
+    before(folder)
+    word = section(student.notes(course, 3).word, f'{course}-L03')
+    after(folder)
+    looked, real = [], notes_sources._same_slides
+    monkeypatch.setattr(notes_sources, '_same_slides', lambda *args: looked.append(1) or real(*args))
+    for _ in range(3):
+        plan = student.call('notes.plan', course=course, lessons='3').data
+        assert plan['already_in_word'] == ([] if result == 'changed' else [f'{course}-L03'])
+        assert [plain(row['reason']) and 'Genera da capo' in row['reason'] for row in plan['not_compared']] == [True] * (result == 'doubt')
+    assert len(looked) == 1 or result == 'doubt', 'A plan reads the slides once for each version of them'
+    done = student.notes(course, 3)
+    assert done.code == 0 and done.data['not_compared'] == plan['not_compared']
+    assert len(student.writer.requests) == (2 if result == 'changed' else 1)
+    assert result == 'changed' or section(done.word, f'{course}-L03') == word
+
+
+def test_slides_saved_again_do_not_write_a_finished_lesson_with_the_missing_one(student):
+    course = student.course()
+    for number in (3, 4):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{"ONE" if number == 3 else "TWO"}')), course=course, lesson=number)
+    deck(ONE)(student.folder(course, 'materials'))
+    student.notes(course, 3)
+    deck(ONE, marked=True)(student.folder(course, 'materials'))
+    student.notes(course, 3, 4)
+    assert [request.batch_context['lessons'] for request in student.writer.requests] == [[f'{course}-L03'], [f'{course}-L04']]
+
+
+def test_writing_again_on_request_reads_the_files_of_today(student):
+    course = student.course()
+    student.process(course, 3, transcript=student.text('Testo.txt', 'TEXTONE'))
+    slides()(student, course)
+    assert {'SLIDEONE', 'TEXTONE'} <= set(section(student.notes(course, 3, regenerate=True).word, f'{course}-L03').split())
+
+
+def test_a_lesson_that_was_not_asked_is_never_written_again(student):
+    course = student.course()
+    for number in (3, 4):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{"ONE" if number == 3 else "TWO"}')), course=course, lesson=number)
+    student.notes(course, 3)
+    slides()(student, course)
+    student.notes(course, 4)
+    assert [request.batch_context['lessons'] for request in student.writer.requests] == [[f'{course}-L03'], [f'{course}-L04']]
+
+
+def test_a_correction_to_what_was_heard_in_one_step_is_not_a_second_source(student):
+    course, audio = student.course(), student.audio('Lezione.wav', 4)
+    student.process(course, 3, audio=audio)
+    student.transcribe(student.import_audio(audio, course, 3))
+    assert student.notes(course, 3).data['already_in_word'] == [f'{course}-L03'] and len(student.writer.requests) == 1
+    corrected(student, course)
+    assert 'TEXTNEW' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
 # --- The collection folder changes when there is already work in it -------------------------------
 
 def chosen_again(student):
@@ -453,7 +732,7 @@ LANGUAGES = {
 @pytest.mark.parametrize('sent,lesson,notes,engine', LANGUAGES.values(), ids=LANGUAGES)
 def test_a_new_course_has_the_languages_the_student_chose(student, sent, lesson, notes, engine, by_name_only):
     reply = student.call('course.add', name='Gestione operativa', deferContext=by_name_only, **sent)
-    course = reply.data['course'] if by_name_only else reply.data
+    course = reply.data['course']
     assert course['languages'] == {'lesson': lesson, 'notes': notes}
     recording = student.import_audio(student.audio('Lezione.wav', 4), course['code'], 1)
     student.transcribe(recording)
@@ -465,6 +744,6 @@ def test_a_new_course_has_the_languages_the_student_chose(student, sent, lesson,
 
 def test_without_any_language_the_defaults_stay_as_they_were(student):
     by_name = student.call('course.add', name='First', deferContext=True).data['course']
-    first_setup = student.call('course.add', name='Second').data
+    first_setup = student.call('course.add', name='Second').data['course']
     assert by_name['languages'] == first_setup['languages'] == {'lesson': 'en', 'notes': 'en'}
     assert (by_name['transcription']['language'], first_setup['transcription']['language']) == ('auto', 'en')

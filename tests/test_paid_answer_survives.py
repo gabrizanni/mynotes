@@ -161,11 +161,12 @@ def test_an_answer_that_no_longer_matches_any_source_is_not_paid_for_twice(lesso
 
 
 def test_recordings_moved_between_lessons_are_noticed_before_paying(lessons, monkeypatch):
-    from mynotes import cli, lesson_registry, sourcepack
+    from mynotes import lesson_registry, sourcepack
+    from mynotes.notes_sources import prepare
     monkeypatch.setattr(lesson_registry, 'source_revision', lambda *_: 'moved')
     prepared_again = []
-    monkeypatch.setattr(cli, 'build_source_pack', lambda _ws, lecture, **_: prepared_again.append(lecture))
-    pending = cli._notes_preparation(lessons.workspace, ['OPS-L01'])
+    monkeypatch.setattr(sourcepack, 'build_source_pack', lambda _ws, lecture, **_: prepared_again.append(lecture))
+    pending, _ = prepare(lessons.workspace, ['OPS-L01'])
     assert prepared_again == ['OPS-L01'] or [row['reason'] for row in pending] == ['MISSING_TRANSCRIPT']
 
 
@@ -183,13 +184,13 @@ def test_a_job_killed_while_the_model_was_writing_is_not_paid_twice_by_itself(le
 
 
 def test_slides_that_were_moved_do_not_stop_a_new_lesson(lessons):
-    from mynotes.cli import _notes_preparation
+    from mynotes.notes_sources import prepare
     ws = lessons.workspace
     pack = json.loads((ws.runs_dir / 'OPS-L01/source_pack.json').read_text())
     moved = [Path(row['path']) for row in pack['sources'] if row.get('role') != 'recording']
     assert moved
     for path in moved: path.unlink(missing_ok=True)
-    assert _notes_preparation(ws, ['OPS-L01']) == []
+    assert prepare(ws, ['OPS-L01'])[0] == []
     result = done(lessons(lesson_numbers=[1], provider='codex'))
     assert 'source_missing' in {row['code'] for row in result['warnings']}
 

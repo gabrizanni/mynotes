@@ -122,7 +122,21 @@ Any pieces, in any order
 - "Use for the notes" now decides the text of the notes even when a lesson has several.
 - A transcript corrected by hand after the notes is the one the next notes use, also when
   it came from a recording.
+- Deleting an audio after its transcription no longer takes the transcription away: you can
+  read it, search it and write the notes. This also brings back texts made by earlier
+  versions whose audio is already gone.
+- Slides added after the notes are used: ask for that lesson again and MyNotes says which
+  files are new or changed before it writes. They used to be ignored for ever, even when
+  writing from scratch, and the lesson was called ready although nothing had changed.
+- A finished lesson is not written, and paid for, again because a slide file was renamed
+  or deleted, or because the course notebook has a new page about another lesson.
+- Underlining the slides, or a cloud folder saving them again, does not write the lesson
+  again either: MyNotes compares the words of each page. If it cannot tell, as with a scan,
+  it keeps your notes, says so and leaves the choice to you.
 - The list of sources before writing names the slides even if the transcript is missing.
+- Adding a course with a name you already have changes nothing and says so. From the first
+  setup and the terminal it used to overwrite the language, style and folders of the
+  real course.
 - A new course can be told which language is spoken in class (`course add
   --lesson-language`), for the transcription and the notes. If only the language of the
   notes is given, the lessons are taken to be in it. Every course created by the apps

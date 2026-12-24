@@ -282,8 +282,21 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 | `requested_lectures` | The lessons that were asked |
 | `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
 | `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
-| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason, files?}]`, `reason` in plain Italian. `files`, with `sources_changed`: `[{path, name, change}]`, `change` is `new`, `changed` or `gone`. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `not_compared` | Left out as well, but the student should know: `[{lecture_id, reason, files}]`, `reason` in plain Italian. A slide file is different and its pages have no text to compare (`change: "unsure"`: a scan), or it cannot be opened (`"unreadable"`). The notes stay as they are; `regenerate` writes them again. `[]` if none |
 | `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+
+**One rule for plan and run.** A lesson that is asked for is written again when its
+own files are not those of its notes: a new or changed slide file, a corrected or
+replaced transcript, the pages about this lesson in the notebook. The plan says it
+first, in `rewritten` with the names, so the app can show the cost. Slides count for
+the words of their pages, not for their bytes: a deck saved again, exported again,
+underlined, drawn on or with its pages in another order is the same deck, and so is a
+marked copy beside the original. In doubt nothing is paid: see `not_compared`. These do
+not count either: a file that was renamed or moved, a file that was only deleted (its text was
+already read), the pages of the notebook about other lessons, the course programme.
+A lesson that is not asked for is never written again. `regenerate` reads every file
+of today, whatever changed.
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
 without the lessons of `saved_work`: none left means that running it is free.
@@ -299,8 +312,14 @@ of its lessons was written again leaves that lesson as it is.
 notes), as codes such as `it` and `en`. Without `lessonLanguage` the lessons are
 taken to be in the language of the notes, and the speech engine detects the
 language by itself; with it, the engine is told that language. Without either,
-both are `en`. A course that already exists (`status: "EXISTS"`, or the same name
-again) keeps its languages.
+both are `en`.
+
+Every `course.add` answers `{status, created, code, name, course, message?}`. With
+`status: "EXISTS"` (exit code 0) a course with that name is already there: nothing was
+written, whatever else the request said, and `message` tells the student. Capitals,
+double spaces and the way accents are written do not make another name. To change
+that course, use `course.edit` with its revision. A new lecture language given to
+`course.edit` also reaches the speech engine, if it was following the old one.
 
 ## A course Word that is gone
 
@@ -345,6 +364,14 @@ transcripts linked to it. A normalized `.json` transcript is read through its
   `latin-1` for a file that is not valid UTF-8.
 - A lesson id that is not `COURSE-LNN` gets `-32602`; an unknown recording,
   or a lesson or recording without a transcript, gets `-32009`.
+
+## When the audio is gone
+
+A transcription outlives its audio. `library.transcript`, the notes and the row in
+`transcripts` keep working after the file is deleted, moved or left on another disk;
+the lesson has `audio_missing: true`, false when it never had an audio. Texts made by
+versions that kept them only beside the recording get their TXT the first time the
+library is read; one deleted afterwards is not made again.
 
 ## Which lessons already have notes
 
@@ -528,7 +555,7 @@ never picks one in silence: the lesson has `revision_required: true` in
 ## What `notes.plan` says about lessons not read yet
 
 `NEEDS_PREPARATION` does not mean that something is missing: a run reads the
-sources by itself. Each row of `lessons_needing_preparation` has:
+sources by itself. A lesson of `already_in_word` is never here. Each row of `lessons_needing_preparation` has:
 
 | Field | Meaning |
 | --- | --- |

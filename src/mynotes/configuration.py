@@ -350,6 +350,9 @@ def merge_course(existing: dict[str, Any], patch: dict[str, Any]) -> dict[str, A
                 merged[key].update(value)
         else:
             merged[key] = value
+    before, now = existing.get("languages", {}).get("lesson"), (merged.get("languages") or {}).get("lesson")
+    if now != before and isinstance(merged.get("transcription"), dict) and merged["transcription"].get("language") == before:
+        merged["transcription"] = {**merged["transcription"], "language": now}  # The engine was told the old one.
     return normalize_course(merged)
 
 

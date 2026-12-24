@@ -35,12 +35,12 @@ def test_first_course_minimal_idempotent(machine):
     save_background(machine, "I study finance and need clear explanations.")
     first = onboarding.add_first_course(machine, "Quantitative Finance", "it")
     second = onboarding.add_first_course(machine, "Quantitative Finance", "it")
-    assert first == second
+    assert (first["status"], second["status"]) == ("ADDED", "EXISTS") and first["course"] == second["course"]
     settings = machine.configuration_store().load()
     assert len(settings["courses"]) == 1
     assert settings["onboarding"]["status"] == "complete"
-    assert first["languages"]["notes"] == "it"
-    assert first["folders"]["handout"].endswith("Handouts")
+    assert first["course"]["languages"]["notes"] == "it"
+    assert first["course"]["folders"]["handout"].endswith("Handouts")
 
 
 def test_agent_missing_has_official_install_action(monkeypatch):

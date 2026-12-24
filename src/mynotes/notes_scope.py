@@ -15,7 +15,7 @@ from .utils import file_sha256
 from .workflow import WorkflowError
 
 AGAIN = {
-    'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word: viene riscritta con quelli di adesso.',
+    'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word{files}: viene riscritta con quelli di adesso.',
     'sources_unknown': 'Questa lezione è nel Word, ma MyNotes non sa da quali file è stata scritta: viene riscritta.',
     'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
 }
@@ -51,13 +51,34 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
         return False
 
 
-def scope(workspace, lectures, instructions=None):
-    """The requested lessons that are done, and those that are done but will be written again, with the reason."""
+def _again(lecture, code, files):
+    words = {'new': 'nuovo', 'changed': 'modificato', 'gone': 'non c’è più'}
+    names = ', '.join(f'«{row["name"]}» {words[row["change"]]}' for row in files)
+    return {'lecture_id': lecture, 'code': code, 'reason': AGAIN[code].replace('{files}', f' ({names})' if names else ''),
+            **({'files': files} if files else {})}
+
+
+def not_compared(lecture, files):
+    """A lesson that stays as it is although a file of it may say something else: only the student can tell."""
+    names = lambda change: ', '.join(f'«{row["name"]}»' for row in files if row['change'] == change)
+    unsure, unreadable = names('unsure'), names('unreadable')
+    return {'lecture_id': lecture, 'files': files, 'reason': ' '.join(filter(None, (
+        unsure and f'{unsure}: il file è diverso, ma ha pagine senza testo che MyNotes non può confrontare con quelle di prima.',
+        unreadable and f'{unreadable}: il file è cambiato e non si riesce ad aprirlo.',
+        'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
+
+
+def scope(workspace, lectures, instructions=None, changed=None):
+    """The requested lessons that are done, and those that are done but will be written again, with the reason.
+
+    `changed` has the files that `notes_sources` finds new, changed or gone: the saved ones do not tell.
+    """
+    changed = changed or {}
     published, done, again = published_lessons(workspace), [], []
     for lecture in lectures:
         if lecture in published:
             notes = _candidate(workspace, lecture)
-            if _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
+            if not changed.get(lecture) and _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
                 done.append(lecture)
             else:
                 again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
@@ -65,7 +86,7 @@ def scope(workspace, lectures, instructions=None):
         # Asking again for finished lessons with instructions none of them had can only mean that they must change.
         if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
             done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
-    return done, [{'lecture_id': lecture, 'code': code, 'reason': AGAIN[code]} for lecture, code in again]
+    return done, [_again(lecture, code, changed.get(lecture, [])) for lecture, code in again]
 
 
 def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):
@@ -76,7 +97,7 @@ def other_request(job, provider=None, quality=None, instructions=None, image_lim
             or image_limit not in (None, style.get('image_limit')))
 
 
-def saved_work(workspace, lectures, *wanted):
+def saved_work(workspace, lectures, *wanted, changed=()):
     """The newest job that is writing some of these lessons now, or whose paid answer has them as they are today."""
     from .lesson_registry import assert_generation_allowed
     from .workflow import parse_lecture_id
@@ -89,7 +110,7 @@ def saved_work(workspace, lectures, *wanted):
                 continue
             saved, running = answer_saved(root, job['style']), held(root / '.notes.lock')
             if not running:
-                if not saved or not all(_same_sources(workspace, l, root.name) for l in covered):
+                if not saved or not all(l not in changed and _same_sources(workspace, l, root.name) for l in covered):
                     continue
                 for lecture in job['lectures']:  # One of them may have been deleted since.
                     assert_generation_allowed(workspace, *parse_lecture_id(lecture))

@@ -566,6 +566,65 @@ def _archive_transcribed(ws):
             continue  # The private text stays as it was, and the library says what is wrong with it.
 
 
+def keep_texts(ws):
+    """Texts heard by a version that left them only beside the recording get their TXT, once.
+
+    Without it they were lost with the audio. The recording is not read: its transcription says which audio it is of.
+    """
+    done, runs = directory(ws) / 'kept-texts.json', ws.runs_dir / '_recordings'
+    settled = datetime.now().timestamp() - 60  # A transcription that ends now writes its own.
+    try:
+        kept = set(json.loads(done.read_text())) if done.exists() else set()
+        waiting = [path for path in runs.glob('*/asr/transcript.json') if path.parts[-3] not in kept and path.stat().st_mtime < settled] if runs.is_dir() else []
+    except (OSError, ValueError):
+        return
+    if waiting:
+        _keep_texts(ws, waiting, done, kept)
+
+
+@locked
+def _keep_texts(ws, waiting, done, kept):
+    from .asr import segments_digest, validate_transcript, write_transcript_text
+    from .audio_sources import policy, shown_title
+    from .lesson_registry import load as lessons
+    from .transcript_library import index, unique
+    known, copies, imports = records(ws), index(ws), policy(ws)['imports']
+    have = {row.get('recording_id') for row in copies.values()}
+    codes = {course['code'] for course in ws.configuration_store().load()['courses']}
+    owners = {key: row for row in lessons(ws)['lessons'].values() for key in row['recording_ids']}
+    for path in waiting:
+        identifier = path.parts[-3]
+        item, lesson = known.get(identifier, {}), owners.get(identifier, {})
+        try:
+            saved = json.loads(path.read_text())
+            valid = (saved.get('status') == 'COMPLETED' and not validate_transcript(saved, saved.get('audio_duration_seconds'))
+                     and saved.get('segments_sha256') == segments_digest(saved.get('segments')))
+            if not valid or item.get('export_text') or identifier in have or lesson.get('hidden') or not (item or lesson):
+                kept.add(identifier)
+                continue
+            course = lesson.get('course') or item.get('course_code')
+            course = course if course in codes else None
+            stem = Path(item['path']).stem if item else Path(imports.get(identifier, {}).get('original_name') or lesson['title']).stem
+            target = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (re.sub(r'[/:\\]', '-', stem) + '.txt'))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_transcript_text(target, saved)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue  # The collection is away or cannot be written: another time.
+        stat, key = target.stat(), hashlib.sha256(str(target).encode()).hexdigest()[:32]
+        number = lesson.get('number')
+        copies[key] = {'id': key, 'path': str(target), 'recording_id': identifier, 'transcript_json': str(path), 'export_sha256': file_sha256(target),
+                       'file_identity': [stat.st_dev, stat.st_ino], 'course_code': course,
+                       'lecture_id': f'{course}-L{number:02d}' if course and number else None,
+                       'created_at': item.get('created_at') or datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
+                       'association_state': 'resolved' if course else 'unresolved'}
+        if item:
+            save(ws, {**item, 'transcript_json': str(path), 'export_text': str(target), 'transcript_name': target.name, 'transcript_id': key,
+                      'export_sha256': file_sha256(target), 'export_attempt_id': saved.get('attempt_id')})
+        kept.add(identifier)
+        atomic_json_write(directory(ws) / 'transcripts.json', copies)
+    atomic_json_write(done, sorted(kept))
+
+
 @locked
 def relink(ws, identifier, path):
     from .transcription_queue import status

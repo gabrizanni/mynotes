@@ -20,7 +20,9 @@ def test_creation_relink_and_export_refresh_search_locations(tmp_path, monkeypat
     assert routes()['recordings'] == str(audio)
     assert routes()['materials'] == str(material)
     replacement = tmp_path / 'new audio'; replacement.mkdir()
-    add_first_course(ws, 'Statistics', recordings=str(replacement))
+    patch_file = tmp_path / 'patch.json'
+    patch_file.write_text('{"folders": {"recordings": "%s"}}' % replacement)
+    assert main(['course', 'edit', course['code'], '--workspace', str(ws.root), '--file', str(patch_file)]) == 0
     assert routes()['recordings'] == str(replacement)
     transcript = tmp_path / 'exports' / 'Lesson.txt'
     from mynotes.memory import writing_configuration

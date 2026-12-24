@@ -199,7 +199,7 @@ def test_simple_course_cli_uses_defaults_and_preserves_sources(tmp_path, monkeyp
     recordings = tmp_path / "existing recordings"; recordings.mkdir()
     assert main(["course", "add", "--workspace", str(workspace.root), "--name", "Operations Analytics",
                  "--notes-language", "it", "--materials", str(materials), "--recordings", str(recordings)]) == 0
-    course = json.loads(capsys.readouterr().out)
+    course = json.loads(capsys.readouterr().out)["course"]
     assert course["name"] == "Operations Analytics"
     assert course["languages"]["notes"] == "it"
     assert course["folders"]["materials"] == str(materials)

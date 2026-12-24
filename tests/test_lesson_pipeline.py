@@ -32,9 +32,9 @@ def record(events):
 
 def fake_steps(monkeypatch, *, pending_before, pending_after=(), transcription=None, notes_status="COMPLETED"):
     calls = {"prepare": 0, "asr": [], "notes": []}
-    def prepare(workspace, lectures, contiguous=False):
-        calls["prepare"] += 1
-        return list(pending_before if calls["prepare"] == 1 else pending_after)
+    def prepare(workspace, lectures, inspect=False, **_):
+        calls["prepare"] += not inspect  # Looking first writes nothing.
+        return list(pending_before if calls["prepare"] <= 1 else pending_after), {}
     def transcribe(workspace, lecture_id=None, audio=None, progress=False, **kwargs):
         calls["asr"].append((lecture_id, audio, progress))
         if isinstance(transcription, BaseException):
@@ -49,7 +49,7 @@ def fake_steps(monkeypatch, *, pending_before, pending_after=(), transcription=N
         transcribe(workspace, lecture_id, audio)
         return {"lecture_id": lecture_id, "availability": {"transcript": True},
                 "transcription": {"status": "COMPLETED", "segments": [{}, {}, {}]}}
-    monkeypatch.setattr("mynotes.cli._notes_preparation", prepare)
+    monkeypatch.setattr("mynotes.notes_sources.prepare", prepare)
     monkeypatch.setattr("mynotes.transcription.run_transcription", transcribe)
     monkeypatch.setattr("mynotes.sourcepack.build_source_pack", prepare_audio)
     monkeypatch.setattr("mynotes.notes_run.run_notes", notes)
