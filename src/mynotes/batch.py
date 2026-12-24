@@ -105,13 +105,14 @@ def _interrupted_answer(root, group_dir, request, plan, lectures, continuity, ma
     return None
 
 
-def _marks(request):
-    """A mark for what each source id stands for, so that an answer is never read with other sources.
+def _mark(row):
+    """What a source says. A slide is its page and its words: a deck with the student's own marks on it is still the same deck."""
+    return _hash([row.get('page'), row.get('content') or row.get('text') or row.get('canonical_slide_id')])[:16]
 
-    A slide is its page and its words: a deck with the student's own marks on it is still the same deck.
-    """
-    return {row['id']: _hash([row.get('page'), row.get('content') or row.get('text') or row.get('canonical_slide_id')])[:16]
-            for row in request.source_pack['evidence']}
+
+def _marks(request):
+    """A mark for what each source id stands for, so that an answer is never read with other sources."""
+    return {row['id']: _mark(row) for row in request.source_pack['evidence']}
 
 
 def _as_read(request, directory, lectures, plan, maps):
@@ -1277,7 +1278,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                    instructions: str = "", image_limit: int | None = None, plan_only: bool = False,
                    provider_adapter: ProviderAdapter | None = None, batch_id: str | None = None,
                    build_word: bool = False, repair_missing: bool = False, pause_after: str | None = None, speaker_focus: str | None = None, context_lessons: list[str] | None = None, autonomous_organization: bool = False, word_mode: str = "update",
-                   writing_snapshot: dict | None = None, review_defects: dict | None = None, progressive_protocol: int | None = None, generation_id: str | None = None, reference_review: dict | None = None) -> dict:
+                   writing_snapshot: dict | None = None, review_defects: dict | None = None, progressive_protocol: int | None = None, generation_id: str | None = None, reference_review: dict | None = None, leave_out: dict | None = None) -> dict:
     """Plan or resume ordered candidates. Requires already prepared source packs."""
     if word_mode not in {'update', 'standalone'}:
         raise WorkflowError('Word mode must be update or standalone')
@@ -1419,6 +1420,8 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     completed = _read(completed_path)
                     repair_lineage=completed.get("repair_lineage")
                     for saved in completed["candidates"]:
+                        if saved["lecture_id"] in (leave_out or {}):
+                            continue
                         path = workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json"
                         if not path.is_file() or _candidate_digest(path) != saved["sha256"]:
                             raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
@@ -1554,10 +1557,11 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             response=replace(response,notes=tidy(response.notes,{l:[i for i in maps[l].values() if readable is None or i in readable] for l in lectures},
                                 interrupted=bool(record.get('error')) or (proof.get('transport') in {'agy_joint_v1','codex_joint_v1'} and proof.get('status','SUCCESS')!='SUCCESS')))
                             unwritten = response.notes.pop('unwritten', {})
-                            if unwritten:
+                            if unwritten or leave_out:
                                 # The lessons that were written are delivered; the others are named and can be asked again.
-                                lectures = [lecture for lecture in lectures if lecture not in unwritten]
-                                plan['unwritten'] = {**plan.get('unwritten', {}), **unwritten}
+                                lectures = [lecture for lecture in lectures if lecture not in {**unwritten, **(leave_out or {})}]
+                                plan['unwritten'] = {**plan.get('unwritten', {}), **(leave_out or {}), **unwritten}
+                                response.notes['lessons'] = [row for row in response.notes['lessons'] if row['lecture_id'] in lectures]
                                 warnings += [{'lecture_id': lecture, 'code': 'lesson_not_written',
                                     'reason': 'Il modello non ha scritto questa lezione. Le altre sono pronte: chiedi di nuovo gli appunti solo per questa.'}
                                     for lecture in unwritten]

@@ -16,7 +16,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from . import batch, notes_outcome
+from . import batch, notes_outcome, notes_scope
 from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .review_points import summary
@@ -103,13 +103,13 @@ def _local_word(operation, progress):
             progress('LOCAL_WORD_RETRY', {'reason': str(error), 'provider_invoked': False})
 
 
-def _generate_with_local_recovery(workspace, code, numbers, resume, kwargs, adapter, autonomy, emit, review_defects=None, reference_review=None):
+def _generate_with_local_recovery(workspace, code, numbers, resume, kwargs, adapter, autonomy, emit, review_defects=None, reference_review=None, leave_out=None):
     """A technical local recovery may continue; provider errors never enter a retry loop."""
     for local_attempt in range(2):
         try:
             return batch.generate_batch(workspace, code, numbers, batch_id=resume,
                 provider_adapter=adapter, repair_missing=True, build_word=kwargs.get('progressive_protocol')!=3,
-                word_mode='standalone', autonomous_organization=autonomy, review_defects=review_defects, reference_review=reference_review, **kwargs)
+                word_mode='standalone', autonomous_organization=autonomy, review_defects=review_defects, reference_review=reference_review, leave_out=leave_out, **kwargs)
         except PublicationError as error:
             transient = any(marker in str(error).lower() for marker in ('timeout', 'timed out', 'temporarily unavailable'))
             if local_attempt or not transient:
@@ -167,8 +167,33 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         if not numbers:
             return {'status': 'SOURCE_BOUNDARY', 'lectures': [], 'warnings': boundary_warnings,
                     'provider_invoked': False, 'published_to_word': False}
+    known = {}
+    if not saved and not regenerate and selection is None:
+        # Pay only for what is missing: see notes_scope. A reviewed slide selection names its lessons on purpose.
+        lectures = [f'{code}-L{n:02d}' for n in numbers]
+        done, again = notes_scope.scope(workspace, lectures, instructions)
+        known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again}
+        if done == lectures:
+            if not plan_only and not _current_batch(workspace, done):
+                return {**notes_scope.all_done(workspace, code, done), **known}
+        else:
+            todo = [lecture for lecture in lectures if lecture not in done]
+            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions)):
+                known.setdefault('saved_work', []).append(work)
+                if not plan_only:
+                    result = run_notes(workspace, code, resume=work['batch_id'], provider_adapter=provider_adapter, progress=progress)
+                    if result['status'] not in {'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'AWAITING_APPROVAL'}:
+                        return {**result, **known}
+                    boundary_warnings = boundary_warnings + result.get('warnings', [])
+                    # Deliver it before asking for the others: it costs nothing and an earlier lesson helps the next.
+                todo = [lecture for lecture in todo if lecture not in work['lectures']]
+            if not todo:
+                return {**(result if not plan_only else {'status': 'PLANNED', **known['saved_work'][-1], 'warnings': boundary_warnings,
+                        'provider_invoked': False, 'published_to_word': False}), **known}
+            numbers = [parse_lecture_id(lecture)[1] for lecture in todo]
     if not saved and not regenerate:
-        existing = _current_batch(workspace, original_lectures) or code + '-' + batch._hash(original_lectures)[:12]
+        lectures = [f'{code}-L{n:02d}' for n in numbers]
+        existing = _current_batch(workspace, lectures) or code + '-' + batch._hash(lectures)[:12]
         if (workspace.runs_dir/'_batches'/existing/'manifest.json').is_file():
             saved = batch.load_batch_manifest(workspace, existing)
     # Explicit regeneration creates a distinct root; old candidates and guards stay intact.
@@ -200,9 +225,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     plan = batch.plan_batch(workspace, code, numbers, autonomous_organization=autonomy, **kwargs)
     if plan_only:
         return {**plan, 'requested_lectures': original_lectures, 'warnings': boundary_warnings,
-                'provider_invoked': False, 'published_to_word': False, 'delivery': 'standalone_and_course_update'}
+                'provider_invoked': False, 'published_to_word': False, 'delivery': 'standalone_and_course_update', **known}
     if plan['status'] != 'PLANNED':
-        return {**plan, 'warnings': boundary_warnings, 'published_to_word': False}
+        return {**plan, 'warnings': boundary_warnings, 'published_to_word': False, **known}
     # Keep only the fields that define writing, not progress or source revisions.
     kwargs['writing_snapshot'] = {key: plan[key] for key in ('course_code', 'lectures', 'course', 'style', 'requested_model')}
     if plan.get('organization_mode'):
@@ -219,7 +244,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         except WorkflowError as error:
             if notes_outcome.cause(error) != 'already_running':
                 raise
-            return {**identity, 'status': 'ALREADY_RUNNING', 'provider_invoked': False, 'published_to_word': False,
+            return {**identity, **known, 'status': 'ALREADY_RUNNING', 'provider_invoked': False, 'published_to_word': False,
                     'stop': notes_outcome.stop(workspace, root.name, 'already_running', lectures=plan['lectures'])}
         previous = batch._read(state_path) if state_path.exists() else {}
         if reference_review is not None and previous.get('generation_complete'):
@@ -232,6 +257,14 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                      'course': plan['course'], 'context_sources': plan.get('context_sources', {}),
                      'selection': kwargs['selection'], 'autonomy': autonomy})}
         state.pop('stop', None)
+        state.update(known)
+        # What each lesson had when this job began. One that got other notes from a later job is left as it is.
+        state.setdefault('replaces', {lecture: notes_scope.writer(workspace, lecture) for lecture in plan['lectures']} if not previous else {})
+        newer = {} if previous.get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'} else {
+            lecture: 'Questa lezione è stata scritta di nuovo da un lavoro più recente.' for lecture, before in state['replaces'].items()
+            if notes_scope.writer(workspace, lecture) not in (before, root.name)}
+        if newer:
+            state['unwritten'] = {**state.get('unwritten', {}), **newer}
         if previous and previous.get('scope_fingerprint') != state['scope_fingerprint']:
             # A newly reviewed selection is legitimate, but the old completion
             # cannot certify it; batch resume must revalidate retained writing.
@@ -277,6 +310,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             from .publication import word_renderer_hash
             from .course_update import CourseWordMissing, recover_interrupted, update_course
             recover_interrupted(workspace, code)
+            if not written():
+                emit('COMPLETED')  # Nothing of this job is still wanted: every lesson has later notes.
+                return deepcopy({**state, 'reused': True, 'provider_invoked': False})
             if (state.get('delivery') and state['delivery'].get('renderer_hash') != word_renderer_hash()):
                 # Rebuild Word locally; preserve certified notes and model work.
                 state.pop('delivery', None)
@@ -293,8 +329,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     previous.setdefault('resolved_problems', []).append({
                         **previous.pop('problem'), 'resolved_at_epoch': time.time()})
                     batch._save(state_path, previous)
-                return {**previous, 'reused': True, 'provider_invoked': False}
-            reusable = review_defects is None and bool(state.get('generation_complete'))
+                return {**previous, **known, 'reused': True, 'provider_invoked': False}
+            reusable = review_defects is None and bool(state.get('generation_complete')) and not newer
             if review_defects is not None:
                 state.pop('delivery', None)
             if reusable:
@@ -315,7 +351,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 else:
                     emit('GENERATING', {'next_action': 'recover_saved_work_before_provider'})
                     generated = _generate_with_local_recovery(workspace, code, numbers, resume,
-                        kwargs, provider_adapter, autonomy, emit, review_defects, reference_review)
+                        kwargs, provider_adapter, autonomy, emit, review_defects, reference_review, newer)
                 state['generation'] = {'status': generated['status'], 'fingerprint': generated.get('fingerprint')}
                 if generated['status'] != 'CANDIDATE_READY':
                     emit(generated['status'], generated.get('problem'))

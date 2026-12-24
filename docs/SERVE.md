@@ -269,6 +269,26 @@ Every `job.progress` of a notes job carries `batch_id` and `lectures`.
 `notes.batchStatus` adds `lectures`, `stop` and `answer_saved` (`null` when the
 job did not stop).
 
+## What a notes request leaves out
+
+Without `regenerate`, `notes.run` never pays for a lesson that is in the course
+Word already, written from the files it has now, nor for one whose answer is
+saved in an unfinished job. `notes.plan` says so before, and the result of
+`notes.run` after, with the same fields:
+
+| Field | Meaning |
+| --- | --- |
+| `requested_lectures` | The lessons that were asked |
+| `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
+| `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+
+What a plan will ask the agent for is `lectures` without `already_in_word` and
+without the lessons of `saved_work`: none left means that running it is free.
+To write a finished lesson again, use `regenerate`. A saved job resumed after one
+of its lessons was written again leaves that lesson as it is.
+
 ## Transcript text
 
 `library.transcript {lectureId | recordingId, maxBytes?}` answers

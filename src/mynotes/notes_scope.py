@@ -1,0 +1,113 @@
+"""What a request still has to write: not a lesson that is in the Word already, not one whose answer is saved.
+
+Nothing here writes or calls an agent. A request that does not say `regenerate` pays only for what is missing,
+and says what it left out, what it writes again and why: the apps show it before and after.
+"""
+from __future__ import annotations
+
+import json
+
+from . import batch
+from .file_lock import held
+from .notes_outcome import answer_saved, stop
+from .published_lessons import published_lessons
+from .utils import file_sha256
+from .workflow import WorkflowError
+
+AGAIN = {
+    'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word: viene riscritta con quelli di adesso.',
+    'sources_unknown': 'Questa lezione è nel Word, ma MyNotes non sa da quali file è stata scritta: viene riscritta.',
+    'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
+}
+
+
+def _candidate(workspace, lecture):
+    try:
+        return json.loads((workspace.runs_dir / lecture / 'lecture_notes.candidate.json').read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def writer(workspace, lecture):
+    """The job that wrote the notes this lesson has now."""
+    return _candidate(workspace, lecture).get('batch_id')
+
+
+def _same_sources(workspace, lecture, batch_id, pack_hash=None):
+    """True when the lesson still says what it said to that job: files moved, prepared again or marked by the student say the same."""
+    path = workspace.runs_dir / lecture / 'source_pack.json'
+    try:
+        pack = json.loads(path.read_text())
+        if pack_hash == file_sha256(path):
+            return True
+        then = batch.load_batch_manifest(workspace, batch_id)['sources'].get(lecture, {})
+        files = {source['sha256'] for source in pack['sources']}
+        if then.get('sha256') == file_sha256(path) or files and files == set(then.get('sources', {}).values()):
+            return True
+        now = {batch._mark(row) for row in pack['evidence']}
+        return bool(now) and any(now <= set(json.loads(marks.read_text()).values()) for marks in
+                                 (workspace.runs_dir / '_batches' / batch_id).glob('generation-checkpoints/*/evidence-marks.json'))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, WorkflowError):
+        return False
+
+
+def scope(workspace, lectures, instructions=None):
+    """The requested lessons that are done, and those that are done but will be written again, with the reason."""
+    published, done, again = published_lessons(workspace), [], []
+    for lecture in lectures:
+        if lecture in published:
+            notes = _candidate(workspace, lecture)
+            if _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
+                done.append(lecture)
+            else:
+                again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
+    if done == lectures and (instructions or '').strip():
+        # Asking again for finished lessons with instructions none of them had can only mean that they must change.
+        if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
+            done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
+    return done, [{'lecture_id': lecture, 'code': code, 'reason': AGAIN[code]} for lecture, code in again]
+
+
+def saved_work(workspace, lectures, provider=None, quality=None, instructions=None):
+    """The newest job that is writing some of these lessons now, or whose paid answer has them as they are today."""
+    from .lesson_registry import assert_generation_allowed
+    from .workflow import parse_lecture_id
+    roots = sorted((workspace.runs_dir / '_batches').glob('*/notes-run.json'), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+    for root in (path.parent for path in roots):
+        try:
+            job = batch.load_batch_manifest(workspace, root.name)
+            covered = [l for l in job['lectures'] if l in lectures and l not in job.get('unwritten', {})]
+            model = job['requested_model']
+            if not covered or job.get('progressive_protocol') != 3:
+                continue
+            if not held(root / '.notes.lock'):
+                if (provider not in (None, model['provider']) or quality not in (None, model['quality'])
+                        or (instructions or '').strip() not in ('', job['style'].get('lesson_instructions', ''))
+                        or not all(_same_sources(workspace, l, root.name) for l in covered) or not answer_saved(root)):
+                    continue
+                for lecture in job['lectures']:  # One of them may have been deleted since.
+                    assert_generation_allowed(workspace, *parse_lecture_id(lecture))
+                    if not (workspace.runs_dir / lecture / 'source_pack.json').is_file():
+                        raise WorkflowError(f'{lecture} is not there')
+            return {'batch_id': root.name, 'lectures': job['lectures'], 'answer_saved': answer_saved(root)}
+        except (WorkflowError, OSError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def all_done(workspace, code, lectures):
+    """The result of a request whose lessons were all delivered, each by its own job."""
+    published, files, warnings = published_lessons(workspace), [], []
+    names = {lecture: writer(workspace, lecture) for lecture in lectures}
+    for name in sorted(filter(None, set(names.values()))):
+        path = workspace.runs_dir / '_batches' / name / 'notes-run.json'
+        state = batch._read(path) if path.is_file() else {}
+        mine = {lecture for lecture in lectures if names[lecture] == name}
+        files += [row for row in state.get('delivery', {}).get('files', []) if row.get('lecture_id') in mine]
+        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine]
+    missing = [lecture for lecture in lectures if published[lecture][1] is None]
+    last = names[(missing or lectures)[-1]]
+    return {'batch_id': last, 'course_code': code, 'lectures': lectures, 'reused': True, 'provider_invoked': False, 'warnings': warnings,
+            'status': 'COURSE_WORD_MISSING' if missing else 'COMPLETED_WITH_WARNINGS' if warnings else 'COMPLETED', 'delivery': {'files': files},
+            'publication': {'status': 'SKIPPED', 'lectures': lectures, 'output': published[lectures[-1]][1], 'reason': 'already_published'},
+            **({'stop': stop(workspace, last, 'course_word_missing')} if missing else {})}
