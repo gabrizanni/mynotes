@@ -79,6 +79,8 @@ export interface LessonDetail {
   transcription: QueueJob | null;
   /** A `transcription.run` job this app started and that still runs. */
   transcriptionJob: Job | null;
+  /** The student left all its audio out: nothing is transcribed until one is taken back. */
+  leftOut: boolean;
   /** Marked as cancelled, or as not recorded while it has an audio: the engine leaves its audio alone. */
   setAside: "cancelled" | "notRecorded" | null;
   state: LessonState;
@@ -332,7 +334,12 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const recordings = recordingsOf(lesson, input.library);
   const transcriptions = (input.queue?.jobs ?? []).filter((job) => recordings.some((recording) => recording.id === job.recording_id));
   const transcription = transcriptions.find((job) => TRANSCRIPTION_ACTIVE.has(job.status)) ?? transcriptions[0] ?? null;
+  // Here, and not left out of the lesson by the student.
+  const usable = recordings.filter((recording) => isLocal(recording) && !recording.source_excluded);
   const preferred =
+    usable.find((recording) => recording.id === transcription?.recording_id) ??
+    usable.find((recording) => recording.source_selected) ??
+    usable[0] ??
     recordings.find((recording) => recording.id === transcription?.recording_id) ??
     recordings.find(isLocal) ??
     recordings[0] ??
@@ -363,7 +370,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : lostAudio ? "lostAudio" : "noAudio";
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
-  else if (recordings.filter(isLocal).length > 1) state = "chooseSource";
+  else if (usable.length > 1 && !usable.some((recording) => recording.source_selected)) state = "chooseSource";
   // The queue was cleared, or the attempt was made elsewhere.
   else if (TRANSCRIPTION_PROBLEM.has(preferred?.transcription_status ?? "")) state = "transcriptProblem";
   else state = refused ? "transcriptProblem" : "notTranscribed";
@@ -384,6 +391,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     trouble,
     recording: preferred,
     lostAudio,
+    leftOut: hasAudio && usable.length === 0,
     setAside: lesson.cancelled ? "cancelled" : lesson.not_recorded && hasAudio ? "notRecorded" : null,
     transcriptId,
     transcriptPath: transcript?.path ?? null,

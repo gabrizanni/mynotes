@@ -1,4 +1,4 @@
-import { FileAudio, FileText, Pencil, Trash2 } from "lucide-react";
+import { AudioLines, FileAudio, FileText, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Banner, Button, Dialog, Menu, Select, TextField, Toggle, type MenuItem } from "../../components";
@@ -10,14 +10,15 @@ import { useWhy } from "../useWhy";
 import { courseList, fileName } from "../courses/model";
 import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview, type LessonEditRequest } from "./edit";
 import { LinkRecording } from "./LinkRecording";
+import { LessonAudio } from "./LessonAudio";
 import { LessonTexts } from "./LessonTexts";
 import type { LessonDetail } from "./model";
 import { canDelete, RemoveLesson } from "./RemoveLesson";
 import styles from "./Lesson.module.css";
 
-type Open = "edit" | "recording" | "texts" | "remove" | null;
+type Open = "edit" | "recording" | "audio" | "texts" | "remove" | null;
 
-/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Lesson transcripts, Remove). */
+/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Lesson audio, Lesson transcripts, Remove). */
 export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const { t } = useI18n();
   const m = t.lesson.menu;
@@ -33,6 +34,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   // Edit and Remove act on the library's own row; a lesson only the calendar knows has none yet.
   const items: MenuItem[] = [{ id: "recording", label: m.linkRecording, icon: FileAudio, onSelect: () => setOpen("recording") }];
   if (registryId) {
+    items.push({ id: "audio", label: m.audio, icon: AudioLines, onSelect: () => setOpen("audio") });
     if (row && row.transcript_ids.length > 0) items.push({ id: "texts", label: m.texts, icon: FileText, onSelect: () => setOpen("texts") });
     items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
     items.push({ id: "remove", label: row && canDelete(row, dashboard) ? m.delete : m.remove, icon: Trash2, tone: "danger", onSelect: () => setOpen("remove") });
@@ -42,6 +44,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
     <>
       <Menu trigger="icon" label={m.label} items={items} />
       {open === "edit" && registryId && <EditDialog lesson={lesson} registryId={registryId} onClose={close} />}
+      {open === "audio" && registryId && <LessonAudio lesson={lesson} registryId={registryId} onClose={close} />}
       {open === "texts" && registryId && <LessonTexts lesson={lesson} registryId={registryId} onClose={close} />}
       <Dialog open={open === "recording"} onClose={close} title={t.lesson.link.recordingTitle} description={t.lesson.link.recordingBody}>
         <LinkRecording lesson={lesson} title={t.common.dropHere} body={t.lesson.link.formats} onLinked={close} />

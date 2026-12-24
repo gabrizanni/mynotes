@@ -748,6 +748,36 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(lesson(34)?.revision_required).toBe(true);
     }, 60_000);
 
+    it("library.excludeAudio, restoreAudio and move-audio: the recordings of a lesson change hands", async () => {
+      const recordingOf = (id: string) => app.store.getState().library.library?.recordings.find((recording) => recording.id === id);
+      const { data } = await rpc.call("library.importAudio", { items: [{ path: writeRecording(incoming("part two.wav"), 6), course: courseCode, lesson: 31 }] });
+      const second = data.imported?.[0]?.recording_id ?? "";
+      const row = await rowWith(unsorted);
+      if (!row) throw new Error("the lesson is not in the library");
+      expect(row.recording_ids).toEqual(expect.arrayContaining([unsorted, second]));
+      // Two recordings and no choice: neither is the one in use, and both can be transcribed.
+      expect([recordingOf(unsorted)?.source_selected, recordingOf(second)?.source_selected]).toEqual([false, false]);
+      expect(recordingOf(second)?.source_excluded).toBe(false);
+
+      expect(await app.actions.library.leaveOut(second, true)).toMatchObject({ ok: true });
+      expect(recordingOf(second)?.source_excluded).toBe(true);
+      // The other one is not chosen by itself: the lesson page chooses it when it is the only one left.
+      await rpc.call("library.preferAudio", { recordingId: unsorted });
+      await app.actions.library.refresh();
+      expect([recordingOf(second)?.source_excluded, recordingOf(unsorted)?.source_selected]).toEqual([true, true]);
+      expect(await app.actions.library.leaveOut(second, false)).toMatchObject({ ok: true });
+      expect([recordingOf(second)?.source_excluded, recordingOf(unsorted)?.source_selected]).toEqual([false, false]);
+
+      const seen = await app.actions.library.previewMove(second, null);
+      if (!seen.ok) throw new Error(seen.error);
+      expect(seen.value).toMatchObject({ target: null, transcripts: [] });
+      expect((await rowWith(second))?.id).toBe(row.id);
+      expect(await app.actions.library.moveAudio(seen.value)).toMatchObject({ ok: true });
+      expect(await rowWith(second)).toMatchObject({ course: null, number: null });
+      const stale = await app.actions.library.moveAudio({ ...seen.value, target: row.id });
+      expect(stale.ok ? null : refusalCode(stale.cause)).toBe("REFUSED");
+    }, 60_000);
+
     it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {
       const good = writeRecording(incoming("good.wav"), 4);
       const broken = incoming("broken.wav");
