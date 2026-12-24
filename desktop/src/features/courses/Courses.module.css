@@ -418,12 +418,6 @@
   outline-offset: 2px;
 }
 
-.pickedFolder {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .rowActions {
   display: inline-flex;
   gap: var(--space-1);

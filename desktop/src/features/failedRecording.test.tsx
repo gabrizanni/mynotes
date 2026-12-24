@@ -87,7 +87,7 @@ describe("the lesson whose recording failed", () => {
     const nothing = () => {};
     const { container } = render(
       <I18nProvider lang="en">
-        <LessonPopover lesson={lesson} overlaps={[]} fmt={calendarFormat("en", "Europe/Rome")} zone="Europe/Rome" locale="en" busy={false} now={new Date(NOW)} onClose={nothing} onRestore={nothing} onEdit={nothing} onToggleRecording={nothing} />
+        <LessonPopover lesson={lesson} overlaps={[]} fmt={calendarFormat("en", "Europe/Rome")} zone="Europe/Rome" locale="en" busy={false} now={new Date(NOW)} onClose={nothing} onRestore={nothing} onEdit={nothing} onAddCourse={nothing} onToggleRecording={nothing} />
       </I18nProvider>,
     );
     expect(within(container).getByText(LOST_EN)).toBeTruthy();

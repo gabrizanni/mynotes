@@ -46,7 +46,6 @@ export const calendar = {
     clashWith: (other: string, time: string) => `Overlaps ${other}, ${time}.`,
     clashFix: "Only one lesson can be recorded. Don't record the other one.",
     needsCourse: "This lesson has no course yet. Add its course: MyNotes recognizes it by its name.",
-    openCourses: "Open Courses",
     originalTime: (label: string) => `In its calendar: ${label}`,
     source: (label: string) => `From ${label}`,
     addedHere: "Added in MyNotes",

@@ -51,20 +51,20 @@ describe("without courses", () => {
 
   it("asks for the first one, where the student needs it", async () => {
     const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
-    const { user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
+    const { app, user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
     const form = screen.getByRole("region", { name: "Choose a course" });
     expect(within(form).queryByRole("combobox")).toBeNull();
     await user.click(within(form).getByRole("button", { name: "Add course" }));
-    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 
   it("invites to add one when there is nothing at all", async () => {
     const empty = { exitCode: 0, data: { lessons: [], recordings: [], transcripts: [], folder: "/srv" } };
     const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
-    const { user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
+    const { app, user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
     expect(screen.getByText(/^Add your first course/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Add course" }));
-    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 });
 

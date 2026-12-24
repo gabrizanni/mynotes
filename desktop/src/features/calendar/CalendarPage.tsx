@@ -12,6 +12,7 @@ import { lessonOfEvent } from "../../rpc/lessons";
 import { canDelete, RemoveLesson } from "../lesson/RemoveLesson";
 import { requestImport } from "../library/importRequest";
 import { calendarFormat, systemZone } from "./format";
+import { askNewCourse } from "../onboarding/newCourse";
 import { LessonDialog, type LessonDraft } from "./LessonDialog";
 import { LessonPopover } from "./LessonPopover";
 import {
@@ -270,6 +271,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               setDialog({ editing: open.lesson });
               setOpen(null);
             }}
+            onAddCourse={() => askNewCourse(actions.ui, route, { name: open.lesson.title })}
             onToggleRecording={(record) => void toggleRecording(open.lesson, record)}
             removal={
               openRow

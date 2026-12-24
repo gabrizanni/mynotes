@@ -4,18 +4,6 @@ import { plural } from "../plural";
 export const courses: Messages["courses"] = {
   title: "Corsi",
   addCourse: "Aggiungi corso",
-  add: {
-    body: "Tipo di corso, esame e stile degli appunti si scelgono quando vuoi dalla sua pagina.",
-    materials: "Slide e letture",
-    materialsHint: "La cartella dove le tieni, se ne hai una. MyNotes le legge lì e non sposta nulla.",
-    chooseFolder: "Scegli cartella",
-    removeFolder: "Togli la cartella",
-    exists: "Hai già un corso con questo nome.",
-    openExisting: "Aprilo",
-    failed: "Il corso non è stato aggiunto e non è cambiato nulla. Quello che hai scritto è ancora qui: riprova.",
-    failedFolder: "Il corso non è stato aggiunto e non è cambiato nulla. Controlla che la cartella esista ancora, oppure prosegui senza.",
-    done: (name: string) => `${name} aggiunto.`,
-  },
   tabs: { lessons: "Lezioni", notes: "Appunti", style: "Stile", profile: "Profilo", files: "File" },
   notesUpdated: (relative: string, lesson: string) => `Appunti aggiornati ${relative} · ${lesson}`,
   nextLesson: (when: string) => `Prossima lezione ${when}`,
