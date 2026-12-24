@@ -36,13 +36,6 @@ export function RecorderStatus() {
         <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderProblem}</span>
       </>
     );
-  } else if (blocked) {
-    content = (
-      <>
-        <Icon icon={MicOff} size={20} className={styles.statusProblem} />
-        <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderProblem}</span>
-      </>
-    );
   } else if (underWay) {
     content = (
       <>

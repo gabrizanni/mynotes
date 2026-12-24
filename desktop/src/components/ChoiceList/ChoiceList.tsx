@@ -28,6 +28,9 @@ export interface ChoiceListProps<V extends string> {
 export function ChoiceList<V extends string>({ label, hideLabel = false, choices, value, onChange }: ChoiceListProps<V>) {
   const labelId = useId();
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // Nothing chosen yet: Tab enters on the first choice, or the keyboard could never reach them.
+  const chosen = choices.findIndex((choice) => choice.value === value && !choice.disabled);
+  const tabStop = chosen >= 0 ? chosen : choices.findIndex((choice) => !choice.disabled);
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
@@ -61,7 +64,7 @@ export function ChoiceList<V extends string>({ label, hideLabel = false, choices
               type="button"
               role="radio"
               aria-checked={checked}
-              tabIndex={checked ? 0 : -1}
+              tabIndex={index === tabStop ? 0 : -1}
               disabled={choice.disabled}
               className={cx(styles.choice, checked && styles.checked)}
               onClick={() => onChange(choice.value)}

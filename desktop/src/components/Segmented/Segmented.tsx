@@ -24,6 +24,8 @@ export function Segmented<V extends string>({ label, hideLabel = false, options,
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const fallbackId = useId();
   const enabled = options.filter((option) => !option.disabled);
+  // A value that is none of the options (saved by a newer MyNotes) must not leave the keyboard out.
+  const tabStop = (enabled.find((option) => option.value === value) ?? enabled[0])?.value;
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -61,7 +63,7 @@ export function Segmented<V extends string>({ label, hideLabel = false, options,
             type="button"
             role="radio"
             aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={option.value === tabStop ? 0 : -1}
             disabled={option.disabled}
             className={styles.option}
             onClick={() => onChange(option.value)}

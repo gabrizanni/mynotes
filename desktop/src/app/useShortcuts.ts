@@ -14,6 +14,8 @@ export function useShortcuts(): void {
     const onKey = (event: KeyboardEvent) => {
       const mod = mac ? event.metaKey : event.ctrlKey;
       if (!mod || event.altKey || event.shiftKey) return;
+      // A dialog holds the window: the page under it does not change, nor is what was typed lost.
+      if (document.querySelector("dialog[open]")) return;
       const index = Number(event.key) - 1;
       const section = SECTIONS[index];
       if (section) {

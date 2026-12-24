@@ -95,7 +95,8 @@ function AlmostThere() {
                 <Icon icon={icons[state]} size={20} className={state === "running" ? `${styles.checkIcon} ${styles.spin}` : styles.checkIcon} />
                 <span className={styles.checkText}>
                   <span className={styles.checkTitle}>{item.title}</span>
-                  {item.detail && <span className={styles.checkDetail}>{item.detail}</span>}
+                  {/* The megabytes change all the time: only the steps are announced. */}
+                  {item.detail && <span className={styles.checkDetail} aria-live="off">{item.detail}</span>}
                 </span>
                 <span className={styles.checkState}>{w.state[state]}</span>
               </li>

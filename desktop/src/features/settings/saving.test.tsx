@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import preferencesFixture from "../../../tests/fixtures/rpc/preferences.get.json";
-import { loadAll, mockApp, type Answers } from "../../../tests/unit/helpers";
+import { dashboardWith, loadAll, mockApp, type Answers } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { en } from "../../i18n/en";
 import { it as italian } from "../../i18n/it";
@@ -14,6 +14,9 @@ import { SettingsPage } from ".";
 
 const revealPath = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
 vi.mock("./platform", async (original) => ({ ...(await original<object>()), canReveal: () => true, revealPath }));
+
+const openSystemSettings = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../onboarding/platform", async (original) => ({ ...(await original<object>()), openSystemSettings }));
 
 beforeEach(() => revealPath.mockReset());
 
@@ -51,6 +54,20 @@ async function open(section: SettingsSection, answers: Answers = {}) {
   const toasts = () => app.store.getState().ui.toasts.map((toast) => toast.message);
   return { app, toasts };
 }
+
+it("leads out of a microphone that is off", async () => {
+  const { app } = mockApp("default", { fixtures: dashboardWith((dashboard) => (dashboard.runtime.microphonePermission = "DENIED")) });
+  await loadAll(app);
+  render(
+    <StoreProvider value={app}>
+      <I18nProvider lang="en">
+        <SettingsPage route={{ name: "settings", section: "recording" }} />
+      </I18nProvider>
+    </StoreProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Open Privacy settings" }));
+  expect(openSystemSettings).toHaveBeenCalledWith("microphone");
+});
 
 describe("the language", () => {
   it("reaches the engine from its own page, every time it is changed", async () => {
