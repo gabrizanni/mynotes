@@ -130,4 +130,20 @@ describe("Activity view-model", () => {
     expect(notes({ state: "FAILED", finishedAt: 2, stop, result: null })).toEqual([[[7, 8], "STAT-L07", null]]);
     expect(notes({ state: "RUNNING", lastProgress: { stage: "GENERATING", lecture_id: "STAT-L07", position: 2, total: 3 } })).toEqual([[[6, 7, 8], null, 2]]);
   });
+
+  it("lists the last run of each lesson, and an earlier one only while it still speaks for a lesson", () => {
+    const run = (id: string, lessons: string, record: { state: string } & Record<string, unknown>) =>
+      toJob({ id, method: "notes.run", params: { course: "STAT", lessons }, startedAt: Number(id), ...(record.state === "RUNNING" ? {} : { finishedAt: Number(id) + 1 }), ...record });
+    const failed = { state: "FAILED", result: null, stop: { code: "offline", next: "resume", cost: "one_request", batch_id: "b7" } };
+    const done = { state: "COMPLETED", result: { status: "COMPLETED", published_to_word: true } };
+    const listed = (...jobs: Job[]) => {
+      const { notes, notesNeedingYou } = deriveActivity({ queue: null, library: null, courses: [], jobs });
+      return [notes.map((row) => row.jobId), notesNeedingYou];
+    };
+    expect(listed(run("1", "6", failed))).toEqual([["1"], 1]);
+    // Written since: the old failure no longer asks for anything.
+    expect(listed(run("2", "6", done), run("1", "6", failed))).toEqual([["2"], 0]);
+    expect(listed(run("3", "6", { state: "RUNNING" }), run("2", "6", done), run("1", "6", failed))).toEqual([["3"], 0]);
+    expect(listed(run("2", "6", done), run("1", "6,7", failed))).toEqual([["2", "1"], 1]);
+  });
 });

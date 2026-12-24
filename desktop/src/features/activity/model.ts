@@ -9,7 +9,7 @@ import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueSta
 import { audioTrouble, parseLectureId, type AudioTrouble } from "../../rpc/lessons";
 import { heardSince } from "../../rpc/jobs";
 import { notesChipOf } from "../lesson/model";
-import { declinedIn, outcomeOf, lessonsOf } from "../lesson/generate/model";
+import { declinedIn, latestNotesJob, lessonsOf, outcomeOf } from "../lesson/generate/model";
 
 export type RowAction = QueueJobAction | "finish";
 
@@ -229,8 +229,10 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   const declined = declinedIn(library);
   const refused = (job: Job) => outcomeOf(job)?.kind === "awaitingApproval" && lessonsOf(job).every((id) => declined.has(id));
   const transcribes = (job: Job) => job.kind === "transcription" && job.state === "running";
+  // The last word on a lesson, as on its own page: a run that another has replaced for all its lessons has nothing left to say.
+  const replaced = (job: Job) => job.state !== "running" && lessonsOf(job).length > 0 && lessonsOf(job).every((id) => (latestNotesJob(jobs, id) ?? job).jobId !== job.jobId);
   const notes: NotesRow[] = jobs
-    .filter((job) => job.kind === "notes" || job.kind === "lesson" || transcribes(job))
+    .filter((job) => (job.kind === "notes" || job.kind === "lesson" || transcribes(job)) && !replaced(job))
     .map((job) => ({
       jobId: job.jobId,
       lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
