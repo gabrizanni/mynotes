@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import contextvars
 from . import file_lock
@@ -23,7 +24,9 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
+from .asr_outcome import DAMAGED, explain
 from .platform_paths import is_linux
+from .provider_process import popen_leashed, release
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
@@ -203,8 +206,8 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     paths = {name: log_dir / f"{prefix}.{name}.log" for name in ("stdout", "stderr")}
     buffers = {name: bytearray() for name in paths}
     try:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   start_new_session=os.name != "nt")
+        # Killed or not, this process never leaves an engine working for nobody: it would hold gigabytes for an hour.
+        process = (subprocess.Popen if os.name == "nt" else popen_leashed)(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except OSError as error:
         raise ASRError(f"ENGINE_START: {Path(command[0]).name}: {error}") from error
     is_engine = len(command) > 1 and (command[1] == "transcribe" or "--output-json-full" in command)
@@ -250,6 +253,7 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
                 process.wait()
         raise
     finally:
+        release(process)
         if is_engine:
             update(None, engine_running=False, engine_finished_at=time.time())
         for thread in threads:
@@ -505,6 +509,19 @@ def _normalize_with_pyav(source: Path, destination: Path) -> None:
             output_container.mux(packet)
 
 
+def _not_converted(error: Exception) -> ASRError:
+    """What to say of a file that no converter reads. The technical detail goes to the logs of the attempt."""
+    import av
+    execution = _execution.get()
+    if execution is not None:
+        execution[0].mkdir(parents=True, exist_ok=True, mode=0o700)
+        (execution[0] / f"{uuid.uuid4().hex}.pyav.log").write_text(f"{type(error).__name__}: {error}\n")
+    if isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}:
+        return ASRError(f"DISK_FULL: {error}")
+    damaged = isinstance(error, (av.error.InvalidDataError, av.error.EOFError))
+    return ASRError(f"AUDIO_DAMAGED: {DAMAGED}" if damaged else f"AUDIO_NOT_CONVERTED: {explain('AUDIO_NOT_CONVERTED')[1]}")
+
+
 def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/bin/afconvert") -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix.casefold() == ".wav" and os.name != "nt":
@@ -514,7 +531,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as error:
-            raise ASRError(f"Audio normalization failed with PyAV: {error}") from error
+            raise _not_converted(error) from error
         if not destination.is_file():
             raise ASRError("Audio normalization did not create the expected WAV file")
         return destination
@@ -524,9 +541,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as fallback_error:
-            raise ASRError(
-                f"Audio normalization failed with afconvert and PyAV: {fallback_error}"
-            ) from native_error
+            raise _not_converted(fallback_error) from native_error
     if not destination.is_file():
         raise ASRError("Audio normalization did not create the expected WAV file")
     return destination
@@ -1263,6 +1278,27 @@ def asr_workspace_lock(workspace: Workspace):
         yield
 
 
+def _drop_unused_audio(directory: Path, audio: Path) -> None:
+    """Attempts of this lesson that were stopped before any text keep a copy of the recording and its WAV, hundreds of MB
+    that no recovery can use. The caller holds the lock of the lesson, so none of them is running. A copy goes only when
+    the recording it was made from is still there, identical."""
+    digest = None
+    for attempt in sorted((directory / "attempts").glob("*")):
+        if (not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or (attempt / "primary-result.json").exists()
+                or (attempt / "transcript.json").exists()):
+            continue
+        try:
+            for copy in attempt.glob("original.*"):
+                if copy.stat().st_size == audio.stat().st_size:
+                    digest = digest or file_sha256(audio)
+                    if file_sha256(copy) == digest:
+                        copy.unlink()
+            if not any(attempt.glob("original.*")):
+                (attempt / "input.wav").unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
 def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, progress=False, _lecture_locked=False, recording_id=None, force=False, recover_from=None, queue_context=None):
     from contextlib import nullcontext
     from .workflow import _generation_lock, WorkflowError, parse_lecture_id
@@ -1275,8 +1311,10 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             raise ASRError("Invalid standalone recording ID")
         lecture_id = "_recordings/" + recording_id
     try:
-        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace):
+        from .transcription_queue import present
+        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace):
             directory = workspace.runs_dir / lecture_id / "asr"
+            _drop_unused_audio(directory, Path(audio))
             attempt_id = uuid.uuid4().hex
             attempt_dir = directory / "attempts" / attempt_id
             attempt_dir.mkdir(parents=True, mode=0o700)
@@ -1312,6 +1350,7 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             except BaseException as error:
                 status = "NEEDS_REVIEW" if isinstance(error, ASRReviewError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED"
                 update.finish(status, error=str(error), **({"issues": error.issues, "review_path": str(error.path)} if isinstance(error, ASRReviewError) else {}))
+                _drop_unused_audio(directory, Path(audio))
                 raise
             finally:
                 if previous_handler is not None:

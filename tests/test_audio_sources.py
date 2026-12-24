@@ -106,7 +106,7 @@ def test_prepare_trash_excludes_without_deleting_audio_or_transcript(setup):
 def test_import_rejects_invalid_or_symlink_inputs(setup, tmp_path):
     ws, folder, _ = setup
     broken=tmp_path/'bad.wav';broken.write_bytes(b'incomplete')
-    with pytest.raises(ValueError,match='leggibile'):sources.import_audio(ws,[str(broken)])
+    with pytest.raises(ValueError,match='incompleto o rovinato'):sources.import_audio(ws,[str(broken)])
     source=audio(tmp_path/'External');link=tmp_path/'alias.wav';link.symlink_to(source)
     with pytest.raises(ValueError,match='collegamento'):sources.import_audio(ws,[str(link)])
     assert source.exists() and not list(folder.glob('.import-*'))

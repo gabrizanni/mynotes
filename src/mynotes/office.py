@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .provider_process import run_windows_job
+from .provider_process import run_leashed, run_windows_job
 
 
 class OfficeError(RuntimeError):
@@ -90,11 +90,13 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
             if os.name == "nt":
                 completed = run_windows_job(command, timeout=timeout)
             else:
-                completed = subprocess.run(command, text=True, capture_output=True, timeout=timeout, check=False)
+                completed = run_leashed(command, timeout=timeout)
         except subprocess.TimeoutExpired as error:
             raise OfficeUnavailable(f"LibreOffice conversion timed out after {timeout}s; no automatic retry") from error
         except OSError as error:
             raise OfficeUnavailable(f"LibreOffice could not be started: {error}") from error
+        if completed.returncode < 0 or completed.returncode in {134, 139}:  # It died: that says nothing about the document.
+            raise OfficeUnavailable(f"LibreOffice crashed (exit {completed.returncode})")
         fresh_pdf = converted / f"{source.stem}.pdf"
         if completed.returncode != 0 or not fresh_pdf.is_file() or fresh_pdf.stat().st_size == 0:
             detail = (completed.stderr or completed.stdout or "No fresh PDF was produced").strip()

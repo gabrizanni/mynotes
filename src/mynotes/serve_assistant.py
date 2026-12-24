@@ -519,7 +519,8 @@ class Turn:
             self.windows_job = WindowsJob()
             self.process = self.windows_job.start(self.command.argv, **options)
         else:
-            self.process = subprocess.Popen(self.command.argv, start_new_session=True, **options)
+            from .provider_process import popen_leashed
+            self.process = popen_leashed(self.command.argv, **options)
 
     def alive(self) -> bool:
         return self.process is not None and self.process.poll() is None
@@ -676,6 +677,8 @@ class Turn:
                 self.windows_job.close()
                 self.windows_job = None
             return
+        from .provider_process import release
+        release(self.process)  # Its shell leaves the group too: what is left was started by the agent.
         if self._signal_group(signal.SIGTERM):
             deadline = time.monotonic() + 2
             while time.monotonic() < deadline and self._signal_group(0):

@@ -73,6 +73,8 @@ never an improvised script. Correct styling locally when the saved content is va
 - Personal additions are preserved. PERSONAL_CONTENT_CONFLICT and
   PARTIALLY_PUBLISHED name the affected passage: settle it from the sources, keep
   the user's contribution, and ask only when the sources cannot decide.
+- INCOMPLETE_ANSWER, or `incomplete` in a result: the agent wrote only a part of the
+  lesson. Say `reason`; a new request costs one call and only the user asks for it.
 - COURSE_WORD_MISSING means the lesson has its own Word and the course file is gone:
   tell the user where it was. Once it is back, `--resume` adds the lesson for free.
 - In review mode show the candidate returned as AWAITING_APPROVAL and wait for

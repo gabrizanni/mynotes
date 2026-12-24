@@ -15,6 +15,7 @@ import sys
 import time
 import uuid
 
+from .asr_outcome import explain
 from .process_status import probe_process
 from .utils import atomic_json_write, file_sha256
 
@@ -84,6 +85,23 @@ def profile(workspace, recording):
     return course
 
 
+def _failure(message):
+    if 'timestamp' in message.casefold() and explain(message)[0] is None or 'invalid timestamps' in message:
+        return {"code": "TRANSCRIPTION_FAILED", "cause": "INVALID_TIMESTAMPS", "message": "Il motore ha prodotto timestamp non validi. "
+                + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato."}
+    cause, sentence = explain(message)
+    return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": "Trascrizione non riuscita. " + sentence}
+
+
+def _left_empty(path):
+    """An empty file that nobody has written for a while: it is not being saved, it stays like that."""
+    try:
+        state = path.stat()
+        return state.st_size == 0 and time.time() - state.st_mtime > 60
+    except OSError:
+        return False
+
+
 def library(workspace, *, query=None, date=None, course=None):
     """Read configured folders only; no renames, ASR, hashing large audio or writes."""
     from .capture import CaptureStore, read_json
@@ -98,7 +116,7 @@ def library(workspace, *, query=None, date=None, course=None):
     course_codes = {c["code"] for c in settings["courses"]}
     runtime = read_json(store.runtime_path, {})
     active_ids = set()
-    if _alive(runtime.get("pid")):
+    if _alive(runtime.get("pid")):  # The recorder, not a transcription.
         sessions = list(runtime.get("sessions") or [])
         if runtime.get("currentSession"):
             sessions.append(runtime["currentSession"])
@@ -141,6 +159,8 @@ def library(workspace, *, query=None, date=None, course=None):
         state = "NOT_STARTED" if item["stable"] else "WAITING"
         if not item["audio_available"]:
             item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul Mac prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
+        elif not item["stable"] and item["id"] not in active_ids and _left_empty(Path(item["path"])):
+            item["blocking_reasons"].append({"code": "AUDIO_EMPTY", "message": "Il file audio è vuoto e aspettare non serve: copialo di nuovo dal registratore o dal telefono."})
         elif not item["stable"]:
             item["blocking_reasons"].append({"code": "AUDIO_NOT_FINAL", "message": "Audio ancora in registrazione, salvataggio o aggiornamento. Attendi che il salvataggio termini."})
         path = Path(item.get("transcript_json") or asr_directory(workspace, item) / "transcript.json")
@@ -155,12 +175,15 @@ def library(workspace, *, query=None, date=None, course=None):
                         verified = item.get('verified_audio') == [audio_stat.st_mtime_ns, audio_stat.st_size] and item.get('audio_sha256') == saved.get('audio_sha256')
                         # Polling only reads metadata. Full audio validation belongs to
                         # explicit sync, import and transcription preparation.
-                        state = "COMPLETED" if verified else "OUTDATED"
+                        # Never verified: it stopped after the text was ready. Trying again only checks and files it.
+                        state = "COMPLETED" if verified else "OUTDATED" if item.get('verified_audio') else "INTERRUPTED"
                         if state == "COMPLETED":
                             if path.with_suffix(".txt").is_file():
                                 item["transcript_text"] = str(path.with_suffix(".txt"))
                             item["transcript_json"] = str(path)
                             item['quality_summary'] = saved.get('quality_summary')
+                        elif state == "INTERRUPTED":
+                            item["warnings"].append(_failure('Worker stopped before completion'))
                         else:
                             item["blocking_reasons"].append({"code": "AUDIO_CHANGED", "message": "L’audio richiede una verifica rispetto alla trascrizione salvata. Verifica la sorgente prima di riutilizzarla."})
                 else:
@@ -175,14 +198,14 @@ def library(workspace, *, query=None, date=None, course=None):
             detail = {"status": "NEEDS_REVIEW", "error": "Lo stato della trascrizione non è leggibile."}
         if state == "NOT_STARTED" and detail.get("status") in {"RUNNING", "FAILED", "INTERRUPTED", "NEEDS_REVIEW", "COMPLETED"}:
             state = detail["status"]
-            if state == "RUNNING" and not _alive(detail.get("pid")):
+            if state == "RUNNING" and not _alive(detail.get("pid"), workspace):
                 state = "INTERRUPTED"
             if state == "COMPLETED":
                 state = "NEEDS_REVIEW"
                 detail = {**detail, "error": "Il risultato della trascrizione completata non è più disponibile. Ripristina i file salvati."}
             if state in {"FAILED", "INTERRUPTED", "NEEDS_REVIEW"}:
                 message = str(detail.get("error") or "La trascrizione è stata interrotta prima del completamento.").strip()[:600]
-                item["warnings"].append({"code": "TRANSCRIPTION_FAILED", "message": "Il motore ha prodotto timestamp non validi. " + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato." if 'timestamp' in message.casefold() else message})
+                item["warnings"].append(_failure(message))
                 if state == "NEEDS_REVIEW":
                     item["blocking_reasons"].append({"code": "ASR_RESULT_INVALID", "message": message})
         if detail.get('review_path') and Path(detail['review_path']).is_file():
@@ -216,7 +239,7 @@ def library(workspace, *, query=None, date=None, course=None):
                         item["warnings"] = [w for w in item["warnings"] if w["code"] != "TRANSCRIPTION_FAILED"]
                         item["blocking_reasons"] = [r for r in item["blocking_reasons"] if r["code"] not in {"ASR_RESULT_INVALID", "TRANSCRIPT_INVALID", "TRANSCRIPT_UNREADABLE"}]
                     continue
-                job_state = ("INTERRUPTED" if job["status"] == "RUNNING" else "CANCELLED") if job["status"] in {"RUNNING", "CANCELLING"} and not _alive(job["pid"]) else job["status"]
+                job_state = ("INTERRUPTED" if job["status"] == "RUNNING" else "CANCELLED") if job["status"] in {"RUNNING", "CANCELLING"} and not _alive(job["pid"], workspace) else job["status"]
                 if job_state == 'CANCELLED': job_state = 'NOT_STARTED' 
                 if job_state == "COMPLETED" and job["result"]:
                     result = json.loads(job["result"])
@@ -245,8 +268,9 @@ def library(workspace, *, query=None, date=None, course=None):
                 if job is alias or job_state not in {"QUEUED", "RUNNING"}:
                     item["status"] = job_state
                 if job["error"] or job_state == "NEEDS_REVIEW":
-                    message = "Trascrizione non riuscita: " + str(job["error"] or "Il risultato non supera i controlli di integrità.").strip()[:600]
-                    item["warnings"].append({"code": "TRANSCRIPTION_FAILED", "message": "Il motore ha prodotto timestamp non validi. " + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato." if 'timestamp' in message.casefold() else message})
+                    message = str(job["error"] or "Il risultato non supera i controlli di integrità.").strip()[:600]
+                    # The attempt and the queue tell the same failure: said once.
+                    item["warnings"] = [w for w in item["warnings"] if w["code"] != "TRANSCRIPTION_FAILED"] + [_failure(message)]
                     if job_state == "NEEDS_REVIEW":
                         item["blocking_reasons"].append({"code": "ASR_RESULT_INVALID", "message": message})
     queue_state = status(workspace)
@@ -336,16 +360,43 @@ def _read(path, default):
         return deepcopy(default)
 
 
-def _alive(pid):
+def _alive(pid, workspace=None):
+    """True while that transcription works. After a restart of the computer its process ID can be of any other program:
+    a transcription holds a lock with its number, and a lock cannot be reused. Without that file, of an earlier version
+    or of one that is just starting, the number is all there is."""
     if type(pid) is not int or pid <= 0:
         return False
     try:
         probe_process(pid)
-        return True
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
+        pass
+    presence = _presence(workspace, pid) if workspace else None
+    return not presence or not presence.exists() or file_lock.held(presence)
+
+
+def _presence(workspace, pid):
+    return root(workspace) / 'workers' / f'{pid}.lock'
+
+
+@contextmanager
+def present(workspace):
+    """Hold the lock that tells this transcription from another program with the same process ID."""
+    path = _presence(workspace, os.getpid())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+') as lease:
+        try:
+            file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
+        except BlockingIOError:  # Held further up in this same process.
+            yield
+            return
+        try:
+            yield
+        finally:
+            if os.name != 'nt':
+                path.unlink(missing_ok=True)
+            file_lock.flock(lease, file_lock.LOCK_UN)
 
 
 def settings(workspace):
@@ -371,7 +422,7 @@ def status(workspace):
                     result = json.loads(raw_result)
                     job["outputs"] = {key: result[key] for key in ("transcript_json", "transcript_text") if key in result}
                     job['quality_summary'] = result.get('quality_summary')
-                if job['status'] == 'CANCELLING' and not _alive(job['pid']):
+                if job['status'] == 'CANCELLING' and not _alive(job['pid'], workspace):
                     job['status'] = 'CANCELLED'
                 try:
                     detail = _read(asr_directory(workspace, item['recording']) / 'status.json', {})
@@ -381,7 +432,7 @@ def status(workspace):
                 if job["status"] == "RUNNING":
                     if detail.get('job_id') != job['id'] or detail.get('claim_id') != item.get('_claim'):
                         detail = _read(root(workspace) / 'preparation' / job['id'] / 'status.json', {})
-                    if not _alive(job["pid"]): job["status"] = "INTERRUPTED"
+                    if not _alive(job["pid"], workspace): job["status"] = "INTERRUPTED"
                     from .asr_progress import continuous_time
                     owned = (detail.get('job_id') == job['id'] and detail.get('claim_id') == item.get('_claim')
                              and detail.get('pid') == job['pid'])
@@ -400,6 +451,8 @@ def status(workspace):
                     job['activity'] = ('stale' if not job.get('state_fresh') else
                         'saving' if job.get('phase') == 'finalizing' else
                         'processing' if job.get('engine_running') else 'preparing')
+                if job['error']:
+                    job['error_code'], job['error'] = explain(job['error'])
                 job['actions'] = ({'QUEUED': ['remove'], 'RUNNING': ['cancel'], 'FAILED': ['retry', 'restart'], 'INTERRUPTED': ['retry', 'restart'], 'NEEDS_REVIEW': ['restart'], 'COMPLETED': ['finish']}).get(job['status'], [])
                 if job['status'] in {'FAILED', 'INTERRUPTED', 'NEEDS_REVIEW'}:
                     from .asr_recovery import recovery_candidate
@@ -728,6 +781,11 @@ def _start_worker(workspace, identifier):
 
 
 def run_job(workspace, identifier, *, engines=None):
+    with present(workspace):
+        return _run_job(workspace, identifier, engines=engines)
+
+
+def _run_job(workspace, identifier, *, engines=None):
     from .asr import ASRBusyError, ASRReviewError, ASRError, ArgmaxEngine, cache_identity, transcribe_audio
     if hasattr(os, "nice"):
         try:
@@ -809,7 +867,7 @@ def run_job(workspace, identifier, *, engines=None):
             for alias in discover(workspace):
                 if alias['id'] in ids and alias['id'] != item['id']:
                     finish(workspace, alias, result['transcript_json'])
-    return {**(result or {}), "status": outcome, "job": identifier, **({"message": error} if error else {})}
+    return {**(result or {}), "status": outcome, "job": identifier, **({"message": explain(error)[1]} if error else {})}
 
 
 def run(workspace, *, tick=1):
@@ -823,6 +881,9 @@ def run(workspace, *, tick=1):
             file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError:
             return
+        for path in (directory / 'workers').glob('*.lock'):
+            if not file_lock.held(path):
+                path.unlink(missing_ok=True)
         while True:
             for key, (child, job) in list(children.items()):
                 if child.poll() is not None:
@@ -842,7 +903,7 @@ def run(workspace, *, tick=1):
                         child, job = children[row["id"]]
                         if job and child.pid == row["pid"]:
                             job.close()
-                    if not _alive(row['pid']):
+                    if not _alive(row['pid'], workspace):
                         conn.execute('UPDATE jobs SET status=?,pid=NULL,updated=? WHERE id=? AND pid IS ?', ('CANCELLED' if row['status'] == 'CANCELLING' else 'INTERRUPTED', time.time(), row['id'], row['pid']))
             snapshot = status(workspace)
             ready = snapshot["ui_open"] and not snapshot["paused"]
@@ -863,7 +924,7 @@ def run(workspace, *, tick=1):
             atomic_json_write(directory / "wait.json", {"reason": reason})
             blocked = blocked or pressure_hold
             if ready and not blocked and len(children) < snapshot["parallel"]:
-                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or time.time() - j["updated"] >= 10)), None)
+                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)), None)
                 if pending:
                     try:
                         if not refresh_queued_association(workspace, pending['id']):
@@ -915,7 +976,7 @@ def change_job(workspace, identifier, action):
             raise ValueError('Lavoro non trovato')
         if action == "cancel" and row["status"] not in {"QUEUED", "RUNNING", "CANCELLING"}:
             return {"status": "OK", "message": "Il tentativo è già terminato."}
-        live = row['pid'] and _alive(row['pid'])
+        live = row['pid'] and _alive(row['pid'], workspace)
         if action == 'remove' and row['status'] == 'CANCELLED':
             return {'status':'OK', 'message':'Registrazione già rimossa dalla coda; audio conservato.'}
         if action == 'remove' and row['status'] != 'QUEUED':
@@ -1074,7 +1135,8 @@ def run_cli(args):
         from .audio_sources import choose
         value = choose(ws, args.recording, action)
     elif action == "verify-library":
-        from .recording_library import sync
+        from .recording_library import sync, tidy
+        tidy(ws)
         sync(ws)
         value = {"status": "OK", "message": "File della raccolta verificati. Nessuna nuova trascrizione avviata."}
     elif action == "rename-transcript":
@@ -1143,9 +1205,13 @@ def run_cli(args):
             value.update(status='DEFERRED', message=value.get('archive_error'))
         else:
             with database(ws) as conn:
-                for row in conn.execute('SELECT id,result FROM jobs WHERE recording_id=? AND result IS NOT NULL', (item['id'],)).fetchall():
-                    result = json.loads(row['result']); result.update(value)
-                    conn.execute("UPDATE jobs SET status='COMPLETED',error=NULL,result=? WHERE id=?", (json.dumps(result),row['id']))
+                # One that was killed while it filed the recording has no result yet.
+                for row in conn.execute("SELECT id,result,status,pid FROM jobs WHERE recording_id=? AND (result IS NOT NULL OR status IN ('RUNNING','INTERRUPTED'))", (item['id'],)).fetchall():
+                    if row['status'] == 'RUNNING' and _alive(row['pid'], ws): continue
+                    text = asr_directory(ws, item) / 'transcript.json'
+                    result = json.loads(row['result'] or 'null') or {'transcript_json': str(text), 'transcript_text': str(text.with_suffix('.txt'))}
+                    result.update(value)
+                    conn.execute("UPDATE jobs SET status='COMPLETED',error=NULL,pid=NULL,result=? WHERE id=?", (json.dumps(result),row['id']))
     elif action == "worker":
         value = run_job(ws, args.job)
     else:
