@@ -555,6 +555,7 @@ def build_parser() -> argparse.ArgumentParser:
     lesson_text.add_argument("--course", help="course code; without it the text waits to be assigned")
     lesson_text.add_argument("--lesson", type=int, help="lesson number, 1-999")
     lesson_text.add_argument("--replace", action="store_true", help="use this text even if the lesson already has another one or its notes")
+    lesson_text.add_argument("--join", action="store_true", help="the lesson continues here: join this text after the one it has")
     lesson_text.add_argument("--workspace", help="private workspace path")
     lesson_text.add_argument("--json", action="store_true", help="accepted for symmetry: the answer is always JSON")
     serve = subparsers.add_parser("serve", help="answer a desktop app's JSON-RPC requests in one long-lived process")
@@ -1045,7 +1046,7 @@ def _lesson(arguments: argparse.Namespace) -> int:
     if arguments.lesson_command == "import-transcript":
         from .transcript_library import import_transcript
         print(json.dumps(import_transcript(Workspace.from_value(arguments.workspace), arguments.path, course=arguments.course,
-                                           lesson=arguments.lesson, replace=arguments.replace), ensure_ascii=False, indent=2))
+                                           lesson=arguments.lesson, replace=arguments.replace, join=arguments.join), ensure_ascii=False, indent=2))
         return 0
     from .lesson_pipeline import process_lesson
     def progress(stage, detail):

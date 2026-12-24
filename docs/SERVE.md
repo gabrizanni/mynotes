@@ -439,6 +439,7 @@ change. A lesson without a calendar event keeps its own `date` and `title`.
 | `renumber` | `changes: [{id, number, before?}]` | `preview`, then `token` (recommended, not required). Only a lesson that has notes gets `revision_required`: the others just change |
 | `move-audio` | `recording`, `target` (a lesson id, or `null` to detach) | `preview`, then `token` (recommended, not required) |
 | `hide`, `restore`, `cancelled`, `uncancelled`, `not-recorded`, `recorded` | `id` | no |
+| `join-transcripts` | `id`, `transcripts` (optional: ids in order) | no |
 | `prefer-transcript`, `review-sources`, `move-transcript` | `id`, `transcript`; `recording` for `review-sources`; `target` for `move-transcript` | no |
 | `inventory` | `id`; answers `files`, the managed files of the lesson | no |
 | `delete` | `id`, `files`: exactly the list `inventory` gave | after `inventory` |
@@ -523,7 +524,8 @@ never another text of the lesson it leaves.
 - `{status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", existing, in_course_word,
   message}` with `exitCode: 0`: the lesson already has another text, or its notes.
   Nothing was written. Show `message`, then send the same request with another
-  `lesson`, or with `replace: true` to write from this text; the other one is kept.
+  `lesson`, with `replace: true` to write from this text, or with `join: true` if it
+  is the next part of the same lesson; the other one is kept.
 - Without `course` the text waits among the files to assign, as in Trascrizioni/Dubbi.
 - A file that is empty, damaged, protected or without text is refused with
   `-32001` and a sentence for the student.
@@ -543,7 +545,30 @@ A TXT and a recording, or two recordings, can end up with the same number. MyNot
 never picks one in silence: the lesson has `revision_required: true` in
 `library.lessons`, `notes.plan` and `notes.run` answer `AMBIGUOUS_TRANSCRIPT`, and
 `library.editLesson` with `review-sources` or `prefer-transcript` and the chosen
-`transcript` settles it. A resumed job keeps the text it was written from.
+`transcript` settles it. A resumed job keeps the text it was written from. Two copies
+of the same words are one text: nothing is asked.
+
+### A lesson in several parts
+
+Two texts can also be the two halves of one lesson. Beside the choice, offer to join them:
+
+- `library.editLesson {edit: {action: "join-transcripts", id, transcripts?}}` makes one
+  text with "Parte 1", "Parte 2"... in the collection and uses it for the notes; the parts
+  stay. `transcripts` are their ids in the order wanted; without it the order is that of
+  the recordings, else of the names. `data` is `{status: "OK", transcript, parts, message}`:
+  `parts` are the titles in the order used, so the student can check it.
+- `library.importTranscript` with `join: true` instead of `replace: true`, after
+  `LESSON_HAS_TRANSCRIPT`, adds the file as the next part.
+- Several recordings of one lesson can all be transcribed: until one is chosen each has the
+  warning `SOURCE_SELECTION` and `can_transcribe: true`. `queue.enqueue` without ids still
+  skips them: they may be two copies. `library.restoreAudio` brings back an excluded
+  recording, and one left aside when another was preferred.
+
+The whole lesson is one request to the agent. When the notes use only some of the parts,
+`warnings` of `notes.plan` and `notes.run` have `{lecture_id, code: "part_left_out",
+reason, recordings}`: show `reason` before the student starts. `library.excludeAudio` is
+how the student says that a recording is not a part. `part_corrected` means that a part
+was corrected after the texts were joined: join them again to use the correction.
 
 ## What `notes.plan` says about lessons not read yet
 

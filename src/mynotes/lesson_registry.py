@@ -571,13 +571,15 @@ def lesson_texts(row, texts, sources):
     """Which of these transcripts of one lesson the notes use: more than one means that the student has to choose.
 
     The student chooses a TXT in the lesson; choosing or excluding a recording settles it among recordings.
+    Two copies of the same words are one text.
     """
+    from .transcript_library import different
     chosen = [text for text in texts if row and row.get('preferred_transcript', '') == text.get('id')]
     if chosen or len(texts) < 2:
         return chosen or texts
     texts = [text for text in texts if text.get('recording_id') not in sources['excluded']] or texts
     heard = [text for text in texts if text.get('recording_id') in sources['preferred'].values()]
-    return heard if len(heard) == 1 and all(text.get('recording_id') for text in texts) else texts
+    return heard if len(heard) == 1 and all(text.get('recording_id') for text in texts) else different(texts)
 
 
 def source_revision(ws, lecture):

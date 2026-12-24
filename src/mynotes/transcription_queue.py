@@ -465,8 +465,10 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
         configure(workspace, parallel=parallel)
     for item in recordings:
         state = item["transcription_status"]
-        if not item.get('source_selected', True):
-            skipped.append({"recording_id": item["id"], "reason": "SOURCE_SELECTION", "blocking_reasons": item["blocking_reasons"]})
+        named = recording_id is not None or ready_recording_ids is not None  # Two copies of a lesson are transcribed only if asked by name.
+        if not item.get('source_selected', True) and not (named and item['source_selection_required'] and not item['source_excluded']):
+            skipped.append({"recording_id": item["id"], "reason": "SOURCE_SELECTION", "blocking_reasons": item["blocking_reasons"]
+                            or [row for row in item['warnings'] if row['code'] == 'SOURCE_SELECTION']})
             continue
         if ready_recording_ids is not None and (state != "NOT_STARTED" or "enqueue" not in item["actions"]):
             skipped.append({"recording_id": item["id"], "reason": state, "blocking_reasons": item["blocking_reasons"]})
@@ -1047,6 +1049,9 @@ def run_cli(args):
             value = renumber(ws, payload.get('changes'), preview=payload.get('preview') is True, expected=payload.get('token'))
         elif payload.get('action') == 'move-audio':
             value = move_audio(ws, payload.get('recording'), payload.get('target'), preview=payload.get('preview') is True, expected=payload.get('token'))
+        elif payload.get('action') == 'join-transcripts':
+            from .transcript_library import join_transcripts
+            value = join_transcripts(ws, payload.get('id'), payload.get('transcripts'))
         elif payload.get('action') == 'trash-completed':
             value = trash_completed(ws, payload['id'], payload.get('completed', []))
         else: value = edit(ws, payload)

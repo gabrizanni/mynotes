@@ -158,11 +158,13 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     from .lesson_registry import assert_generation_allowed
     for number in numbers: assert_generation_allowed(workspace, code, number)
     original_lectures = [f'{code}-L{n:02d}' for n in numbers]
-    boundary_warnings = []
+    from .notes_sources import PART_WARNINGS, left_out
+    boundary_warnings = left_out(workspace, original_lectures)
     if contiguous_transcripts:
         if numbers != list(range(numbers[0], numbers[-1] + 1)):
             raise WorkflowError('A contiguous transcript request cannot skip lesson numbers')
-        usable, boundary_warnings = _transcript_boundary(workspace, original_lectures)
+        usable, partial = _transcript_boundary(workspace, original_lectures)
+        boundary_warnings = boundary_warnings + partial
         if saved and usable != original_lectures:
             return {'status': 'SOURCE_BOUNDARY', 'batch_id': resume, 'lectures': usable,
                     'warnings': boundary_warnings, 'provider_invoked': False, 'published_to_word': False}
@@ -271,7 +273,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             raise WorkflowError('Reference rectification is only for stopped jobs before delivery')
         state = {**previous, 'batch_id': resume or plan['batch_id'], 'lectures': plan['lectures'],
                  'requested_lectures': original_lectures, 'pid': os.getpid(),
-                 'warnings': list({batch._hash(w): w for w in previous.get('warnings', []) + boundary_warnings}.values()),
+                 'warnings': list({batch._hash(w): w for w in boundary_warnings + [row for row in previous.get('warnings', []) if row.get('code') not in PART_WARNINGS]}.values()),
                  'model': plan['requested_model'], 'scope_fingerprint': batch._hash({
                      'sources': plan['sources'], 'requested': plan['requested_model'], 'style': plan['style'],
                      'course': plan['course'], 'context_sources': plan.get('context_sources', {}),
@@ -349,7 +351,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     previous.setdefault('resolved_problems', []).append({
                         **previous.pop('problem'), 'resolved_at_epoch': time.time()})
                     batch._save(state_path, previous)
-                return {**previous, **known, 'reused': True, 'provider_invoked': False}
+                return {**previous, 'warnings': state['warnings'], **known, 'reused': True, 'provider_invoked': False}
             reusable = review_defects is None and bool(state.get('generation_complete')) and not newer
             if review_defects is not None:
                 state.pop('delivery', None)

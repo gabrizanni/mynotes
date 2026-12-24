@@ -49,14 +49,16 @@ def paired(ws, folder):
     return queue.library(ws)
 
 
-def test_ambiguous_sources_require_choice_for_single_and_bulk_enqueue(setup):
+def test_two_recordings_of_a_lesson_are_transcribed_only_by_name_until_one_is_chosen(setup):
     ws, folder, _ = setup
     values = paired(ws, folder)
     assert len({i['lesson_key'] for i in values}) == 1
-    assert all(i['source_selection_required'] and not i['can_transcribe'] for i in values)
-    assert queue.enqueue(ws)['added'] == 0
-    assert queue.enqueue(ws, recording_id=values[0]['id'])['added'] == 0
+    # They may be two copies or two halves: only the student knows.
+    assert all(i['source_selection_required'] and i['can_transcribe'] for i in values)
+    skipped = queue.enqueue(ws)
+    assert skipped['added'] == 0 and all(row['blocking_reasons'][0]['message'] for row in skipped['skipped'])
     sources.choose(ws, values[1]['id'], 'prefer-audio')
+    assert queue.enqueue(ws, recording_id=values[0]['id'])['added'] == 0
     assert queue.enqueue(ws)['added'] == 1
     assert queue.status(ws)['jobs'][0]['recording_id'] == values[1]['id']
     with pytest.raises(ValueError, match='coda'):

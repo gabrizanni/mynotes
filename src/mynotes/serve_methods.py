@@ -257,7 +257,7 @@ METHODS: tuple[Method, ...] = (
            P("eventId", kind="field", key="event_id"), P("course", kind="field"), P("lesson", kind="field")),
            request_file="--file", one_of=("paths", "items"), summary="Import audio files (copies them)."),
     Method("library.importTranscript", "slow", ("lesson", "import-transcript"), (P("path", required=True), P("course", "--course"),
-           P("lesson", "--lesson", "int"), P("replace", "--replace", "bool")), json_flag=True,
+           P("lesson", "--lesson", "int"), P("replace", "--replace", "bool"), P("join", "--join", "bool")), json_flag=True, exclusive=(("replace", "join"),),
            summary="Copy a transcript from any path into the collection, for a lesson; CONFLICT if the lesson already has one."),
     Method("library.associateAudio", "slow", (*QUEUE, "associate-audio"), (P("recordingId", "--recording", required=True),
            P("eventId", kind="field", key="event_id"), P("course", kind="field"), P("lesson", kind="field")),

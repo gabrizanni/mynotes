@@ -300,7 +300,7 @@ def test_new_competing_audio_invalidates_prior_preference(setup,tmp_path):
     result=lessons.import_items(ws,[{'path':str(external),'target':row['id']}])
     found=queue.library(ws)
     assert len({i['lesson_key'] for i in found})==1
-    assert all(i['source_selection_required'] and not i['can_transcribe'] for i in found)
+    assert all(i['source_selection_required'] and i['can_transcribe'] for i in found)
     sources.choose(ws,result['imported'][0]['recording_id'],'prefer-audio')
     assert sum(i['source_selected'] for i in queue.library(ws))==1
 

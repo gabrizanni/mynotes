@@ -137,6 +137,10 @@ Any pieces, in any order
   were written from a text that you then moved to another lesson. They used to look fine.
 - Correcting a word of the transcript while the agent writes no longer throws the answer
   away: the notes go in the Word, and the lesson says that they come before the correction.
+- A lesson recorded or saved in two parts can be joined: both recordings can be
+  transcribed, and the lesson offers one text with the parts in order, for one request.
+  Notes that use only one of the parts say which one is left out, before they start.
+- Two copies of the same transcript no longer ask which one to use.
 - A lesson that was never written changes number with nothing to confirm. One that has
   notes says which number it had; its section leaves the Word when the new one is
   written, unless you edited it, and the request is announced before it starts.

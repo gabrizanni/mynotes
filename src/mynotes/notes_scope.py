@@ -181,6 +181,7 @@ def delivered(workspace, batch_id):
 
 def all_done(workspace, code, lectures):
     """The result of a request whose lessons were all delivered, each by its own job."""
+    from .notes_sources import PART_WARNINGS, left_out
     published, files, warnings = published_lessons(workspace), [], []
     names = {lecture: writer(workspace, lecture) for lecture in lectures}
     for name in sorted(filter(None, set(names.values()))):
@@ -188,7 +189,8 @@ def all_done(workspace, code, lectures):
         state = batch._read(path) if path.is_file() else {}
         mine = {lecture for lecture in lectures if names[lecture] == name}
         files += [row for row in state.get('delivery', {}).get('files', []) if row.get('lecture_id') in mine]
-        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine]
+        warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine and row.get('code') not in PART_WARNINGS]
+    warnings += left_out(workspace, lectures)  # As it is now: the student may have settled it.
     missing = [lecture for lecture in lectures if published[lecture][1] is None]
     last = names[(missing or lectures)[-1]]
     return {'batch_id': last, 'course_code': code, 'lectures': lectures, 'reused': True, 'provider_invoked': False, 'warnings': warnings,

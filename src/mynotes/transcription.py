@@ -224,7 +224,7 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
         if options(workspace).get('folder'):
             matches = [r for r in records if r.get('lecture_id') == lecture_id]
             if len(matches) > 1: raise ASRError('AMBIGUOUS_RECORDING: seleziona una registrazione per questa lezione')
-    if matches and not matches[0].get('source_selected', True):
+    if matches and not matches[0].get('source_selected', True) and (matches[0]['source_excluded'] or not matches[0]['source_selection_required']):
         raise ASRError("SOURCE_SELECTION: scegli questa sorgente audio prima di trascriverla")
     if matches and (matches[0].get("storage_recording_id") or recording_id is not None or audio is None):
         return _run_recording_transcription(workspace, matches[0], engines=engines, progress=progress)

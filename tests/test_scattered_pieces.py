@@ -1038,6 +1038,115 @@ def test_a_refused_lesson_says_why_and_the_apps_get_a_code(student, gesture, cod
     assert refused.detail.get('code') == code and plain(refused.error) and 'mynotes-code' not in refused.error
 
 
+# --- A lesson in several pieces -----------------------------------------------------------------
+
+def left_out(reply):
+    return [row['reason'] for row in reply.data['warnings'] if row['code'] == 'part_left_out']
+
+
+def halves(student, course):
+    return [student.import_audio(student.audio(f'{name} parte.wav', seconds), course, 2) for name, seconds in (('Prima', 4), ('Seconda', 5))]
+
+
+def join(student, course, **more):
+    return student.call('library.editLesson', edit={'action': 'join-transcripts', 'id': student.lesson(course, 2)['id'], **more})
+
+
+@pytest.mark.parametrize('first_alone', [False, True], ids=['both recordings at once', 'the second one after the notes'])
+def test_a_lesson_recorded_in_two_parts_becomes_one_lesson(student, first_alone):
+    course = student.course()
+    if first_alone:
+        first = student.import_audio(student.audio('Prima parte.wav', 4), course, 2)
+        student.transcribe(first)
+        student.notes(course, 2)
+        second = student.import_audio(student.audio('Seconda parte.wav', 5), course, 2)
+        said, = left_out(student.call('notes.plan', course=course, lessons='2'))
+        assert plain(said) and '«Seconda parte»' in said and 'trascrivilo' in said
+    else:
+        first, second = halves(student, course)
+        plan = student.call('notes.plan', course=course, lessons='2').data['lessons_needing_preparation'][0]
+        assert plan['code'] == 'MISSING_TRANSCRIPT' and '«Prima parte», «Seconda parte»' in plan['reason']
+        student.transcribe(first)
+    assert student.transcribe(second).status == 'COMPLETED'
+    paid = len(student.writer.requests)
+    stopped = student.notes(course, 2)
+    assert stopped.data['lessons_needing_preparation'][0]['reason'] == 'AMBIGUOUS_TRANSCRIPT'
+    assert 'unisci' in stopped.message and len(student.writer.requests) == paid
+    done = join(student, course)
+    assert done.data['parts'] == ['Prima parte', 'Seconda parte'] and plain(done.data['message'])
+    assert len(student.lesson(course, 2)['transcript_ids']) == 3  # The parts stay.
+    done = student.notes(course, 2)
+    assert all(word in section(done.word, f'{course}-L02') for word in ('VOICE4', 'VOICE5'))
+    assert not left_out(done) and len(student.writer.requests) == paid + 1
+    assert student.call('notes.plan', course=course, lessons='2').data['already_in_word'] == [f'{course}-L02']
+
+
+def test_an_audio_chosen_among_two_can_be_reconsidered(student):
+    course = student.course()
+    first, second = halves(student, course)
+    student.call('library.preferAudio', recordingId=first)
+    student.transcribe(first)
+    done = student.notes(course, 2)
+    assert '«Seconda parte»' in left_out(done)[0] and 'riammettilo' in left_out(done)[0]  # Half a lesson is never silent.
+    student.call('library.excludeAudio', recordingId=second)
+    assert not left_out(student.notes(course, 2)) and len(student.writer.requests) == 1
+    student.call('library.restoreAudio', recordingId=second)
+    assert student.transcribe(second).status == 'COMPLETED' and not join(student, course).error
+    assert 'VOICE5' in section(student.notes(course, 2).word, f'{course}-L02')
+
+
+def test_notes_written_in_one_step_can_get_their_other_part(student):
+    course = student.course()
+    first = student.import_audio(student.audio('Prima parte.wav', 4), course, 2)
+    done = student.process(course, 2, audio=student.audio('Seconda parte.wav', 5))
+    assert any(row['code'] == 'part_left_out' for row in done.data['notes']['warnings'])
+    student.transcribe(first)
+    assert join(student, course).data['parts'] == ['Prima parte', 'Seconda parte']
+    text = section(student.notes(course, 2).word, f'{course}-L02')
+    assert 'VOICE4' in text and 'VOICE5' in text
+
+
+def test_a_text_continues_the_one_of_the_lesson(student):
+    course = student.course()
+    give = lambda name, word, **more: student.call('library.importTranscript', path=str(student.text(name, word)), course=course, lesson=2, **more)
+    give('Parte 1.txt', 'TEXTONE')
+    asked = give('Parte 2.txt', 'TEXTTWO')
+    assert asked.status == 'CONFLICT' and 'come seguito' in asked.message
+    joined = Path(give('Parte 2.txt', 'TEXTTWO', join=True).data['transcript']['path'])
+    joined.write_text(joined.read_text().replace('TEXTTWO', 'TEXTTWO TEXTMINE'))  # The student corrects the joined text.
+    last = give('Parte 10.txt', 'TEXTTEN', join=True)
+    assert last.data['parts'] == ['Parte 1', 'Parte 2', 'Parte 10']
+    text = Path(last.data['transcript']['path']).read_text()
+    assert [text.index(word) for word in ('TEXTONE', 'TEXTTWO TEXTMINE', 'TEXTTEN')] == sorted(text.index(word) for word in ('TEXTONE', 'TEXTTWO TEXTMINE', 'TEXTTEN'))
+    assert student.notes(course, 2).code == 0 and len(student.writer.requests) == 1
+
+
+def test_parts_are_joined_in_the_order_the_student_gives(student):
+    course = student.course()
+    for name, word in (('A.txt', 'TEXTONE'), ('B.txt', 'TEXTTWO')):
+        student.call('library.importTranscript', path=str(student.text(name, word)), course=course, lesson=2, replace=True)
+    ids = {row['title']: row['id'] for row in student.library()['transcripts']}
+    assert join(student, course, transcripts=[ids['B'], ids['A']]).data['parts'] == ['B', 'A']
+    corrected_part = next(Path(row['path']) for row in student.library()['transcripts'] if row['title'] == 'A')
+    corrected_part.write_text(corrected_part.read_text() + ' TEXTNEW')
+    said, = [row['reason'] for row in student.call('notes.plan', course=course, lessons='2').data['warnings'] if row['code'] == 'part_corrected']
+    assert plain(said) and '«A»' in said
+    for wrong in ([ids['A']], [ids['A'], ids['A']], [ids['A'], 'no such text']):
+        assert plain(join(student, course, transcripts=wrong).error)
+
+
+@pytest.mark.parametrize('same', [True, False])
+def test_two_copies_of_a_text_are_one_text(student, same):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=2)
+    text = Path(student.library()['transcripts'][0]['path'])
+    text.with_name('Lezione 2.txt').write_text(text.read_text().replace(' ', '\n', 2) if same else 'Altra cosa TEXTTWO')
+    student.call('library.verify')
+    assert student.lesson(course, 2)['revision_required'] != same
+    done = student.notes(course, 2)
+    assert (done.code == 0) == same and len(student.writer.requests) == int(same)
+
+
 def test_writing_again_on_request_reads_the_files_of_today(student):
     course = student.course()
     student.process(course, 3, transcript=student.text('Testo.txt', 'TEXTONE'))

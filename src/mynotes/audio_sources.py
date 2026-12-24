@@ -105,9 +105,13 @@ def project(ws, items):
         for item in group:
             item.update(source_selected=item['id'] == chosen and not item['source_excluded'], source_selection_required=needs_choice,
                         source_count=len(group))
-            if not item['source_selected']:
+            if needs_choice and not item['source_excluded']:
+                # They may be the two halves of the lesson: both can be transcribed, and the notes never use one in silence.
+                item.setdefault('warnings', []).append({'code': 'SOURCE_SELECTION', 'message': 'Questa lezione ha più audio. Se sono parti della stessa '
+                                                        'lezione trascrivili tutti e poi unisci i testi, altrimenti scegli quale usare.'})
+            elif not item['source_selected']:
                 reason = ('Audio escluso dalla trascrizione.' if item['source_excluded'] else
-                          'Scegli quale audio usare per questa lezione.' if needs_choice else 'Audio alternativo: viene utilizzata un’altra sorgente.')
+                          'Audio alternativo: viene utilizzata un’altra sorgente.')
                 item['can_transcribe'] = False
                 item.setdefault('blocking_reasons', []).append({'code': 'SOURCE_SELECTION', 'message': reason})
                 item['actions'] = [a for a in item.get('actions', []) if a not in {'enqueue', 'retry', 'restart', 'recover'}]
@@ -156,6 +160,9 @@ def choose(ws, identifier, action):
         if identifier not in value['excluded']: value['excluded'].append(identifier)
     elif action == 'restore-audio':
         value['excluded'] = [i for i in value['excluded'] if i != identifier]
+        # It counts again: a choice made without it is over, and nothing of the lesson is left out in silence.
+        for key in {item['lesson_key'], item.get('legacy_lesson_key')}:
+            if value['preferred'].get(key) != identifier: value['preferred'].pop(key, None)
     else: raise ValueError('Operazione audio non supportata')
     if action == 'prepare-trash':
         path = Path(item['path'])
