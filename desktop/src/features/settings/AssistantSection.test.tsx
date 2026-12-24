@@ -175,3 +175,33 @@ describe("the list of models", () => {
     await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Modello" }).options.length).toBeGreaterThan(1));
   });
 });
+
+it("another assistant comes with the model MyNotes proposes, and its own default stays a choice", async () => {
+  const row = (provider: string, model: string, label: string) => ({ id: model, model, provider, label, default_effort: "", supported_efforts: model ? ["medium", "high"] : [], availability: model ? "listed" : "provider_default", selectable: true });
+  const { app } = mockApp("default", {
+    now: NOW,
+    answers: {
+      "models.catalog": (params) => {
+        const { provider } = params as { provider: string };
+        return {
+          exitCode: 0,
+          data: { provider, status: "stale", default_preset: "best", presets: [{ id: "best", model: `${provider}-middle`, default_effort: "high" }], choices: [row(provider, `${provider}-middle`, "Middle"), row(provider, "", "CLI")] },
+        };
+      },
+    },
+  });
+  await loadAll(app);
+  render(
+    <StoreProvider value={app}>
+      <I18nProvider lang="en">
+        <SettingsPage route={{ name: "settings", section: "assistant" }} />
+      </I18nProvider>
+    </StoreProvider>,
+  );
+  const [provider, model] = (await screen.findAllByRole("combobox")) as [HTMLSelectElement, HTMLSelectElement];
+  await userEvent.selectOptions(provider, "codex");
+  await waitFor(() => expect(model.value).toBe("codex-middle"));
+  expect(screen.getByRole("radio", { name: "Deep" }).getAttribute("aria-checked")).toBe("true");
+  await userEvent.selectOptions(model, "");
+  expect(model.value).toBe("");
+});

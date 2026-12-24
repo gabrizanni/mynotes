@@ -560,6 +560,9 @@ export const modelChoiceSchema = z.looseObject({
 export const modelCatalogSchema = z.looseObject({
   provider: str,
   choices: z.array(modelChoiceSchema),
+  /** What MyNotes proposes for this agent, until the student chooses: `default_preset` is the id of one of `presets`. */
+  presets: z.array(z.looseObject({ id: str, model: str, default_effort: optStr })).nullable().optional(),
+  default_preset: optStr,
   /** ready · stale · no_catalog · error · … */
   status: str,
   message: optStr,

@@ -51,6 +51,12 @@ export function chosenModel(selection: ModelPreferences["default"]): ModelSelect
   return selection.provider ? { ...selection, provider: selection.provider } : null;
 }
 
+/** The model MyNotes proposes for an agent. An empty one is that agent's own default, often the most expensive: only the student chooses it. */
+export function proposedModel(catalog: ModelCatalog): ModelSelection {
+  const preset = catalog.presets?.find((one) => one.id === catalog.default_preset);
+  return { provider: catalog.provider, model: preset?.model ?? "", effort: preset?.default_effort ?? "" };
+}
+
 /** Who writes what, to tell another window's choice from any other change of the settings file. */
 const choicesOf = ({ default: shared, overrides }: ModelPreferences) =>
   JSON.stringify([shared, overrides.chat, overrides.notes].map((choice) => (choice?.provider ? [choice.provider, choice.model, choice.effort] : null)));
