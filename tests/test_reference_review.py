@@ -77,7 +77,7 @@ def test_stopped_real_controller_can_rectify_refs_deliver_and_reuse_without_mode
     from test_progressive_v2 import save_historical_job
     save_historical_job(ws)
     stopped=notes_run.run_notes(ws,'OPS',[1,2],provider='agy')
-    assert stopped['status']=='FAILED' and 'transcript evidence' in stopped['problem']['message']
+    assert stopped['status']=='FAILED' and 'transcript evidence' in stopped['problem']['detail']
     root=ws.runs_dir/'_batches'/stopped['batch_id'];base=next(root.rglob('returned-writing-*.json'))
     response=json.loads(base.read_text())['payload']['response']['notes'];original=file_sha256(base)
     index=next(i for i,r in enumerate(response['organization']) if r['owner']=='OPS-L02');target=response['organization'][index]
@@ -116,7 +116,7 @@ def test_page_attachment_derives_organization_receipts_without_overwriting_previ
     from test_progressive_v2 import save_historical_job
     save_historical_job(ws)
     stopped=notes_run.run_notes(ws,'OPS',[1,2],provider='agy')
-    assert stopped['status']=='FAILED' and 'full explanation' in stopped['problem']['message'],stopped.get('problem')
+    assert stopped['status']=='FAILED' and 'full explanation' in stopped['problem']['detail'],stopped.get('problem')
     root=ws.runs_dir/'_batches'/stopped['batch_id'];original={p:file_sha256(p) for p in root.rglob('organization-*.json')}
     assert original
     base=next(root.rglob('returned-writing-*.json'));response=json.loads(base.read_text())['payload']['response']['notes']

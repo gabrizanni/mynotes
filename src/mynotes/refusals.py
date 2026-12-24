@@ -75,9 +75,9 @@ def told(error: BaseException) -> tuple[str, str]:
     if for_students(text):
         return code, text
     from .providers import ProviderError
-    if isinstance(error, ProviderError):
+    if agent := next((link for link in chain if isinstance(link, ProviderError)), None):
         from .notes_outcome import CAUSES, cause
-        return cause(error), CAUSES[cause(error)]
+        return cause(agent), CAUSES[cause(agent)]
     if words := getattr(error, 'in_plain_words', None):
         return code, words
     return 'UNEXPECTED', UNEXPECTED

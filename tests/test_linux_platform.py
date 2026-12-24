@@ -137,19 +137,19 @@ def test_linux_doctor_reports_whispercpp_steps_in_order(home, monkeypatch, tmp_p
     monkeypatch.setattr(onboarding, "find_soffice", lambda *_: None)
     workspace = Workspace(tmp_path / "workspace")
     report = onboarding.doctor(workspace)
-    assert report["checks"]["transcription"]["action"] == "Install whisper-cli as described in docs/LINUX.md."
-    assert "libreoffice-writer" in report["checks"]["word"]["action"]
+    assert report["checks"]["transcription"]["action"] == "Manca il programma che trascrive: installa whisper-cli, come spiega la guida per Linux."
+    assert "LibreOffice Writer" in report["checks"]["word"]["action"]
 
     whisper = fake_whisper(tmp_path / "bin/whisper-cli")
     monkeypatch.setenv("PATH", str(whisper.parent))
-    assert "install-speech-model" in onboarding.doctor(workspace)["checks"]["transcription"]["action"]
+    assert onboarding.doctor(workspace)["checks"]["transcription"]["action"] == "Manca il modello che trascrive: scaricalo dalle Impostazioni."
 
     weights = tmp_path / "runtime/speech-models/whisper.cpp/ggml-large-v3-turbo.bin"
     weights.parent.mkdir(parents=True)
     weights.write_bytes(b"fixture weights")
     transcription = onboarding.doctor(workspace)["checks"]["transcription"]
     assert transcription["model_present"] is True and transcription["execution_verified"] is False
-    assert "verify-transcription --audio" in transcription["action"]
+    assert transcription["action"] == "Il programma che trascrive c’è: provalo dalle Impostazioni."
 
     proof = tmp_path / "runtime/checks/whispercpp.json"
     proof.parent.mkdir(parents=True)

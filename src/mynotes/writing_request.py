@@ -33,15 +33,12 @@ WHOLE_EARLIER = 2  # So many earlier lessons are read in full, those before them
 ROW = re.compile(r'(?s).{1,2000}(?:\n|\Z)|.{1,2000}\s|.{1,2000}')  # At a line break, or else at a space.
 
 
-def answer_schema(*, by_kind=False):
-    """One short contract. `by_kind` spells out each block for strict outputs,
-    which would otherwise write a null for every field a block does not use."""
-    if by_kind:
-        block = {'anyOf': [{'type': 'object', 'additionalProperties': False, 'required': ['kind', *fields],
-                            'properties': {'kind': {'type': 'string', 'enum': [kind]}, **{field: FIELDS[field] for field in fields}}}
-                           for kind, fields in KINDS.items()]}
-    else:
-        block = {'type': 'object', 'required': ['kind'], 'properties': {'kind': {'type': 'string', 'enum': list(KINDS)}, **FIELDS}}
+def answer_schema():
+    """One short contract, with the fields of each block. When only `kind` was asked for, a real lesson came back
+    with five questions and no answers; strict outputs would also write a null for every field a block does not use."""
+    block = {'anyOf': [{'type': 'object', 'required': ['kind', *fields],
+                        'properties': {'kind': {'type': 'string', 'enum': [kind]}, **{field: FIELDS[field] for field in fields}}}
+                       for kind, fields in KINDS.items()]}
     notes = {'type': 'object', 'required': ['title', 'blocks'], 'properties': {
         'title': TEXT, 'blocks': {'type': 'array', 'minItems': 1, 'items': block},  # A small model once returned an empty lesson.
         'model_knowledge': {**TEXTS, 'description': 'Anything you added that the sources do not say; normally empty'},

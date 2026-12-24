@@ -251,6 +251,20 @@ def test_bold_wildcard_parameter_names_are_not_mistaken_for_markdown_residue(tmp
     assert any(r.bold and 'min_*' in r.text for r in paragraph.runs)
 
 
+def test_a_quoted_prompt_and_a_bold_formula_are_written_as_they_are(monkeypatch):
+    from mynotes import publication
+    said = []
+    monkeypatch.setattr(publication, 'degrade', lambda error, code='', reason='', **_: said.append(code))
+    document = Document(); _configure_document(document, {}, set_page_layout=True)
+    _append_text(document, r'- **Zero-shot:** il template è (*"Dialogue:\n{dialogue}\nWhat was going on?"*), poi si genera.')
+    _append_text(document, r'Il docente adotta un rango **$r = 32$** e `print("a\n")` stampa una riga.')
+    [prompt, formula] = document.paragraphs
+    assert prompt.text == r'Zero-shot: il template è ("Dialogue:\n{dialogue}\nWhat was going on?"), poi si genera.'
+    assert len(formula._p.xpath('.//m:oMath')) == 1 and r'print("a\n") stampa' in formula.text and '*' not in formula.text and said == []
+    _append_text(document, r'Prima frase.\nSeconda frase con un segno **aperto.')  # These are still repaired, and said.
+    assert [p.text for p in document.paragraphs[2:]] == ['Prima frase.', 'Seconda frase con un segno aperto.'] and said == ['markup']
+
+
 def test_percentage_math_delimiters_do_not_capture_intervening_prose():
     from mynotes.publication import _inline_math_tokens
     value=r'Female survival is $74\%$, whereas male survival is under $19\%$. Missing `Age` values total $177$ ($19.87\%$).'

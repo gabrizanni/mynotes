@@ -81,7 +81,7 @@ def test_a_part_never_replaces_the_whole_lesson(desk):
     got = desk.notes([1], regenerate=True)
     stop = got['stop']
     assert (got['status'], stop['code'], stop['next'], stop['cost']) == ('INCOMPLETE_ANSWER', 'lesson_incomplete', 'regenerate', 'one_request')
-    assert 'mancano ' in stop['message'] and 'resta la versione di prima' in stop['message'] and 'costa una richiesta' in stop['message']
+    assert 'mancano ' in stop['message'] and 'resta la versione di prima' in stop['message'] and 'serve un’altra richiesta all’agente' in stop['message']
     assert batch_status(desk.ws, got['batch_id'])['stop'] == stop
     assert word.read_bytes() == before and desk.calls() == 1 and 'Topic 7' in lesson_word(got)
     # Nothing is asked again by itself, whatever the app does next, and the lesson still counts as written.
