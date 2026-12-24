@@ -67,6 +67,8 @@ Apps
 - Every app sees which lessons are already in the course Word, with the date and the
   file, even when the notes were written, undone or restored by the other app or from
   the terminal. "No notes yet" no longer invites you to write the same lesson twice.
+- The notes find the transcript of an imported recording even if no collection folder was
+  ever chosen. They used to ask for a transcript that MyNotes had just written.
 - A library of 75 recorded lessons is read in a quarter of the time (153 to 36 ms on one
   Mac): the same records were opened again for every recording.
 - The check of an agent also says when it last answered, for notes or in the assistant
