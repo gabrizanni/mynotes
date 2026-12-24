@@ -37,6 +37,7 @@ export const lesson: Messages["lesson"] = {
     title: "Modifica lezione",
     name: "Titolo",
     date: "Data",
+    time: "Ora di inizio",
     save: "Salva",
     number: "Numero della lezione",
     course: "Corso",

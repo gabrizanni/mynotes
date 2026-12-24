@@ -35,6 +35,7 @@ export const lesson = {
     title: "Edit lesson",
     name: "Title",
     date: "Date",
+    time: "Start time",
     save: "Save",
     number: "Lesson number",
     course: "Course",

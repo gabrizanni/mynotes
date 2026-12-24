@@ -78,7 +78,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 
 type Review = { request: LessonEditRequest; preview: Extract<EditPreview, { kind: "ready" }> };
 
-/** Title, course, number and day. A new name can reach the lesson's files: a second step asks which, before saving. */
+/** Title, course, number, day and time. A new name can reach the lesson's files: a second step asks which, before saving. */
 export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; registryId: string; onClose: () => void }) {
   const { t } = useI18n();
   const e = t.lesson.edit;
@@ -98,7 +98,7 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
   const config = useAppState((state) => state.config.config);
   const dashboard = useAppState((state) => state.capture.dashboard);
   const courses = courseList({ config, dashboard });
-  const complete = draft.title.trim() !== "" && (draft.day !== "" || opened.startsAt === null) && draft.course !== "" && validNumber(draft.number);
+  const complete = draft.title.trim() !== "" && (opened.startsAt === null ? draft.day !== "" || draft.time === "" : draft.day !== "" && draft.time !== "") && draft.course !== "" && validNumber(draft.number);
   const moves = complete && movesLesson(editPatch(opened, draft, lesson));
   // The Word has no numbers to swap: each lesson's notes would pass for the other's.
   const canSwap = taken !== null && opened.number !== null && draft.course === opened.courseCode && !lesson.notes.inWord && !publishedNotes(taken)?.inWord;
@@ -195,6 +195,7 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
             />
             <TextField label={e.number} hint={opened.number === null ? e.numberHint : undefined} inputMode="numeric" value={draft.number} onChange={(event) => change({ number: event.target.value })} />
             <TextField label={e.date} type="date" value={draft.day} onChange={(event) => change({ day: event.target.value })} />
+            <TextField label={e.time} type="time" value={draft.time} onChange={(event) => change({ time: event.target.value })} />
             {moves && lesson.notes.inWord && !error && <Banner tone="warning">{e.notesStay(opened.number)}</Banner>}
           </>
         )}
