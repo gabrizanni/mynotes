@@ -64,11 +64,10 @@ def test_the_app_and_the_engine_are_one_version_with_one_name() -> None:
 
 
 def test_on_windows_the_app_is_not_installed_among_the_students_work() -> None:
-    """Tauri's folder is %LOCALAPPDATA%\\<product name>: with the name MyNotes, the one of settings, recordings and lessons."""
+    """Tauri's own installers would use %LOCALAPPDATA%\\<product name>, the folder of settings, recordings and lessons:
+    Windows has only the one of windows/setup, which removes the folders it installs."""
     import json
-    from mynotes.workspace import windows_data_home
     config = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())
-    if config["productName"] == windows_data_home().name:
-        hooks = (ROOT / "desktop/src-tauri" / config["bundle"]["windows"]["nsis"]["installerHooks"]).read_text()
-        assert f'${{If}} $INSTDIR == "$LOCALAPPDATA\\{windows_data_home().name}"' in hooks
-        assert hooks.count("KeepAppOutOfTheWork") == 3  # Defined, before the page of the folder, before the files.
+    assert not {"all", "msi", "nsis"} & set(config["bundle"]["targets"])
+    installer = (ROOT / "windows/setup/MyNotes.iss").read_text(encoding="utf-8")
+    assert "DefaultDirName={localappdata}\\Programs\\MyNotes\n" in installer and "DisableDirPage=yes" in installer

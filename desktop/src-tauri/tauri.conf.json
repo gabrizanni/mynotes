@@ -34,7 +34,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["app", "dmg", "deb", "appimage"],
     "category": "Education",
     "shortDescription": "Lectures turned into study notes",
     "license": "MIT",
@@ -55,11 +55,6 @@
     },
     "macOS": {
       "minimumSystemVersion": "14.0"
-    },
-    "windows": {
-      "nsis": {
-        "installerHooks": "windows/hooks.nsh"
-      }
     },
     "linux": {
       "deb": {
