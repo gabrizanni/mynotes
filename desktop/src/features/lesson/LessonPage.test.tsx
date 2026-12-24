@@ -413,6 +413,24 @@ describe("a removed lesson", () => {
   });
 });
 
+describe("notes the course Word already has", () => {
+  const inWord = { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: "/srv/Words/Statistics.docx" };
+  const notesCard = () => within(screen.getByRole("region", { name: "Notes" }));
+
+  it("open from where the engine says they are, written here or not", async () => {
+    const { app, user } = await openEdited("STAT-L07", ({ lesson }) => Object.assign(lesson("STAT", 7), inWord));
+    expect(screen.queryByRole("button", { name: "Generate notes" })).toBeNull();
+    await user.click(notesCard().getByRole("button", { name: "Open in Word" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("Statistics.docx")]));
+  });
+
+  it("are only looked for while the file is away: writing them again is never offered", async () => {
+    await openEdited("STAT-L07", ({ lesson }) => Object.assign(lesson("STAT", 7), { ...inWord, course_word: null }));
+    expect(notesCard().getByText(/Your notes are in it: put the file back/)).toBeTruthy();
+    expect(notesCard().queryAllByRole("button")).toEqual([]);
+  });
+});
+
 it("shows the recording under the name its file had", async () => {
   await openEdited("STAT-L07", ({ recording }) => Object.assign(recording("rstat07aa71c2"), { path: "/srv/processate/Lesson seven--13ae1298c1e4.m4a", original_name: "Lesson seven.m4a" }));
   expect(screen.getByText("Lesson seven.m4a")).toBeTruthy();

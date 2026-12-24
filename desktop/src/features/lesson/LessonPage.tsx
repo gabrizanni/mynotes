@@ -1,5 +1,5 @@
 import { AudioLines, CircleAlert, Clock, EyeOff, FileText, LibraryBig } from "lucide-react";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 
 import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, ChoiceList, EmptyState, Icon, PageHeader, StatusChip } from "../../components";
@@ -8,7 +8,7 @@ import type { Job, LibraryRecording } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { routeToHash, shallowEqual, useActions, useAppState, useRpc, type AppState } from "../../state";
 import type { Route } from "../../state/routes";
-import { courseFiles, courseRecord, lessonAttachments, notesSummary } from "../courses/model";
+import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
 import { AbsentAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
@@ -17,10 +17,10 @@ import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
 import { deriveLesson, initialPlayer, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
-import { openPath, revealPath } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
+import { useOpenFile } from "./useOpenFile";
 import { useRpcData } from "./useRpcData";
 import styles from "./Lesson.module.css";
 
@@ -55,7 +55,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const backups = history.status === "ready" ? history.data.data : EMPTY;
 
   const base = useMemo(() => deriveLesson(route.id, { ...input, jobs }), [route.id, input, jobs]);
-  const inNotes = base?.courseCode && base.number !== null ? notesSummary(base.courseCode, backups, jobs).lessons.includes(base.number) : false;
+  const inNotes = base?.courseCode && base.number !== null ? notesSummary(base.courseCode, { library: input.library, config: input.config, backups, jobs }).lessons.includes(base.number) : false;
   const lesson = useMemo(() => (inNotes ? deriveLesson(route.id, { ...input, jobs }, true) : base), [inNotes, base, route.id, input, jobs]);
 
   const [sheet, setSheet] = useState<{ open: boolean; jobId: string | null }>({ open: false, jobId: null });
@@ -101,21 +101,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
     return () => window.removeEventListener("keydown", onKey);
   }, [lesson?.recording]);
 
-  const openFile = useCallback(
-    async (path: string | null, reveal = false) => {
-      if (!path) {
-        actions.ui.toast({ message: t.courses.notes.noFile, tone: "warning" });
-        return;
-      }
-      try {
-        const result = reveal ? await revealPath(path) : await openPath(path);
-        if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(path.split(/[\\/]/).pop() ?? path), tone: "neutral" });
-      } catch {
-        actions.ui.toast({ message: t.lesson.outcome.openError, tone: "danger" });
-      }
-    },
-    [actions, t],
-  );
+  const { openFile, openWord } = useOpenFile();
 
   const transcribe = async (recording?: LibraryRecording) => {
     if (!lesson) return;
@@ -172,7 +158,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const title = lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title;
   const subject = lesson.number !== null ? ownTitle(lesson) : null;
   const removed = lesson.state === "removed";
-  const files = courseFiles(course);
+  const { transcriptPath } = lesson;
   const showJob = (job: Job) => setSheet({ open: true, jobId: job.jobId });
 
   return (
@@ -237,19 +223,19 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             position={player.position}
             onSeek={(to) => dispatch({ type: "seek", to })}
             onTranscribe={(recording) => void transcribe(recording)}
-            onOpenFull={lesson.transcriptPath ? () => void openFile(lesson.transcriptPath) : null}
+            onOpenFull={transcriptPath ? () => void openFile(transcriptPath) : null}
             onNumber={lesson.number === null && lesson.courseCode && lesson.registryId ? () => setNumbering(true) : null}
           />
         </div>
         {!removed && (
           <LessonRail
             lesson={lesson}
-            history={lesson.notesJob ? (input.stages[lesson.notesJob.jobId] ?? EMPTY) : EMPTY}
+            history={lesson.notes.job ? (input.stages[lesson.notes.job.jobId] ?? EMPTY) : EMPTY}
             materials={materials}
             now={now}
             onGenerate={() => (lesson.lectureId ? setSheet({ open: true, jobId: null }) : actions.ui.toast({ message: t.lesson.generate.needsNumber, tone: "warning" }))}
             onShowJob={showJob}
-            onOpenWord={() => void openFile(files.handout)}
+            onOpenWord={() => openWord(lesson.notes.word)}
           />
         )}
       </div>

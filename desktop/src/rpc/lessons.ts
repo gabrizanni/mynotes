@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { CaptureEvent, Library, LibraryLesson, LibraryRecording } from "./schema";
+import type { CaptureEvent, Config, Library, LibraryLesson, LibraryRecording } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -30,6 +30,43 @@ export function recordingsOf(lesson: Pick<LibraryLesson, "recording_ids">, libra
  */
 export function isTranscribed(lesson: Pick<LibraryLesson, "transcript_ids">, recordings: readonly LibraryRecording[]): boolean {
   return lesson.transcript_ids.length > 0 || recordings.some((recording) => recording.transcription_status === "COMPLETED");
+}
+
+/** A lesson's notes in the course Word, as the engine records them. */
+export interface PublishedNotes {
+  readonly inWord: boolean;
+  /** When they were written; null when unknown (lessons found in a Word made before MyNotes). */
+  readonly updatedAt: Date | null;
+  /** The Word that has them; null while the file is not where MyNotes left it. */
+  readonly word: string | null;
+}
+
+/** Null for an engine that does not say: then only this app's jobs and the saved copies can tell. */
+export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "notes_updated_at" | "course_word">): PublishedNotes | null {
+  if (typeof lesson.in_course_word !== "boolean") return null;
+  const inWord = lesson.in_course_word;
+  return { inWord, updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null, word: inWord ? (lesson.course_word ?? null) : null };
+}
+
+/** What "Open in Word" opens. `missing`: notes were put in a Word that is not where it was. */
+export interface CourseWord {
+  readonly path: string | null;
+  readonly missing: boolean;
+}
+
+/** The course Word, the same for every screen: where the engine finds its newest notes, else the file the course is linked to. */
+export function courseWord(code: string | null, source: { readonly library: Library | null; readonly config: Config | null }): CourseWord {
+  const written = (source.library?.lessons ?? [])
+    .filter((lesson) => lesson.course === code)
+    .flatMap((lesson) => publishedNotes(lesson) ?? [])
+    .filter((notes) => notes.inWord)
+    .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
+  if (written.length > 0) {
+    const path = written.find((notes) => notes.word !== null)?.word ?? null;
+    return { path, missing: path === null };
+  }
+  const files = source.config?.courses?.find((course) => course.code === code)?.files;
+  return { path: files?.handout || null, missing: false };
 }
 
 /** The library's lesson for a calendar event, removed ones left out. */

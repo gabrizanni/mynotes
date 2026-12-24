@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFormatters } from "../i18n/format";
-import { backendDate, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst, recordingFile } from "./lessons";
+import { backendDate, courseWord, lectureIdOf, lessonPhase, lessonTimes, localDay, newestFirst, publishedNotes, recordingFile } from "./lessons";
+import { librarySchema, type Library } from "./schema";
 
 /** As the screens show it. A formatter keeps the zone it was made in, so each call makes one. */
 const shown = (value: string | null) => {
@@ -86,6 +87,31 @@ describe("lecture ids", () => {
     expect(lectureIdOf("STAT", 112)).toBe("STAT-L112");
     expect(lectureIdOf("STAT", null)).toBeNull();
     expect(lectureIdOf(null, 7)).toBeNull();
+  });
+});
+
+describe("the course Word", () => {
+  const row = (number: number, notes: Record<string, unknown>) => ({
+    id: `lesson-${number}`, course: "STAT", number, title: "", recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false, ...notes,
+  });
+  const library = (...lessons: Array<Record<string, unknown>>): Library => librarySchema.parse({ recordings: [], lessons });
+  const linked = "/srv/linked.docx";
+  const config = { onboarding: { status: "COMPLETE", completed_groups: [] }, courses: [{ code: "STAT", name: "Statistics", files: { handout: linked } }] };
+
+  it("is where the engine finds the newest notes, before the file the course is linked to", () => {
+    const old = row(1, { in_course_word: true, notes_updated_at: "2026-11-20T10:00:00Z", course_word: "/srv/old.docx" });
+    const current = row(2, { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: "/srv/new.docx" });
+    const moved = row(3, { in_course_word: true, notes_updated_at: null, course_word: null });
+    const none = row(4, { in_course_word: false, notes_updated_at: null, course_word: null });
+    expect(courseWord("STAT", { library: library(old, current, moved, none), config })).toEqual({ path: "/srv/new.docx", missing: false });
+    expect(courseWord("STAT", { library: library(moved, none), config })).toEqual({ path: null, missing: true });
+    for (const lessons of [[none], [row(5, {})]]) expect(courseWord("STAT", { library: library(...lessons), config })).toEqual({ path: linked, missing: false });
+    expect(courseWord("MICRO", { library: library(current), config })).toEqual({ path: null, missing: false });
+  });
+
+  it("says nothing for an engine that does not say", () => {
+    expect(publishedNotes({})).toBeNull();
+    expect(publishedNotes({ in_course_word: false })).toEqual({ inWord: false, updatedAt: null, word: null });
   });
 });
 

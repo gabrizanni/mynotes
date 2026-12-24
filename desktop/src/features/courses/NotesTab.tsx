@@ -4,8 +4,8 @@ import { useMemo, useState } from "react";
 import { Banner, Button, Card, Dialog, EmptyState, Icon, List, ListRow, Sheet } from "../../components";
 import { useI18n } from "../../i18n";
 import { useActions, useRpc } from "../../state";
-import { openPath, revealPath } from "../lesson/platform";
-import { courseFiles, fileName, historyEntries, notesSummary, reviewFirst, type HistoryEntry } from "./model";
+import { useOpenFile } from "../lesson/useOpenFile";
+import { notebookOf, fileName, historyEntries, notesSummary, reviewFirst, type HistoryEntry } from "./model";
 import type { useCoursesInput } from "./useCourses";
 import styles from "./Courses.module.css";
 
@@ -23,26 +23,15 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
   const actions = useActions();
   const rpc = useRpc();
   const { input } = courses;
-  const summary = useMemo(() => notesSummary(code, input.backups, input.jobs), [code, input.backups, input.jobs]);
+  const summary = useMemo(() => notesSummary(code, input), [code, input]);
   const entries = useMemo(() => historyEntries(input.backups.filter((backup) => backup.course === code)), [input.backups, code]);
-  const files = courseFiles(record);
+  const { word } = summary;
+  const notebook = notebookOf(record);
+  const { openFile, openWord } = useOpenFile();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
   const [restoring, setRestoring] = useState<HistoryEntry | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const bridge = async (path: string | null, reveal = false) => {
-    if (!path) {
-      actions.ui.toast({ message: n.noFile, tone: "warning" });
-      return;
-    }
-    try {
-      const result = reveal ? await revealPath(path) : await openPath(path);
-      if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(fileName(path) ?? path), tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: t.lesson.outcome.openError, tone: "danger" });
-    }
-  };
 
   const undo = async () => {
     setBusy(true);
@@ -84,22 +73,28 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
           : n.entryOther;
 
   const updated =
-    summary.updatedAt && summary.lessonNumber !== null ? n.updated(format.relative(summary.updatedAt, input.now), t.common.lesson(summary.lessonNumber)) : n.never;
+    summary.updatedAt && summary.lessonNumber !== null
+      ? n.updated(format.relative(summary.updatedAt, input.now), t.common.lesson(summary.lessonNumber))
+      : summary.lessons.length === 0
+        ? n.never
+        : null;
 
   return (
     <div className={styles.notesGrid}>
       <Card
         as="section"
         title={n.courseNotes}
-        description={fileName(files.handout) ?? n.noFile}
+        description={fileName(word.path) ?? (word.missing ? n.wordMissing : n.noFile)}
         className={styles.notesCard}
         actions={<Icon icon={FileText} size={24} className={styles.fileGlyph} />}
       >
         <dl className={styles.notesFacts}>
-          <div>
-            <dt className="visually-hidden">{n.courseNotes}</dt>
-            <dd>{updated}</dd>
-          </div>
+          {updated && (
+            <div>
+              <dt className="visually-hidden">{n.courseNotes}</dt>
+              <dd>{updated}</dd>
+            </div>
+          )}
           {summary.lessons.length > 0 && (
             <div>
               <dt className="visually-hidden">{t.courses.tabs.lessons}</dt>
@@ -112,10 +107,10 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
           </div>
         </dl>
         <div className={styles.cardActions}>
-          <Button variant="primary" icon={FileText} disabled={!files.handout} onClick={() => void bridge(files.handout)}>
+          <Button variant="primary" icon={FileText} disabled={!word.path} onClick={() => openWord(word)}>
             {t.courses.openInWord}
           </Button>
-          <Button variant="ghost" icon={FolderOpen} disabled={!files.handout} onClick={() => void bridge(files.handout, true)}>
+          <Button variant="ghost" icon={FolderOpen} disabled={!word.path} onClick={() => openWord(word, true)}>
             {t.courses.showInFolder}
           </Button>
           <Button variant="ghost" icon={History} onClick={() => setHistoryOpen(true)}>
@@ -127,10 +122,10 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
         </div>
       </Card>
 
-      <Card as="section" title={n.notebook} description={fileName(files.notebook) ?? undefined} className={styles.notesCard} actions={<Icon icon={BookOpen} size={24} className={styles.fileGlyph} />}>
+      <Card as="section" title={n.notebook} description={fileName(notebook) ?? undefined} className={styles.notesCard} actions={<Icon icon={BookOpen} size={24} className={styles.fileGlyph} />}>
         <p className={styles.bodyText}>{n.notebookBody}</p>
         <div className={styles.cardActions}>
-          <Button variant="soft" icon={BookOpen} disabled={!files.notebook} onClick={() => void bridge(files.notebook)}>
+          <Button variant="soft" icon={BookOpen} disabled={!notebook} onClick={() => notebook && void openFile(notebook)}>
             {n.openNotebook}
           </Button>
         </div>

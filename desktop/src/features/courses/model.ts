@@ -8,7 +8,7 @@
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
 import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
-import { backendDate, newestFirst } from "../../rpc/lessons";
+import { backendDate, courseWord, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
 import { lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type Chip, type LessonState } from "../lesson/model";
 
@@ -72,16 +72,37 @@ export interface NotesSummary {
   lessonNumber: number | null;
   /** Lessons known to be in the course notes. */
   lessons: number[];
+  word: CourseWord;
   canUndo: boolean;
 }
+
+type NotesSources = Pick<CoursesInput, "library" | "config" | "backups" | "jobs">;
 
 const PUBLISHED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS", "PARTIALLY_PUBLISHED"]);
 
 /**
- * Course notes status from the backups (`before CODE-LNN publication`) and the app's notes jobs.
- * Neither alone is complete: the first publication leaves no backup, jobs only cover this app.
+ * Course notes status: the engine's record of what is in the Word, whoever put it there. Without
+ * that record, what the saved copies and this app's jobs can tell.
  */
-export function notesSummary(code: string, backups: readonly NotesBackup[], jobs: readonly Job[]): NotesSummary {
+export function notesSummary(code: string, sources: NotesSources): NotesSummary {
+  const word = courseWord(code, sources);
+  const guessed = summaryWithoutRecord(code, sources.backups, sources.jobs);
+  const recorded = (sources.library?.lessons ?? []).flatMap((lesson) => {
+    const notes = lesson.course === code ? publishedNotes(lesson) : null;
+    return notes ? [{ ...notes, number: lesson.number ?? null }] : [];
+  });
+  if (recorded.length === 0) return { ...guessed, word };
+  const written = recorded.filter((notes) => notes.inWord).sort((a, b) => newestFirst(a.updatedAt, b.updatedAt) || (b.number ?? 0) - (a.number ?? 0));
+  const newest = written.find((notes) => notes.updatedAt !== null);
+  const lessons = [...new Set(written.flatMap((notes) => notes.number ?? []))].sort((a, b) => a - b);
+  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lessons, word, canUndo: guessed.canUndo && written.length > 0 };
+}
+
+/**
+ * From the backups (`before CODE-LNN publication`) and the app's notes jobs. Neither alone is
+ * complete: the first publication leaves no backup, jobs only cover this app.
+ */
+function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], jobs: readonly Job[]): Omit<NotesSummary, "word"> {
   const lessons = new Set<number>();
   let updatedAt: Date | null = null;
   let lessonNumber: number | null = null;
@@ -162,7 +183,7 @@ export function courseCards(input: CoursesInput): CourseCard[] {
       name,
       lessonCount: rows.length,
       nextLesson: nextLessonOf(code, input.dashboard, input.now),
-      notes: notesSummary(code, input.backups, input.jobs),
+      notes: notesSummary(code, input),
       attention: rows.filter((row) => ATTENTION.has(row.chips.notes.status) || row.chips.transcript.status === "NEEDS_REVIEW" || row.chips.transcript.status === "FAILED").length,
     };
   });
@@ -188,7 +209,7 @@ export interface LessonRow {
 
 /** The course's lessons, newest first, hidden ones left out. */
 export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
-  const inNotes = new Set(notesSummary(code, input.backups, input.jobs).lessons);
+  const inNotes = new Set(notesSummary(code, input).lessons);
   return (input.library?.lessons ?? [])
     .filter((lesson) => lesson.course === code && !lesson.hidden)
     .map((lesson): LessonRow => {
@@ -452,7 +473,7 @@ export function lessonAttachments(course: CourseRecord | null): Attachment[] {
     .sort((a, b) => (a.lessonNumber ?? 0) - (b.lessonNumber ?? 0) || a.name.localeCompare(b.name));
 }
 
-export function courseFiles(course: CourseRecord | null): { handout: string | null; notebook: string | null } {
-  const files = record(course?.files);
-  return { handout: text(files.handout) || null, notebook: text(files.personal_notes) || null };
+/** The student's own notebook; the course Word is `courseWord` (rpc/lessons.ts). */
+export function notebookOf(course: CourseRecord | null): string | null {
+  return text(record(course?.files).personal_notes) || null;
 }

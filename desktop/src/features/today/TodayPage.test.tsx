@@ -1,9 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import config from "../../../tests/fixtures/rpc/config.get.json";
-import { dashboardWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { dashboardWith, libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
 import { TodayPage } from "./TodayPage";
@@ -58,6 +58,15 @@ describe("TodayPage", () => {
     fixture.data.providers = { default: "agy" };
     await renderToday("default", "2026-11-26T09:42:00Z", "en", { fixtures: { "config.get": fixture } });
     expect(screen.getByText("Antigravity's usage limit is reached. Progress is saved.")).toBeTruthy();
+  });
+
+  it("opens the Word of notes another app has just written", async () => {
+    const fixtures = libraryWith("generate", ({ lesson }) => Object.assign(lesson("STAT", 7), { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: "/srv/Words/Statistics.docx" }));
+    const app = await renderToday("generate", "2026-11-26T09:42:00Z", "en", { fixtures: { ...fixtures, "job.list": { jobs: [] } } });
+    const notes = within(screen.getByRole("region", { name: "Notes" }));
+    expect(notes.getByRole("link", { name: /Statistics · Lesson 7/ }).getAttribute("href")).toBe("#/lessons/STAT-L07");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(notes.getByRole("button", { name: "Open in Word" }));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("Statistics.docx")]));
   });
 
   it("shows the empty day with an import action", async () => {

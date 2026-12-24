@@ -5,9 +5,9 @@
  * The lesson registry (`library.lessons`) is the source of truth when present, as in the Swift
  * `WorkspaceLesson.build`; recordings or transcripts outside every lesson become their own rows.
  */
-import type { AudioImportItem, AudioInspection, CaptureDashboard, Config, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
+import type { AudioImportItem, AudioInspection, CaptureDashboard, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript } from "../../rpc";
 import { backendDate, fromRecorder, lectureIdOfLesson, localDay, newestFirst } from "../../rpc/lessons";
-import { isAhead, noAudioStatus } from "../lesson/model";
+import { isAhead, lessonNotes, noAudioStatus, type LessonNotes } from "../lesson/model";
 
 export interface LibraryItem {
   id: string;
@@ -31,6 +31,8 @@ export interface LibraryItem {
   duration: number | null;
   /** Transcription state to show: from the recording, or COMPLETED when a transcript exists. */
   transcription: string;
+  /** The lesson's notes, once there is something to say about them. */
+  notes: LessonNotes | null;
   imported: boolean;
 }
 
@@ -41,10 +43,12 @@ export interface LibraryFilters {
   hidden: boolean;
 }
 
-/** What tells a lesson still to come from one that was missed. */
+/** What tells a lesson still to come from one that was missed, and what became of its notes. */
 export interface LibrarySchedule {
   dashboard: CaptureDashboard | null;
   now: Date;
+  config?: Config | null;
+  jobs?: readonly Job[];
 }
 
 export interface LibraryModel {
@@ -96,6 +100,10 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
   const usedTranscripts = new Set<string>();
   const items: LibraryItem[] = [];
 
+  const notesOf = (lesson: LibraryLesson): LessonNotes | null => {
+    const notes = lessonNotes(lesson, { library, config: schedule.config ?? null, jobs: schedule.jobs ?? [], now: schedule.now });
+    return notes.job || notes.inWord ? notes : null;
+  };
   const make = (
     id: string,
     lesson: LibraryLesson | null,
@@ -121,6 +129,7 @@ export function buildItems(library: Library | null, courses: ReadonlyArray<{ cod
     unassigned: courseCode === null,
     duration: rows.reduce<number | null>((longest, row) => (row.duration && row.duration > (longest ?? 0) ? row.duration : longest), null),
     transcription: transcriptionOf(rows, texts),
+    notes: lesson ? notesOf(lesson) : null,
     imported: rows.some((row) => !fromRecorder(row)),
   });
 

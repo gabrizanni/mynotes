@@ -1,5 +1,5 @@
 /** Library: what a form acts on, where a row leads, and what "Added to" really means. */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -127,5 +127,31 @@ describe("Open lesson", () => {
     const { user } = await open({ fixtures }, false);
     await user.click(screen.getByRole("button", { name: /16 Nov|Nov 16/ }));
     expect(screen.getByRole("link", { name: "Open lesson" }).getAttribute("href")).toBe("#/lessons/lesson-twin");
+  });
+});
+
+describe("what a row says and what its details say", () => {
+  /** The library after `edit`, in an app that has written no notes itself. */
+  const without = (edit: Parameters<typeof libraryWith>[1]) => ({ ...libraryWith("workspace", edit), "job.list": { jobs: [] } });
+  const details = () => within(screen.getByRole("article"));
+
+  it("agree on a transcript that has no file of its own", async () => {
+    const fixtures = without((library) => {
+      library.transcripts.length = 0;
+      for (const lesson of library.lessons) lesson.transcript_ids = [];
+    });
+    const { user } = await open({ fixtures }, false);
+    await user.click(screen.getByRole("button", { name: /Statistics · Lesson 6.*Transcribed/ }));
+    expect(details().getByText("Transcribed. Open the lesson to read the text.")).toBeTruthy();
+    expect(details().queryByText("Not transcribed yet.")).toBeNull();
+  });
+
+  it("agree on notes written in another app, and open their Word", async () => {
+    const fixtures = without(({ lesson }) => Object.assign(lesson("STAT", 5), { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: "/srv/Words/Statistics.docx" }));
+    const { user, toasts } = await open({ fixtures }, false);
+    await user.click(screen.getByRole("button", { name: /Statistics · Lesson 5.*Notes ready/ }));
+    expect(details().getByText(/^In the course notes · updated/)).toBeTruthy();
+    await user.click(details().getByRole("button", { name: "Open in Word" }));
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Statistics.docx")]));
   });
 });

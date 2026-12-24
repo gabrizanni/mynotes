@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,6 +60,26 @@ describe("course screens", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(primaries()).toBeLessThanOrEqual(1);
     expect(errors).toEqual([]);
+  });
+
+  it("says where the course notes stand when another app wrote them, or their Word is away", async () => {
+    const written = (word: string | null, date: string | null) => ({
+      fixtures: libraryWith("course", ({ lessons }) => {
+        for (const lesson of lessons) if (lesson.course === "STAT") Object.assign(lesson, { in_course_word: lesson.number === 2, notes_updated_at: lesson.number === 2 ? date : null, course_word: lesson.number === 2 ? word : null });
+      }),
+    });
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", written("/srv/Words/Stat.docx", "2026-11-26T07:42:00Z"));
+    expect(await screen.findByText(/^Updated .* · Lesson 2$/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Open in Word" }));
+    await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Stat.docx")]));
+    cleanup();
+    await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", written(null, null));
+    expect(await screen.findByText(/put the file back in its place/)).toBeTruthy();
+    expect(screen.queryByText("No lessons added yet.")).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Open in Word" }).disabled).toBe(true);
+    cleanup();
+    await renderWith(<CoursesPage />, "course", "en", written(null, null));
+    expect(await screen.findByRole("link", { name: /Statistics.*is not where it was/s })).toBeTruthy();
   });
 
   it("speaks Italian on the Notes tab", async () => {

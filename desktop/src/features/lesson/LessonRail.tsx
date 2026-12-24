@@ -34,8 +34,8 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
   const notesId = useId();
   const materialsId = useId();
   const recordingId = useId();
-  const job = lesson.notesJob;
-  const view = flowView(job);
+  const { notes } = lesson;
+  const view = flowView(notes.job);
   // The engine refuses to write while the lesson's files wait for a confirmation (ReviewSources).
   const blocked = lesson.notesBlock !== null;
   const transcriptReady = lesson.state === "ready" && !blocked;
@@ -70,11 +70,14 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
     };
     notesBody = bodies[kind];
     if (kind === "completed" || kind === "warnings") {
+      if (notes.word.missing) notesBody = t.courses.notes.wordMissing;
       action = (
         <>
-          <Button variant="soft" fullWidth onClick={onOpenWord}>
-            {r.openInWord}
-          </Button>
+          {!notes.word.missing && (
+            <Button variant="soft" fullWidth onClick={onOpenWord}>
+              {r.openInWord}
+            </Button>
+          )}
           <Button variant="ghost" fullWidth onClick={() => onShowJob(view.job)}>
             {r.seeDetails}
           </Button>
@@ -89,7 +92,10 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
         </Button>
       );
     }
-  } else if (lesson.chips.notes.status === "COMPLETED") {
+  } else if (notes.inWord && notes.word.missing) {
+    // They exist: writing them again would only be paid twice. The file has to come back.
+    notesBody = t.courses.notes.wordMissing;
+  } else if (notes.inWord) {
     notesBody = r.notesReady;
     action = (
       <>

@@ -9,6 +9,7 @@ import {
   highlightParts,
   initialPlayer,
   keyBelongsToControl,
+  lessonNotes,
   lessonSource,
   ownTitle,
   parseTranscript,
@@ -27,6 +28,46 @@ async function lessonFor(scenario: string, id: string): Promise<LessonDetail | n
   const jobs = state.jobs.order.map((jobId) => state.jobs.byId[jobId]).filter((job): job is Job => job !== undefined);
   return deriveLesson(id, { library: state.library.library, queue: state.queue.status, dashboard: state.capture.dashboard, config: state.config.config, jobs, now: NOW });
 }
+
+describe("a lesson's notes", () => {
+  const WORD = "/srv/STAT.docx";
+  const lesson: LibraryLesson = { id: "lesson-a", course: "STAT", number: 7, title: "", recording_ids: [], transcript_ids: [], event_ids: [], not_recorded: false, hidden: false, revision_required: false };
+  const job = (status: string | null, finishedAt: string): Job => ({
+    jobId: "j1", kind: "notes", state: status === null ? "running" : "succeeded", startedAt: "2026-11-26T09:00:00Z", finishedAt: status === null ? null : finishedAt, lectureIds: ["STAT-L07"], result: status === null ? null : { status },
+  });
+  const said = (recorded: Record<string, unknown>, latest: Job | null, fromCopies = false) => {
+    const row = { ...lesson, ...recorded };
+    const notes = lessonNotes(row, { library: { recordings: [], transcripts: [], lessons: [row] }, config: null, jobs: latest ? [latest] : [], now: NOW }, fromCopies);
+    return [notes.chip.status, notes.inWord, notes.job !== null];
+  };
+  const inWord = { in_course_word: true, notes_updated_at: "2026-11-26T09:10:00Z", course_word: WORD };
+  const absent = { in_course_word: false, notes_updated_at: null, course_word: null };
+
+  it("are in the Word when the engine says so, whatever this app knows", () => {
+    expect(said(inWord, null)).toEqual(["COMPLETED", true, false]);
+    expect(said({ ...inWord, course_word: null }, null)).toEqual(["COURSE_WORD_MISSING", true, false]);
+    expect(said(absent, null, true)).toEqual(["NONE", false, false]);
+  });
+
+  it("follow the newer of the engine's record and this app's job", () => {
+    // Finished elsewhere after a pause here; then a newer pause here, over notes that stay.
+    expect(said(inWord, job("PAUSED_QUOTA", "2026-11-26T09:05:00Z"))).toEqual(["COMPLETED", true, false]);
+    expect(said(inWord, job("PAUSED_QUOTA", "2026-11-26T09:15:00Z"))).toEqual(["PAUSED_QUOTA", true, true]);
+    expect(said(inWord, job("COMPLETED_WITH_WARNINGS", "2026-11-26T09:10:01Z"))).toEqual(["COMPLETED_WITH_WARNINGS", true, true]);
+    expect(said(inWord, job(null, ""))).toEqual(["CHECKING", true, true]);
+  });
+
+  it("are gone once their update is undone, not while the library is still being read again", () => {
+    expect(said(absent, job("COMPLETED", "2026-11-26T09:10:00Z"))).toEqual(["NONE", false, false]);
+    expect(said(absent, job("COMPLETED", "2026-11-26T09:41:55Z"))).toEqual(["COMPLETED", true, true]);
+  });
+
+  it("go by jobs and saved copies with an engine that does not say", () => {
+    expect(said({}, null)).toEqual(["NONE", false, false]);
+    expect(said({}, null, true)).toEqual(["COMPLETED", true, false]);
+    expect(said({}, job("COMPLETED", "2026-11-26T09:10:00Z"))).toEqual(["COMPLETED", true, true]);
+  });
+});
 
 describe("lesson detail", () => {
   it("is ready with a transcript and shows the latest notes job", async () => {

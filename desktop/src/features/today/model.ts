@@ -5,10 +5,11 @@
  * Hero primary action, in priority order (UX-SPEC §3 Today):
  *   live recording → Stop · blocking error → Fix · AWAITING_APPROVAL → Review ·
  *   transcribed lesson without notes → Generate notes · otherwise → Record now.
+ * Notes being written, and those just put in the course Word, are in `notes`, whoever wrote them.
  */
-import type { CaptureDashboard, CaptureEvent, Config, Job, Library, QueueStatus } from "../../rpc";
-import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf } from "../../rpc/lessons";
-import { notesBlockOf } from "../lesson/model";
+import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
 
@@ -81,6 +82,18 @@ export interface NeedsItem {
   target: Route;
 }
 
+/** Notes being written now, or added to the course Word in the last day. */
+export interface TodayNotes {
+  /** The lesson's page: its lecture id, or its registry id. */
+  id: string;
+  lesson: LessonRef;
+  chip: Chip;
+  running: boolean;
+  /** When they were added; null while they are being written. */
+  updatedAt: Date | null;
+  word: CourseWord;
+}
+
 export type SetupItemId = "profile" | "schedule" | "microphone" | "automatic";
 
 export interface SetupItem {
@@ -94,6 +107,7 @@ export interface TodayModel {
   hero: Hero;
   needsYou: NeedsItem[];
   needsYouTotal: number;
+  notes: TodayNotes[];
   lessons: TodayLesson[];
   setup: SetupItem[];
 }
@@ -110,6 +124,9 @@ export interface TodayInput {
 export const NEEDS_YOU_LIMIT = 5;
 /** A transcript newer than this without notes is offered as "Generate notes". */
 const GENERATE_WINDOW_MS = 7 * 86_400_000;
+/** How long notes added to the Word stay on Today, and how many. */
+const FRESH_NOTES_MS = 86_400_000;
+const FRESH_NOTES_LIMIT = 3;
 
 export function parseLectureId(id: string): { courseCode: string; lessonNumber: number } | null {
   const match = /^([A-Z0-9]+)-L(\d{1,3})$/.exec(id);
@@ -169,6 +186,18 @@ export function deriveToday(input: TodayInput): TodayModel {
     for (const id of job.lectureIds ?? []) if (!notesByLecture.has(id)) notesByLecture.set(id, job);
   }
 
+  const notesOf = new Map<LibraryLesson, LessonNotes>();
+  for (const lesson of library?.lessons ?? []) if (!lesson.hidden) notesOf.set(lesson, lessonNotes(lesson, input));
+  const lessonByLecture = new Map([...notesOf.keys()].map((lesson) => [lectureIdOfLesson(lesson), lesson]));
+  /** The notes of a lecture; a job for a lesson the library does not list still speaks for itself. */
+  const notesChip = (lectureId: string | null): Chip | null => {
+    const lesson = lectureId ? lessonByLecture.get(lectureId) : undefined;
+    const notes = lesson && notesOf.get(lesson);
+    if (notes) return notes.job || notes.inWord ? notes.chip : null;
+    const job = lectureId ? notesByLecture.get(lectureId) : undefined;
+    return job ? notesChipOf(job) : null;
+  };
+
   const recordings = library?.recordings ?? [];
   const recordingById = new Map(recordings.map((recording) => [recording.id, recording]));
   const transcriptionByLecture = new Map<string, string>();
@@ -224,8 +253,8 @@ export function deriveToday(input: TodayInput): TodayModel {
     if (phase === "live") return { kind: "recording", status: "RECORDING" };
     if (event.eligibility === "CANCELLED") return { kind: "recording", status: "CANCELLED" };
     if (phase !== "past") return recorderChipFor(event);
-    const job = lectureId ? notesByLecture.get(lectureId) : undefined;
-    if (job) return { kind: "notes", status: notesStatusOf(job) };
+    const notes = notesChip(lectureId);
+    if (notes) return notes;
     const transcription = lectureId ? transcriptionByLecture.get(lectureId) : undefined;
     if (transcription && transcription !== "NOT_STARTED") return { kind: "transcription", status: transcription };
     return { kind: "recording", status: recordingOf(event) };
@@ -237,6 +266,12 @@ export function deriveToday(input: TodayInput): TodayModel {
     return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : []);
   }
 
+  /** Every lesson of the job has moved on since, in this app or another: nothing is left to ask. */
+  function settledElsewhere(job: Job): boolean {
+    const listed = (job.lectureIds ?? []).map((id) => lessonByLecture.get(id));
+    return listed.length > 0 && listed.every((lesson) => lesson !== undefined && notesOf.get(lesson)?.job !== job);
+  }
+
   // Needs you ----------------------------------------------------------------------------------
   const needs: NeedsItem[] = [];
   const activity: Route = { name: "activity" };
@@ -244,7 +279,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     if (job.state === "running") continue;
     const status = notesStatusOf(job);
     const mapped = NOTES_REASONS[status];
-    if (!mapped) continue;
+    if (!mapped || settledElsewhere(job)) continue;
     needs.push({
       id: `notes:${job.jobId}`,
       lesson: refFromLecture(job.lectureIds?.[0], job.courseCode ?? ""),
@@ -290,12 +325,13 @@ export function deriveToday(input: TodayInput): TodayModel {
 
   // Hero action --------------------------------------------------------------------------------
   let action: HeroAction = { kind: "record" };
-  const approval = notesJobs.find((job) => job.state !== "running" && notesStatusOf(job) === "AWAITING_APPROVAL");
+  const approval = notesJobs.find((job) => job.state !== "running" && notesStatusOf(job) === "AWAITING_APPROVAL" && !settledElsewhere(job));
   const generateCandidate = (library?.lessons ?? [])
     .flatMap((lesson) => {
       const id = lectureIdOfLesson(lesson);
       const when = backendDate(lesson.date);
-      if (!id || !when || notesByLecture.has(id) || lesson.hidden || notesBlockOf(lesson, library)) return [];
+      // Written once, here or anywhere else, they are never offered again: a second time is paid twice.
+      if (!id || !when || lesson.hidden || notesByLecture.has(id) || notesOf.get(lesson)?.inWord || notesBlockOf(lesson, library)) return [];
       const transcribed = isTranscribed(lesson, recordingsOf(lesson, library));
       const age = nowMs - when.getTime();
       return transcribed && age >= 0 && age < GENERATE_WINDOW_MS ? [{ id, when, title: lesson.title }] : [];
@@ -314,6 +350,19 @@ export function deriveToday(input: TodayInput): TodayModel {
   const needsYou = needs
     .filter((item) => item.id !== heroItem)
     .sort((a, b) => a.severity - b.severity);
+
+  // Notes being written or just added -----------------------------------------------------------
+  const writing = notesJobs
+    .filter((job) => job.state === "running")
+    .flatMap((job) => (job.lectureIds ?? []).map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: true, updatedAt: null, word: { path: null, missing: false } })));
+  const added = [...notesOf]
+    .flatMap(([lesson, notes]): TodayNotes[] => {
+      const age = notes.updatedAt ? nowMs - notes.updatedAt.getTime() : Number.POSITIVE_INFINITY;
+      if (!notes.inWord || notes.job?.state === "running" || age > FRESH_NOTES_MS) return [];
+      return [{ id: lectureIdOfLesson(lesson) ?? lesson.id, lesson: ref(lesson.course, lesson.number, lesson.title), chip: notes.chip, running: false, updatedAt: notes.updatedAt, word: notes.word }];
+    })
+    .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt))
+    .slice(0, FRESH_NOTES_LIMIT);
 
   // Hero lesson ---------------------------------------------------------------------------------
   let hero: Hero;
@@ -365,6 +414,7 @@ export function deriveToday(input: TodayInput): TodayModel {
     hero,
     needsYou: needsYou.slice(0, NEEDS_YOU_LIMIT),
     needsYouTotal: needsYou.length,
+    notes: [...writing, ...added],
     lessons,
     setup,
   };
