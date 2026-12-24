@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from . import batch, notes_outcome, notes_run, notes_scope, notes_sources, whole_lesson
+from . import batch, notes_outcome, notes_run, notes_scope, notes_sources, same_lecture, whole_lesson
 from .publication import PublicationError, _load_candidate
 from .refusals import said
 from .utils import atomic_json_write, read_state
@@ -275,7 +275,8 @@ def plan(workspace, course, numbers=None, *, resume=None, regenerate=False, cont
     lectures = _asked(workspace, code, sorted(set(numbers or ())), contiguous_transcripts)
     stops, scope = notes_sources.request(workspace, code, [_number(lecture) for lecture in lectures], instructions=options['instructions'],
                                          regenerate=regenerate, contiguous=contiguous_transcripts, plan_only=True)
-    plans = [notes_run.run_notes(workspace, code, [_number(lecture)], scope=scope, regenerate=regenerate, contiguous_transcripts=contiguous_transcripts,
+    parts = notes_sources.left_out(workspace, lectures) + same_lecture.warnings(workspace, lectures)  # Once: they look at the whole course.
+    plans = [notes_run.run_notes(workspace, code, [_number(lecture)], scope=scope, parts=parts, regenerate=regenerate, contiguous_transcripts=contiguous_transcripts,
                                  plan_only=True, **options) for lecture in lectures]
     ask = next((row for row in plans if row['status'] == 'EARLIER_ANSWER'), None)
     together = {key: _once(item for row in plans for item in row.get(key) or [])

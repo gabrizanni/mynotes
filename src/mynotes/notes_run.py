@@ -139,11 +139,12 @@ def _generate_with_local_recovery(workspace, code, numbers, resume, kwargs, adap
 def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provider=None,
               quality=None, instructions=None, image_limit=None, selection=None,
               budgets=None, speaker_focus=None, context_lessons=None, plan_only=False,
-              contiguous_transcripts=False, provider_adapter=None, progress=None, review_defects=None, regenerate=False, reference_review=None, scope=None):
+              contiguous_transcripts=False, provider_adapter=None, progress=None, review_defects=None, regenerate=False, reference_review=None, scope=None, parts=None):
     """One job, from its sources to the Word: a lesson, or the lessons of a job saved when several shared one request.
 
     What a student asks goes through `notes_chain`. `scope` is what `notes_sources.request` found before it read the files
-    again. `regenerate` can be the name of the new writing, for a request that may stop and go on.
+    again, and `parts` what `left_out` and `same_lecture` found for all the lessons of a plan.
+    `regenerate` can be the name of the new writing, for a request that may stop and go on.
     """
     if regenerate and resume:
         raise WorkflowError('--regenerate and --resume are mutually exclusive')
@@ -168,7 +169,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     original_lectures = [f'{code}-L{n:02d}' for n in numbers]
     from .notes_sources import PART_WARNINGS, left_out
     from .same_lecture import warnings as same_lecture
-    boundary_warnings = left_out(workspace, original_lectures) + same_lecture(workspace, original_lectures)
+    boundary_warnings = left_out(workspace, original_lectures) + same_lecture(workspace, original_lectures) if parts is None else [
+        row for row in parts if row['lecture_id'] in original_lectures]
     if contiguous_transcripts:
         if numbers != list(range(numbers[0], numbers[-1] + 1)):
             raise WorkflowError('A contiguous transcript request cannot skip lesson numbers')

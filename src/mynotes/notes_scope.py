@@ -5,6 +5,7 @@ and says what it left out, what it writes again and why: the apps show it before
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -42,6 +43,22 @@ def writer(workspace, lecture):
     return _candidate(workspace, lecture).get('batch_id')
 
 
+def _job(workspace, batch_id):
+    """What a saved job says about itself here. A request looks at every job for each lesson: a file is checked once, until it changes."""
+    try:
+        state = (workspace.runs_dir / '_batches' / batch_id / 'manifest.json').stat()
+    except OSError:
+        return batch.load_batch_manifest(workspace, batch_id)  # It puts back the copy, or says what is wrong.
+    return deepcopy(_described(workspace.root, batch_id, state.st_mtime_ns, state.st_ino, state.st_size))
+
+
+@lru_cache(1024)
+def _described(root, batch_id, _changed, _file, _size):
+    from .workspace import Workspace
+    job = batch.load_batch_manifest(Workspace.from_value(root), batch_id)
+    return {key: job[key] for key in ('lectures', 'unwritten', 'progressive_protocol', 'style', 'requested_model', 'sources') if key in job}
+
+
 def reads_the_same(workspace, lecture, batch_id, pack_hash=None):
     """True when the lesson still says what it said to that job: files moved, prepared again or marked by the student say the same."""
     path = workspace.runs_dir / lecture / 'source_pack.json'
@@ -49,7 +66,7 @@ def reads_the_same(workspace, lecture, batch_id, pack_hash=None):
         pack = json.loads(path.read_text())
         if pack_hash == file_sha256(path):
             return True
-        then = batch.load_batch_manifest(workspace, batch_id)['sources'].get(lecture, {})
+        then = _job(workspace, batch_id)['sources'].get(lecture, {})
         files = {source['sha256'] for source in pack['sources']}
         if then.get('sha256') == file_sha256(path) or files and files == set(then.get('sources', {}).values()):
             return True
@@ -63,7 +80,7 @@ def reads_the_same(workspace, lecture, batch_id, pack_hash=None):
 def answered(workspace, batch_id):
     """True when the agent has already answered this job: finishing it needs nothing from the files of today."""
     try:
-        job = batch.load_batch_manifest(workspace, batch_id)
+        job = _job(workspace, batch_id)
     except WorkflowError:  # Whoever resumes it says so.
         return False
     return job.get('progressive_protocol') == 3 and answer_saved(workspace.runs_dir / '_batches' / batch_id, job['style'])
@@ -262,7 +279,7 @@ def saved_work(workspace, lectures, *wanted, changed={}):
     roots = sorted((workspace.runs_dir / '_batches').glob('*/notes-run.json'), key=lambda path: path.stat().st_mtime_ns, reverse=True)
     for root in (path.parent for path in roots):
         try:
-            job = batch.load_batch_manifest(workspace, root.name)
+            job = _job(workspace, root.name)
             covered = [l for l in job['lectures'] if l in lectures and l not in job.get('unwritten', {})]
             if not covered or job.get('progressive_protocol') != 3:
                 continue
