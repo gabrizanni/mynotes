@@ -168,7 +168,7 @@ def test_missing_relinked_file_retains_identity_and_rejects_wrong_bytes(setup):
     source=audio(folder);identifier=queue.library(ws)[0]['id'];transcribe(ws,identifier)
     item=queue.library(ws)[0];Path(item['path']).unlink()
     wrong=audio(folder,'Wrong.wav');wrong.write_bytes(wrong.read_bytes()+b'bad')
-    with pytest.raises(ValueError,match='non corrisponde'):library.relink(ws,identifier,wrong)
+    with pytest.raises(ValueError,match='scegli il file giusto'):library.relink(ws,identifier,wrong)
 
 
 def test_crash_after_move_can_finish_without_another_engine(setup,monkeypatch):

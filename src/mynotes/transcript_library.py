@@ -158,7 +158,7 @@ def rename(ws, identifier, name):
         raise ValueError('Scegli un nome di file valido, senza barre o caratteri di controllo')
     items = {x['id']: x for x in scan(ws, persist=True)}
     if identifier not in items:
-        raise ValueError('Trascrizione non trovata nella cartella')
+        raise ValueError('Questa trascrizione non è più nella sua cartella: aggiorna la pagina e scegline un’altra.')
     item = items[identifier]
     source = Path(item['path'])
     target = _move(source, source.with_name(value + '.txt'))
@@ -175,17 +175,17 @@ def assign(ws, assignments):
     courses = {c['code'] for c in ws.configuration_store().load()['courses']}
     for row in assignments:
         if not isinstance(row, dict) or set(row) - {'transcriptID','courseCode','lessonNumber','associationState','reason','alternatives'}:
-            raise ValueError('Campi associazione TXT non validi')
+            raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
         if row.get('transcriptID') not in items or row.get('courseCode') not in courses:
             raise ValueError('Scegli una trascrizione esistente e un corso configurato')
         if row.get('lessonNumber') is not None and (type(row['lessonNumber']) is not int or not 1 <= row['lessonNumber'] <= 999):
-            raise ValueError('Numero lezione non valido')
+            raise ValueError('Il numero della lezione deve essere da 1 a 999.')
         if row.get('associationState', 'resolved') not in {'resolved', 'estimated'}:
-            raise ValueError('Associazione non valida')
+            raise ValueError('Scegli il corso e un numero di lezione da 1 a 999.')
         if not isinstance(row.get('alternatives', []), list) or any(c not in courses for c in row.get('alternatives', [])):
-            raise ValueError('Alternative corso non valide')
+            raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
         if row.get('associationState') == 'estimated' and not row.get('reason'):
-            raise ValueError('Indica il motivo dell’associazione stimata')
+            raise ValueError('Scrivi perché questa trascrizione è di quella lezione, poi salva.')
     from .capture import CaptureStore
     from .capture_associations import assign_recordings, registry
     from .lesson_registry import load as lesson_registry, rebind

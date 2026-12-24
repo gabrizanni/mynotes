@@ -249,7 +249,7 @@ def test_renumber_preview_no_write_and_stale_commit_rejected(setup):
     lessons.renumber(ws, changes)
     projected = queue.library(ws)[0]
     assert projected['lecture_id'].endswith('-L04') and file.exists()
-    with pytest.raises(ValueError, match='cambiata'): lessons.renumber(ws, changes)
+    with pytest.raises(ValueError, match='sono cambiati'): lessons.renumber(ws, changes)
     assert lessons.listing(ws)[0]['id'] == row['id']
 
 
@@ -334,7 +334,7 @@ def test_delete_inventory_does_not_include_originals_or_shared_word(setup,tmp_pa
     lessons.action(ws,{'id':row['id'],'action':'delete','files':files})
     assert external.exists() and notebook.exists()
     assert lessons.load(ws)['lessons'][row['id']]['pending_trash']==files
-    with pytest.raises(ValueError,match='Completa'):
+    with pytest.raises(ValueError,match='stanno ancora eliminando'):
         lessons.action(ws,{'id':row['id'],'action':'restore'})
     lessons.trash_completed(ws,row['id'],files)
     lessons.action(ws,{'id':row['id'],'action':'restore'})

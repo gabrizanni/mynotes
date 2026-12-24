@@ -42,7 +42,7 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   BACKUP_GONE: "That saved copy isn't there any more, or it's damaged. The Word is as it was.",
 
   // Recordings and transcription.
-  AUDIO_UNAVAILABLE: (name) => `${name ? `The recording “${name}”` : "The recording"} can't be found. Put it back where it was, or choose it again.`,
+  AUDIO_UNAVAILABLE: (name) => `${name ? `The recording “${name}”` : "The recording"} can't be used now: it may still be saving, or its file may have moved. Check it, then try again.`,
   AUDIO_DAMAGED: "The audio file is incomplete or damaged: copy it again from the recorder or the phone.",
   AUDIO_NOT_CONVERTED: "MyNotes can't read this audio file. Try again; if it happens again, export it as M4A or MP3.",
   AUDIO_CHANGED: "The audio file changed during the transcription. If you were copying it, wait for it to finish, then try again.",
