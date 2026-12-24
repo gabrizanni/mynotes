@@ -171,7 +171,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
                    resume: str | None = None, regenerate: bool = False,
                    progress: Progress | None = None, engines=None, provider_adapter=None) -> tuple[int, dict[str, Any]]:
     """Run the four stages for one lesson; returns (exit code, result)."""
-    from .cli import _notes_preparation
+    from .notes_sources import prepare, request
     from .workflow import WorkflowError, parse_lecture_id
     emit = progress or (lambda *_: None)
     lecture = lecture_id.upper()
@@ -189,7 +189,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         result["transcription"] = imported
         if code:
             return code, {**result, "status": imported["status"], "stage": "PREPARING", "message": imported["message"]}
-        pending = _notes_preparation(workspace, [lecture])
+        pending, _ = prepare(workspace, [lecture])
         if pending:
             return 2, {**result, "status": "NEEDS_TRANSCRIPT", "stage": "PREPARING",
                        "lessons_needing_preparation": pending, "asr_started": False}
@@ -201,7 +201,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         audio, taken = _given_audio(workspace, course, number, given, regenerate)
         if taken and not regenerate:
             return 2, {**result, "status": "FAILED", "stage": "CHECKING", "transcription": {**taken, "status": "FAILED"}, "message": taken["message"]}
-    pending = [] if audio is not None else _notes_preparation(workspace, [lecture])
+    pending, scope = ([], None) if audio is not None else request(workspace, course, [number], instructions=instructions, regenerate=regenerate, resume=resume)
     transcribed = audio is not None or (pending and all(item["reason"] in TRANSCRIPT_REASONS for item in pending))
     if transcribed:
         code, transcription = _transcribe(workspace, lecture, audio, emit, engines)
@@ -217,7 +217,7 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
             else:
                 import_transcript(workspace, workspace.runs_dir / lecture / "asr/transcript.txt", course=course, lesson=number,
                                   replace=True, name=given.with_suffix(".txt").name)
-        pending = _notes_preparation(workspace, [lecture])
+        pending, _ = prepare(workspace, [lecture])
     else:
         result["transcription"] = {"status": "REUSED"} if not pending else {"status": "NOT_STARTED"}
         emit("PREPARING", {"lecture_id": lecture, "transcript": "existing" if not pending else "unavailable"})
@@ -226,14 +226,14 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
                    "asr_started": bool(transcribed)}
     return _write_notes(workspace, course, number, result, provider=provider, quality=quality,
                         instructions=instructions, resume=resume, regenerate=regenerate, emit=emit,
-                            provider_adapter=provider_adapter)
+                        provider_adapter=provider_adapter, scope=scope)
 
 
 def _write_notes(workspace: Workspace, course: str, number: int, result: dict[str, Any], *, provider, quality,
-                 instructions, resume, regenerate, emit: Progress, provider_adapter) -> tuple[int, dict[str, Any]]:
+                 instructions, resume, regenerate, emit: Progress, provider_adapter, scope=None) -> tuple[int, dict[str, Any]]:
     from .notes_run import run_notes
     notes = run_notes(workspace, course, [number], provider=provider, quality=quality, instructions=instructions,
-                      resume=resume, regenerate=regenerate, progress=emit,
+                      resume=resume, regenerate=regenerate, progress=emit, **({"scope": scope} if scope else {}),
                       **({"provider_adapter": provider_adapter} if provider_adapter is not None else {}))
     result.update(status=notes["status"], notes=notes, provider_invoked=notes.get("provider_invoked"))
     return (0 if notes["status"] in NOTES_DONE else 2), result

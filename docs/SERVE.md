@@ -282,8 +282,17 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 | `requested_lectures` | The lessons that were asked |
 | `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
 | `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
-| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason, files?}]`, `reason` in plain Italian. `files`, with `sources_changed`: `[{path, name, change}]`, `change` is `new`, `changed` or `gone`. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
 | `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+
+**One rule for plan and run.** A lesson that is asked for is written again when its
+own files are not those of its notes: a new or changed slide file, a corrected or
+replaced transcript, the pages about this lesson in the notebook. The plan says it
+first, in `rewritten` with the names, so the app can show the cost. These do not
+count: a file that was renamed or moved, a file that was only deleted (its text was
+already read), the pages of the notebook about other lessons, the course programme.
+A lesson that is not asked for is never written again. `regenerate` reads every file
+of today, whatever changed.
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
 without the lessons of `saved_work`: none left means that running it is free.
@@ -502,7 +511,7 @@ never picks one in silence: the lesson has `revision_required: true` in
 ## What `notes.plan` says about lessons not read yet
 
 `NEEDS_PREPARATION` does not mean that something is missing: a run reads the
-sources by itself. Each row of `lessons_needing_preparation` has:
+sources by itself. A lesson of `already_in_word` is never here. Each row of `lessons_needing_preparation` has:
 
 | Field | Meaning |
 | --- | --- |

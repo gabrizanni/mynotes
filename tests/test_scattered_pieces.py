@@ -380,6 +380,100 @@ def test_the_plan_names_the_slides_it_would_read(student, transcript):
         assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
 
 
+# --- What changed since the notes: the plan says what the run does ------------------------------------
+
+def slides(name='Lezione 3.pptx', word='SLIDEONE'):
+    return lambda student, course: student.slides(name, word, student.folder(course, 'materials'))
+
+
+def notebook(*pages):
+    return lambda student, course: (student.folder(course, 'personal_notes') / 'Quaderno.txt').write_text(
+        ''.join(f'Lezione {number}\nPensieri sulla scorta {word}\n' for number, word in pages))
+
+
+def renamed(student, course):
+    next(student.folder(course, 'materials').glob('*.pptx')).rename(student.folder(course, 'materials') / 'L03 lucidi.pptx')
+
+
+def deleted(student, course):
+    next(student.folder(course, 'materials').glob('*.pptx')).unlink()
+
+
+def replaced(student, course):
+    deleted(student, course)
+    slides('Lezione 3 nuova.pptx', 'SLIDETWO')(student, course)
+
+
+def corrected(student, course):
+    copy = next(Path(row['path']) for row in student.library()['transcripts'] if row['lecture_id'] == f'{course}-L03')
+    copy.write_text(copy.read_text() + ' TEXTNEW')
+
+
+def nothing(student, course):
+    pass
+
+
+SINCE = {
+    # case: (what the lesson had, what happened after its notes, files that make it be written again)
+    'nothing': (slides(), nothing, {}),
+    'slides added': (nothing, slides(), {'Lezione 3.pptx': 'new'}),
+    'slides of another lesson added': (nothing, slides('Lezione 8.pptx'), {}),
+    'slides changed': (slides(), slides(word='SLIDETWO'), {'Lezione 3.pptx': 'changed'}),
+    'slides renamed': (slides(), renamed, {}),
+    'slides deleted': (slides(), deleted, {}),
+    'slides replaced by others': (slides(), replaced, {'Lezione 3 nuova.pptx': 'new', 'Lezione 3.pptx': 'gone'}),
+    'notebook: a page for another lesson': (notebook((3, 'NOTEONE')), notebook((3, 'NOTEONE'), (4, 'NOTETWO')), {}),
+    'notebook: the page of this lesson': (notebook((3, 'NOTEONE')), notebook((3, 'NOTETWO')), {'Quaderno.txt': 'changed'}),
+    'notebook added': (nothing, notebook((3, 'NOTEONE')), {'Quaderno.txt': 'new'}),
+    'transcript corrected': (nothing, corrected, {'Testo.txt': 'changed'}),
+}
+
+
+@pytest.mark.parametrize('had,then,files', SINCE.values(), ids=SINCE)
+def test_the_plan_says_what_the_run_does_with_a_lesson_that_has_notes(student, had, then, files):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    had(student, course)
+    student.notes(course, 3)
+    then(student, course)
+    request = dict(course=course, lessons='3')
+    for step in ('plan', 'run', 'plan again', 'run again'):
+        paid = len(student.writer.requests)
+        reply = student.call('notes.plan' if 'plan' in step else 'notes.run', **request)
+        again = files if 'again' not in step else {}
+        assert reply.code == 0 and reply.status in ('PLANNED', 'NEEDS_PREPARATION', 'COMPLETED_WITH_WARNINGS'), reply.message
+        assert reply.data['already_in_word'] == ([] if again else [f'{course}-L03']), step
+        assert {row['name']: row['change'] for item in reply.data['rewritten'] for row in item['files']} == again, step
+        assert all(plain(item['reason']) and all(f'«{name}»' in item['reason'] for name in again) for item in reply.data['rewritten'])
+        assert len(student.writer.requests) - paid == (step == 'run' and bool(files)), step
+
+
+def test_writing_again_on_request_reads_the_files_of_today(student):
+    course = student.course()
+    student.process(course, 3, transcript=student.text('Testo.txt', 'TEXTONE'))
+    slides()(student, course)
+    assert {'SLIDEONE', 'TEXTONE'} <= set(section(student.notes(course, 3, regenerate=True).word, f'{course}-L03').split())
+
+
+def test_a_lesson_that_was_not_asked_is_never_written_again(student):
+    course = student.course()
+    for number in (3, 4):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{"ONE" if number == 3 else "TWO"}')), course=course, lesson=number)
+    student.notes(course, 3)
+    slides()(student, course)
+    student.notes(course, 4)
+    assert [request.batch_context['lessons'] for request in student.writer.requests] == [[f'{course}-L03'], [f'{course}-L04']]
+
+
+def test_a_correction_to_what_was_heard_in_one_step_is_not_a_second_source(student):
+    course, audio = student.course(), student.audio('Lezione.wav', 4)
+    student.process(course, 3, audio=audio)
+    student.transcribe(student.import_audio(audio, course, 3))
+    assert student.notes(course, 3).data['already_in_word'] == [f'{course}-L03'] and len(student.writer.requests) == 1
+    corrected(student, course)
+    assert 'TEXTNEW' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
 # --- The collection folder changes when there is already work in it -------------------------------
 
 def chosen_again(student):

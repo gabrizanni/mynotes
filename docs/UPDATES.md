@@ -122,6 +122,11 @@ Any pieces, in any order
 - "Use for the notes" now decides the text of the notes even when a lesson has several.
 - A transcript corrected by hand after the notes is the one the next notes use, also when
   it came from a recording.
+- Slides added after the notes are used: ask for that lesson again and MyNotes says which
+  files are new or changed before it writes. They used to be ignored for ever, even when
+  writing from scratch, and the lesson was called ready although nothing had changed.
+- A finished lesson is not written, and paid for, again because a slide file was renamed
+  or deleted, or because the course notebook has a new page about another lesson.
 - The list of sources before writing names the slides even if the transcript is missing.
 - A new course can be told which language is spoken in class (`course add
   --lesson-language`), for the transcription and the notes. If only the language of the
