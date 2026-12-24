@@ -8,15 +8,15 @@ from __future__ import annotations
 import re
 
 LABELS = {
-    'en': {'lesson': 'Lecture', 'overview': 'Lecture overview', 'questions': 'Answers to my questions', 'recap': 'Recap', 'key_points': 'Key takeaways',
+    'en': {'lesson': 'Lecture', 'overview': 'Lecture overview', 'questions': 'Review questions', 'recap': 'Recap', 'key_points': 'Key takeaways',
            'formulas': 'Formulas', 'figure': 'Figure', 'page': 'page', 'course_figure': 'Relevant course visual', 'supplement': 'Supplementary slide material'},
-    'it': {'lesson': 'Lezione', 'overview': 'Argomenti della lezione', 'questions': 'Risposte alle mie domande', 'recap': 'Riepilogo', 'key_points': 'Punti chiave',
+    'it': {'lesson': 'Lezione', 'overview': 'Argomenti della lezione', 'questions': 'Domande di ripasso', 'recap': 'Riepilogo', 'key_points': 'Punti chiave',
            'formulas': 'Formule', 'figure': 'Figura', 'page': 'pagina', 'course_figure': 'Figura del corso', 'supplement': 'Integrazione dalle slide'},
-    'fr': {'lesson': 'Cours', 'overview': 'Plan du cours', 'questions': 'Réponses à mes questions', 'recap': 'Résumé', 'key_points': 'Points clés',
+    'fr': {'lesson': 'Cours', 'overview': 'Plan du cours', 'questions': 'Questions de révision', 'recap': 'Résumé', 'key_points': 'Points clés',
            'formulas': 'Formules', 'figure': 'Figure', 'page': 'page', 'course_figure': 'Figure du cours', 'supplement': 'Complément tiré des diapositives'},
-    'es': {'lesson': 'Clase', 'overview': 'Temas de la clase', 'questions': 'Respuestas a mis preguntas', 'recap': 'Resumen', 'key_points': 'Puntos clave',
+    'es': {'lesson': 'Clase', 'overview': 'Temas de la clase', 'questions': 'Preguntas de repaso', 'recap': 'Resumen', 'key_points': 'Puntos clave',
            'formulas': 'Fórmulas', 'figure': 'Figura', 'page': 'página', 'course_figure': 'Figura del curso', 'supplement': 'Material complementario de las diapositivas'},
-    'de': {'lesson': 'Vorlesung', 'overview': 'Themen der Vorlesung', 'questions': 'Antworten auf meine Fragen', 'recap': 'Zusammenfassung', 'key_points': 'Kernpunkte',
+    'de': {'lesson': 'Vorlesung', 'overview': 'Themen der Vorlesung', 'questions': 'Wiederholungsfragen', 'recap': 'Zusammenfassung', 'key_points': 'Kernpunkte',
            'formulas': 'Formeln', 'figure': 'Abbildung', 'page': 'Seite', 'course_figure': 'Abbildung aus dem Kurs', 'supplement': 'Ergänzung aus den Folien'},
 }
 # A recap can be asked for in Italian or English, whatever the notes are in: its title then says so.

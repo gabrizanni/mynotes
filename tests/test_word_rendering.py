@@ -9,7 +9,9 @@ import pytest
 from docx import Document
 from docx.enum.section import WD_SECTION_START
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml.ns import qn
 from docx.shared import Cm
+from docx.text.paragraph import Paragraph
 
 from mynotes.publication import (
     PublicationError, _append_inline, _append_rows, _append_text, _configure_document,
@@ -306,6 +308,27 @@ def test_native_visual_leaves_clearance_after_a_table(tmp_path):
     picture=next(p for p in document.paragraphs if p._p.xpath('.//w:drawing'))
     assert picture.paragraph_format.space_before.pt==6
     assert picture.paragraph_format.keep_with_next is True
+
+
+def test_the_text_after_a_table_does_not_touch_it():
+    from mynotes.publication import _append_block, _new_document
+    table = {'kind': 'table', 'rows': [['Model', 'Stock'], ['Shop', '0']], 'evidence_ids': []}
+    after = [{'kind': 'paragraph', 'text': 'What follows.'}, {'kind': 'bullets', 'items': ['One', 'Two']}, {'kind': 'formula', 'label': 'Cost', 'expression': 'c=1'},
+             {'kind': 'heading', 'text': 'Next topic', 'level': 4}, {'kind': 'qa', 'question': 'Why?', 'answer': 'Because.'}]
+    document = _new_document({}, {})
+    _append_block(document, {'lecture_id': 'OPS-L01', 'title': 'Stock', 'blocks': [row for block in after for row in (table, block)] + [table]}, {'visuals': []})
+    nodes = [node for node in document._body._element if node.tag != qn('w:sectPr')]
+    first = {}
+    for before, node in zip(nodes, nodes[1:]):
+        if before.tag == qn('w:tbl'):
+            paragraph = Paragraph(node, document._body)
+            first[paragraph.text] = paragraph.paragraph_format.space_before or paragraph.style.paragraph_format.space_before
+    assert len(first) == len(after) + 1
+    end = first.pop('MYNOTES END OPS-L01')  # The hidden mark of the lesson takes no room.
+    assert not end and all(space and space.pt >= 8 for space in first.values()), first
+    assert sum(node.tag == qn('w:tbl') for node in nodes) == 6
+    # Only what follows a table: the rest keeps the spacing of its style.
+    assert next(p for p in document.paragraphs if p.text == 'Two').paragraph_format.space_before is None
 
 
 def test_imported_numbering_is_schema_ordered_and_new_overviews_are_independent():
