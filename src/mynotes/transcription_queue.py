@@ -45,7 +45,10 @@ def _database(workspace, *, readonly):
     path = root(workspace) / "queue.sqlite3"
     if readonly:
         conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
-    else:
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='recording_aliases'").fetchone():
+            conn.close()  # The last table is not there: another process is making this file now, or it was emptied.
+            readonly = False
+    if not readonly:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         conn = sqlite3.connect(path, timeout=10)
         os.chmod(path, 0o600)
