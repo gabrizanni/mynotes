@@ -15,6 +15,7 @@ from mynotes.workflow import _generation_lock
 from student_helpers import Student, section
 from test_queue_to_the_end import Worker, coda, jobs, lesson  # noqa: F401  (coda is a fixture)
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
+from test_transcription_reliability import Fake, setup as course_folder  # noqa: F401  (a fixture)
 
 
 def copies(ws):
@@ -239,3 +240,15 @@ def test_an_hour(setup, capsys):
     assert transcribe(ws, queue.library(ws)[0]['id'])['status'] == 'COMPLETED'
     left = sum(path.stat().st_size for path in ws.root.rglob('*') if path.is_file())
     assert size > 115_000_000 and left < 1_000_000
+
+
+def test_a_lesson_transcribed_from_the_folder_of_its_course(course_folder, monkeypatch):
+    """Its audio was never in the collection of recordings: the path written in the transcript is the one to trust."""
+    ws, course, source = course_folder
+    with monkeypatch.context() as earlier:
+        earlier.setattr(asr, 'spare_audio', lambda *_, **__: [])
+        asr.transcribe_audio(ws, 'DEMO-L01', course, source, engines={'fake': Fake()})
+    content = source.read_bytes()
+    assert len(copies(ws)) == 2 and library.drop_copies(ws) and not copies(ws) and source.read_bytes() == content
+    voice = Fake()
+    assert asr.transcribe_audio(ws, 'DEMO-L01', course, source, engines={'fake': voice})['cache_reused'] and voice.calls == 0
