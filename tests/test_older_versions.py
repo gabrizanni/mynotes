@@ -175,3 +175,25 @@ def test_a_text_that_041_kept_to_itself_asks_nothing_about_finished_notes(tmp_pa
     assert len(row['transcript_ids']) == 2 and row['revision_required'] is not noted  # Before paying, the student says which one.
     if noted:
         assert row['notes_outdated'] is None and student.call('notes.plan', course=course, lessons='1').data['requests'] == 0
+
+
+def test_a_transcript_kept_beside_the_slides_is_never_a_slide_of_another_lesson(tmp_path, monkeypatch):
+    """Lesson 2 became lesson 1: its slides keep «L02», and so does the transcript of the lesson 2 of today, that is another one."""
+    student = Student(tmp_path, monkeypatch)
+    course = student.course()
+    materials = student.folder(course, 'materials')
+    student.call('library.importTranscript', path=str(student.text('Prima.txt', 'TEXTONE')), course=course, lesson=2)
+    deck('La scorta copre il ritardo', name='L02.pptx')(materials)
+    assert not student.edit_lesson(student.lesson(course, 2)['id'], number=1).error
+    student.notes(course, 1)
+    student.call('library.importTranscript', path=str(student.text('Seconda.txt', 'TEXTTWO')), course=course, lesson=2)
+    text = next(row for row in student.call('library.transcripts').data['transcripts'] if row['lecture_id'] == f'{course}-L02')
+    shutil.copy2(text['path'], materials / f'{course}_L02.txt')
+    student.text('L02 esercizi.txt', 'ESERCIZI', materials)
+    Server._tidy(SimpleNamespace(workspace=str(student.workspace.root)))
+    assert [row['name'] for row in student.lesson(course, 1)['notes_outdated']['files']] == ['L02 esercizi.txt']  # A text of the student is a file like the others.
+    student.notes(course, 1, regenerate=True)
+    student.notes(course, 2)
+    read = {number: [(Path(row['path']).name, row['role']) for row in json.loads((student.workspace.runs_dir / f'{course}-L0{number}/source_pack.json').read_text())['sources']]
+            for number in (1, 2)}
+    assert ('L02.pptx', 'lecture_material') in read[1] and not any(name == f'{course}_L02.txt' and role == 'lecture_material' for rows in read.values() for name, role in rows)

@@ -40,10 +40,10 @@ def _recording_transcript(workspace, lecture):
 def discovered(workspace, lecture, configuration=None, absent=None):
     """(materials, notebook) that the course folders have now for this lesson."""
     from .lesson_registry import source_number
-    from .sourcepack import course_for, discover_materials
+    from .sourcepack import course_for, slides_of
     from .workflow import parse_lecture_id
     code, number = parse_lecture_id(lecture)
-    return discover_materials(course_for(configuration or workspace.configuration_store().load(), code), source_number(workspace, code, number), absent)
+    return slides_of(workspace, course_for(configuration or workspace.configuration_store().load(), code), source_number(workspace, code, number), absent)
 
 
 def _same_notes(workspace, path, lecture, prior):

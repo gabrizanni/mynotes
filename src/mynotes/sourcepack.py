@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import filecmp
 import json
 import math
 import os
@@ -137,6 +138,24 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
     syllabus = Path(syllabus_value) if syllabus_value and Path(syllabus_value).is_file() else None
     unique = list(dict.fromkeys([*materials, *([syllabus] if syllabus else [])]))
     return unique, personal_notes
+
+
+def slides_of(workspace: Workspace, course: dict[str, Any], lesson_number: int, absent: list[Path] | None = None) -> tuple[list[Path], Path | None]:
+    """`discover_materials`, without the transcripts of MyNotes that also lie among the slides.
+
+    They are what was said in a lesson, and often in another one: they carry the number of today, the slides that of before a renumbering.
+    """
+    from .recording_library import folder
+    materials, notes = discover_materials(course, lesson_number, absent)
+    if str(lesson_number) in course.get("lesson_sources", {}) or not any(path.suffix.casefold() == ".txt" for path in materials):
+        return materials, notes  # The files that the student chose for this lesson stay as they are.
+    said = [path for path in (folder(workspace) / "Trascrizioni").rglob("*.txt") if path.is_file()]
+    def copied(path: Path) -> bool:
+        try:
+            return any(filecmp.cmp(path, one, shallow=False) for one in said)  # Opens only files of the same size, once.
+        except OSError:
+            return False
+    return [path for path in materials if path.suffix.casefold() != ".txt" or not copied(path)], notes
 
 
 def unread_materials(course: dict[str, Any], lesson_number: int) -> list[Path]:
@@ -349,7 +368,7 @@ def _build_source_pack_locked(
 
     material_paths = list(dict.fromkeys(Path(path) for path in materials))
     if not material_paths and personal_notes is None:
-        material_paths, discovered_notes = discover_materials(course, material_number, absent=[])
+        material_paths, discovered_notes = slides_of(workspace, course, material_number, absent=[])
         personal_notes = discovered_notes
     if personal_notes is None:
         pinned = course.get('files', {}).get('personal_notes')
