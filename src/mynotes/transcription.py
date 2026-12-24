@@ -108,7 +108,8 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                     "cache_reused": manifest["cache_reused"], "attempt_id": manifest.get("attempt_id"),
                     "transcript_json": str(directory / "transcript.json"),
                     "transcript_text": str(directory / "transcript.txt"),
-                    "segments": len(manifest["segments"]), "audio_duration_seconds": manifest.get("audio_duration_seconds")}
+                    "segments": len(manifest["segments"]), "audio_duration_seconds": manifest.get("audio_duration_seconds"),
+                    **({"language_check": manifest["language_check"]} if "language_check" in manifest else {})}
     except WorkflowError as error:
         raise ASRBusyError(f"BUSY: {said(error)}", transcription_status(workspace, lecture_id)) from error
     except BaseException as error:
@@ -122,7 +123,7 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
 
 def _recording_result(item, manifest, path, *, reused=False):
     return {"recording_id": item["id"], "lecture_id": item.get("lecture_id"),
-            **{k: manifest[k] for k in ('current_audio_path', 'export_text', 'archive_status', 'archive_error') if k in manifest},
+            **{k: manifest[k] for k in ('current_audio_path', 'export_text', 'archive_status', 'archive_error', 'language_check') if k in manifest},
             "status": manifest["status"], "cache_reused": reused or manifest.get("cache_reused", False),
             "attempt_id": manifest.get("attempt_id"), "transcript_json": str(path),
             "transcript_text": str(path.with_suffix(".txt")), "segments": len(manifest["segments"]),

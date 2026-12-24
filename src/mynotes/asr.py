@@ -462,6 +462,20 @@ class ArgmaxEngine:
                 pass
         return EngineResult(self.name, model, _tool_version(self.executable), segments, self.timestamp_mode, language=detected)
 
+    def recognize(self, clips: list[Path], output_dir: Path, *, model: str) -> list[tuple[str | None, str]]:
+        """(language, words) of each short clip. One process for all: loading the model takes longer than listening."""
+        with _model_read_lease(self.model_dir, self.tokenizer_dir, model) as local_model:
+            _progress("primary_pass", engine_running=False)
+            _run([self.executable, "transcribe", *(part for clip in clips for part in ("--audio-path", str(clip))),
+                  "--report", "--report-path", str(output_dir), "--download-model-path", str(self.model_dir),
+                  "--download-tokenizer-path", str(self.tokenizer_dir), "--concurrent-worker-count", "1", "--model-path", str(local_model)])
+        heard = []
+        for clip in clips:
+            report = output_dir / f"{clip.stem}.json"  # Not there for a clip without words.
+            payload = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else {}
+            heard.append((payload.get("language"), " ".join(segment["text"] for segment in parse_asr_payload(payload))))
+        return heard
+
 
 class FluidAudioEngine:
     name = "fluidaudio"
@@ -836,6 +850,17 @@ class WhisperCppEngine:
         return EngineResult(self.name, model, version, spoken,
                             timestamp_mode=self.timestamp_mode, language=detected)
 
+    def recognize(self, clips: list[Path], output_dir: Path, *, model: str) -> list[tuple[str | None, str]]:
+        """(language, words) of each short clip."""
+        heard = []
+        for clip in clips:
+            try:
+                result = self.transcribe(clip, output_dir / clip.stem, model=model, language="auto", vocabulary=[], prompt="")
+                heard.append((result.language, " ".join(segment["text"] for segment in result.segments)))
+            except ASRError:  # No words in it.
+                heard.append((None, ""))
+        return heard
+
 
 def default_engines(workspace: Workspace, settings: dict[str, Any]) -> dict[str, SpeechEngine]:
     from .onboarding import managed_tools, managed_tool
@@ -986,6 +1011,11 @@ def _transcribe_audio_locked(
                 compatible = any(cached.get('cache_key') == cache_identity(workspace, previous, audio,
                     engines=old_registry, legacy_policy=True, legacy_timing=timing)[2]
                     for previous, old_registry in candidates for timing in (False, True))
+            # The student corrected the language of the course, as proposed: this text is already in that one.
+            check = cached.get("language_check") or {}
+            if not compatible and not issues and check.get("used") == cached.get("language") == settings["language"].split("-")[0]:
+                before = {**course, "transcription": {**settings, "language": check["configured"]}}
+                compatible = cached.get("cache_key") == cache_identity(workspace, before, audio, engines=registry)[2]
             if compatible and not issues and cached.get("status") == "COMPLETED":
                 cached["cache_reused"] = True
                 update("completed", status="COMPLETED", cache_reused=True, transcript_json=str(manifest_path))
@@ -1045,6 +1075,18 @@ def _transcribe_audio_locked(
             recover_from = None
             force = True
             pass_root = run_dir / "fresh-pass-cache"
+    from . import spoken_language
+    if recovered_primary is not None:
+        language_check = spoken_language.listened(recover_from["directory"])
+        if language_check:
+            atomic_json_write(run_dir / spoken_language.LISTENED, language_check)
+    else:
+        language_check = spoken_language.listen(registry[primary_name], normalized_audio, run_dir,
+            model=settings["primary_model"], configured=settings["language"], duration=duration)
+    if language_check and language_check["used"] != settings["language"]:
+        # The key stays that of what the student asked for: only the passes kept for a retry are apart.
+        settings = {**settings, "language": language_check["used"]}
+        pass_root = pass_root / settings["language"]
     if recovered_primary is not None:
         primary = recovered_primary
         atomic_json_write(run_dir/'primary-result.json', {'engine': primary.engine, 'model': primary.model,
@@ -1108,7 +1150,7 @@ def _transcribe_audio_locked(
         "schema_version": 2, "status": "COMPLETED", "audio_duration_seconds": duration, "attempt_id": run_dir.name, "lecture_id": lecture_id, "audio_path": str(audio), "audio_sha256": audio_hash,
         "normalized_audio_path": str(normalized_audio), "normalized_audio_sha256": file_sha256(normalized_audio),
         "settings_hash": settings_hash, "cache_key": cache_key, "cache_reused": False,
-        "language": settings["language"], "accent_hint": settings.get("accent", ""),
+        "language": settings["language"], **({"language_check": language_check} if language_check else {}), "accent_hint": settings.get("accent", ""),
         "timestamp_mode": primary.timestamp_mode or ("word" if any(x.get("words") for x in primary.segments) else "segment"),
         "passes": [{"engine": item.engine, "model": item.model, "version": item.version, **({"timestamp_mode": item.timestamp_mode} if item.timestamp_mode else {})} for item in passes],
         "diarization": diarization, "segments": merged,
@@ -1152,6 +1194,7 @@ class ASRReviewError(ASRError):
 
 def save_primary_text(workspace, lecture_id, course, audio, attempt, error, *, engines=None):
     """A bound primary result is a finished text even if later checks fail."""
+    from .spoken_language import listened
     try:
         binding = json.loads((attempt / 'primary-binding.json').read_text())
         raw = json.loads((attempt / 'primary-result.json').read_text())
@@ -1184,7 +1227,7 @@ def save_primary_text(workspace, lecture_id, course, audio, attempt, error, *, e
                     'audio_duration_seconds': duration, 'normalized_audio_path': str(normalized),
                     'normalized_audio_sha256': binding['normalized_audio_sha256'],
                     'settings_hash': signature, 'cache_key': key, 'cache_reused': False,
-                    'language': raw.get('language') or course['transcription']['language'],
+                    'language': raw.get('language') or course['transcription']['language'], **({'language_check': check} if (check := listened(attempt)) else {}),
                     'timestamp_quality': 'mixed' if untimed else 'indicative',
                     'completion_policy': 'text_saved', 'human_verified': False,
                     'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': 'La trascrizione è salvata, ma il controllo dei passaggi dubbi non è finito: rileggili prima di usarla.', 'detail': str(error)}],
@@ -1288,6 +1331,8 @@ def write_transcript_text(path: Path, manifest: dict) -> None:
     with NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
         if manifest.get('timestamp_quality') == 'indicative':
             handle.write('Timestamp indicativi. Trascrizione automatica.\n')
+        if (manifest.get('language_check') or {}).get('message'):
+            handle.write(manifest['language_check']['message'] + '\n')
         if manifest.get('quality_summary'):
             handle.write(manifest['quality_summary'] + '\nI passaggi incerti sono indicati con [passaggio incerto].\n')
         for segment in manifest["segments"]:

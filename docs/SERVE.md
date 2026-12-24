@@ -586,6 +586,24 @@ chooses) or `TRANSCRIPT_INVALID` (the saved result is spoiled: transcribe again)
 A recording that cannot be used yet has a row in `blocking_reasons`. `AUDIO_NOT_FINAL`
 means wait; `AUDIO_EMPTY` means that the file has no content and waiting is useless.
 
+## A lecture in another language
+
+The recognizer writes the language it is told, and invents words when the lecture is in another one. Before it transcribes a
+recording of five minutes or more, unless the language is `auto`, the engine listens to five samples of 20 seconds, one in each fifth of
+the recording (6 to 13 seconds in all on a Mac with Apple silicon). Only if the samples agree, and their words confirm it, the lecture is transcribed in
+the language it is in. In doubt, in a lesson in two languages, or if the check fails, the language of the course stays.
+
+`language_check` is in `transcript.json` and in the result of `transcription.run`, when the check was made:
+
+| Field | Value |
+| --- | --- |
+| `configured` | The language of the course, or the one chosen for that recording |
+| `used` | The language of the transcription, the same as `language` in `transcript.json` |
+| `message` | Only when the two are different: plain Italian, ready to show. It proposes to correct the course, that nobody else changes. It is also one of the first lines of the transcript text |
+| `samples`, `seconds` | `[{at_seconds, language, words}]`, where it listened and what it heard, and how long it took |
+
+A lesson transcribed before is not transcribed again for this, nor is one whose course is then corrected as proposed.
+
 ## A calendar that cannot be read
 
 `capture.connect` that is refused ends `FAILED` with `result.data`: `{status: "FAILED", code, message,
