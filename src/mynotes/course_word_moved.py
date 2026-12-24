@@ -7,21 +7,39 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+from zipfile import BadZipFile
+
+from docx import Document
+from docx.oxml.ns import qn
+from lxml.etree import LxmlError
 
 from . import publication as pub
+from .configuration import ConfigurationError
 from .course_restore import _copies, _rows, can_restore
-from .note_files import handout_path, missing_place, opens_as_word
+from .note_files import handout_path, missing_place
 from .utils import atomic_json_write, file_sha256, read_state
 
 
-def _courses_in(path):
+def _courses_in(path, *, chosen=False):
     """The codes of the courses with lessons in this Word."""
-    from docx import Document
     try:
-        body = Document(path)._body._element if opens_as_word(path) else ()
-        return {code for node in body for code in re.findall(r'MYNOTES START ([A-Z0-9]+)-L', ''.join(node.itertext()))}
-    except (OSError, ValueError, KeyError):
+        root = Document(path).element
+        body = root.find(qn('w:body'))
+        if root.tag != qn('w:document') or body is None:
+            raise ValueError('Missing Word document body')
+    except (OSError, ValueError, KeyError, BadZipFile, LxmlError, RuntimeError) as error:
+        if chosen:
+            raise ConfigurationError(
+                f'«{path.name}» non si apre come Word: forse è protetto da una password o non è completo. Scegline un altro.'
+            ) from error
         return set()
+    courses = set()
+    for node in body:
+        text = pub._plain(node)
+        courses.update(re.findall(r'MYNOTES START ([A-Z0-9]+)-L\d', text))
+        if (legacy := pub._LEGACY_LESSON_MARK.fullmatch(text)) and legacy[2] == 'START':
+            courses.add(legacy[3])
+    return courses
 
 
 def _belongs_to(path, code):
@@ -59,8 +77,9 @@ def owner(workspace, courses, code, root, words):
 
 def word_of_another(workspace, courses, code, chosen):
     """The other course whose lessons go in this file. Two courses in one Word could not be undone one at a time."""
-    inside = _courses_in(chosen)
-    return next((other for other in courses if other['code'] != code and (
+    # Lessons of a course that is not in MyNotes are no obstacle: the same course can have had another code.
+    inside = _courses_in(chosen, chosen=True)
+    return next((other['name'] for other in courses if other['code'] != code and (
         other['code'] in inside or handout_path(other, workspace).resolve() == chosen)), None)
 
 

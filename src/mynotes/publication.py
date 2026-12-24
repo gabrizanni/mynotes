@@ -422,6 +422,9 @@ def _marker(document: Document, value: str, *, page_break_before: bool = False) 
 
 
 _plain = etree.XPath("string()", smart_strings=False)
+_LEGACY_LESSON_MARK = re.compile(
+    r'\[([A-Z][A-Z0-9-]*)-(START|END) course=([A-Z0-9]+) lecture=([A-Z0-9]+-L\d+) revision=([^ ]+) created=([^\]]+)\]'
+)
 
 
 def _marker_text(plain: str, item: Any) -> str:
@@ -443,12 +446,11 @@ def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     # a writable lesson boundary. Never infer sections from headings alone.
     legacy = []
     code = lecture_id.rsplit('-L', 1)[0]
-    pattern = re.compile(r'\[([A-Z][A-Z0-9-]*)-(START|END) course=([A-Z0-9]+) lecture=([A-Z0-9]+-L\d+) revision=([^ ]+) created=([^\]]+)\]')
     for index, item in enumerate(children):
         if item.tag != qn('w:p') or '[' not in plain[index]:
             continue
         text = ''.join(item.xpath('.//w:t/text()'))
-        match = pattern.fullmatch(text)
+        match = _LEGACY_LESSON_MARK.fullmatch(text)
         if not match or match[3] != code or match[4] != lecture_id:
             continue
         runs = item.findall('.//' + qn('w:r'))
@@ -491,7 +493,10 @@ def _append_visual(document: Document, visual: dict[str, Any], decision: dict[st
 
 def _usable_width(document: Document) -> int:
     """What fits in every section: a lesson is written at the end and then moved to its place."""
-    return min(int(section.page_width - section.left_margin - section.right_margin) for section in document.sections)
+    gutter_at_top = document.settings.element.find(qn("w:gutterAtTop"))
+    vertical = gutter_at_top is not None and gutter_at_top.get(qn("w:val")) not in {"0", "false", "off"}
+    return min(section.page_width - section.left_margin - section.right_margin
+               - (0 if vertical else section.gutter or 0) for section in document.sections)
 
 
 def _append_rows(document: Document, rows: list[list[str]]) -> None:
@@ -513,12 +518,13 @@ def _append_rows(document: Document, rows: list[list[str]]) -> None:
     if available <= 0:
         raise PublicationError("Word section has no usable width for a table")
     table.autofit = False
-    column_width = available // width
+    available_twips = available // 635
+    column_width = (available_twips // width) * 635
     for column in table.columns:
         column.width = column_width
     table_width = table._tbl.tblPr.find(qn("w:tblW"))
     table_width.set(qn("w:type"), "dxa")
-    table_width.set(qn("w:w"), str(round(available / 635)))
+    table_width.set(qn("w:w"), str(available_twips))
     repeat_header = OxmlElement("w:tblHeader")
     table.rows[0]._tr.get_or_add_trPr().append(repeat_header)
     for row_index, row in enumerate(rows):
@@ -807,7 +813,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
             line = first.strip()
         if line.startswith(("- ", "* ")):
             paragraph = document.add_paragraph(style="MyNotes List Bullet")
-            paragraph._p.get_or_add_pPr().append(deepcopy(document.styles["List Bullet"]._element.pPr.numPr))
+            paragraph._p.get_or_add_pPr().append(deepcopy(_list_properties(document, "List Bullet")))
             line = line[2:]
         else:
             paragraph = document.add_paragraph(style="MyNotes Body")
@@ -829,10 +835,17 @@ def _heading(document: Document, text: str, level: int) -> None:
     _append_inline(document.add_paragraph(style=f"Heading {level - 1}"), text)
 
 
+def _list_properties(document: Document, name: str) -> Any:
+    generated = document.styles[f"MyNotes {name}"].element.pPr
+    if generated is not None and generated.numPr is not None:
+        return generated.numPr
+    return document.styles[name].element.pPr.numPr
+
+
 def _new_numbered_list(document: Document) -> int:
     """Give each lecture overview its own Word numbering sequence."""
     numbering = document.part.numbering_part.element
-    style_num = document.styles["List Number"]._element.pPr.numPr.numId.val
+    style_num = _list_properties(document, "List Number").numId.val
     existing = [item for item in numbering if item.tag == qn("w:num")]
     source = next((item for item in existing if int(item.get(qn("w:numId"))) == style_num), None)
     if source is None:
@@ -1070,7 +1083,7 @@ def _numbering(document: Document) -> Any:
     return document.part.numbering_part.element
 
 
-def _ensure_template_styles(document: Document) -> None:
+def _ensure_template_styles(document: Document, preserve: set[str]) -> None:
     """Import absent base styles/numbering into a candidate, never its original.
 
     Existing cumulative documents may come from older/localized Word exports
@@ -1119,9 +1132,23 @@ def _ensure_template_styles(document: Document) -> None:
         abstract = next((n.find(qn('w:abstractNumId')).get(qn('w:val')) for n in numbering if n.tag==qn('w:num') and n.get(qn('w:numId'))==num_id), None)
         return any(a.find(qn('w:lvl')+'/'+qn('w:lvlText')) is not None for a in numbering if a.tag==qn('w:abstractNum') and a.get(qn('w:abstractNumId'))==abstract)
     for name in ('List Number','List Bullet'):
-        style=document.styles[name];ppr=style.element.get_or_add_pPr();numpr=ppr.find(qn('w:numPr'))
+        style = document.styles[name]
+        ppr = style.element.pPr
+        numpr = ppr.numPr if ppr is not None else None
         identifier=numpr.find(qn('w:numId')) if numpr is not None else None
         if identifier is None or not drawn(identifier.get(qn('w:val'))):
+            if name in preserve:
+                # The student's list can inherit numbering, or intentionally
+                # have none. Give the generated list its own definition.
+                generated = f"MyNotes {name}"
+                if generated not in document.styles:
+                    document.styles.add_style(generated, WD_STYLE_TYPE.PARAGRAPH).base_style = style
+                style = document.styles[generated]
+                ppr = style.element.pPr
+                if ppr is not None and ppr.numPr is not None and ppr.numPr.numId is not None and drawn(str(ppr.numPr.numId.val)):
+                    continue
+                numpr = ppr.numPr if ppr is not None else None
+            ppr = style.element.get_or_add_pPr()
             source=deepcopy(template.styles[name].element.pPr.numPr)
             source.numId.val=int(number(str(source.numId.val)))
             if numpr is not None:ppr.remove(numpr)
@@ -1149,7 +1176,7 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     """Apply the selected study design and native Word heading hierarchy."""
     guest = not set_page_layout and is_students(document)
     theirs = {style.name for style in document.styles} if guest else set()
-    _ensure_template_styles(document)
+    _ensure_template_styles(document, theirs)
     def named_style(name: str, base: str) -> Any:
         if name in document.styles:
             return document.styles[name]
@@ -1184,14 +1211,15 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
         body.font.size = Pt(float(profile.get("body_pt", 11)))
     body.paragraph_format.space_after = Pt(float(profile.get("body_after_pt", 3)))
     body.paragraph_format.line_spacing = float(profile.get("body_line_spacing", 1.15))
-    term = named_character_style("Termine tecnico")
-    set_font_family(term, body_font)
-    term.font.bold = True
-    term.quick_style = True
-    term.hidden = False
-    term.unhide_when_used = True
-    term.priority = 20
-    term.font.color.rgb = _profile_color(str(profile.get("accent_color", "ED7D31")), "ED7D31")
+    if "Termine tecnico" not in theirs:
+        term = named_character_style("Termine tecnico")
+        set_font_family(term, body_font)
+        term.font.bold = True
+        term.quick_style = True
+        term.hidden = False
+        term.unhide_when_used = True
+        term.priority = 20
+        term.font.color.rgb = _profile_color(str(profile.get("accent_color", "ED7D31")), "ED7D31")
     heading_color = _profile_color(str(profile.get("heading_color", "0F4761")), "0F4761")
     for level, point_size in ((2, "lesson_heading_pt"), (3, "section_heading_pt"), (4, "subsection_heading_pt")):
         style = document.styles[f"Heading {level - 1}"]
@@ -1391,7 +1419,7 @@ def _replace_or_append(document: Document, notes: dict[str, Any], pack: dict[str
     body = document._body._element
     before = list(body)
     insertion = boundary[0] if boundary is not None else len(before) - (1 if len(before) and before[-1].tag == qn("w:sectPr") else 0)
-    if boundary is None:
+    if boundary is None and not is_students(document):
         code, number = lecture_id.rsplit('-L', 1)
         for index, item in enumerate(before):
             match = re.search(r'MYNOTES START ' + re.escape(code) + r'-L(\d+)', _marker_text(_plain(item), item))

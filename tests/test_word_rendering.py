@@ -13,7 +13,7 @@ from docx.shared import Cm
 
 from mynotes.publication import (
     PublicationError, _append_inline, _append_rows, _append_text, _configure_document,
-    _docx_structure, _legacy_table_text, build_word_candidate,
+    _docx_structure, _legacy_table_text, _marker, build_word_candidate, is_students,
 )
 from mynotes.utils import atomic_json_write, file_sha256
 from test_publication import fake_render, prepared
@@ -125,7 +125,10 @@ def test_new_candidate_changes_all_section_margins_and_keeps_baseline(tmp_path, 
     baseline = Document()
     baseline.add_paragraph("Historical notes with a literal malformed table | :--- | :--- |")
     baseline.add_section(WD_SECTION_START.NEW_PAGE)
+    _marker(baseline, "MYNOTES START OPS7-L02")
     baseline.add_paragraph("Second historical section")
+    _marker(baseline, "MYNOTES END OPS7-L02")
+    assert not is_students(baseline)
     for section in baseline.sections:
         section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = Cm(2.5)
     baseline.save(target)

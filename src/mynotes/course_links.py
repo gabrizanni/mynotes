@@ -121,7 +121,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
                        notes_file: Path | None = None, handout_file: Path | None = None,
                        publication_mode: str | None = None) -> dict[str, Any]:
     """Pin one notebook and handout; inspect existing source files by metadata only."""
-    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS, opens_as_word
+    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
     code = code.upper()
     if not workspace.is_initialized():
         raise ConfigurationError(no_course(code))
@@ -145,11 +145,8 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         if other := course_word_moved.owner(workspace, settings['courses'], code, root, words):
             raise ConfigurationError(f"COURSE_FOLDER_TAKEN: Questa è la cartella del corso «{other['name']}». Scegli quella di «{course['name']}»: non ho cambiato nulla.")
         chosen = file_path(handout_file, handout=True) if handout_file is not None else None
-        if chosen and chosen.is_file():
-            if not opens_as_word(chosen):
-                raise ConfigurationError(f'«{chosen.name}» non si apre come Word: forse è protetto da una password o non è completo. Scegline un altro.')
-            if other := course_word_moved.word_of_another(workspace, settings['courses'], code, chosen):
-                raise ConfigurationError(f"«{chosen.name}» è già il Word del corso «{other['name']}»: scegline un altro.")
+        if chosen and chosen.is_file() and (other := course_word_moved.word_of_another(workspace, settings['courses'], code, chosen)):
+            raise ConfigurationError(f"«{chosen.name}» è già il Word del corso «{other}»: scegline un altro.")
         final, several, course_word = course_word_moved.look(workspace, course, root, words, chosen)
         if several:
             ambiguity['handout_file'] = [str(item) for item in several]
