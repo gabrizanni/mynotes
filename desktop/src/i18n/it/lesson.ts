@@ -470,6 +470,7 @@ export const lesson: Messages["lesson"] = {
       file_unreadable: (files: string) => `${files} non si apre: è rovinato, vuoto o protetto da password. Gli appunti ne fanno a meno. Sostituiscilo con uno che si apre, poi puoi chiederli di nuovo.`,
       file_unreadable_closed: (files: string) => `Il computer non lascia aprire ${files}: forse è ancora nel cloud o mancano i permessi. Gli appunti ne fanno a meno. Aprilo una volta per controllare, poi puoi chiederli di nuovo.`,
       file_unreadable_old_format: (files: string) => `${files}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti ne fanno a meno. Salvalo come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.`,
+      file_unreadable_other_format: (files: string) => `${files}: MyNotes non apre questo formato. Gli appunti ne fanno a meno. Esportalo in PDF nella stessa cartella, poi puoi chiederli di nuovo.`,
     },
     quoted: (name: string) => `«${name}»`,
     /** Two lessons with the same content, asked for as if they were two. */

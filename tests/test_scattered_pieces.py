@@ -1285,6 +1285,19 @@ def test_a_file_that_does_not_open_never_keeps_a_lesson_from_being_written(stude
     assert [(row['names'], row['why']) for row in done.data['warnings'] if row['code'] == 'file_unreadable'] == [([name], 'old_format' if name.endswith('.ppt') else 'damaged')]
 
 
+def test_slides_in_a_format_that_is_not_read_are_named_unless_there_is_a_copy(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    folder = student.folder(course, 'materials')
+    for name in ('Lezione 3.key', 'Lezione 3 esercizi.odp', 'Lezione 4.key'):
+        (folder / name).write_bytes(b'slides')
+    (folder / 'Lezione 3 esercizi.txt').write_text('SLIDETEXT')
+    done = student.notes(course, 3)
+    said, = reasons(done, 'file_unreadable')
+    assert done.code == 0 and '«Lezione 3.key»' in said and 'odp' not in said and 'Lezione 4' not in said and plain(said)
+    assert [(row['names'], row['why']) for row in done.data['warnings'] if row['code'] == 'file_unreadable'] == [(['Lezione 3.key'], 'other_format')]
+
+
 def test_a_file_that_breaks_after_the_notes_costs_nothing_and_a_good_one_is_used(student):
     course = student.course()
     student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
