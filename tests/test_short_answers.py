@@ -7,7 +7,7 @@ from docx import Document
 from PIL import Image
 import pytest
 
-from mynotes import agy_parts, batch_documents, notes_run, providers, publication
+from mynotes import agy_parts, agy_progressive, batch_documents, notes_run, providers, publication
 from mynotes.evidence_refs import spread
 from mynotes.providers import ProviderResponse, _codex_schema
 from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, instructions, ranges, staged_context
@@ -208,7 +208,7 @@ def test_short_turns_share_a_row_without_losing_words_or_doubts():
     assert named['T060-T061'][3]['speaker'] == 'Professor' and any(row[0].startswith('T081') for row in rows)
 
 
-def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):
+def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path, monkeypatch):
     requests = []
     class Reader:
         def generate(self, request):
@@ -216,7 +216,9 @@ def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):
     notes_run.run_notes(workspace, 'OPS', [1], provider='agy', provider_adapter=Reader())
     request = requests[0]; text = 'A sentence of the lecture. ' * 4000
     next(row for row in request.source_pack['evidence'] if row['id'] == 'T001').update(text=text, content=text)
-    assert all(f"{kind}: {', '.join(fields)}" in instructions(request) for kind, fields in KINDS.items())  # Agy's tool refuses the whole answer otherwise.
+    monkeypatch.setattr(providers, 'provider_executable', lambda *a, **kw: '/bin/agy')
+    assert '--json-schema' not in agy_progressive.command(request, request.response_schema, tmp_path / 'log')
+    assert json.dumps(answer_schema(), separators=(',', ':')) in instructions(request)  # Agy answers in words: nothing else tells it the fields.
     prompt = staged_context(request, tmp_path)
     files = sorted((tmp_path / 'request-inputs').rglob('*.jsonl'))
     assert len(prompt.encode()) < 32000 and all(path.stat().st_size <= 20000 for path in files)

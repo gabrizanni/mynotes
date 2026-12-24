@@ -359,6 +359,27 @@ def test_a_lesson_goes_on_after_a_broken_stream_but_not_after_an_answer_without_
     assert bool(answers)!=stops
 
 
+@pytest.mark.parametrize('pause,stops',[(.2,False),(30,True)])
+def test_one_answer_that_goes_on_too_long_is_stopped_but_a_long_lesson_is_not(tmp_path,pause,stops):
+    import sys,os,time
+    from mynotes.agy_parts import run_session
+    from mynotes.providers import ProviderEndlessError
+    code=f'''import sys,json,time
+sys.stdin.readline()
+say=lambda v:print(json.dumps(v),flush=True)
+for n in range(8):
+    time.sleep({pause})
+    say({{"event":"step_update","step_update":{{"step_index":n,"step_type":"agent_response","state":"DONE"}}}})
+say({{"event":"result","result":{{"status":"SUCCESS"}}}})'''
+    began=time.monotonic();answers=[]
+    def session():
+        return run_session([sys.executable,'-u','-c',code],'test',answers.append,cwd=str(tmp_path),env=dict(os.environ),answer_seconds=1.2)
+    if stops:
+        with pytest.raises(ProviderEndlessError):session()
+    else:session()
+    assert bool(answers)!=stops and time.monotonic()-began<15
+
+
 def install_fake_transport(monkeypatch, calls, invalid=False, transform=None):
     from mynotes import agy_parts
     from mynotes import providers

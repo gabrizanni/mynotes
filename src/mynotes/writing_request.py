@@ -242,10 +242,8 @@ def instructions(request):
     rules = [
         'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: open only the files and images named below, run no program, use no skills, write no second draft.',
         ('Open every source file and every preview sheet together, in one step; then, together, every slide image you need. '
-         'Finish by calling the finish tool with the JSON object. Do not write the answer anywhere else first. '
-         # Hydrogen (Medium) guesses these names (type, headers, a formula without label): the tool refuses the whole answer, and each new one is paid.
-         'The tool refuses the whole answer if a block lacks its kind (the name of the field is kind, never type) or a field of that kind: '
-         + '; '.join(f"{kind}: {', '.join(fields)}" for kind, fields in KINDS.items()) + '. rows is a list of lists of text, the header first.'
+         'Then write your reply: one JSON object that matches this schema, from its first { to its last }, with no other words and no code fence. '
+         'In JSON every backslash of LaTeX is written twice, and a quote inside a text is \\". SCHEMA: ' + json.dumps(answer_schema(), separators=(',', ':'))
          if request.requested.provider == 'agy'
          else 'Return one JSON object that matches the schema.'),
         '',

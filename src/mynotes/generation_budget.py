@@ -28,6 +28,7 @@ SOFT_PROGRESS_MESSAGE = (
 )
 LOCAL_CHECK_SECONDS = 120
 LESSON_SECONDS = 20 * 60  # The longest an agent may take to write one lesson. Sleep does not count.
+ANSWER_SECONDS = 10 * 60  # The longest one answer of the model may take: of 91 good ones, the longest took 505 seconds.
 CLI_PHASE_TIMEOUT = "0"  # Agy: wait until completion; no fixed model deadline.
 
 

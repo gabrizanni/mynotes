@@ -11,6 +11,7 @@ from mynotes import batch_documents, notes_run, providers, publication
 from mynotes.course_update import _own_comments
 from mynotes.providers import ProviderResponse
 from mynotes.simple_notes import usable_answer
+from mynotes.note_repair import tidy
 from mynotes.sourcepack import build_source_pack
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
@@ -142,11 +143,35 @@ def test_a_complete_answer_survives_a_provider_failure(workspace, monkeypatch, p
     assert result['status'].startswith('COMPLETED') and len(calls) == 1, result.get('problem')
 
 
+def test_an_answer_typed_by_hand_keeps_every_word():
+    blocks = [{'kind': 'paragraph', 'text': 'The "bias", or "offset": $\\theta$, $\\nu$, $\\frac{1}{2}$, \\alpha; don\'t say "error"', 'evidence_ids': ['T001']},
+              {'kind': 'bullets', 'items': ['A "fast" rule', 'Second\nline, 5$\nand 6$'], 'evidence_ids': ['T001']},
+              {'kind': 'formula', 'label': 'Gradient', 'expression': '\\nabla f \\neq \\beta \\to \\rho', 'evidence_ids': ['T001']}]
+    answer = {'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'Queues', 'blocks': blocks}}], 'slides_not_explained': []}
+    right = json.dumps(answer)
+    careless = right.replace('\\\\', '\\').replace('\\"', '"').replace("don't", "don\\'t")
+    with pytest.raises(ValueError):
+        json.loads(careless)
+    for text in (right, careless, right.replace('\\\\', '\\'), f'```json\n{careless}\n```'):
+        assert usable_answer([{'status': 'SUCCESS', 'response': text}])[0] == answer
+
+
+def test_the_shape_the_tool_refused_is_put_right_here():
+    rows = [['Model', 'Year'], ['GPT-1', '2018']]
+    answer = [{'type': 'heading', 'level': 3, 'text': 'Models'}, {'type': 'paragraph', 'text': 'The professor compares the models by year.', 'evidence_ids': ['T001']},
+              {'kind': 'table', 'headers': rows[0], 'rows': json.dumps(rows[1:]), 'evidence_ids': ['T001']},
+              {'kind': 'table', 'label': 'Years', 'rows': json.dumps(rows), 'evidence_ids': ['T001']}, {'kind': 'formula', 'expression': 'W+BA', 'evidence_ids': ['T001']}]
+    blocks = tidy({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'Models', 'blocks': answer}}]}, {'OPS-L01': ['T001']})['lessons'][0]['notes']['blocks']
+    assert [block['kind'] for block in blocks] == ['heading', 'paragraph', 'table', 'table', 'formula']
+    assert blocks[2]['rows'] == blocks[3]['rows'] == rows and 'label' not in blocks[2]
+
+
 def test_an_answer_inside_prose_is_read_and_a_cut_one_is_not():
     answer = json.dumps({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'blocks': [{'kind': 'paragraph', 'text': 'Queues.'}]}}]})
     for text in (f'```json\n{answer}\n```', f'Here are the notes: {answer}', f'{answer}\nDone.'):
         assert usable_answer([{'status': 'SUCCESS', 'response': text}])[0]['lessons'][0]['lecture_id'] == 'OPS-L01'
     assert usable_answer([{'status': 'SUCCESS', 'response': 'Here: ' + answer[:-3]}]) is None
+    assert usable_answer([{'status': 'SUCCESS', 'response': 'Here: ' + answer[:-3].replace('Queues.', 'The "best" \\alpha.')}]) is None
     assert usable_answer([{'status': 'SUCCESS', 'response': '{"lessons": [{"lecture_id": "OPS-L01", "notes": {"blocks": []}}]}'}]) is None
 
 

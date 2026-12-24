@@ -32,7 +32,7 @@ def install(monkeypatch, calls, *, fail=False, transform=None):
         active[:]=[req];return original(req)
     monkeypatch.setattr(simple,'generate',generate)
     monkeypatch.setattr('mynotes.agy_progressive.command',lambda *a:['synthetic'])
-    monkeypatch.setattr(simple,'_stage_agy_writer',lambda *a:None)
+    monkeypatch.setattr(simple,'_stage_agy_writer',lambda *a,**kw:None)
     monkeypatch.setattr(agy_parts,'run_session',run)
     monkeypatch.setattr('mynotes.agy_progressive.run_single',lambda *a:pytest.fail('No Standard reviewer'))
     monkeypatch.setattr('mynotes.batch_recovery.repair_coverage',lambda *a,**kw:pytest.fail('No Standard model repair'))

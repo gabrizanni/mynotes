@@ -27,7 +27,7 @@ CAUSES = {
     'computer_slept': 'Il computer è andato in stop mentre l’agente scriveva.',
     'agent_unavailable': 'L’agente non è installato, va aggiornato, oppure non offre più il modello scelto: controlla le Impostazioni.',
     'agent_timeout': 'L’agente non ha risposto in tempo.',
-    'answer_endless': 'L’agente continuava a scrivere senza arrivare alla fine, e l’ho fermato. Se ricapita, scegli il livello medio nelle Impostazioni.',
+    'answer_endless': 'L’agente continuava a scrivere senza arrivare alla fine, e l’ho fermato. Gli altri appunti sono salvi. Puoi riprovare; se ricapita, conviene scegliere un altro modello.',
     'agent_error': 'L’agente si è fermato con un errore.',
     'interrupted': 'Il lavoro è stato interrotto.',
     'no_answer': 'L’agente aveva iniziato a scrivere, ma non ha consegnato gli appunti.',

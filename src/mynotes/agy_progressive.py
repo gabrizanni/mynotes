@@ -72,11 +72,13 @@ def command(request, schema, log):
     from .provider_limits import validate_command_size
     executable = providers.provider_executable('agy')
     if not executable: raise ProviderError('Agy executable unavailable; no model call started')
-    schema = _agy_schema(schema if joint_writing(request) else wire.native_schema(schema))
+    # A whole lesson comes back as text. As the arguments of the finish tool Hydrogen lost the names of the fields, the tool refused
+    # the lesson, and the model wrote all of it again: in eight real lessons out of eight.
+    contract = [] if joint_writing(request) else ['--json-schema', json.dumps(_agy_schema(wire.native_schema(schema)),separators=(',',':'))]
     args = [executable,'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
         '--input-format','stream-json','--output-format','stream-json','--print-timeout','0',
         '--log-file',str(log),*agy_writer_limits(),*provider_override_flags(request.requested),
-        '--json-schema',json.dumps(schema,separators=(',',':')),'--add-dir',str(request.run_dir)]
+        *contract,'--add-dir',str(request.run_dir)]
     validate_command_size(args, agy_writer_environment())
     return args
 

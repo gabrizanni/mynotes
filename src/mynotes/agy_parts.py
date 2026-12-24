@@ -254,7 +254,8 @@ def native_error_message(step: dict) -> str:
 def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | None], *, cwd: str, env: dict,
                 total_seconds: float = TOTAL_SECONDS, first_seconds: float = FIRST_TURN_SECONDS,
                 next_seconds: float = NEXT_TURN_SECONDS, on_event: Callable[[dict], None] | None = None,
-                abort_errors: bool = False, log_file: Path | None = None) -> subprocess.CompletedProcess:
+                abort_errors: bool = False, log_file: Path | None = None,
+                answer_seconds: float = math.inf) -> subprocess.CompletedProcess:
     """One process/conversation; separate stderr, bounded turns, group cleanup."""
     outputs = [bytearray(), bytearray()]
     job = WindowsJob() if os.name == "nt" else None
@@ -271,7 +272,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
     if threading.current_thread() is threading.main_thread():
         def interrupted(_sig, _frame): raise ProviderCancelledError('Note generation interrupted by user')
         previous = signal.signal(signal.SIGTERM, interrupted)
-    started = turn_started = time.monotonic(); turn_limit = first_seconds
+    started = turn_started = answer_started = time.monotonic(); turn_limit = first_seconds
     pending = b''; finished = False; nudged = False; useful = set(); read_requests = set(); sleep = SleepMonitor()
     log_position = 0; error_steps = set()
 
@@ -329,6 +330,8 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                 if on_event is not None:
                     on_event({'event':'progress_reminder', 'message':SOFT_PROGRESS_MESSAGE})
                 nudged = True
+            if not finished and now-answer_started > answer_seconds:
+                raise ProviderEndlessError(f'One answer was still going after {answer_seconds:.0f} seconds')
             if now-started > total_seconds or (finished and now-turn_started > turn_limit):
                 total_expired = now-started > total_seconds
                 error = subprocess.TimeoutExpired(command, total_seconds if total_expired else turn_limit)
@@ -358,12 +361,12 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                             error_steps.add(identity)
                             said = native_error_message(step)
                             provider_failure(said)
-                            # An interrupted stream goes on from where it was and often ends well. This one begins again from
-                            # nothing: a real lesson spent 262,144 tokens on an answer that never ended, then started another.
+                            # An interrupted stream goes on from where it was and often ends well. This one begins again from nothing.
                             if 'output token limit' in said:
                                 raise ProviderEndlessError('The answer never ended; stopped before the agent paid for another: ' + said)
                     if event.get('event') == 'error' or step.get('step_type') == 'error':
                         provider_failure(json.dumps(event))
+                    if event.get('event') == 'init' or step.get('state') == 'DONE': answer_started = time.monotonic()
                     progress = (step.get('step_index'), step.get('step_type'))
                     initialization = ('init', event.get('conversation_id'))
                     useful_step = (event.get('event') == 'step_update' and step.get('state') == 'DONE'
