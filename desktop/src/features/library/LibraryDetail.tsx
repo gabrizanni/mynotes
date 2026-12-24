@@ -123,11 +123,11 @@ export function LibraryDetail({ item, courses, assigning = null, headingLevel = 
             <Select label={d.assignCourse} value={course} options={courses.map((option) => ({ value: option.code, label: option.name }))} onChange={(event) => setCourse(event.target.value)} />
             <TextField label={d.assignNumber} optional inputMode="numeric" value={number} error={numberError ?? undefined} onChange={(event) => setNumber(event.target.value)} />
           </div>
-          <div className={styles.detailActions}>
-            <Button variant="soft" icon={FolderInput} loading={busy === "assign"} disabled={!course} onClick={() => void assign()}>
+          <div className={styles.assignActions}>
+            <Button variant="outline" size="sm" icon={FolderInput} loading={busy === "assign"} disabled={!course} onClick={() => void assign()}>
               {d.assign}
             </Button>
-            <Button variant="ghost" icon={Plus} disabled={busy === "assign"} onClick={addCourse}>
+            <Button variant="ghost" size="sm" icon={Plus} disabled={busy === "assign"} onClick={addCourse}>
               {d.newCourse}
             </Button>
           </div>
