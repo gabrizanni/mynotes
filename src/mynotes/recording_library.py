@@ -87,6 +87,47 @@ def tidy(ws):
     return freed
 
 
+def drop_copies(ws):
+    """Lessons transcribed by a version that kept the copies of their audio for ever. Returns the bytes freed.
+
+    The same rule as for a transcription that ends now (see `asr.spare_audio`). It may read gigabytes: call it in the
+    background. The lock of a lesson is taken only to remove, and one that is working is left for the next time.
+    """
+    from .asr import drop_files, segments_digest, spare_audio, validate_transcript
+    from .lesson_registry import load
+    from .workflow import WorkflowError, _generation_lock
+    waiting = [place for place in (*ws.runs_dir.glob('_recordings/*/asr'), *ws.runs_dir.glob('*/asr'))
+               if next(place.glob('attempts/*/original*'), None)]
+    if not waiting:
+        return 0
+    try:
+        found = discover(ws)
+    except ValueError:
+        return 0  # The collection is on a disk that is away: next time.
+    freed = 0
+    for place in waiting:
+        try:
+            state, manifest = place / 'status.json', place / 'transcript.json'
+            before = state.read_bytes() if state.is_file() else b'{}', manifest.read_bytes()
+            saved = json.loads(before[1])
+            if (json.loads(before[0]).get('status', 'COMPLETED') != 'COMPLETED' or saved.get('status') != 'COMPLETED'
+                    or saved.get('completion_policy') == 'text_saved' or validate_transcript(saved, saved.get('audio_duration_seconds'))
+                    or saved.get('segments_sha256') != segments_digest(saved.get('segments'))):
+                continue
+            digest, identifier = saved['audio_sha256'], place.parent.name
+            paths = [Path(item['path']) for item in found if item['id'] == identifier or item.get('audio_sha256') == digest]
+            audio = next((path for path in [*paths, resolve_path(ws, saved['audio_path'])] if local_audio(path) and file_sha256(path) == digest), None)
+            spare = spare_audio(place, audio, finished=True) if audio else []
+            if spare:
+                with _generation_lock(ws, str(place.parent.relative_to(ws.runs_dir))):
+                    leaving = {path for row in load(ws)['lessons'].values() for path in row.get('pending_trash') or []}  # Listed to go to the bin.
+                    if leaving.isdisjoint(map(str, spare)) and before == (state.read_bytes() if state.is_file() else b'{}', manifest.read_bytes()) and local_audio(audio):
+                        freed += drop_files(spare)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, WorkflowError):
+            continue
+    return freed
+
+
 def options(ws):
     try:
         return json.loads((directory(ws) / 'settings.json').read_text())
