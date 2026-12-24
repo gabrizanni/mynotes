@@ -42,7 +42,7 @@ const sameName = (name: string) => name.normalize("NFKC").toLowerCase().trim().s
  * The course that has this name already. An engine from before `EXISTS` writes the settings of
  * `course.add` over such a course instead of adding one, so every caller asks here first.
  */
-export function courseNamed(config: Pick<Config, "courses"> | null, name: string): { code: string; name: string } | null {
+export function courseNamed(config: { readonly courses?: ReadonlyArray<{ readonly code: string; readonly name: string }> | null } | null, name: string): { code: string; name: string } | null {
   return config?.courses?.find((course) => sameName(course.name) === sameName(name)) ?? null;
 }
 

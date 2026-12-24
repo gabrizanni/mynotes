@@ -7,8 +7,9 @@
  *   that token; `hide`, `restore` and `move-audio` act at once. The fixture `library.editLesson.json`
  *   gives the preview's `renames`.
  *   A new number under files made for the old one asks for a confirmation: `review-sources`.
- * - `library.associate` puts a recording in a course. It joins the lesson with the number asked for
- *   when that one has no audio, and is refused when it has.
+ * - `capture.assign` puts recordings, texts or calendar events in a course, all of them or none. A
+ *   recording joins the lesson with the number asked for when that one has no audio, and is refused when
+ *   it has. `capture.pending` lists what has no course yet, with the courses its name looks like.
  * - `library.download` is a job that brings a recording from the cloud; `library.relink` finds a moved one.
  * - `queue.enqueue` counts the recordings ready to transcribe; those queued or done are left out.
  * - `library.importAudio` copies each file into its `target`, its `course` and `lesson`, or a new
@@ -267,22 +268,67 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return recording;
   };
 
-  const associate = (params: unknown): Json => {
-    const method = "library.associate";
-    const request = isObject(params) ? params : {};
-    const recording = recordingOf(method, text(request.recordingId));
-    const id = text(recording.id);
-    const number = typeof request.lesson === "number" ? request.lesson : null;
-    const row = lessons().find((lesson) => !lesson.hidden && ids(lesson.recording_ids).includes(id));
-    const holder = number === null ? undefined : lessons().find((lesson) => lesson !== row && !lesson.hidden && lesson.course === request.course && lesson.number === number);
-    if (holder && ids(holder.recording_ids).length > 0) throw refuse(method, `La lezione ${number} di ${text(request.course)} esiste già. Scegli un altro numero.`);
-    Object.assign(recording, { course_code: request.course ?? null, association_state: "resolved", lecture_id: lectureIdOf(text(request.course), number) });
-    if (holder) {
-      holder.recording_ids = [id];
-      if (row) dataOf("library.list").lessons = lessons().filter((lesson) => lesson !== row);
-    } else if (row) Object.assign(row, { course: request.course ?? null, number });
+  /**
+   * As capture_associations.assign: every row or none, recordings and calendar events apart from
+   * texts. A number of a lesson with its own audio is refused; a lesson without takes the recording.
+   */
+  const assign = (params: unknown): Json => {
+    const method = "capture.assign";
+    const asked = rows(isObject(params) && isObject(params.assignments) ? params.assignments.assignments : undefined);
+    const library = dataOf("library.list");
+    const events = rows(dataOf("capture.dashboard").events);
+    const texts = asked.some((row) => "transcriptID" in row);
+    if (asked.length === 0 || (texts && !asked.every((row) => "transcriptID" in row))) throw refuse(method, "Invia le associazioni TXT separatamente da quelle audio/calendario");
+    const known = new Set(rows(dataOf("config.get").courses).map((course) => text(course.code)));
+    const files = texts ? "transcript_ids" : "recording_ids";
+    const plans = asked.map((row) => {
+      const id = text(texts ? row.transcriptID : row.recordingID);
+      const number = typeof row.lessonNumber === "number" ? row.lessonNumber : null;
+      const event = texts ? undefined : events.find((candidate) => candidate.recordingID === id);
+      const file = rows(texts ? library.transcripts : library.recordings).find((candidate) => candidate.id === id);
+      if (!event && !file) throw refuse(method, "Questa registrazione non c’è più: aggiorna la pagina.");
+      if (!known.has(text(row.courseCode))) throw refuse(method, "Scegli un corso dall’elenco e un numero di lezione da 1 a 999.");
+      const lesson = lessons().find((candidate) => !candidate.hidden && ids(candidate[files]).includes(id));
+      const holder = number === null ? undefined : lessons().find((candidate) => candidate !== lesson && !candidate.hidden && candidate.course === row.courseCode && candidate.number === number);
+      if (holder && ids(holder[files]).length > 0) throw refuse(method, `La lezione ${number} di ${text(row.courseCode)} esiste già. Scegli un altro numero, oppure apri quella lezione per aggiungere questo audio o cambiarne il numero.`);
+      return { row, id, number, event, file, lesson, holder };
+    });
+    const numbers = plans.filter((plan) => plan.number !== null).map((plan) => `${text(plan.row.courseCode)}-${plan.number}`);
+    if (new Set(numbers).size < numbers.length) throw refuse(method, "Questa lezione ha già un’altra registrazione: scegli un altro numero, oppure sposta prima quella.");
+    for (const { row, id, number, event, file, lesson, holder } of plans) {
+      const course = text(row.courseCode);
+      if (event) Object.assign(event, { courseCode: course, lessonNumber: number, eligibility: "SCHEDULED", reasonCode: null });
+      if (file) Object.assign(file, { course_code: course, association_state: "resolved", lecture_id: lectureIdOf(course, number) });
+      if (isObject(row.rule)) {
+        const source = rows(dataOf("capture.dashboard").sources).find((candidate) => candidate.sourceID === event?.sourceID);
+        if (source?.importMode !== "all_timed") throw refuse(method, "Rules require a complete calendar source");
+      }
+      if (holder) {
+        holder[files] = [id];
+        if (lesson) library.lessons = lessons().filter((candidate) => candidate !== lesson);
+      } else if (lesson) Object.assign(lesson, { course, number });
+    }
     changed();
-    return { exitCode: 0, data: { status: "ASSIGNED", recordingIDs: [text(recording.id)] } };
+    if (plans.some((plan) => plan.event)) ctx.emit("capture.changed", dataOf("capture.dashboard"));
+    return { exitCode: 0, data: { status: "ASSIGNED", [texts ? "transcriptIDs" : "recordingIDs"]: plans.map((plan) => plan.id) } };
+  };
+
+  /** As capture_associations.pending: a whole course name in the title gives 2, its code 10. */
+  const pending = (): Json => {
+    const library = dataOf("library.list");
+    const words = (value: string) => new Set(value.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+    const item = (row: JsonObject, key: "recordingID" | "transcriptID"): JsonObject => {
+      const said = words(`${text(row.title)} ${baseName(text(row.path))}`);
+      const candidateCourses = rows(dataOf("config.get").courses).flatMap((course): JsonObject[] => {
+        const name = [...words(text(course.name))];
+        const score = (said.has(text(course.code).toLowerCase()) ? 10 : 0) + (2 * name.filter((word) => said.has(word)).length) / Math.max(1, name.length);
+        return score > 0 ? [{ courseCode: course.code ?? null, name: course.name ?? null, score, reasons: ["Nome o alias coerente"] }] : [];
+      });
+      candidateCourses.sort((a, b) => Number(b.score) - Number(a.score));
+      return { [key]: row.id ?? null, title: row.title ?? null, courseCode: null, candidateCourses };
+    };
+    const loose = (value: Json | undefined) => rows(value).filter((row) => !row.course_code);
+    return { exitCode: 0, data: { status: "OK", items: [...loose(library.recordings).map((row) => item(row, "recordingID")), ...loose(library.transcripts).map((row) => item(row, "transcriptID"))] } };
   };
 
   const download = (params: unknown): Json => {
@@ -328,5 +374,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "capture.assign": assign, "capture.pending": pending, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "queue.enqueue": enqueue };
 }

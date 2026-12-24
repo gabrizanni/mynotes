@@ -2,7 +2,7 @@ import { FileAudio, FileText, FolderCheck, LibraryBig, Plus, Search, SearchX } f
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
-import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
+import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, Menu, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
@@ -15,7 +15,9 @@ import { pickFiles } from "../lesson/platform";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
-import { deriveLibrary, followItem, type LibraryItem } from "./model";
+import { looseFiles } from "./assignment";
+import { AssignDialog } from "./AssignDialog";
+import { buildItems, deriveLibrary, followItem, type LibraryItem } from "./model";
 import { TRANSCRIPT_EXTENSIONS } from "./transcripts";
 import { useAudioExtensions } from "./useAudioExtensions";
 import { usePathDrop } from "./usePathDrop";
@@ -72,6 +74,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const [addingCourse, setAddingCourse] = useState(false);
   const [importing, setImporting] = useState<ImportRequest | null>(() => (consumeImportRequest() ? { kind: "choose" } : null));
   const [verifying, setVerifying] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // A link from another screen (Today's "Needs a course") changes the route while mounted.
@@ -90,6 +93,8 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const dragging = usePathDrop(startImport, importing === null);
 
   const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }, { dashboard, now, config, jobs }), [library, courses, q, course, unassigned, hidden, dashboard, now, config, jobs]);
+  // Whatever the search and the filters: all the ones to sort.
+  const loose = useMemo(() => looseFiles(buildItems(library, courses, { dashboard, now, config, jobs })), [library, courses, dashboard, now, config, jobs]);
   // On a wide window the first item opens by itself, and then stays: a recording that arrives later
   // must not slip under a form the student is filling in.
   const shown = useRef<LibraryItem | null>(null);
@@ -129,15 +134,14 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const header = (
     <PageHeader
       title={t.library.title}
-      subtitle={model.ready ? `${t.library.count(model.items.length, model.total)} · ${t.library.dropHint}` : undefined}
+      subtitle={verifying ? t.library.verifying : model.ready ? `${t.library.count(model.items.length, model.total)} · ${t.library.dropHint}` : undefined}
       actions={
         <>
-          <Button variant="ghost" icon={FolderCheck} loading={verifying} onClick={() => void verify()}>
-            {t.library.verifyFiles}
-          </Button>
-          <Button variant="primary" icon={FileAudio} onClick={() => void choose()}>
+          {/* The lesson shown has the page's one primary button: what to do next with it. */}
+          <Button variant={model.ready && wide && selected ? "outline" : "primary"} icon={FileAudio} onClick={() => void choose()}>
             {t.library.importAudio}
           </Button>
+          <Menu trigger="icon" label={t.library.more} items={[{ id: "verify", label: t.library.verifyFiles, description: t.library.verifyHint, icon: FolderCheck, disabled: verifying, onSelect: () => void verify() }]} />
           <input
             ref={fileInput}
             type="file"
@@ -159,6 +163,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const dialog = (
     <>
       <ImportDialog request={importing} library={library} courses={courses} onClose={() => setImporting(null)} />
+      {assigning && <AssignDialog files={loose} library={library} courses={courses} onClose={() => setAssigning(false)} />}
       {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
     </>
   );
@@ -239,6 +244,15 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <FilterChip label={t.library.filterUnassigned} pressed={unassigned} count={model.counts.unassigned} onChange={setUnassigned} />
         <FilterChip label={t.library.filterHidden} pressed={hidden} count={model.counts.hidden} onChange={setHidden} />
       </div>
+
+      {/* One by one is enough for one: its details have the form. */}
+      {loose.length > 1 && (
+        <div className={styles.sort}>
+          <Banner tone="info" action={{ label: t.library.assign.open, onSelect: () => setAssigning(true) }}>
+            {t.library.assign.banner(loose.length)}
+          </Banner>
+        </div>
+      )}
 
       <div className={cx(styles.split, wide && styles.splitWide)}>
         {list}

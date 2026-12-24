@@ -1,0 +1,99 @@
+/* The list scrolls by itself: the course above it and the button below stay in sight. */
+.list {
+  display: grid;
+  gap: var(--space-4);
+  max-height: max(220px, calc(100vh - 505px));
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  border-radius: var(--radius-input);
+  box-shadow: 0 0 0 1px var(--color-border-hairline);
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height-sm);
+}
+
+.groupTitle {
+  font: var(--text-label);
+  color: var(--color-text-muted);
+}
+
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.file {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+  cursor: pointer;
+}
+
+.checkbox {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--color-control-strong);
+  cursor: pointer;
+}
+
+.icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-text-muted);
+}
+
+.text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  font: var(--text-body-strong);
+  overflow-wrap: anywhere;
+}
+
+.meta,
+.hint {
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.number {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 128px;
+}
+
+.number > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.numberLabel {
+  padding-top: 11px;
+  font: var(--text-small);
+  color: var(--color-text-muted);
+}

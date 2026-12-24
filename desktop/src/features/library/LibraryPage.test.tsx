@@ -69,21 +69,65 @@ describe("without courses", () => {
 });
 
 describe("Add to course", () => {
-  it("says so once the recording is in the course", async () => {
+  const courseField = () => within(screen.getByRole("region", { name: "Choose a course" })).getByRole<HTMLSelectElement>("combobox", { name: "Course" });
+  const choose = (user: ReturnType<typeof userEvent.setup>, name = "Statistics") => user.selectOptions(courseField(), name);
+
+  it("never picks a course by itself when nothing says which", async () => {
+    const { user, sent } = await open();
+    expect(courseField().value).toBe("");
+    await user.click(add());
+    expect(screen.getByText("Choose a course.")).toBeTruthy();
+    expect(sent("capture.assign")).toEqual([]);
+  });
+
+  it("proposes the course and the lesson that the name of the file says", async () => {
+    const fixtures = libraryWith("workspace", ({ recording }) => (recording(IMPORTED).path = "/srv/Statistics 9.m4a"));
+    const { user, sent, toasts } = await open({ fixtures });
+    expect([courseField().value, numberField().value]).toEqual(["STAT", "9"]);
+    await user.click(add());
+    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 9 }] } }]);
+  });
+
+  it("says so once the recording is in the course, and starts no transcription", async () => {
     const { user, sent, toasts, rowOf } = await open();
+    await choose(user);
     await user.type(numberField(), "9");
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
-    expect(sent("library.associate")).toEqual([{ recordingId: IMPORTED, course: "STAT", lesson: 9 }]);
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 9 }] } }]);
+    expect(sent("queue.enqueue")).toEqual([]);
     expect(rowOf(IMPORTED)).toMatchObject({ course: "STAT", number: 9 });
+  });
+
+  it("leaves it without a number when the student does", async () => {
+    const { user, sent, rowOf } = await open();
+    await choose(user);
+    await user.click(add());
+    await waitFor(() => expect(rowOf(IMPORTED)).toMatchObject({ course: "STAT", number: null }));
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: null }] } }]);
+  });
+
+  it("adds a course that is not there yet, once", async () => {
+    const { app, user, sent, toasts, rowOf } = await open();
+    await choose(user, "New course…");
+    await user.click(add());
+    expect(screen.getByText("Type the name of the course.")).toBeTruthy();
+    await user.type(screen.getByRole("textbox", { name: "Name of the new course" }), "Econometrics");
+    expect(numberField().value).toBe("1");
+    await user.click(add());
+    await waitFor(() => expect(toasts()).toEqual(["Added to Econometrics."]));
+    expect(sent("course.add")).toHaveLength(1);
+    const code = app.store.getState().config.config?.courses?.find((course) => course.name === "Econometrics")?.code;
+    expect(rowOf(IMPORTED)).toMatchObject({ course: code, number: 1 });
   });
 
   it.each([
     ["is still busy with the recording", { status: "DEFERRED", message: "Termina e salva la registrazione" }, "Not added yet: MyNotes is still recording or transcribing it. Wait for that to finish, then try again."],
-    // Today's engine, for imported audio: ASSIGNED, and the lesson stays without a course.
     ["says yes and changes nothing", { status: "ASSIGNED", recordingIDs: [IMPORTED] }, "It wasn't added to Statistics. The recording is safe in Library. Try again later."],
   ])("never says it when the engine %s", async (_name, data, message) => {
-    const { user, toasts, rowOf } = await open({ answers: { "library.associate": () => ({ exitCode: 0, data }) } });
+    const { user, toasts, rowOf } = await open({ answers: { "capture.assign": () => ({ exitCode: 0, data }) } });
+    await choose(user);
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual([message]));
     expect(rowOf(IMPORTED)?.course).toBeNull();
@@ -92,6 +136,7 @@ describe("Add to course", () => {
   it("joins the lesson with that number when it has no audio yet", async () => {
     const { app, user, toasts, rowOf } = await open();
     const lesson5 = app.store.getState().library.library?.lessons?.find((row) => row.course === "STAT" && row.number === 5)?.id;
+    await choose(user);
     await user.type(numberField(), "5");
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
@@ -100,32 +145,33 @@ describe("Add to course", () => {
 
   it("says what to do when another lesson has the number", async () => {
     const { user, toasts, rowOf } = await open();
+    await choose(user);
     await user.type(numberField(), "7");
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual(["Not added: Statistics already has a Lesson 7. Choose another number, or open that lesson and link this recording there."]));
     expect(rowOf(IMPORTED)?.course).toBeNull();
   });
 
-  it("says when the course was kept and the number left out", async () => {
-    const [name, after] = Object.entries(libraryWith("workspace", ({ lessons }) => lessons.forEach((row) => row.recording_ids.includes(IMPORTED) && (row.course = "STAT"))))[0] ?? [];
-    expect(name).toBe("library.list@workspace");
-    let kept = false;
-    const answers = {
-      "library.associate": () => {
-        kept = true;
-        return { exitCode: 0, data: { status: "ASSIGNED" } };
-      },
-      "library.list": () => (kept ? { exitCode: 0, ...(after as object) } : undefined),
-    };
-    const { user, toasts } = await open({ answers });
-    await user.type(numberField(), "7");
+  it("gives a course to a text that has no audio", async () => {
+    const fixtures = libraryWith("workspace", ({ lessons, recordings, transcripts }) => {
+      recordings.splice(recordings.findIndex((row) => row.id === IMPORTED), 1);
+      const row = lessons.find((lesson) => lesson.recording_ids.includes(IMPORTED));
+      const [text] = transcripts;
+      if (!row || !text) throw new Error("fixture changed");
+      transcripts.push({ ...text, id: "tloose", title: "Statistics 8", path: "/srv/Statistics 8.txt", course_code: null, lecture_id: null, recording_id: null });
+      Object.assign(row, { title: "Statistics 8", recording_ids: [], transcript_ids: ["tloose"] });
+    });
+    const { app, user, sent, toasts } = await open({ fixtures });
     await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics without a number: Lesson 7 already exists there."]));
+    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ transcriptID: "tloose", courseCode: "STAT", lessonNumber: 8 }] } }]);
+    expect(app.store.getState().library.library?.lessons?.find((lesson) => lesson.transcript_ids.includes("tloose"))).toMatchObject({ course: "STAT", number: 8 });
   });
 
   it("stays on the recording shown while newer ones arrive", async () => {
     const { app, user, sent, title } = await open();
     expect(title()).toBe("Recording 19 Nov 14:02");
+    await choose(user);
     await user.type(numberField(), "12");
     act(() => {
       const library = structuredClone(app.store.getState().library.library);
@@ -139,7 +185,101 @@ describe("Add to course", () => {
     expect(screen.getAllByText("Just finished")).toHaveLength(1); // In the list, not in the details.
     expect([title(), numberField().value]).toEqual(["Recording 19 Nov 14:02", "12"]);
     await user.click(add());
-    await waitFor(() => expect(sent("library.associate")).toEqual([{ recordingId: IMPORTED, course: "STAT", lesson: 12 }]));
+    await waitFor(() => expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 12 }] } }]));
+  });
+});
+
+/** Four recordings of a phone, all in one folder, and one more of nobody knows what. */
+const mixed = () =>
+  libraryWith("workspace", ({ lessons, recordings, recording }) => {
+    const base = recording(IMPORTED);
+    const row = lessons.find((lesson) => lesson.recording_ids.includes(IMPORTED));
+    if (!row) throw new Error("fixture changed");
+    const add = (id: string, name: string, at: string) => {
+      recordings.push({ ...base, id, title: name, path: `/srv/${name}.m4a`, recorded_at: at, created_at: at });
+      lessons.push({ ...row, id: `lesson-${id}`, title: name, date: at, recording_ids: [id] });
+    };
+    add("rs8", "Statistics 8", "2026-11-30T08:02:00Z");
+    add("rs9", "Statistics extra", "2026-12-01T08:01:00Z");
+    add("rm5", "Microeconomics lecture 5", "2026-12-02T10:00:00Z");
+  });
+
+describe("Sort into courses", () => {
+  const dialog = () => within(screen.getByRole("dialog", { name: "Sort into courses" }));
+  const start = async (options: MockAppOptions = {}) => {
+    const opened = await open({ fixtures: mixed(), ...options }, false);
+    await opened.user.click(screen.getByRole("button", { name: "Sort into courses" }));
+    await dialog().findByRole("checkbox", { name: /Statistics 8/, checked: true });
+    return opened;
+  };
+  const tickedNames = () => dialog().getAllByRole("checkbox", { checked: true }).map((box) => box.closest("label")?.textContent);
+  const lessonNumber = (name: string) => dialog().getByRole<HTMLInputElement>("textbox", { name: `Lesson number of ${name}` });
+
+  it("is offered only when there is more than one to sort", async () => {
+    await open({}, false);
+    expect(screen.queryByRole("button", { name: "Sort into courses" })).toBeNull();
+  });
+
+  it("ticks what is evidently of the course, proposes the numbers and adds them together", async () => {
+    const { user, sent, rowOf } = await start();
+    expect(tickedNames()).toHaveLength(2);
+    expect([lessonNumber("Statistics 8").value, lessonNumber("Statistics extra").value]).toEqual(["8", "9"]);
+    expect(dialog().getByText(/looks like Microeconomics/)).toBeTruthy();
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    expect(await dialog().findByText("2 added to Statistics. 2 left.")).toBeTruthy();
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: "rs8", courseCode: "STAT", lessonNumber: 8 }, { recordingID: "rs9", courseCode: "STAT", lessonNumber: 9 }] } }]);
+    expect(sent("queue.enqueue")).toEqual([]);
+    expect(rowOf("rs9")).toMatchObject({ course: "STAT", number: 9 });
+    // On to the next course, by itself.
+    expect(dialog().getByRole<HTMLSelectElement>("combobox", { name: "Course" }).value).toBe("MICRO");
+    expect(lessonNumber("Microeconomics lecture 5").value).toBe("5");
+  });
+
+  it("keeps the student's number, and moves the ones that follow it", async () => {
+    const { user } = await start();
+    await user.clear(lessonNumber("Statistics 8"));
+    await user.type(lessonNumber("Statistics 8"), "10");
+    expect(lessonNumber("Statistics extra").value).toBe("11");
+  });
+
+  it("does not send a number that another lesson has", async () => {
+    const { user, sent } = await start();
+    await user.clear(lessonNumber("Statistics 8"));
+    await user.type(lessonNumber("Statistics 8"), "7");
+    expect(dialog().getByText("Already exists.")).toBeTruthy();
+    await user.click(dialog().getByRole("button", { name: /^Add 2/ }));
+    expect(sent("capture.assign")).toEqual([]);
+  });
+
+  it("transcribes them only when asked, after saying how much audio it is", async () => {
+    const { user, sent } = await start();
+    expect(dialog().getByText(/^Off: no transcription starts/)).toBeTruthy();
+    await user.click(dialog().getByRole("switch", { name: "Transcribe now" }));
+    expect(dialog().getByText(/^2 recordings join the queue, 1 h 44 min of audio/)).toBeTruthy();
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    await dialog().findByText(/2 left\.$/);
+    expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["rs8", "rs9"] }]);
+  });
+
+  it("puts them in a new course, numbered from the first", async () => {
+    const { user, toasts, rowOf } = await start();
+    await user.selectOptions(dialog().getByRole("combobox", { name: "Course" }), "New course…");
+    await user.type(dialog().getByRole("textbox", { name: "Name of the new course" }), "Econometrics");
+    for (const box of dialog().getAllByRole("checkbox")) if (!(box as HTMLInputElement).checked) await user.click(box);
+    // The name of a file still says its own number.
+    expect(lessonNumber("Recording 19 Nov 14:02").value).toBe("");
+    await user.type(lessonNumber("Recording 19 Nov 14:02"), "1");
+    await user.click(dialog().getByRole("button", { name: "Add 4 to Econometrics" }));
+    await waitFor(() => expect(toasts()).toEqual(["4 added to Econometrics."]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(rowOf(IMPORTED)?.number).toBe(1);
+  });
+
+  it("says in the engine's words why nothing was added, and keeps the choices", async () => {
+    const { user } = await start({ answers: { "capture.assign": () => ({ exitCode: 0, data: { status: "DEFERRED", message: "Termina e salva" } }) } });
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    expect(await dialog().findByText(/^Not added yet: MyNotes is still recording/)).toBeTruthy();
+    expect(tickedNames()).toHaveLength(2);
   });
 });
 

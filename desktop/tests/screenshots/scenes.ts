@@ -68,6 +68,28 @@ export const WORKSPACE_SCENES: Scene[] = [
     },
   },
   {
+    name: "library-next",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /(Lesson|Lezione) 5/ }).first().click();
+    },
+  },
+  { name: "library-unsorted", path: "/", hash: "#/library", scenario: "unsorted", time: "2026-11-26T09:42:00Z" },
+  {
+    name: "library-sort",
+    path: "/",
+    hash: "#/library",
+    scenario: "unsorted",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^(Sort into courses|Assegna ai corsi)$/ }).click();
+      await page.getByRole("checkbox", { checked: true }).first().waitFor();
+    },
+  },
+  {
     name: "library-import",
     path: "/",
     hash: "#/library",

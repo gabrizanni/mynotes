@@ -135,12 +135,13 @@ describe("Library", () => {
 
   it("filters to Needs a course and shows the details with Choose a course", async () => {
     const { user } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />);
-    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Import audio or text"]);
+    // The newest lesson is being transcribed: nothing to do with it, so no button asks for attention.
+    expect(primaryButtons()).toEqual([]);
     await user.click(screen.getByRole("button", { name: /Needs a course/, pressed: false }));
     const rows = screen.getAllByRole("listitem").filter((item) => item.closest("ul")?.getAttribute("role") === "list");
     expect(rows.some((row) => row.textContent?.includes("Recording 19 Nov 14:02"))).toBe(true);
     expect(screen.getByRole("heading", { level: 2, name: "Recording 19 Nov 14:02" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add to course" })).toBeTruthy();
+    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Add to course"]);
   });
 
   it("restores a removed lesson from Hidden, and opens that one rather than its namesake", async () => {
