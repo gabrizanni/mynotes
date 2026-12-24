@@ -18,7 +18,6 @@ import {
   defaultCourse,
   defaultPeriod,
   draftChecklist,
-  folderPreview,
   isRecordShortcut,
   keyIntent,
   markStep,
@@ -38,6 +37,7 @@ import {
   shouldOpenOnboarding,
   signInPhase,
   startCourse,
+  startingFrom,
   stepState,
   validateCalendarUrl,
   validateCourse,
@@ -75,9 +75,9 @@ const status = (patch: Partial<SetupDetail>): SetupDetail => ({
 const NOW = new Date("2026-11-26T09:42:00Z");
 
 describe("step machine", () => {
-  it("lists the 13 steps in route order, three segments, words not numbers", () => {
+  it("lists the 14 steps in route order, three segments, words not numbers", () => {
     expect(STEPS.map((step) => step.id)).toEqual([...WELCOME_STEPS]);
-    expect(STEPS.filter((step) => step.required).map((step) => step.id)).toEqual(["language", "assistant", "privacy", "course", "style", "files"]);
+    expect(STEPS.filter((step) => step.required).map((step) => step.id)).toEqual(["language", "assistant", "privacy", "course", "style", "files", "word"]);
   });
 
   it("moves forward and back through every step", () => {
@@ -213,6 +213,47 @@ describe("draft queue", () => {
     expect(reopened).toMatchObject({ language: null, studies: null, course: null, style: null, courseCode: "STAT", folder: answers.folder, marks: saved.marks });
     expect(pendingOps(reopened, labels)).toEqual([]);
     expect(resumeStep(reopened, NO_BACKEND)).toBe("files");
+    // Half of the choices is not linked yet: they stay until the page after.
+    expect(resumeRecord(markStep(saved, "files", "done")).folder).toEqual(answers.folder);
+    expect(resumeRecord(markStep(markStep(saved, "files", "done"), "word", "done")).folder).toBeNull();
+  });
+
+  it("sends the style in the student's own words, and takes it back when they are gone", () => {
+    const words = { note_instructions: { "style-in-my-words": "Short sentences" } };
+    let record: OnboardingRecord = { ...through("files"), course: { ...statistics, anythingElse: "Many proofs" }, style: { ...DEFAULT_STYLE, ownWords: " Short sentences " } };
+    const saveCourse = () => {
+      const op = pendingOps(record, labels).at(-1);
+      if (op?.id !== "course") throw new Error("nothing to save");
+      record = applySaved(record, op, "STAT");
+      return op;
+    };
+    expect(saveCourse().payload).toMatchObject({ contextAnswer: "Many proofs", settingsJson: { preferences: words } });
+    record = { ...record, course: statistics, style: DEFAULT_STYLE };
+    expect(saveCourse()).toMatchObject({ mode: "edit", payload: { contextAnswer: "", settingsJson: { preferences: { note_instructions: { "style-in-my-words": "" } } } } });
+    expect(pendingOps(record, labels).map((op) => op.id)).not.toContain("course");
+    // Never there: nothing to take back, and nobody else's words are touched.
+    const none = pendingOps(through("files"), labels).at(-1);
+    expect(none).toMatchObject({ id: "course" });
+    expect(JSON.stringify(none)).not.toMatch(/preferences|contextAnswer/);
+  });
+
+  it("starts a course from the languages and the style of the one added last", () => {
+    expect(startingFrom(null, "it")).toEqual({ course: defaultCourse("it"), style: DEFAULT_STYLE, from: null });
+    const config = {
+      onboarding: { status: "complete", completed_groups: [] },
+      style: { profile: { question_count: 3, recap: false } },
+      courses: [
+        { code: "STAT", name: "Statistics", languages: { lesson: "de", notes: "en" } },
+        { code: "LAW", name: "Law", kind: "cases", context: "Read the cases", languages: { lesson: "it", notes: "it" }, style: { writing_style: "concise", list_density: "prose_first", image_policy: "none", image_limit: null, recap_language: "en" }, preferences: { note_instructions: { "style-in-my-words": "No lists" } } },
+      ],
+    };
+    expect(startingFrom(config, "en")).toEqual({
+      // What the course is like is its own.
+      course: { ...defaultCourse("en"), lectureLanguage: "it", notesLanguage: "it" },
+      style: { ...DEFAULT_STYLE, detail: "concise", layout: "prose", images: "none", recap: false, recapLanguage: "en", questions: 3, ownWords: "No lists" },
+      from: "Law",
+    });
+    expect(startingFrom(config, "en", "LAW").from).toBe("Statistics");
   });
 
   it("goes on with a course that was there without saving anything, and starts another from nothing", () => {
@@ -354,34 +395,6 @@ describe("previews", () => {
       { sourceID: "b", courseCode: null, eligibility: "SCHEDULED" },
     ];
     expect(schedulePreview(events, "a")).toEqual({ lessons: 3, clashes: 1, needCourse: 1 });
-  });
-
-  it("reads a ready folder preview", () => {
-    const preview = folderPreview({
-      status: "READY",
-      note_files: { personal_notes: "~/Statistics/Appunti personali.docx", handout: "~/MyNotes/STAT_COURSE_NOTES.docx" },
-      inventory: { file_counts: { materials: 14, recordings: 2 }, files: { personal_notes: [] } },
-    });
-    expect(preview).toEqual({
-      status: "ready",
-      materials: 14,
-      recordings: 2,
-      notebook: { name: "Appunti personali.docx", isNew: true },
-      courseNotes: "STAT_COURSE_NOTES.docx",
-      question: null,
-    });
-  });
-
-  it("turns NEEDS_SELECTION into one question", () => {
-    const preview = folderPreview({
-      status: "NEEDS_SELECTION",
-      proposed_files: { personal_notes: "C:\\Corsi\\Stat\\a.docx", handout: null },
-      ambiguities: { notes_file: ["C:\\Corsi\\Stat\\a.docx", "C:\\Corsi\\Stat\\b.docx"] },
-      inventory: { file_counts: {}, files: { personal_notes: ["C:\\Corsi\\Stat\\a.docx"] } },
-    });
-    expect(preview.status).toBe("selection");
-    expect(preview.question).toEqual({ role: "notes_file", options: ["C:\\Corsi\\Stat\\a.docx", "C:\\Corsi\\Stat\\b.docx"] });
-    expect(preview.notebook).toEqual({ name: "a.docx", isNew: false });
   });
 });
 

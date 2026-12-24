@@ -23,6 +23,7 @@ export function linkedWord(result: Pick<CourseLink, "course_word">): LinkedWord 
 export function linkedWordWords(t: Messages, lang: Lang, word: LinkedWord): string {
   const w = t.courses.files.courseWord;
   if (lang === "it" && word.words) return word.words;
+  if (word.status === "CONTINUES") return w.CONTINUES(word.name);
   if (word.status === "RELINKED") return w.RELINKED(word.name, word.edited);
   if (word.status === "MISSING" || word.status === "NEEDS_SELECTION") return w[word.status];
   return word.status === "NOT_YET" ? w.NOT_YET(word.name) : w.IN_USE(word.name, word.copies);

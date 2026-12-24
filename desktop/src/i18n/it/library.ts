@@ -55,6 +55,7 @@ export const library: Messages["library"] = {
     assignCourse: "Corso",
     assignNumber: "Numero lezione",
     assign: "Aggiungi al corso",
+    newCourse: "È di un corso nuovo",
     assigned: (course: string) => `Aggiunta ${to(course)}.`,
     assignedNoNumber: (course: string, n: number) => `Aggiunta ${to(course)} senza numero: la Lezione ${n} c'è già.`,
     assignTaken: (course: string, n: number) => `Non aggiunta: ${course} ha già la Lezione ${n}. Scegli un altro numero, oppure apri quella lezione e collega lì questa registrazione.`,

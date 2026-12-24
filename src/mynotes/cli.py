@@ -954,7 +954,6 @@ def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: 
     from .extraction import fingerprint
     configuration = workspace.configuration_store().load()
     pending: list[dict[str, Any]] = []
-    inventory = None
     for lecture in lectures:
         path = workspace.runs_dir / lecture / "source_pack.json"
         prior = _load_json(str(path)) if path.exists() else None
@@ -978,9 +977,7 @@ def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: 
         audio = next(iter(by_role.get("recording", [])), None)
         transcript = next(iter(by_role.get("imported_transcript", [])), None)
         if audio is None and transcript is None:
-            if inventory is None:
-                inventory = discover_recordings(workspace, configuration)
-            audio = recording_for_lecture(inventory, lecture)
+            audio = recording_for_lecture(discover_recordings(workspace, configuration, lecture_id=lecture, persist=False), lecture)
         build_source_pack(workspace, lecture, audio=audio, transcript_path=transcript,
                           materials=by_role.get("lecture_material", []) + by_role.get("syllabus", []),
                           personal_notes=next(iter(by_role.get("personal_notes", [])), None),

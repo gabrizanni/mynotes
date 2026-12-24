@@ -18,7 +18,7 @@ async function seed(page: Page, record: OnboardingRecord | null) {
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 
-test("first launch walks all 13 steps, drafts answers and saves them once setup finishes", async ({ page }) => {
+test("first launch walks all 14 steps, drafts answers and saves them once setup finishes", async ({ page }) => {
   test.setTimeout(60_000);
   await page.clock.install({ time: new Date("2026-11-26T09:00:00Z") });
   await seed(page, null);
@@ -50,11 +50,17 @@ test("first launch walks all 13 steps, drafts answers and saves them once setup 
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("Add a name to continue.");
   await page.getByLabel("Course name").fill("Statistics");
+  await page.getByLabel("What is the course like?").fill("Exercises count more than proofs.");
+  // The exam comes last, and only for who wants it.
+  await expect(page.getByRole("textbox", { name: "Exam format" })).toBeHidden();
+  await page.getByRole("button", { name: "Add hard topics and exam" }).click();
+  await page.getByRole("textbox", { name: "Exam format" }).fill("Written");
   await page.getByLabel("Course name").press("Enter");
 
   await expect(heading(page, "How should your notes read?")).toBeVisible();
   await page.getByRole("radio", { name: "Lists" }).click();
   await expect(page.getByRole("figure", { name: "Live preview" })).toContainText("Standard error");
+  await page.getByLabel("In your own words").fill("Short sentences.");
   await page.getByRole("button", { name: "Use this style" }).click();
 
   // Faster than the download: the folder step waits, with a live checklist.
@@ -70,8 +76,14 @@ test("first launch walks all 13 steps, drafts answers and saves them once setup 
 
   await page.getByRole("button", { name: "Choose folder" }).click();
   await expect(page.getByText("14 slides and PDFs")).toBeVisible();
-  await page.getByRole("switch", { name: "Review before updating Word" }).click();
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  // The recordings in the folder are proposed, and it says whose they are.
+  await expect(page.getByRole("radio", { name: /I already have them in a folder/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("list", { name: "Whose the recordings are" })).toContainText("5 of Statistics");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+  await expect(heading(page, "Where do the notes go?")).toBeVisible();
+  await page.getByRole("radio", { name: /Let me read them first/ }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   await expect(heading(page, "Add your class schedule")).toBeVisible();
   await page.getByRole("button", { name: "Skip for now" }).click();
@@ -97,7 +109,7 @@ test("first launch walks all 13 steps, drafts answers and saves them once setup 
 
   await expect(heading(page, "You're ready.")).toBeVisible();
   const summary = page.getByRole("region", { name: "Summary" });
-  await expect(summary.getByRole("listitem").filter({ hasText: "Course folder" })).toContainText("Done");
+  await expect(summary.getByRole("listitem").filter({ hasText: "Course files" })).toContainText("Done");
   await expect(summary.getByRole("listitem").filter({ hasText: "Class schedule" })).toContainText("Finish later");
   await page.getByRole("button", { name: "Open MyNotes" }).click();
   await expect(heading(page, "Today")).toBeVisible();
@@ -151,15 +163,23 @@ test("Enter runs the primary action and Esc goes back", async ({ page }) => {
   await expect(heading(page, "Your lectures, turned into study notes.")).toBeVisible();
 });
 
-test("a folder with two notebooks asks one question before connecting", async ({ page }) => {
+test("the student's own notes and the Word to go on with are chosen by keyboard, each in its page", async ({ page }) => {
   await seed(page, through("files", "en", { folder: { path: "~/Documents/University/Statistics", reviewFirst: false } }));
   await page.goto("/?lang=en&scenario=files-selection&simulate=0#/welcome/files");
-  const question = page.getByRole("radiogroup", { name: "Which file is your notebook?" });
-  await expect(question).toBeVisible();
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(page.getByText("Choose your notebook to continue.")).toBeVisible();
-  await question.getByRole("radio", { name: /Appunti personali/ }).click();
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  const notes = page.getByRole("radiogroup", { name: "Your own notes from class" });
+  await expect(notes.getByRole("radio", { name: "Esercizi svolti.docx" })).toBeVisible();
+  await notes.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowUp"); // From the first to the last.
+  await expect(notes.getByRole("radio", { name: "Esercizi svolti.docx" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+  await page.getByRole("radio", { name: /A Word I already have/ }).click();
+  const words = page.getByRole("radiogroup", { name: "Which Word do we go on with?" });
+  // The file that is already the notes cannot be the Word too: the other one is the only one left.
+  await expect(words.getByRole("radio")).toHaveCount(1);
+  await expect(words.getByRole("radio", { name: "Appunti personali.docx" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("status")).toContainText("New lessons are added at the end of “Appunti personali.docx”.");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(heading(page, "Add your class schedule")).toBeVisible();
 });
 
@@ -203,4 +223,38 @@ test("Back always works, even from the waiting screen", async ({ page }) => {
   await expect(heading(page, "Almost there")).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(heading(page, "How should your notes read?")).toBeVisible();
+});
+
+test("another course goes through the same pages in its own window, and is added once", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=workspace#/courses");
+  await page.getByRole("button", { name: "Add course" }).click();
+  await expect(heading(page, "Add a course")).toBeVisible();
+  const steps = page.getByRole("navigation", { name: "Pages of the new course" });
+  await expect(steps.locator("[aria-current=step]")).toHaveText("The course");
+  await page.getByRole("textbox", { name: "Course name" }).fill("Econometrics");
+  await page.getByLabel("What is the course like?").fill("Exercises count more than proofs.");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Use this style" }).click();
+  // The page is there once the course is.
+  await expect(page.getByRole("button", { name: "Finish later" })).toBeVisible();
+
+  // Closed halfway: it goes on with the files of that course, and there is no way back to add it twice.
+  await page.reload();
+  await expect(heading(page, "Where are your course files?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+});
+
+test("adding another course by keyboard ends on its page", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=workspace#/courses/new");
+  await page.getByRole("textbox", { name: "Course name" }).fill("Econometrics");
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "How should your notes read?")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Where are your course files?")).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Your own notes from class" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Where do the notes go?")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Econometrics")).toBeVisible();
+  await expect(page.getByText("Econometrics added.")).toBeVisible();
 });

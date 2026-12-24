@@ -3,13 +3,13 @@ import { useId, useState } from "react";
 
 import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
-import { routeToHash, useActions } from "../../state";
+import { routeToHash, useActions, useAppState } from "../../state";
 import { useWhy } from "../useWhy";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
-import { AddCourseDialog } from "../courses/AddCourseDialog";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { RestoreLesson } from "../lesson/RestoreLesson";
 import { useOpenFile } from "../lesson/useOpenFile";
+import { askNewCourse, type Assigning } from "../onboarding/newCourse";
 import type { LibraryItem } from "./model";
 import styles from "./Library.module.css";
 
@@ -21,22 +21,26 @@ export function itemLabel(t: Messages, item: LibraryItem): string {
 export interface LibraryDetailProps {
   item: LibraryItem;
   courses: ReadonlyArray<{ code: string; name: string }>;
+  /** What was chosen before leaving to add a course. */
+  assigning?: Assigning | null;
   headingLevel?: 2 | 3;
 }
 
 /** The selected lesson's files, with one fix when something is missing. */
-export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetailProps) {
+export function LibraryDetail({ item, courses, assigning = null, headingLevel = 2 }: LibraryDetailProps) {
   const { t, format } = useI18n();
   const d = t.library.detail;
   const actions = useActions();
   const why = useWhy();
   const titleId = useId();
+  const route = useAppState((state) => state.ui.route);
+  const left = assigning?.item === item.id ? assigning : null;
   const [busy, setBusy] = useState<"transcribe" | "assign" | null>(null);
-  const [picked, setCourse] = useState<string | null>(null);
+  const [picked, setCourse] = useState<string | null>(left?.course ?? null);
   // The courses can arrive after the recording: the one the list shows is the one it goes to.
   const course = picked ?? courses[0]?.code ?? "";
-  const [addingCourse, setAddingCourse] = useState(false);
-  const [number, setNumber] = useState("");
+  const [number, setNumber] = useState(left?.number ?? "");
+  const addCourse = () => askNewCourse(actions.ui, route, { assigning: { item: item.id, number, course: picked } });
   const [numberError, setNumberError] = useState<string | null>(null);
 
   // Two lessons can have the same number, and so the same lecture id: the registry's is its own.
@@ -105,11 +109,10 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
           <Sub className={styles.detailSubtitle}>{d.assignTitle}</Sub>
           <p className={styles.detailBody}>{t.library.noCoursesBody}</p>
           <div>
-            <Button variant="soft" icon={Plus} onClick={() => setAddingCourse(true)}>
+            <Button variant="soft" icon={Plus} onClick={addCourse}>
               {t.courses.addCourse}
             </Button>
           </div>
-          {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
         </section>
       )}
       {item.unassigned && item.recordings.length > 0 && !item.hidden && courses.length > 0 && (
@@ -120,9 +123,12 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
             <Select label={d.assignCourse} value={course} options={courses.map((option) => ({ value: option.code, label: option.name }))} onChange={(event) => setCourse(event.target.value)} />
             <TextField label={d.assignNumber} optional inputMode="numeric" value={number} error={numberError ?? undefined} onChange={(event) => setNumber(event.target.value)} />
           </div>
-          <div>
-            <Button variant="soft" icon={FolderInput} loading={busy === "assign"} disabled={!course} onClick={() => void assign()}>
+          <div className={styles.assignActions}>
+            <Button variant="outline" size="sm" icon={FolderInput} loading={busy === "assign"} disabled={!course} onClick={() => void assign()}>
               {d.assign}
+            </Button>
+            <Button variant="ghost" size="sm" icon={Plus} disabled={busy === "assign"} onClick={addCourse}>
+              {d.newCourse}
             </Button>
           </div>
         </section>

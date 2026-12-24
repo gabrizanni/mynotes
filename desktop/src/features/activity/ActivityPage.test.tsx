@@ -45,13 +45,13 @@ describe("Activity live jobs", () => {
     const live = screen.getByText(TRANSCRIBING);
     const row = within(live.closest("li")!);
     expect(live.getAttribute("role")).toBe("status");
-    expect(row.getByText("· da 8 min 12 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 12 s")).toBeTruthy();
     expect(row.getByText(/Un'ora di lezione/)).toBeTruthy();
     expect(row.getByRole("listitem", { current: "step" }).textContent).toBe("Trascrizione");
     expect(screen.getByText("1 in trascrizione")).toBeTruthy();
 
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(row.getByText("· da 8 min 13 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 13 s")).toBeTruthy();
     expect(row.getByText(TRANSCRIBING)).toBe(live);
     expect(live.textContent).toBe(TRANSCRIBING);
 
@@ -80,9 +80,48 @@ describe("Activity live jobs", () => {
     await openActivity([{ id: "q", recording_id: "r", title: "STAT-L08", status: "RUNNING", ...timing }]);
     expect(screen.getByText("1 in trascrizione")).toBeTruthy();
     const row = within(screen.getByText(TRANSCRIBING).closest("li")!);
-    expect(row.getByText("· da 8 min 12 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 12 s")).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(row.getByText("· da 8 min 13 s")).toBeTruthy();
+    expect(row.getByText("da 8 min 13 s")).toBeTruthy();
     expect(row.queryByRole("list")).toBeNull();
+  });
+});
+
+describe("Transcribing everything", () => {
+  const ready = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `r${index}`, title: `Registrazione ${index}`, status: "READY", transcription_status: "NOT_STARTED", can_transcribe: true, audio_available: true,
+      created_at: new Date(NOW.getTime() - index * 60_000).toISOString(),
+    }));
+
+  it("asks first when a folder just connected has many recordings, and shows the first of them", async () => {
+    const app = await openActivity();
+    act(() => app.actions.library.apply({ recordings: ready(30), lessons: [] } as never));
+    const enqueue = vi.spyOn(app.actions.queue, "enqueue").mockResolvedValue({ ok: true, value: { added: 30, skipped: 0 } } as never);
+    expect(screen.getAllByRole("button", { name: "Trascrivi" })).toHaveLength(20);
+    fireEvent.click(screen.getByRole("button", { name: "Mostrale tutte (30)" }));
+    expect(screen.getAllByRole("button", { name: "Trascrivi" })).toHaveLength(30);
+
+    fireEvent.click(screen.getByRole("button", { name: "Trascrivile tutte (30)" }));
+    const dialog = within(screen.getByRole("alertdialog", { name: "Trascrivere 30 registrazioni?" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Annulla" }));
+    expect(enqueue).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Trascrivile tutte (30)" }));
+    await act(() => {
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Trascrivile tutte (30)" }));
+      return Promise.resolve();
+    });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts at once for a few", async () => {
+    const app = await openActivity();
+    act(() => app.actions.library.apply({ recordings: ready(2), lessons: [] } as never));
+    const enqueue = vi.spyOn(app.actions.queue, "enqueue").mockResolvedValue({ ok: true, value: { added: 2, skipped: 0 } } as never);
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Trascrivile tutte (2)" }));
+      return Promise.resolve();
+    });
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 });

@@ -146,6 +146,7 @@ const outcome = (name: string, scenario: string, steps: SceneStep[] = [{ click: 
 export const LESSON_SCENES: FlowScene[] = [
   { name: "courses", hash: "#/courses", scenario: "course", time: T0 },
   { name: "courses-lessons", hash: "#/courses/STAT/lessons", scenario: "course", time: T0 },
+  { name: "courses-lessons-missing", hash: "#/courses/STAT/lessons", scenario: "generate", time: T0, steps: [{ shot: "courses-lessons-missing" }, { click: (t) => t.courses.lessons.missing(1) }, { shot: "courses-lessons-missing-sheet" }] },
   {
     name: "courses-lessons-selected",
     hash: "#/courses/STAT/lessons",
@@ -166,7 +167,9 @@ export const LESSON_SCENES: FlowScene[] = [
   { name: "courses-style", hash: "#/courses/STAT/style", scenario: "course", time: T0 },
   { name: "courses-profile", hash: "#/courses/STAT/profile", scenario: "course", time: T0 },
   { name: "courses-files", hash: "#/courses/STAT/files", scenario: "course", time: T0 },
-  { name: "courses-files-preview", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.chooseFolder }, { shot: "courses-files-preview" }] },
+  { name: "courses-files-preview", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.materials }, { shot: "courses-files-preview" }] },
+  { name: "courses-files-recordings", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.recordings }, { shot: "courses-files-recordings" }] },
+  { name: "courses-files-word", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.handout_file }, { shot: "courses-files-word" }] },
 
   { name: "lesson", hash: "#/lessons/STAT-L07", scenario: "generate", time: T0 },
   { name: "lesson-transcribing", hash: "#/lessons/STAT-L07", scenario: "default", time: T0 },

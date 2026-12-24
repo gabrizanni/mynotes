@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { STORAGE_KEY } from "../../src/features/onboarding/storage";
+import { NEW_COURSE_KEY, STORAGE_KEY } from "../../src/features/onboarding/storage";
 import { LANGS, ONBOARDING_SCENES, THEMES } from "./scenes";
 
 for (const { lang, locale } of LANGS) {
@@ -23,11 +23,12 @@ for (const { lang, locale } of LANGS) {
               if (value) window.localStorage.setItem(key, value);
               else window.localStorage.removeItem(key);
             },
-            [STORAGE_KEY, seed ? JSON.stringify(seed) : ""] as const,
+            [scene.later ? NEW_COURSE_KEY : STORAGE_KEY, seed ? JSON.stringify(seed) : ""] as const,
           );
-          await page.goto(`/?lang=${lang}&scenario=${scene.scenario}&simulate=0#/welcome/${scene.step}`);
+          const hash = `#/${scene.later ? "courses/new" : "welcome"}/${scene.step}`;
+          await page.goto(`/?lang=${lang}&scenario=${scene.scenario}&simulate=0${hash}`);
           await expect(page.locator("h1").first()).toBeVisible();
-          await expect(page).toHaveURL(new RegExp(`#/welcome/${scene.step}$`));
+          await expect(page).toHaveURL(new RegExp(`${hash}$`));
           if (scene.act) await scene.act(page, lang);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           await page.waitForTimeout(400);

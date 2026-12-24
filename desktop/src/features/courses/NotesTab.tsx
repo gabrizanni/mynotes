@@ -6,7 +6,8 @@ import { useI18n } from "../../i18n";
 import { useActions } from "../../state";
 import { useWhy } from "../useWhy";
 import { useOpenFile } from "../lesson/useOpenFile";
-import { notebookOf, fileName, historyEntries, notesSummary, reviewFirst, wordRefusal, type HistoryEntry } from "./model";
+import { courseLessons, fileName, handoutOf, historyEntries, notebookOf, notesSummary, wordRefusal, type HistoryEntry } from "./model";
+import { PublicationMode } from "./PublicationMode";
 import { RestoreWordButton } from "./RestoreWord";
 import { UndoUpdate } from "./UndoUpdate";
 import type { useCoursesInput } from "./useCourses";
@@ -30,6 +31,10 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
   const entries = useMemo(() => historyEntries(input.backups.filter((backup) => backup.course === code)), [input.backups, code]);
   const { word } = summary;
   const notebook = notebookOf(record);
+  const waiting = useMemo(() => courseLessons(code, input).filter((row) => row.chips.notes.status === "AWAITING_APPROVAL").length, [code, input]);
+  // The student chose another Word: the lessons written so far are still in the one above.
+  const linked = handoutOf(record);
+  const nextIn = word.path && linked && linked !== word.path ? fileName(linked) : null;
   const { openFile, openWord } = useOpenFile();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -100,11 +105,19 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
               <dd className={styles.mutedText}>{n.holds(summary.lessons.length)}</dd>
             </div>
           )}
-          <div>
-            <dt className="visually-hidden">{t.lesson.generate.reviewFirst}</dt>
-            <dd className={styles.mutedText}>{reviewFirst(record) ? n.reviewMode : n.automaticMode}</dd>
-          </div>
+          {nextIn && (
+            <div>
+              <dt className="visually-hidden">{t.courses.files.roles.handout_file}</dt>
+              <dd className={styles.mutedText}>{n.nextIn(nextIn)}</dd>
+            </div>
+          )}
         </dl>
+        {waiting > 0 && (
+          <Banner tone="info" action={{ label: n.openToday, onSelect: () => actions.ui.navigate({ name: "today" }) }}>
+            {n.waiting(waiting)}
+          </Banner>
+        )}
+        <PublicationMode code={code} />
         <div className={styles.cardActions}>
           <RestoreWordButton code={code} show={word.restorable} variant="primary" />
           <Button variant={word.restorable ? "ghost" : "primary"} icon={FileText} disabled={!word.path} onClick={() => openWord(word)}>

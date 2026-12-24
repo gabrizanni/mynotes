@@ -582,7 +582,7 @@ describe("a lesson that is only recorded", () => {
   ])("shows the live job: %s", async (_name, method, next) => {
     await openRecorded({ fixtures: job("j1", method, "TRANSCRIBING") });
     expect(screen.getByRole("status").textContent).toBe("The model is transcribing the audio on this computer");
-    expect(screen.getByText("· for 8 min 12 s")).toBeTruthy();
+    expect(screen.getByText("for 8 min 12 s")).toBeTruthy();
     expect(screen.getByText(next)).toBeTruthy();
     expect(states()).toEqual(["Recorded", "Transcribing", "No notes yet"]);
     expect(screen.queryByRole("button", { name: /^Transcribe/ })).toBeNull();

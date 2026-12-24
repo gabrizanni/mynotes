@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { applyTheme, storeTheme } from "../design/theme";
 import { GalleryPage } from "../features/gallery";
-import { OnboardingWindow, useOnboardingLaunch } from "../features/onboarding";
+import { NewCourseWindow, OnboardingWindow, useOnboardingLaunch } from "../features/onboarding";
 import { detectLang, I18nProvider } from "../i18n";
 import { storeLang } from "../i18n/lang";
 import { isTauriRuntime } from "../rpc/transports/tauri";
@@ -51,6 +51,8 @@ function Themed() {
     <GalleryPage />
   ) : route.name === "welcome" ? (
     <OnboardingWindow route={route} />
+  ) : route.name === "new-course" ? (
+    <NewCourseWindow route={route} />
   ) : (
     <Shell />
   );

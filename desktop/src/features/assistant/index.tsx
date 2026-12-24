@@ -23,6 +23,8 @@ function contextLabel(route: Route, t: Messages, names: Pick<LessonInput, "confi
       return t.nav.calendar;
     case "courses":
       return t.nav.courses;
+    case "new-course":
+      return t.courses.addCourse;
     case "course":
       return courseNameOf(route.code, names);
     case "library":

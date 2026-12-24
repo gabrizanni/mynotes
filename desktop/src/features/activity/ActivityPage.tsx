@@ -2,7 +2,7 @@ import { AudioLines, CircleCheck, Clock, FileAudio, FilePen, ListX, Pause, Play,
 import { useId, useMemo, useState, type ReactNode } from "react";
 
 import { useNow } from "../../app/useNow";
-import { Banner, Button, Card, EmptyState, Icon, List, ListRow, Menu, PageHeader, Segmented, StatusChip } from "../../components";
+import { Banner, Button, Card, Dialog, EmptyState, Icon, List, ListRow, Menu, PageHeader, Segmented, StatusChip } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
@@ -30,6 +30,9 @@ const select = (state: AppState) => ({
 });
 
 const PARALLEL = ["1", "2", "3", "4"] as const;
+/** A folder just connected can hold a year of recordings: one click must not start days of work unasked. */
+const ASK_FROM = 3;
+const READY_SHOWN = 20;
 
 function actionLabel(t: Messages, action: RowAction, row: QueueRow): string {
   return action === "finish" && !row.archivePending ? t.activity.actions.recreateText : t.activity.actions[action];
@@ -62,6 +65,8 @@ export function ActivityPage() {
   const input = useAppState(select, shallowEqual);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [stopping, setStopping] = useState<string | null>(null);
+  const [askingAll, setAskingAll] = useState(false);
+  const [showAllReady, setShowAllReady] = useState(false);
   const assistant = useAppState((state) => assistantName(roleProvider(state.config.config, "notes")));
 
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
@@ -82,6 +87,7 @@ export function ActivityPage() {
     void run("pause", () => actions.queue.setPaused(!model.paused), model.paused ? t.activity.done.resumed : t.activity.done.paused);
   const hold = (t.activity.holds as Readonly<Record<string, string>>)[model.hold ?? ""];
   const readyIds = model.readyToTranscribe.map((row) => row.recordingId);
+  const transcribeAll = () => void run("all", () => actions.queue.enqueue(), enqueued);
 
   const queueRow = (row: QueueRow, extra?: ReactNode) => {
     const label = activityLessonLabel(t, row.lesson);
@@ -264,9 +270,9 @@ export function ActivityPage() {
               variant="primary"
               icon={AudioLines}
               loading={busy.has("all")}
-              onClick={() => void run("all", () => actions.queue.enqueue(), enqueued)}
+              onClick={() => (readyIds.length > ASK_FROM ? setAskingAll(true) : transcribeAll())}
             >
-              {t.activity.transcribeAll}
+              {t.activity.transcribeAll(readyIds.length)}
             </Button>}
           </div>
         </section>}
@@ -308,13 +314,20 @@ export function ActivityPage() {
         )}
         {model.readyToTranscribe.length > 0 && (
           <Section title={t.activity.readyToTranscribe} count={model.readyToTranscribe.length} icon={Clock}>
-            {model.readyToTranscribe.map((row) =>
+            {(showAllReady ? model.readyToTranscribe : model.readyToTranscribe.slice(0, READY_SHOWN)).map((row) =>
               queueRow(
                 row,
                 <Button size="sm" variant="outline" loading={busy.has(row.id)} onClick={() => void run(row.id, () => actions.queue.enqueue([row.recordingId]), enqueued)}>
                   {t.activity.actions.transcribe}
                 </Button>,
               ),
+            )}
+            {!showAllReady && model.readyToTranscribe.length > READY_SHOWN && (
+              <li className={styles.showAll}>
+                <Button size="sm" variant="ghost" onClick={() => setShowAllReady(true)}>
+                  {t.activity.showAll(model.readyToTranscribe.length)}
+                </Button>
+              </li>
             )}
           </Section>
         )}
@@ -326,6 +339,29 @@ export function ActivityPage() {
         )}
       </div>
       {stopDialog}
+      <Dialog
+        open={askingAll}
+        role="alertdialog"
+        onClose={() => setAskingAll(false)}
+        title={t.activity.askAll.title(readyIds.length)}
+        description={t.activity.askAll.body}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAskingAll(false)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setAskingAll(false);
+                transcribeAll();
+              }}
+            >
+              {t.activity.transcribeAll(readyIds.length)}
+            </Button>
+          </>
+        }
+      />
     </>
   );
 }

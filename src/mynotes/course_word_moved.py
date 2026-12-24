@@ -17,6 +17,7 @@ from . import publication as pub
 from .configuration import ConfigurationError
 from .course_restore import _copies, _rows, can_restore
 from .note_files import handout_path, missing_place
+from .published_lessons import lessons_in
 from .utils import atomic_json_write, file_sha256, read_state
 
 
@@ -123,14 +124,21 @@ def _edited(word, rows):
 
 
 def follow(workspace, code, word):
-    """Make the records of the lessons and of the updates point to the file the course has now, so that undo works there."""
-    from .course_restore import _settle
-    places = {Path(path) for _, path, _ in _rows(workspace, code)} - {word}
-    if not places or not word.is_file() or not _belongs_to(word, code):
+    """Make the records of the lessons and of the updates point to the file the course has now, so that undo works there.
+
+    Only for the lessons that are inside it: when the course went on in another Word, the earlier ones stay in theirs.
+    """
+    import sqlite3
+    if not word.is_file() or not _belongs_to(word, code):
         return
-    lectures = [row[0] for row in _rows(workspace, code)]
-    with pub._restore_locks(workspace, word, lectures):
-        _settle(workspace, code, word, None)
+    inside = lessons_in(word)
+    away = [(lecture, path) for lecture, path, _ in _rows(workspace, code) if lecture in inside and Path(path) != word]
+    if not away:
+        return
+    places = {Path(path) for _, path in away}
+    with pub._restore_locks(workspace, word, [lecture for lecture, _ in away]):
+        with sqlite3.connect(workspace.database_path) as connection:
+            connection.executemany('UPDATE lesson_runs SET output_path=? WHERE lecture_id=?', [(str(word), lecture) for lecture, _ in away])
         for path in (workspace.state_dir / 'publication-transactions').glob('*.json'):
             record = read_state(path)
             if record and Path(record.get('target', '')) in places:

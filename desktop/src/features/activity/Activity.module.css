@@ -83,6 +83,12 @@
   background: var(--color-bg-hover);
 }
 
+.showAll {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2);
+}
+
 .emptyCard {
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-card);

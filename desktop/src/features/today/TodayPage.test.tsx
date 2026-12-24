@@ -80,7 +80,7 @@ describe("TodayPage", () => {
       await renderToday("to-transcribe", NOW, "it", { fixtures: { "job.list@to-transcribe": job("TRANSCRIBING")["job.list"] } });
       const now = within(screen.getByRole("region", { name: "In corso" }));
       expect(now.getByRole("status").textContent).toBe("Il modello sta trascrivendo l'audio su questo computer");
-      expect(now.getByText("· da 8 min 12 s")).toBeTruthy();
+      expect(now.getByText("da 8 min 12 s")).toBeTruthy();
       expect(now.getByRole("listitem", { current: "step" }).textContent).toBe("Trascrizione");
       expect(now.getByRole("link", { name: "Statistics · Lezione 7" }).getAttribute("href")).toBe("#/lessons/STAT-L07");
       expect(now.getByRole("link", { name: "Apri Attività" }).getAttribute("href")).toBe("#/activity");
