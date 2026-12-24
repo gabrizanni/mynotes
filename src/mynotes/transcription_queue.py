@@ -884,7 +884,8 @@ def _start_worker(workspace, identifier):
 
 
 def run_job(workspace, identifier, *, engines=None):
-    with present(workspace):
+    from .execution import prevent_idle_sleep
+    with present(workspace), prevent_idle_sleep():  # A queue left alone for the night is done in the morning.
         return _run_job(workspace, identifier, engines=engines)
 
 
