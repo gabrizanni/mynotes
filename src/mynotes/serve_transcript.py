@@ -91,8 +91,9 @@ def lecture_candidates(view: dict, runs: Path, lecture: str, code: str, number: 
                        named: Callable[[str], bool] = lambda _path: False) -> list[str]:
     recordings = {row["id"]: row for row in view.get("recordings", []) if isinstance(row, dict) and "id" in row}
     transcripts = {row["id"]: row for row in view.get("transcripts", []) if isinstance(row, dict) and "id" in row}
-    lesson = next((row for row in view.get("lessons", [])
-                   if isinstance(row, dict) and row.get("course") == code and row.get("number") == number), {})
+    # A removed lesson can have the number of one in use.
+    same = [row for row in view.get("lessons", []) if isinstance(row, dict) and row.get("course") == code and row.get("number") == number]
+    lesson = min(same, key=lambda row: bool(row.get("hidden")), default={})
     # First the text that the notes use: the one the student chose, or made by joining the parts.
     chosen = sorted(lesson.get("transcript_ids", []), key=lambda key: key != lesson.get("preferred_transcript"))
     paths = [transcripts[key]["path"] for key in chosen if key in transcripts]
