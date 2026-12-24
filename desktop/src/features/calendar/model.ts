@@ -14,7 +14,7 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, Library } from "../../rpc";
-import { lectureIdOf, lessonOfEvent, pastRecording, publishedNotes, recordingsOf } from "../../rpc/lessons";
+import { lectureIdOf, isTranscribed, lessonOfEvent, needsAudio, pastRecording, recordingsOf } from "../../rpc/lessons";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -425,18 +425,21 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
     const clash = event.eligibility === "CONFLICT";
     const needsCourse = event.eligibility === "NEEDS_REVIEW" && (event.courseCode === null || event.reasonCode === "UNKNOWN_COURSE");
     const session = sessions.get(event.id);
+    const lesson = lessonOfEvent(event.id, library);
     let recording: CalendarChip;
     if (live?.event.id === event.id) recording = { kind: "recording", status: "RECORDING" };
     else if (excluded) recording = { kind: "recording", status: "CANCELLED" };
     else if (session || end.getTime() <= now.getTime()) {
-      const lesson = lessonOfEvent(event.id, library);
-      recording = { kind: "recording", status: pastRecording(session?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? publishedNotes(lesson)?.inWord : false) };
+      const audio = lesson ? recordingsOf(lesson, library) : [];
+      recording = { kind: "recording", status: pastRecording(session?.status, audio, !lesson || needsAudio(lesson, audio)) };
     }
     else if (clash) recording = { kind: "recording", status: "CONFLICT" };
     else if (needsCourse) recording = { kind: "recording", status: "NEEDS_COURSE" };
     else if (recorderOff) recording = { kind: "recording", status: "OFF" };
     else recording = { kind: "recording", status: "SCHEDULED" };
-    const transcribed = lectureId ? transcription.get(lectureId) : undefined;
+    const heard = lectureId ? transcription.get(lectureId) : undefined;
+    // A text the student added has no recording to say so.
+    const transcribed = heard && heard !== "NOT_STARTED" ? heard : lesson && isTranscribed(lesson, []) ? "COMPLETED" : null;
     return {
       id: event.id,
       eventId: event.id,
@@ -457,7 +460,7 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
       sourceLabel: sources.get(event.sourceID) ?? null,
       tint: tintFor(event.courseCode, courseOrder),
       recording,
-      transcription: transcribed && transcribed !== "NOT_STARTED" ? { kind: "transcription", status: transcribed } : null,
+      transcription: transcribed ? { kind: "transcription", status: transcribed } : null,
     };
   });
 }

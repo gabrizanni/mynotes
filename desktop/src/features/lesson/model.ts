@@ -9,7 +9,7 @@
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
-import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
+import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, needsAudio, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
 import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
@@ -224,8 +224,8 @@ function lessonChips({ lesson, recordings, transcription, notes, input }: ChipIn
     ? { kind: "recording", status: "COMPLETED" }
     : { kind: "recording", status: lesson.recording_ids.length > 0 && !lesson.not_recorded ? "PARTIAL" : noAudioStatus(lesson, input) };
   const transcribed = isTranscribed(lesson, recordings);
-  // A lesson with a transcript took place, whatever the day of its file says: it is not "Scheduled".
-  if (transcribed && recording.status === "SCHEDULED") recording.status = "NONE";
+  // A lesson with a transcript took place, whatever the day of its file says, and one not recorded missed nothing.
+  if ((transcribed && recording.status === "SCHEDULED") || (recording.status === "MISSED" && !needsAudio(lesson, recordings))) recording.status = "NONE";
   let transcriptStatus = transcribed ? "COMPLETED" : (transcription?.status ?? recordings.find((r) => r.transcription_status)?.transcription_status ?? "NOT_STARTED");
   if (!transcribed && transcriptStatus === "COMPLETED") transcriptStatus = "NOT_STARTED";
   return {

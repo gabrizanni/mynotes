@@ -8,7 +8,7 @@
  * Notes being written, and those just put in the course Word, are in `notes`, whoever wrote them.
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
-import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, needsAudio, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
 import { doneInRun, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
@@ -260,13 +260,16 @@ export function deriveToday(input: TodayInput): TodayModel {
     if (notes) return notes;
     const transcription = lectureId ? transcriptionByLecture.get(lectureId) : undefined;
     if (transcription && transcription !== "NOT_STARTED") return { kind: "transcription", status: transcription };
+    const lesson = lessonOfEvent(event.id, library);
+    if (lesson && isTranscribed(lesson, [])) return { kind: "transcription", status: "COMPLETED" }; // A text the student added.
     return { kind: "recording", status: recordingOf(event) };
   }
 
   /** What became of a lesson that is over: an audio file added since counts as its recording. */
   function recordingOf(event: CaptureEvent): string {
     const lesson = lessonOfEvent(event.id, library);
-    return pastRecording(sessionByEvent.get(event.id)?.status, lesson ? recordingsOf(lesson, library) : [], lesson ? notesOf.get(lesson)?.inWord : false);
+    const audio = lesson ? recordingsOf(lesson, library) : [];
+    return pastRecording(sessionByEvent.get(event.id)?.status, audio, !lesson || (notesOf.get(lesson)?.inWord !== true && needsAudio(lesson, audio)));
   }
 
   /** Every lesson of the job has moved on since, in this app or another, or has its notes all the same: nothing is left to ask. */
