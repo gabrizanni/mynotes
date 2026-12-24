@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .configuration import ConfigurationError, SUPPORTED_PROVIDERS, merge_group_answers
 from .workspace import Workspace
-from .models import preset_choice, valid_model, validate_effort
+from .models import preset_choice, resolve_provider_options, valid_model, validate_effort
 
 
 def save_preferences(workspace: Workspace, provider: str, model: str, language: str | None = None,
@@ -65,7 +65,7 @@ def model_preferences(workspace: Workspace) -> dict:
 
 
 def _model_preferences_snapshot(settings: dict, revision: str) -> dict:
-    from .models import resolve_role_selection, resolve_provider_options
+    from .models import resolve_role_selection
     provider = settings['providers']['default']
     model, effort = resolve_provider_options(settings, provider) if provider else ('', '')
     return {'default': dict(provider=provider, model=model, effort=effort),
@@ -102,7 +102,10 @@ def save_model_preferences(workspace: Workspace, payload: dict, expected_revisio
             raise ConfigurationError('CONFIGURATION_CONFLICT: Le impostazioni sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.')
         shared = payload['default']
         settings['providers']['default'] = shared['provider']
-        settings['providers']['configured'].setdefault(shared['provider'], {}).update(model=shared['model'], effort=shared['effort'])
+        options = settings['providers']['configured'].setdefault(shared['provider'], {})
+        # The app sends back what it was shown, also to change the language alone: what MyNotes proposes is not a choice until it differs.
+        if 'model' in options or (shared['model'], shared['effort']) != resolve_provider_options(settings, shared['provider']):
+            options.update(model=shared['model'], effort=shared['effort'])
         settings['providers']['roles'] = payload['overrides']
         for custom in payload['overrides'].values():
             if custom is not None:

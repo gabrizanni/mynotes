@@ -10,17 +10,22 @@ for whoever develops MyNotes. How the notes are written and what can stop them i
 ```sh
 mynotes models --provider codex --refresh --json   # ask the installed CLI what it offers
 mynotes preferences --show                         # default, overrides, effective, revision
-mynotes preferences --provider agy --model gemini-4-hydrogen-medium --effort medium
+mynotes preferences --provider agy --model gemini-4-hydrogen-high --effort high
 mynotes provider-login --provider codex
 ```
 
 - MyNotes is built for fast, mid-priced models. Without a saved choice it uses **Gemini 4 Hydrogen
-  Medium** with Agy and **GPT-6.1 Terra High** with Codex. A saved choice always wins.
-- Models and efforts come from the CLI, so new ones appear without a new MyNotes. Only an explicit
-  refresh asks for them: it starts no generation, reads no token and stops after 20 seconds. If it
-  fails, the last list stays. Being on the list does not prove that your plan includes a model.
+  High** with Agy and **GPT-6.1 Terra High** with Codex. A saved choice always wins.
+- On two real lectures Hydrogen High took about two minutes a lesson and Medium a little over one,
+  with about 1.6 times the output tokens. Read blind on one of them, its notes held 67 and 69 of 74
+  facts, against 60 to 65. Few runs: a direction, not a benchmark. Medium is the choice that spares quota.
+- An account without Hydrogen High gets Medium, as long as nobody chose a model: before the first
+  notes MyNotes asks Agy once for its list, which starts no generation.
+- Models and efforts come from the CLI, so new ones appear without a new MyNotes. Apart from
+  that first time, only an explicit refresh asks for them: it starts no generation, reads no token
+  and stops after 20 seconds. If it fails, the last list stays. Being on the list does not prove that your plan includes a model.
 - A saved model that the agent no longer offers stops before any request and asks for another.
-  MyNotes never changes agent or model by itself.
+  MyNotes never changes an agent or a model you chose.
 - Chat and notes share one choice, or have one each: `overrides.chat` and `overrides.notes` are a
   selection (`provider`, `model`, `effort`) or `null` to inherit the default. Save them together with
   `preferences --models-json JSON --expected-revision REV`. An open chat and a saved job keep the

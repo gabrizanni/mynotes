@@ -17,6 +17,7 @@ import subprocess
 import time
 
 from . import batch, notes_outcome, notes_scope, whole_lesson
+from .models import learn_default
 from .note_files import missing_course_place
 from .publication import PublicationError, _load_candidate
 from .refusals import said
@@ -152,6 +153,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if reference_review is not None and (not resume or plan_only or review_defects is not None):
         raise WorkflowError('Reference rectification requires --resume and cannot rewrite narrative defects')
     code = course_code.upper()
+    if provider_adapter is None and not resume and not plan_only:
+        learn_default(workspace.configuration_store().load(), provider)
     if isinstance(budgets, batch.BatchBudget):
         budgets = asdict(budgets)
     saved = batch.load_batch_manifest(workspace, resume) if resume else {}

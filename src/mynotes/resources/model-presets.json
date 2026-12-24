@@ -49,7 +49,10 @@
   ],
   "defaults": {
     "codex": "gpt-terra-high",
-    "agy": "gemini-hydrogen-4-medium",
+    "agy": "gemini-hydrogen-4-high",
     "claude": "claude-sonnet-medium"
+  },
+  "fallbacks": {
+    "agy": "gemini-hydrogen-4-medium"
   }
 }
