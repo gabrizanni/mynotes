@@ -10,6 +10,7 @@ import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
 import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
+import { openSystemSettings } from "../onboarding/platform";
 import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
 import { canReveal, isWindows, recordShortcut, revealPath } from "./platform";
 import styles from "./Settings.module.css";
@@ -221,6 +222,9 @@ export function RecordingSection() {
   const reveal = async (path: string) => {
     if (!(await revealPath(path))) actions.ui.toast({ message: t.settings.revealFailed, tone: "danger" });
   };
+  const openPrivacy = async () => {
+    if (!(await openSystemSettings("microphone"))) actions.ui.toast({ message: t.onboarding.microphone.settingsOutsideApp, tone: "neutral" });
+  };
 
   return (
     <div className={styles.stack}>
@@ -253,7 +257,13 @@ export function RecordingSection() {
 
       <Card title={r.microphone} headingLevel={3} actions={micDenied ? <StatusChip kind="recording" status="MIC_BLOCKED" /> : undefined}>
         <div className={styles.cardStack}>
-          <p className={styles.muted}>{micDenied ? r.micDenied : mic === "AUTHORIZED" ? r.micAllowed : r.micUnknown}</p>
+          {micDenied ? (
+            <Banner tone="warning" action={{ label: t.today.action.fixMic, onSelect: () => void openPrivacy() }}>
+              {r.micDenied}
+            </Banner>
+          ) : (
+            <p className={styles.muted}>{mic === "AUTHORIZED" ? r.micAllowed : r.micUnknown}</p>
+          )}
           <MicrophoneTest />
           <div className={styles.divider} />
           <div className={styles.actionRow}>
