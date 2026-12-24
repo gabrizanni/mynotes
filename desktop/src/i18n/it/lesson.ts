@@ -403,6 +403,7 @@ export const lesson: Messages["lesson"] = {
     partKept: "Nel Word del corso resta la versione di prima, più completa; la parte nuova è nel Word della lezione.",
     wholeCosts: "Per averne una versione completa serve una nuova richiesta al tuo abbonamento.",
     notOurs: (lessons: string) => `MyNotes non può distinguere il suo testo dal tuo in ${lessons}: nel Word del corso resta com'è, e la versione nuova va nel Word della singola lezione.`,
+    marksLost: (lessons: string) => `Nel Word del corso MyNotes non trova più dove comincia e finisce il testo di ${lessons}, per esempio perché è stato copiato due volte: resta com'è, e la versione nuova è nel Word della singola lezione. Per aggiornarlo lasciane una copia sola, oppure cancellalo, e chiedi di nuovo gli appunti: non costa niente.`,
     /** What the engine's warnings say, by code; Italian has its own words. */
     points: {
       personal_edits_kept: "Nel Word del corso questa lezione è rimasta com'era. La versione nuova è nel Word della singola lezione.",

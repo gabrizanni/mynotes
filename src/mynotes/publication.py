@@ -17,6 +17,7 @@ from contextlib import contextmanager, ExitStack
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Iterator
+from unicodedata import bidirectional
 
 from . import file_lock, word_language
 import pypdfium2 as pdfium
@@ -25,8 +26,10 @@ from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.parts.numbering import NumberingPart
 from docx.shared import Cm, Inches, Pt, RGBColor
 from lxml import etree
 
@@ -106,6 +109,8 @@ _MATH_ACCENTS = {"hat": "\u0302", "widehat": "\u0302", "bar": "\u0305", "overlin
 _MATH_LAYOUT = {"displaystyle", "textstyle", "scriptstyle", "limits", "nolimits", "big", "Big", "bigg", "Bigg",
                 "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr"}
 _MATH_SPACES = {",": " ", ":": " ", ";": " ", " ": " ", "!": ""}
+# What encloses the rows and columns of a TeX environment.
+_MATH_GRIDS = {"cases": ("{", ""), "matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("{", "}"), "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖")}
 LITERAL_FORMULA = 'Una formula contiene un simbolo che Word non ha saputo convertire: controllala.'
 LEFTOVER_MARKUP = 'Qui il testo conteneva segni di formattazione rimasti aperti: controlla che si legga bene.'
 
@@ -148,6 +153,8 @@ class _FormulaParser:
                 raise PublicationError("Unclosed substack group")
             body = value[start:end-1].replace("\\\\", "MYNOTESROWSEPARATOR")
             value = value[:start] + body + value[end-1:]
+        value = re.sub(r"(?<!\\)\\begin\{(" + "|".join(_MATH_GRIDS) + r")\}.*?\\end\{\1\}",
+                       lambda grid: grid[0].replace("\\\\", "MYNOTESROWSEPARATOR"), value, flags=re.DOTALL)
         value = value.replace("\\\\", "\\")
         for left, right in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
             if value.startswith(left) and value.endswith(right):
@@ -348,6 +355,22 @@ class _FormulaParser:
                             else char for char in text.text
                         )
             return items
+        if name == "begin" and (grid := re.match(r"\{(\w+)\}(.*?)\\end\{\1\}", self.source[self.position:], flags=re.DOTALL)) and grid[1] in _MATH_GRIDS:
+            self.position += grid.end()
+            rows = [row.split("&") for row in grid[2].split("MYNOTESROWSEPARATOR") if row.strip()]
+            matrix = _m("m")
+            for row in rows:
+                line = _m("mr"); matrix.append(line)
+                for cell in row + [""] * (max(map(len, rows)) - len(row)):
+                    expression = _m("e"); line.append(expression)
+                    for item in _FormulaParser(cell).parse() if cell.strip() else (): expression.append(item)
+            if not any(_MATH_GRIDS[grid[1]]):
+                return [matrix]
+            delimiter = _m("d"); properties = _m("dPr"); delimiter.append(properties)
+            for tag, value in zip(("begChr", "endChr"), _MATH_GRIDS[grid[1]]):
+                character = _m(tag); character.set(qn("m:val"), value); properties.append(character)
+            delimiter.append(_m("e")); delimiter[-1].append(matrix)
+            return [delimiter]
         if name in {"mathrm", "mathbf", "mathit", "mathsf", "mathtt", "boldsymbol", "bm", "boxed", "underline"}:
             return self._argument()
         error = PublicationError(f"Unsupported formula command: \\{name}")
@@ -547,6 +570,10 @@ def _inline_math_tokens(line: str) -> list[str]:
         if opening and line[opening - 1] == "\\":
             cursor = opening + 1
             continue
+        after = line[opening + 1:opening + 2]
+        if opening and line[opening - 1].isdigit() and not (after.isalnum() or after in {"$", "\\", "(", "{"}):
+            cursor = opening + 1  # "100$ e 200$": money written after the number.
+            continue
         delimiter = "$$" if line.startswith("$$", opening) else "$"
         content = opening + len(delimiter)
         closing = content
@@ -613,8 +640,9 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
     token = re.compile(
         "(?P<math>" + math_pattern + ")"
         r"|\[\[term:(?P<term>.+?)\]\]"
-        r"|\*\*(?P<bold>.+?)\*\*"
-        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"  # 0.9 * 0.9 * 0.5 is a product, not italics.
+        r"|\*\*\*(?P<both>[^\s*](?:[^*]*[^\s*])?)\*\*\*"
+        r"|(?:(?<!\s)\*\*|\*\*(?!\s))(?P<bold>.+?)\*\*"
+        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"
         r"|`(?P<code>[^`]+)`"
     )
     cursor = 0
@@ -633,6 +661,14 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
             for item in items:
                 math.append(item)
             paragraph._p.append(math)
+            continue
+        if match.group("both") is not None:
+            first = len(paragraph.runs)
+            _append_inline(paragraph, match.group("both"), key_terms)
+            for nested in paragraph.runs[first:]:
+                if nested.style.name != "Termine tecnico":
+                    nested.bold = nested.italic = True
+            cursor = match.end()
             continue
         if match.group("bold") is not None and any(marker in match.group("bold") for marker in ("$", "[[term:", "`", "*")):
             first = len(paragraph.runs)
@@ -664,6 +700,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
 
 
 # What a lesson on prompts or code quotes is written as it is: there \n is two characters, not a new line.
+_BOLD_MARK = re.compile(r"(?<!\s)\*\*|\*\*(?!\s)")  # With a space on both sides it is an operator: 2 ** 3.
 QUOTED = re.compile(r'(`[^`\n]+`|"[^"|\n]+"|“[^”|\n]+”|«[^»|\n]+»)')
 
 
@@ -679,7 +716,7 @@ def _formatting_residue(value: str, *, inline_supported: bool = False) -> bool:
     if inline_supported:
         text = re.sub(r"\[\[term:([^\]]+)\]\]", r"\1", text)
         text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    return bool("\\n" in text or "**" in text or "[[term:" in text
+    return bool("\\n" in text or _BOLD_MARK.search(text) or "[[term:" in text
                 or re.search(r"\|\s*:?-{3,}:?\s*\|", text)
                 or re.search(r"(?m)^\s*\|[^|]+\|", text)
                 or "```" in text)
@@ -689,8 +726,8 @@ def _without_residue(value: str) -> str:
     """Drop only unpaired marks; paired emphasis and terms still render."""
     text = "".join(part if at % 2 else re.sub(r"\\n(?!(?:u|e|eq|eg|i|ot|otin|abla|olimits)\b)", "\n", part)
                    for at, part in enumerate(QUOTED.split(value))).replace("```", "")
-    if text.count("**") % 2:
-        text = text.replace("**", "")
+    if len(_BOLD_MARK.findall(text)) % 2:
+        text = _BOLD_MARK.sub("", text)
     return re.sub(r"\[\[term:(?![^\[\]]+\]\])", "", text)
 
 
@@ -733,6 +770,11 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
         if not line:
             index += 1
             continue
+        if line.startswith("```") and (end := next((at for at in range(index + 1, len(lines)) if lines[at].strip() == "```"), 0)):
+            code = document.add_paragraph(style="MyNotes Body").add_run("\n".join(lines[index + 1:end]))  # Spaces included.
+            code.font.name = "Courier New"
+            index = end + 1
+            continue
         if (line.startswith("$$") and line.endswith("$$") and len(line) > 4) or (line.startswith("\\[") and line.endswith("\\]") and len(line) > 4):
             append_equation(document, line)
             index += 1
@@ -764,7 +806,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
         else:
             paragraph = document.add_paragraph(style="MyNotes Body")
         # The model sometimes returns Markdown emphasis inside JSON strings.
-        if line.startswith("*") and line.endswith("*") and not line.startswith("**") and len(line) > 2:
+        if len(line) > 2 and line[0] == line[-1] == "*" and "*" not in line[1:-1].replace("**", ""):
             first_run = len(paragraph.runs)
             _append_inline(paragraph, line[1:-1], key_terms)
             for run in paragraph.runs[first_run:]:
@@ -778,7 +820,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
 def _heading(document: Document, text: str, level: int) -> None:
     if level not in {2, 3, 4}:
         raise PublicationError(f"Unsupported heading level: {level}")
-    document.add_paragraph(text, style=f"Heading {level - 1}")
+    _append_inline(document.add_paragraph(style=f"Heading {level - 1}"), text)
 
 
 def _new_numbered_list(document: Document) -> int:
@@ -884,7 +926,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                         recap_paragraphs[-1].paragraph_format.keep_together = True
             elif kind == "bullets":
                 for item in block["items"]:
-                    _append_text(document, f"- {item}", key_terms)
+                    _append_text(document, "- " + re.sub(r"^\s*[-*•]\s+", "", str(item)), key_terms)
             elif kind == "qa":
                 if not qa_heading_added:
                     _heading(document, label('questions', language), 3)
@@ -946,8 +988,27 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                     document.add_comment(runs=[anchor],text=comment_in(language, str(reason)),author='MyNotes',initials='MN')
 
 
+def _read_from_the_right(node: Any) -> None:
+    """Say which paragraphs are in Arabic, Hebrew…: Word would start them from the left, with the final point at the wrong end."""
+    def side(texts):
+        return next((kind != "L" for text in texts for kind in map(bidirectional, text.text or "") if kind in {"L", "R", "AL"}), False)
+    for paragraph in node.iter(qn("w:p")):
+        if not side(paragraph.iter(qn("w:t"))):
+            continue
+        paragraph.get_or_add_pPr().insert_element_before(OxmlElement("w:bidi"), "w:adjustRightInd", "w:snapToGrid", "w:spacing", "w:ind",
+                                                         "w:contextualSpacing", "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:outlineLvl", "w:rPr", "w:sectPr")
+        for run in paragraph.iter(qn("w:r")):
+            if any(kind in {"R", "AL"} for text in run.iter(qn("w:t")) for kind in map(bidirectional, text.text or "")):
+                properties = run.get_or_add_rPr()
+                for mark in ("b", "i"):  # Right-to-left letters have marks of their own.
+                    if (found := properties.find(qn(f"w:{mark}"))) is not None:
+                        found.addnext(OxmlElement(f"w:{mark}Cs"))
+                properties.append(OxmlElement("w:rtl"))
+
+
 def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, page_break_before: bool = False, language: str = "en", recap_language: str = "it") -> None:
     lecture_id = notes["lecture_id"]
+    before = len(document._body._element) - len(document._body._element.findall(qn("w:sectPr")))
     _marker(document, f"MYNOTES START {lecture_id}", page_break_before=page_break_before)
     _heading(document, _lesson_heading(lecture_id, str(notes["title"]), language=language), 2)
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
@@ -984,6 +1045,8 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
                     raise PublicationError("Selected visual does not exist in the source pack")
                 _append_visual(document, visual, decision, language=language)
     _marker(document, f"MYNOTES END {lecture_id}")
+    for node in list(document._body._element)[before:]:
+        _read_from_the_right(node)
 
 
 def _profile_color(value: str, fallback: str) -> RGBColor:
@@ -991,6 +1054,14 @@ def _profile_color(value: str, fallback: str) -> RGBColor:
         return RGBColor.from_string(value.lstrip("#"))
     except (TypeError, ValueError):
         return RGBColor.from_string(fallback)
+
+
+def _numbering(document: Document) -> Any:
+    """The numbering definitions. A Word of LibreOffice, Pages or TextEdit without a list has none, and python-docx cannot add them."""
+    if not any(rel.reltype == RT.NUMBERING for rel in document.part.rels.values()):
+        part = NumberingPart(document.part.package.next_partname("/word/numbering%d.xml"), CT.WML_NUMBERING, OxmlElement("w:numbering"), document.part.package)
+        document.part.relate_to(part, RT.NUMBERING)
+    return document.part.numbering_part.element
 
 
 def _ensure_template_styles(document: Document) -> None:
@@ -1013,7 +1084,7 @@ def _ensure_template_styles(document: Document) -> None:
             while identifier in style_ids: identifier = "MyNotesBase" + identifier
             style_ids.add(identifier);mapping[style.style_id] = identifier
             missing.append(style)
-    numbering = document.part.numbering_part.element
+    numbering = _numbering(document)
     source_numbering = template.part.numbering_part.element
     num_map = {}; abstract_map = {}
     def number(old_id):
@@ -1037,10 +1108,14 @@ def _ensure_template_styles(document: Document) -> None:
             if ref is not None:ref.set(qn('w:val'),mapping.get(ref.get(qn('w:val')),ref.get(qn('w:val'))))
         for ref in element.iter(qn('w:numId')):ref.set(qn('w:val'),number(ref.get(qn('w:val'))))
         document.styles.element.append(element)
+    def drawn(num_id):
+        """This list exists and says how its first level looks."""
+        abstract = next((n.find(qn('w:abstractNumId')).get(qn('w:val')) for n in numbering if n.tag==qn('w:num') and n.get(qn('w:numId'))==num_id), None)
+        return any(a.find(qn('w:lvl')+'/'+qn('w:lvlText')) is not None for a in numbering if a.tag==qn('w:abstractNum') and a.get(qn('w:abstractNumId'))==abstract)
     for name in ('List Number','List Bullet'):
         style=document.styles[name];ppr=style.element.get_or_add_pPr();numpr=ppr.find(qn('w:numPr'))
         identifier=numpr.find(qn('w:numId')) if numpr is not None else None
-        if identifier is None or not any(n.tag==qn('w:num') and n.get(qn('w:numId'))==identifier.get(qn('w:val')) for n in numbering):
+        if identifier is None or not drawn(identifier.get(qn('w:val'))):
             source=deepcopy(template.styles[name].element.pPr.numPr)
             source.numId.val=int(number(str(source.numId.val)))
             if numpr is not None:ppr.remove(numpr)
@@ -1120,7 +1195,12 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
             abstract = next(item for item in numbering if item.tag == qn("w:abstractNum") and item.get(qn("w:abstractNumId")) == abstract_id)
             level = abstract.find(qn("w:lvl"))
             level.find(qn("w:lvlText")).set(qn("w:val"), "•")
-            fonts = level.find(qn("w:rPr")).find(qn("w:rFonts"))
+            look = level.find(qn("w:rPr"))
+            if look is None:
+                look = OxmlElement("w:rPr"); level.append(look)
+            fonts = look.find(qn("w:rFonts"))
+            if fonts is None:
+                fonts = OxmlElement("w:rFonts"); look.insert(0, fonts)
             fonts.set(qn("w:ascii"), body_font)
             fonts.set(qn("w:hAnsi"), body_font)
     caption = named_style("MyNotes Caption", "Caption")
@@ -1572,12 +1652,14 @@ def _validate_comment_links(archive, document_xml):
 
 def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected_formula: bool,
                     expected_tables: list[list[list[str]]] | None = None) -> dict[str, Any]:
+    from .note_files import main_part
     with zipfile.ZipFile(path) as archive:
-        document_xml = archive.read("word/document.xml")
+        document_xml = archive.read(main_part(archive))
         _validate_comment_links(archive,document_xml)
         media = [name for name in archive.namelist() if name.startswith("word/media/")]
-    start = document_xml.count(f"MYNOTES START {lecture_id}".encode())
-    end = document_xml.count(f"MYNOTES END {lecture_id}".encode())
+    document = Document(path)
+    # Word may cut the text of a mark into several runs.
+    start, end = (sum(f"MYNOTES {side} {lecture_id}" in "".join(item.itertext()) for item in document._body._element) for side in ("START", "END"))
     if (start, end) != (1, 1):
         raise PublicationError("Candidate Word does not contain exactly one lecture boundary pair")
     equations = document_xml.count(b"<m:oMath")
@@ -1585,7 +1667,6 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         degrade(PublicationError("Formula was not written as a native Word equation"))
     if len(media) < expected_visuals:
         degrade(PublicationError("One or more selected visuals were not embedded in Word"))
-    document = Document(path)
     in_lesson = False
     tables: list[list[list[str]]] = []
     for element in document._body._element:

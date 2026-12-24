@@ -29,7 +29,7 @@ SCREEN_SAYS = {
 # Codes that are not remarks about the notes: what the app does with each.
 NOT_POINTS = {
     'same_lecture': 'said with the numbers of both lessons (`sameLecture`)',
-    'not_ours': 'the reason of a conflict, said by `personal_edits_kept`',
+    'not_ours': 'the reason of a conflict (`outcome.notOurs`)', 'marks': 'the same (`outcome.marksLost`)',
     'renumbered': 'why a lesson is written again (`generate.renumbered`)', 'sources_unknown': 'the same (`generate.rewritten`)',
 }
 GENERIC = 'the setup page says to try again (`failedGeneric`)'

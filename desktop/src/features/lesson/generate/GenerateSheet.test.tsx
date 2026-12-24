@@ -818,6 +818,12 @@ describe("a text that may be the student's", () => {
     expect(await screen.findByText(/can't tell its text from yours in Lesson 7/)).toBeTruthy();
     expect(screen.queryByText(/Your edits overlap/)).toBeNull();
   });
+
+  it("says the way out when its hidden marks are gone", async () => {
+    const data = { status: "PERSONAL_CONTENT_CONFLICT", publication: { conflicts: { "STAT-L07": [{ code: "marks" }] } } };
+    await openSheet({ jobs: [endedJob(data)], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findByText(/keep one copy only, or delete it, and ask for the notes again: it's free/)).toBeTruthy();
+  });
 });
 
 describe("a course Word in the way", () => {

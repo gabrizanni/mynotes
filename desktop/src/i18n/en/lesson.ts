@@ -405,6 +405,7 @@ export const lesson = {
     partKept: "The course Word keeps the earlier, fuller version; the new part is in the lesson's own Word.",
     wholeCosts: "A complete version takes a new request to your subscription.",
     notOurs: (lessons: string) => `MyNotes can't tell its text from yours in ${lessons}: the course Word keeps it as it is, and the new version goes in the lesson's own Word.`,
+    marksLost: (lessons: string) => `MyNotes can't find where ${lessons} begins and ends in the course Word any more, for example because it was copied twice: it stays as it is, and the new version is in the lesson's own Word. To update it, keep one copy only, or delete it, and ask for the notes again: it's free.`,
     /** What the engine's warnings say, by code; Italian has its own words. */
     points: {
       personal_edits_kept: "The course Word keeps this lesson as it was. The new version is in the lesson's own Word.",

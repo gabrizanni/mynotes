@@ -94,8 +94,8 @@ export interface Outcome {
   short?: { written: number; asked: number; missing: readonly number[] };
   /** For `partWritten`, and for notes waiting for approval: the lessons whose notes stop before the end. */
   halves?: readonly Half[];
-  /** For `conflict`: nothing proves that MyNotes wrote what the Word has, so it stays. */
-  notOurs?: boolean;
+  /** For `conflict`: why the lesson stays as it is in the Word, when it is not an edit of the student. */
+  stays?: Stays;
   /** For `quota`: when the allowance is back, if the agent said it. */
   retryAt?: string;
   /** For a run of several lessons that stopped at one of them. */
@@ -387,7 +387,7 @@ export function outcomeOf(job: Job): Outcome | null {
   if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord"], cost: "rewrite", message: null, halves };
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
   if (spec?.kind === "warnings" && blocks.length > 0) return { ...spec, others: ["openLesson", ...(spec.others ?? [])], status, cost: null, message: null };
-  if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };
+  if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" ? { stays: whyItStays(runAnswer(job)) } : {}) };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   const message = job.refusal?.message ?? sentence(job.result?.message);
   const refused = job.refusal ? { refused: job.refusal.code } : {};
@@ -747,12 +747,15 @@ const SAID_APART: ReadonlySet<string | null> = new Set(["not_ready"]);
 /** What to know before the notes start: everything the engine gives a reason for, also with a code this app has never seen. */
 export const knowBefore = (plan: unknown): ReviewPoint[] => warningsOf(plan).filter((point) => point.text !== null && !SAID_APART.has(point.code));
 
-/** The course Word kept these lessons because nothing proves that MyNotes wrote them, not because of an edit. */
-export function notOurs(result: unknown): boolean {
+/** `not_ours`: nothing proves that MyNotes wrote it. `marks`: where the lesson begins and ends can't be found, as when it was copied twice. */
+const STAYS = ["not_ours", "marks"] as const;
+export type Stays = (typeof STAYS)[number];
+
+/** Why the course Word kept all these lessons, when it is one reason and not an edit. */
+export function whyItStays(result: unknown): Stays | undefined {
   const kept = Object.values(publicationOf(result));
-  return kept.length > 0 && kept.every((reasons) => Array.isArray(reasons) && isNotOurs(reasons[0]));
+  return kept.length === 0 ? undefined : STAYS.find((code) => kept.every((reasons) => Array.isArray(reasons) && (reasons[0] as { code?: unknown } | undefined)?.code === code));
 }
-const isNotOurs = (reason: unknown): boolean => typeof reason === "object" && reason !== null && (reason as { code?: unknown }).code === "not_ours";
 
 /** The lessons the course Word kept as they were, with the reasons. */
 function publicationOf(result: unknown): Record<string, unknown> {

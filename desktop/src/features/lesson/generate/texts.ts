@@ -156,7 +156,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "partial":
       return { headline: o.partial, detail: o.separateWord };
     case "conflict":
-      if (outcome.notOurs) return { headline: o.notOurs(lessons), detail: null };
+      if (outcome.stays) return { headline: (outcome.stays === "marks" ? o.marksLost : o.notOurs)(lessons), detail: null };
       return { headline: o.conflict(lessons, count), detail: separate ? o.separateWord : null };
   }
 }
