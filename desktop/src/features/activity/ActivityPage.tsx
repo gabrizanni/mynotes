@@ -96,12 +96,12 @@ export function ActivityPage() {
 
   const queueRow = (row: QueueRow, extra?: ReactNode) => {
     const label = activityLessonLabel(t, row.lesson);
-    let description: string;
+    let description: string | undefined;
     if (row.chip.status === "RUNNING") description = row.elapsedSeconds !== null ? t.activity.elapsed(format.minutes(row.elapsedSeconds)) : t.status.transcription.running;
     else if (row.chip.status === "QUEUED") description = row.queuePosition ? t.activity.position(row.queuePosition) : t.activity.queued;
     else if (row.chip.status === "CANCELLING") description = t.activity.stopping;
     else if (row.reason) description = t.activity.reasons[row.reason];
-    else if (row.chip.status === "COMPLETED") description = row.elapsedSeconds ? t.activity.historyDone(format.minutes(row.elapsedSeconds)) : t.activity.historyDoneShort;
+    else if (row.chip.status === "COMPLETED") description = row.elapsedSeconds ? t.activity.historyDone(format.minutes(row.elapsedSeconds)) : undefined; // The chip says it.
     else if (row.chip.status === "CANCELLED") description = t.activity.historyRemoved;
     else description = row.lesson.courseCode ? t.activity.readyBody : `${t.activity.noCourse} · ${t.activity.readyBody}`;
     const { primary, more } = row;

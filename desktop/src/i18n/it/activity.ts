@@ -39,7 +39,6 @@ export const activity: Messages["activity"] = {
     archive: "Il salvataggio non è finito.",
   },
   historyDone: (time: string) => `Trascritta in ${time}`,
-  historyDoneShort: "Trascritta",
   historyRemoved: "Tolta dalla coda. L'audio resta salvato.",
   actions: {
     remove: "Rimuovi",

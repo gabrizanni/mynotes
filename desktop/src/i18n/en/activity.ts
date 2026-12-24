@@ -38,7 +38,6 @@ export const activity = {
     archive: "Saving isn't finished yet.",
   },
   historyDone: (time: string) => `Transcribed in ${time}`,
-  historyDoneShort: "Transcribed",
   historyRemoved: "Removed from the queue. The audio is kept.",
   actions: {
     remove: "Remove",
