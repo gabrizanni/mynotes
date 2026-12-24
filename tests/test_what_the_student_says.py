@@ -151,6 +151,18 @@ def test_pages_that_are_only_pictures_have_to_be_opened(workspace):
     assert 'slides_without_text' not in providers._prompt(ask({**pack, 'visuals': pack['visuals'][2:]}))
 
 
+@pytest.mark.parametrize('rule', [
+    'whenever the lecture compares three or more things on the same criteria',  # Seven paragraphs for what the board showed as one table.
+    'When the slides or the professor put a question to the class, write the answer the lesson gives.',
+    'Keep every item of the lists and every formula printed on the slides you explain',
+    'Take the rows of the transcript in order',  # Names, prices and examples of the last half hour were missing.
+    'a word that no slide and no other passage confirms stays out',  # A word heard wrong became a product nobody had named.
+    'In a table that cell is a dash',
+    'never write that a slide or the recording says something'])
+def test_the_rules_that_a_real_lesson_asked_for_are_said_once(workspace, rule):
+    assert providers._prompt(saved(workspace)).count(rule) == 1
+
+
 def notes(*blocks):
     """An answer as it is when it is checked, after the program filled what the writer does not return."""
     blocks = [{'kind': 'overview', 'items': ['Queues']}, {'kind': 'heading', 'level': 3, 'text': 'Queues'},

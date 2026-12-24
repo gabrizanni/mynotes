@@ -262,9 +262,9 @@ def instructions(request):
         'Say only what the sources support, and attribute to the professor only what the transcript or the slides show. A student who speaks is not the professor; an UNKNOWN speaker is not certain. '
         'Names of products, models and datasets, and numbers, must be in the sources too.',
         'The transcript is automatic and mishears words. Settle a doubtful term, number or claim with the slides and the context and write only the right form: the student does not need to know what the transcript wrote. '
-        'Keep every rule and number that the context makes clear. Leave out only a detail that stays doubtful and that the topic does not need; when it matters, add a few words such as "(value unclear in the recording)" in the notes language. '
-        'If two values the lecturer compares come out equal or contradict each other, say that the recording is unclear there instead of presenting them as a comparison. Never guess.',
-        *(['slides_without_text are pages whose words are only in their image, such as photos and scans. Open the image of each one before you write: what it shows counts like the text of any other slide. '
+        'Keep every rule and number that the context makes clear. Leave out only a detail that stays doubtful and that the topic does not need; when it matters, add a few words such as "(value unclear in the recording)" in the notes language. In a table that cell is a dash, and a row without any other value is left out. '
+        'If two values the lecturer compares come out equal or contradict each other, say that the recording is unclear there instead of presenting them as a comparison. Never guess: a word that no slide and no other passage confirms stays out.',
+        *(['slides_without_text are pages whose words are only in their image, such as photos and scans. Open the image of each one before you write, except the covers and the topics the professor never reaches: what it shows counts like the text of any other slide. '
            'The professor may explain one without naming it, and where the transcript is confused the page has the right words.'] if textless(request.source_pack) else []),
         *(['Speaker focus: the professor. Give priority to what the professor verifiably says; if the voices are not verified, say that the professor was not isolated.']
           if request.course.get('speaker_focus') == 'professor' else []),
@@ -272,8 +272,9 @@ def instructions(request):
         'WHAT TO RETURN',
         'lessons: one entry for each id in settings.lessons, in that order, with title and blocks. The blocks are the whole lesson, in reading order.',
         'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, comparison and warning, also when no slide shows it or when the professor '
-        'reviews an earlier topic. Keep every threshold, number, rule of choice and final decision the lecturer states, together with its reason. Write out every formula printed on the slides you explain, '
-        'and say how each metric you report is calculated. The length follows the content: skip only greetings, logistics and talk that has nothing to do with the subject.',
+        'reviews an earlier topic. Take the rows of the transcript in order: what a row teaches is in a passage, or the row is only talk. '
+        'Keep every threshold, number, rule of choice and final decision the lecturer states, together with its reason. When the slides or the professor put a question to the class, write the answer the lesson gives. '
+        'Keep every item of the lists and every formula printed on the slides you explain, and say how each metric you report is calculated. The length follows the content: skip only greetings, logistics and talk that has nothing to do with the subject.',
         'Give every paragraph, bullets, table, formula and qa block its evidence_ids: the ids, exactly as written in SOURCES, of what that passage explains. Consecutive ids can be a range such as T012-T018. '
         'Cite a slide where you explain it, together with the speech about it: the program reads from these citations which slides are done, and labels a passage that cites slides alone as something the professor did not say. Never write ids in the text.',
         ('slides_not_explained: every other slide, as ids or ranges: not reached, skipped, only announced, covers and dividers. They stay for the next lesson, so do not write passages to cover them. '
