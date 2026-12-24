@@ -11,7 +11,6 @@ from functools import wraps
 from . import file_lock
 from copy import deepcopy
 from datetime import datetime, UTC
-import errno
 import hashlib
 import json
 import os
@@ -20,15 +19,16 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, give_name
 
 
 def directory(ws):
     return ws.state_dir / 'recording-library'
 
 
-_in_operation = ContextVar('recording_library_operation', default=False)
+_in_operation = ContextVar('recording_library_operation', default='')  # The mark of the workspace that holds the lock.
 
 
 def locked(function):
@@ -39,10 +39,53 @@ def locked(function):
         directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
         with (directory(ws) / 'operation.lock').open('a+') as lease:
             file_lock.flock(lease, file_lock.LOCK_EX)
-            token = _in_operation.set(True)
+            token = _in_operation.set(_mark(ws))
             try: return function(ws, *args, **kwargs)
             finally: _in_operation.reset(token)
     return run
+
+
+def _mark(ws):
+    """Which workspace of which computer a temporary copy is of: the folder of the recordings may be shared."""
+    return hashlib.sha256(f'{ws.root.resolve()}:{ws.root.stat().st_ino}'.encode()).hexdigest()[:8]
+
+
+def temporary_copy(directory, kind='mynotes'):
+    """A hidden file for a copy of a recording. Only inside an operation of the library: see `tidy`."""
+    mark = _in_operation.get()
+    return tempfile.NamedTemporaryFile(dir=directory, prefix=f'.{kind}-{mark}-' if mark else f'.{kind}-', delete=False)
+
+
+def tidy(ws):
+    """Remove the copies left behind by an import or a move that was stopped, often hundreds of MB. Returns the bytes freed.
+
+    Only names that MyNotes gives, and only when nobody is writing them: this workspace holds its own lock now. Those of
+    another workspace, another computer or an earlier version have no lock to look at, so they must be a day old.
+    """
+    if not _in_operation.get():
+        directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (directory(ws) / 'operation.lock').open('a+') as lease:
+            try:
+                file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
+            except BlockingIOError:
+                return 0  # An import is working: next time.
+            token = _in_operation.set(_mark(ws))
+            try: return tidy(ws)
+            finally: _in_operation.reset(token)
+    freed = 0
+    for place in (folder(ws), folder(ws) / 'processate'):
+        try:
+            for path in place.iterdir():
+                name = re.fullmatch(r'\.(?:import|mynotes)-(?:([0-9a-f]{8})-)?[a-z0-9_]{8}', path.name)
+                if not name or path.is_symlink() or not path.is_file():
+                    continue
+                state = path.stat()
+                if name[1] == _in_operation.get() or time.time() - max(state.st_mtime, state.st_ctime) > 86400:
+                    path.unlink(missing_ok=True)
+                    freed += state.st_size
+        except OSError:
+            continue  # Only untidy: never a reason to stop.
+    return freed
 
 
 def options(ws):
@@ -313,18 +356,18 @@ def _move_original(source, destination, digest):
     if not destination.exists():
         try:
             os.link(source, destination)
-        except OSError as e:
-            if e.errno != errno.EXDEV:
-                raise
-            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.mynotes-', delete=False) as out:
-                temporary = Path(out.name)
-                with source.open('rb') as audio:
-                    shutil.copyfileobj(audio, out)
-                out.flush(); os.fsync(out.fileno())
+        except FileExistsError:
+            raise
+        except OSError:  # Another disk, or one without hard links.
+            out = temporary_copy(destination.parent)
+            temporary = Path(out.name)
             try:
+                with out, source.open('rb') as audio:
+                    shutil.copyfileobj(audio, out)
+                    out.flush(); os.fsync(out.fileno())
                 if file_sha256(temporary) != digest:
                     raise ValueError('La copia audio non corrisponde all’originale')
-                os.link(temporary, destination)
+                give_name(temporary, destination)
             finally:
                 temporary.unlink(missing_ok=True)
     if file_sha256(destination) != digest or (source.exists() and file_sha256(source) != digest):
@@ -397,7 +440,7 @@ def finish(ws, item, manifest_path):
             with tempfile.NamedTemporaryFile(dir=target.parent, prefix='.mynotes-', delete=False) as out:
                 temporary = Path(out.name); out.write(content); out.flush(); os.fsync(out.fileno())
             try:
-                os.link(temporary, target)
+                give_name(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
             if prior and prior != target and prior.is_file() and prior.is_relative_to(folder(ws) / 'Trascrizioni'):

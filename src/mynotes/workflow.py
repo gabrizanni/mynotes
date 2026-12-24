@@ -8,7 +8,6 @@ import json
 import os
 import re
 import sqlite3
-import tempfile
 import uuid
 from contextlib import closing, contextmanager
 from copy import deepcopy
@@ -30,7 +29,7 @@ from .providers import (
     with_phase,
     invoke_provider,
 )
-from .utils import atomic_json_write, file_sha256, now_compact_utc, set_aside
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, set_aside, temporary_beside
 from .workspace import Workspace
 
 LECTURE_ID_RE = re.compile(r"^(?P<course>[A-Z0-9]+)-L(?P<number>[0-9]{2,3})$")
@@ -415,6 +414,7 @@ def _publication_lock(target: Path) -> Iterator[None]:
         except BlockingIOError as error:
             raise WorkflowError(f"Publication already active for: {target}") from error
         try:
+            forget_temporaries(target)
             yield
         finally:
             file_lock.flock(handle.fileno(), file_lock.LOCK_UN)
@@ -517,9 +517,7 @@ def process(
             document = Document(target) if target.exists() else _new_document(course, profile)
             _style(document, profile)
             _replace_block(document, lecture_id, notes, sources, profile=profile)
-            descriptor, temporary_name = tempfile.mkstemp(suffix=".docx", dir=target.parent)
-            os.close(descriptor)
-            temporary = Path(temporary_name)
+            temporary = temporary_beside(target)
             try:
                 document.save(temporary)
                 current_hash = file_sha256(target) if target.is_file() else None

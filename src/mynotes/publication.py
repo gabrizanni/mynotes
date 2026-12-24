@@ -33,7 +33,7 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
-from .utils import atomic_json_write, file_sha256, now_compact_utc, read_state
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, temporary_beside
 from .workspace import Workspace
 
 
@@ -1670,6 +1670,7 @@ def _lock(target: Path) -> Iterator[None]:
         except BlockingIOError as error:
             raise PublicationError('Il Word del corso è già in aggiornamento in un’altra finestra: aspetta che finisca, poi riprova.') from error
         try:
+            forget_temporaries(target)
             yield
         finally:
             file_lock.flock(handle.fileno(), file_lock.LOCK_UN)
@@ -1834,8 +1835,7 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
         transaction["publication_state"] = _publication_state(workspace, target, code)
         transaction["backup"] = _archive(workspace, target, code, reason=f"before {lecture_id} publication")
         transaction["status"] = "BACKED_UP"; _journal(workspace, transaction)
-        descriptor, temporary_name = tempfile.mkstemp(suffix=".docx", dir=target.parent); os.close(descriptor)
-        temporary = Path(temporary_name)
+        temporary = temporary_beside(target)
         try:
             shutil.copy2(candidate_path, temporary)
             if file_sha256(temporary) != candidate_hash:
@@ -1951,9 +1951,7 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
                           'restored_hash': backup['sha256'] if backup else None}
         _journal(workspace, record)
         if source is not None:
-            fd, name = tempfile.mkstemp(suffix='.docx', dir=target.parent)
-            os.close(fd)
-            temporary = Path(name)
+            temporary = temporary_beside(target)
             try:
                 shutil.copy2(source, temporary)
                 if file_sha256(temporary) != backup['sha256'] or file_sha256(target) != current:
@@ -2003,7 +2001,7 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     with _restore_locks(workspace, target, [row["lecture_id"] for row in metadata.get("publication_state", {}).get("lessons", [])]):
         current_hash = file_sha256(target) if target.is_file() else None
         safety = _archive(workspace, target, metadata["course"], reason=f"before restore {backup_id}")
-        descriptor, name = tempfile.mkstemp(suffix=".docx", dir=target.parent); os.close(descriptor); temporary = Path(name)
+        temporary = temporary_beside(target)
         try:
             shutil.copy2(source, temporary)
             if file_sha256(temporary) != metadata['sha256'] or (file_sha256(target) if target.is_file() else None) != current_hash:

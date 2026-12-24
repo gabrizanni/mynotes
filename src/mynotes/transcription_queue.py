@@ -1093,7 +1093,8 @@ def run_cli(args):
         from .audio_sources import choose
         value = choose(ws, args.recording, action)
     elif action == "verify-library":
-        from .recording_library import sync
+        from .recording_library import sync, tidy
+        tidy(ws)
         sync(ws)
         value = {"status": "OK", "message": "File della raccolta verificati. Nessuna nuova trascrizione avviata."}
     elif action == "rename-transcript":

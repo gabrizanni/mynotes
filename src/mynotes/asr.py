@@ -1276,6 +1276,27 @@ def asr_workspace_lock(workspace: Workspace):
         yield
 
 
+def _drop_unused_audio(directory: Path, audio: Path) -> None:
+    """Attempts of this lesson that were stopped before any text keep a copy of the recording and its WAV, hundreds of MB
+    that no recovery can use. The caller holds the lock of the lesson, so none of them is running. A copy goes only when
+    the recording it was made from is still there, identical."""
+    digest = None
+    for attempt in sorted((directory / "attempts").glob("*")):
+        if (not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or (attempt / "primary-result.json").exists()
+                or (attempt / "transcript.json").exists()):
+            continue
+        try:
+            for copy in attempt.glob("original.*"):
+                if copy.stat().st_size == audio.stat().st_size:
+                    digest = digest or file_sha256(audio)
+                    if file_sha256(copy) == digest:
+                        copy.unlink()
+            if not any(attempt.glob("original.*")):
+                (attempt / "input.wav").unlink(missing_ok=True)
+        except OSError:
+            continue
+
+
 def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, progress=False, _lecture_locked=False, recording_id=None, force=False, recover_from=None, queue_context=None):
     from contextlib import nullcontext
     from .workflow import _generation_lock, WorkflowError, parse_lecture_id
@@ -1290,6 +1311,7 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
     try:
         with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace):
             directory = workspace.runs_dir / lecture_id / "asr"
+            _drop_unused_audio(directory, Path(audio))
             attempt_id = uuid.uuid4().hex
             attempt_dir = directory / "attempts" / attempt_id
             attempt_dir.mkdir(parents=True, mode=0o700)
@@ -1325,6 +1347,7 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             except BaseException as error:
                 status = "NEEDS_REVIEW" if isinstance(error, ASRReviewError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED"
                 update.finish(status, error=str(error), **({"issues": error.issues, "review_path": str(error.path)} if isinstance(error, ASRReviewError) else {}))
+                _drop_unused_audio(directory, Path(audio))
                 raise
             finally:
                 if previous_handler is not None:

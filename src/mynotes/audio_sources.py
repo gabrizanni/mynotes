@@ -8,11 +8,9 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
-import tempfile
 import uuid
 
-from .utils import atomic_json_write
+from .utils import atomic_json_write, give_name
 from .asr_outcome import DAMAGED
 from .recording_library import locked
 
@@ -256,7 +254,7 @@ def import_audio(ws, paths, *, event_id=None, course=None, lesson=None, ready=No
 @locked
 def _import_audio(ws, paths, ready, event_id, course, lesson):
     from .capture import CaptureStore
-    from .recording_library import folder, discover, sync
+    from .recording_library import folder, discover, sync, temporary_copy, tidy
     from .utils import file_sha256
     store = CaptureStore(ws)
     if event_id and not any(e['id'] == event_id for e in store.source_events()): raise ValueError('Lezione non trovata')
@@ -265,6 +263,7 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
         raise ValueError('Associazione corso/lezione non valida')
     inputs = [inspect_audio(ws, p, ready) for p in paths]
     destination = folder(ws); destination.mkdir(parents=True, exist_ok=True)
+    tidy(ws)
     value = policy(ws); existing = discover(ws); results = []
     hashes = {}
     # Hash only during an explicit import. Never trust an old hash after a file changes.
@@ -278,11 +277,11 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
         before = path.stat()
         if (before.st_size, before.st_mtime_ns, before.st_ino, before.st_dev) != (source['size'], source['mtime_ns'], source['inode'], source['device']):
             raise ValueError('L’audio è cambiato durante la verifica. Riprova.')
-        descriptor, temporary = tempfile.mkstemp(prefix='.import-', dir=destination)
-        temporary = Path(temporary); published = None
+        out = temporary_copy(destination, 'import')
+        temporary = Path(out.name); published = None
         try:
             digest = hashlib.sha256()
-            with os.fdopen(descriptor, 'wb') as out, path.open('rb') as original:
+            with out, path.open('rb') as original:
                 for block in iter(lambda: original.read(1024 * 1024), b''):
                     digest.update(block); out.write(block)
                 out.flush(); os.fsync(out.fileno())
@@ -297,24 +296,8 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
                 # A duplicate never silently changes its existing association.
                 continue
             published = destination / (_copy_stem(source['name']) + '--' + uuid.uuid4().hex[:12] + path.suffix.casefold())
-            # Exclusive publication: a concurrent name collision cannot overwrite audio.
-            try:
-                os.link(temporary, published)
-            except OSError as error:
-                import errno
-                if error.errno not in {errno.EPERM, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EXDEV}: raise
-                # Some cloud volumes forbid hard links. Reserve exclusively and
-                # keep its mtime recent until copying/fsync is complete.
-                descriptor = os.open(published, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                identity = os.fstat(descriptor)
-                try:
-                    with os.fdopen(descriptor, 'wb') as target, temporary.open('rb') as original:
-                        shutil.copyfileobj(original, target, 1024 * 1024)
-                        target.flush(); os.fsync(target.fileno())
-                    os.utime(published, ns=(before.st_atime_ns, before.st_mtime_ns))
-                except BaseException:
-                    if published.exists() and published.stat().st_ino == identity.st_ino: published.unlink()
-                    raise
+            # The name appears only when the copy is complete, and never replaces another audio.
+            give_name(temporary, published)
             identifier = hashlib.sha256(str(published.resolve()).encode()).hexdigest()[:32]
             copied = published.stat()
             metadata = {'copy': [copied.st_mtime_ns, copied.st_size], 'duration': source['duration'], 'origin': 'Importato', 'original_name': source['name'], 'imported_from': str(path), 'recorded_at': source['recorded_at']}

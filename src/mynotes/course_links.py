@@ -107,7 +107,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
                        notes_file: Path | None = None, handout_file: Path | None = None,
                        publication_mode: str | None = None) -> dict[str, Any]:
     """Pin one notebook and handout; inspect existing source files by metadata only."""
-    from .note_files import create_notebook, file_path, files_guidance, handout_path, NOTE_FORMATS
+    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
     code = code.upper()
     if not workspace.is_initialized():
         raise ConfigurationError('Create the first course before linking its folder.')

@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-import tempfile
 import unicodedata
 import uuid
 
@@ -20,7 +19,7 @@ from lxml import etree
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
-from .utils import atomic_json_write, file_sha256, now_compact_utc, read_state
+from .utils import atomic_json_write, file_sha256, now_compact_utc, read_state, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 
@@ -460,8 +459,7 @@ def publish_course_revision(workspace, candidate_path):
         transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures))
         transaction['status'] = 'BACKED_UP'; pub._journal(workspace, transaction)
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(suffix='.docx', dir=target.parent); os.close(fd)
-        temporary = Path(name)
+        temporary = temporary_beside(target)
         try:
             temporary.write_bytes(candidate_path.read_bytes())
             if file_sha256(temporary) != validation['candidate_hash'] or (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
@@ -496,8 +494,7 @@ def publish_course_revision(workspace, candidate_path):
                 saved = Path(backup['path'])
                 if file_sha256(saved) != backup['sha256']:
                     transaction['status'] = 'RECOVERY_REQUIRED'; pub._journal(workspace, transaction); raise
-                fd, name = tempfile.mkstemp(suffix='.docx', dir=target.parent); os.close(fd)
-                temporary = Path(name)
+                temporary = temporary_beside(target)
                 try:
                     temporary.write_bytes(saved.read_bytes()); os.replace(temporary, target)
                 finally: temporary.unlink(missing_ok=True)
@@ -540,8 +537,7 @@ def recover_course_revision(workspace, transaction):
             saved = Path(backup['path'])
             if file_sha256(saved) != backup['sha256']:
                 raise pub.PublicationError('Interrupted update backup is missing or changed')
-            fd, name = tempfile.mkstemp(suffix='.docx', dir=target.parent); os.close(fd)
-            temporary = Path(name)
+            temporary = temporary_beside(target)
             try:
                 temporary.write_bytes(saved.read_bytes()); os.replace(temporary, target)
             finally: temporary.unlink(missing_ok=True)
