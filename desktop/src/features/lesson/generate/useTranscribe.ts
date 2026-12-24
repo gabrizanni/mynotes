@@ -17,9 +17,37 @@ export interface Transcribe {
   start: (lectureIds: readonly string[]) => Promise<void>;
 }
 
-/** Transcribing the lessons that miss it. Notes never start by themselves afterwards: a toast says they can. `watched`: the sheet is open, and shows it. */
-export function useTranscribe(watched: boolean): Transcribe {
+/**
+ * Says how these transcriptions end wherever the student is, since notes never start by themselves afterwards.
+ * `isShown`: the screen shows it already.
+ */
+export function useFollowTranscriptions() {
   const { t, lang } = useI18n();
+  const actions = useActions();
+  const rpc = useRpc();
+  return useCallback(
+    (jobIds: readonly string[], about: { lessons: string; count: number; pageId: string | undefined }, isShown: () => boolean, failureShown: () => boolean = () => false) => {
+      const o = t.lesson.outcome;
+      const { lessons, count, pageId } = about;
+      afterTranscriptions(
+        rpc,
+        jobIds,
+        () => {
+          if (!isShown()) actions.ui.toast({ message: o.transcriptReady(lessons, count), tone: "success", ...(pageId ? { action: { label: t.lesson.generateNotes, run: () => actions.ui.navigate({ name: "lesson", id: pageId }) } } : {}) });
+        },
+        (refusal) => {
+          if (!failureShown()) actions.ui.toast({ message: troubleWords(t, lang, refusal ? { code: refusal.code, words: refusal.message } : null) ?? o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } });
+        },
+      );
+    },
+    [rpc, actions, t, lang],
+  );
+}
+
+/** Transcribing the lessons that miss it. `watched`: the sheet is open, and shows it. */
+export function useTranscribe(watched: boolean): Transcribe {
+  const { t } = useI18n();
+  const follow = useFollowTranscriptions();
   const actions = useActions();
   const why = useWhy();
   const rpc = useRpc();
@@ -35,27 +63,17 @@ export function useTranscribe(watched: boolean): Transcribe {
 
   const start = useCallback(
     async (lectureIds: readonly string[]) => {
-      const o = t.lesson.outcome;
       const numbers = jobLessonNumbers({ lectureIds: [...lectureIds] });
-      const lessons = t.lesson.lessonsLabel(numbers);
       try {
         const ids: string[] = [];
         for (const lectureId of lectureIds) ids.push((await rpc.call("transcription.run", { lectureId })).jobId);
         actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
-        const [first] = lectureIds;
-        afterTranscriptions(
-          rpc,
-          ids,
-          () => {
-            if (!shown.current) actions.ui.toast({ message: o.transcriptReady(lessons, numbers.length), tone: "success", ...(first ? { action: { label: t.lesson.generateNotes, run: () => actions.ui.navigate({ name: "lesson", id: first }) } } : {}) });
-          },
-          (refusal) => actions.ui.toast({ message: troubleWords(t, lang, refusal ? { code: refusal.code, words: refusal.message } : null) ?? o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } }),
-        );
+        follow(ids, { lessons: t.lesson.lessonsLabel(numbers), count: numbers.length, pageId: lectureIds[0] }, () => shown.current);
       } catch (error) {
         actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
       }
     },
-    [rpc, actions, t, lang, why],
+    [rpc, actions, t, why, follow],
   );
 
   return useMemo(() => {

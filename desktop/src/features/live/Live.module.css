@@ -1,0 +1,91 @@
+.live {
+  display: grid;
+  gap: var(--space-1);
+  margin-block: var(--space-1);
+}
+
+.elapsed {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.liveTrack {
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-bg-emphasis);
+}
+
+.liveTrack::before {
+  content: "";
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-control-strong);
+  animation: slide 1.8s var(--ease-standard) infinite;
+}
+
+.liveHint,
+.steps {
+  font: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+.steps [aria-current="step"] {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.linked {
+  position: relative;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.linked:hover {
+  background: var(--color-bg-hover);
+}
+
+.rowLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The whole row opens the lesson; the buttons stay above it. */
+.rowLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-input);
+}
+
+.rowLink:focus-visible {
+  outline: none;
+}
+
+.rowLink:focus-visible::after {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
+.rowActions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@keyframes slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(286%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveTrack::before {
+    animation: none;
+    /* Standing still, a part of the bar would look like how far the job is. */
+    width: 100%;
+    opacity: 0.45;
+  }
+}

@@ -488,7 +488,7 @@ describe("lesson screen", () => {
     ["default", "STAT-L07", null],
     ["default", "STAT-L08", null],
     ["course", "MICRO-L03", "Open in Word"],
-    ["course", "CORPFIN-L02", "Transcribe this recording"],
+    ["course", "CORPFIN-L02", "Use this recording"],
   ])("%s %s shows its one primary action", async (scenario, id, primary) => {
     await renderWith(<LessonPage route={{ name: "lesson", id }} />, scenario);
     expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();

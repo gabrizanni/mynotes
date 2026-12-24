@@ -10,6 +10,8 @@ import { shallowEqual, useActions, useAppState, type AppState } from "../../stat
 import { useRecoverAudio } from "../useRecoverAudio";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
+import { GenerateSheet } from "../lesson";
+import { lessonsOf } from "../lesson/generate/model";
 import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
 import { openSystemSettings } from "../onboarding/platform";
@@ -19,6 +21,7 @@ import { NeedsYou } from "./NeedsYou";
 import { nothingSaved, TodayHero } from "./TodayHero";
 import { TodayNotesList } from "./TodayNotesList";
 import { TodayTimeline } from "./TodayTimeline";
+import { WorkingNow } from "./WorkingNow";
 import styles from "./Today.module.css";
 
 const selectInput = (state: AppState) => ({
@@ -52,6 +55,7 @@ export function TodayPage() {
 
   const { recovering, recover } = useRecoverAudio();
   const [restarting, setRestarting] = useState(false);
+  const [sheet, setSheet] = useState<{ open: boolean; courseCode: string; lectureIds: readonly string[]; jobId: string | null } | null>(null);
   /** Does what the button says, here: nobody is sent to look for it in the settings. */
   const fix = useCallback(
     async (action: Extract<HeroAction, { kind: "fix" }>) => {
@@ -81,8 +85,14 @@ export function TodayPage() {
           return;
         case "review":
         case "generate":
-          if (action.lesson.lectureId) actions.ui.navigate({ name: "lesson", id: action.lesson.lectureId });
+        case "process": {
+          // The sheet opens here: a page with the same button on it would only be one more step.
+          const { courseCode, lectureId } = action.lesson;
+          const jobId = action.kind === "review" ? action.jobId : null;
+          const asked = jobId ? lessonsOf(input.jobsById[jobId] ?? {}) : [];
+          if (courseCode && lectureId) setSheet({ open: true, courseCode, lectureIds: asked.length > 0 ? asked : [lectureId], jobId });
           return;
+        }
         case "record": {
           const stamp = new Date();
           const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
@@ -93,7 +103,7 @@ export function TodayPage() {
         }
       }
     },
-    [actions, t, format, why, fix, stopRecording],
+    [actions, t, format, why, fix, stopRecording, input.jobsById],
   );
 
   const header = <PageHeader title={t.today.title} subtitle={format.dayLong(now)} />;
@@ -116,6 +126,7 @@ export function TodayPage() {
     );
   }
 
+  const assistant = assistantName(roleProvider(input.config, "notes"));
   const hasAside = model.setup.some((item) => !item.done);
   return (
     <>
@@ -124,8 +135,9 @@ export function TodayPage() {
         <TodayHero hero={model.hero} now={now} busy={restarting || recovering || input.pending !== null} onAction={onAction} />
         <div className={cx(styles.grid, !hasAside && styles.single)}>
           <div className={styles.column}>
+            <WorkingNow work={model.working} assistant={assistant} />
+            <NeedsYou items={model.needsYou} total={model.needsYouTotal} assistant={assistant} pending={!["record", "stop"].includes(model.hero.action.kind)} />
             <TodayNotesList items={model.notes} now={now} />
-            <NeedsYou items={model.needsYou} total={model.needsYouTotal} assistant={assistantName(roleProvider(input.config, "notes"))} />
             <TodayTimeline
               lessons={model.lessons}
               now={now}
@@ -142,6 +154,9 @@ export function TodayPage() {
           )}
         </div>
       </div>
+      {sheet && (
+        <GenerateSheet open={sheet.open} onClose={() => setSheet((value) => value && { ...value, open: false })} courseCode={sheet.courseCode} lectureIds={sheet.lectureIds} initialJobId={sheet.jobId} />
+      )}
     </>
   );
 }

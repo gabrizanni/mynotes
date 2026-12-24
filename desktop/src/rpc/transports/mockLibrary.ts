@@ -319,6 +319,15 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "OK", recording_id: recording.id ?? null } };
   };
 
+  /** Of the recordings of one lesson, this one is used from now on (audio_sources.py). */
+  const prefer = (params: unknown): Json => {
+    const chosen = recordingOf("library.preferAudio", text(isObject(params) ? params.recordingId : undefined));
+    const lesson = rows(dataOf("library.list").lessons).find((row) => Array.isArray(row.recording_ids) && row.recording_ids.includes(chosen.id ?? null));
+    for (const row of rows(dataOf("library.list").recordings)) if (row === chosen || (lesson && ids(lesson.recording_ids).includes(text(row.id)))) row.source_selected = row === chosen;
+    changed();
+    return { exitCode: 0, data: { status: "OK" } };
+  };
+
   const enqueue = (params: unknown): Json => {
     const request = isObject(params) ? params : {};
     const asked = request.recordingId ? [text(request.recordingId)] : request.readyRecordings ? ids(request.readyRecordings) : null;
@@ -328,5 +337,5 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     return { exitCode: 0, data: { status: "QUEUED", completed_reused: 0, skipped: [], notices: [], ...data, added: ready.length } };
   };
 
-  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "queue.enqueue": enqueue };
+  return { "library.editLesson": editLesson, "library.importAudio": importAudio, "library.importTranscript": importTranscript, "library.associate": associate, "library.download": download, "library.relink": relink, "library.excludeAudio": leaveOut("library.excludeAudio", true), "library.restoreAudio": leaveOut("library.restoreAudio", false), "library.preferAudio": prefer, "queue.enqueue": enqueue };
 }

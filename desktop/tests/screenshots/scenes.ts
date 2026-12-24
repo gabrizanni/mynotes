@@ -27,6 +27,8 @@ export const SCENES: Scene[] = [
   { name: "today-error", path: "/", hash: "#/today", scenario: "error", time: "2026-11-26T07:51:00Z" },
   { name: "today-approval", path: "/", hash: "#/today", scenario: "approval", time: "2026-11-26T09:42:00Z" },
   { name: "today-generate", path: "/", hash: "#/today", scenario: "generate", time: "2026-11-26T09:42:00Z" },
+  { name: "today-paused", path: "/", hash: "#/today", scenario: "paused", time: "2026-11-26T09:42:00Z" },
+  { name: "today-to-transcribe", path: "/", hash: "#/today", scenario: "to-transcribe", time: "2026-11-26T09:42:00Z" },
   { name: "today-empty", path: "/", hash: "#/today", scenario: "empty", time: "2026-11-26T09:42:00Z" },
 ];
 
@@ -116,6 +118,8 @@ export type SceneStep =
   | { press: string }
   /** Advance the fake clock (flow scenes only): timers, job stages and elapsed times move. */
   | { advance: number }
+  /** Another page of the app, while the job goes on. */
+  | { go: string }
   | { shot: string };
 
 export interface FlowScene {
@@ -130,13 +134,13 @@ export interface FlowScene {
 }
 
 const T0 = "2026-11-26T09:42:00Z";
-const details: SceneStep = { click: (t) => t.lesson.rail.seeDetails };
-const outcome = (name: string, scenario: string, lesson = "STAT-L06", extra: SceneStep[] = []): FlowScene => ({
+const outcome = (name: string, scenario: string, steps: SceneStep[] = [{ click: (t) => t.lesson.rail.seeDetails }]): FlowScene => ({
   name,
-  hash: `#/lessons/${lesson}`,
+  hash: "#/lessons/STAT-L06",
   scenario,
   time: T0,
-  steps: [details, ...extra, { shot: name }],
+  // The page as the student finds it, then the sheet.
+  steps: [{ shot: `${name}-page` }, ...steps, { shot: name }],
 });
 
 export const LESSON_SCENES: FlowScene[] = [
@@ -200,16 +204,44 @@ export const LESSON_SCENES: FlowScene[] = [
       { shot: "lesson-stage-checking" },
       { advance: 218_000 },
       { shot: "lesson-stage-writing" },
-      { advance: 234_000 },
+      { click: (t) => t.lesson.generate.minimize, inDialog: true },
+      { advance: 5_000 },
+      { shot: "lesson-writing" },
+      { click: (t) => t.lesson.rail.showProgress },
+      { advance: 229_000 },
       { shot: "lesson-stage-formatting" },
       { advance: 66_000 },
       { shot: "lesson-stage-updating" },
       { advance: 22_000 },
       { shot: "lesson-outcome-completed" },
+      { press: "Escape" },
+      { advance: 10_000 },
+      { shot: "lesson-ready" },
     ],
   },
-  outcome("lesson-outcome-warnings", "notes-warnings", "STAT-L06", [{ click: (t) => t.lesson.outcome.viewList, inDialog: true }]),
-  outcome("lesson-outcome-transcript", "notes-transcript", "DIRCOM-L02"),
+  {
+    name: "lesson-process",
+    hash: "#/lessons/STAT-L07",
+    scenario: "to-transcribe",
+    time: T0,
+    live: true,
+    steps: [
+      { shot: "lesson-to-transcribe" },
+      { click: (t) => t.lesson.transcribeAndNotes },
+      { advance: 1_000 },
+      { shot: "lesson-process-sheet" },
+      { click: (t) => t.lesson.transcribeAndNotes, inDialog: true },
+      { advance: 60_000 },
+      { shot: "lesson-process-running" },
+      { click: (t) => t.lesson.generate.minimize, inDialog: true },
+      { advance: 8_000 },
+      { shot: "lesson-process-transcribing" },
+      { go: "#/today" },
+      { shot: "today-process-transcribing" },
+    ],
+  },
+  outcome("lesson-outcome-warnings", "notes-warnings", [{ click: (t) => t.lesson.rail.seePoints }]),
+  { name: "lesson-outcome-transcript", hash: "#/lessons/DIRCOM-L02", scenario: "notes-transcript", time: T0 },
   outcome("lesson-outcome-quota", "notes-quota"),
   outcome("lesson-outcome-auth", "notes-auth"),
   outcome("lesson-outcome-network", "notes-network"),

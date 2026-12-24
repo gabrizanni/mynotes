@@ -319,6 +319,21 @@ def test_a_request_that_wrote_nothing_can_start_again(ops, monkeypatch, printed)
     assert (code, len(adapter.calls)) == ((2, 0) if printed else (0, 1)), second
 
 
+def test_the_choices_about_the_writing_reach_the_notes_step(ops, monkeypatch, capsys):
+    """What the student chooses before the transcription is what the notes are written with after it."""
+    calls = fake_steps(monkeypatch, pending_before=MISSING, pending_after=[])
+    assert main(["lesson", "process", "ops-l01", "--workspace", str(ops.root), "--quality", "revisione", "--instructions", "Breve",
+                 "--image-limit", "2", "--speaker-focus", "professor", "--context-lessons", "2-3", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["transcription"]["status"] == "COMPLETED"
+    chosen = {"quality": "revisione", "instructions": "Breve", "image_limit": 2, "speaker_focus": "professor", "context_lessons": ["OPS-L02", "OPS-L03"]}
+    assert {key: calls["notes"][0][2][key] for key in chosen} == chosen
+    from mynotes.serve_methods import BY_NAME, build_argv, validate
+    method = BY_NAME["lesson.process"]
+    params = validate(method, {"lectureId": "OPS-L01", "imageLimit": 2, "speakerFocus": "professor", "contextLessons": "2,3"})
+    argv = build_argv(method, params, str(ops.root))[0]
+    assert argv[3:-3] == ["--image-limit=2", "--speaker-focus=professor", "--context-lessons=2,3"]
+
+
 def test_resume_and_regenerate_reach_the_notes_step(ops, monkeypatch, capsys):
     calls = fake_steps(monkeypatch, pending_before=[])
     assert main(["lesson", "process", "OPS-L01", "--resume", "OPS-0123456789ab", "--workspace", str(ops.root), "--json"]) == 0

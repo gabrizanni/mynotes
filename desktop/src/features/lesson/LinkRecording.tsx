@@ -1,4 +1,3 @@
-import { FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Banner, Button } from "../../components";
@@ -12,7 +11,6 @@ import { PathDropZone } from "../library/PathDropZone";
 import { lessonFileKind, takenWords, TRANSCRIPT_EXTENSIONS } from "../library/transcripts";
 import { useAudioExtensions } from "../library/useAudioExtensions";
 import { courseNameOf, type LessonDetail } from "./model";
-import { pickFiles } from "./platform";
 import styles from "./Lesson.module.css";
 
 type Step = { kind: "choose" } | { kind: "offer"; path: string } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean } | { kind: "taken"; name: string; path: string; words: string; hasText: boolean };
@@ -115,15 +113,6 @@ export function LinkRecording({ lesson, title, body, offer, onLinked }: LinkReco
     }
   };
 
-  const chooseText = async () => {
-    try {
-      const paths = await pickFiles({ title: l.haveText, multiple: false, extensions: TRANSCRIPT_EXTENSIONS });
-      if (paths.length > 0) await link(paths);
-    } catch {
-      setError(t.common.chooseError);
-    }
-  };
-
   const move = async (from: Extract<Step, { kind: "elsewhere" }>) => {
     if (!lesson.registryId) return;
     setStep({ ...from, moving: true });
@@ -139,14 +128,7 @@ export function LinkRecording({ lesson, title, body, offer, onLinked }: LinkReco
   return (
     <div className={styles.dialogFields}>
       {step.kind === "choose" && (
-        <>
-          <PathDropZone title={title} body={body} extensions={[...extensions, ...TRANSCRIPT_EXTENSIONS]} onPaths={(paths) => void link(paths)} />
-          <div className={styles.stateActions}>
-            <Button variant="ghost" icon={FileText} onClick={() => void chooseText()}>
-              {l.haveText}
-            </Button>
-          </div>
-        </>
+        <PathDropZone title={title} body={body} extensions={[...extensions, ...TRANSCRIPT_EXTENSIONS]} onPaths={(paths) => void link(paths)} />
       )}
       {step.kind === "offer" && (
         <div className={styles.stateActions}>
