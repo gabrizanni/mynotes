@@ -943,7 +943,7 @@ def _run_job(workspace, identifier, *, engines=None):
         directory = asr_directory(workspace, item)
         result = {'status': manifest['status'], 'transcript_json': str(directory / 'transcript.json'),
             'transcript_text': str(directory / 'transcript.txt'), 'segments': len(manifest['segments']),
-            **{k: manifest[k] for k in ('archive_status', 'archive_error', 'current_audio_path', 'export_text', 'quality_summary') if k in manifest}}
+            **{k: manifest[k] for k in ('archive_status', 'archive_error', 'current_audio_path', 'export_text', 'quality_summary', 'language_check') if k in manifest}}
         outcome = "COMPLETED"
         if result.get('archive_status') == 'PENDING' and not result.get('export_text'):
             outcome, error = 'FAILED', 'La trascrizione è pronta, ma non riesco a salvarne il testo. ' + (result.get('archive_error') or '')

@@ -111,12 +111,34 @@ def test_word_checks_the_spelling_in_the_language_of_the_notes(language, spellin
     assert {node.get(qn('w:val')) for node in styles.iter(qn('w:lang'))} == {spelling}
 
 
+def test_a_remark_under_the_former_title_of_the_questions_stays_when_the_lesson_is_written_again(monkeypatch):
+    """It said "Answers to my questions" over questions the student never asked. A Word that has it is not touched until
+    the lesson is written again, and then a remark of the student under it stays there."""
+    from docx.oxml.ns import qn
+    from mynotes.course_update import merge_section
+
+    def lesson():
+        document = _new_document({}, {})
+        _append_block(document, {'lecture_id': 'OPS-L03', 'title': 'Stock', 'blocks': [
+            {'kind': 'paragraph', 'text': 'Text.'}, {'kind': 'qa', 'question': 'Why?', 'answer': 'Because.'}]}, {'visuals': []}, language='it')
+        return document
+    body = lambda document: [node for node in document._body._element if node.tag != qn('w:sectPr')]  # noqa: E731
+    with monkeypatch.context() as before:
+        before.setitem(LABELS['it'], 'questions', 'Risposte alle mie domande')
+        base, current = lesson(), lesson()
+    next(p for p in current.paragraphs if p.text == 'Why?').insert_paragraph_before('MY REMARK')
+    written = lesson()
+    nodes, _ = merge_section(body(base), body(current), body(written), base, current, written)
+    texts = [''.join(text.text or '' for text in node.iter(qn('w:t'))) for node in nodes]
+    assert texts[-5:-1] == ['Domande di ripasso', 'MY REMARK', 'Why?', 'Because.']
+
+
 @pytest.mark.parametrize('language, title, overview, questions, recap, comment', [
-    ('en', 'Lecture 3: Stock', 'Lecture overview', 'Answers to my questions', 'Recap', 'A total in this table'),
-    ('it', 'Lezione 3: Stock', 'Argomenti della lezione', 'Risposte alle mie domande', 'Riepilogo', 'In questa tabella un totale'),
-    ('fr', 'Cours 3 : Stock', 'Plan du cours', 'Réponses à mes questions', 'Résumé', 'Un total de ce tableau'),
-    ('es', 'Clase 3: Stock', 'Temas de la clase', 'Respuestas a mis preguntas', 'Resumen', 'Un total de esta tabla'),
-    ('de', 'Vorlesung 3: Stock', 'Themen der Vorlesung', 'Antworten auf meine Fragen', 'Zusammenfassung', 'Eine Summe in dieser Tabelle'),
+    ('en', 'Lecture 3: Stock', 'Lecture overview', 'Review questions', 'Recap', 'A total in this table'),
+    ('it', 'Lezione 3: Stock', 'Argomenti della lezione', 'Domande di ripasso', 'Riepilogo', 'In questa tabella un totale'),
+    ('fr', 'Cours 3 : Stock', 'Plan du cours', 'Questions de révision', 'Résumé', 'Un total de ce tableau'),
+    ('es', 'Clase 3: Stock', 'Temas de la clase', 'Preguntas de repaso', 'Resumen', 'Un total de esta tabla'),
+    ('de', 'Vorlesung 3: Stock', 'Themen der Vorlesung', 'Wiederholungsfragen', 'Zusammenfassung', 'Eine Summe in dieser Tabelle'),
 ])
 def test_a_word_is_all_in_the_language_of_its_notes(tmp_path, language, title, overview, questions, recap, comment):
     blocks = [{'kind': 'overview', 'items': ['One'], 'evidence_ids': []},

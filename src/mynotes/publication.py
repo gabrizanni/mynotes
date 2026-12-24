@@ -32,6 +32,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.parts.numbering import NumberingPart
 from docx.shared import Cm, Inches, Pt, RGBColor
+from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from .configuration import effective_style
@@ -114,6 +115,7 @@ _MATH_SPACES = {",": " ", ":": " ", ";": " ", " ": " ", "!": ""}
 _MATH_GRIDS = {"cases": ("{", ""), "matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("{", "}"), "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖")}
 LITERAL_FORMULA = 'Una formula contiene un simbolo che Word non ha saputo convertire: controllala.'
 LEFTOVER_MARKUP = 'Qui il testo conteneva segni di formattazione rimasti aperti: controlla che si legga bene.'
+AFTER_TABLE = 8  # Points, as before a heading.
 
 
 def _m(tag: str, text: str | None = None) -> OxmlElement:
@@ -906,6 +908,16 @@ def _append_plain(document: Document, block: dict[str, Any]) -> None:
             document.add_paragraph(str(value), style="MyNotes Body")
 
 
+def _space_after_tables(document: Document, first: int) -> None:
+    """A table has no space of its own below it: the text after it touched its last line."""
+    nodes = list(document._body._element)[first:]
+    for table, node in zip(nodes, nodes[1:]):
+        if table.tag == qn("w:tbl") and node.tag == qn("w:p"):
+            paragraph = Paragraph(node, document._body)
+            if not paragraph.style.name.startswith(("Heading", "MyNotes Question")):  # These have theirs, or the one of the student's Word.
+                paragraph.paragraph_format.space_before = Pt(AFTER_TABLE)
+
+
 def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, language: str = "en", recap_language: str = "it") -> None:
     """Shared native Word narrative renderer for lectures and standalone study guides."""
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
@@ -914,6 +926,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
     if blocks:
         key_terms = _key_terms(blocks)
         qa_heading_added = False
+        first_node = len(document._body._element) - len(document._body._element.findall(qn("w:sectPr")))
         def render(block):
             nonlocal qa_heading_added
             kind = block["kind"]
@@ -1005,6 +1018,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 anchor=paragraph.runs[0] if paragraph.runs else paragraph.add_run('')
                 for reason in comments:
                     document.add_comment(runs=[anchor],text=comment_in(language, str(reason)),author='MyNotes',initials='MN')
+        _space_after_tables(document, first_node)
 
 
 def _read_from_the_right(node: Any) -> None:
