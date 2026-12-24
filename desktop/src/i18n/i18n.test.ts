@@ -79,5 +79,7 @@ describe("formatters", () => {
     const now = new Date("2026-11-26T09:42:00Z");
     expect(format.relative(new Date("2026-11-26T10:00:00Z"), now)).toBe("in 18 min");
     expect(createFormatters("it-IT").relative(new Date("2026-11-26T10:00:00Z"), now)).toBe("tra 18 min");
+    expect(format.relative(new Date("2026-11-26T09:41:50Z"), now)).toBe("now");
+    expect(createFormatters("it-IT").relative(new Date("2026-11-26T09:41:50Z"), now)).toBe("ora");
   });
 });

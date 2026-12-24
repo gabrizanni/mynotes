@@ -9,7 +9,7 @@ export interface Formatters {
   dayShort(date: Date): string;
   /** "Fri" / "ven". */
   weekday(date: Date): string;
-  /** "in 18 min", "5 min ago" / "tra 18 min", "5 min fa". */
+  /** "in 18 min", "5 min ago", "now" / "tra 18 min", "5 min fa", "ora". */
   relative(target: Date, now: Date): string;
   /** "47:30" under an hour, "1:04:20" above. */
   clock(seconds: number): string;
@@ -29,6 +29,8 @@ export function createFormatters(locale: string): Formatters {
   const dayShort = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
   const weekday = new Intl.DateTimeFormat(locale, { weekday: "short" });
   const relative = new Intl.RelativeTimeFormat(locale, { numeric: "always", style: "short" });
+  // "now" / "ora": "0 min ago" is no answer.
+  const justNow = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "second");
   return {
     time: (date) => time.format(date),
     timeRange: (start, end) => `${time.format(start)}–${time.format(end)}`,
@@ -37,6 +39,7 @@ export function createFormatters(locale: string): Formatters {
     weekday: (date) => weekday.format(date),
     relative(target, now) {
       const minutes = Math.round((target.getTime() - now.getTime()) / 60_000);
+      if (minutes === 0) return justNow;
       if (Math.abs(minutes) < 60) return relative.format(minutes, "minute");
       const hours = Math.round(minutes / 60);
       if (Math.abs(hours) < 24) return relative.format(hours, "hour");

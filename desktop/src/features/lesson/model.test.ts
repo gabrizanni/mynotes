@@ -170,6 +170,12 @@ describe("recording status without audio", () => {
     expect(await statusAt("2026-11-26T12:00:00Z", { date: "2026-11-27T08:00:00Z", end_override: "2026-11-27T09:30:00Z" })).toBe("SCHEDULED");
   });
 
+  it("is not 'Scheduled' for a lesson that has its transcript", async () => {
+    const added = { date: "2026-11-26T09:40:00Z", event_ids: [], transcript_ids: ["t1"] };
+    expect(await statusAt("2026-11-26T09:42:00Z", { ...added, transcript_ids: [] })).toBe("SCHEDULED");
+    expect(await statusAt("2026-11-26T09:42:00Z", added)).toBe("NONE");
+  });
+
   it("says when it is being recorded, excluded or undated", async () => {
     expect(await statusAt("2026-11-26T08:30:00Z", {}, {}, true)).toBe("RECORDING");
     expect(await statusAt("2026-11-26T08:30:00Z", {}, { eligibility: "CANCELLED" })).toBe("CANCELLED");
