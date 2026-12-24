@@ -200,10 +200,11 @@ def test_missing_txt_is_not_advertised_and_explicit_reuse_restores_it(ws, monkey
     engine = fake_registry(monkeypatch)
     result = run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     text = Path(result['transcript_text']); text.unlink()
-    before = {str(p) for p in ws.root.rglob('*')}
+    files = lambda: {str(p) for p in ws.root.rglob('*') if not p.name.endswith(('-wal', '-shm'))}  # SQLite's own, while it reads.
+    before = files()
     item = queue.library(ws)[0]
     assert item['transcription_status'] == 'COMPLETED' and 'transcript_text' not in item
-    assert {str(p) for p in ws.root.rglob('*')} == before
+    assert files() == before
     assert run_transcription(ws, recording_id=identifier, engines={'argmax': engine})['cache_reused']
     assert text.is_file() and engine.calls == 1
 

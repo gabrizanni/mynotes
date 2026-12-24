@@ -111,17 +111,43 @@ def _transcribe(workspace: Workspace, lecture_id: str, audio: Path | None, emit:
     return 0, result
 
 
-def _import_transcript(workspace: Workspace, lecture_id: str, transcript: Path, emit: Progress) -> tuple[int, dict]:
-    """Build the source pack from `transcript` as `prepare --transcript` does; returns (exit code, result)."""
+def _import_transcript(workspace: Workspace, lecture_id: str, transcript: Path, emit: Progress, *, replace: bool = False) -> tuple[int, dict]:
+    """Copy `transcript` into the collection and build the source pack from it; returns (exit code, result).
+
+    A file that MyNotes already keeps, and its own JSON format, are used where they are.
+    """
     from .ingestion import IngestionError
+    from .recording_library import folder
     from .sourcepack import SourcePackError, build_source_pack
+    from .transcript_library import import_transcript
+    from .workflow import parse_lecture_id
     emit("PREPARING", {"lecture_id": lecture_id, "transcript": "imported"})
     try:
+        kept = any(transcript.resolve().is_relative_to(base.resolve()) for base in (workspace.root, folder(workspace)))
+        if not kept and transcript.suffix.casefold() != ".json":
+            course, number = parse_lecture_id(lecture_id)
+            copied = import_transcript(workspace, transcript, course=course, lesson=number, replace=replace)
+            if copied["status"] == "CONFLICT":
+                return 2, {**copied, "status": "FAILED"}
+            transcript = Path(copied["transcript"]["path"])
         build_source_pack(workspace, lecture_id, audio=None, transcript_path=transcript)
     except (SourcePackError, IngestionError, OSError, ValueError) as error:
         return 2, {"status": "FAILED", "lecture_id": lecture_id, "message": str(error)}
     return 0, {"status": "IMPORTED", "lecture_id": lecture_id, "path": str(transcript),
                "source_pack": str(workspace.runs_dir / lecture_id / "source_pack.json")}
+
+
+def _another_source(workspace: Workspace, course: str, number: int, audio: Path) -> dict | None:
+    """The lesson has a text or notes that do not come from this audio: the student decides, before anything is heard."""
+    import json
+    from .transcript_library import occupied
+    from .utils import file_sha256
+    taken = occupied(workspace, course, number, audio.name)
+    pack = workspace.runs_dir / f"{course}-L{number:02d}" / "source_pack.json"
+    if not taken or not audio.is_file():
+        return None
+    used = {source["sha256"] for source in json.loads(pack.read_text(encoding="utf-8"))["sources"]} if pack.is_file() else set()
+    return None if file_sha256(audio) in used else taken
 
 
 def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None = None, transcript: Path | None = None,
@@ -143,10 +169,10 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         raise WorkflowError(f"Course not found: {course}")
     result: dict[str, Any] = {"lecture_id": lecture, "provider_invoked": False}
     if transcript is not None:
-        code, imported = _import_transcript(workspace, lecture, transcript, emit)
+        code, imported = _import_transcript(workspace, lecture, transcript, emit, replace=regenerate)
         result["transcription"] = imported
         if code:
-            return code, {**result, "status": imported["status"], "stage": "PREPARING"}
+            return code, {**result, "status": imported["status"], "stage": "PREPARING", "message": imported["message"]}
         pending = _notes_preparation(workspace, [lecture])
         if pending:
             return 2, {**result, "status": "NEEDS_TRANSCRIPT", "stage": "PREPARING",
@@ -154,6 +180,8 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         return _write_notes(workspace, course, number, result, provider=provider, quality=quality,
                             instructions=instructions, resume=resume, regenerate=regenerate, emit=emit,
                             provider_adapter=provider_adapter)
+    if audio is not None and not regenerate and (taken := _another_source(workspace, course, number, audio)):
+        return 2, {**result, "status": "FAILED", "stage": "CHECKING", "transcription": {**taken, "status": "FAILED"}, "message": taken["message"]}
     pending = [] if audio is not None else _notes_preparation(workspace, [lecture])
     transcribed = audio is not None or (pending and all(item["reason"] in TRANSCRIPT_REASONS for item in pending))
     if transcribed:

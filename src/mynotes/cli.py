@@ -550,6 +550,13 @@ def build_parser() -> argparse.ArgumentParser:
     lesson_process.add_argument("--quality", help="saved quality or standard")
     lesson_process.add_argument("--instructions", help="temporary instructions; preserves saved course preferences")
     lesson_process.add_argument("--json", action="store_true", help="structured result on stdout; progress on stderr")
+    lesson_text = lesson_commands.add_parser("import-transcript", help="copy the text of a TXT, DOCX, PDF, SRT or VTT into the collection, as a lesson's transcript")
+    lesson_text.add_argument("path", help="transcript file; it stays where it is")
+    lesson_text.add_argument("--course", help="course code; without it the text waits to be assigned")
+    lesson_text.add_argument("--lesson", type=int, help="lesson number, 1-999")
+    lesson_text.add_argument("--replace", action="store_true", help="use this text even if the lesson already has another one or its notes")
+    lesson_text.add_argument("--workspace", help="private workspace path")
+    lesson_text.add_argument("--json", action="store_true", help="accepted for symmetry: the answer is always JSON")
     serve = subparsers.add_parser("serve", help="answer a desktop app's JSON-RPC requests in one long-lived process")
     serve.add_argument("--stdio", action="store_true", help="newline-delimited JSON-RPC 2.0 on stdin and stdout")
     serve.add_argument("--workspace", help="private workspace path")
@@ -1012,43 +1019,82 @@ def _recording_transcript(workspace, lecture):
         return False
 
 
-def _notes_preparation(workspace, lectures, *, contiguous=False):
-    """Prepare from existing text only. A notes request never implicitly starts ASR."""
+PREPARATION = {
+    'MISSING_TRANSCRIPT': 'La lezione {number} non ha ancora una trascrizione. Trascrivi il suo audio, oppure aggiungi il testo che hai già.',
+    'AMBIGUOUS_TRANSCRIPT': 'La lezione {number} ha più trascrizioni: {names}. Apri la lezione e scegli quale usare per gli appunti.',
+    'UNBOUND_CACHED_TRANSCRIPT': 'La trascrizione della lezione {number} non corrisponde più al suo audio. Trascrivi di nuovo l’audio, oppure aggiungi il testo che hai già.',
+}
+
+
+def _notes_preparation(workspace, lectures, *, contiguous=False, inspect=False, resuming=False):
+    """Prepare from existing text only. A notes request never implicitly starts ASR.
+
+    With `inspect` nothing is written: the answer has the lessons at which a run would stop.
+    A job that is resumed already has its text: another one that arrived later does not change it.
+    """
     from .utils import file_sha256
-    from .recording_library import options
+    from .audio_sources import policy, shown_title
     from .ingestion import parse_recording_name
-    from .lesson_registry import source_revision
-    configuration = workspace.configuration_store().load()
-    transcripts = None
+    from .lesson_registry import lecture_key, lesson_texts, load as lesson_registry, source_revision
+    from .recording_library import folder, records
+    from .transcript_library import import_transcript, scan
+    configuration, choices = workspace.configuration_store().load(), policy(workspace)
+    rows = {lecture_key(row): row for row in lesson_registry(workspace)['lessons'].values() if not row['hidden']}
+    recordings, home, away = records(workspace), folder(workspace) / 'Trascrizioni', None
+    ours = {item.get('transcript_json') for item in recordings.values()}
+    try:
+        transcripts = scan(workspace)
+    except ValueError as error:  # The collection is away: what was already read still works.
+        transcripts, away = [], error
     pending = []
+    def stop(lecture, reason, texts=(), names=()):
+        names = ', '.join(f'«{name}»' for name in [*names, *(shown_title(Path(row['path']).stem, [row.get('recording_id')], choices['imports']) for row in texts)])
+        pending.append({'lecture_id': lecture, 'reason': reason, 'message': PREPARATION[reason].format(number=int(lecture.rsplit('-L', 1)[1]), names=names),
+                        **({'paths': [row['path'] for row in texts]} if texts else {}), 'provider_invoked': False, 'asr_started': False})
+    def same_text(used, match):
+        """The pack was made from this transcript, or from the recording it comes from while nobody has edited it."""
+        path, recording = Path(match['path']), recordings.get(match.get('recording_id'), {})
+        if used == path or used.is_file() and file_sha256(used) == file_sha256(path):
+            return True
+        return str(used) == (recording.get('transcript_json') or match.get('transcript_json')) and recording.get('export_sha256') in {None, file_sha256(path)}
     for lecture in lectures:
+        if contiguous and pending: break
         path = workspace.runs_dir / lecture / 'source_pack.json'
         prior = _load_json(str(path)) if path.is_file() else None
+        if away and not prior: raise away
+        code, number = lecture.rsplit('-L', 1)
+        matches = lesson_texts(rows.get(lecture), [row for row in transcripts if row.get('lecture_id') == lecture or (
+            not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
+            and row.get('course_code') in {None, code})], choices)
+        if resuming and prior:
+            matches = []
+        if len(matches) > 1:
+            stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches)
+            continue
+        sources = prior.get('sources', []) if prior else []
+        used = next((Path(s['path']) for s in sources if s.get('role') == 'imported_transcript'), None)
+        replaced = bool(prior and matches and not (used and same_text(used, matches[0])))
+        decided = bool(matches) and rows.get(lecture, {}).get('preferred_transcript', '') == matches[0].get('id')
+        if replaced and not decided and used and used.is_file() and str(used) not in ours and not used.is_relative_to(home):
+            # Notes written from a file outside the collection, and now another text: both are shown, neither is chosen.
+            heard = next((Path(s['path']).stem for s in sources if s.get('role') == 'recording'), 'Trascrizione')
+            text, name = (used, used.name) if used.suffix != '.json' else (used.with_suffix('.txt'), heard + '.txt')
+            if not inspect and text.is_file():
+                import_transcript(workspace, text, course=code, lesson=int(number), replace=True, prefer=False, name=name)
+            stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches, [Path(name).stem])
+            continue
         # Recordings or transcripts moved between lessons since: found now, not after paying for the notes.
-        relinked = bool(prior) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
-        changed = not prior or relinked or any(not Path(s['path']).is_file() or file_sha256(Path(s['path'])) != s['sha256']
-                                   for s in prior.get('sources', []))
+        relinked = bool(prior) and (replaced or prior.get('lesson_sources_revision') != source_revision(workspace, lecture))
+        changed = not prior or relinked or any(not Path(s['path']).is_file() or file_sha256(Path(s['path'])) != s['sha256'] for s in sources)
         if prior and not changed:
             continue
         # A file that was moved: its text and images were already read, and preparing again would lose them.
-        gone = {s.get('role') for s in prior.get('sources', []) if not Path(s['path']).is_file()} if prior else set()
+        gone = {s.get('role') for s in sources if not Path(s['path']).is_file()}
         if gone - {'imported_transcript'} and not relinked:
             continue
-        sources = prior.get('sources', []) if prior else []
-        transcript = next((Path(s['path']) for s in sources if s.get('role') == 'imported_transcript' and Path(s['path']).is_file()), None)
-        if transcript is None or relinked:
-            if transcripts is None:
-                from .transcript_library import scan
-                transcripts = scan(workspace, persist=False) if options(workspace).get('folder') else []
-            code, number = lecture.rsplit('-L', 1)
-            matches = [row for row in transcripts if row.get('lecture_id') == lecture or (
-                not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
-                and row.get('course_code') in {None, code})]
-            if gone and len(matches) != 1 and not relinked:
-                continue
-            if len(matches) > 1:
-                pending.append({'lecture_id': lecture, 'reason': 'AMBIGUOUS_TRANSCRIPT', 'paths': [row['path'] for row in matches]})
-                if contiguous: break
+        transcript = used if used and used.is_file() and not relinked else None
+        if transcript is None:
+            if gone and not matches and not relinked:
                 continue
             if matches: transcript = Path(matches[0]['path'])
         bound_audio = None
@@ -1059,20 +1105,19 @@ def _notes_preparation(workspace, lectures, *, contiguous=False):
             # Prefer explicitly selected/user TXT sources above.
             if cached.is_file():
                 payload = _load_json(str(cached))
-                recordings = [Path(s['path']) for s in sources if s.get('role') == 'recording']
-                candidate = recordings[0] if len(recordings) == 1 else Path(payload.get('audio_path') or '')
-                if (len(recordings) <= 1 and payload.get('status') == 'COMPLETED'
+                heard = [Path(s['path']) for s in sources if s.get('role') == 'recording']
+                candidate = heard[0] if len(heard) == 1 else Path(payload.get('audio_path') or '')
+                if (len(heard) <= 1 and payload.get('status') == 'COMPLETED'
                         and payload.get('lecture_id') == lecture and candidate.is_file()
                         and payload.get('audio_sha256') == file_sha256(candidate)):
                     transcript, bound_audio = cached, candidate
                 else:
-                    pending.append({'lecture_id': lecture, 'reason': 'UNBOUND_CACHED_TRANSCRIPT',
-                                    'provider_invoked': False, 'asr_started': False})
-                    if contiguous: break
+                    stop(lecture, 'UNBOUND_CACHED_TRANSCRIPT')
                     continue
         if transcript is None and not _recording_transcript(workspace, lecture):
-            pending.append({'lecture_id': lecture, 'reason': 'MISSING_TRANSCRIPT', 'provider_invoked': False, 'asr_started': False})
-            if contiguous: break
+            stop(lecture, 'MISSING_TRANSCRIPT')
+            continue
+        if inspect:
             continue
         by_role = {}
         for source in sources:
@@ -1082,6 +1127,28 @@ def _notes_preparation(workspace, lectures, *, contiguous=False):
             personal_notes=next(iter(by_role.get('personal_notes', [])), None),
             web_snapshots=by_role.get('web_snapshot', []))
     return pending
+
+
+def _plan_preparation(workspace, course, lectures, result):
+    """What the plan cannot see: lessons still to be read, with the files that a run would find for them."""
+    from .lesson_registry import source_number
+    from .sourcepack import SourcePackError, course_for, discover_materials
+    stops = {row['lecture_id']: row for row in _notes_preparation(workspace, lectures, inspect=True)}
+    unread = [row['lecture_id'] for row in result.get('lessons_needing_preparation', [])]
+    rows = []
+    for lecture in dict.fromkeys([*unread, *stops]):
+        number = int(lecture.rsplit('-L', 1)[1])
+        row = {'lecture_id': lecture, 'code': 'NOT_READ_YET', 'reason': f'Le fonti della lezione {number} saranno lette quando scrivi gli appunti.'}
+        if stop := stops.get(lecture):
+            row.update(code=stop['reason'], reason=stop['message'], **({'paths': stop['paths']} if 'paths' in stop else {}))
+        try:
+            settings = course_for(workspace.configuration_store().load(), course)
+            materials, personal = discover_materials(settings, source_number(workspace, course, number))
+            row.update(materials=list(map(str, materials)), personal_notes=str(personal) if personal else None)
+        except (SourcePackError, OSError) as error:
+            row.update(materials=[], personal_notes=None, problem=str(error))
+        rows.append(row)
+    return {**result, 'status': 'NEEDS_PREPARATION', 'lessons_needing_preparation': rows} if rows else result
 
 
 def _notes(arguments: argparse.Namespace) -> int:
@@ -1095,9 +1162,9 @@ def _notes(arguments: argparse.Namespace) -> int:
         raise WorkflowError('Supply --lessons or --resume BATCH_ID')
     lectures = [f'{arguments.course.upper()}-L{n:02d}' for n in numbers]
     if not arguments.plan_only:
-        pending = _notes_preparation(workspace, lectures, contiguous=arguments.contiguous_transcripts)
+        pending = _notes_preparation(workspace, lectures, contiguous=arguments.contiguous_transcripts, resuming=bool(arguments.resume))
         if pending and not arguments.contiguous_transcripts:
-            print(json.dumps({'status': 'NEEDS_TRANSCRIPT', 'lessons_needing_preparation': pending,
+            print(json.dumps({'status': 'NEEDS_TRANSCRIPT', 'message': ' '.join(row['message'] for row in pending), 'lessons_needing_preparation': pending,
                               'provider_invoked': False, 'asr_started': False}, ensure_ascii=False, indent=2))
             return 2
     def progress(stage, detail):
@@ -1110,12 +1177,19 @@ def _notes(arguments: argparse.Namespace) -> int:
         budgets=_load_json(arguments.budgets) if arguments.budgets else None, speaker_focus=arguments.speaker_focus,
         context_lessons=[f'{arguments.course.upper()}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)] if arguments.context_lessons else None,
         plan_only=arguments.plan_only, contiguous_transcripts=arguments.contiguous_transcripts, progress=progress)
+    if arguments.plan_only and result['status'] in {'PLANNED', 'NEEDS_PREPARATION'} and not arguments.resume and not arguments.contiguous_transcripts:
+        result = _plan_preparation(workspace, arguments.course.upper(), lectures, result)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     from .lesson_pipeline import NOTES_DONE
     return 0 if arguments.plan_only or result['status'] in NOTES_DONE else 2
 
 
 def _lesson(arguments: argparse.Namespace) -> int:
+    if arguments.lesson_command == "import-transcript":
+        from .transcript_library import import_transcript
+        print(json.dumps(import_transcript(Workspace.from_value(arguments.workspace), arguments.path, course=arguments.course,
+                                           lesson=arguments.lesson, replace=arguments.replace), ensure_ascii=False, indent=2))
+        return 0
     from .lesson_pipeline import process_lesson
     def progress(stage, detail):
         print(json.dumps({'stage': stage, **detail}, ensure_ascii=False), file=sys.stderr, flush=True)

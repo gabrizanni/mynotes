@@ -233,6 +233,7 @@ def words(path: Path) -> str:
 
 def section(path: Path, lecture: str) -> str:
     """The text between the markers of one lesson."""
+    assert path, "No Word was written"
     return words(path).split(f'MYNOTES START {lecture}', 1)[-1].split(f'MYNOTES END {lecture}', 1)[0]
 
 

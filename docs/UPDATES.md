@@ -111,6 +111,18 @@ Any pieces, in any order
 - A collection renamed in the Finder, or on a disk that is not connected, no longer blocks
   the app for ever: choose its new place and the lessons are the same as before.
 - A folder that MyNotes cannot write to is refused before anything is moved.
+- A transcript you already have can be given to a lesson from any folder: TXT, DOCX, PDF
+  with text, SRT or VTT, in any common encoding. MyNotes keeps a copy in the collection
+  and leaves your file where it is. A collection folder does not have to exist yet.
+- A TXT dropped in the collection folder itself is in the library. It used to be ignored,
+  although the app said that added files appear there. In a course folder, a name such as
+  `Lezione 4.txt` also gives the lesson its number.
+- When a second transcript arrives for a lesson, MyNotes says so and asks which one to
+  use. It used to go on with the old text, or to replace the notes, without a word.
+- "Use for the notes" now decides the text of the notes even when a lesson has several.
+- A transcript corrected by hand after the notes is the one the next notes use, also when
+  it came from a recording.
+- The list of sources before writing names the slides even if the transcript is missing.
 - A new course can be told which language is spoken in class (`course add
   --lesson-language`), for the transcription and the notes. If only the language of the
   notes is given, the lessons are taken to be in it. Every course created by the apps

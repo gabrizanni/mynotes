@@ -183,9 +183,10 @@ def snapshot(ws, audio=None, transcripts=None, published=None):
         lecture = item.get('lecture_id')
         if row is None:
             matches = [r for r in rows.values() if lecture and not r['hidden'] and lecture_key(r) == lecture]
-            row = matches[0] if len(matches) == 1 and item.get('association_source') == 'explicit' else None
+            row = matches[0] if len(matches) == 1 and item.get('association_source') in {'explicit', 'filename'} else None
         if row is None:
-            row = ensure('text:' + item['id'], item.get('course_code'), None,
+            number = int(lecture.rsplit('-L', 1)[1]) if lecture and not matches and item.get('association_source') == 'filename' else None
+            row = ensure('text:' + item['id'], item.get('course_code'), number,
                          shown_title(item['title'], [item.get('recording_id')], imports), item.get('created_at'))
         if item['id'] not in row['transcript_ids']: row['transcript_ids'].append(item['id'])
     if published is None:
@@ -264,15 +265,21 @@ def _notes_lectures(rows):
 def listing(ws, audio=None, transcripts=None):
     from .audio_sources import policy, shown_title
     from .published_lessons import published_lessons
+    from .transcript_library import scan
     published = published_lessons(ws)
+    transcripts = scan(ws) if transcripts is None else transcripts
     rows = list(snapshot(ws, audio, transcripts, published)['lessons'].values())
-    imports, lectures = policy(ws)['imports'], _notes_lectures(rows)
+    sources, lectures = policy(ws), _notes_lectures(rows)
+    imports = sources['imports']
     for row in rows:  # Lessons saved by earlier versions carry the name of the copied file.
         if not row.get('title_override'):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)
         notes = published.get(lectures.get(row['id']))
         updated, word = notes or (None, None)
         row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word)
+        # Two texts for one lesson: the apps ask which one is right, as after a new number.
+        if len(lesson_texts(row, [text for text in transcripts if text['id'] in row['transcript_ids']], sources)) > 1:
+            row['revision_required'] = True
     return rows
 
 
@@ -533,6 +540,19 @@ def selected_transcript(ws, row):
     if preferred:
         return next((text for text in texts if text['id'] == preferred), None)
     return texts[0] if len(texts) == 1 else None
+
+
+def lesson_texts(row, texts, sources):
+    """Which of these transcripts of one lesson the notes use: more than one means that the student has to choose.
+
+    The student chooses a TXT in the lesson; choosing or excluding a recording settles it among recordings.
+    """
+    chosen = [text for text in texts if row and row.get('preferred_transcript', '') == text.get('id')]
+    if chosen or len(texts) < 2:
+        return chosen or texts
+    texts = [text for text in texts if text.get('recording_id') not in sources['excluded']] or texts
+    heard = [text for text in texts if text.get('recording_id') in sources['preferred'].values()]
+    return heard if len(heard) == 1 and all(text.get('recording_id') for text in texts) else texts
 
 
 def source_revision(ws, lecture):

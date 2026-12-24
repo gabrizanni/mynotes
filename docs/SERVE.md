@@ -389,6 +389,61 @@ recordings, transcripts and queue jobs show the original name. Lessons saved
 with the code by earlier versions are shown without it and are not rewritten;
 a title the user typed is never changed.
 
+### `library.importTranscript {path, course?, lesson?, replace?}`
+
+A transcript the student already has, from any folder: TXT (UTF-8, UTF-16 or old
+Windows text), MD, DOCX, PDF with text, SRT or VTT. MyNotes copies its text into
+the collection and links it to the lesson; the file stays where it is. It works
+before a collection folder is chosen, too: the copy waits in MyNotes' own folder
+and moves with `library.folder`.
+
+```json
+{"path": "/path/to/Lecture 4.docx", "course": "STAT", "lesson": 4}
+```
+
+- `{status: "OK", transcript, lecture_id, duplicate, message}`: `transcript` is a
+  row of `library.list`, `duplicate` means that this lesson already had this text.
+- `{status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", existing, in_course_word,
+  message}` with `exitCode: 0`: the lesson already has another text, or its notes.
+  Nothing was written. Show `message`, then send the same request with another
+  `lesson`, or with `replace: true` to write from this text; the other one is kept.
+- Without `course` the text waits among the files to assign, as in Trascrizioni/Dubbi.
+- A file that is empty, damaged, protected or without text is refused with
+  `-32001` and a sentence for the student.
+
+`lesson.process {transcript}` takes the same files and makes the same copy. When
+the lesson already has another text or its notes (also for `audio`), it stops before
+any request with `status: "FAILED"`, `message` and `transcription.code:
+"LESSON_HAS_TRANSCRIPT"`; `regenerate: true` is the student's choice to go on.
+
+A TXT put by hand in the chosen folder, in `Trascrizioni/Dubbi` or in
+`Trascrizioni/<CODE>` is in `library.list` as well; in the folder of the course a
+name such as `Lezione 4.txt` or `STAT_L04.txt` also gives the number.
+
+### Two texts for the same lesson
+
+A TXT and a recording, or two recordings, can end up with the same number. MyNotes
+never picks one in silence: the lesson has `revision_required: true` in
+`library.lessons`, `notes.plan` and `notes.run` answer `AMBIGUOUS_TRANSCRIPT`, and
+`library.editLesson` with `review-sources` or `prefer-transcript` and the chosen
+`transcript` settles it. A resumed job keeps the text it was written from.
+
+## What `notes.plan` says about lessons not read yet
+
+`NEEDS_PREPARATION` does not mean that something is missing: a run reads the
+sources by itself. Each row of `lessons_needing_preparation` has:
+
+| Field | Meaning |
+| --- | --- |
+| `code` | `NOT_READ_YET` (nothing to do), `MISSING_TRANSCRIPT`, `AMBIGUOUS_TRANSCRIPT` or `UNBOUND_CACHED_TRANSCRIPT` |
+| `reason` | The sentence for the student |
+| `paths` | The transcripts to choose from, with `AMBIGUOUS_TRANSCRIPT` |
+| `materials`, `personal_notes` | The slides and files, and the notebook, that a run would read for this lesson |
+| `problem` | Why the materials could not be listed, or absent |
+
+`notes.run` stops with `NEEDS_TRANSCRIPT` and the same rows, where `reason` is the
+code and `message` the sentence; the result has a `message` too.
+
 ## Watching instead of polling
 
 `watch.subscribe {topics}` returns the current snapshot of each topic, then
@@ -614,6 +669,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
 | `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
+| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see A transcript the student already has) | — | -32602, -32001 |
 | `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |

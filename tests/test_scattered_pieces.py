@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from mynotes import transcription_queue as queue
 from student_helpers import Student, plain, section, words
 
 
@@ -39,15 +40,16 @@ def test_a_transcribed_recording_becomes_notes_in_any_order(student, collection,
     recording = student.import_audio(student.audio('Registrazione.wav', 4), course, 7 if number_known == 'before' else None)
     assert student.transcribe(recording).status == 'COMPLETED'
     if collection == 'after':
-        assert choose().data['transcripts_copied'] == 1
+        assert choose().status == 'OK'
     course = course or student.course()
     if number_known == 'after':
         row = next(row for row in student.library()['lessons'] if recording in row['recording_ids'])
         assert student.edit_lesson(row['id'], course=course, number=7).status == 'OK'
     item, = student.library()['recordings']
     assert item['transcription_status'] == 'COMPLETED' and Path(item['transcript_text']).is_file()
-    if collection != 'never':
-        assert 'VOICE4' in Path(item['export_text']).read_text() and len(student.library()['transcripts']) == 1
+    copy, = student.library()['transcripts']
+    assert copy['path'] == item['export_text'] and 'VOICE4' in Path(copy['path']).read_text()
+    assert Path(copy['path']).is_relative_to(student.workspace.root if collection == 'never' else student.root / 'Raccolta')
     done = student.notes(course, 7)
     assert done.code == 0 and 'VOICE4' in section(done.word, f'{course}-L07')
     assert student.voice.calls == 1 and len(student.writer.requests) == 1
@@ -66,6 +68,18 @@ def test_lessons_numbered_together_after_the_transcription_go_to_their_own_place
     assert all(f'VOICE{number + 3}' in section(done.word, f'{course}-L{number:02d}') for number in (1, 2, 3))
 
 
+def test_a_text_made_by_a_version_without_copies_gets_one_with_the_folder(student):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    old, = student.library()['transcripts']
+    Path(old['path']).unlink()
+    with queue.database(student.workspace) as connection:
+        connection.execute('DELETE FROM recordings')
+    student.call('library.folder', path=str(student.root / 'Raccolta'))
+    copy, = student.library()['transcripts']
+    assert 'VOICE4' in Path(copy['path']).read_text() and copy['lecture_id'] == f'{course}-L03'
+
+
 def test_a_txt_copy_deleted_by_the_student_stays_deleted_and_the_notes_still_come(student):
     course = student.course()
     student.call('library.folder', path=str(student.root / 'Raccolta'))
@@ -76,6 +90,225 @@ def test_a_txt_copy_deleted_by_the_student_stays_deleted_and_the_notes_still_com
     student.call('library.verify')
     assert not copy.exists() and not student.library()['transcripts']
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+# --- The transcript is a file the student already has ----------------------------------------------
+
+@pytest.mark.parametrize('folder', [False, True], ids=['no collection yet', 'collection chosen'])
+@pytest.mark.parametrize('assigned', ['with course and number', 'without'])
+def test_a_transcript_from_any_place_becomes_a_lesson_with_notes(student, folder, assigned):
+    if folder:
+        student.call('library.folder', path=str(student.root / 'Raccolta'))
+    course = student.course()
+    original = student.text('Lezione del professore.txt', 'TEXTMINE')
+    before = original.read_bytes(), original.stat().st_mtime_ns
+    known = {'course': course, 'lesson': 7} if assigned != 'without' else {}
+    reply = student.call('library.importTranscript', path=str(original), **known)
+    assert reply.status == 'OK' and plain(reply.message) and 'L’originale resta dov’era' in reply.message
+    if not known:
+        row, = student.library()['lessons']
+        assert (row['course'], row['number'], row['transcript_ids']) == (None, None, [reply.data['transcript']['id']])
+        assert student.edit_lesson(row['id'], course=course, number=7).status == 'OK'
+    row = student.lesson(course, 7)
+    assert row['title'] == 'Lezione del professore' and row['transcript_ids'] == [reply.data['transcript']['id']]
+    assert not row['revision_required']
+    assert 'TEXTMINE' in student.call('library.transcript', lectureId=f'{course}-L07').data['text']
+    assert 'TEXTMINE' in section(student.notes(course, 7).word, f'{course}-L07')
+    assert (original.read_bytes(), original.stat().st_mtime_ns) == before
+    again = student.call('library.importTranscript', path=str(original), course=course, lesson=7)
+    assert again.status == 'OK' and again.data['duplicate'] and len(student.library()['transcripts']) == 1
+
+
+def with_a_recording(student, course):
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+
+
+def with_another_text(student, course):
+    student.call('library.importTranscript', path=str(student.text('Prima.txt', 'TEXTONE')), course=course, lesson=3)
+
+
+def with_notes_only(student, course):
+    student.process(course, 3, transcript=student.text('Prima.txt', 'TEXTONE'))
+    student.workspace.state_dir.joinpath('recording-library/lessons.json').unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize('already', [with_a_recording, with_another_text, with_notes_only])
+def test_a_second_text_for_a_lesson_is_declared_and_the_student_chooses(student, already):
+    course = student.course()
+    already(student, course)
+    before = student.library()
+    second = dict(path=str(student.text('Seconda.txt', 'TEXTTWO')), course=course, lesson=3)
+    reply = student.call('library.importTranscript', **second)
+    assert (reply.code, reply.status, reply.data['code']) == (0, 'CONFLICT', 'LESSON_HAS_TRANSCRIPT') and plain(reply.message)
+    assert student.library() == before
+    assert student.call('library.importTranscript', **second, replace=True).status == 'OK'
+    done = student.notes(course, 3, regenerate=True)
+    text = section(done.word, f'{course}-L03')
+    assert 'TEXTTWO' in text and 'TEXTONE' not in text and 'VOICE4' not in text
+
+
+PLACES = {
+    # case: (where the TXT is put, name, course shown, number shown)
+    'the collection itself': ('', 'Appunti di oggi.txt', None, None),
+    'the folder of the unassigned': ('Trascrizioni/Dubbi', 'Appunti di oggi.txt', None, None),
+    'the folder of the course': ('Trascrizioni/GESTIONEOPER', 'Appunti di oggi.txt', 'GESTIONEOPER', None),
+    'the folder of the course, with its number': ('Trascrizioni/GESTIONEOPER', 'Lezione 4.txt', 'GESTIONEOPER', 4),
+    'the folder of the course, with course and number': ('Trascrizioni/GESTIONEOPER', 'GESTIONEOPER_L04.TXT', 'GESTIONEOPER', 4),
+}
+
+
+@pytest.mark.parametrize('place,name,course,number', PLACES.values(), ids=PLACES)
+def test_a_txt_put_by_hand_in_the_collection_appears_with_its_text(student, place, name, course, number):
+    student.call('library.folder', path=str(student.root / 'Raccolta'))
+    code = student.course()
+    student.text(name, 'TEXTMINE', student.root / 'Raccolta' / place)
+    student.call('library.verify')
+    row, = student.library()['lessons']
+    assert (row['course'], row['number'], len(row['transcript_ids'])) == (course, number, 1)
+    if number is None:
+        student.edit_lesson(row['id'], course=code, number=4)
+    assert 'TEXTMINE' in section(student.notes(code, 4).word, f'{code}-L04')
+
+
+SAID = 'Il professore spiega perché la scorta è di sicurezza TEXTMINE'
+CAPTIONS = '1\n00:00:01,000 --> 00:00:03,000\nIl professore spiega perché\n\n2\n00:00:03,000 --> 00:00:05,000\nla scorta è di sicurezza TEXTMINE\n'
+
+
+def write_docx(path):
+    from docx import Document
+    document = Document()
+    document.add_paragraph(SAID)
+    document.save(path)
+
+
+def write_pdf(path, text=SAID.encode('ascii', 'ignore').decode()):
+    """One page; without text it is what a scanner makes."""
+    stream = f'BT /F1 12 Tf 20 100 Td ({text}) Tj ET'.encode() if text else b''
+    objects = [b'<</Type/Catalog/Pages 2 0 R>>', b'<</Type/Pages/Kids[3 0 R]/Count 1>>',
+               b'<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>',
+               b'<</Length %d>>stream\n%s\nendstream' % (len(stream), stream), b'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']
+    body = b'%PDF-1.4\n' + b''.join(b'%d 0 obj%s endobj\n' % (number, value) for number, value in enumerate(objects, 1))
+    path.write_bytes(body + b'trailer<</Root 1 0 R/Size 6>>')
+
+
+READABLE = {
+    'UTF-8': ('L.txt', SAID.encode()), 'UTF-8 with a BOM': ('L.txt', b'\xef\xbb\xbf' + SAID.encode()),
+    'UTF-16': ('L.txt', SAID.encode('utf-16')), 'UTF-16 without a BOM': ('L.txt', SAID.encode('utf-16-le')),
+    'old Windows text': ('L.txt', SAID.replace(' ', '\r\n', 1).encode('cp1252')), 'capital extension': ('L.TXT', SAID.encode()),
+    'subtitles': ('L.srt', CAPTIONS.encode()), 'web captions': ('L.vtt', ('WEBVTT\n\n' + CAPTIONS.replace(',000', '.000')).encode()),
+    'Word': ('L.docx', write_docx), 'PDF': ('L.pdf', write_pdf), 'one word': ('L.txt', b'TEXTMINE'),
+    'emoji, accents and apostrophes': ("L’università dell'arte 🎓.txt", SAID.encode()),
+    'decomposed accents': ('Universita\u0300.txt', SAID.encode()), 'a very long name': ('L' * 240 + '.txt', SAID.encode()),
+}
+
+
+@pytest.mark.parametrize('name,content', READABLE.values(), ids=READABLE)
+def test_a_transcript_is_read_whatever_program_wrote_it(student, name, content):
+    course, path = student.course(), student.downloads / name
+    content(path) if callable(content) else path.write_bytes(content)
+    before = path.read_bytes()
+    assert student.process(course, 4, transcript=path).code == 0
+    text = student.call('library.transcript', lectureId=f'{course}-L04').data['text']
+    assert 'TEXTMINE' in text and '-->' not in text and '\0' not in text and '\ufeff' not in text
+    assert 'perch' not in text or 'perché' in text or name.endswith('.pdf')
+    assert 'TEXTMINE' in section(student.notes(course, 4).word, f'{course}-L04') and path.read_bytes() == before
+
+
+UNREADABLE = {
+    # case: (name, content, what the sentence says)
+    'empty': ('L.txt', b'', 'vuoto'), 'only spaces': ('L.txt', b' \n\n ', 'vuoto'),
+    'an audio called TXT': ('L.txt', bytes(range(1, 32)) * 200, 'non contiene testo leggibile'),
+    'captions without words': ('L.srt', b'1\n00:00:01,000 --> 00:00:03,000\n\n', 'vuoto'),
+    'damaged Word': ('L.docx', b'PK\3\4 not a document', 'rovinato'), 'damaged PDF': ('L.pdf', b'%PDF-1.4 cut', 'rovinato'),
+    'scanned PDF': ('L.pdf', lambda path: write_pdf(path, ''), 'immagini'),
+    'another format': ('L.pages', b'zip', 'Salvala come TXT'), 'a file that is not there': ('L.txt', lambda path: None, 'spostato'),
+    'a folder': ('L.txt', lambda path: path.mkdir(), 'Scegli di nuovo'),
+}
+
+
+@pytest.mark.parametrize('call', ['library.importTranscript', 'lesson.process'])
+@pytest.mark.parametrize('name,content,said', UNREADABLE.values(), ids=UNREADABLE)
+def test_a_transcript_that_cannot_be_read_says_why_and_changes_nothing(student, name, content, said, call):
+    course, path = student.course(), student.downloads / name
+    content(path) if callable(content) else path.write_bytes(content)
+    if call == 'lesson.process':
+        reply = student.process(course, 4, transcript=path)
+    else:
+        reply = student.call(call, path=str(path), course=course, lesson=4)
+    assert reply.code == 2 and said in reply.message and plain(reply.message), reply.message
+    assert not student.writer.requests and not student.library()['lessons'] and not student.library()['transcripts']
+
+
+# --- Two sources with the same number ----------------------------------------------------------------
+
+def a_text_then_an_audio(student, course):
+    student.process(course, 4, transcript=student.text('Dal professore.txt', 'TEXTONE'))
+    student.transcribe(student.import_audio(student.audio('Mio audio.wav', 5), course, 4))
+
+
+def an_audio_then_a_text_by_hand(student, course):
+    student.transcribe(student.import_audio(student.audio('Mio audio.wav', 5), course, 4))
+    student.notes(course, 4)
+    home = Path(student.library()['folder']) / 'Trascrizioni' / course
+    student.text('Lezione 4.txt', 'TEXTONE', home)
+
+
+def notes_from_a_file_elsewhere_then_an_audio(student, course):
+    """What versions before the copies in the collection did: the notes only know the path of the file."""
+    source = student.text('Dal professore.txt', 'TEXTONE')
+    student.cli('prepare', f'{course}-L04', '--transcript', source)
+    student.notes(course, 4)
+    student.transcribe(student.import_audio(student.audio('Mio audio.wav', 5), course, 4))
+
+
+@pytest.mark.parametrize('wanted', ['TEXTONE', 'VOICE5'])
+@pytest.mark.parametrize('arrive', [a_text_then_an_audio, an_audio_then_a_text_by_hand, notes_from_a_file_elsewhere_then_an_audio])
+def test_two_texts_with_one_number_are_never_chosen_in_silence(student, arrive, wanted):
+    course = student.course()
+    arrive(student, course)
+    paid = len(student.writer.requests)
+    plan = student.call('notes.plan', course=course, lessons='4')
+    row, = plan.data['lessons_needing_preparation']
+    assert plan.status == 'NEEDS_PREPARATION' and row['code'] == 'AMBIGUOUS_TRANSCRIPT' and plain(row['reason'])
+    stopped = student.notes(course, 4, regenerate=True)
+    assert stopped.code == 2 and plain(stopped.message) and 'Mio audio' in stopped.message and '--' not in stopped.message
+    assert len(student.writer.requests) == paid
+    lesson = student.lesson(course, 4)
+    assert lesson['revision_required'] and len(lesson['transcript_ids']) == 2
+    chosen = next(row for row in student.library()['transcripts'] if wanted in Path(row['path']).read_text())
+    assert student.call('library.editLesson', edit={'action': 'review-sources', 'id': lesson['id'], 'transcript': chosen['id']}).status == 'OK'
+    assert not student.lesson(course, 4)['revision_required']
+    text = section(student.notes(course, 4, regenerate=True).word, f'{course}-L04')
+    assert wanted in text and ({'TEXTONE', 'VOICE5'} - {wanted}).pop() not in text
+
+
+@pytest.mark.parametrize('source', ['a TXT', 'a recording'])
+def test_a_transcript_corrected_after_the_notes_is_the_one_used_next(student, source):
+    course = student.course()
+    if source == 'a TXT':
+        student.process(course, 4, transcript=student.text('Lezione.txt', 'TEXTOLD'))
+    else:
+        student.transcribe(student.import_audio(student.audio('Lezione.wav', 5), course, 4))
+        student.notes(course, 4)
+    copy = Path(student.library()['transcripts'][0]['path'])
+    copy.write_text('Il professore corregge: la scorta copre la domanda incerta TEXTNEW.')
+    text = section(student.notes(course, 4, regenerate=True).word, f'{course}-L04')
+    assert 'TEXTNEW' in text and 'TEXTOLD' not in text and 'VOICE5' not in text
+
+
+@pytest.mark.parametrize('transcript', [False, True], ids=['transcript missing', 'transcript ready'])
+def test_the_plan_names_the_slides_it_would_read(student, transcript):
+    course = student.course()
+    slides = student.slides('Lezione 4.pptx', 'SLIDEONE', student.folder(course, 'materials'))
+    if transcript:
+        student.call('library.importTranscript', path=str(student.text('Lezione.txt', 'TEXTMINE')), course=course, lesson=4)
+    row, = student.call('notes.plan', course=course, lessons='4').data['lessons_needing_preparation']
+    assert row['materials'] == [str(slides)] and row['code'] == ('NOT_READ_YET' if transcript else 'MISSING_TRANSCRIPT') and plain(row['reason'])
+    done = student.notes(course, 4)
+    if transcript:
+        assert {'SLIDEONE', 'TEXTMINE'} <= set(section(done.word, f'{course}-L04').split())
+    else:
+        assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
 
 
 # --- The collection folder changes when there is already work in it -------------------------------

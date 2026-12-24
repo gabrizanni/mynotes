@@ -318,7 +318,7 @@ def show_titles(workspace, items, key="id"):
 def library_view(workspace, *, query=None, date=None, course=None):
     """The `transcription-queue library` answer, shared with mynotes serve."""
     from .recording_library import folder, options
-    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id") if options(workspace).get("folder") else []}
+    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id")}
 
 
 def queue_has_work(workspace):

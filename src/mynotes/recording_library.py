@@ -269,17 +269,15 @@ def sync(ws):
             item.update(path=target, collection=collection(ws, Path(target)))
             save(ws, item)
     found = discover(ws)
-    if options(ws).get('folder'):
-        from .transcript_library import scan
-        transcripts = scan(ws, persist=True)
-        from .transcript_library import rename
-        previous_records = records(ws)
-        for transcript in transcripts:
-            recording = previous_records.get(transcript.get('recording_id'), {})
-            if recording:
-                legacy = Path(recording['original_path']).stem + '-' + recording['id'][:8] + '.txt'
-                if Path(transcript['path']).name == legacy:
-                    rename(ws, transcript['id'], Path(recording['original_path']).stem)
+    from .transcript_library import rename, scan
+    transcripts = scan(ws, persist=True)
+    previous_records = records(ws)
+    for transcript in transcripts:
+        recording = previous_records.get(transcript.get('recording_id'), {})
+        if recording:
+            legacy = Path(recording['original_path']).stem + '-' + recording['id'][:8] + '.txt'
+            if Path(transcript['path']).name == legacy:
+                rename(ws, transcript['id'], Path(recording['original_path']).stem)
     for item in found:
         # scan/rename may have just updated the TXT link.
         latest = records(ws).get(item['id'], {})
@@ -300,9 +298,7 @@ def sync(ws):
         for row in conn.execute("SELECT id,recording_id FROM jobs WHERE status='QUEUED'").fetchall():
             if row['recording_id'] not in live:
                 conn.execute("UPDATE jobs SET status='CANCELLED',error='Audio rimosso dalla raccolta' WHERE id=?", (row['id'],))
-    if options(ws).get('folder'):
-        from .transcript_library import scan
-        scan(ws, persist=True)
+    scan(ws, persist=True)
     return {'status': 'OK'}
 
 
@@ -350,7 +346,8 @@ def finish(ws, item, manifest_path):
     saved = json.loads(Path(manifest_path).read_text())
     if saved.get('status') != 'COMPLETED' or validate_transcript(saved, saved.get('audio_duration_seconds')) or saved.get('segments_sha256') != segments_digest(saved.get('segments')):
         raise ValueError('Trascrizione non valida: originale conservato')
-    if not options(ws).get('folder'):
+    private = not options(ws).get('folder')
+    if private:
         # Explicit ASR completion verifies once, so later UI reads need only stat.
         source = Path(item['path'])
         before = source.stat()
@@ -364,7 +361,9 @@ def finish(ws, item, manifest_path):
         verifications[item['id']] = {'audio_sha256': saved['audio_sha256'],
                                      'verified_audio': [after.st_mtime_ns, after.st_size]}
         atomic_json_write(verification_path, verifications)
-        return {}
+        # Until a collection is chosen the TXT stays in the private one, and the audio where it is.
+        if not folder(ws).resolve().is_relative_to(ws.root.resolve()):
+            return {}
     sync(ws)
     current = records(ws).get(item['id'], item)
     current['transcript_json'] = str(manifest_path)
@@ -413,7 +412,7 @@ def finish(ws, item, manifest_path):
         current.update(export_text=str(target), transcript_name=target.name, export_sha256=file_sha256(target), export_attempt_id=saved.get('attempt_id'))
         save(ws, current)
         # Historical processed folders are already archived; retain their structure.
-        if current.get('collection') != 'legacy':
+        if current.get('collection') != 'legacy' and not private:
             destination = Path(pending) if pending else folder(ws) / 'processate' / source.name
             if not pending and destination.exists() and destination != source:
                 destination = unique(destination)
@@ -502,7 +501,8 @@ def set_folder(ws, path):
     if old_folder.resolve() != path:
         _follow(ws, old_folder.resolve(), path)
     sync(ws)
-    return {'status': 'OK', 'folder': str(path), 'moved': len(moving), 'backup': str(backup) if backup else None, 'transcripts_copied': _missing_copies(ws)}
+    _archive_transcribed(ws)
+    return {'status': 'OK', 'folder': str(path), 'moved': len(moving), 'backup': str(backup) if backup else None}
 
 
 def _writable(path):
@@ -550,22 +550,20 @@ def _follow(ws, old, new):
         _references(ws, item)
 
 
-def _missing_copies(ws):
-    """Write in the new folder the TXT of what was transcribed before a folder was chosen.
+def _archive_transcribed(ws):
+    """What was transcribed before this folder was chosen gets its place in it, and the TXT if it has none.
 
     A TXT that already existed and was deleted stays deleted: that was the user's choice.
     """
     from .transcription_queue import asr_directory
-    copied = 0
     for item in records(ws).values():
-        manifest = Path(item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json')
-        if item.get('export_text') or not manifest.is_file():
+        manifest, copy = Path(item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json'), item.get('export_text')
+        if not manifest.is_file() or copy and (item.get('collection') != 'inbox' or not Path(copy).is_file()):
             continue
         try:
-            copied += bool(finish(ws, item, manifest).get('export_text'))
+            finish(ws, item, manifest)
         except (OSError, ValueError, KeyError):
             continue  # The private text stays as it was, and the library says what is wrong with it.
-    return copied
 
 
 @locked

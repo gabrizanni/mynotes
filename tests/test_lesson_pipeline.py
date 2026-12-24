@@ -202,12 +202,15 @@ def test_a_transcript_is_imported_like_prepare_and_never_transcribed(ops, monkey
     events = []
     code, result = process_lesson(ops, "ops-l01", transcript=text, progress=record(events))
     assert code == 0 and result["status"] == "AWAITING_APPROVAL" and notes == [("OPS", [1])]
-    assert result["transcription"] == {"status": "IMPORTED", "lecture_id": "OPS-L01", "path": str(text),
+    copy = ops.root / "recordings/capture/Trascrizioni/OPS/lesson one.txt"  # The student's file stays where it is.
+    assert copy.read_bytes() == text.read_bytes()
+    assert result["transcription"] == {"status": "IMPORTED", "lecture_id": "OPS-L01", "path": str(copy),
                                        "source_pack": str(ops.runs_dir / "OPS-L01" / "source_pack.json")}
     assert events[:2] == [("CHECKING", {"lecture_id": "OPS-L01"}),
                           ("PREPARING", {"lecture_id": "OPS-L01", "transcript": "imported"})]
-    assert _pack_sources(ops, "OPS-L01") == prepared  # The same source pack as `prepare --transcript`.
+    # The same source pack as `prepare --transcript`, from the copy.
     assert any(source["role"] == "imported_transcript" and source["path"] == str(text) for source in prepared[0])
+    assert _pack_sources(ops, "OPS-L01") == ([{**source, "path": source["path"].replace(str(text), str(copy))} for source in prepared[0]], prepared[1])
 
 
 def test_a_file_named_from_the_current_folder_is_saved_in_full(ops, monkeypatch, tmp_path):
@@ -232,7 +235,7 @@ def test_an_unusable_transcript_stops_before_notes(ops, monkeypatch, tmp_path, c
     captured = capsys.readouterr()
     result = json.loads(captured.out)
     assert result["status"] == "FAILED" and result["stage"] == "PREPARING" and not result["provider_invoked"]
-    assert result["transcription"]["message"] == "Transcript text is empty"
+    assert result["transcription"]["message"].startswith("«empty.txt» è vuoto")
     assert [json.loads(line)["stage"] for line in captured.err.splitlines()] == ["CHECKING", "PREPARING"]
     assert calls["asr"] == [] and calls["notes"] == []
 
