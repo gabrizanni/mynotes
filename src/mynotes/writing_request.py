@@ -230,7 +230,7 @@ def staged_context(request, directory, *, write=True):
 
 def instructions(request):
     """The writing task, the same for every provider."""
-    from .providers import _editorial_instructions
+    from .providers import _editorial_instructions, agy_one_shape
     style, several = request.style, len(request.batch_context['lessons']) > 1
     figures = style.get('image_policy') != 'none' and style.get('image_limit') != 0
     lecture = style.get('slide_scope') == 'lecture'
@@ -255,9 +255,9 @@ def instructions(request):
         '',
         'WHAT TO RETURN',
         'lessons: one entry for each id in settings.lessons, in that order, with title and blocks. The blocks are the whole lesson, in reading order.',
-        # Its schema cannot say which fields go with a kind: see _agy_schema.
+        # A schema with one shape of block cannot say which fields go with a kind.
         *(['Every block has its kind and all the fields of that kind, none empty: ' + '; '.join(f"{kind}: {', '.join(fields)}" for kind, fields in KINDS.items()) + '.']
-          if request.requested.provider == 'agy' else []),
+          if request.requested.provider == 'agy' and agy_one_shape(request.requested) else []),
         'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, number, comparison and warning, also when no slide shows it or when the professor '
         'reviews an earlier topic. The length follows the content; skip only greetings, logistics and digressions.',
         'Give every paragraph, bullets, table, formula and qa block its evidence_ids: the ids, exactly as written in SOURCES, of what that passage explains. Consecutive ids can be a range such as T012-T018. '

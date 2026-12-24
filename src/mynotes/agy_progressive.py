@@ -73,7 +73,7 @@ def command(request, schema, log):
     from .provider_limits import validate_command_size
     executable = providers.provider_executable('agy')
     if not executable: raise ProviderError('Agy executable unavailable; no model call started')
-    schema = _agy_schema(schema if joint_writing(request) else wire.native_schema(schema))
+    schema = _agy_schema(schema if joint_writing(request) else wire.native_schema(schema), one_shape=providers.agy_one_shape(request.requested))
     args = [executable,'--agent','mynotes-note-writer','--disable-slash-commands','--mode','plan',
         '--input-format','stream-json','--output-format','stream-json','--print-timeout','0',
         '--log-file',str(log),*agy_writer_limits(),*provider_override_flags(request.requested),

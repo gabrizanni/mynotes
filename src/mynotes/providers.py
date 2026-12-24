@@ -464,16 +464,22 @@ def _normalize_transport_notes(notes: dict[str, Any], schema: dict[str, Any] | N
     return _transport_normalization(notes, schema or notes_schema(), provider=provider)[0]
 
 
-def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
+def agy_one_shape(requested: RequestedModel) -> bool:
+    """Whether this model gets one kind of block with every field, instead of a choice between kinds.
+
+    With the choice, Gemini Hydrogen (High) never closed its answer: 262,144 output tokens in
+    one real lesson and 131,072 in another, stopped only by the clock. Hydrogen (Medium) wrote
+    three whole lessons with it, so there the choice stays: it is what keeps every field filled.
+    """
+    return "high" in (requested.effort, requested.model.rsplit("-", 1)[-1])
+
+
+def _agy_schema(schema: dict[str, Any], *, one_shape: bool = False) -> dict[str, Any]:
     """Adapt the contract to Agy's Gemini function-schema subset.
 
     Gemini currently rejects numeric enum values as empty declarations.  Keep
     the integer type and state the allowed values in the prompt; local strict
     validation remains the authority before accepting a candidate.
-
-    A choice between objects becomes one object with every field. With the choice,
-    Gemini Hydrogen (High) never closed its answer: 262,144 output tokens in one real
-    lesson, 131,072 in another, stopped only by the clock.
     """
     def visit(value: Any) -> Any:
         if isinstance(value, list):
@@ -482,7 +488,7 @@ def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
             return value
         result = {key: visit(item) for key, item in value.items() if key != "$schema"}
         choices = result.get("anyOf")
-        if choices and all(isinstance(choice, dict) and choice.get("type") == "object" for choice in choices):
+        if one_shape and choices and all(isinstance(choice, dict) and choice.get("type") == "object" for choice in choices):
             properties: dict[str, Any] = {}
             for choice in choices:
                 for name, field in choice["properties"].items():
