@@ -64,7 +64,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     const label = t.lesson.generate.stages[timeline.current as keyof typeof t.lesson.generate.stages] ?? t.lesson.generate.stages.CHECKING;
     const { chain } = view.job;
     // Its turn comes after another lesson of the same request.
-    notesBody = chain && chain.lectureId !== lesson.lectureId ? t.today.notes.waiting(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [chain.lectureId] }))) : r.running(label, format.clock(timeline.totalSeconds));
+    notesBody = chain && chain.lectureId !== lesson.lectureId ? r.waitsFor(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [chain.lectureId] }))) : r.running(label, format.clock(timeline.totalSeconds));
     action = (
       <Button variant="soft" fullWidth onClick={() => onShowJob(view.job)}>
         {r.showProgress}

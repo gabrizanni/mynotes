@@ -6,9 +6,8 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
-import { audioTrouble, type AudioTrouble } from "../../rpc/lessons";
+import { audioTrouble, parseLectureId, type AudioTrouble } from "../../rpc/lessons";
 import { isoTime } from "../../rpc/jobs";
-import { parseLectureId } from "../today/model";
 import { notesChipOf } from "../lesson/model";
 import { lessonsOf } from "../lesson/generate/model";
 
@@ -45,6 +44,7 @@ export interface QueueRow {
   createdAt: string | null;
 }
 
+/** A job that writes notes; while it runs, also one that only transcribes a lesson. */
 export interface NotesRow {
   jobId: string;
   lessons: ActivityLesson[];
@@ -227,15 +227,17 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   toCheck.sort(oldestFirst);
   history.sort((a, b) => oldestFirst(b, a));
 
+  // «Transcribe only» on a lesson's page is a job of its own: the queue does not know it.
+  const transcribes = (job: Job) => job.kind === "transcription" && job.state === "running";
   const notes: NotesRow[] = jobs
-    .filter((job) => job.kind === "notes" || job.kind === "lesson")
+    .filter((job) => job.kind === "notes" || job.kind === "lesson" || transcribes(job))
     .map((job) => ({
       jobId: job.jobId,
       lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
       stoppedAt: job.stop?.lecture_id ?? null,
       chain: job.state === "running" ? (job.chain ?? null) : null,
-      chip: notesChipOf(job),
-      stage: job.stage ?? null,
+      chip: transcribes(job) ? { kind: "transcription" as const, status: "RUNNING" } : notesChipOf(job),
+      stage: transcribes(job) ? "TRANSCRIBING" : (job.stage ?? null),
       isLessonProcess: job.kind === "lesson",
       running: job.state === "running",
       startedAt: job.startedAt,
@@ -244,6 +246,9 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
     .sort((a, b) => Number(b.running) - Number(a.running) || b.startedAt.localeCompare(a.startedAt));
 
   const activeNotes = notes.filter((row) => row.running);
+  // Such a job takes the lesson's place in the queue too: one work, one row.
+  const heard = new Set(activeNotes.filter((row) => row.stage === "TRANSCRIBING").flatMap((row) => row.lessons.map((lesson) => lesson.lectureId)));
+  const queued = inProgress.filter((row) => row.chip.status !== "RUNNING" || !row.lesson.lectureId || !heard.has(row.lesson.lectureId));
   const transcribingNotes = activeNotes.filter((row) => row.stage === "TRANSCRIBING").length;
   const writing = activeNotes.filter((row) => row.stage === "GENERATING").length;
 
@@ -251,17 +256,17 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
     ready: queue !== null,
     paused: queue?.paused ?? false,
     parallel: Math.min(4, Math.max(1, queue?.parallel ?? 1)),
-    inProgress,
+    inProgress: queued,
     readyToTranscribe,
     toCheck,
     history,
     notes,
-    transcribing: transcribingNotes + inProgress.filter((row) => row.chip.status === "RUNNING").length,
+    transcribing: transcribingNotes + queued.filter((row) => row.chip.status === "RUNNING").length,
     writing,
-    otherActive: activeNotes.length - transcribingNotes - writing + inProgress.filter((row) => row.chip.status === "CANCELLING").length,
-    waiting: inProgress.filter((row) => row.chip.status === "QUEUED").length,
+    otherActive: activeNotes.length - transcribingNotes - writing + queued.filter((row) => row.chip.status === "CANCELLING").length,
+    waiting: queued.filter((row) => row.chip.status === "QUEUED").length,
     hold: (queue?.jobs ?? []).some((job) => job.status === "QUEUED") ? (queue?.wait_code ?? null) : null,
-    finishing: inProgress.filter((row) => row.chip.status !== "QUEUED").length,
+    finishing: queued.filter((row) => row.chip.status !== "QUEUED").length,
     notesNeedingYou: notes.filter((row) => !row.running && NOTES_NEED_YOU.has(row.chip.status)).length,
   };
 }

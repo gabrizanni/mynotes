@@ -12,11 +12,12 @@ import { useWhy } from "../useWhy";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
 import { useCourseList } from "../courses/useCourseList";
-import { jobLessonNumbers } from "../lesson/generate/model";
 import { StopNotes } from "../lesson/generate/StopNotes";
 import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
-import { deriveActivity, type ActivityLesson, type NotesRow, type QueueRow, type RowAction } from "./model";
+import { LiveRow } from "../live";
+import { activityLessonLabel, chainNote, notesRowLabel } from "./label";
+import { deriveActivity, type NotesRow, type QueueRow, type RowAction } from "./model";
 import styles from "./Activity.module.css";
 
 const select = (state: AppState) => ({
@@ -29,11 +30,6 @@ const select = (state: AppState) => ({
 });
 
 const PARALLEL = ["1", "2", "3", "4"] as const;
-
-export function activityLessonLabel(t: Messages, lesson: ActivityLesson): string {
-  if (lesson.courseName && lesson.lessonNumber) return t.common.courseLesson(lesson.courseName, lesson.lessonNumber);
-  return lesson.courseName ?? lesson.title;
-}
 
 function actionLabel(t: Messages, action: RowAction, row: QueueRow): string {
   return action === "finish" && !row.archivePending ? t.activity.actions.recreateText : t.activity.actions[action];
@@ -54,59 +50,6 @@ function Section({ title, count, icon, children }: { title: string; count: numbe
         <List>{children}</List>
       </Card>
     </section>
-  );
-}
-
-function LiveElapsed({ startedAt, elapsedSeconds }: { startedAt: string | null; elapsedSeconds: number | null }) {
-  const { t, format } = useI18n();
-  const now = useNow(1000);
-  // Older queue snapshots can report elapsed time without a start timestamp.
-  const [sampledAt] = useState(now);
-  if (!startedAt && elapsedSeconds === null) return null;
-  const seconds = Math.max(0, Math.floor(startedAt
-    ? (now.getTime() - Date.parse(startedAt)) / 1000
-    : (elapsedSeconds ?? 0) + (now.getTime() - sampledAt.getTime()) / 1000));
-  const minutes = Math.floor(seconds / 60) * 60;
-  const duration = minutes ? `${format.minutes(minutes)} ${format.minutes(seconds % 60)}` : format.minutes(seconds);
-  return <span className={styles.elapsed}> · {t.activity.live.elapsed(duration)}</span>;
-}
-
-function LiveJob({ stage, assistant, startedAt, elapsedSeconds = null, showSteps = false }: {
-  stage: string | null;
-  assistant?: string;
-  startedAt: string | null;
-  elapsedSeconds?: number | null;
-  showSteps?: boolean;
-}) {
-  const { t } = useI18n();
-  const live = t.activity.live;
-  const transcribing = stage === "TRANSCRIBING";
-  const buildingWord = stage === "BUILDING_WORD" || stage === "UPDATING_WORD";
-  const message = transcribing ? live.transcribing
-    : buildingWord ? live.word
-    : stage === "GENERATING" && assistant ? live.writing(assistant)
-    : live.checking;
-  const step = buildingWord ? "word" : stage === "GENERATING" || stage === "PREPARING" ? "notes" : "transcription";
-
-  return (
-    <span className={styles.live}>
-      <span>
-        <span role="status">{message}</span>
-        <LiveElapsed key={startedAt ?? elapsedSeconds} startedAt={startedAt} elapsedSeconds={elapsedSeconds} />
-      </span>
-      <span className={styles.liveTrack} aria-hidden="true" />
-      {transcribing && <span className={styles.liveHint}>{live.transcriptionHint}</span>}
-      {showSteps && (
-        <span className={styles.steps} role="list">
-          {(["transcription", "notes", "word"] as const).map((id, index) => (
-            <span key={id} role="listitem" aria-current={id === step ? "step" : undefined}>
-              {index > 0 && <span aria-hidden="true"> → </span>}
-              {live.steps[id]}
-            </span>
-          ))}
-        </span>
-      )}
-    </span>
   );
 }
 
@@ -143,8 +86,7 @@ export function ActivityPage() {
   const queueRow = (row: QueueRow, extra?: ReactNode) => {
     const label = activityLessonLabel(t, row.lesson);
     let description: ReactNode;
-    if (row.chip.status === "RUNNING") description = <LiveJob stage="TRANSCRIBING" startedAt={row.startedAt} elapsedSeconds={row.elapsedSeconds} />;
-    else if (row.chip.status === "QUEUED") description = row.queuePosition ? t.activity.position(row.queuePosition) : t.activity.queued;
+    if (row.chip.status === "QUEUED") description = row.queuePosition ? t.activity.position(row.queuePosition) : t.activity.queued;
     else if (row.chip.status === "CANCELLING") description = t.activity.stopping;
     else if (row.reason) description = (row.reason !== "archive" && troubleWords(t, lang, row.trouble)) || t.activity.reasons[row.reason];
     else if (row.chip.status === "COMPLETED") description = row.elapsedSeconds ? t.activity.historyDone(format.minutes(row.elapsedSeconds)) : undefined; // The chip says it.
@@ -158,69 +100,81 @@ export function ActivityPage() {
         void run(row.id, () => actions.queue.jobAction(jobId, action), t.activity.done.action);
       }
     };
+    const buttons = (
+      <>
+        {primary && (
+          <Button size="sm" variant={primary === "remove" || primary === "cancel" ? "ghost" : "outline"} loading={busy.has(row.id)} onClick={() => act(primary)}>
+            {actionLabel(t, primary, row)}
+          </Button>
+        )}
+        {more.length > 0 && (
+          <Menu
+            trigger="icon"
+            size="sm"
+            align="end"
+            label={t.activity.actions.more(label)}
+            items={more.map((action) => ({ id: action, label: actionLabel(t, action, row), tone: action === "remove" ? "danger" : undefined, onSelect: () => act(action) }))}
+          />
+        )}
+      </>
+    );
     return (
       <li key={row.id}>
-        <ListRow
-          title={label}
-          description={description}
-          meta={
-            <>
-              <StatusChip kind={row.chip.kind} status={row.chip.status} />
-              {extra}
-              {primary && (
-                <Button size="sm" variant={primary === "remove" || primary === "cancel" ? "ghost" : "outline"} loading={busy.has(row.id)} onClick={() => act(primary)}>
-                  {actionLabel(t, primary, row)}
-                </Button>
-              )}
-              {more.length > 0 && (
-                <Menu
-                  trigger="icon"
-                  size="sm"
-                  align="end"
-                  label={t.activity.actions.more(label)}
-                  items={more.map((action) => ({ id: action, label: actionLabel(t, action, row), tone: action === "remove" ? "danger" : undefined, onSelect: () => act(action) }))}
-                />
-              )}
-            </>
-          }
-        />
+        {row.chip.status === "RUNNING" ? (
+          <LiveRow title={label} lectureId={row.lesson.lectureId} chip={row.chip} live={{ stage: "TRANSCRIBING", startedAt: row.startedAt, elapsedSeconds: row.elapsedSeconds }}>
+            {buttons}
+          </LiveRow>
+        ) : (
+          <ListRow
+            title={label}
+            description={description}
+            meta={
+              <>
+                <StatusChip kind={row.chip.kind} status={row.chip.status} />
+                {extra}
+                {buttons}
+              </>
+            }
+          />
+        )}
       </li>
     );
   };
 
   const stopNotes = (jobId: string) => void run(jobId, () => attempt(() => actions.jobs.cancel(jobId)), t.activity.notes.stopped);
   const notesRow = (row: NotesRow) => {
-    const label = row.lessons.length > 0 ? row.lessons.map((lesson) => activityLessonLabel(t, lesson)).join(", ") : t.activity.notesJobs;
-    const stageStartedAt = input.stages[row.jobId]?.at(-1)?.startedAt ?? row.startedAt;
-    const when = row.running ? (
-      <>
-        <LiveJob stage={row.stage} assistant={assistant} startedAt={stageStartedAt} showSteps={row.isLessonProcess} />
-        {row.chain && <span>{t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [row.chain.lectureId] }))}: {row.chain.position}/{row.chain.total}</span>}
-      </>
-    ) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
+    const label = notesRowLabel(t, row);
     const lectureId = row.stoppedAt ?? row.lessons[0]?.lectureId ?? null;
     return (
       <li key={row.jobId}>
-        <ListRow
-          title={label}
-          description={when}
-          meta={
-            <>
-              <StatusChip kind={row.chip.kind} status={row.chip.status} />
-              {row.running ? (
-                <Button size="sm" variant="ghost" loading={busy.has(row.jobId)} onClick={() => (row.stage === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
-                  {t.activity.notes.stop}
-                </Button>
-              ) : (
-                lectureId && (
+        {row.running ? (
+          <LiveRow
+            title={label}
+            lectureId={row.chain?.lectureId ?? lectureId}
+            chip={row.chip}
+            live={{ stage: row.stage, assistant, startedAt: input.stages[row.jobId]?.at(-1)?.startedAt ?? row.startedAt, showSteps: row.isLessonProcess }}
+            note={chainNote(t, row.chain)}
+          >
+            <Button size="sm" variant="ghost" loading={busy.has(row.jobId)} onClick={() => (row.stage === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
+              {t.activity.notes.stop}
+            </Button>
+          </LiveRow>
+        ) : (
+          <ListRow
+            title={label}
+            description={t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now))}
+            meta={
+              <>
+                <StatusChip kind={row.chip.kind} status={row.chip.status} />
+                {lectureId && (
                   <a className={styles.rowLink} href={routeToHash({ name: "lesson", id: lectureId })}>
                     {t.activity.notes.open}
                   </a>
-                )
-              )}
-            </>
-          }
-        />
+                )}
+              </>
+            }
+          />
+        )}
       </li>
     );
   };

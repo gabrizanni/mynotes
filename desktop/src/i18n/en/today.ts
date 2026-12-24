@@ -31,8 +31,15 @@ export const today = {
     generate: "Generate notes",
     generateBody: (lesson: string) => `${lesson} is transcribed. Turn it into notes in the course Word.`,
     record: "Record now",
-    recordBody: "Nothing is waiting. Record a lesson that isn't on your calendar.",
+    processBody: (lesson: string) => `${lesson} is recorded. MyNotes transcribes it, then writes the notes in the course Word.`,
+    recordBody: "Record a lesson that isn't on your calendar.",
+    recordsItself: "It records by itself. \"Record now\" is for a lesson that isn't on your calendar.",
     recordingTitle: (when: string) => `Recording ${when}`,
+  },
+  working: {
+    open: "Open Activity",
+    waiting: (n: number) => plural("en", n, { one: "1 recording in line: it starts by itself.", other: `${n} recordings in line: they start by themselves.` }),
+    paused: (n: number) => `Transcription is paused: ${plural("en", n, { one: "1 recording is waiting", other: `${n} recordings are waiting` })}. Resume it in Activity.`,
   },
   needsYou: {
     title: "Needs you",
@@ -52,9 +59,6 @@ export const today = {
   },
   notes: {
     title: "Notes",
-    writing: "MyNotes is writing them. You can keep working.",
-    waiting: (lesson: string) => `Waiting: ${lesson} comes first.`,
-    transcribing: "The transcript first, then the notes.",
     added: (relative: string) => `In the course Word · ${relative}`,
   },
   timeline: {

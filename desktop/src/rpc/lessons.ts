@@ -14,6 +14,13 @@ export function lectureIdOf(courseCode: string | null | undefined, lessonNumber:
   return courseCode && lessonNumber ? `${courseCode}-L${String(lessonNumber).padStart(2, "0")}` : null;
 }
 
+/** The course and the number in `STAT-L07`; null for any other id. */
+export function parseLectureId(id: string): { courseCode: string; lessonNumber: number } | null {
+  const match = /^([A-Z0-9]+)-L(\d{1,3})$/.exec(id);
+  if (!match?.[1] || !match[2]) return null;
+  return { courseCode: match[1], lessonNumber: Number(match[2]) };
+}
+
 export function lectureIdOfLesson(lesson: Pick<LibraryLesson, "course" | "number">): string | null {
   return lectureIdOf(lesson.course, lesson.number);
 }

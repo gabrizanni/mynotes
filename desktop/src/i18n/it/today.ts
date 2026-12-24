@@ -32,8 +32,15 @@ export const today: Messages["today"] = {
     generate: "Crea gli appunti",
     generateBody: (lesson: string) => `${lesson} è trascritta. Trasformala in appunti nel Word del corso.`,
     record: "Registra ora",
-    recordBody: "Nulla in attesa. Registra una lezione che non è in calendario.",
+    processBody: (lesson: string) => `${lesson} è registrata. MyNotes la trascrive, poi scrive gli appunti nel Word del corso.`,
+    recordBody: "Registra una lezione che non è in calendario.",
+    recordsItself: "Si registra da sola. «Registra ora» serve per una lezione fuori calendario.",
     recordingTitle: (when: string) => `Registrazione ${when}`,
+  },
+  working: {
+    open: "Apri Attività",
+    waiting: (n: number) => plural("it", n, { one: "1 registrazione in coda: parte da sola.", other: `${n} registrazioni in coda: partono da sole.` }),
+    paused: (n: number) => `Trascrizione in pausa: ${plural("it", n, { one: "1 registrazione aspetta", other: `${n} registrazioni aspettano` })}. Riprendi da Attività.`,
   },
   needsYou: {
     title: "Tocca a te",
@@ -53,9 +60,6 @@ export const today: Messages["today"] = {
   },
   notes: {
     title: "Appunti",
-    writing: "MyNotes li sta scrivendo. Puoi continuare a lavorare.",
-    waiting: (lesson: string) => `In attesa: prima ${lesson}.`,
-    transcribing: "Prima la trascrizione, poi gli appunti.",
     added: (relative: string) => `Nel Word del corso · ${relative}`,
   },
   timeline: {

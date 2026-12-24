@@ -413,6 +413,17 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   };
 }
 
+/** The highest lesson number the engine writes notes for. */
+const LAST_NUMBER = 99;
+
+/** `lesson.process` can take this lesson from its audio to the course Word: what it lacks is only the transcript. */
+export function canProcess(lesson: LessonDetail): boolean {
+  if (lesson.state !== "notTranscribed" && lesson.state !== "transcriptProblem") return false;
+  if (!lesson.lectureId || (lesson.number ?? 0) > LAST_NUMBER || lesson.sharedNumber || lesson.notesBlock || lesson.setAside || lesson.leftOut) return false;
+  // Its notes are in the Word: with them the engine has nothing to hear the audio for.
+  return !lesson.notes.inWord && lesson.notes.undone === null;
+}
+
 /**
  * What `transcription.run` is asked for: the lecture id, or the recording of a lesson without a
  * number of its own. Null when there is neither.

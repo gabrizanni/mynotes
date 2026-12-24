@@ -4,14 +4,16 @@
  *
  * Hero primary action, in priority order (UX-SPEC §3 Today):
  *   live recording → Stop · blocking error → Fix · AWAITING_APPROVAL → Review ·
- *   transcribed lesson without notes → Generate notes · otherwise → Record now.
- * Notes being written, and those just put in the course Word, are in `notes`, whoever wrote them.
+ *   newest lesson without notes → Generate notes, or Transcribe and create them · otherwise → Record now.
+ * What is being transcribed or written now is in `working`; the notes just put in the course Word are
+ * in `notes`, whoever wrote them.
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
-import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, needsAudio, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, needsAudio, newestFirst, parseLectureId, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
 import { liveRecording, type RecordingFailure } from "../../rpc/recorder";
-import { doneInRun, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
-import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
+import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model";
+import { flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
+import { canProcess, deriveLesson, lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
 
@@ -35,6 +37,8 @@ export interface TodayLesson extends LessonRef {
   end: Date;
   phase: LessonPhase;
   chip: Chip;
+  /** Its page; null while the library does not list it. */
+  page: string | null;
 }
 
 export type FixProblem = "microphone" | "recorderStopped" | "recordingFailed";
@@ -46,6 +50,8 @@ export type HeroAction =
   | { kind: "fix"; problem: FixProblem; failure?: RecordingFailure | null }
   | { kind: "review"; jobId: string; lesson: LessonRef }
   | { kind: "generate"; lesson: LessonRef }
+  /** Recorded, and not transcribed yet: one job does both. */
+  | { kind: "process"; lesson: LessonRef }
   | { kind: "record" };
 
 export interface Hero {
@@ -55,6 +61,8 @@ export interface Hero {
   /** Start of the live session (for the elapsed clock). */
   startedAt: Date | null;
   recorderChip: Chip;
+  /** The recorder starts this lesson by itself: nobody has to press anything. */
+  automatic: boolean;
   isToday: boolean;
   action: HeroAction;
 }
@@ -86,16 +94,24 @@ export interface NeedsItem {
   target: Route;
 }
 
-/** Notes being written now, or added to the course Word in the last day. */
+/** What is being transcribed or written now, as Activity shows it. */
+export interface WorkingNow {
+  jobs: NotesRow[];
+  queue: QueueRow[];
+  /** Recordings in the queue that have not started. */
+  waiting: number;
+  paused: boolean;
+  /** Why the queue does not go on, when it is not only a matter of turns. */
+  hold: string | null;
+}
+
+/** Notes added to the course Word in the last day. */
 export interface TodayNotes {
   /** The lesson's page: its lecture id, or its registry id. */
   id: string;
   lesson: LessonRef;
   chip: Chip;
-  running: boolean;
-  /** The lesson of the same request that is written before it. */
-  after?: LessonRef | null;
-  /** When they were added; null while they are being written. */
+  /** When they were added. */
   updatedAt: Date | null;
   word: CourseWord;
 }
@@ -111,6 +127,7 @@ export interface SetupItem {
 export interface TodayModel {
   ready: boolean;
   hero: Hero;
+  working: WorkingNow;
   needsYou: NeedsItem[];
   needsYouTotal: number;
   notes: TodayNotes[];
@@ -134,12 +151,6 @@ const FAILURE_WINDOW_MS = 86_400_000;
 /** How long notes added to the Word stay on Today, and how many. */
 const FRESH_NOTES_MS = 86_400_000;
 const FRESH_NOTES_LIMIT = 3;
-
-export function parseLectureId(id: string): { courseCode: string; lessonNumber: number } | null {
-  const match = /^([A-Z0-9]+)-L(\d{1,3})$/.exec(id);
-  if (!match?.[1] || !match[2]) return null;
-  return { courseCode: match[1], lessonNumber: Number(match[2]) };
-}
 
 function sameLocalDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -250,7 +261,8 @@ export function deriveToday(input: TodayInput): TodayModel {
       phase = "next";
       nextAssigned = true;
     } else phase = "later";
-    return { ...lesson, eventId: event.id, start, end, phase, chip: lessonChip(event, phase, lesson.lectureId) };
+    const listed = lessonOfEvent(event.id, library) ?? (lesson.lectureId ? lessonByLecture.get(lesson.lectureId) : undefined);
+    return { ...lesson, eventId: event.id, start, end, phase, chip: lessonChip(event, phase, lesson.lectureId), page: listed ? (lectureIdOfLesson(listed) ?? listed.id) : null };
   });
 
   function lessonChip(event: CaptureEvent, phase: LessonPhase, lectureId: string | null): Chip {
@@ -284,7 +296,8 @@ export function deriveToday(input: TodayInput): TodayModel {
 
   // Needs you ----------------------------------------------------------------------------------
   const needs: NeedsItem[] = [];
-  const activity: Route = { name: "activity" };
+  /** The page of the lesson has what to do about it; Activity, for what no lesson has. */
+  const pageOf = (lectureId: string | null | undefined): Route => (lectureId && lessonByLecture.has(lectureId) ? { name: "lesson", id: lectureId } : { name: "activity" });
   for (const job of notesJobs) {
     const ended = outcomeOf(job);
     // The lessons an answer left out may have been written since.
@@ -292,13 +305,8 @@ export function deriveToday(input: TodayInput): TodayModel {
     const outcome = view?.view === "outcome" ? view.outcome : ended;
     const need = outcome && notesNeed(outcome);
     if (!need || settledElsewhere(job)) continue;
-    needs.push({
-      ...need,
-      id: `notes:${job.jobId}`,
-      lesson: refFromLecture(job.stop?.lecture_id ?? lessonsOf(job)[0], job.courseCode ?? ""),
-      chip: notesChipOf(job),
-      target: activity,
-    });
+    const about = job.stop?.lecture_id ?? lessonsOf(job)[0];
+    needs.push({ ...need, id: `notes:${job.jobId}`, lesson: refFromLecture(about, job.courseCode ?? ""), chip: notesChipOf(job), target: pageOf(about) });
   }
   for (const job of queue?.jobs ?? []) {
     const problem = TRANSCRIPTION_PROBLEMS.has(job.status);
@@ -310,7 +318,7 @@ export function deriveToday(input: TodayInput): TodayModel {
       reason: problem ? "transcriptionToCheck" : "transcriptionWaiting",
       severity: job.status === "FAILED" ? 0 : 1,
       chip: { kind: "transcription", status: job.status },
-      target: activity,
+      target: pageOf(lecture),
     });
   }
   for (const event of todayEvents) {
@@ -340,15 +348,17 @@ export function deriveToday(input: TodayInput): TodayModel {
   // Hero action --------------------------------------------------------------------------------
   let action: HeroAction = { kind: "record" };
   const approval = notesJobs.find((job) => job.state !== "running" && notesChipOf(job).status === "AWAITING_APPROVAL" && !settledElsewhere(job));
-  const generateCandidate = (library?.lessons ?? [])
-    .flatMap((lesson) => {
+  const nextNotes = (library?.lessons ?? [])
+    .flatMap((lesson): Array<{ id: string; when: Date; title: string; kind: "generate" | "process" }> => {
       const id = lectureIdOfLesson(lesson);
       const when = backendDate(lesson.date);
       // Written once, here or anywhere else, they are never offered again: a second time is paid twice.
       if (!id || !when || lesson.hidden || notesByLecture.has(id) || notesOf.get(lesson)?.inWord || notesBlockOf(lesson, library)) return [];
-      const transcribed = isTranscribed(lesson, recordingsOf(lesson, library));
       const age = nowMs - when.getTime();
-      return transcribed && age >= 0 && age < GENERATE_WINDOW_MS ? [{ id, when, title: lesson.title }] : [];
+      if (age < 0 || age >= GENERATE_WINDOW_MS) return [];
+      if (isTranscribed(lesson, recordingsOf(lesson, library))) return [{ id, when, title: lesson.title, kind: "generate" }];
+      const detail = deriveLesson(id, input);
+      return detail?.state === "notTranscribed" && detail.trouble === null && canProcess(detail) ? [{ id, when, title: lesson.title, kind: "process" }] : [];
     })
     .sort((a, b) => newestFirst(a.when, b.when))[0];
 
@@ -368,7 +378,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   else if (recorderStopped) action = { kind: "fix", problem: "recorderStopped" };
   else if (failedLast) action = { kind: "fix", problem: "recordingFailed", failure: failedLast.failure };
   else if (approval) action = { kind: "review", jobId: approval.jobId, lesson: refFromLecture(approval.lectureIds?.[0], approval.courseCode ?? "") };
-  else if (generateCandidate) action = { kind: "generate", lesson: refFromLecture(generateCandidate.id, generateCandidate.title) };
+  else if (nextNotes) action = { kind: nextNotes.kind, lesson: refFromLecture(nextNotes.id, nextNotes.title) };
 
   // The hero already carries its item: do not repeat it below.
   const heroItem = action.kind === "review" ? `notes:${action.jobId}` : null;
@@ -376,29 +386,29 @@ export function deriveToday(input: TodayInput): TodayModel {
     .filter((item) => item.id !== heroItem)
     .sort((a, b) => a.severity - b.severity);
 
-  // Notes being written or just added -----------------------------------------------------------
-  const writing = notesJobs
-    .filter((job) => job.state === "running")
-    .flatMap((job) =>
-      (job.lectureIds ?? [])
-        // Of several, the ones that are done are among those just added.
-        .filter((id) => {
-          const lesson = lessonByLecture.get(id);
-          return !lesson || !doneInRun(job, lesson);
-        })
-        .map((id): TodayNotes => ({ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), after: job.chain && job.chain.lectureId !== id ? refFromLecture(job.chain.lectureId, "") : null, running: true, updatedAt: null, word: { path: null, missing: false } })));
+  // At work now, as in Activity ------------------------------------------------------------------
+  const activity = deriveActivity({ queue, library, jobs: input.jobs, courses: [...courseNames].map(([code, name]) => ({ code, name })) });
+  const working: WorkingNow = {
+    jobs: activity.notes.filter((row) => row.running),
+    queue: activity.inProgress.filter((row) => row.chip.status === "RUNNING"),
+    waiting: activity.waiting,
+    paused: activity.paused,
+    hold: activity.hold,
+  };
+
+  // Notes just added -----------------------------------------------------------------------------
   // Written from a TXT: older engines never list that lesson, the others at the next reading.
   const listed = new Set((library?.lessons ?? []).map(lectureIdOfLesson));
   const unlisted = [...notesByLecture].flatMap(([id, job]): TodayNotes[] => {
     const at = backendDate(job.finishedAt);
     if (listed.has(id) || !job.word || !at || nowMs - at.getTime() > FRESH_NOTES_MS) return [];
-    return [{ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), running: false, updatedAt: at, word: { path: job.word, missing: false } }];
+    return [{ id, lesson: refFromLecture(id, job.courseCode ?? ""), chip: notesChipOf(job), updatedAt: at, word: { path: job.word, missing: false } }];
   });
   const added = [...notesOf]
     .flatMap(([lesson, notes]): TodayNotes[] => {
       const age = notes.updatedAt ? nowMs - notes.updatedAt.getTime() : Number.POSITIVE_INFINITY;
       if (!notes.inWord || notes.job?.state === "running" || age > FRESH_NOTES_MS) return [];
-      return [{ id: lectureIdOfLesson(lesson) ?? lesson.id, lesson: ref(lesson.course, lesson.number, lesson.title), chip: notes.chip, running: false, updatedAt: notes.updatedAt, word: notes.word }];
+      return [{ id: lectureIdOfLesson(lesson) ?? lesson.id, lesson: ref(lesson.course, lesson.number, lesson.title), chip: notes.chip, updatedAt: notes.updatedAt, word: notes.word }];
     })
     .concat(unlisted)
     .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt))
@@ -416,12 +426,14 @@ export function deriveToday(input: TodayInput): TodayModel {
       end: event ? new Date(event.endsAt) : now,
       phase: "live",
       chip: liveChip,
+      page: null,
     };
     hero = {
       mode: "live",
       lesson: lesson ?? fallback,
       startedAt: live.actualStart && !underWay?.waiting ? new Date(live.actualStart) : null,
       recorderChip: liveChip,
+      automatic: false,
       isToday: true,
       action,
     };
@@ -434,10 +446,12 @@ export function deriveToday(input: TodayInput): TodayModel {
       end: new Date(upcoming.endsAt),
       phase: "next" as const,
       chip: recorderChipFor(upcoming),
+      page: null,
     };
-    hero = { mode: "next", lesson, startedAt: null, recorderChip: recorderChipFor(upcoming), isToday: sameLocalDay(start, now), action };
+    const recorderChip = recorderChipFor(upcoming);
+    hero = { mode: "next", lesson, startedAt: null, recorderChip, automatic: recorderChip.status === "SCHEDULED" && dashboard?.enabled === true && !dashboard.paused, isToday: sameLocalDay(start, now), action };
   } else {
-    hero = { mode: "none", lesson: null, startedAt: null, recorderChip: recorderChipFor(undefined), isToday: false, action };
+    hero = { mode: "none", lesson: null, startedAt: null, recorderChip: recorderChipFor(undefined), automatic: false, isToday: false, action };
   }
 
   // Finish setup -------------------------------------------------------------------------------
@@ -452,9 +466,10 @@ export function deriveToday(input: TodayInput): TodayModel {
   return {
     ready: dashboard !== null,
     hero,
+    working,
     needsYou: needsYou.slice(0, NEEDS_YOU_LIMIT),
     needsYouTotal: needsYou.length,
-    notes: [...writing, ...added],
+    notes: added,
     lessons,
     setup,
   };

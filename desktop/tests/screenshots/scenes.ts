@@ -27,6 +27,8 @@ export const SCENES: Scene[] = [
   { name: "today-error", path: "/", hash: "#/today", scenario: "error", time: "2026-11-26T07:51:00Z" },
   { name: "today-approval", path: "/", hash: "#/today", scenario: "approval", time: "2026-11-26T09:42:00Z" },
   { name: "today-generate", path: "/", hash: "#/today", scenario: "generate", time: "2026-11-26T09:42:00Z" },
+  { name: "today-paused", path: "/", hash: "#/today", scenario: "paused", time: "2026-11-26T09:42:00Z" },
+  { name: "today-to-transcribe", path: "/", hash: "#/today", scenario: "to-transcribe", time: "2026-11-26T09:42:00Z" },
   { name: "today-empty", path: "/", hash: "#/today", scenario: "empty", time: "2026-11-26T09:42:00Z" },
 ];
 

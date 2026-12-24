@@ -1,0 +1,10 @@
+{
+  "data": {
+    "jobs": [],
+    "activity_counts": {
+      "running": 0,
+      "queued": 0,
+      "review": 0
+    }
+  }
+}

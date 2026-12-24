@@ -41,9 +41,11 @@ export function reasonText(t: Messages, lang: Lang, { reason, outcome, failure }
   }
 }
 
-export function NeedsYou({ items, total, assistant }: { items: readonly NeedsItem[]; total: number; assistant: string }) {
+/** `pending`: the hero asks for something, so an empty list is no news and stays away. */
+export function NeedsYou({ items, total, assistant, pending }: { items: readonly NeedsItem[]; total: number; assistant: string; pending: boolean }) {
   const { t, lang } = useI18n();
   const titleId = useId();
+  if (items.length === 0 && pending) return null;
   return (
     <section className={styles.section} aria-labelledby={titleId}>
       <div className={styles.sectionHead}>
@@ -53,7 +55,7 @@ export function NeedsYou({ items, total, assistant }: { items: readonly NeedsIte
           </h2>
           {total > 0 && <span className={styles.count}>{t.today.needsYou.count(total)}</span>}
         </div>
-        {total > 0 && (
+        {total > items.length && (
           <a className={styles.seeAll} href={routeToHash({ name: "activity" })}>
             {t.common.seeAll}
             <Icon icon={ArrowRight} size={16} />
