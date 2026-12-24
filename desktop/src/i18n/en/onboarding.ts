@@ -364,6 +364,7 @@ export const onboarding = {
     change: "Change microphone",
     tryAgain: "Try again",
     listenFirst: "Play the test before you confirm.",
+    playFailed: "This test can't be played. Make another one.",
     denied: "Microphone is off for MyNotes Capture.",
     openPrivacy: "Open Privacy settings",
     failed: "The test didn't start. Try again.",

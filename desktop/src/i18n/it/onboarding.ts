@@ -366,6 +366,7 @@ export const onboarding: Messages["onboarding"] = {
     change: "Cambia microfono",
     tryAgain: "Riprova",
     listenFirst: "Ascolta la prova prima di confermare.",
+    playFailed: "Questa prova non si può riprodurre. Fanne un'altra.",
     denied: "Il microfono è disattivato per MyNotes Capture.",
     openPrivacy: "Apri le impostazioni Privacy",
     failed: "La prova non è partita. Riprova.",
