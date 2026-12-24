@@ -53,7 +53,7 @@ struct WorkspaceLessonDetail: View {
                             if event.recordingID != nil { Button("Associa a corso e numero…") { sheet = .eventAssociation(event) }.disabled(!snapshot.editable(event)) }
                             if event.localChanges { Button("Ripristina dal calendario") { Task { await model.perform("reset-lesson", arguments: ["--event", event.id]) } } }
                         }
-                    } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Altre azioni sulla lezione")
+                    } label: { Label("Altre azioni sulla lezione", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Altre azioni sulla lezione")
                 }
                 if lesson.numberConflict {
                     Label("Il titolo e il numero associato non coincidono. Verifica l’associazione prima di proseguire.", systemImage: "exclamationmark.circle")
@@ -133,7 +133,7 @@ struct WorkspaceLessonDetail: View {
                                     Button("Rinomina trascrizione…") { sheet = .renameTranscript(item) }
                                     if lesson.registry != nil { Button("Sposta trascrizione nel Cestino…", role: .destructive) { trashTranscript = item.path } }
                                 }
-                            } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni trascrizione")
+                            } label: { Label("Azioni trascrizione", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni trascrizione")
                         }
                         if let identifier = lesson.transcriptAudioID, let original = lesson.audio.first(where: { $0.id == identifier }) {
                             Text("Da: " + (original.originalName ?? URL(fileURLWithPath: original.path).lastPathComponent)).font(.caption).foregroundStyle(.secondary)
@@ -299,7 +299,7 @@ struct WorkspaceLessonDetail: View {
             Divider()
             Button(audio.sourceExcluded == true ? "Ripristina audio" : "Escludi dalla trascrizione") { Task { await model.queueAction(audio.sourceExcluded == true ? "restore-audio" : "exclude-audio", arguments: ["--recording", audio.id]) } }
             Button("Sposta nel Cestino…", role: .destructive) { trashCandidate = audio }
-        } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni audio " + audio.title)
+        } label: { Label("Azioni audio " + audio.title, systemImage: "ellipsis").labelStyle(.iconOnly) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni audio " + audio.title)
     }
     private func audioRow(_ audio: CaptureRecording, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
