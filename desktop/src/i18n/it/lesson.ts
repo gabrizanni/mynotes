@@ -503,6 +503,7 @@ export const lesson: Messages["lesson"] = {
       noAnswer: (assistant) => `${assistant} aveva iniziato a scrivere, ma non ha consegnato gli appunti.`,
       earlierAnswer: () => "C'è già una risposta pronta, scritta con istruzioni o modello diversi da quelli di adesso.",
       noLesson: (assistant) => `${assistant} ha risposto, ma senza una lezione da mettere nel Word.`,
+      olderVersion: () => "Questo lavoro è di una versione di MyNotes molto vecchia, e questa non può finirlo.",
       filesChanged: () => "I file della lezione sono cambiati dopo la scrittura, e gli appunti salvati non corrispondono più.",
       wordFailed: () => "Gli appunti sono scritti, ma il Word non si è aggiornato. Se è aperto, chiudilo.",
       wordMissing: () => "Il Word della dispensa non è più al suo posto.",

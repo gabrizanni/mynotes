@@ -161,3 +161,14 @@ def test_italian_guidance_explains_files_once_after_link(tmp_path):
     assert result['note_files']['personal_notes'] in result['guidance']
     assert result['note_files']['handout'] in result['guidance']
     assert link_course_folder(workspace, 'HIST', root)['guidance'] is None
+
+
+def test_the_files_of_a_lesson_are_found_without_asking_the_disk_about_the_others(tmp_path, monkeypatch):
+    """The list looks for them for every lesson: with a hundred files, half of its time went in the names of folders."""
+    for number in range(1, 41):
+        (tmp_path / f'Lezione {number}.pdf').write_bytes(b'slides')
+    course = {'code': 'OPS', 'files': {'handout': str(tmp_path / 'Lezione 3.docx')}, 'folders': {'materials': str(tmp_path)}}
+    (tmp_path / 'Lezione 3.docx').write_bytes(b'the Word of the course')
+    asked, resolve = [], Path.resolve
+    monkeypatch.setattr(Path, 'resolve', lambda path, *rest, **more: asked.append(path) or resolve(path, *rest, **more))
+    assert [path.name for path in discover_materials(course, 3)[0]] == ['Lezione 3.pdf'] and len(asked) < 5

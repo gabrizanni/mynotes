@@ -59,6 +59,7 @@ export type StopKind =
   | "earlierAnswer"
   | "noLesson"
   | "filesChanged"
+  | "olderVersion"
   | "wordFailed"
   | "wordMissing"
   | "wordUnreadable"
@@ -163,6 +164,7 @@ const STOPS: Record<string, StopSpec> = {
   earlier_answer: { kind: "earlierAnswer", status: "STOPPED", others: ["rewrite"] },
   no_lesson_in_answer: { kind: "noLesson", status: "STOPPED" },
   files_changed: { kind: "filesChanged", status: "STOPPED" },
+  older_version: { kind: "olderVersion", status: "STOPPED" },
   word_failed: { kind: "wordFailed", status: "STOPPED" },
   course_word_missing: { kind: "wordMissing", status: "COURSE_WORD_MISSING", others: ["findWord"] },
   course_word_unreadable: { kind: "wordUnreadable", status: "STOPPED" },

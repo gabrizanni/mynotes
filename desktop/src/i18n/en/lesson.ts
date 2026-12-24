@@ -506,6 +506,7 @@ export const lesson = {
       noAnswer: (assistant: string) => `${assistant} had started writing, but never delivered the notes.`,
       earlierAnswer: () => "An answer is ready already, written with other instructions or another model than the ones you have now.",
       noLesson: (assistant: string) => `${assistant} answered, but without a lesson to put in the Word.`,
+      olderVersion: () => "This work was started by a much older version of MyNotes, and this one can't finish it.",
       filesChanged: () => "The lesson's files changed after the writing, so the saved notes no longer match them.",
       wordFailed: () => "The notes are written, but the Word couldn't be updated. If it's open, close it.",
       wordMissing: () => "The course notes file is no longer where it was.",

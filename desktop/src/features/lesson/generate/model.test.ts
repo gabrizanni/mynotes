@@ -86,6 +86,7 @@ describe("outcome mapping", () => {
     ["no_answer", "regenerate", "one_request", { kind: "noAnswer", fix: "rewrite", cost: "rewrite" }],
     ["no_lesson_in_answer", "regenerate", "one_request", { kind: "noLesson", fix: "rewrite" }],
     ["files_changed", "regenerate", "one_request", { kind: "filesChanged", fix: "rewrite" }],
+    ["older_version", "regenerate", "one_request", { kind: "olderVersion", fix: "rewrite" }],
     ["word_failed", "resume", "free", { kind: "wordFailed", fix: "resume", cost: "free" }],
     ["course_word_missing", "resume", "free", { kind: "wordMissing", fix: "resume", cost: "free", status: "COURSE_WORD_MISSING" }],
     ["disk_full", "resume", "free", { kind: "diskFull", fix: "resume", cost: "free" }],

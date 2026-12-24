@@ -853,6 +853,7 @@ SAME_FILE = {
     'pptx with a page more': (deck(ONE), deck(ONE, TWO), 'changed'),
     'pptx with other words': (deck(ONE), deck(TWO), 'changed'),
     'pdf with highlights and margin notes': (pdf(ONE, TWO), pdf(ONE, TWO, marks='chiedere al docente'), 'same'),
+    'pdf saved again, with a hyphen of a broken line': (pdf('Il segnale premapped arriva'), pdf('Il segnale pre-mapped arriva'), 'same'),
     'pdf exported again': (pdf(ONE, TWO), pdf(ONE, TWO, line=20), 'same'),
     'pdf with its pages moved': (pdf(ONE, TWO), pdf(TWO, ONE), 'same'),
     'pdf with other words': (pdf(ONE), pdf(TWO), 'changed'),
