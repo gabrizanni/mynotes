@@ -4,16 +4,10 @@ import type { Route } from "../state/routes";
 
 /** The page a route shows. A search, a filter or another week is still the same page. */
 function pageOf(route: Route): string {
-  switch (route.name) {
-    case "course":
-      return `course/${route.code}/${route.tab}`;
-    case "lesson":
-      return `lesson/${route.id}`;
-    case "settings":
-      return `settings/${route.section}`;
-    default:
-      return route.name;
-  }
+  if (route.name === "course") return `course/${route.code}/${route.tab}`;
+  if (route.name === "lesson") return `lesson/${route.id}`;
+  if (route.name === "settings") return `settings/${route.section}`;
+  return route.name;
 }
 
 /**

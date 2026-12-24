@@ -9,7 +9,7 @@ import { StoreProvider } from "../../state";
 import { consumeImportRequest } from "../library/importRequest";
 import { TodayPage } from "./TodayPage";
 
-const openSystemSettings = vi.hoisted(() => vi.fn(async () => true));
+const openSystemSettings = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
 vi.mock("../onboarding/platform", async (original) => ({ ...(await original<object>()), openSystemSettings }));
 
 beforeEach(() => {

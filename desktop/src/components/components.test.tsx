@@ -191,14 +191,14 @@ describe("Toast", () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       render(<ToastRegion toasts={[{ id: "a", message: "Lesson removed.", tone: "neutral", action: { label: "Undo", run: () => {} } }]} onDismiss={onDismiss} />);
       await user.hover(screen.getByRole("button", { name: "Undo" }));
-      act(() => vi.advanceTimersByTime(TOAST_MS * 2));
+      act(() => void vi.advanceTimersByTime(TOAST_MS * 2));
       expect(onDismiss).not.toHaveBeenCalled();
       await user.unhover(screen.getByText("Lesson removed."));
       act(() => screen.getByRole("button", { name: "Undo" }).focus());
-      act(() => vi.advanceTimersByTime(TOAST_MS * 2));
+      act(() => void vi.advanceTimersByTime(TOAST_MS * 2));
       expect(onDismiss).not.toHaveBeenCalled();
       act(() => screen.getByRole("button", { name: "Undo" }).blur());
-      act(() => vi.advanceTimersByTime(TOAST_MS));
+      act(() => void vi.advanceTimersByTime(TOAST_MS));
       expect(onDismiss).toHaveBeenCalledWith("a");
     } finally {
       vi.useRealTimers();
