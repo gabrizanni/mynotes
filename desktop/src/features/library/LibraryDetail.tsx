@@ -31,7 +31,9 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
   const why = useWhy();
   const titleId = useId();
   const [busy, setBusy] = useState<"transcribe" | "assign" | null>(null);
-  const [course, setCourse] = useState(courses[0]?.code ?? "");
+  const [picked, setCourse] = useState<string | null>(null);
+  // The courses can arrive after the recording: the one the list shows is the one it goes to.
+  const course = picked ?? courses[0]?.code ?? "";
   const [number, setNumber] = useState("");
   const [numberError, setNumberError] = useState<string | null>(null);
 

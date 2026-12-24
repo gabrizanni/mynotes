@@ -159,11 +159,12 @@ export function StyleTab({ code }: { code: string }) {
         open={resetOpen}
         onClose={() => setResetOpen(false)}
         role="alertdialog"
+        dismissible={busy !== "reset"}
         title={s.resetTitle}
         description={s.resetBody}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setResetOpen(false)}>
+            <Button variant="ghost" disabled={busy === "reset"} onClick={() => setResetOpen(false)}>
               {t.common.cancel}
             </Button>
             <Button variant="primary" loading={busy === "reset"} onClick={() => void reset()}>
