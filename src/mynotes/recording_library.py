@@ -5,11 +5,9 @@ Technical metadata and ASR attempts never belong in the user's audio folders.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from . import file_lock
-from copy import deepcopy
 from datetime import datetime, UTC
 import hashlib
 import json
@@ -22,7 +20,7 @@ import tempfile
 import time
 
 from .refusals import said
-from .utils import atomic_json_write, file_sha256, give_name
+from .utils import NOT_IN_A_NAME, atomic_json_write, file_sha256, give_name
 
 
 def directory(ws):
@@ -562,6 +560,9 @@ def _writable(path):
         with tempfile.TemporaryFile(dir=path, prefix='.mynotes-'):
             pass
     except OSError as error:
+        from .note_files import missing_disk
+        if absent := missing_disk(path):
+            raise ValueError(f'{absent} Collegalo e riprova, oppure scegli un’altra cartella. Non è cambiato nulla.') from error
         raise ValueError(f'MyNotes non può scrivere nella cartella «{path.name}». Scegline un’altra, oppure controlla i permessi della cartella. Non è cambiato nulla.') from error
 
 
@@ -636,7 +637,7 @@ def keep_texts(ws):
 @locked
 def _keep_texts(ws, waiting, done, kept):
     from .asr import segments_digest, validate_transcript, write_transcript_text
-    from .audio_sources import policy, shown_title
+    from .audio_sources import _copy_stem, policy
     from .lesson_registry import load as lessons
     from .transcript_library import index, unique
     known, copies, imports = records(ws), index(ws), policy(ws)['imports']
@@ -655,8 +656,8 @@ def _keep_texts(ws, waiting, done, kept):
                 continue
             course = lesson.get('course') or item.get('course_code')
             course = course if course in codes else None
-            stem = Path(item['path']).stem if item else Path(imports.get(identifier, {}).get('original_name') or lesson['title']).stem
-            target = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (re.sub(r'[/:\\]', '-', stem) + '.txt'))
+            name = Path(item['path']).name if item else imports.get(identifier, {}).get('original_name') or f"{lesson['title']}.txt"
+            target = unique(folder(ws) / 'Trascrizioni' / (course or 'Dubbi') / (_copy_stem(re.sub(NOT_IN_A_NAME, '-', name)) + '.txt'))
             target.parent.mkdir(parents=True, exist_ok=True)
             write_transcript_text(target, saved)
         except (OSError, ValueError, TypeError, KeyError):

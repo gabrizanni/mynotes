@@ -178,11 +178,12 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
         open={restoring !== null}
         onClose={() => setRestoring(null)}
         role="alertdialog"
+        dismissible={!busy}
         title={n.restoreTitle}
         description={restoring ? `${entryTitle(restoring)} · ${when(restoring.createdAt)}. ${n.restoreBody}` : n.restoreBody}
         footer={
           <>
-            <Button variant="ghost" onClick={() => setRestoring(null)}>
+            <Button variant="ghost" disabled={busy} onClick={() => setRestoring(null)}>
               {t.common.cancel}
             </Button>
             <Button variant="primary" loading={busy} onClick={() => void restore()}>

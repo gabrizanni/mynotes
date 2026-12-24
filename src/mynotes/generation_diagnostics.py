@@ -39,7 +39,7 @@ def recap_language_defects(response, plan, lectures, maps):
 
 
 def group_defects(response,plan,lectures,maps):
-    from .batch import _remap_notes, NARRATIVE_KINDS
+    from .batch import _remap_notes
     defects=[]
     valid={value for mapping in maps.values() for value in mapping.values()}
     try:

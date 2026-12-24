@@ -39,12 +39,34 @@ def test_defaults_omit_overrides_and_do_not_certify_unreported_settings(tmp_path
     monkeypatch.setattr("mynotes.providers._run_agy_worker" if provider == "agy" else "mynotes.providers.run_leashed", run)
     response = invoke_provider(request(tmp_path, provider), adapter())
     command = captured[0][0]
-    assert "--model" not in command and "--effort" not in command
-    assert not any("model_reasoning_effort" in item for item in command)
+    if provider == "codex":  # Its file with the default model also starts the user's MCP servers: see the next test.
+        assert "--ignore-user-config" in command and command[command.index("--model") + 1]
+    else:
+        assert "--model" not in command and "--effort" not in command
     assert response.model == response.effort == ""
     saved = json.loads(Path(response.attempt_path).read_text())
     assert saved["requested"]["model"] == ""
     assert saved["stdout"]
+
+
+@pytest.mark.parametrize("config,model,effort", [
+    ('model = "gpt-own"\nmodel_reasoning_effort = "low"\n[mcp_servers.mail]\ncommand = "mail"\n', "gpt-own", "low"),
+    ('model = "gpt-own"\n', "gpt-own", None),
+    ('model = "llama"\nmodel_provider = "local"\n', None, None),
+    ("not toml [", None, None), (None, None, None)])
+def test_codex_never_loads_the_users_servers_even_without_a_chosen_model(tmp_path, monkeypatch, config, model, effort):
+    from mynotes.models import DEFAULT_PRESET, preset_choice
+    from mynotes.providers import codex_settings
+    if config:
+        (tmp_path / "config.toml").write_text(config, encoding="utf-8")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    settings = codex_settings(RequestedModel("codex", "", "", "standard"))
+    proposed = preset_choice("codex", DEFAULT_PRESET["codex"])
+    if model is None:
+        model, effort = proposed["model"], proposed["default_effort"]
+    assert settings == ["--ignore-user-config", "--model", model, *(["-c", f'model_reasoning_effort="{effort}"'] if effort else [])]
+    chosen = codex_settings(RequestedModel("codex", "gpt-chosen", "high", "standard"))
+    assert chosen == ["--ignore-user-config", "--model", "gpt-chosen", "-c", 'model_reasoning_effort="high"']
 
 
 def test_claude_structured_transport_preserves_actual_model_usage_and_requested_override(tmp_path, monkeypatch):

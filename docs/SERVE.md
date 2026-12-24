@@ -305,7 +305,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `offline` | The agent's service could not be reached, or the line dropped |
 | `computer_slept` | The computer slept while the agent was writing |
 | `agent_timeout` | The agent did not finish the lesson in 20 minutes. The time the computer sleeps does not count, and what had arrived is kept |
-| `agent_unavailable` | Not installed, or the chosen model is no longer offered |
+| `agent_unavailable` | Not installed, too old, or the chosen model is no longer offered |
 | `agent_error` | The agent stopped with any other error |
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
@@ -468,7 +468,8 @@ repeated: the reason is in `error.message`.
 `{exitCode: 0, data: {path, text, truncated, encoding, size}}`, computed in the
 server (fast lane, read-only). The caller names a lesson or a recording, never
 a file: the path comes from MyNotes' records. For a lesson, in order: the
-transcripts the lesson registry links to it, the text of its recordings, the
+transcript its notes use when the student chose or joined one, the others the
+lesson registry links to it, the text of its recordings, the
 library transcripts assigned to it or named after it (the rule `notes` uses),
 the transcript imported into its source pack (`prepare --transcript`,
 `lesson process --transcript`), then `runs/<lesson>/asr/transcript.txt`. For a
@@ -547,8 +548,30 @@ table may appear: show the sentence.
 | `DISK_FULL` | No space left |
 | `BUSY` | Waiting for a free place |
 
+`transcription.run` that cannot start ends `FAILED` with `result.data`: `{status, code, message}` and no
+`error`. `code` is one of those above, or `AUDIO_UNAVAILABLE` (there is no audio to transcribe, or its
+file is not there), `RECORDING_NOT_FOUND`, `AMBIGUOUS_RECORDING` (more than one recording: the student
+chooses) or `TRANSCRIPT_INVALID` (the saved result is spoiled: transcribe again).
+
 A recording that cannot be used yet has a row in `blocking_reasons`. `AUDIO_NOT_FINAL`
 means wait; `AUDIO_EMPTY` means that the file has no content and waiting is useless.
+
+## A calendar that cannot be read
+
+`capture.connect` that is refused ends `FAILED` with `result.data`: `{status: "FAILED", code, message,
+retryable, suggestedAction}`. Nothing was saved. `message` is plain Italian, ready to show; the address
+of the calendar is never in it.
+
+| `suggestedAction` | `code` |
+| --- | --- |
+| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT` |
+| `use_ical` | `GOOGLE_MULTIPLE_CALENDARS`, `GOOGLE_LINK_UNSUPPORTED`, `WEBPAGE_NOT_CALENDAR`, `ACCESS_DENIED`, `INVALID_CALENDAR` |
+| `use_private_ical` | `GOOGLE_FEED_UNAVAILABLE` |
+| `retry` | `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` (`retryable: true`) |
+| `check_connection` | `TLS_ERROR` |
+| `update_capture` | `RECORDER_INCOMPATIBLE` |
+| `new_calendar` | `SOURCE_CHANGED` |
+| `correct_fields` | `INVALID_SOURCE` |
 
 ## Connecting a course folder again
 
@@ -688,7 +711,7 @@ recordings, transcripts and queue jobs show the original name. Lessons saved
 with the code by earlier versions are shown without it and are not rewritten;
 a title the user typed is never changed.
 
-### `library.importTranscript {path, course?, lesson?, replace?}`
+### `library.importTranscript {path, course?, lesson?, replace?, join?}`
 
 A transcript the student already has, from any folder: TXT (UTF-8, UTF-16 or old
 Windows text), MD, DOCX, PDF with text, SRT or VTT. MyNotes copies its text into
@@ -699,7 +722,6 @@ and moves with `library.folder`.
 ```json
 {"path": "/path/to/Lecture 4.docx", "course": "STAT", "lesson": 4}
 ```
-
 
 `course` and `lesson` are the student's choice and win over a number in the name of the
 file: only this file enters that lesson, and no other lesson changes. With `course`
@@ -867,15 +889,16 @@ same startup prompt (`chat.startup_prompt`), the same workspace rules
 (`AGENTS.md`, or the managed skill when a user-owned rules file wins) and the
 same MyNotes skills. Each message is one non-interactive turn of the agent
 CLI, started in the workspace with `MYNOTES_WORKSPACE` and
-`MYNOTES_CHAT_ACTIVE=1`; the prompt goes to stdin. The first prompt adds the
+`MYNOTES_CHAT_ACTIVE=1` and `MYNOTES_ASSISTANT_PANEL=1` (with it `mynotes` refuses
+a new calendar address: `APP_ONLY`); the prompt goes to stdin. The first prompt adds the
 page the user is on (`context`, as data) and one paragraph about the panel:
 nobody can approve a permission request there, and HTML is not rendered.
 
 | Agent | First turn | Next turns |
 | --- | --- | --- |
-| Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --setting-sources= --strict-mcp-config --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
-| Codex | `codex exec --ignore-user-config --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] [--model M] [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
-| Antigravity | `agy --agent mynotes --mode accept-edits --add-dir <workspace> --settings <denied actions> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
+| Claude Code | `claude --print --output-format stream-json --verbose --include-partial-messages --permission-mode dontAsk --tools Bash,Read,Glob,Grep --allowedTools Bash(mynotes:*),Read,Glob,Grep --disallowedTools <keys, passwords and sign-ins> --setting-sources= --strict-mcp-config --append-system-prompt-file <rules> [--model M] [--effort E]` | the same, plus `--resume <session_id>` |
+| Codex | `codex exec --json --skip-git-repo-check -C <workspace> --sandbox workspace-write -c approval_policy="never" -c sandbox_workspace_write.network_access=false -c sandbox_workspace_write.writable_roots=[] -c web_search="disabled" -c features.apps=false --ignore-user-config --model M [-c model_reasoning_effort="E"] -` | the same, then `resume <thread_id> -` |
+| Antigravity | `agy --agent mynotes-panel --mode accept-edits --add-dir <workspace> --settings <denied actions> [--model M] [--effort E] --input-format stream-json --output-format stream-json --print-timeout 0`, one stream-json user message on stdin, closed after the `result` event | the same, plus `--conversation <conversation_id>` |
 
 - **Permissions.** Only Claude Code is limited to MyNotes. Each conversation
   says so in `restrictedToMyNotes` (see What the agent can do).
@@ -917,14 +940,17 @@ Nobody approves commands in the panel, so what the agent's CLI allows is what
 can happen. `restrictedToMyNotes` is `true` when the CLI itself enforces
 "`mynotes` commands and reading files, nothing else". When it is `false`, show a
 warning before the user relies on the panel: the agent can change or delete
-files without asking.
+files without asking. `answersOnly` is `true` when the agent cannot run even
+`mynotes`: say that it only answers.
 
 | Agent | `restrictedToMyNotes` | Limit | Not limited |
 | --- | --- | --- | --- |
 | Claude Code | `true` | Only `Bash(mynotes:*)`, `Read`, `Glob` and `Grep`; anything that would ask is denied (`dontAsk`). The user's own Claude Code settings (allowed commands, hooks, plugins, MCP servers) are not loaded: `--setting-sources=`, `--strict-mcp-config` | Harmless read-only shell commands, and rules an organization manages on this computer. `Read` can open any file the user can read |
-| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. With no model chosen in MyNotes the user's own Codex settings are loaded, and their MCP servers can act outside the sandbox |
-| Antigravity | `false` | For this session the CLI denies MCP servers, its own file edits and web pages (`--settings`, a deny rule wins over every other rule). The managed `mynotes` agent asks for the CLI's sandbox (`commandExecutionPolicy: sandbox`) | Any command: in real use it ran `rm` and `cp`. The CLI cannot allow `mynotes` alone: its strict mode refused `mynotes` too |
+| Codex | `false` | The operating system's sandbox: writes only in the workspace and the temporary folder, no network. No escalation, whatever the user's `config.toml` says | Any command inside the workspace, `rm` included. The user's own MCP servers and settings are never loaded; web search and the apps connected to ChatGPT are off |
+| Antigravity | `true`, with `answersOnly: true` | It reads files and answers. For this session the CLI denies every command, file edits, web pages and MCP servers (`--settings`, a deny rule wins over every other rule), and the panel's own agent (`mynotes-panel`) has no web search | It can read any file the CLI lets it read. The CLI cannot allow `mynotes` alone (its strict mode refused it too), and with commands open it ran `rm` and `cp` in real use, so it runs none: it tells the student where to act in MyNotes |
 
+- Codex always gets a model by name: the one chosen in MyNotes, else `model` in the
+  user's `config.toml` (the only thing read from it), else the one MyNotes proposes.
 - The first prompt asks every agent to use only `mynotes` commands and never to
   create, change, move or delete files itself. That is a request, not a limit.
 - Because Claude Code does not load the user's settings here, a sign-in that
@@ -937,10 +963,9 @@ files without asking.
 - The Codex boundary was checked on macOS with `codex sandbox` and the built-in
   `:workspace` profile (a write outside the workspace and a connection were
   refused), not during a reply and not on Windows.
-- `codex exec` has no option that allows only some commands. `agy` documents
-  `--settings` with `permissions` rules, but how they combine with the agent's
-  own policy and with the user's rules in this mode has not been verified, so
-  MyNotes neither uses nor promises them.
+- `codex exec` has no option that allows only some commands. For Antigravity
+  MyNotes relies on the deny rules of `agy --settings`, as the note writer does;
+  the panel has not yet been checked during a real reply.
 
 Conversation (from `assistant.get`): `id`, `provider`, `model`, `effort`,
 `restrictedToMyNotes`, `providerSession`, `resume`, `title`, `createdAt`, `updatedAt`, `turns`. Turn:
@@ -957,7 +982,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | --- | --- | --- | --- | --- | --- |
 | `assistant.cancel` | fast | `sessionId`: string<br>`force`?: boolean | `{sessionId, turnId, cancelRequested}` | `assistant.error` (`CANCELLED`) | -32602, -32007 |
 | `assistant.get` | fast | `sessionId`: string | Conversation | — | -32602, -32007 |
-| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes}]}` | — | -32602 |
+| `assistant.list` | fast | `limit`?: integer (1-200) | `{sessions: [{id, title, provider, model, effort, resume, createdAt, updatedAt, turns, state, running, restrictedToMyNotes, answersOnly}]}` | — | -32602 |
 | `assistant.send` | job | `sessionId`: string<br>`message`: string<br>`context`?: json | `{sessionId, turnId}` | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32007, -32008 |
 | `assistant.start` | job | `message`: string<br>`provider`?: string (codex \| agy \| claude)<br>`model`?: string<br>`effort`?: string<br>`context`?: json | `{sessionId, turnId, session}`; `session` is a row of `assistant.list`, with `restrictedToMyNotes`; the chat role's agent and model unless given | `assistant.delta`, `assistant.tool`, `assistant.done`, `assistant.error` | -32602, -32001, -32008 |
 | `capture.addLesson` | slow | `lesson`: json | `{exitCode, data}` of `mynotes capture add-lesson` | — | -32602, -32001 |
@@ -1008,7 +1033,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.finish` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue finish` | — | -32602, -32001 |
 | `library.folder` | slow | `path`: string | `{exitCode, data}` of `mynotes transcription-queue folder` | — | -32602, -32001 |
 | `library.importAudio` | slow | `paths`?: json<br>`items`?: json<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json<br>exactly one of `paths`, `items` | `{exitCode, data}` of `mynotes transcription-queue import-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
-| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see A transcript the student already has) | — | -32602, -32001 |
+| `library.importTranscript` | slow | `path`: string<br>`course`?: string<br>`lesson`?: integer<br>`replace`?: boolean<br>`join`?: boolean | `{exitCode, data}` of `mynotes lesson import-transcript` (see `library.importTranscript` above) | — | -32602, -32001 |
 | `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |

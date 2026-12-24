@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, FileText, Search, X } from "lucide-react";
-import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { Banner, Button, Card, fieldStyles, Icon, IconButton } from "../../components";
 import { cx } from "../../design/cx";
@@ -30,11 +30,52 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 
+interface SegmentRowProps {
+  segment: TranscriptSegment;
+  index: number;
+  playing: boolean;
+  matches: ReturnType<typeof findMatches>;
+  /** The match on screen, when it is in this row. */
+  current: number | null;
+  onSeek: (seconds: number) => void;
+}
+
+/** One row, drawn again only when something of its own changes: a lesson has a thousand, the clock moves every second. */
+const SegmentRow = memo(function SegmentRow({ segment, index, playing, matches, current, onSeek }: SegmentRowProps) {
+  const { t, format } = useI18n();
+  const start = segment.start_seconds;
+  const time = start === null ? null : format.clock(start);
+  return (
+    <li className={cx(styles.segment, playing && styles.segmentPlaying)} aria-current={playing ? "true" : undefined}>
+      {start === null || time === null ? (
+        <span className={styles.stamp} aria-hidden="true" />
+      ) : (
+        <button type="button" className={styles.stamp} aria-label={t.lesson.transcriptPanel.playFrom(time)} onClick={() => onSeek(start)}>
+          {time}
+        </button>
+      )}
+      <p className={styles.segmentText}>
+        {highlightParts(segment.text, matches, index).map((part, partIndex) =>
+          part.match === null ? (
+            <span key={partIndex}>{part.text}</span>
+          ) : (
+            <mark key={partIndex} data-match={part.match} className={cx(styles.mark, part.match === current && styles.markCurrent)}>
+              {part.text}
+            </mark>
+          ),
+        )}
+      </p>
+    </li>
+  );
+});
+
+const NO_MATCHES: ReturnType<typeof findMatches> = [];
+
 export const TranscriptPanel = forwardRef<TranscriptHandle, TranscriptPanelProps>(function TranscriptPanel(
   { status, segments, truncated = false, position, onSeek, onRetry, onOpenFull, initialQuery = "" },
   ref,
 ) {
-  const { t, format } = useI18n();
+  const { t } = useI18n();
   const s = t.lesson.search;
   const [query, setQuery] = useState(initialQuery);
   const [current, setCurrent] = useState(-1);
@@ -51,6 +92,13 @@ export const TranscriptPanel = forwardRef<TranscriptHandle, TranscriptPanelProps
   }));
 
   const matches = useMemo(() => findMatches(segments, query), [segments, query]);
+  const matched = useMemo(() => new Set(matches.map((match) => match.segment)), [matches]);
+  // The page gives a new function every second; the rows keep one.
+  const latestSeek = useRef(onSeek);
+  useEffect(() => {
+    latestSeek.current = onSeek;
+  });
+  const seek = useCallback((seconds: number) => latestSeek.current(seconds), []);
   useEffect(() => setCurrent(matches.length > 0 ? 0 : -1), [matches]);
   const playing = position > 0 ? activeSegment(segments, position) : -1;
 
@@ -134,29 +182,16 @@ export const TranscriptPanel = forwardRef<TranscriptHandle, TranscriptPanelProps
       ) : (
         <ol ref={list} className={styles.segments} aria-label={t.lesson.transcript}>
           {segments.map((segment, index) => {
-            const start = segment.start_seconds;
-            const time = start === null ? null : format.clock(start);
             return (
-              <li key={`${start ?? "text"}-${index}`} className={cx(styles.segment, index === playing && styles.segmentPlaying)} aria-current={index === playing ? "true" : undefined}>
-                {start === null || time === null ? (
-                  <span className={styles.stamp} aria-hidden="true" />
-                ) : (
-                  <button type="button" className={styles.stamp} aria-label={t.lesson.transcriptPanel.playFrom(time)} onClick={() => onSeek(start)}>
-                    {time}
-                  </button>
-                )}
-                <p className={styles.segmentText}>
-                  {highlightParts(segment.text, matches, index).map((part, partIndex) =>
-                    part.match === null ? (
-                      <span key={partIndex}>{part.text}</span>
-                    ) : (
-                      <mark key={partIndex} data-match={part.match} className={cx(styles.mark, part.match === current && styles.markCurrent)}>
-                        {part.text}
-                      </mark>
-                    ),
-                  )}
-                </p>
-              </li>
+              <SegmentRow
+                key={`${segment.start_seconds ?? "text"}-${index}`}
+                segment={segment}
+                index={index}
+                playing={index === playing}
+                matches={matched.has(index) ? matches : NO_MATCHES}
+                current={matches[current]?.segment === index ? current : null}
+                onSeek={seek}
+              />
             );
           })}
         </ol>

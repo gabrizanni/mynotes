@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  answersOnly,
   PENDING_TURN,
   durationParts,
   emptyView,
@@ -189,6 +190,15 @@ describe("tool labels, durations, errors, provider, page context", () => {
     expect(isRestricted({ ...conversation, provider: "claude", restricted: false }, "claude")).toBe(false);
     // An older engine does not say: only Claude Code is known to be limited.
     expect(isRestricted({ ...conversation, provider: "agy", restricted: null }, "claude")).toBe(false);
+    expect(answersOnly({ ...conversation, provider: "agy", restricted: null }, "claude")).toBe(false);
+  });
+
+  it("says that Antigravity only answers, before the first message too", () => {
+    expect(answersOnly(null, "agy")).toBe(true);
+    expect(isRestricted(null, "agy")).toBe(true);
+    expect(answersOnly({ sessionId: null, turns: [], provider: "agy", restricted: null }, "claude")).toBe(true);
+    expect(answersOnly({ sessionId: "as-1", turns: [], provider: "agy", restricted: true, answersOnly: true }, "claude")).toBe(true);
+    expect([answersOnly(null, "claude"), answersOnly(null, "codex"), answersOnly(null, null)]).toEqual([false, false, false]);
   });
 
   it("sends the page as data, with course and lesson when they are known", () => {

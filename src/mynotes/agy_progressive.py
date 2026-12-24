@@ -2,7 +2,6 @@
 from copy import deepcopy
 from dataclasses import asdict, replace, dataclass, fields
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,7 +12,7 @@ import time
 from . import progressive_wire as wire, providers
 from .progressive_review import digest, review_unit, review_task, apply_review, review_schema, merge_visual_updates, packets, replacement_blocks
 from .providers import (ProviderError, ProviderCancelledError, joint_writing, ProviderResponse, ProviderRequest, RequestedModel,
-    _agy_schema, _context, _decode_agy, _normalize_transport_notes, _prompt,
+    _agy_schema, _decode_agy, _normalize_transport_notes,
     _save_attempt, _stage_agy_context, _stage_agy_writer, agy_writer_environment,
     provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
@@ -531,7 +530,7 @@ def verify_receipt(record, workspace_root):
     return notes
 
 
-def audit_document(workspace, plan, built):
+def audit_document(plan, built):
     """Full-review only: inspect the final merged PDF before the atomic update."""
     import pypdfium2 as pdfium
     pdf=Path(built['render']['pdf']);root=pdf.parent/'editorial-review'

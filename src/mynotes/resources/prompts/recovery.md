@@ -104,5 +104,5 @@ or data, and never because the text is short. Then resume the same batch. Placem
 is revisable: include affected lessons that were already published.
 When the user asks to correct saved notes, collect every defect in one review and use
 `mynotes notes CODE --resume BATCH_ID --review-defects PATH.json`. The file binds the
-retained notes hash and existing block paths, as described in docs/NOTES_DELIVERY.md,
+retained notes hash and existing block paths, as described in docs/NOTES_FLOW.md,
 and uses the single correction allowance.

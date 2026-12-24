@@ -360,6 +360,15 @@ def test_a_short_lesson_with_wrong_references_is_still_a_lesson(workspace):
     assert [row['issue_code'] for row in note['review_issues']] == ['unknown_reference']
 
 
+def test_the_name_of_a_kind_is_not_a_passage(workspace):
+    from mynotes.note_repair import tidy
+    blocks = [{'kind': 'bullets', 'text': 'paragraph', 'items': ['First tool.', 'Second tool.'], 'evidence_ids': ['T001']},
+              {'kind': 'paragraph', 'text': 'bullets', 'evidence_ids': ['T001']}, passage('Queues form when demand varies.')]
+    note = tidy({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'x', 'blocks': blocks}}]}, {'OPS-L01': ['T001', 'T002', 'S001']})['lessons'][0]['notes']
+    assert [(block['kind'], block.get('text') or block.get('items')) for block in note['blocks']] == [
+        ('bullets', ['First tool.', 'Second tool.']), ('paragraph', 'Queues form when demand varies.')]
+
+
 def test_a_slide_only_announced_stays_open_in_whichever_lesson(workspace):
     for number in (1, 2):
         lessons = [lesson('OPS-L01', passage('Queues form.', 'S001', 'T001')), lesson('OPS-L02', passage('Stock protects.', 'S002', 'T002'), turn='T002')]

@@ -63,7 +63,7 @@ export function ActivityPage() {
   const why = useWhy();
   const now = useNow(30_000);
   const input = useAppState(select, shallowEqual);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [stopping, setStopping] = useState<string | null>(null);
   const assistant = useAppState((state) => assistantName(roleProvider(state.config.config, "notes")));
 
@@ -72,9 +72,10 @@ export function ActivityPage() {
   const model = useMemo(() => deriveActivity({ queue: input.queue, library: input.library, jobs, courses }), [input.queue, input.library, jobs, courses]);
 
   const run = async <T,>(key: string, task: () => Promise<ActionResult<T>>, success: string | ((value: T) => string)) => {
-    setBusy(key);
+    // Each row waits for its own answer: another one's must not free this button.
+    setBusy((keys) => new Set(keys).add(key));
     const result = await task();
-    setBusy(null);
+    setBusy((keys) => new Set([...keys].filter((other) => other !== key)));
     if (result.ok) actions.ui.toast({ message: typeof success === "string" ? success : success(result.value), tone: "neutral" });
     else actions.ui.toast({ message: why(result, t.activity.failed), tone: "danger" });
   };
@@ -129,7 +130,7 @@ export function ActivityPage() {
               <StatusChip kind={row.chip.kind} status={row.chip.status} />
               {extra}
               {primary && (
-                <Button size="sm" variant={primary === "remove" || primary === "cancel" ? "ghost" : "outline"} loading={busy === row.id} onClick={() => act(primary)}>
+                <Button size="sm" variant={primary === "remove" || primary === "cancel" ? "ghost" : "outline"} loading={busy.has(row.id)} onClick={() => act(primary)}>
                   {actionLabel(t, primary, row)}
                 </Button>
               )}
@@ -164,7 +165,7 @@ export function ActivityPage() {
             <>
               <StatusChip kind="notes" status={row.status} />
               {row.running ? (
-                <Button size="sm" variant="ghost" loading={busy === row.jobId} onClick={() => (row.status === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
+                <Button size="sm" variant="ghost" loading={busy.has(row.jobId)} onClick={() => (row.status === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
                   {t.activity.notes.stop}
                 </Button>
               ) : (
@@ -189,7 +190,7 @@ export function ActivityPage() {
       <div className={styles.page}>
         <section className={styles.controls} aria-label={t.activity.controls}>
           <div className={styles.controlsGroup}>
-            <Button variant="outline" icon={model.paused ? Play : Pause} loading={busy === "pause"} onClick={togglePause}>
+            <Button variant="outline" icon={model.paused ? Play : Pause} loading={busy.has("pause")} onClick={togglePause}>
               {model.paused ? t.activity.resumeAll : t.activity.pauseAll}
             </Button>
             <div className={styles.parallel} title={t.activity.atTheSameTimeHint}>
@@ -206,14 +207,14 @@ export function ActivityPage() {
             </div>
           </div>
           <div className={styles.controlsGroup}>
-            <Button variant="ghost" icon={ListX} disabled={model.waiting === 0} loading={busy === "clear"} onClick={() => void run("clear", () => actions.queue.clearWaiting(), t.activity.done.cleared)}>
+            <Button variant="ghost" icon={ListX} disabled={model.waiting === 0} loading={busy.has("clear")} onClick={() => void run("clear", () => actions.queue.clearWaiting(), t.activity.done.cleared)}>
               {t.activity.clearWaiting}
             </Button>
             <Button
               variant="primary"
               icon={AudioLines}
               disabled={readyIds.length === 0}
-              loading={busy === "all"}
+              loading={busy.has("all")}
               onClick={() => void run("all", () => actions.queue.enqueue(), enqueued)}
             >
               {t.activity.transcribeAll}
@@ -264,7 +265,7 @@ export function ActivityPage() {
             {model.readyToTranscribe.map((row) =>
               queueRow(
                 row,
-                <Button size="sm" variant="outline" loading={busy === row.id} onClick={() => void run(row.id, () => actions.queue.enqueue([row.recordingId]), enqueued)}>
+                <Button size="sm" variant="outline" loading={busy.has(row.id)} onClick={() => void run(row.id, () => actions.queue.enqueue([row.recordingId]), enqueued)}>
                   {t.activity.actions.transcribe}
                 </Button>,
               ),

@@ -42,6 +42,8 @@ export interface Conversation {
   readonly provider: string | null;
   /** `restrictedToMyNotes`; null until the engine has said it. */
   readonly restricted: boolean | null;
+  /** `answersOnly`: this agent runs no command at all here, `mynotes` included. */
+  readonly answersOnly?: boolean | null | undefined;
   readonly turns: readonly Turn[];
 }
 
@@ -56,7 +58,7 @@ export const PENDING_TURN = "pending";
 export type AssistantEvent =
   | { readonly type: "restored"; readonly session: AssistantSession | null }
   | { readonly type: "sending"; readonly message: string; readonly provider: string | null }
-  | { readonly type: "accepted"; readonly sessionId: string; readonly turnId: string; readonly session?: Pick<AssistantSession, "provider" | "restrictedToMyNotes"> }
+  | { readonly type: "accepted"; readonly sessionId: string; readonly turnId: string; readonly session?: Pick<AssistantSession, "provider" | "restrictedToMyNotes" | "answersOnly"> }
   | { readonly type: "rejected"; readonly error: TurnError }
   | { readonly type: "reset" }
   | AssistantNotification;
@@ -96,6 +98,7 @@ export function fromSession(session: AssistantSession): Conversation {
     sessionId: session.id,
     provider: session.provider,
     restricted: session.restrictedToMyNotes ?? null,
+    answersOnly: session.answersOnly ?? null,
     turns: session.turns.map((turn) => ({
       id: turn.id,
       message: turn.message,
@@ -139,7 +142,7 @@ export function reduce(view: AssistantView, event: AssistantEvent): AssistantVie
       const conversation = {
         ...view.conversation,
         sessionId: event.sessionId,
-        ...(session ? { provider: session.provider, restricted: session.restrictedToMyNotes ?? null } : {}),
+        ...(session ? { provider: session.provider, restricted: session.restrictedToMyNotes ?? null, answersOnly: session.answersOnly ?? null } : {}),
       };
       return {
         status: "ready",
@@ -428,7 +431,13 @@ export function providerInfo(provider: string | null | undefined): ProviderInfo 
  */
 export function isRestricted(conversation: Conversation | null, chosen: string | null): boolean {
   const provider = conversation?.provider ?? chosen;
-  return conversation?.restricted ?? (provider === null || provider === "claude");
+  return conversation?.restricted ?? (provider === null || provider === "claude" || answersOnly(conversation, chosen));
+}
+
+/** Whether the agent can only read and answer: Antigravity cannot be kept to `mynotes` commands, so it gets none. */
+export function answersOnly(conversation: Conversation | null, chosen: string | null): boolean {
+  // An older engine says nothing about its conversations: there Antigravity could run commands.
+  return conversation?.answersOnly ?? (!conversation?.sessionId && (conversation?.provider ?? chosen) === "agy");
 }
 
 // ---------------------------------------------------------------------------------------------

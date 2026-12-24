@@ -18,7 +18,7 @@ from . import file_lock
 from .platform_paths import is_linux
 from .refusals import Refusal, no_course
 from .resources import default_configuration
-from .utils import atomic_json_write, iso_utc, now_compact_utc, set_aside
+from .utils import DEVICE, atomic_json_write, iso_utc, now_compact_utc, set_aside
 
 SCHEMA_VERSION = 2
 
@@ -197,6 +197,12 @@ def effective_style(configuration: dict[str, Any], course_code: str | None = Non
                      if key in EDITABLE_STYLE_FIELDS or key in {"question_count", "recap", "image_limit"}}
         profile.update(normalize_style_profile(overrides, partial=True))
     return profile
+
+
+def check_new_code(code: str) -> None:
+    """Only new courses are checked: one that already works on a Mac keeps its code."""
+    if DEVICE.fullmatch(code):
+        raise ConfigurationError(f"Windows non accetta «{code}» come nome di cartella: scegli un’altra sigla per il corso.")
 
 
 def normalize_course(value: dict[str, Any]) -> dict[str, Any]:

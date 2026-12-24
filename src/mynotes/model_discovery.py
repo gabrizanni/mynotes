@@ -38,9 +38,9 @@ def environment() -> dict[str, str]:
     return provider_environment()
 
 
-def context_key(provider: str, env: dict | None = None) -> str:
+def context_key(provider: str) -> str:
     """Invalidate private snapshots on detectable auth/config changes, not tokens."""
-    env = env or environment()
+    env = environment()
     home = Path.home()
     roots = {"codex": Path(env.get("CODEX_HOME", home / ".codex")),
              "agy": home / ".gemini", "claude": Path(env.get("CLAUDE_CONFIG_DIR", home / ".claude"))}

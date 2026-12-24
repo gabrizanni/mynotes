@@ -144,10 +144,21 @@ def test_repeated_chat_preparation_does_not_create_history(machine):
 
 def test_setup_launch_propagates_selected_provider_to_native(machine, monkeypatch):
     calls = []
+    monkeypatch.setattr(onboarding, "is_linux", lambda: False)
     monkeypatch.setattr(onboarding.subprocess, "run", lambda cmd,**kw: calls.append(cmd) or subprocess.CompletedProcess(cmd,0))
     assert onboarding.setup_cli(machine, "claude") == 0
     assert "MYNOTES_PROVIDER=claude" in calls[-1]
     assert f"MYNOTES_WORKSPACE={machine.root}" in calls[-1]
+
+
+def test_setup_from_the_terminal_of_linux_says_what_to_do(machine, monkeypatch):
+    """`open -a MyNotes` exists only on a Mac: `mynotes`, the first time, answered that it could not find «open»."""
+    from mynotes.refusals import told
+    monkeypatch.setattr(onboarding, "is_linux", lambda: True)
+    monkeypatch.setattr(onboarding.subprocess, "run", lambda *a, **k: pytest.fail("nothing to open here"))
+    with pytest.raises(ValueError) as refused:
+        onboarding.setup_cli(machine)
+    assert "mynotes claude" in told(refused.value)[1]
 
 
 def test_concurrent_course_additions_preserve_both_courses(machine):

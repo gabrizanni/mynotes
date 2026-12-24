@@ -4,10 +4,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from copy import deepcopy
 from . import file_lock
-import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -106,15 +104,11 @@ def _left_empty(path):
 def library(workspace, *, query=None, date=None, course=None):
     """Read configured folders only; no renames, ASR, hashing large audio or writes."""
     from .capture import CaptureStore, read_json
-    from .ingestion import parse_recording_name, is_stable
     settings = workspace.configuration_store().load()
     store = CaptureStore(workspace)
-    from .capture_associations import registry, apply
-    links = registry(store)["recordings"]
     dirs = {Path(p).expanduser() for p in settings["paths"]["recording_dirs"]}
     dirs.add(Path(store.config()["outputDirectory"]))
     items = {}
-    course_codes = {c["code"] for c in settings["courses"]}
     runtime = read_json(store.runtime_path, {})
     active_ids = set()
     if _alive(runtime.get("pid")):  # The recorder, not a transcription.
@@ -159,7 +153,7 @@ def library(workspace, *, query=None, date=None, course=None):
             item["blocking_reasons"].append({"code": "AMBIGUOUS_LEGACY_LECTURE", "message": "Più file usano la stessa destinazione storica: scegli la sorgente prima di trascrivere."})
         state = "NOT_STARTED" if item["stable"] else "WAITING"
         if not item["audio_available"]:
-            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul Mac prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
+            item["blocking_reasons"].append({"code": "AUDIO_UNAVAILABLE", "message": "Audio presente nel cloud: scaricalo sul computer prima di trascrivere." if Path(item['path']).is_file() else "File audio non disponibile. Ricollega il file prima di trascrivere."})
         elif not item["stable"] and item["id"] not in active_ids and _left_empty(Path(item["path"])):
             item["blocking_reasons"].append({"code": "AUDIO_EMPTY", "message": "Il file audio è vuoto e aspettare non serve: copialo di nuovo dal registratore o dal telefono."})
         elif not item["stable"]:
@@ -498,14 +492,14 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
         raise ValueError("Puoi trascrivere da 1 a 4 registrazioni insieme.")
     from .recording_library import sync, discover
     if recording_id is not None and not any(item['id'] == recording_id for item in discover(workspace)):
-        raise ValueError("Registrazione non trovata")
+        raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
     sync(workspace)
     recordings = library(workspace)
     added, skipped, reuse_archives, notices = 0, [], [], []
     if recording_id is not None:
         recordings = [item for item in recordings if item["id"] == recording_id]
         if not recordings:
-            raise ValueError("Registrazione non trovata")
+            raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
     if ready_recording_ids is not None:
         by_id = {item["id"]: item for item in recordings}
         recordings = []
@@ -567,7 +561,6 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
                     write_transcript_text(transcript.with_suffix(".txt"), saved)
                 continue
             # Preserve the invalid candidate; ASR quarantines it before a new attempt.
-            pass
         now = time.time()
         with database(workspace) as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -616,7 +609,7 @@ def refresh_queued_association(workspace, identifier):
         return True
     if not current['audio_available'] or not current['stable']:
         with database(workspace) as conn:
-            conn.execute("UPDATE jobs SET error='Audio non ancora disponibile sul Mac o in aggiornamento',updated=? WHERE id=? AND status='QUEUED' AND payload=?", (time.time(), identifier, row['payload']))
+            conn.execute("UPDATE jobs SET error='Audio non ancora disponibile sul computer o in aggiornamento',updated=? WHERE id=? AND status='QUEUED' AND payload=?", (time.time(), identifier, row['payload']))
         return False
     association_changed = current.get('association_source') == 'filename' and (old.get('course_code'), old.get('lecture_id')) != (current.get('course_code'), current.get('lecture_id'))
     course = profile(workspace, current) if association_changed else payload.get('course_profile') or profile(workspace, current)
@@ -873,7 +866,6 @@ def _run_job(workspace, identifier, *, engines=None):
 
 def run(workspace, *, tick=1):
     from .asr import ASRError
-    from .capture import CaptureStore, capture_status
     directory = root(workspace)
     directory.mkdir(parents=True, exist_ok=True)
     pressure_checked, pressure_hold = 0, False
@@ -910,8 +902,7 @@ def run(workspace, *, tick=1):
             ready = snapshot["ui_open"] and not snapshot["paused"]
             if not ready and not children:
                 return
-            recorder = capture_status(CaptureStore(workspace))
-            blocked = False  # Independent stable audio may transcribe while the microphone records.
+            # Independent stable audio may transcribe while the microphone records.
             if sys.platform == "darwin" and time.monotonic() - pressure_checked >= 15:
                 pressure_checked = time.monotonic()
                 try:
@@ -921,10 +912,9 @@ def run(workspace, *, tick=1):
                     pressure_hold = bool(match and int(match[1]) < 8)
                 except (OSError, subprocess.TimeoutExpired):
                     pressure_hold = False
-            reason = "In attesa della fine della registrazione o del salvataggio audio" if blocked else "In attesa di memoria disponibile" if pressure_hold else "In pausa" if snapshot["paused"] else "In attesa dell’apertura di MyNotes" if not snapshot["ui_open"] else None
+            reason = "In attesa di memoria disponibile" if pressure_hold else "In pausa" if snapshot["paused"] else "In attesa dell’apertura di MyNotes" if not snapshot["ui_open"] else None
             atomic_json_write(directory / "wait.json", {"reason": reason})
-            blocked = blocked or pressure_hold
-            if ready and not blocked and len(children) < snapshot["parallel"]:
+            if ready and not pressure_hold and len(children) < snapshot["parallel"]:
                 pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)), None)
                 if pending:
                     try:
@@ -974,7 +964,7 @@ def change_job(workspace, identifier, action):
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute('SELECT * FROM jobs WHERE id=?', (identifier,)).fetchone()
         if row is None:
-            raise ValueError('Lavoro non trovato')
+            raise ValueError('Questa trascrizione non è più in coda: aggiorna la pagina.')
         if action == "cancel" and row["status"] not in {"QUEUED", "RUNNING", "CANCELLING"}:
             return {"status": "OK", "message": "Il tentativo è già terminato."}
         live = row['pid'] and _alive(row['pid'], workspace)
@@ -983,7 +973,7 @@ def change_job(workspace, identifier, action):
         if action == 'remove' and row['status'] != 'QUEUED':
             raise ValueError('Solo un lavoro in attesa può essere rimosso dalla coda')
         if action in {'retry', 'restart', 'recover'} and (live or row['status'] == 'QUEUED'):
-            raise ValueError('Attendi che la trascrizione attiva termini')
+            raise ValueError('Questa trascrizione è già in corso: aspetta che finisca, oppure interrompila.' if live else 'Questa registrazione è già in coda: aspetta il suo turno.')
         payload = json.loads(row['payload'])
         if action in {'retry', 'restart', 'recover'}:
             previous = payload['recording']
@@ -1168,7 +1158,7 @@ def run_cli(args):
         if not title or len(title) > 120 or any(ord(c) < 32 for c in title):
             raise ValueError("Il titolo deve contenere 1–120 caratteri stampabili")
         if not any(r["id"] == args.recording for r in library(ws)):
-            raise ValueError("Registrazione non trovata")
+            raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
         with database(ws) as conn:
             conn.execute("BEGIN IMMEDIATE")
             labels = _read(root(ws) / "labels.json", {})
@@ -1185,9 +1175,9 @@ def run_cli(args):
         from .ingestion import hydrate
         from .recording_library import sync
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
-        if not item or not Path(item['path']).is_file(): raise ValueError('Audio non trovato: ripristinalo dal Finder')
+        if not item or not Path(item['path']).is_file(): raise ValueError('Non trovo più questo audio: rimettilo dov’era, oppure aggiungilo di nuovo.')
         hydrate(Path(item['path'])); sync(ws)
-        value = {'status': 'OK', 'message': 'Audio disponibile sul Mac.'}
+        value = {'status': 'OK', 'message': 'Audio disponibile sul computer.'}
     elif action == 'associate':
         from .capture_associations import assign
         from .capture import CaptureStore
@@ -1198,7 +1188,7 @@ def run_cli(args):
     elif action == 'finish':
         from .recording_library import finish
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
-        if not item: raise ValueError('Registrazione non trovata')
+        if not item: raise ValueError('Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.')
         value = {'status': 'OK', **finish(ws, item, item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json')}
         if value.get('archive_status') == 'PENDING':
             value.update(status='DEFERRED', message=value.get('archive_error'))

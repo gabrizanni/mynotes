@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from copy import deepcopy
 import hashlib
 import json
 import os
@@ -146,7 +145,7 @@ def choose(ws, identifier, action):
     sync(ws)
     items = _items(ws)
     item = next((i for i in items if i['id'] == identifier), None)
-    if not item: raise ValueError('Audio non trovato nella raccolta')
+    if not item: raise ValueError('Questo audio non è più nella raccolta: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     related = {i['id'] for i in items if i['lesson_key'] == item['lesson_key']}
     _idle(ws, related)
     value = policy(ws)
@@ -178,15 +177,24 @@ def untouched_copy(imports, identifier, stat):
     return imports.get(identifier, {}).get('copy') == [stat.st_mtime_ns, stat.st_size]
 
 
-def recognised(results):
-    """What an import did, in one sentence for the user."""
+def recognised(results, places=()):
+    """What an import did, in one sentence for the user. `places` are the lessons that already have the audio given again."""
     count, known = len(results), sum(item['duplicate'] for item in results)
     message = '1 audio riconosciuto nella raccolta.' if count == 1 else f'{count} audio riconosciuti nella raccolta.'
     if known:
         message += (' Era già presente: non è stato copiato di nuovo.' if count == 1 else
                     ' Uno era già presente e non è stato copiato di nuovo.' if known == 1 else
                     f' {known} erano già presenti e non sono stati copiati di nuovo.')
+    if places:
+        message += f' {"È" if known == 1 else "Sono"} in: {", ".join(places)}. Per usare un audio in un’altra lezione, apri quella dov’è ora e spostalo.'
     return message
+
+
+def elsewhere(ws, again):
+    """The lessons that already have an audio given for another one: `again` has (recording, course asked, number asked)."""
+    asked = {identifier: f'{course}-L{lesson:02d}' for identifier, course, lesson in again if course and lesson}
+    found = {item['lecture_id'] for item in (_items(ws) if asked else ()) if item['id'] in asked and item.get('lecture_id') not in {None, asked[item['id']]}}
+    return [f'lezione {int(number)} di {code}' for code, number in (lecture.rsplit('-L', 1) for lecture in sorted(found))]
 
 
 def _picked(ws, source):
@@ -199,8 +207,8 @@ def _picked(ws, source):
         raise ValueError(f'File audio non trovato: {source}. ' + (
             'Controlla che non sia stato spostato o eliminato.' if path.is_absolute() else 'Indica il percorso completo del file.'))
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
-        raise ValueError('Formato audio non supportato')
-    if not local_audio(path): raise ValueError('Scarica il file dal cloud prima di importarlo')
+        raise ValueError(f'Formato audio non supportato: «{path.name}». Convertilo in M4A, MP3 o WAV, poi aggiungi quello.')
+    if not local_audio(path): raise ValueError(f'Scarica il file dal cloud, poi aggiungilo di nuovo: «{path.name}» non è ancora su questo computer.')
     return path
 
 
@@ -266,7 +274,7 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
     from .recording_library import folder, discover, sync, temporary_copy, tidy
     from .utils import file_sha256
     store = CaptureStore(ws)
-    if event_id and not any(e['id'] == event_id for e in store.source_events()): raise ValueError('Lezione non trovata')
+    if event_id and not any(e['id'] == event_id for e in store.source_events()): raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     if course and (course not in codes or lesson is not None and (type(lesson) is not int or not 1 <= lesson <= 999)):
         raise ValueError('Associazione corso/lezione non valida')
@@ -341,7 +349,8 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
     duplicates = sum(item['duplicate'] for item in results)
     notes = [{'message': 'Un file era già presente: è stato riconosciuto senza creare copie o cambiare le associazioni.' if duplicates == 1 else
               f'{duplicates} file già presenti: sono stati riconosciuti senza creare copie o cambiare le associazioni.'}] if duplicates else []
-    return {'status': 'OK', 'imported': results, 'message': recognised(results), 'notices': notes}
+    message = recognised(results, elsewhere(ws, [(item['recording_id'], course, lesson) for item in results if item['duplicate']]))
+    return {'status': 'OK', 'imported': results, 'message': message, 'notices': notes}
 
 
 @locked
@@ -352,11 +361,11 @@ def associate(ws, identifier, *, event_id=None, course=None, lesson=None):
     sync(ws)
     items = _items(ws)
     item = next((i for i in items if i['id'] == identifier), None)
-    if not item: raise ValueError('Audio non trovato nella raccolta')
+    if not item: raise ValueError('Questo audio non è più nella raccolta: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     events = CaptureStore(ws).source_events()
     if event_id:
         event = next((e for e in events if e['id'] == event_id), None)
-        if not event: raise ValueError('Lezione non trovata')
+        if not event: raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
         course, lesson = event.get('courseCode'), event.get('lessonNumber')
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     if course is not None and course not in codes: raise ValueError('Scegli un corso configurato')

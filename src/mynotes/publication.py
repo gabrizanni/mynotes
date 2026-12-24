@@ -6,7 +6,6 @@ import json
 import hashlib
 from io import BytesIO
 from importlib.resources import files
-import os
 import re
 import shutil
 import time
@@ -34,7 +33,7 @@ from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .refusals import no_course
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
-from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, temporary_beside
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, replace_file, temporary_beside
 from .workspace import Workspace
 
 
@@ -250,7 +249,8 @@ class _FormulaParser:
             if self.position >= len(self.source):
                 raise PublicationError("Dangling formula escape")
             char = self.source[self.position]; self.position += 1
-            return [_math_run(_MATH_SPACES.get(char, char))]
+            # As plain math a space disappears: [0,1, 0,2] became [0,1,0,2].
+            return [_math_run(_MATH_SPACES.get(char, char), normal=char in _MATH_SPACES)]
         name = match.group(0); self.position += len(name)
         if name in _GREEK:
             return [_math_run(_GREEK[name])]
@@ -299,8 +299,14 @@ class _FormulaParser:
                 return [delimiter]
             return [fraction]
         if name == "sqrt":
-            rad = _m("rad"); props = _m("radPr"); hide = _m("degHide"); hide.set(qn("m:val"), "1")
-            props.append(hide); rad.append(props); rad.append(_m("deg")); expression = _m("e")
+            rad = _m("rad"); props = _m("radPr"); degree = _m("deg")
+            order = re.match(r"\s*\[([^\[\]]+)\]", self.source[self.position:])
+            if order:  # A cube root is not a square root of "[3]x".
+                self.position += order.end()
+                [degree.append(item) for item in _FormulaParser(order[1]).parse()]
+            else:
+                hide = _m("degHide"); hide.set(qn("m:val"), "1"); props.append(hide)
+            rad.append(props); rad.append(degree); expression = _m("e")
             [expression.append(item) for item in self._argument()]; rad.append(expression)
             return [rad]
         if name in {"sum", "prod"}:
@@ -316,7 +322,7 @@ class _FormulaParser:
                 array.append(expression)
             return [array]
         if name in {"operatorname", "text", "textrm", "textbf", "textit", "texttt", "mbox"}:
-            return [_math_run(self._literal_argument(), normal=True)]
+            return [_math_run(re.sub(r"\\([_%&#$])", r"\1", self._literal_argument()).replace("--", "–"), normal=True)]
         if name == "mathbb":
             items = self._argument()
             for item in items:
@@ -539,7 +545,7 @@ def _inline_math_tokens(line: str) -> list[str]:
         body = line[content:closing].strip()
         numeric = bool(re.match(r"\d", body))
         next_character = line[closing + len(delimiter):closing + len(delimiter) + 1]
-        mathematics = bool(re.search(r"\\(?:[A-Za-z]+|%)|[+*/=<>^_-]", body))
+        mathematics = bool(re.search(r"\\(?:[A-Za-z]+|[%,])|[+*/=<>^_-]|\{,\}", body))  # No price is written 1{,}7 or 16\,777.
         simple = bool(re.fullmatch(r"[\w.,]+|\d[\d\s.,;]*\d", line[content:closing]))
         # Four plain words in a row are a sentence between two dollar signs.
         prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
@@ -593,7 +599,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
         "(?P<math>" + math_pattern + ")"
         r"|\[\[term:(?P<term>.+?)\]\]"
         r"|\*\*(?P<bold>.+?)\*\*"
-        r"|(?<![\w*])\*(?!\*)(?P<italic>.+?)(?<!\*)\*(?![\w*$])"
+        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"  # 0.9 * 0.9 * 0.5 is a product, not italics.
         r"|`(?P<code>[^`]+)`"
     )
     cursor = 0
@@ -879,7 +885,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                     qa_heading_added = True
                 question = document.add_paragraph(style="MyNotes Question")
                 question.paragraph_format.keep_with_next = True
-                question.add_run(str(block["question"]))
+                _append_inline(question, str(block["question"]))
                 _append_text(document, str(block["answer"]), key_terms)
             elif kind == "table":
                 if block.get("label"):
@@ -1808,10 +1814,15 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
     except (OSError, json.JSONDecodeError) as error:
         raise PublicationError("Candidate has no valid render/structure report") from error
     if validation.get('mode') == 'course_update':
-        if lecture_id not in validation.get('requested_lectures', validation.get('lecture_ids', [])):
-            raise PublicationError('Validated Word candidate belongs to a different lecture')
+        # An app names any lesson of the request: the Word to approve can have fewer, when some stopped or are there already.
+        from .workflow import parse_lecture_id
+        if parse_lecture_id(lecture_id)[0] != parse_lecture_id(validation['lecture_ids'][0])[0]:
+            raise PublicationError('Validated Word candidate belongs to a different course')
         from .course_update import publish_course_revision
-        return publish_course_revision(workspace, candidate_path)
+        from .notes_scope import approved
+        done = publish_course_revision(workspace, candidate_path)
+        approved(workspace, validation['lecture_ids'], done)
+        return done
     if validation.get("lecture_id") != lecture_id:
         raise PublicationError("Validated Word candidate belongs to a different lecture")
     if not isinstance(validation.get("target"), str) or Path(validation["target"]).resolve() != target.resolve():
@@ -1859,7 +1870,7 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
                 raise PublicationError("Notes candidate changed during publication; rebuild before publishing")
             if (file_sha256(target) if target.is_file() else None) != current:
                 raise PublicationError("Cumulative Word changed during publication")
-            os.replace(temporary, target)
+            replace_file(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
         transaction["status"] = "PUBLISHED"; transaction["target_hash"] = file_sha256(target); _journal(workspace, transaction)
@@ -1971,7 +1982,7 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
                 shutil.copy2(source, temporary)
                 if file_sha256(temporary) != backup['sha256'] or file_sha256(target) != current:
                     raise PublicationError('WORD_CHANGED: Il Word è cambiato mentre annullavo: chiudilo e riprova. Non ho cambiato nulla.')
-                os.replace(temporary, target)
+                replace_file(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
         else:
@@ -2021,7 +2032,7 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
             shutil.copy2(source, temporary)
             if file_sha256(temporary) != metadata['sha256'] or (file_sha256(target) if target.is_file() else None) != current_hash:
                 raise PublicationError("WORD_CHANGED: Il Word è cambiato mentre lo ripristinavo: chiudilo e riprova. Non ho cambiato nulla.")
-            os.replace(temporary, target)
+            replace_file(temporary, target)
             _restore_publication_state(workspace, target, metadata.get('publication_state'))
         finally:
             temporary.unlink(missing_ok=True)

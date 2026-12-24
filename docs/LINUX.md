@@ -6,8 +6,8 @@ comando: trascrizione locale con whisper.cpp sulla CPU (modello
 LibreOffice di sistema, e Capture come servizio utente systemd che registra le
 lezioni del calendario anche a interfaccia chiusa, con PipeWire (`pw-record`)
 o, in alternativa, `ffmpeg -f pulse`. I dati privati restano in
-`~/.local/share/mynotes`. Non c'è ancora un'app grafica per Linux. La tabella
-qui sotto distingue ciò che è stato provato su una macchina reale da ciò che
+`~/.local/share/mynotes`. L'app in `desktop/` funziona anche su Linux, ma si
+compila dal codice: non c'è ancora un pacchetto da scaricare. La tabella qui sotto distingue ciò che è stato provato su una macchina reale da ciò che
 non lo è ancora.
 
 ## What runs on Linux
@@ -75,9 +75,9 @@ rendering, and writes the `~/.local/bin/mynotes` launcher. It never edits
 shell profiles; add `~/.local/bin` to `PATH` if your distribution does not.
 If LibreOffice is missing it stops with a package-manager hint and rolls back.
 
-## Parity with macOS
+## What was tried
 
-Reference build is macOS v0.4.0, with the rows of
+Measured on the 0.4.0 engine when Linux support was written, with the rows of
 [windows/PARITY.md](../windows/PARITY.md). "Proved" means a command run on one
 Arch Linux x86-64 machine (AMD Ryzen 5 5600H, 6 cores and 12 threads,
 PipeWire 1.6.11, LibreOffice 26.8.2.2, Python 3.12 and 3.13) during this
@@ -86,8 +86,8 @@ was recorded. "Not proved" rows still need a run.
 
 | macOS screen or flow | Shared command or state contract | Linux status |
 | --- | --- | --- |
-| Setup and first launch | `init`, `doctor --json`, `preferences`, private workspace | Proved: the built payload installed with `setup_runtime.py` in 27 s (model pre-seeded, so its download was not exercised there), then `doctor --json` reported `ready: true` for installation, agent, transcription and Word. No graphical setup exists on Linux. |
-| Library and courses | `capture dashboard`, `transcription-queue lessons`, `course` | Partly proved: `course add` created a course with the Linux transcription defaults, and the full test suite passes on Linux. Interactive use is not proved (no Linux app). |
+| Setup and first launch | `init`, `doctor --json`, `preferences`, private workspace | Proved: the built payload installed with `setup_runtime.py` in 27 s (model pre-seeded, so its download was not exercised there), then `doctor --json` reported `ready: true` for installation, agent, transcription and Word. |
+| Library and courses | `capture dashboard`, `transcription-queue lessons`, `course` | Partly proved: `course add` created a course with the Linux transcription defaults, and the full test suite passes on Linux. Interactive use is not proved. |
 | Lesson detail | `transcription-queue lesson-edit` and library actions | Not proved beyond the test suite. |
 | Calendar | `capture import`, `subscribe`, `sync`, `source`, `schedule.json` | Partly proved: `capture import` of a timetable, then the worker recorded the scheduled lesson by itself. A live calendar feed and the five-minute `sync --if-due` are not proved. |
 | Capture | Request, response, runtime, session and audio sidecars | Proved with `pw-record`: `capture start --unassigned --duration-minutes 1` produced an M4A, `capture test`, `capture stop` and `confirm-test` returned `VERIFIED`, and doctor then marked Capture ready; a scheduled lesson was recorded from `recordAt` to `stopAt` (180.1 s, `COMPLETED`). Proved with the FFmpeg fallback: a manual recording saved as `PARTIAL`. The manual, scheduled and FFmpeg recordings each transcribed back to the played sample. `capture enable` started the systemd service and `capture disable` removed it. Not proved: a real suspend and resume, a lost device, ten-minute rotation on real audio and desktop notifications (all covered by tests with a fake recorder). |
@@ -111,5 +111,5 @@ was recorded. "Not proved" rows still need a run.
   all-timed calendar imports are refused, as on a computer without the recorder app.
   Enable Capture first.
 - FluidAudio recovery passes and diarization are not available on Linux.
-- There is no tray icon or Linux desktop app yet; the notification is the only
-  recording indicator while the CLI is closed.
+- The app is built from source ([desktop/README.md](../desktop/README.md)). With the app closed, the
+  notification is the only sign that a recording is running.

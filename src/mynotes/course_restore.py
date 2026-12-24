@@ -127,9 +127,9 @@ class _NoAgent:
         raise pub.PublicationError('Gli appunti salvati di questa lezione non bastano: serve «Genera da capo».')
 
 
-def _names(lectures, one='la lezione', more='le lezioni'):
+def _names(lectures):
     numbers = [str(parse_lecture_id(lecture)[1]) for lecture in lectures]
-    return f'{one} {numbers[0]}' if len(numbers) == 1 else f"{more} {', '.join(numbers[:-1])} e {numbers[-1]}"
+    return f'la lezione {numbers[0]}' if len(numbers) == 1 else f"le lezioni {', '.join(numbers[:-1])} e {numbers[-1]}"
 
 
 def restore_course_word(workspace, code):

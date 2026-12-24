@@ -45,9 +45,26 @@ class SleepMonitor:
         return slept if slept > 5 else 0.
 
 
+WINDOWS = os.name == "nt"
+
+
+def _windows_awake(state: int) -> None:
+    """SetThreadExecutionState (winbase.h): it lasts until the same thread says otherwise, or ends."""
+    call = ctypes.WinDLL("kernel32").SetThreadExecutionState
+    call.argtypes, call.restype = [ctypes.c_uint32], ctypes.c_uint32
+    call(state)
+
+
 @contextmanager
 def prevent_idle_sleep():
     """Only this job's assertion; does not override lid/manual sleep."""
+    if WINDOWS:
+        _windows_awake(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED: the screen may still go off.
+        try:
+            yield
+        finally:
+            _windows_awake(0x80000000)
+        return
     process = None
     if sys.platform == "darwin" and os.path.isfile("/usr/bin/caffeinate"):
         process = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],

@@ -114,6 +114,8 @@ def _blocks(raw, index, formulas):
         raw = {'kind': 'paragraph', 'text': raw}
     if not isinstance(raw, dict):
         return []
+    if raw.get('kind') != 'heading':  # A model sometimes writes the name of a kind where the words go: "paragraph" stood alone in a Word.
+        raw = {key: value for key, value in raw.items() if key == 'kind' or not isinstance(value, str) or value.strip() not in KINDS}
     text = next(filter(None, (_text(raw.get(key)) for key in ('text', 'body', 'heading', 'title'))), '')
     items = _strings(raw.get('items'))
     question, answer = _text(raw.get('question'), terms=False), _text(raw.get('answer'))
@@ -475,7 +477,7 @@ def settle_figures(note, pack, style, source_root):
     return note
 
 
-def page_list(rows, most=6):
+def page_list(rows):
     """Readable slide pages grouped by file, short enough to be read."""
     files = {}
     for row in rows:
@@ -490,6 +492,6 @@ def page_list(rows, most=6):
             if page is not None and start is None:
                 start = page
             last = page
-        shown = ranges[:max(1, most // len(files))]
+        shown = ranges[:max(1, 6 // len(files))]
         parts.append(f'{name} p. ' + ', '.join(shown) + (' e altre' if len(shown) < len(ranges) else ''))
     return '; '.join(parts)

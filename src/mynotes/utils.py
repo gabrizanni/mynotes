@@ -1,25 +1,41 @@
-"""Portable deterministic helpers shared by later MyNotes workflows."""
+"""Small helpers for files, hashes and times, shared by the whole engine."""
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import os
 import re
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 
 def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Return the content hash used to protect future migration artifacts."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         while chunk := handle.read(chunk_size):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+WINDOWS = os.name == "nt"
+BUSY_SECONDS = 2.0
+
+
+def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+    """`os.replace`, also while something reads the target. Windows refuses that instant to another MyNotes process, an
+    antivirus or OneDrive: a moment later it works. A Word that is open stays refused, and that is what is told."""
+    until = time.monotonic() + BUSY_SECONDS
+    while True:
+        try:
+            return os.replace(source, target)
+        except PermissionError:
+            if not WINDOWS or time.monotonic() >= until:
+                raise
+            time.sleep(0.05)
 
 
 def atomic_bytes_write(path: Path, content: bytes) -> None:
@@ -30,7 +46,7 @@ def atomic_bytes_write(path: Path, content: bytes) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
+        replace_file(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
@@ -43,16 +59,7 @@ def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> No
 
 def atomic_write(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    atomic_bytes_write(path, content)
 
 
 def read_bytes(path: Path) -> bytes | None:
@@ -71,7 +78,7 @@ def give_name(temporary: Path, target: Path) -> None:
     except OSError:
         os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY))  # Takes the name only if it is free, even this instant.
         try:
-            os.replace(temporary, target)
+            replace_file(temporary, target)
         except BaseException:
             os.unlink(target)
             raise
@@ -97,10 +104,24 @@ def forget_temporaries(target: Path) -> None:
         pass  # Only untidy: never a reason to stop.
 
 
+SHORT_HASH = 16  # Enough to name a file or a folder: what is inside says, or proves, the whole hash.
+
+
+def checkpoint_folder(job: Path, fingerprint: str) -> Path:
+    """Where a notes job keeps one request. Windows refuses a path over 260 characters, and a job holds hashes inside
+    hashes: a new folder has a short name, one from an earlier version keeps its long one."""
+    earlier = job / "generation-checkpoints" / fingerprint
+    return earlier if earlier.is_dir() else earlier.with_name(fingerprint[:SHORT_HASH])
+
+
+NOT_IN_A_NAME = r'[<>:"/\\|?*\x00-\x1f]'  # Windows and OneDrive refuse these; after a ":" Windows even hides what is written.
+DEVICE = re.compile(r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9])(\..*)?", re.IGNORECASE)  # For Windows no file or folder has these names.
+
+
 def set_aside(path: Path) -> Path:
     """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
     kept = path.with_name(f"{path.name}.damaged-{now_compact_utc()}")
-    os.replace(path, kept)
+    replace_file(path, kept)
     return kept
 
 

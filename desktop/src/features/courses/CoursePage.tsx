@@ -139,7 +139,7 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
         selection={{
           selected,
           onChange: setSelected,
-          rowLabel: (row) => l.selectRow(row.number ?? 0),
+          rowLabel: (row) => (row.number === null ? l.selectNamed(row.title) : l.selectRow(row.number)),
           allLabel: l.selectAll,
         }}
       />

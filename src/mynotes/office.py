@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from .provider_process import run_leashed, run_windows_job
+from .utils import replace_file
 
 
 class OfficeError(RuntimeError):
@@ -18,6 +19,17 @@ class OfficeError(RuntimeError):
 
 class OfficeUnavailable(OfficeError):
     """LibreOffice could not run here: nothing is known about the document."""
+
+
+# Slides come from anyone. The temporary profile runs no macros and follows no picture or text that a
+# document links from a site or from another file: what a source holds itself is all that is drawn.
+CLOSED_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+</oor:items>
+"""
 
 
 def find_soffice(managed: str | None = None) -> str | None:
@@ -34,7 +46,7 @@ def find_soffice(managed: str | None = None) -> str | None:
         return next((str(item) for item in candidates if item and Path(item).is_absolute()
                      and Path(item).suffix.lower() in {".com", ".exe"} and Path(item).is_file()), None)
     bundled = sorted((Path.home() / ".cache" / "codex-runtimes").glob("*/dependencies/bin/override/soffice"))
-    candidates = [override, managed, shutil.which("soffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+    candidates = [override, managed, shutil.which("soffice"), shutil.which("libreoffice"), "/Applications/LibreOffice.app/Contents/MacOS/soffice",
                   *(str(item) for item in bundled)]
     return next((str(Path(item)) for item in candidates if item and Path(item).is_file()), None)
 
@@ -78,7 +90,8 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
     with tempfile.TemporaryDirectory(prefix="mynotes-office-") as temporary:
         root = Path(temporary)
         profile = root / "profile"
-        profile.mkdir()
+        (profile / "user").mkdir(parents=True)
+        (profile / "user" / "registrymodifications.xcu").write_text(CLOSED_PROFILE, encoding="utf-8")
         converted = root / "converted"
         converted.mkdir()
         command = [executable, f"-env:UserInstallation={profile.as_uri()}",
@@ -104,7 +117,7 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
         os.close(descriptor)
         try:
             shutil.copyfile(fresh_pdf, name)
-            os.replace(name, target)
+            replace_file(name, target)
         finally:
             Path(name).unlink(missing_ok=True)
         return target

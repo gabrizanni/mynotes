@@ -18,7 +18,6 @@ import time
 
 from . import batch, notes_outcome, notes_scope, whole_lesson
 from .note_files import missing_course_place
-from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .refusals import said
 from .review_points import summary
@@ -160,7 +159,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         raise WorkflowError('Resume batch belongs to a different course')
     numbers = sorted(set(lesson_numbers or [int(l.rsplit('-L', 1)[1]) for l in saved.get('lectures', [])]))
     if not numbers:
-        raise WorkflowError('Supply --lessons or --resume BATCH_ID')
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     if saved and [f'{code}-L{n:02d}' for n in numbers] != saved['lectures']:
         raise WorkflowError('Resume preserves the original selected lessons; finish it before requesting another range')
     from .lesson_registry import assert_generation_allowed
@@ -239,9 +238,6 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     import uuid
     generation_id = (regenerate if isinstance(regenerate, str) else uuid.uuid4().hex) if regenerate else saved.get('generation_id')
     options = saved.get('request_options', {})
-    from .workflow import resolve_model
-    selected_model = resolve_model(workspace.configuration_store().load(), provider or saved.get('requested_model',{}).get('provider'),
-                                   quality or saved.get('requested_model',{}).get('quality','standard'))
     kwargs = dict(provider=provider or saved.get('requested_model', {}).get('provider'),
                   quality=quality or saved.get('requested_model', {}).get('quality', 'standard'),
                   instructions=instructions if instructions is not None else options.get('instructions', ''),
@@ -425,7 +421,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             before_publish = None
             if plan.get('progressive_protocol') == 2 and plan['requested_model']['quality'] == 'revisione':
                 from .agy_progressive import audit_document
-                before_publish = lambda built: audit_document(workspace, plan, built)
+                before_publish = lambda built: audit_document(plan, built)
             try:
                 result = _local_word(lambda: update_course(workspace, written(), timeout_seconds=900,
                     **({'before_publish':before_publish} if before_publish else {})), emit)

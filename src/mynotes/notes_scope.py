@@ -291,6 +291,15 @@ def job_state(path):
         return {}
 
 
+def approved(workspace, lectures, publication):
+    """The jobs that waited for this yes are done: whoever reads them later is not asked again."""
+    for name in {writer(workspace, lecture) for lecture in lectures} - {None}:
+        path = workspace.runs_dir / '_batches' / name / 'notes-run.json'
+        state = job_state(path)
+        if state.get('status') == 'AWAITING_APPROVAL' and all(finished(workspace, lecture) for lecture in state.get('lectures', [])):
+            batch._save(path, {**state, 'status': 'COMPLETED_WITH_WARNINGS' if state.get('warnings') else 'COMPLETED', 'publication': publication})
+
+
 def finished(workspace, lecture):
     """True when the lesson is in the Word with notes that MyNotes still has."""
     published = published_lessons(workspace)
