@@ -7,7 +7,11 @@ import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
 import { SettingsPage } from "../settings";
+import { OnboardingProvider } from "./controller";
+import { EMPTY_RECORD } from "./model";
 import { playableUrl } from "./platform";
+import { MicrophoneStep } from "./steps/MicrophoneStep";
+import { browserStorage, loadRecord, saveRecord } from "./storage";
 import { TestPlayer, usePlayback } from "./TestPlayer";
 
 vi.mock("./platform", async (original) => ({ ...(await original<object>()), playableUrl: vi.fn(() => Promise.resolve(null)) }));
@@ -46,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  localStorage.clear();
   vi.mocked(playableUrl).mockReset().mockResolvedValue(null);
 });
 
@@ -81,6 +86,31 @@ describe("playing the test", () => {
     await open();
     expect(await screen.findByText("This test can't be played. Make another one.")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe("false");
+  });
+});
+
+describe("the microphone step", () => {
+  it("lets the student go on when the computer cannot play the test", async () => {
+    Sound.answer = () => Promise.reject(new Error("NotSupportedError"));
+    vi.mocked(playableUrl).mockResolvedValue("asset://test.m4a");
+    saveRecord(browserStorage(), { ...EMPTY_RECORD, micTestAt: NOW.getTime() - 3_600_000 });
+    const { app } = mockApp("mic-recorded", { now: NOW });
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="en">
+          <OnboardingProvider step="microphone">
+            <MicrophoneStep />
+          </OnboardingProvider>
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    expect(await screen.findByText("Do you hear yourself clearly?")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    await waitFor(() => expect(Sound.last?.src).toBe("asset://test.m4a"));
+    await userEvent.click(screen.getByRole("button", { name: "Play test" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Skip for now" }));
+    expect(loadRecord(browserStorage()).marks.microphone).toBe("skipped");
   });
 });
 

@@ -94,6 +94,8 @@ export function MicrophoneStep() {
   } else if (phase === "recorded") {
     primary = { label: m.yes, onSelect: () => void confirm(), loading: confirming };
     secondary = [
+      // A computer that cannot play it would keep the student here: nothing is confirmed without listening.
+      ...(playback.failed ? [skipAction] : []),
       { label: m.change, onSelect: () => void openSettings("sound") },
       { label: m.tryAgain, onSelect: () => void start() },
     ];
