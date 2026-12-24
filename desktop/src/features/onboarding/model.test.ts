@@ -66,7 +66,7 @@ const status = (patch: Partial<SetupDetail>): SetupDetail => ({
   bytesDone: 212_000_000,
   bytesTotal: 300_000_000,
   lastDataAt: "2026-11-26T09:41:56Z",
-  error: null,
+  reason: null,
   overallDone: 624_000_000,
   overallTotal: 1_006_000_000,
   components: [],
@@ -280,7 +280,7 @@ describe("setup progress", () => {
   });
 
   it("maps failed, paused, complete and idle", () => {
-    expect(setupView(status({ state: "failed", error: "Download interrupted" }), NOW)).toMatchObject({ phase: "failed", error: "Download interrupted" });
+    expect(setupView(status({ state: "failed", reason: "OFFLINE" }), NOW)).toMatchObject({ phase: "failed", reason: "OFFLINE" });
     expect(setupView(status({ state: "paused" }), NOW).phase).toBe("failed");
     expect(setupView(status({ state: "complete" }), NOW)).toMatchObject({ phase: "complete", percent: 100 });
     expect(setupView(status({ state: "idle" }), NOW).phase).toBe("idle");

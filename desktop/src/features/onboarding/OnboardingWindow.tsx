@@ -10,7 +10,7 @@ import { shallowEqual, useActions, useAppState } from "../../state";
 import { OnboardingProvider, backendProgress, useOnboarding } from "./controller";
 import { draftChecklist, megabytes, mustWait, redirectFor, resumeStep, SEGMENTS, segmentStates, shouldOpenOnboarding, NO_BACKEND, type StepId } from "./model";
 import styles from "./Onboarding.module.css";
-import { SetupStatus } from "./SetupStatus";
+import { SetupStatus, setupStopped } from "./SetupStatus";
 import { StepLayout } from "./StepLayout";
 import { CourseStep, StudiesStep, StyleStep } from "./steps/CourseSteps";
 import { FilesStep } from "./steps/FilesStep";
@@ -72,7 +72,7 @@ function AlmostThere() {
     <StepLayout title={w.title} lede={w.lede} primary={null}>
       {setup.phase === "failed" && (
         <Banner tone="danger" action={{ label: t.onboarding.setup.retry, onSelect: () => void startSetup(provider ?? "claude") }}>
-          {setup.error ? t.onboarding.setup.failedBody(setup.error) : t.onboarding.setup.failedGeneric}
+          {setupStopped(t, setup.reason)}
         </Banner>
       )}
       {setup.phase === "waiting" && <Banner tone="info">{t.onboarding.setup.waitingBody}</Banner>}

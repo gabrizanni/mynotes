@@ -93,13 +93,17 @@ pub enum LocateError {
     UvMissing,
     #[error("MyNotes is not installed yet")]
     NotInstalled,
+    #[error("MyNotes {installed} is installed; this app needs {needed}")]
+    Outdated { installed: String, needed: String },
 }
 
 impl LocateError {
-    /// Stable code for the webview (`NOT_INSTALLED` sends the student to setup).
+    /// Stable code for the webview (`NOT_INSTALLED` sends the student to setup, `ENGINE_OUTDATED`
+    /// to the update page).
     pub fn code(&self) -> &'static str {
         match self {
             Self::NotInstalled => "NOT_INSTALLED",
+            Self::Outdated { .. } => "ENGINE_OUTDATED",
             Self::EnvPathMissing(_) | Self::RepoMissing(_) | Self::UvMissing => "MISCONFIGURED",
         }
     }
@@ -182,6 +186,48 @@ fn installed_candidates(input: &LocateInput<'_>) -> Vec<PathBuf> {
             })
             .collect(),
     }
+}
+
+/// The first MyNotes with `mynotes serve`: an older one can only stop with an error.
+pub const OLDEST_ENGINE: &str = "0.5.0";
+static BUNDLED_ENGINE: OnceLock<String> = OnceLock::new();
+
+/// The version of MyNotes this app carries; told once at start by `lib.rs`, before any lookup.
+pub fn set_bundled_engine(version: String) {
+    let _ = BUNDLED_ENGINE.set(version);
+}
+
+/// `1.2.3` as numbers; a suffix (`rc1`, `+local`) is ignored.
+fn numbers(version: &str) -> Vec<u64> {
+    version
+        .split('.')
+        .map(|part| part.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))
+        .collect()
+}
+
+/// The newest of what the app carries and [`OLDEST_ENGINE`], when `installed` comes before it.
+fn needed_instead(installed: &str, bundled: Option<&str>) -> Option<String> {
+    let needed =
+        bundled.filter(|version| numbers(version) > numbers(OLDEST_ENGINE)).unwrap_or(OLDEST_ENGINE).to_owned();
+    (numbers(installed) < numbers(&needed)).then_some(needed)
+}
+
+/// The version of the `mynotes` package installed next to `python`, from its `dist-info` folder.
+fn installed_engine(python: &Path) -> Option<String> {
+    let folder = python.parent()?;
+    let unix = std::fs::read_dir(folder.parent()?.join("lib"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("site-packages"));
+    unix.chain([folder.join("Lib").join("site-packages")])
+        .filter_map(|packages| std::fs::read_dir(packages).ok())
+        .flatten()
+        .flatten()
+        .find_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            name.strip_prefix("mynotes-")?.strip_suffix(".dist-info").map(str::to_owned)
+        })
 }
 
 /// First executable called `name` in a `PATH` value (`name.exe` too on Windows).
@@ -287,17 +333,27 @@ pub fn locate_from_environment(path: Option<&OsStr>) -> Result<PythonCommand, Lo
     let home = non_empty_env(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
     let exe_dir = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
     let exists = |candidate: &Path| candidate.exists();
-    locate_python(&LocateInput {
+    let (env_python, dev_repo) = (non_empty_env(PYTHON_ENV), non_empty_env(REPO_ENV));
+    let chosen = env_python.is_some() || dev_repo.is_some();
+    let command = locate_python(&LocateInput {
         platform: Platform::current(),
-        env_python: non_empty_env(PYTHON_ENV),
-        dev_repo: non_empty_env(REPO_ENV),
+        env_python,
+        dev_repo,
         uv: path.and_then(|value| find_on_path("uv", value)),
         home,
         mynotes_home: non_empty_env("MYNOTES_HOME"),
         exe_dir,
         local_app_data: non_empty_env("LOCALAPPDATA"),
         exists: &exists,
-    })
+    })?;
+    if let (false, PythonCommand::Interpreter(python)) = (chosen, &command) {
+        if let Some(installed) = installed_engine(python) {
+            if let Some(needed) = needed_instead(&installed, BUNDLED_ENGINE.get().map(String::as_str)) {
+                return Err(LocateError::Outdated { installed, needed });
+            }
+        }
+    }
+    Ok(command)
 }
 
 static BACKEND_PATH: OnceLock<Option<OsString>> = OnceLock::new();
@@ -487,5 +543,34 @@ mod tests {
         // Real shell, real profile: proves the marker survives whatever the profile prints.
         let path = login_shell_path(LOGIN_SHELL_TIMEOUT).expect("the login shell printed a PATH");
         assert!(path.split(':').any(|dir| dir.starts_with('/')), "unexpected PATH: {path}");
+    }
+
+    #[test]
+    fn an_older_engine_is_named_with_what_this_app_needs() {
+        assert_eq!(needed_instead("0.4.1", None), Some("0.5.0".into())); // No `mynotes serve` in it.
+        assert_eq!(needed_instead("0.5.0", None), None);
+        assert_eq!(needed_instead("0.5.0", Some("0.5.2")), Some("0.5.2".into()));
+        assert_eq!(needed_instead("0.10.0", Some("0.9.9")), None); // Numbers, not letters.
+        assert_eq!(needed_instead("0.6.0", Some("0.5.2")), None); // A newer one is never replaced.
+        assert_eq!(needed_instead("0.4.1", Some("0.4.0")), Some("0.5.0".into()));
+        assert_eq!(
+            LocateError::Outdated { installed: "0.4.1".into(), needed: "0.5.0".into() }.code(),
+            "ENGINE_OUTDATED"
+        );
+    }
+
+    #[test]
+    fn the_installed_version_is_read_beside_its_python() {
+        let root = std::env::temp_dir().join(format!("mynotes-desktop-engine-{}", std::process::id()));
+        for (python, packages) in [
+            ("venv/bin/python", "venv/lib/python3.12/site-packages"),
+            ("runtime/python.exe", "runtime/Lib/site-packages"),
+        ] {
+            std::fs::create_dir_all(root.join(packages).join("mynotes_other-9.0.dist-info")).unwrap();
+            assert_eq!(installed_engine(&root.join(python)), None);
+            std::fs::create_dir_all(root.join(packages).join("mynotes-0.4.1.dist-info")).unwrap();
+            assert_eq!(installed_engine(&root.join(python)).as_deref(), Some("0.4.1"));
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

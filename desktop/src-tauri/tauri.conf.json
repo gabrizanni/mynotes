@@ -53,6 +53,9 @@
       "../src/assets/fonts/figtree/OFL.txt": "licenses/fonts/figtree-OFL.txt",
       "../src/assets/fonts/jetbrains-mono/OFL.txt": "licenses/fonts/jetbrains-mono-OFL.txt"
     },
+    "macOS": {
+      "minimumSystemVersion": "14.0"
+    },
     "linux": {
       "deb": {
         "section": "education"

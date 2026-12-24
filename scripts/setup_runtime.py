@@ -2,8 +2,9 @@
 """Resumable, verified setup, runnable with only a private stdlib Python."""
 from __future__ import annotations
 
-import fcntl
 import argparse
+import errno
+import fcntl
 import hashlib
 import http.client
 import json
@@ -393,16 +394,47 @@ def linux_word_renderer(executable: Path, manifest: dict, environment: dict) -> 
     return soffice
 
 
+# What capture_install_guard.py answers when a recording must not be stopped.
+RECORDER_BUSY = 75
+
+
+def failure_code(error: BaseException) -> str:
+    """Why setup stopped, for the app to say in the student's language. The text is for the log."""
+    text = str(error)
+    if getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or "free disk space" in text:
+        return "DISK_FULL"
+    if isinstance(error, PermissionError):
+        return "NO_PERMISSION"
+    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError)) or "Download interrupted" in text:
+        return "OFFLINE"
+    if "integrity check failed" in text or "checksum failed" in text:
+        return "DAMAGED"
+    if isinstance(error, KeyboardInterrupt) or "Setup interrupted" in text:
+        return "INTERRUPTED"
+    return "OTHER"
+
+
+def saved_setup(home: Path) -> dict:
+    try:
+        saved = json.loads((home / "setup.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release-root", type=Path, required=True)
-    parser.add_argument("--provider", choices=("codex", "agy", "claude"), required=True)
+    parser.add_argument("--provider", choices=("codex", "agy", "claude"), help="omit it to update: the saved choices and the workspace stay as they are")
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--progress-file", type=Path)
     options = parser.parse_args(argv)
     root = options.release_root.resolve()
     home = Path(os.environ.get("MYNOTES_HOME", str(default_home()))).expanduser()
-    workspace = (options.workspace or home / "workspace").expanduser().resolve()
+    saved = saved_setup(home)
+    # Without a new choice the student's own folder stays: the default would leave the courses behind.
+    workspace = Path(options.workspace or saved.get("workspace") or home / "workspace").expanduser().resolve()
+    provider = options.provider or saved.get("provider")
     progress = options.progress_file or home / "setup-progress.json"
     app_home = Path(os.environ.get("MYNOTES_APP_HOME", str(home / "app")))
     previous_current = os.readlink(app_home / "current") if (app_home / "current").is_symlink() else None
@@ -414,13 +446,17 @@ def main(argv: list[str] | None = None) -> int:
     launcher = Path(os.environ.get("MYNOTES_PREFIX", str(Path.home() / ".local"))) / "bin/mynotes"
     previous_launcher = launcher.read_bytes() if launcher.is_file() else None
     def emit(stage: str, message: str, completed: int = 0, total: int = 1, **extra):
-        payload = {"stage": stage, "message": message, "completed": completed, "total": total, "provider": options.provider, "workspace": str(workspace), **extra}
+        payload = {"stage": stage, "message": message, "completed": completed, "total": total, "provider": provider, "workspace": str(workspace), **extra}
         atomic_json(progress, payload)
         print(json.dumps(payload), flush=True)
     try:
         # Lease wraps components and configuration, not just the wheel switch.
         if os.environ.get("MYNOTES_INSTALL_CAPTURE_GUARD") != "1":
-            return subprocess.run([sys.executable, str(root / "scripts/capture_install_guard.py"), sys.executable, str(Path(__file__).resolve()), *(sys.argv[1:] if argv is None else argv)]).returncode
+            guarded = subprocess.run([sys.executable, str(root / "scripts/capture_install_guard.py"), sys.executable, str(Path(__file__).resolve()), *(sys.argv[1:] if argv is None else argv)]).returncode
+            if guarded == RECORDER_BUSY:
+                emit("failed", "Setup paused; retry after resolving the problem.", error="A lesson is being recorded or saved.", code="RECORDING")
+                return 2
+            return guarded
         previous_handlers = {signum: signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)}
         def interrupted(_signum, _frame):
             raise SetupError("Setup interrupted; retry to resume downloads and configuration.")
@@ -482,10 +518,11 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(fluid, str) and Path(fluid).is_file():
             tools['fluidaudio'] = fluid
         atomic_json(home / "tools.json", tools)
-        emit("workspace", "Preparing your private workspace")
-        prepared = subprocess.run([str(executable), "-c", "from mynotes.onboarding import prepare_setup_preferences; from mynotes.workspace import Workspace; import json,sys; print(json.dumps(prepare_setup_preferences(Workspace.from_value(sys.argv[1]), sys.argv[2])))", str(workspace), options.provider], env=environment, check=True, capture_output=True, text=True)
-        if isinstance(prepared.stdout, str) and prepared.stdout.strip():
-            preferences_receipt = json.loads(prepared.stdout)
+        if options.provider or options.workspace or not saved:  # An update has nothing to prepare in the student's folder.
+            emit("workspace", "Preparing your private workspace")
+            prepared = subprocess.run([str(executable), "-c", "from mynotes.onboarding import prepare_setup_preferences; from mynotes.workspace import Workspace; import json,sys; print(json.dumps(prepare_setup_preferences(Workspace.from_value(sys.argv[1]), sys.argv[2])))", str(workspace), options.provider or ""], env=environment, check=True, capture_output=True, text=True)
+            if isinstance(prepared.stdout, str) and prepared.stdout.strip():
+                preferences_receipt = json.loads(prepared.stdout)
         emit("verification", "Testing local transcription and Word rendering. No AI provider call.")
         if linux:
             sample = safe_relative(root, manifest.get("speech_sample", "samples/jfk.wav"))
@@ -498,7 +535,7 @@ def main(argv: list[str] | None = None) -> int:
         user_home.mkdir(parents=True, exist_ok=True)
         if not linux:
             ensure_shell_path(user_home, Path(os.environ.get("MYNOTES_PREFIX", str(Path.home() / ".local"))))
-        atomic_json(home / "setup.json", {"schema_version": 1, "workspace": str(workspace), "provider": options.provider, "version": version})
+        atomic_json(home / "setup.json", {"schema_version": 1, "workspace": str(workspace), "provider": provider, "version": version})
         emit("ready", "Components installed. Recheck your agent and open the chat.", 1, 1)
         return 0
     except (OSError, ValueError, KeyError, SetupError, subprocess.CalledProcessError, urllib.error.URLError, http.client.HTTPException, KeyboardInterrupt) as error:
@@ -530,7 +567,7 @@ def main(argv: list[str] | None = None) -> int:
                     launcher.unlink(missing_ok=True)
                 else:
                     launcher.write_bytes(previous_launcher)
-        emit("failed", "Setup paused; retry after resolving the problem.", error=str(error) or "Setup interrupted; retry to resume.", preferences_recovery=preferences_recovery)
+        emit("failed", "Setup paused; retry after resolving the problem.", error=str(error) or "Setup interrupted; retry to resume.", code=failure_code(error), preferences_recovery=preferences_recovery)
         return 2
     finally:
         for signum, handler in previous_handlers.items():

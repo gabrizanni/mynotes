@@ -78,6 +78,10 @@ def systemd_unit() -> Path:
     return root / "systemd/user" / SYSTEMD_UNIT
 
 
+# Not a failure: the recorder is working. setup_runtime.py tells the student to wait for the lesson to end.
+BUSY = 75
+
+
 def main() -> int:
     home = Path(os.environ.get("MYNOTES_CAPTURE_HOME", str(default_capture_home())))
     home.mkdir(parents=True, exist_ok=True)
@@ -95,7 +99,7 @@ def main() -> int:
             fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print("Capture is recording or exporting. Retry the installation after audio is saved.", file=sys.stderr)
-            return 2
+            return BUSY
         domain = f"gui/{os.getuid()}"
         if workspace is not None:
             runtime_path = workspace / "state/capture/runtime.json"
@@ -105,12 +109,12 @@ def main() -> int:
                     os.kill(runtime["pid"], 0)
                 except PermissionError:
                     print("Capture recording state cannot be checked. Retry after confirming recording/export has stopped.", file=sys.stderr)
-                    return 2
+                    return BUSY
                 except OSError:
                     pass
                 else:
                     print("Capture is busy. Retry after the recording/export completes.", file=sys.stderr)
-                    return 2
+                    return BUSY
         environment = dict(os.environ, MYNOTES_INSTALL_CAPTURE_GUARD="1")
         child = None
         stop_attempted = False

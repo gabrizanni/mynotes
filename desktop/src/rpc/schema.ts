@@ -345,7 +345,14 @@ export const setupStatusSchema = z.looseObject({
   bytesDone: optNum,
   bytesTotal: optNum,
   lastDataAt: optStr,
+  /** For the log: the screen says `reason` in the student's words. */
   error: optStr,
+  /** Why it is `idle` or `failed`: a refusal of `setup_run` or a code of `setup_runtime.py`. */
+  reason: optStr,
+  /** An update (`ENGINE_OUTDATED`): MyNotes on this computer, and the version this app needs. */
+  installed: optStr,
+  needed: optStr,
+  platform: optStr,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -936,7 +943,7 @@ export const methods = {
   // setup (desktop installer), doctor, providers, configuration
   "setup.status": { params: none, result: setupStatusSchema },
   /** The shell's `setup_run` (src/rpc/setup.ts): answers the first status, then `setup://progress`. */
-  "setup.run": { params: z.object({ provider: providerIdSchema, workspace: str.min(1).optional() }), result: setupStatusSchema },
+  "setup.run": { params: z.object({ provider: providerIdSchema.optional(), workspace: str.min(1).optional() }), result: setupStatusSchema },
   "doctor.get": { params: z.object({ provider: providerIdSchema.optional(), refresh: z.boolean().optional() }).optional(), result: cli(doctorSchema) },
   "provider.status": { params: z.object({ provider: str }), result: cli(providerStatusSchema) },
   "provider.login": { params: z.object({ provider: providerIdSchema }), result: jobRefSchema },

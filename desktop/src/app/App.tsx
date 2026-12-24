@@ -8,6 +8,7 @@ import { storeLang } from "../i18n/lang";
 import { StoreProvider, useAppState, type AppStore } from "../state";
 import { BackendFailure } from "./BackendFailure";
 import { shownFailure } from "./backendFailureModel";
+import { EngineUpdate } from "./EngineUpdate";
 import { Shell } from "./Shell";
 import { useBackendStatus } from "./useBackendStatus";
 import { WorkspaceTrouble } from "./WorkspaceTrouble";
@@ -39,7 +40,7 @@ function Themed() {
   // A supervisor that gave up (crash loop, protocol mismatch) replaces every page: no call works.
   const failure = shownFailure(backendStatus);
   const page = failure ? (
-    <BackendFailure status={failure} />
+    failure.code === "ENGINE_OUTDATED" ? <EngineUpdate /> : <BackendFailure status={failure} />
   ) : gallery ? (
     <GalleryPage />
   ) : route.name === "welcome" ? (

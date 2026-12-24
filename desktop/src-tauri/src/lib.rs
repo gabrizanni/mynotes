@@ -104,6 +104,9 @@ pub fn run() {
 
     let app = builder
         .setup(move |app| {
+            if let Some(version) = installer::bundled_engine(app.path().resource_dir().ok().as_deref()) {
+                backend::locate::set_bundled_engine(version);
+            }
             let roots = Arc::new(paths::AllowedRoots::from_environment());
             let sink = Arc::new(events::TauriSink::new(app.handle().clone(), Arc::clone(&roots)));
             // Tauri's runtime, captured here: restarts come from sync commands on the main thread

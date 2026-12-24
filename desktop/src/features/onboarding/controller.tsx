@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useNow } from "../../app/useNow";
 import { useT } from "../../i18n";
 import { setupDetailSchema, type Config, type RpcClient } from "../../rpc";
+import { refusalReason } from "../../rpc/setup";
 import { courseNamed, courseRevision, saveCourse } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "../../state";
 import { chosenModel } from "../../state/slices/settings";
@@ -61,7 +62,8 @@ export interface OnboardingController {
   pending: readonly SaveOp[];
   queue: QueueState;
   retryQueue: () => void;
-  startSetup: (provider: Provider) => Promise<boolean>;
+  /** Null once it started, else the code of the refusal (`onboarding.setup.reasons`). */
+  startSetup: (provider: Provider) => Promise<string | null>;
   goTo: (step: StepId) => void;
   back: () => void;
   complete: (step: StepId, change?: (record: OnboardingRecord) => OnboardingRecord) => void;
@@ -97,7 +99,7 @@ function toDetail(raw: unknown): SetupDetail | null {
     bytesDone: value.bytesDone ?? null,
     bytesTotal: value.bytesTotal ?? null,
     lastDataAt: value.lastDataAt ?? null,
-    error: value.error ?? null,
+    reason: value.reason ?? null,
     overallDone: value.overallDone ?? null,
     overallTotal: value.overallTotal ?? null,
     components: (value.components ?? []).map((component) => ({
@@ -307,9 +309,9 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
       try {
         await prepareAssistant(rpc, provider);
         setPollKey((key) => key + 1);
-        return true;
-      } catch {
-        return false;
+        return null;
+      } catch (error) {
+        return refusalReason(error);
       }
     },
     [rpc],

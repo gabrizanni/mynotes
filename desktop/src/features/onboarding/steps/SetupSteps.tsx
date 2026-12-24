@@ -73,10 +73,10 @@ export function AssistantStep() {
     const needsStart = setup.phase === "idle" || setup.phase === "failed" || !settled;
     if (needsStart) {
       setBusy(true);
-      const started = await startSetup(provider);
+      const refused = await startSetup(provider);
       setBusy(false);
-      if (!started) {
-        setError(a.startFailed);
+      if (refused !== null) {
+        setError(t.onboarding.setup.reasons[refused] ?? a.startFailed);
         return;
       }
     }
