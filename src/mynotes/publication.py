@@ -1808,10 +1808,15 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
     except (OSError, json.JSONDecodeError) as error:
         raise PublicationError("Candidate has no valid render/structure report") from error
     if validation.get('mode') == 'course_update':
-        if lecture_id not in validation.get('requested_lectures', validation.get('lecture_ids', [])):
-            raise PublicationError('Validated Word candidate belongs to a different lecture')
+        # An app names any lesson of the request: the Word to approve can have fewer, when some stopped or are there already.
+        from .workflow import parse_lecture_id
+        if parse_lecture_id(lecture_id)[0] != parse_lecture_id(validation['lecture_ids'][0])[0]:
+            raise PublicationError('Validated Word candidate belongs to a different course')
         from .course_update import publish_course_revision
-        return publish_course_revision(workspace, candidate_path)
+        from .notes_scope import approved
+        done = publish_course_revision(workspace, candidate_path)
+        approved(workspace, validation['lecture_ids'], done)
+        return done
     if validation.get("lecture_id") != lecture_id:
         raise PublicationError("Validated Word candidate belongs to a different lecture")
     if not isinstance(validation.get("target"), str) or Path(validation["target"]).resolve() != target.resolve():
