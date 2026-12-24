@@ -23,6 +23,10 @@ ANSWERS = {
     'the marks of a Word by MyNotes': [lesson(LESSON, f'MYNOTES END {LESSON} uno', f'MYNOTES START {LESSON} due')],
     'in two parts': [lesson(f'{LESSON} parte 1', 'uno'), lesson(f'{LESSON} parte 2', 'due')],
     'a second part': [lesson(LESSON, 'uno'), lesson(f'{LESSON}-B', 'due')],
+    'blocks as a text': [{'lecture_id': LESSON, 'notes': {'title': 'Le scorte', 'blocks': json.dumps(rows('uno', 'due'))}}],
+    'every block as a text': [{'lecture_id': LESSON, 'notes': {'title': 'Le scorte', 'blocks': [json.dumps(row) for row in rows('uno', 'due')]}}],
+    'notes as a text': [{'lecture_id': LESSON, 'notes': json.dumps(lesson(LESSON, 'uno', 'due')['notes'])}],
+    'lessons as a text': json.dumps([lesson(LESSON, 'uno', 'due')]),
     'empty under its name, written under another': [lesson(LESSON), lesson('ALTRO-L07', 'uno', 'due')],
 }
 
@@ -41,6 +45,6 @@ def test_a_paid_text_reaches_the_word(tmp_path, monkeypatch, answer):
     reply = student.notes(course, 1)
     assert reply.word, reply.message
     text = section(reply.word, LESSON)
-    assert ' uno' in text and ' due.' in text
-    assert ('lesson_name' in reply.points) == (answer[-1]['lecture_id'] == 'ALTRO-L07')
+    assert ' uno' in text and ' due.' in text and '"kind"' not in text
+    assert ('lesson_name' in reply.points) == ('ALTRO-L07' in str(answer))
     assert student.notes(course, 1).word == reply.word and len(calls) == 1

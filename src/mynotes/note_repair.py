@@ -7,6 +7,7 @@ and figure ledgers stay in the saved notes. Nothing is invented.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 
@@ -55,6 +56,18 @@ def _list(value):
 def _many(value):
     """The entries of a field that should be a list."""
     return value if isinstance(value, list) else [value] if value else []
+
+
+def _opened(value):
+    """A part of the answer written as JSON inside a text, as models do with nested fields: the student never reads the braces."""
+    if isinstance(value, str) and value.lstrip()[:1] in ('{', '['):
+        try:
+            inside = json.loads(value)
+        except ValueError:
+            return value
+        if isinstance(inside, dict) or any(isinstance(row, dict) for row in inside):
+            return inside
+    return value
 
 
 def _words(value):
@@ -290,6 +303,7 @@ def _ledger(rows, index, allowed, field, default):
 
 def _rows_of(lessons):
     """The lesson entries, also when an answer lists them by name."""
+    lessons = _opened(lessons)
     if isinstance(lessons, dict) and not {'lecture_id', 'notes', 'blocks'} & set(lessons):
         return [{'lecture_id': name, 'notes': note} for name, note in lessons.items()]
     return _many(lessons)
@@ -314,10 +328,14 @@ def _returned(source, lectures):
     """The returned parts of each requested lesson, and the points about their names."""
     parts = []
     for row in _rows_of(source.get('lessons')):
+        row = _opened(row)
         row = row if isinstance(row, dict) else {'blocks': row}
-        inner = row.get('notes') if isinstance(row.get('notes'), dict) else {'blocks': row.get('notes')} if row.get('notes') else {}
+        inner = _opened(row.get('notes'))
+        inner = inner if isinstance(inner, dict) else {'blocks': inner} if inner else {}
         beside = {key: [value, inner[key]] if key in inner else value for key, value in row.items() if key not in {'lecture_id', 'notes'}}
-        parts.append((_requested(str(row.get('lecture_id') or '').upper(), lectures), {**inner, **beside}))
+        part = {**inner, **beside}
+        part['blocks'] = [_opened(block) for block in _many(_opened(part.get('blocks')))]
+        parts.append((_requested(str(row.get('lecture_id') or '').upper(), lectures), part))
     result = {lecture: ([part for name, part in parts if name == lecture], None) for lecture in lectures}
     others = [(name, part) for name, part in parts if name not in result]
     for lecture in lectures:
