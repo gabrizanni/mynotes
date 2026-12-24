@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+from .batch_recovery import attempt_record
 from .utils import atomic_json_write, file_sha256
 
 CODE = 'lesson_incomplete'
@@ -137,7 +138,7 @@ def bring_back(workspace, lecture):
 def set_out(workspace, root):
     """A job that is resumed works on its own notes, unless the lesson got others in the meantime."""
     for kept in root.glob('*/incomplete/*.json'):
-        path, payload = workspace.runs_dir / kept.stem / 'lecture_notes.candidate.json', json.loads(kept.read_text())
+        path, payload = workspace.runs_dir / kept.stem / 'lecture_notes.candidate.json', attempt_record(kept)
         before = _before(workspace, kept.stem, payload)
-        if before and path.is_file() and _same(json.loads(path.read_text()), json.loads(before.read_text())):
+        if before and path.is_file() and _same(attempt_record(path), json.loads(before.read_text())):
             atomic_json_write(path, payload)
