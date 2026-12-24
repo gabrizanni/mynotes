@@ -41,6 +41,8 @@ export const lesson = {
     course: "Course",
     chooseCourse: "Choose a course",
     numberHint: "This lesson has no number yet. MyNotes needs one to write its notes.",
+    needs: { title: "the title", course: "the course", number: "the number", date: "the date", time: "the start time" },
+    toSave: (missing: readonly string[]) => `Still needed to save: ${missing.join(", ")}.`,
     saved: "Lesson saved.",
     renames: "MyNotes can also rename this lesson's files. The ones you leave off keep their name.",
     renameFrom: (name: string) => `Now ${name}`,

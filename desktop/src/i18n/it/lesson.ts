@@ -43,6 +43,8 @@ export const lesson: Messages["lesson"] = {
     course: "Corso",
     chooseCourse: "Scegli un corso",
     numberHint: "Questa lezione non ha ancora un numero. A MyNotes serve per scrivere gli appunti.",
+    needs: { title: "il titolo", course: "il corso", number: "il numero", date: "la data", time: "l'ora di inizio" },
+    toSave: (missing: readonly string[]) => `Per salvare manca ancora: ${missing.join(", ")}.`,
     saved: "Lezione salvata.",
     renames: "MyNotes può anche rinominare i file di questa lezione. Quelli che lasci spenti tengono il loro nome.",
     renameFrom: (name: string) => `Ora ${name}`,
