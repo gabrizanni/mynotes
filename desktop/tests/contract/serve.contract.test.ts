@@ -680,10 +680,12 @@ describe("mynotes serve contract (protocol 1)", () => {
 
       const result = await app.actions.library.inspectAudio([broken, good, fresh, incoming("gone.wav"), folder, shortcut, text]);
       if (!result.ok) throw new Error("the engine did not answer");
-      expect(result.value.files.map((file) => file.path)).toEqual([good]);
+      // Saved a moment ago: an older engine sends it back, a newer one waits for it.
+      const waited = !result.value.refused.some(({ path }) => path === fresh);
+      expect(result.value.files.map((file) => file.path)).toEqual(waited ? [good, fresh] : [good]);
       expect(result.value.refused.map(({ path, reason }) => [path, audioRefusal(reason)])).toEqual([
         [broken, "damaged"],
-        [fresh, "settling"],
+        ...(waited ? [] : [[fresh, "settling"]]),
         [incoming("gone.wav"), "missing"],
         [folder, "folder"],
         [shortcut, "link"],
@@ -803,6 +805,21 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect((await lesson(`${code}-L08`)).notesBlock).toBeNull();
       expect(tableRow(id)?.notesNeed).toBeNull();
       await expect(plan()).resolves.toMatchObject({ exitCode: 0 });
+    }, 60_000);
+
+    it("library.list: notes this app did not write are seen, and opened where the engine finds them", async () => {
+      const word = plant(bare, "published", bare.workspace, code, `${code}-L05`);
+      const gone = await lesson(`${code}-L05`);
+      const said = app.store.getState().library.library?.lessons?.find((item) => item.id === gone.registryId);
+      if (said?.in_course_word === undefined) {
+        // An engine from before these fields: the app goes by its own jobs, and claims nothing.
+        expect(gone.notes.inWord).toBe(false);
+        return;
+      }
+      expect(gone.notes).toMatchObject({ inWord: true, updatedAt: null, word: { path: null, missing: true }, chip: { status: "COURSE_WORD_MISSING" } });
+      plant(bare, "notebook", word);
+      expect((await lesson(`${code}-L05`)).notes).toMatchObject({ inWord: true, word: { path: word, missing: false }, chip: { status: "COMPLETED" } });
+      expect((await lesson(`${code}-L08`)).notes.inWord).toBe(false);
     }, 60_000);
   });
 
