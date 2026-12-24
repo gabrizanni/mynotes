@@ -41,12 +41,13 @@ def spread(value):
     if not isinstance(value, str):
         return [value]
     result = []
-    for part in re.split(r'[\s,;]+', re.sub(r'\s*(?:-|–|—|\.{2,})\s*', '-', value.strip())):
-        match = re.fullmatch(r'([A-Z]+)(\d+)-\1?(\d+)', part)
-        if match and 0 <= int(match[3]) - int(match[2]) < 5000:
-            result += [f'{match[1]}{number:03d}' for number in range(int(match[2]), int(match[3]) + 1)]
-        elif part:
-            result.append(part)
+    for part in re.split(r'[\s,;]+', re.sub(r'\s*(?:-|–|—|\.{2,})\s*', '-', value.strip().upper())):
+        match = re.fullmatch(r'([A-Z]+)(\d+)-(?:\1)?(\d+)', part)
+        first, last = sorted((int(match[2]), int(match[3]))) if match else (0, 0)
+        if match and last - first < 5000:
+            result += [f'{match[1]}{number:03d}' for number in range(first, last + 1)]
+        else:
+            result += [reference for reference in part.split('-') if reference]  # T012-S018 names two sources.
     return result
 
 

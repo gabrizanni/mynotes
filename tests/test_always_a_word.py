@@ -160,9 +160,9 @@ def test_the_lesson_is_not_written_twice():
 def test_a_lesson_without_text_is_never_delivered(tmp_path):
     ws = prepared(tmp_path)
     def empty(result, request):
-        result['lessons'][1]['notes'].update(summary='', blocks=[{'kind': 'heading', 'text': 'Only a title', 'evidence_ids': []}])
-    result = notes_run.run_notes(ws, 'OPS', [1, 2], provider='codex', provider_adapter=IntegratedWriter(empty))
-    assert result['status'] == 'FAILED' and 'no usable text for OPS-L02' in result['problem']['message']
+        result['lessons'][0]['notes'].update(summary='', blocks=[{'kind': 'heading', 'text': 'Only a title', 'evidence_ids': []}])
+    result = notes_run.run_notes(ws, 'OPS', [1], provider='codex', provider_adapter=IntegratedWriter(empty))
+    assert result['status'] == 'FAILED' and 'no usable text for OPS-L01' in result['problem']['message']
     assert not list(ws.root.rglob('*.docx'))
 
 

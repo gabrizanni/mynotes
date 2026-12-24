@@ -218,6 +218,11 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             state.pop('generation_complete', None)
             state.pop('delivery', None)
             state.pop('candidate_hashes', None)
+            state.pop('unwritten', None)
+
+        def written():
+            """The requested lessons that have notes: the model can leave one out."""
+            return [lecture for lecture in plan['lectures'] if lecture not in state.get('unwritten', {})]
 
         stage_started = time.monotonic()
         stage_wall = time.time()
@@ -247,14 +252,14 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 if not observed.joinpath('committed.json').exists() and review_defects is None:
                     raise WorkflowError('NEEDS_REVIEW: observed defects have an unfinished review; preserved Word is not a new verified delivery')
                 if observed.joinpath('committed.json').exists():
-                    for lecture in plan['lectures']:_load_candidate(workspace,lecture)
+                    for lecture in written():_load_candidate(workspace,lecture)
                     if review_defects is not None:review_defects=None
             from .publication import word_renderer_hash
             if (state.get('delivery') and state['delivery'].get('renderer_hash') != word_renderer_hash()):
                 # Rebuild Word locally; preserve certified notes and model work.
                 state.pop('delivery', None)
             if state.get('generation_complete') and (root/'reference-review.json').exists():
-                for lecture in plan['lectures']:
+                for lecture in written():
                     _load_candidate(workspace, lecture)
             if (review_defects is None and previous.get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'} and state.get('generation_complete')
                     and state.get('delivery') and _valid_files(state['delivery'].get('files', []))
@@ -270,7 +275,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             reusable = review_defects is None and bool(state.get('generation_complete'))
             if review_defects is not None:
                 state.pop('delivery', None)
-            for lecture in plan['lectures']:
+            for lecture in written():
                 if not reusable:
                     break
                 path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
@@ -291,9 +296,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     emit(generated['status'], generated.get('problem'))
                     return deepcopy(state)
                 state['generation_complete'] = True
+                state['unwritten'] = generated.get('unwritten', {})
                 state['pending_course_slides'] = generated.get('pending_course_slides', [])
                 state.pop('observed_defects_unresolved',None)
-                state['candidate_hashes'] = {l: _candidate_hash(workspace.runs_dir / l / 'lecture_notes.candidate.json') for l in plan['lectures']}
+                state['candidate_hashes'] = {l: _candidate_hash(workspace.runs_dir / l / 'lecture_notes.candidate.json') for l in written()}
                 # Validation has just looked at the whole answer: older rows are stale.
                 state['warnings'] = boundary_warnings + generated.get('warnings', [])
             emit('BUILDING_WORD')
@@ -312,7 +318,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             if plan.get('progressive_protocol') == 2 and plan['requested_model']['quality'] == 'revisione':
                 from .agy_progressive import audit_document
                 before_publish = lambda built: audit_document(workspace, plan, built)
-            result = _local_word(lambda: update_course(workspace, plan['lectures'], timeout_seconds=900,
+            result = _local_word(lambda: update_course(workspace, written(), timeout_seconds=900,
                 **({'before_publish':before_publish} if before_publish else {})), emit)
             state['publication'] = result
             # The document exists: only what concerns its content is still worth reading.

@@ -15,7 +15,7 @@ from .workflow import _course,_generation_lock
 def build_batch_documents(workspace,batch_id,*,mode='both'):
     from .batch import load_batch_manifest
     if mode not in {'standalone','cumulative','both'}:raise PublicationError('Unknown batch document mode')
-    manifest=load_batch_manifest(workspace,batch_id);lessons=manifest['lectures']
+    manifest=load_batch_manifest(workspace,batch_id);lessons=[l for l in manifest['lectures'] if l not in manifest.get('unwritten',{})]
     root=workspace.runs_dir/'_batches'/batch_id
     with ExitStack() as locks:
         for lesson in lessons:locks.enter_context(_generation_lock(workspace,lesson))
@@ -23,7 +23,7 @@ def build_batch_documents(workspace,batch_id,*,mode='both'):
         rows=[]
         from .batch_recovery import batch_status
         ready=batch_status(workspace,batch_id)
-        if not all(r['content_validated'] for r in ready['lessons']):
+        if not all(r['content_validated'] for r in ready['lessons'] if r.get('lecture_id') not in manifest.get('unwritten',{})):
             raise PublicationError('All batch lessons need validated candidates before a complete delivery can be built')
         for lesson in lessons:
             candidate,pack=_load_candidate(workspace,lesson)

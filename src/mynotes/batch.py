@@ -1399,6 +1399,14 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             proof=record.get('envelope') or {}
                             response=replace(response,notes=tidy(response.notes,{l:list(maps[l].values()) for l in lectures},
                                 interrupted=bool(record.get('error')) or (proof.get('transport') in {'agy_joint_v1','codex_joint_v1'} and proof.get('status','SUCCESS')!='SUCCESS')))
+                            unwritten = response.notes.pop('unwritten', {})
+                            if unwritten:
+                                # The lessons that were written are delivered; the others are named and can be asked again.
+                                lectures = [lecture for lecture in lectures if lecture not in unwritten]
+                                plan['unwritten'] = {**plan.get('unwritten', {}), **unwritten}
+                                warnings += [{'lecture_id': lecture, 'code': 'lesson_not_written',
+                                    'reason': 'Il modello non ha scritto questa lezione. Le altre sono pronte: chiedi di nuovo gli appunti solo per questa.'}
+                                    for lecture in unwritten]
                             from .lesson_organization import settle_pages
                             response=settle_pages(response,runtime,lectures,maps)
                             response=replace(response,notes=project(active,response.notes,access=proof.get('source_access',[]) if active.requested.provider=='agy' or proof.get('transport')=='codex_joint_v1' else None,preview_sheets=proof.get('preview_sheets',[])))

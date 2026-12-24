@@ -20,6 +20,8 @@ Notes
   76 seconds instead of 107; GPT-6.1 Terra Medium wrote 55% more words with 21%
   fewer tokens. One run each: a direction, not a benchmark.
 - Slides that no passage cites stay available for the next lesson.
+- When a request covers several lessons and the model leaves one out, the others are
+  delivered and the missing one is named.
 - Figures opened by Codex 0.179 are recognised.
 - A transcript or audio file named from the current folder is saved with its full
   path. It used to be reported as changed right after being imported.
@@ -59,9 +61,7 @@ Apps
 Not certified: Windows and Linux recording on real computers, and Codex or
 Antigravity confined to the workspace. One real 18,000-word lecture was written
 with Hydrogen, Luna and Terra; other long lectures were only replayed from saved
-answers. Interrupted topic-by-topic jobs of 0.4.1 need a new request. When a request covers two lessons and the answer returns only one, no
-Word is produced: the apps ask for one lesson at a time.
-
+answers. Interrupted topic-by-topic jobs of 0.4.1 need a new request. 
 
 ## 0.4.1 · Separate chat/writing models and Codex lesson recovery
 

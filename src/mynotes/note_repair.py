@@ -125,8 +125,9 @@ def _blocks(raw, index, formulas):
                 'qa' if question else 'paragraph')
     ids, unknown = [], False
     for value in _many(raw.get('evidence_ids')):
-        known = [i for i in (_source(reference, index) for reference in spread(value)) if i]
-        unknown |= not known
+        found = [_source(reference, index) for reference in spread(value)]
+        known = [i for i in found if i]
+        unknown |= not known or not (found[0] and found[-1])  # A range that runs past the sources is a guess.
         ids += [i for i in dict.fromkeys(known) if i not in ids]
     kept = {}
     if isinstance(raw.get('prior_lecture_id'), str) and raw['prior_lecture_id']:
@@ -313,15 +314,15 @@ def _returned(source, lectures):
 
 
 def tidy(notes, sources, *, interrupted=False):
-    """Normalize one joint answer. Raise only when a lesson has no usable text.
+    """Normalize one joint answer. Raise only when no lesson has usable text.
 
-    `sources` maps each requested lesson to the evidence ids it may cite.
+    `sources` maps each requested lesson to the evidence ids it may cite. A lesson
+    the model left out is named in `unwritten`: it never holds back the others.
     """
     lectures = list(sources)
     source = notes if isinstance(notes, dict) and 'lessons' in notes else {'lessons': notes}
     returned = _returned(source, lectures)
-    lessons = []
-    for lecture, identifiers in sources.items():
+    def written(lecture, identifiers):
         index = reference_index(identifiers)
         parts, misnamed = returned[lecture]
         with collecting():
@@ -357,7 +358,8 @@ def tidy(notes, sources, *, interrupted=False):
                         'La risposta non aveva il testo principale: la lezione è stata composta dagli altri campi. Controlla che sia completa.')
             note['blocks'] = _ordered(blocks)
             said = _words([{k: v for k, v in block.items() if k != 'review_comments'} for block in blocks])
-            if len(blocks) <= 2 and not any(block['evidence_ids'] for block in blocks) and sum(len(_tokens(text)) for text in said) < 60:
+            quoted = any(raw.get('evidence_ids') for part in parts for raw in _many(part.get('blocks')) if isinstance(raw, dict))
+            if len(blocks) <= 2 and not quoted and sum(len(_tokens(text)) for text in said) < 60:
                 # A refusal or an apology is not a lesson, and must not replace one.
                 raise NewGenerationNeeded(f'The model wrote no lesson for {lecture}: «{" ".join(said)[:300]}»')
             knowledge, questions = _strings(joined('model_knowledge')), _strings(joined('review_questions'))
@@ -381,7 +383,19 @@ def tidy(notes, sources, *, interrupted=False):
                         visual_decisions=_ledger(joined('visual_decisions'), index, ('include', 'exclude', 'review'), 'decision', 'exclude'),
                         model_knowledge=knowledge, review_questions=questions)
             attach(note)
-        lessons.append({'lecture_id': lecture, 'notes': note})
+        return {'lecture_id': lecture, 'notes': note}
+
+    lessons, unwritten = [], {}
+    for lecture, identifiers in sources.items():
+        try:
+            lessons.append(written(lecture, identifiers))
+        except NewGenerationNeeded as error:
+            unwritten[lecture] = error
+    if not lessons:
+        raise next(iter(unwritten.values()))
+    source = {key: value for key, value in source.items() if key != 'unwritten'}
+    if unwritten:
+        source['unwritten'] = {lecture: str(error) for lecture, error in unwritten.items()}
     return {**source, 'lessons': lessons, 'organization': _organization(source.get('organization'), lectures,
                                                                              reference_index(i for ids in sources.values() for i in ids))}
 

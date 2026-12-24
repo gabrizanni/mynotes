@@ -244,7 +244,8 @@ def test_a_full_answer_and_its_short_form_settle_the_same_pages(workspace):
 
 
 @pytest.mark.parametrize('written,read', [('S003', ['S003']), ('T012-T014', ['T012', 'T013', 'T014']), ('T8..T10', ['T008', 'T009', 'T010']),
-                                          ('S001, T002 – T003', ['S001', 'T002', 'T003']), ('T009-T007', ['T009-T007'])])
+                                          ('S001, T002 – T003', ['S001', 'T002', 'T003']), ('T009-T007', ['T007', 'T008', 'T009']),
+                                          ('t001-t002', ['T001', 'T002']), ('T012-S018', ['T012', 'S018'])])
 def test_written_references(written, read):
     assert spread(written) == read
 
@@ -268,3 +269,46 @@ def test_strict_outputs_have_no_field_to_leave_empty():
         elif isinstance(node, list):
             for value in node: yield from objects(value)
     assert all(node['additionalProperties'] is False and set(node['required']) == set(node['properties']) for node in objects(schema))
+
+
+@pytest.mark.parametrize('missing', ['OPS-L01', 'OPS-L02'])
+@pytest.mark.parametrize('provider', CLIS)
+def test_a_lesson_the_model_left_out_never_holds_back_the_other(workspace, monkeypatch, provider, missing):
+    there = 'OPS-L02' if missing == 'OPS-L01' else 'OPS-L01'
+    answer = {'lessons': [lesson(there, passage(f'{there} explains why queues form.', 'S001'))], 'slides_not_explained': ['S002-S004']}
+    result, _ = deliver(workspace, monkeypatch, provider, answer, [1, 2])
+    assert result['status'] == 'COMPLETED_WITH_WARNINGS'
+    assert [row['lecture_id'] for row in result['warnings'] if row['code'] == 'lesson_not_written'] == [missing]
+    assert [row['lecture_id'] for row in result['delivery']['files'] if row['kind'] == 'standalone'] == [there]
+    text = '\n'.join(p.text for p in Document(result['publication']['output']).paragraphs)
+    assert f'{there} explains why' in text and f'START {missing}' not in text
+    # The missing lesson is one ordinary request away, and the first one stays.
+    monkeypatch.setattr(publication, '_render_and_validate', fake_render)
+    monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
+    alone, _ = deliver(workspace, monkeypatch, provider, {'lessons': [lesson(missing, passage(f'{missing} explains the rest.', 'T001'))],
+                                                          'slides_not_explained': ['S002-S004']}, [int(missing[-1])])
+    text = '\n'.join(p.text for p in Document(alone['publication']['output']).paragraphs)
+    assert f'{there} explains why' in text and f'{missing} explains the rest' in text
+
+
+def test_an_answer_without_any_lesson_asks_for_a_new_generation(workspace):
+    from mynotes.note_repair import tidy
+    from mynotes.workflow import NewGenerationNeeded
+    with pytest.raises(NewGenerationNeeded):
+        tidy({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'x', 'blocks': []}}]}, {'OPS-L01': ['T001'], 'OPS-L02': ['T002']})
+
+
+def test_a_short_lesson_with_wrong_references_is_still_a_lesson(workspace):
+    from mynotes.note_repair import tidy
+    short = {'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'x', 'blocks': [passage('Queues form when demand varies.', 'S900')]}}]}
+    note = tidy(short, {'OPS-L01': ['T001', 'T002', 'S001']})['lessons'][0]['notes']
+    assert note['blocks'][0]['text'] == 'Queues form when demand varies.'
+    assert [row['issue_code'] for row in note['review_issues']] == ['unknown_reference']
+
+
+def test_a_slide_only_announced_stays_open_in_whichever_lesson(workspace):
+    for number in (1, 2):
+        lessons = [lesson('OPS-L01', passage('Queues form.', 'S001', 'T001')), lesson('OPS-L02', passage('Stock protects.', 'S002', 'T002'), turn='T002')]
+        lessons[number - 1]['notes']['blocks'].insert(3, passage('Next time: the third slide.', 'S003', f'T00{number}'))
+        write(workspace, {'lessons': lessons, 'slides_not_explained': ['S003-S004']}, (1, 2))
+        assert pages(candidate(workspace, 'OPS-L02')['slide_ownership']) + pages(candidate(workspace, 'OPS-L01')['slide_ownership']) == [2, 1]

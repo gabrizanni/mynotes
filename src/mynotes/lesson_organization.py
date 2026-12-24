@@ -173,7 +173,8 @@ def settle_pages(response, plan, lectures, mappings):
         explained = cited.get(canonical, {})
         row = returned.get(canonical)
         if row is not None and row['status'] == 'pending':
-            row = {**row, 'owner': present[-1]} if set(explained) <= {row['owner']} else None
+            # Listed as left out and cited by one lesson: that passage only announces it, in any lesson.
+            row = {**row, 'owner': present[-1]} if len(explained) <= 1 else None
         if row is None:
             # The main explanation is where most of the speech about the page is.
             owner = max(explained, key=lambda lecture: len(explained[lecture]), default=present[-1])
