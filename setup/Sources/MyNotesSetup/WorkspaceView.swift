@@ -71,7 +71,7 @@ struct MyNotesWorkspaceView: View {
     private var clock: WorkspaceCalendar { WorkspaceCalendar(timezone: displayTimezoneID) }
     private var collection: [WorkspaceLesson] {
         lessons.filter {
-            ($0.hasContent || $0.registry?.eventIDs.isEmpty == true || ($0.event?.end ?? .distantFuture) < now)
+            ($0.hasContent || $0.inCourseWord || $0.registry?.eventIDs.isEmpty == true || ($0.event?.end ?? .distantFuture) < now)
             && (course == "all" || (course == "none" ? $0.isUnassigned : $0.courseCode == course))
             && (!attentionOnly || $0.needsAttention)
             && (query.isEmpty || ($0.title + " " + ($0.courseCode ?? "") + " " + courseName($0.courseCode)).localizedStandardContains(query))
@@ -271,7 +271,7 @@ struct MyNotesWorkspaceView: View {
     }
     private var today: some View {
         let dayLessons = lessons.filter { lesson in
-            lesson.event.map { clock.clipped(start: $0.start, end: $0.end, on: now) != nil } ?? clock.sameDay(lesson.date, now)
+            lesson.event.map { clock.clipped(start: $0.start, end: $0.end, on: now) != nil } ?? (lesson.heldOn.map { clock.sameDay($0, now) } == true)
         }.sorted { $0.date < $1.date }
         let next = lessons.filter { ($0.event?.end ?? .distantPast) > now && $0.event?.eligibility == "SCHEDULED" }.min { $0.date < $1.date }
         let problems = lessons.filter(\.needsAttention).filter { $0.hasContent || $0.event?.eligibility != "SCHEDULED" }
@@ -457,11 +457,11 @@ struct WorkspaceLessonRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: lesson.inCourseWord ? "doc.text" : lesson.hasContent ? "waveform" : "calendar").foregroundStyle(.secondary).frame(width: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 6) {
-                Text(lesson.registry?.number.map { "Lezione \($0) · \(lesson.title)" } ?? lesson.title).font(.body.weight(.medium)).lineLimit(2)
+                Text(lesson.name).font(.body.weight(.medium)).lineLimit(2)
                 Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(CaptureDates.label(CaptureDates.write(lesson.date), zone: displayTimeZone.identifier)).lineLimit(1)
-                    if lesson.hasContent || lesson.inCourseWord { Text("· " + lesson.progressLabel).lineLimit(1) }
+                    if let held = lesson.heldOn { Text(CaptureDates.label(CaptureDates.write(held), zone: displayTimeZone.identifier)).lineLimit(1) }
+                    if lesson.hasContent || lesson.inCourseWord { Text((lesson.heldOn == nil ? "" : "· ") + lesson.progressLabel).lineLimit(1) }
                 }.font(.caption).foregroundStyle(.secondary)
                 if let event = lesson.event, !lesson.hasContent, !lesson.inCourseWord { Text(snapshot?.eventStatusLabel(event) ?? event.statusLabel).font(.caption).foregroundStyle(lesson.needsAttention ? Color.orange : Color.secondary) }
             }

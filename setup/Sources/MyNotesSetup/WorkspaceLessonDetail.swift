@@ -32,10 +32,10 @@ struct WorkspaceLessonDetail: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(lesson.title).font(.title2.weight(.semibold))
-                        if let number = lesson.registry?.number { Text("Lezione \(number)").font(.headline) }
+                        if let number = lesson.registry?.number, lesson.name != lesson.title { Text("Lezione \(number)").font(.headline) }
                         if lesson.registry != nil { Button("Modifica lezione…") { sheet = .metadata } }
                         Text(courseName).foregroundStyle(.secondary)
-                        Text(CaptureDates.label(CaptureDates.write(lesson.date), zone: displayTimeZone.identifier)).font(.callout).foregroundStyle(.secondary)
+                        if let held = lesson.heldOn { Text(CaptureDates.label(CaptureDates.write(held), zone: displayTimeZone.identifier)).font(.callout).foregroundStyle(.secondary) }
                         if let sourceZone = lesson.event?.timezone, let original = WorkspaceCalendar(timezone: displayTimeZone.identifier).originalTimeLabel(lesson.date, timezone: sourceZone) {
                             Text("Orario originale · " + original).font(.caption).foregroundStyle(.secondary)
                         }
@@ -177,7 +177,7 @@ struct WorkspaceLessonDetail: View {
             switch kind {
             case .notes: NotesGenerateView(notes: notes, capture: model, writer: writer, course: lesson.courseCode, preselected: [lesson.id])
             case .transcript(let path):
-                TranscriptReaderView(capture: model, title: lesson.registry?.number.map { "Lezione \($0) · \(lesson.title)" } ?? lesson.title, path: path,
+                TranscriptReaderView(capture: model, title: lesson.name, path: path,
                                      audio: path == lesson.transcriptPath ? lesson.audio.first { $0.id == lesson.transcriptAudioID && $0.audioAvailable != false } : nil)
             case .metadata: LessonMetadataEditor(model: model, lessonID: lesson.id)
             case .linkAudio: LessonLinkEditor(model: model, lessonID: lesson.id, transcriptMode: false)
@@ -249,7 +249,10 @@ struct WorkspaceLessonDetail: View {
     @ViewBuilder private var audioSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack { Text("Audio").font(.headline); Spacer(); if !lesson.audio.isEmpty { Text("\(lesson.audio.count) \(lesson.audio.count == 1 ? "sorgente" : "sorgenti")").font(.caption).foregroundStyle(.secondary) } }
-            if lesson.audio.isEmpty {
+            if lesson.audio.isEmpty, lesson.inCourseWord {
+                Text("Gli appunti ci sono già: l’audio non serve. Se hai la registrazione, puoi aggiungerla per riascoltarla.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Importa audio…", systemImage: "square.and.arrow.down") { showImporter = true }.controlSize(.small)
+            } else if lesson.audio.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Hai registrato la lezione con un altro dispositivo?").font(.callout).foregroundStyle(.secondary)
                     Button("Importa audio…", systemImage: "square.and.arrow.down") { showImporter = true }.buttonStyle(.borderedProminent)

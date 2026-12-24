@@ -7,7 +7,7 @@ struct NotesLessonChoice: Equatable, Identifiable, Sendable {
     /// Writing it again costs a second generation: the person must know before confirming.
     var inCourseWord = false
     var lecture: String? { number.flatMap { NotesLecture.numbers.contains($0) ? NotesLecture.id(course, $0) : nil } }
-    var name: String { number.map { "Lezione \($0) · \(title)" } ?? title }
+    var name: String { WorkspaceLesson.name(number, title) }
 
     /// The course's lessons with something to write about, in teaching order.
     static func all(_ lessons: [WorkspaceLesson], course: String) -> [NotesLessonChoice] {
