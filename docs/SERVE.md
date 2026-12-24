@@ -142,6 +142,9 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 to do. Show it as it is. When an app has something to offer, it reads
 `error.data.code`, never the words; the technical detail is for the log only.
 Every `-32001` has a code.
+An app in another language says it in its own words, by code: `error.data` also has `names`, the
+files, folders or courses that `message` names in its order, and `lesson`, the number of the lesson,
+when there are any. `tests/test_engine_codes.py` fails when a code has no English words in the app.
 A command prints the same record as one line of JSON on stderr,
 `{"code", "message", "detail"?}`, when its output is not a terminal.
 
@@ -797,7 +800,10 @@ was corrected after the texts were joined: join them again to use the correction
 Two more codes are about the files of the lesson, and the notes are written without them:
 `file_missing` (a folder or file that the course remembers is not there, for example on
 a disk that is away) and `file_unreadable` (damaged, empty, locked by a password, or an
-old `.ppt` without LibreOffice). `same_lecture` (with `same_as`, the other lesson) means that
+old `.ppt` without LibreOffice). These two and `part_left_out` have `names`, the files or
+recordings they are about, and `file_unreadable` has `why`: `damaged`, `closed` (the computer
+does not let MyNotes open it) or `old_format`. With them the app says it in its own language;
+`reason` is in Italian. `same_lecture` (with `same_as`, the other lesson) means that
 two lessons have the same lecture, transcribed twice: the notes can still be asked.
 Show every warning of the plan that has a `reason`, also with a code that is new.
 

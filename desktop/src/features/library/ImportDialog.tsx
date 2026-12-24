@@ -93,7 +93,13 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
       setStep({ kind: "choose" });
       return;
     }
-    setRefused(result.value.refused);
+    // The engine says why in Italian only.
+    setRefused(
+      result.value.refused.map(({ path, reason }) => {
+        const known = audioRefusal(reason);
+        return { path, reason: known ? l.refusals[known] : lang === "it" ? reason : l.refusedOther };
+      }),
+    );
     setStep(result.value.files.length + texts.length > 0 ? { kind: "review", rows: planImport(result.value.files, library), texts } : { kind: "choose" });
   };
 
@@ -299,20 +305,17 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
         <section className={styles.refused} aria-label={l.refusedTitle(refused.length)}>
           <p className={styles.importName}>{l.refusedTitle(refused.length)}</p>
           <ul className={styles.importList} role="list">
-            {refused.map(({ path, reason }) => {
-              const known = audioRefusal(reason);
-              return (
-                <li key={path} className={styles.importRow}>
-                  <span className={styles.importIcon}>
-                    <Icon icon={CircleAlert} size={16} />
-                  </span>
-                  <div className={styles.importText}>
-                    <span className={styles.importName}>{fileName(path) ?? path}</span>
-                    <span className={styles.importReason}>{known ? l.refusals[known] : reason}</span>
-                  </div>
-                </li>
-              );
-            })}
+            {refused.map(({ path, reason }) => (
+              <li key={path} className={styles.importRow}>
+                <span className={styles.importIcon}>
+                  <Icon icon={CircleAlert} size={16} />
+                </span>
+                <div className={styles.importText}>
+                  <span className={styles.importName}>{fileName(path) ?? path}</span>
+                  <span className={styles.importReason}>{reason}</span>
+                </div>
+              </li>
+            ))}
           </ul>
         </section>
       )}

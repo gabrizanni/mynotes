@@ -93,6 +93,7 @@ export const library: Messages["library"] = {
       empty: "È vuoto. Aspetta la fine del download, oppure scegli un'altra copia.",
       silent: "Non contiene audio.",
     },
+    refusedOther: "MyNotes non può usare questo file. Controlla che si senta, poi riprova.",
     goesTo: (name: string) => `Destinazione di ${name}`,
     targetNone: "Senza corso",
     targetLesson: (lesson: string) => `${lesson} (senza audio)`,

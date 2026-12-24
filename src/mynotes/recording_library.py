@@ -447,7 +447,7 @@ def finish(ws, item, manifest_path):
         return {}
     saved = json.loads(Path(manifest_path).read_text())
     if saved.get('status') != 'COMPLETED' or validate_transcript(saved, saved.get('audio_duration_seconds')) or saved.get('segments_sha256') != segments_digest(saved.get('segments')):
-        raise ValueError('Trascrizione non valida: originale conservato')
+        raise ValueError('Questa trascrizione è rovinata e non si può usare: trascrivi di nuovo l’audio. Il file di prima è rimasto al suo posto.')
     private = not options(ws).get('folder')
     if private:
         # Explicit ASR completion verifies once, so later UI reads need only stat.
@@ -477,14 +477,14 @@ def finish(ws, item, manifest_path):
         pending = current.get('pending_destination')
         actual = Path(pending) if not source.exists() and pending else source
         if not actual.is_file() or file_sha256(actual) != digest:
-            raise ValueError('L’originale non corrisponde alla trascrizione')
+            raise ValueError('Questa trascrizione è di un altro audio: trascrivi di nuovo la registrazione. Non ho cambiato nulla.')
         private_text = Path(manifest_path).with_suffix('.txt')
         if not private_text.is_file():
             write_transcript_text(private_text, saved)
         codes = {c['code'] for c in ws.configuration_store().load()['courses']}
         course = current.get('course_code') if current.get('course_code') in codes else 'Dubbi'
         if not re.fullmatch(r'[A-Z0-9]+|Dubbi', course):
-            raise ValueError('Corso non valido')
+            raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
         from .transcript_library import unique
         previous = current.get('export_text')
         name = current.get('transcript_name') or (Path(current['path']).stem + '.txt')
@@ -581,7 +581,7 @@ def set_folder(ws, path):
             destination = backup / 'originals' / item['id'] / original.name
             destination.parent.mkdir(parents=True, mode=0o700)
             shutil.copy2(original, destination)
-            if file_sha256(destination) != digest: raise ValueError('Backup audio non verificato')
+            if file_sha256(destination) != digest: raise ValueError('La copia dell’audio non è riuscita: controlla lo spazio sul disco e riprova. L’originale è al suo posto.')
             sidecar = Path(str(original) + '.capture.json')
             if sidecar.is_file(): shutil.copy2(sidecar, destination.parent / sidecar.name)
             inventory.append({'id': item['id'], 'path': str(original), 'sha256': digest, 'backup': str(destination)})
@@ -753,16 +753,16 @@ def _keep_texts(ws, waiting, done, kept):
 def relink(ws, identifier, path):
     from .transcription_queue import status
     if any(j['recording_id'] == identifier and j['status'] in {'RUNNING', 'QUEUED'} for j in status(ws)['jobs']):
-        raise ValueError('Rimuovi il lavoro dalla coda prima di ricollegare l’audio')
+        raise ValueError('Questa registrazione è in coda per la trascrizione: toglila dalla coda, poi scegli il file.')
     item = records(ws).get(identifier)
     path = Path(path).expanduser().resolve()
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
         raise ValueError('Scegli un file audio supportato')
     if not item or Path(item['path']).exists() or not path.is_file() or not allowed(ws, path):
-        raise ValueError('Scegli l’audio mancante nella raccolta configurata')
+        raise ValueError('Scegli un audio dalla cartella delle registrazioni.')
     manifest = Path(item.get('transcript_json') or ws.runs_dir / '_recordings' / identifier / 'asr/transcript.json')
     if manifest.is_file() and json.loads(manifest.read_text()).get('audio_sha256') != file_sha256(path):
-        raise ValueError('Il file scelto non corrisponde all’originale trascritto')
+        raise ValueError('Questo non è l’audio da cui è nata la trascrizione: scegli il file giusto. Non ho cambiato nulla.')
     item.update(path=str(path), file_identity=[path.stat().st_dev, path.stat().st_ino])
     save(ws, item)
     return {'status': 'OK'}

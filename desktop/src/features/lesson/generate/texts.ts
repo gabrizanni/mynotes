@@ -1,5 +1,6 @@
 /** What each end of a notes run says: the same words in the sheet, on the lesson's page and in the toast. */
 import { localeFor, type Lang, type Messages } from "../../../i18n";
+import { refusalInEnglish } from "../../../i18n/engine.en";
 import { createFormatters } from "../../../i18n/format";
 import { jobLessonNumbers, type Half, type NotCompared, type Outcome, type OutcomeKind, type ReviewPoint, type Rewritten, type StopKind } from "./model";
 
@@ -36,11 +37,15 @@ export function rewrittenWords(t: Messages, lang: Lang, { code, words, was, file
   return files.length > 0 ? `${why} (${files.map((file) => file.name).join(", ")})` : why;
 }
 
-/** One thing to check in the notes, or to know before they start. */
-export function pointWords(t: Messages, lang: Lang, { text, code, lessonNumber, sameAs }: ReviewPoint): string {
-  if (lang !== "it" && code === "same_lecture" && lessonNumber !== null && sameAs !== undefined) return t.lesson.outcome.sameLecture(t.lesson.lessonsLabel([lessonNumber, sameAs].sort((a, b) => a - b)));
-  const points: Readonly<Record<string, string>> = t.lesson.outcome.points;
-  return (lang !== "it" && code && points[code]) || text || t.lesson.outcome.lookCloser;
+/** One thing to check in the notes, or to know before they start. The engine's sentence is Italian: only the app in Italian shows it. */
+export function pointWords(t: Messages, lang: Lang, { text, code, lessonNumber, sameAs, names = [], why }: ReviewPoint): string {
+  if (lang === "it" && text) return text;
+  const o = t.lesson.outcome;
+  if (code === "same_lecture" && lessonNumber !== null && sameAs !== undefined) return o.sameLecture(t.lesson.lessonsLabel([lessonNumber, sameAs].sort((a, b) => a - b)));
+  const named: Readonly<Record<string, (files: string, count: number) => string>> = o.pointsNamed;
+  const about = names.length > 0 ? (named[`${code ?? ""}_${why ?? ""}`] ?? named[code ?? ""]) : undefined;
+  const points: Readonly<Record<string, string>> = o.points;
+  return about?.(names.map(o.quoted).join(", "), names.length) ?? points[code ?? ""] ?? o.lookCloser;
 }
 
 /** One line for each thing to know. With `several` lessons it names them, and those with the same thing share the line. */
@@ -115,7 +120,8 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     }
     if (kind === "partOnly" && outcome.halves) return halvesWords(t, lang, outcome.halves, count);
     const say: (assistant: string) => string = o.stops[kind];
-    return { headline: (kind === "needsReview" && message) || say(assistant), detail: price };
+    const refused = lang === "it" ? null : refusalInEnglish(outcome.refused ?? null);
+    return { headline: refused ?? say(assistant), detail: price };
   }
   switch (kind) {
     case "completed":

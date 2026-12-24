@@ -229,7 +229,7 @@ def test_minor_recap_language_issue_delivers_with_comment_not_model_repair(tmp_p
     assert calls==[1]
     for row in result['delivery']['files']:
         with ZipFile(row['path']) as doc:
-            assert 'riepilogo' in doc.read('word/comments.xml').decode()
+            assert 'The recap looks like English' in doc.read('word/comments.xml').decode()  # The notes are in English.
 
 
 def test_unobserved_figure_is_delivered_as_a_point_to_review(tmp_path,monkeypatch):

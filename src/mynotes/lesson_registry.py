@@ -251,7 +251,7 @@ def project_audio(ws, audio):
         if row['hidden'] or row['not_recorded'] or row.get('cancelled') or row.get('pending_trash'):
             item['can_transcribe'] = False
             item['actions'] = [a for a in item.get('actions', []) if a not in {'enqueue', 'retry', 'restart', 'recover'}]
-            item.setdefault('blocking_reasons', []).append({'code': 'LESSON_STATE', 'message': 'La lezione è rimossa, annullata o non registrata.'})
+            item.setdefault('blocking_reasons', []).append({'code': 'LESSON_STATE', 'message': 'Questa lezione è stata tolta, annullata o segnata come non registrata.'})
     return audio
 
 
@@ -336,7 +336,7 @@ def listing(ws, audio=None, transcripts=None):
 
 def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
     if not allow_renames and any(row.get('pending_renames') for row in rows):
-        raise ValueError('Completa la rinomina dei file prima di modificare la lezione')
+        raise ValueError('I file di questa lezione stanno ancora cambiando nome: aspetta che finisca, poi riprova.')
     from .audio_sources import _idle as idle_audio
     from .capture import CaptureStore
     from .capture_dashboard import _assert_editable
@@ -370,7 +370,7 @@ def _idle(ws, rows, *, allow_renames=False, allow_queued=False):
                 except (OSError, ValueError): continue
                 from .transcription_queue import _alive
                 if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid'), ws):
-                    raise ValueError('Interrompi il lavoro attivo prima di modificare la lezione')
+                    raise ValueError('Questa lezione è in lavorazione: fermala o aspetta che finisca, poi modificala.')
 
 
 def _publish(ws, value):
@@ -463,13 +463,13 @@ def resume_renames(ws, identifier):
         source, target = Path(move['path']), Path(move['target'])
         digest = move['sha256']
         if source.exists() and target.exists() and source.stat().st_ino != target.stat().st_ino:
-            raise ValueError('Il nome destinazione è occupato. Libera il nome e riprendi la rinomina.')
+            raise ValueError('C’è già un file con questo nome: spostalo o cambiagli nome, poi riprova.')
         if not source.exists() and (not target.exists() or file_sha256(target) != digest):
-            raise ValueError('File da rinominare non disponibile')
+            raise ValueError('Un file da rinominare non c’è più: aggiorna la pagina e riprova.')
         if move['kind'] == 'audio':
             item = records(ws).get(move['id'])
             if item is None:
-                raise ValueError('Registrazione non disponibile')
+                raise ValueError('Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.')
             item['pending_destination'] = str(target)
             save_audio(ws, item)
         if source.exists():
@@ -511,11 +511,11 @@ def update_lesson(ws, payload):
                'event_ids': [], 'not_recorded': False, 'hidden': False,
                'revision_required': False, 'manual': True}
     if row is None or row['hidden']:
-        raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
+        raise ValueError('Questa lezione non c’è più: aggiorna la pagina e scegline un’altra.')
     before = deepcopy(row)
     patch = payload.get('patch', {})
     if not isinstance(patch, dict) or set(patch) - {'course', 'number', 'title', 'date', 'end', 'timezone'}:
-        raise ValueError('Campi lezione non validi')
+        raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
     course = patch.get('course', row['course'])
     number = patch.get('number', row['number'])
     codes = {course['code'] for course in ws.configuration_store().load()['courses']}
@@ -579,16 +579,16 @@ def update_lesson(ws, payload):
         return {'status': 'OK', 'token': token, 'new_id': identifier, 'before': before, 'after': row, 'affected': affected,
                 'renames': rename_candidates(ws, row)}
     if payload.get('token') != token:
-        raise ValueError('I collegamenti sono cambiati. Aggiorna l’anteprima.')
+        raise ValueError('Nel frattempo i file sono cambiati: riapri questa finestra e riprova. Non ho cambiato nulla.')
     _revision(ws, before, row)
     selected = payload.get('rename_paths', [])
     candidates = rename_candidates(ws, row)
     if not isinstance(selected, list) or set(selected) - {move['path'] for move in candidates}:
-        raise ValueError('Aggiorna la scelta dei file da rinominare')
+        raise ValueError('Nel frattempo i file sono cambiati: scegli di nuovo quelli da rinominare.')
     from .utils import file_sha256
     row['pending_renames'] = [{**move, 'sha256': file_sha256(Path(move['path']))} for move in candidates if move['path'] in selected]
     if any(Path(move['target']).exists() for move in row['pending_renames']):
-        raise ValueError('Un nome destinazione è già occupato. Modifica la scelta dei file.')
+        raise ValueError('C’è già un file con uno di questi nomi: scegli altri file, oppure cambia nome a quello.')
     if row['pending_renames']:
         from .recording_library import sync
         sync(ws)
@@ -642,10 +642,10 @@ def renumber(ws, changes, *, preview=False, expected=None):
     for change in changes:
         identifier, number = change.get('id'), change.get('number')
         if identifier not in rows or identifier in seen or type(number) is not int or not 1 <= number <= 999:
-            raise ValueError('Lezione o numero non valido (1–999)')
+            raise ValueError('Il numero della lezione deve essere da 1 a 999.')
         row = rows[identifier]
-        if 'before' in change and change['before'] != row['number']: raise ValueError('La numerazione è cambiata: aggiorna l’anteprima')
-        if row['hidden'] or not row['course']: raise ValueError('Ripristina e associa la lezione prima di rinumerarla')
+        if 'before' in change and change['before'] != row['number']: raise ValueError('Nel frattempo i numeri delle lezioni sono cambiati: riapri questa finestra e riprova. Non ho cambiato nulla.')
+        if row['hidden'] or not row['course']: raise ValueError('Per cambiare numero a questa lezione prima ripristinala e scegli il suo corso.')
         seen.add(identifier)
         originals.append(deepcopy(row))
         result.append({'id': identifier, 'before': row['number'], 'after': number})
@@ -660,7 +660,7 @@ def renumber(ws, changes, *, preview=False, expected=None):
     token = _token([originals, result])
     if not preview:
         if expected is not None and expected != token:
-            raise ValueError('I collegamenti sono cambiati. Aggiorna l’anteprima.')
+            raise ValueError('Nel frattempo i file sono cambiati: riapri questa finestra e riprova. Non ho cambiato nulla.')
         for old in originals:
             row = rows[old['id']]
             _revision(ws, old, row)
@@ -673,9 +673,9 @@ def renumber(ws, changes, *, preview=False, expected=None):
 def move_audio(ws, recording, target, *, preview=False, expected=None):
     value = snapshot(ws); rows = value['lessons']
     if target is not None and (target not in rows or rows[target]['hidden'] or rows[target].get('cancelled')):
-        raise ValueError('Lezione di destinazione non disponibile')
+        raise ValueError('La lezione che hai scelto non c’è più: aggiorna la pagina e scegline un’altra.')
     sources = [row for row in rows.values() if recording in row['recording_ids']]
-    if not sources: raise ValueError('Non trovo più questo audio: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
+    if not sources: raise ValueError('Questo audio non è più nella raccolta: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     from .transcript_library import scan
     texts = [t for t in scan(ws) if t.get('recording_id') == recording]
     destination = rows.get(target)
@@ -684,7 +684,7 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
     if preview:
         return {'status': 'OK', 'token': token, 'transcripts': [t['title'] for t in texts]}
     if expected is not None and expected != token:
-        raise ValueError('I collegamenti sono cambiati. Aggiorna l’anteprima.')
+        raise ValueError('Nel frattempo i file sono cambiati: riapri questa finestra e riprova. Non ho cambiato nulla.')
     if destination in sources:
         return {'status': 'OK', 'message': 'L’audio è già collegato a questa lezione.'}
     if destination is None:
@@ -780,7 +780,7 @@ def inventory(ws, row):
 @locked
 def action(ws, payload):
     value = snapshot(ws); rows = value['lessons']; identifier = payload.get('id'); action = payload.get('action')
-    if identifier not in rows: raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
+    if identifier not in rows: raise ValueError('Questa lezione non c’è più: aggiorna la pagina e scegline un’altra.')
     row = rows[identifier]
     if action == 'inventory': return {'status': 'OK', 'files': row.get('pending_trash') or inventory(ws, row)}
     if action == 'cancel-file-trash':
@@ -800,7 +800,7 @@ def action(ws, payload):
             raise ValueError('Scegli una trascrizione di questa lezione')
         from .transcript_library import scan
         if not recording_review and not any(text['id'] == transcript for text in scan(ws)):
-            raise ValueError('Trascrizione non disponibile')
+            raise ValueError('Questa trascrizione non c’è più: aggiorna la pagina e scegline un’altra.')
         if transcript:
             row['preferred_transcript'] = transcript
         row['sources_revision'] = uuid.uuid4().hex
@@ -814,7 +814,7 @@ def action(ws, payload):
         from .transcript_library import scan
         text = next((text for text in scan(ws) if text['id'] == transcript), None)
         if text is None or text.get('recording_id') or target is None or target['hidden'] or transcript not in row['transcript_ids']:
-            raise ValueError('Scegli un TXT indipendente e una lezione disponibile')
+            raise ValueError('Scegli un testo che non è già di un’altra lezione, e la lezione a cui darlo.')
         _idle(ws, [target])
         row['transcript_ids'].remove(transcript)
         target['transcript_ids'] = list(dict.fromkeys(target['transcript_ids'] + [transcript]))
@@ -836,25 +836,25 @@ def action(ws, payload):
     elif action == 'recorded': row['not_recorded'] = False
     elif action == 'delete-file':
         requested = payload.get('path')
-        if row.get('pending_trash'): raise ValueError('Completa prima l’eliminazione in corso')
-        if requested not in inventory(ws, row): raise ValueError('File non disponibile o condiviso: aggiorna la lezione')
+        if row.get('pending_trash'): raise ValueError('C’è un’eliminazione in corso: aspetta che finisca, poi riprova.')
+        if requested not in inventory(ws, row): raise ValueError('Questo file non c’è più, oppure serve anche a un’altra lezione: aggiorna la pagina.')
         row['pending_trash'] = [requested]
         row['pending_trash_mode'] = 'file'
     elif action == 'hide': row['hidden'] = True
     elif action == 'restore':
-        if row.get('pending_trash'): raise ValueError('Completa l’eliminazione dei file prima di ripristinare la voce')
+        if row.get('pending_trash'): raise ValueError('I file di questa lezione si stanno ancora eliminando: aspetta che finisca, poi ripristinala.')
         if row['course'] and row['number'] and any(not other['hidden'] and other['id'] != row['id'] and (other['course'], other['number']) == (row['course'], row['number']) for other in rows.values()):
-            raise ValueError('Il numero della lezione è occupato; libera il numero prima di ripristinare')
+            raise ValueError('Un’altra lezione ha già questo numero: cambia il suo, poi ripristina questa.')
         row['hidden'] = False
     elif action == 'delete':
         files = row.get('pending_trash') or inventory(ws, row)
         expected = payload.get('files')
-        if expected != files: raise ValueError('I file sono cambiati. Riapri il riepilogo prima di eliminare.')
+        if expected != files: raise ValueError('Nel frattempo i file sono cambiati: riapri questa finestra prima di eliminare. Non ho cancellato nulla.')
         if row.get('pending_trash_mode') != 'file':
             row['hidden'] = True
             row['pending_trash_mode'] = 'lesson'
         row['pending_trash'] = files
-    else: raise ValueError('Azione lezione non valida')
+    else: raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
     from .recording_library import sync
     sync(ws)
     _publish(ws, value)
@@ -875,7 +875,7 @@ def profile(ws, code):
 
     settings = ws.configuration_store().load()
     course = next((c for c in settings['courses'] if c['code'] == code), None)
-    if not course: raise ValueError('Questo corso non è più nell’elenco: aggiorna la pagina e sceglilo di nuovo.')
+    if not course: raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
     return {'status': 'OK', 'course': course,
             'notes': preference_snapshot(settings, scope='course', area='notes', course=code)}
 
@@ -901,13 +901,13 @@ def _import_items(ws, items, ready):
                 raise ValueError('Conferma la data con il suo fuso orario')
         if item.get('target'):
             target = value['lessons'].get(item['target'])
-            if not target or target['hidden']: raise ValueError('Lezione di destinazione non disponibile')
+            if not target or target['hidden']: raise ValueError('La lezione che hai scelto non c’è più: aggiorna la pagina e scegline un’altra.')
             _idle(ws, [target])
-        if item.get('event_id') and item['event_id'] not in events: raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
-        if item.get('course') and item['course'] not in codes: raise ValueError('Questo corso non è più nell’elenco: aggiorna la pagina e sceglilo di nuovo.')
+        if item.get('event_id') and item['event_id'] not in events: raise ValueError('Questa lezione non c’è più: aggiorna la pagina e scegline un’altra.')
+        if item.get('course') and item['course'] not in codes: raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
         number = item.get('lesson')
         if number is not None and (not item.get('course') or type(number) is not int or not 1 <= number <= 999):
-            raise ValueError('Numero della lezione non valido')
+            raise ValueError('Il numero della lezione deve essere da 1 a 999.')
     results, again = [], []
     for item in items:
         target = value['lessons'].get(item.get('target'))

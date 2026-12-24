@@ -1215,7 +1215,7 @@ def test_notes_written_in_one_step_can_get_their_other_part(student):
     course = student.course()
     first = student.import_audio(student.audio('Prima parte.wav', 4), course, 2)
     done = student.process(course, 2, audio=student.audio('Seconda parte.wav', 5))
-    assert any(row['code'] == 'part_left_out' for row in done.data['notes']['warnings'])
+    assert [row['names'] for row in done.data['notes']['warnings'] if row['code'] == 'part_left_out'] == [['Prima parte']]
     student.transcribe(first)
     assert join(student, course).data['parts'] == ['Prima parte', 'Seconda parte']
     text = section(student.notes(course, 2).word, f'{course}-L02')
@@ -1281,6 +1281,8 @@ def test_a_file_that_does_not_open_never_keeps_a_lesson_from_being_written(stude
     done = student.notes(course, 3)
     said, = reasons(done, 'file_unreadable')
     assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and name in said and plain(said)
+    # The app in English says it in its own words.
+    assert [(row['names'], row['why']) for row in done.data['warnings'] if row['code'] == 'file_unreadable'] == [([name], 'old_format' if name.endswith('.ppt') else 'damaged')]
 
 
 def test_a_file_that_breaks_after_the_notes_costs_nothing_and_a_good_one_is_used(student):
@@ -1605,6 +1607,7 @@ def test_a_file_that_does_not_open_never_stops_the_notes(student, monkeypatch, s
         warning, = [row for row in done.data['warnings'] if row['code'] == 'file_unreadable']
         assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03') and len(student.writer.requests) == 1
         assert plain(warning['reason']) and '«Lezione 3.txt»' in warning['reason'] and 'cloud' in warning['reason']
+        assert (warning['names'], warning['why']) == (['Lezione 3.txt'], 'closed')
         assert not student.call('notes.plan', course=course, lessons='3').data['rewritten']
     reopen()
     assert student.call('notes.plan', course=course, lessons='3').data['rewritten'][0]['code'] == 'sources_changed'
@@ -1632,6 +1635,7 @@ def test_slides_that_cannot_be_seen_are_said(student, kind):
     assert done.code == 0 and 'TEXTONE' in section(done.word, f'{course}-L03')
     assert plain(warning['reason']) and 'cloud' in warning['reason'] and 'Lezione 8' not in warning['reason']
     assert ('«Lezione 3.pdf»' if 'iCloud' in kind else f'«{folder.name}»') in warning['reason']
+    assert warning['names'] == ['Lezione 3.pdf' if 'iCloud' in kind else folder.name]
 
 
 def test_an_audio_taken_out_of_a_lesson_has_its_own_name(student):
