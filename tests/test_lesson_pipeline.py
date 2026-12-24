@@ -210,6 +210,18 @@ def test_a_transcript_is_imported_like_prepare_and_never_transcribed(ops, monkey
     assert any(source["role"] == "imported_transcript" and source["path"] == str(text) for source in prepared[0])
 
 
+def test_a_file_named_from_the_current_folder_is_saved_in_full(ops, monkeypatch, tmp_path):
+    from mynotes.sourcepack import build_source_pack
+    folder = tmp_path / 'downloads'; folder.mkdir()
+    (folder / 'lesson.txt').write_text('The professor explains the reorder point and the safety stock.', encoding='utf-8')
+    monkeypatch.chdir(folder)
+    build_source_pack(ops, 'OPS-L01', transcript_path=Path('lesson.txt'))
+    monkeypatch.chdir(tmp_path)
+    assert str(folder / 'lesson.txt') in [source['path'] for source in _pack_sources(ops, 'OPS-L01')[0]]
+    from mynotes.batch import _packs
+    assert _packs(ops, ['OPS-L01'])[0]['OPS-L01']
+
+
 def test_an_unusable_transcript_stops_before_notes(ops, monkeypatch, tmp_path, capsys):
     from mynotes.sourcepack import build_source_pack
     calls = fake_steps(monkeypatch, pending_before=[])

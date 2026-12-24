@@ -14,6 +14,15 @@ Notes
 - Personal edits in the course Word stay. The new notes of those lessons are in
   the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
 - Notes in Italian have Italian labels.
+- The model returns only the lesson; MyNotes works out page owners, coverage and
+  figure registers from its citations. On one real 18,000-word lecture Gemini 4
+  Hydrogen Medium wrote the same amount of notes with 42% fewer output tokens, in
+  76 seconds instead of 107; GPT-6.1 Terra Medium wrote 55% more words with 21%
+  fewer tokens. One run each: a direction, not a benchmark.
+- Slides that no passage cites stay available for the next lesson.
+- Figures opened by Codex 0.179 are recognised.
+- A transcript or audio file named from the current folder is saved with its full
+  path. It used to be reported as changed right after being imported.
 - Gemini 4 Hydrogen Medium is the default for Agy, which no longer offers Gemini
   3.8 Flash. A saved model that Agy has dropped stops before any request and asks
   for another one.
@@ -50,7 +59,7 @@ Apps
 Not certified: Windows and Linux recording on real computers, and Codex or
 Antigravity confined to the workspace. One real 18,000-word lecture was written
 with Hydrogen, Luna and Terra; other long lectures were only replayed from saved
-answers. When a request covers two lessons and the answer returns only one, no
+answers. Interrupted topic-by-topic jobs of 0.4.1 need a new request. When a request covers two lessons and the answer returns only one, no
 Word is produced: the apps ask for one lesson at a time.
 
 

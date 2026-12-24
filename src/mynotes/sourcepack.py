@@ -552,6 +552,10 @@ def build_source_pack(workspace: Workspace, lecture_id: str, *, audio=None, tran
     from .workflow import _generation_lock
     lecture_id = lecture_id.upper()
     parse_lecture_id(lecture_id)
+    def given(path):
+        """A file named from the caller's folder: saved relative, it would be looked for in the workspace."""
+        return Path(path).absolute() if path and Path(path).is_file() else path
     with _generation_lock(workspace, lecture_id):
-        return _build_source_pack_locked(workspace, lecture_id, audio=audio, transcript_path=transcript_path,
-            materials=materials, personal_notes=personal_notes, web_snapshots=web_snapshots, engines=engines)
+        return _build_source_pack_locked(workspace, lecture_id, audio=given(audio), transcript_path=given(transcript_path),
+            materials=[given(path) for path in materials], personal_notes=given(personal_notes),
+            web_snapshots=[given(path) for path in web_snapshots], engines=engines)

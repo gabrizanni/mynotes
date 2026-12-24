@@ -195,6 +195,8 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
     from .transcription_queue import library
     if recording_id is not None and (lecture_id is not None or audio is not None):
         raise ASRError("Choose one lecture or one recording ID")
+    if audio is not None:
+        audio = Path(audio).expanduser().absolute()  # The saved path must not depend on the caller's folder.
     if lecture_id is not None:
         lecture_id = lecture_id.upper()
         parse_lecture_id(lecture_id)
