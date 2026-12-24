@@ -92,7 +92,7 @@ def test_failed_transports_preserve_reported_usage(provider,adapter,tmp_path,mon
     monkeypatch.setattr('mynotes.providers.shutil.which',lambda *_args,**_kwargs:'/test/'+provider)
     usage={'input_tokens':7,'output_tokens':3}
     output=json.dumps({'type':'turn.failed','status':'ERROR','subtype':'error_during_execution','is_error':True,'usage':usage})
-    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.subprocess.run',lambda command,**kwargs:subprocess.CompletedProcess(command,1,output,'failure'))
+    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.run_leashed',lambda command,**kwargs:subprocess.CompletedProcess(command,1,output,'failure'))
     root=tmp_path/'private/runs/OPS7-L01'
     with pytest.raises(ProviderError):adapter().generate(request(root,provider))
     saved=json.loads(next((root/'provider-attempts').glob('writing-????????????.json')).read_text())
@@ -107,7 +107,7 @@ def test_large_request_is_rejected_before_any_provider_process(provider,adapter,
     monkeypatch.setattr('mynotes.providers.shutil.which',lambda *_args,**_kwargs:'/test/'+provider)
     monkeypatch.setattr('mynotes.providers.provider_environment',lambda:{'PATH':'/test','AUDIT_ENV':'PUBLIC_ONLY'})
     monkeypatch.setattr('mynotes.provider_limits._positive_sysconf',lambda name:1024 if name=='SC_ARG_MAX' else 4096)
-    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.subprocess.run',lambda *_args,**_kwargs:pytest.fail('local byte guard must reject before subprocess'))
+    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.run_leashed',lambda *_args,**_kwargs:pytest.fail('local byte guard must reject before subprocess'))
     root=tmp_path/'private/runs/OPS7-L01'
     with pytest.raises(ProviderError,match='Local CLI input limit') as error:adapter().generate(request(root,provider))
     assert 'SYNTHETIC_PUBLIC_INPUT' not in str(error.value) and 'PUBLIC_ONLY' not in str(error.value)
@@ -122,7 +122,7 @@ def test_timeout_keeps_partial_reported_usage_without_guessing_return_code(provi
     monkeypatch.setattr('mynotes.providers.shutil.which',lambda *_args,**_kwargs:'/test/'+provider)
     def run(command,**kwargs):
         raise subprocess.TimeoutExpired(command,1,output=b'{"usage":{"input_tokens":4}}\n')
-    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.subprocess.run',run)
+    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.run_leashed',run)
     root=tmp_path/'private/runs/OPS7-L01'
     with pytest.raises(ProviderError):adapter().generate(request(root,provider))
     report=lecture_usage(Workspace.from_value(tmp_path/'private'),'OPS7-L01')
@@ -171,7 +171,7 @@ def test_usage_cli_does_not_initialize_missing_workspace_or_sqlite(tmp_path,caps
 @pytest.mark.parametrize('provider,adapter',[('codex',CodexAdapter),('agy',AgyAdapter),('claude',ClaudeAdapter)])
 def test_missing_launcher_is_recorded_as_local_failure_without_provider_call(provider,adapter,tmp_path,monkeypatch):
     monkeypatch.setattr('mynotes.providers.shutil.which',lambda *_args,**_kwargs:None)
-    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.subprocess.run',lambda *_args,**_kwargs:pytest.fail('missing launcher must not invoke subprocess'))
+    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.run_leashed',lambda *_args,**_kwargs:pytest.fail('missing launcher must not invoke subprocess'))
     root=tmp_path/'private/runs/OPS7-L01'
     with pytest.raises(ProviderError,match='not installed'):adapter().generate(request(root,provider))
     report=lecture_usage(Workspace.from_value(tmp_path/'private'),'OPS7-L01')
@@ -206,7 +206,7 @@ def test_preflight_checks_exact_environment_used_for_the_process(provider,adapte
         assert all(kwargs['env'][key] == value for key, value in environment.items() if (provider, key) != ('agy', 'PATH'))
         if provider == 'agy': assert kwargs['env']['MYNOTES_GENERATION_WORKER'] == '1'
         return subprocess.CompletedProcess(command,1,'','fixture failure')
-    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.subprocess.run',run)
+    monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.run_leashed',run)
     with pytest.raises(ProviderError):adapter().generate(request(tmp_path,provider))
     assert calls==['environment']
 

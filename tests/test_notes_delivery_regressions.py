@@ -122,7 +122,6 @@ def test_joint_portions_reach_two_words_and_resume_without_another_session(tmp_p
     commands = []
     monkeypatch.setenv('MYNOTES_AGY_PARTS', '1')
     monkeypatch.setattr(providers, 'provider_executable', lambda _: sys.executable)
-    monkeypatch.setattr(agy_parts, 'provider_executable', lambda _: sys.executable)
     monkeypatch.setattr(publication, '_render_and_validate', fake_render)
     monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
     def session(command, prompt, accept, **kwargs):

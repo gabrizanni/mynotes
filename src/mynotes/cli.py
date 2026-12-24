@@ -325,6 +325,10 @@ def build_parser() -> argparse.ArgumentParser:
     link.add_argument("--recordings", help="explicit recordings folder if selection is ambiguous")
     link.add_argument("--dry-run", action="store_true", help="inspect without changing configuration")
     link.add_argument("--json", action="store_true", help="return resolved paths and bounded inventory as JSON")
+    restore_word = course_subparsers.add_parser("restore-word", help="put back a course Word that was deleted, from the copies MyNotes keeps")
+    restore_word.add_argument("code", help="configured course code")
+    restore_word.add_argument("--workspace", help="private workspace path")
+    restore_word.add_argument("--json", action="store_true", help="machine-readable output")
     config = subparsers.add_parser("config", help="inspect or restore private configuration")
     config_subparsers = config.add_subparsers(dest="config_command", required=True)
     show = config_subparsers.add_parser("show", help="show current configuration")
@@ -627,6 +631,11 @@ def _course(arguments: argparse.Namespace) -> int:
             publication_mode=arguments.publication_mode)
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
         return 0 if result["status"] != "NEEDS_SELECTION" else 1
+    if arguments.course_command == "restore-word":
+        from .course_restore import restore_course_word
+        result = restore_course_word(Workspace.from_value(arguments.workspace), arguments.code)
+        print(json.dumps(result, ensure_ascii=False, indent=2) if arguments.json else result["message"])
+        return 0 if result["status"] != "NOTHING_TO_RESTORE" else 2
     workspace = _workspace(arguments)
     if arguments.course_command == "add" and arguments.name:
         if arguments.defer_context:
@@ -1369,7 +1378,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"status": "BUSY", "message": str(error), "current": error.state}, ensure_ascii=False))
         return 3
     except (ConfigurationError, WorkflowError, ProviderError, *_deferred_errors("PublicationError"), ChatError, MigrationError, IntegrationError, IngestionError, ASRError, *_deferred_errors("ExtractionError", "SourcePackError"), OSError, ValueError) as error:
-        print(f"mynotes: {error}")
+        from .notes_outcome import plain
+        print(f"mynotes: {plain(error)}")
         return 2
     parser.error(f"unsupported command: {arguments.command}")
     return 2

@@ -243,7 +243,7 @@ not work either out from `status`, `problem` or the text of an error. When
 
 | `code` | When |
 | --- | --- |
-| `quota_exhausted` | The agent's allowance is finished |
+| `quota_exhausted` | The agent's allowance is finished. This `stop` also has `retry_at`: when it is back, ISO 8601, if the agent said so, otherwise `null`. `message` says the hour |
 | `sign_in_needed` | The agent is not signed in, or the sign-in expired |
 | `offline` | The agent's service could not be reached, or the line dropped |
 | `computer_slept` | The computer slept while the agent was writing |
@@ -256,7 +256,9 @@ not work either out from `status`, `problem` or the text of an error. When
 | `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
 | `word_failed` | The notes are written; the Word could not be built or updated |
-| `course_word_missing` | The course's Word is not where it was |
+| `course_word_missing` | The course's Word is not where it was. This `stop` also has `can_restore`: with `true`, offer `course.restoreWord` next to `resume`. When its disk is not connected or its cloud is signed out, `message` says that instead and `can_restore` is `false`: nothing was lost |
+| `course_word_unreadable` | There is a file, but it does not open: damaged, or locked by a password. It is never replaced. `can_restore` as above; the student moves that file first |
+| `course_word_not_writable` | The course's Word is open in Word, or its folder is read-only |
 | `disk_full` | No space left, at any step |
 | `already_running` | The same notes are being written by another window; result `status` is `ALREADY_RUNNING` |
 | `stopped` | Anything else |
@@ -323,6 +325,28 @@ double spaces and the way accents are written do not make another name. To chang
 that course, use `course.edit` with its revision. A new lecture language given to
 `course.edit` also reaches the speech engine, if it was following the old one.
 
+## A course Word that is gone
+
+`course.restoreWord {code}` (`mynotes course restore-word CODE --json`) is a job.
+It runs only when the student asks, never calls an agent and never writes over a
+file: it puts back the last published copy whose fingerprint is intact, creates
+the folder if needed, then adds from the saved notes the lessons written while
+the Word was missing. If no copy is intact it makes the Word again from the notes
+of each lesson. `result.data`:
+
+| Field | Value |
+| --- | --- |
+| `status` | `RESTORED` from a copy; `REBUILT` from the notes; `ALREADY_THERE`: the file is there, nothing was touched; `NOTHING_TO_RESTORE` (exit 2): no copy and no notes, or the Word is in another folder, on a disk that is not connected or in a cloud that is signed out |
+| `message` | What happened, in plain Italian, ready to show: the date of the copy, what was added, what is not there any more |
+| `output` | Path of the Word |
+| `copy_date` | When that copy was published, ISO 8601; `null` unless `RESTORED`. What the student typed later is lost |
+| `lectures` | The lessons that are in the Word now |
+| `added` | Those that the copy did not have, added for free |
+| `not_restored` | Those that are missing: nothing was kept, or adding them failed (`message` says which) |
+
+On an error, a full disk included, nothing changes and the command can be
+repeated: the reason is in `error.message`.
+
 ## Transcript text
 
 `library.transcript {lectureId | recordingId, maxBytes?}` answers
@@ -365,8 +389,12 @@ An app reads it before it offers to write a lesson.
 | `notes_updated_at` | When its notes were written, `2030-03-01T08:09:10Z`; `null` when not known (adopted lessons) or not in the Word |
 | `course_word` | Absolute path of that Word if the file is there now, otherwise `null`. After the Word was moved and chosen again for the course, the new path |
 
+| `can_restore_word` | `true` when the notes are in the Word, that file is missing, and `course.restoreWord` has something to put back |
+
 `in_course_word: true` with `course_word: null` means that the notes exist and
-the file is not where it was: say so, do not offer to write them again. After a
+the file is not where it was: say so, do not offer to write them again. If the
+file was moved, `course.link` with `handoutFile` points to it; if it is gone for
+good, see "A course Word that is gone". After a
 renumber the notes stay with their lesson, under its old number, until its
 sources are reviewed (`revision_required`); two lessons never claim the same
 notes unless both have that number. A lesson without a number has none.
@@ -760,6 +788,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
 | `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
+| `course.restoreWord` | job | `code`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes course restore-word` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
 | `job.cancel` | server | `jobId`?: string<br>`force`?: boolean | Job (`cancelRequested: true`) | `job.finished` (`CANCELLED`) | -32602, -32004 |

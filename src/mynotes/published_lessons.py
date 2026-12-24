@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from .utils import iso_utc
+from .utils import iso_utc, read_state
 
 
 def index_path(workspace, code):
@@ -19,8 +19,7 @@ def index_path(workspace, code):
 
 
 def baseline_index(workspace, code):
-    path = index_path(workspace, code)
-    return json.loads(path.read_text()) if path.is_file() else {}
+    return read_state(index_path(workspace, code)) or {}
 
 
 def published_lessons(workspace):

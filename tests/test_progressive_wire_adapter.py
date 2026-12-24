@@ -15,7 +15,7 @@ def test_actual_finish_tool_accepts_compact_refs_without_changing_portable_contr
     req=request(tmp_path)
     portable=r.review_schema() if review else w.schema(req)
     original=deepcopy(portable)
-    monkeypatch.setattr(a,'provider_executable',lambda _: '/fake/agy')
+    monkeypatch.setattr(a.providers,'provider_executable',lambda _: '/fake/agy')
     monkeypatch.setattr(a,'provider_override_flags',lambda _: [])
     command=a.command(req,portable,tmp_path/'provider.log')
     native=json.loads(command[command.index('--json-schema')+1])

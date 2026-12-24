@@ -37,6 +37,22 @@ def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> No
             os.unlink(temporary)
 
 
+def set_aside(path: Path) -> None:
+    """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
+    os.replace(path, path.with_name(f"{path.name}.damaged-{now_compact_utc()}"))
+
+
+def read_state(path: Path) -> Any:
+    """The JSON of a file MyNotes can do without; None when it is not there, or a broken copy or sync spoiled it."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except ValueError:
+        set_aside(path)
+        return None
+
+
 def now_compact_utc() -> str:
     """Return a collision-resistant, filename-safe UTC timestamp."""
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")

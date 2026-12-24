@@ -5,13 +5,16 @@ and says what it left out, what it writes again and why: the apps show it before
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+from pathlib import Path
 
 from . import batch
 from .file_lock import held
+from .note_files import opens_as_word
 from .notes_outcome import answer_saved, stop
 from .published_lessons import published_lessons
-from .utils import file_sha256
+from .utils import file_sha256, set_aside
 from .workflow import WorkflowError
 
 AGAIN = {
@@ -68,6 +71,23 @@ def not_compared(lecture, files):
         'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
 
 
+def _still_there(word, lecture):
+    """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
+    if word is None or not opens_as_word(word):
+        return True
+    from .publication import PublicationError, _boundaries
+    try:
+        return _boundaries(_document(word, Path(word).stat().st_mtime_ns), lecture) is not None
+    except (PublicationError, OSError, ValueError, KeyError):
+        return True  # Unreadable or ambiguous: the update itself says so.
+
+
+@lru_cache(1)
+def _document(word, _changed):
+    from docx import Document
+    return Document(word)
+
+
 def scope(workspace, lectures, instructions=None, changed=None):
     """The requested lessons that are done, and those that are done but will be written again, with the reason.
 
@@ -76,7 +96,7 @@ def scope(workspace, lectures, instructions=None, changed=None):
     changed = changed or {}
     published, done, again = published_lessons(workspace), [], []
     for lecture in lectures:
-        if lecture in published:
+        if lecture in published and _still_there(published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
             if not changed.get(lecture) and _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
                 done.append(lecture)
@@ -123,10 +143,19 @@ def saved_work(workspace, lectures, *wanted, changed=()):
     return None
 
 
+def job_state(path):
+    """What a job wrote about itself. Damaged, it is set aside: the saved answer and the Word are looked at again."""
+    try:
+        return batch._read(path) if path.is_file() else {}
+    except WorkflowError:
+        set_aside(path)
+        return {}
+
+
 def delivered(workspace, batch_id):
     """True when that job finished: a later try with other instructions may have reopened it and stopped."""
     path = workspace.runs_dir / '_batches' / str(batch_id) / 'notes-run.json'
-    return path.is_file() and batch._read(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
+    return job_state(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
 
 
 def all_done(workspace, code, lectures):
@@ -135,7 +164,7 @@ def all_done(workspace, code, lectures):
     names = {lecture: writer(workspace, lecture) for lecture in lectures}
     for name in sorted(filter(None, set(names.values()))):
         path = workspace.runs_dir / '_batches' / name / 'notes-run.json'
-        state = batch._read(path) if path.is_file() else {}
+        state = job_state(path)
         mine = {lecture for lecture in lectures if names[lecture] == name}
         files += [row for row in state.get('delivery', {}).get('files', []) if row.get('lecture_id') in mine]
         warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine]

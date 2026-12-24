@@ -11,7 +11,7 @@ import re
 import tempfile
 import unicodedata
 
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, read_state
 
 STOPS = {
     'MISSING_TRANSCRIPT': 'La lezione {number} non ha ancora una trascrizione. Trascrivi il suo audio, oppure aggiungi il testo che hai già.',
@@ -207,7 +207,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     for lecture in lectures:
         if contiguous and pending: break
         path = workspace.runs_dir / lecture / 'source_pack.json'
-        prior = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else None
+        prior = read_state(path)  # A damaged one is prepared again: it costs nothing.
         if away and not prior: raise away
         code, number = lecture.rsplit('-L', 1)
         matches = lesson_texts(rows.get(lecture), [row for row in transcripts if row.get('lecture_id') == lecture or (
@@ -310,6 +310,9 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     if plan_only or not (resume or regenerate):
         stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume), unsure=unsure)
     if not resume and not regenerate and selection is None:
+        if not plan_only:
+            from .course_update import recover_interrupted
+            recover_interrupted(workspace, course.upper())  # The records say what is in the Word: settle them first.
         stopped = {row['lecture_id'] for row in stops}
         done, again = notes_scope.scope(workspace, [lecture for lecture in lectures if lecture not in stopped], instructions, changed)
         scope = {'done': done, 'again': again,

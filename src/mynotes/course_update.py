@@ -17,15 +17,11 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from .publication import PublicationError
+from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_json_write, file_sha256, now_compact_utc
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
-
-
-class CourseWordMissing(PublicationError):
-    """The course Word is not where it was: the lesson still has its own Word."""
 
 
 def _section(document, lecture):
@@ -272,23 +268,38 @@ def course_word(workspace, code):
     state = WorkflowState(workspace.database_path)
     try: expected = state.expected_output_hash(target)
     finally: state.close()
-    if expected and not target.is_file():
-        raise CourseWordMissing(f'Saved final handout is missing; locate or restore it before updating: {target}')
+    from .course_restore import vanished
+    from .note_files import missing_place, opens_as_word
+    if absent := missing_place(target):
+        raise CourseWordMissing(absent)
+    if target.is_file() and not opens_as_word(target):
+        raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}')
+    if vanished(workspace, code, target):
+        raise CourseWordMissing(f'Non trovo più il Word del corso: {target}')
     return target, expected
 
 
 def recover_interrupted(workspace, code):
-    """Undo an update that stopped halfway, so its text is not taken for the user's edits."""
+    """Undo an update that stopped halfway, so its text is not taken for the user's edits, and finish an undo.
+
+    Returns what was settled, the most recent first.
+    """
     from . import publication as pub
     target = pub._target(pub._course(workspace.configuration_store().load(), code), workspace)
+    settled = []
     for transaction in pub._transactions(workspace, target):
-        if transaction.get('status') in {'PREPARED', 'BACKED_UP', 'PUBLISHED'} and transaction.get('original_candidates'):
-            try: recover_course_revision(workspace, transaction)
-            except (OSError, ValueError, RuntimeError): pass  # Still running, or changed since: leave every file as it is.
+        try:
+            if transaction.get('undo', {}).get('status') == 'PREPARED':
+                settled.append(pub.finish_undo(workspace, transaction))
+            elif transaction.get('status') in {'PREPARED', 'BACKED_UP', 'PUBLISHED'} and transaction.get('original_candidates'):
+                settled.append(recover_course_revision(workspace, transaction))
+        except (OSError, ValueError, RuntimeError):
+            continue  # Still running, or changed since: leave every file as it is.
+    return settled
 
 
 @collecting()
-def build_course_revision(workspace, lectures, *, timeout_seconds=None):
+def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=False):
     from . import publication as pub
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])
     if not lectures or len({parse_lecture_id(value)[0] for value in lectures}) != 1:
@@ -299,7 +310,8 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None):
         assert_generation_allowed(workspace, course_code, number)
     code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code)
-    target, expected = course_word(workspace, code)
+    # `rebuild` is the student's explicit choice to make a lost Word again: see course_restore.
+    target, expected = (pub._target(course, workspace), None) if rebuild else course_word(workspace, code)
     baseline_hash = file_sha256(target) if target.is_file() else None
     current = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
     generated = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))

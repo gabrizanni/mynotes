@@ -28,3 +28,7 @@ run `mynotes undo CODE` for the relevant course; ask which course only if ambigu
 This saves the current version before restoring the preceding one, including
 undoing first creation. Use history/restore for a specifically requested older
 backup. Do not regenerate AI content for file recovery.
+
+When the course Word is missing (`COURSE_WORD_MISSING`), ask whether it was moved
+or is gone. Moved: `mynotes course link CODE ROOT --handout-file FILE`. Gone, and the
+user wants it back: `mynotes course restore-word CODE`; repeat its message.

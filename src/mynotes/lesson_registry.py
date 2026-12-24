@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timedelta, UTC
+from functools import lru_cache
 from pathlib import Path
 import json
 import hashlib
@@ -274,13 +275,18 @@ def listing(ws, audio=None, transcripts=None):
     rows = list(snapshot(ws, audio, transcripts, published)['lessons'].values())
     sources, lectures = policy(ws), _notes_lectures(rows)
     imports = sources['imports']
+    @lru_cache(None)
+    def restorable(code):
+        from .course_restore import can_restore  # The Word libraries, only for a Word that is missing.
+        return can_restore(ws, code)
     for row in rows:  # Lessons saved by earlier versions carry the name of the copied file.
         if not row.get('title_override'):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)
         notes = published.get(lectures.get(row['id']))
         updated, word = notes or (None, None)
         row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word,
-                   audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']))
+                   audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']),
+                   can_restore_word=notes is not None and word is None and restorable(lectures[row['id']].rsplit('-L', 1)[0]))
         # Two texts for one lesson: the apps ask which one is right, as after a new number.
         if len(lesson_texts(row, [text for text in transcripts if text['id'] in row['transcript_ids']], sources)) > 1:
             row['revision_required'] = True
