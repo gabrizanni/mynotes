@@ -6,14 +6,21 @@ export const assistant = {
   newConversation: "New conversation",
   context: (page: string) => `Context: ${page}`,
   suggestions: "Try asking",
-  prompts: [
-    "Prepare notes for lesson 3",
-    "Make this course's notes more concise",
-    "From now on show every calculation step",
-    "Quiz me on lessons 1–4",
-    "Set up recordings from my calendar",
-    "Undo the last update",
-  ],
+  /** By page: `study` only reads, `act` also changes something. */
+  prompts: {
+    lesson: {
+      study: ["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?"],
+      act: ["Make the notes of this lesson more concise", "Undo the last update"],
+    },
+    course: {
+      study: ["Quiz me on this course", "Go over the last lessons with me"],
+      act: ["Prepare the notes of the last lesson", "From now on show every calculation step", "Undo the last update"],
+    },
+    other: {
+      study: ["What is left for me to do?", "Go over the last lessons with me"],
+      act: ["Prepare the notes of the last lesson", "Set up recordings from my calendar"],
+    },
+  },
   composerLabel: "Message",
   composerPlaceholder: "Ask about your courses…",
   send: "Send",

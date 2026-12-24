@@ -31,11 +31,23 @@ describe("AssistantPanel", () => {
   it("shows suggestions when there is no conversation, and a suggestion fills the composer", async () => {
     const user = userEvent.setup();
     renderPanel({ simulate: false });
-    const suggestion = await screen.findByRole("button", { name: "Quiz me on lessons 1–4" });
+    const suggestion = await screen.findByRole("button", { name: "What is left for me to do?" });
     expect(screen.getByText("Messages go to Claude Code (Anthropic).")).toBeTruthy();
     await user.click(suggestion);
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("Quiz me on lessons 1–4");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("What is left for me to do?");
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  });
+
+  it("suggests what makes sense on the page, and to an agent that only answers nothing that changes something", async () => {
+    const { app, rpc } = renderPanel({ simulate: false });
+    const offered = () => screen.getAllByRole("listitem").map((item) => item.textContent);
+    await screen.findByRole("button", { name: "What is left for me to do?" });
+    expect(offered()).toContain("Set up recordings from my calendar");
+    act(() => app.actions.ui.navigate({ name: "lesson", id: "STAT-L06" }));
+    expect(offered()).toEqual(["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?", "Make the notes of this lesson more concise", "Undo the last update"]);
+    const { data } = await rpc.call("config.get");
+    act(() => app.actions.config.apply({ ...data, providers: { default: "agy" } }));
+    await waitFor(() => expect(offered()).toEqual(["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?"]));
   });
 
   it("tells the agent the course and number of a lesson opened by its registry id", async () => {

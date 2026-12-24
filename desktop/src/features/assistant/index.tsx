@@ -75,6 +75,7 @@ export function AssistantPanel() {
   const provider = providerInfo(conversation?.provider ?? chosen);
   const note = useAgentNote(provider.name, answersOnly(conversation, chosen) ? "answersOnly" : isRestricted(conversation, chosen) ? null : "unrestricted");
   const busy = isBusy(view);
+  const { study, act } = t.assistant.prompts[route.name === "lesson" || route.name === "course" ? route.name : "other"];
 
   const send = (text: string) => {
     assistant.setDraft("");
@@ -98,6 +99,7 @@ export function AssistantPanel() {
       onStop={() => void store.stop().then((stopped) => !stopped && ui.toast({ message: t.assistant.stopFailed, tone: "danger" }))}
       onNewConversation={() => store.reset()}
       busy={busy}
+      prompts={answersOnly(conversation, chosen) ? study : [...study, ...act]}
       status={view.status === "restoring" ? t.assistant.restoring : undefined}
       conversation={conversation ? <Conversation turns={conversation.turns} provider={provider} onFix={fix} openTools={openTools} /> : null}
     />

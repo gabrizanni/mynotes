@@ -28,6 +28,8 @@ export interface AssistantDockProps {
   onNewConversation?: () => void;
   /** A reply is being sent or streams: Send becomes Stop. */
   busy?: boolean;
+  /** What can be asked from this page. */
+  prompts: readonly string[];
   /** The conversation; null shows the suggested prompts. */
   conversation?: ReactNode | null;
   /** False: the composer is read-only (component gallery, no backend). */
@@ -50,6 +52,7 @@ export function AssistantDock({
   onStop,
   onNewConversation,
   busy = false,
+  prompts,
   conversation = null,
   status,
   note,
@@ -114,7 +117,7 @@ export function AssistantDock({
               <>
                 <p className={styles.suggestionsTitle}>{t.assistant.suggestions}</p>
                 <ul className={styles.suggestions} role="list">
-                  {t.assistant.prompts.map((prompt) => (
+                  {prompts.map((prompt) => (
                     <li key={prompt}>
                       <button type="button" className={styles.suggestion} onClick={() => pick(prompt)}>
                         {prompt}

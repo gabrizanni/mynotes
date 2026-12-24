@@ -9,14 +9,21 @@ export const assistant: Messages["assistant"] = {
   newConversation: "Nuova conversazione",
   context: (page: string) => `Contesto: ${page}`,
   suggestions: "Prova a chiedere",
-  prompts: [
-    "Prepara gli appunti della lezione 3",
-    "Rendi più concisi gli appunti di questo corso",
-    "D'ora in poi mostra ogni passaggio dei calcoli",
-    "Interrogami sulle lezioni 1–4",
-    "Imposta le registrazioni dal mio calendario",
-    "Annulla l'ultimo aggiornamento",
-  ],
+  /** By page: `study` only reads, `act` also changes something. */
+  prompts: {
+    lesson: {
+      study: ["Interrogami su questa lezione", "Spiegami questa lezione in cinque righe", "Cosa devo sapere delle lezioni di prima per capirla?"],
+      act: ["Rendi più concisi gli appunti di questa lezione", "Annulla l'ultimo aggiornamento"],
+    },
+    course: {
+      study: ["Interrogami su questo corso", "Fammi un ripasso delle ultime lezioni"],
+      act: ["Prepara gli appunti dell'ultima lezione", "D'ora in poi mostra ogni passaggio dei calcoli", "Annulla l'ultimo aggiornamento"],
+    },
+    other: {
+      study: ["Cosa mi resta da fare?", "Fammi un ripasso delle ultime lezioni"],
+      act: ["Prepara gli appunti dell'ultima lezione", "Imposta le registrazioni dal mio calendario"],
+    },
+  },
   composerLabel: "Messaggio",
   composerPlaceholder: "Chiedi qualcosa sui tuoi corsi…",
   send: "Invia",
