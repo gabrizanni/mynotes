@@ -5,7 +5,7 @@ import tempfile
 
 import pytest
 
-HOME = pytest.StashKey[str]()
+HOME, PASSED = pytest.StashKey[str](), pytest.StashKey[bool]()
 
 
 def pytest_configure(config):
@@ -21,6 +21,17 @@ def pytest_configure(config):
 
 def pytest_unconfigure(config):
     shutil.rmtree(config.stash.get(HOME, ''), ignore_errors=True)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A test that passes leaves only the name of its folder: another test with the same path could meet what this one left in memory."""
+    report = yield
+    item.stash[PASSED] = item.stash.get(PASSED, True) and not report.failed
+    if report.when == 'teardown' and item.stash[PASSED] and (folder := item.funcargs.get('tmp_path')):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(exist_ok=True)
+    return report
 
 
 @pytest.fixture

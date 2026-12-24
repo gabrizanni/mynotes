@@ -44,5 +44,4 @@ artifacts = ["src/mynotes/resources/*.json", "src/mynotes/resources/*.docx", "sr
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-tmp_path_retention_policy = "failed"  # A test that passes leaves no files behind.
 markers = ["linux_defaults: use the host platform's course transcription defaults"]
