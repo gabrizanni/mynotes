@@ -24,6 +24,7 @@ ERRORS = {
     "RECORDER_INCOMPATIBLE": ("Aggiorna il registratore Capture per importare lezioni senza corso o numero.", False, "update_capture"),
     "SOURCE_CHANGED": ("Il collegamento identifica un calendario diverso. Collegalo come nuovo calendario.", False, "new_calendar"),
     "INVALID_SOURCE": ("Controlla nome, fuso, periodo e associazioni del calendario.", False, "correct_fields"),
+    "APP_ONLY": ("Per sicurezza l’assistente non collega calendari nuovi: incolla tu il link nell’app, in Impostazioni, Calendari.", False, "correct_link"),
     "INTERNAL_ERROR": ("Non è stato possibile completare il collegamento. Riprova e controlla lo stato di Capture.", True, "retry"),
 }
 

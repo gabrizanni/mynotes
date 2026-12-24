@@ -299,6 +299,10 @@ def prepare_source(store: CaptureStore, source: dict) -> dict:
     source = copy.deepcopy(source)
     source_id = source.get("sourceID") or uuid.uuid4().hex
     url = capture_links.resolve(source.get("url", ""))
+    # A calendar address is the one way out to any site. A source must not choose it through the assistant
+    # panel, where nobody approves commands; a calendar the student already connected stays editable.
+    if os.environ.get("MYNOTES_ASSISTANT_PANEL") == "1" and url not in {item["url"] for item in store.config()["sources"]}:
+        raise capture_links.CalendarLinkError("APP_ONLY")
     parsed = urllib.parse.urlsplit(url)
     timezone = source.get("timezone")
     if not timezone:

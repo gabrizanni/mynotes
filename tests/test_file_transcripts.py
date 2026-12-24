@@ -116,7 +116,7 @@ def test_deleted_txt_not_regenerated_by_refresh(setup):
     assert txt.scan(ws)==[] and not path.exists() and engine.calls==1
 
 
-@pytest.mark.parametrize('name',['../escape','bad/name','..','.hidden','bad:name'])
+@pytest.mark.parametrize('name',['../escape','bad/name','..','.hidden','bad:name','a\\..\\..\\b'])
 def test_rename_rejects_paths(setup,name):
     ws,folder,_=setup;external(folder);item=txt.scan(ws)[0]
     with pytest.raises(ValueError):txt.rename(ws,item['id'],name)

@@ -19,6 +19,7 @@ import threading
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -551,6 +552,30 @@ def provider_override_flags(requested: RequestedModel) -> list[str]:
     return flags
 
 
+def codex_settings(requested: RequestedModel) -> list[str]:
+    """Codex with a model by name and none of the user's own MCP servers, plugins and settings.
+
+    A source could reach those servers, and they act outside the sandbox. When the student left
+    the model to Codex, its name comes from their own file, read here for that alone; without
+    one it is the model MyNotes proposes. Sign-in is not affected.
+    """
+    if not requested.model:
+        from .models import DEFAULT_PRESET, preset_choice, valid_model
+        proposed = preset_choice("codex", DEFAULT_PRESET["codex"])
+        model, effort = proposed["model"], proposed["default_effort"]
+        try:
+            home = provider_environment().get("CODEX_HOME") or Path.home() / ".codex"
+            own = tomllib.loads((Path(home) / "config.toml").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            own = {}
+        # The name of a model at another service means nothing to the student's OpenAI account.
+        if own.get("model") and valid_model(own["model"]) and own.get("model_provider", "openai") == "openai":
+            level = own.get("model_reasoning_effort")
+            model, effort = own["model"], level if isinstance(level, str) and re.fullmatch("[a-z]{1,16}", level) else ""
+        requested = replace(requested, model=model, effort=requested.effort or effort)
+    return ["--ignore-user-config", *provider_override_flags(requested)]
+
+
 def _reported_settings(events: list[dict[str, Any]]) -> tuple[str, str]:
     """Only provider transport metadata can certify actual invocation settings."""
     model = effort = ""
@@ -757,6 +782,14 @@ def _run_structured_worker(command, request, environment, timeout, prompt):
         return run_leashed(command, timeout=limit, cwd=cwd, env=environment, **({"input": prompt} if command[-1] != prompt else {}))
 
 
+# The read-only sandbox closes the network for commands, not for what OpenAI runs outside it: web
+# search and the apps the user connected to ChatGPT (mail, files). A source could reach both.
+CODEX_OFFLINE = ("-c", 'web_search="disabled"', "-c", "features.apps=false")
+# Read-only still reads the whole disk, and what a command prints could end in the notes. The writer gets
+# its text in the request and opens the figures with `view_image`, so it needs no commands at all.
+CODEX_WRITER = (*CODEX_OFFLINE, "-c", "features.shell_tool=false")
+
+
 class CodexAdapter:
     executable = "codex"
 
@@ -778,13 +811,8 @@ class CodexAdapter:
         # Strict output writes the fields in this order. Sorted, a block that starts with its kind
         # could only be a heading, a figure or a recap, and a small model wrote a lesson of headings.
         atomic_json_write(schema_path, _codex_schema(request.response_schema or notes_schema(compact=True)), sort_keys=not joint)
-        command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only"]
-        if request.requested.model:
-            # The user's own MCP servers and settings are not for reading lessons: they cost
-            # tokens and time, and a source could reach them. Sign-in is not affected. With no
-            # chosen model the file stays, because it holds the user's default one.
-            command.append("--ignore-user-config")
-        command.extend(provider_override_flags(request.requested))
+        command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", *CODEX_WRITER]
+        command.extend(codex_settings(request.requested))
         prompt = _prompt(request)
         if joint:
             input_path = attempt_dir / (schema_path.stem + '.input.txt')

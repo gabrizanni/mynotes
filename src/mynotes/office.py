@@ -20,6 +20,17 @@ class OfficeUnavailable(OfficeError):
     """LibreOffice could not run here: nothing is known about the document."""
 
 
+# Slides come from anyone. The temporary profile runs no macros and follows no picture or text that a
+# document links from a site or from another file: what a source holds itself is all that is drawn.
+CLOSED_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="BlockUntrustedRefererLinks" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+</oor:items>
+"""
+
+
 def find_soffice(managed: str | None = None) -> str | None:
     override = os.environ.get("MYNOTES_SOFFICE")
     if os.name == "nt":
@@ -78,7 +89,8 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
     with tempfile.TemporaryDirectory(prefix="mynotes-office-") as temporary:
         root = Path(temporary)
         profile = root / "profile"
-        profile.mkdir()
+        (profile / "user").mkdir(parents=True)
+        (profile / "user" / "registrymodifications.xcu").write_text(CLOSED_PROFILE, encoding="utf-8")
         converted = root / "converted"
         converted.mkdir()
         command = [executable, f"-env:UserInstallation={profile.as_uri()}",
