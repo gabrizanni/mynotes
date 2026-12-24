@@ -319,3 +319,27 @@ def test_what_was_deleted_by_hand_comes_back(mac, gone):
     target.unlink() if target.is_symlink() else shutil.rmtree(target)
     assert mac.run()["stage"] == "ready", mac.errors
     assert mac.current == VERSION and mac.saved()["workspace"] == str(lessons) and Path(mac.saved("tools.json")["argmax"]).is_file()
+
+
+def test_spoiled_settings_do_not_keep_the_student_on_the_old_version(mac):
+    """The recorder cannot be refreshed with them, and only the new version can repair them."""
+    lessons = mac.older()
+    for name in ("config/settings.json", "state/mynotes.sqlite3"):
+        (lessons / name).parent.mkdir()
+        (lessons / name).write_text("{spoiled")
+    (mac.home / "Capture").mkdir()
+    (mac.home / "Capture/active.json").write_text(json.dumps({"workspace": str(lessons)}))
+    assert mac.run(FAIL_AT="capture")["stage"] == "ready", mac.errors
+    assert mac.current == VERSION and "recorder-unreadable" in mac.errors
+    assert (lessons / "config/settings.json").read_text() == "{spoiled"
+
+
+def test_a_setup_whose_app_crashed_ends_by_itself_and_can_be_done_again(mac):
+    lessons = mac.older()
+    process = mac.begin()
+    process.stdout.close()  # Nobody reads any more.
+    process.stderr.read()
+    process.wait(timeout=40)
+    assert mac.current in {"0.4.1", VERSION} and mac.saved()["workspace"] == str(lessons)
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert mac.current == VERSION and mac.saved()["provider"] == "agy"

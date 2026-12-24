@@ -59,7 +59,9 @@ if active.is_file():
     except (OSError, ValueError, KeyError, TypeError):
         workspace = "(" + str(active) + " cannot be read)"
     if (Path(workspace) / "config/settings.json").is_file() and (Path(workspace) / "state/mynotes.sqlite3").is_file():
-        subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace], check=True)
+        # Spoiled settings are repaired in the new version: they must not keep the student on the old one.
+        if subprocess.run([sys.argv[1], "capture", "configure", "--workspace", workspace]).returncode:
+            print("MyNotes notice [recorder-unreadable]: MyNotes Capture could not be refreshed. The update continues; open MyNotes and check the recorder.", file=sys.stderr)
     else:  # Moved or deleted since: nothing to refresh, and no reason to undo the update.
         print(f"MyNotes notice [recorder-moved]: the workspace of MyNotes Capture is no longer in {workspace}. The update continues; "
               "enable Capture again from your current workspace.", file=sys.stderr)
