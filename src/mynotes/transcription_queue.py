@@ -15,7 +15,7 @@ import sys
 import time
 import uuid
 
-from .asr_outcome import explain
+from .asr_outcome import FAILED, explain
 from .process_status import probe_process
 from .refusals import said
 from .utils import atomic_json_write, file_sha256
@@ -88,10 +88,10 @@ def profile(workspace, recording):
 
 def _failure(message):
     if 'timestamp' in message.casefold() and explain(message)[0] is None or 'invalid timestamps' in message:
-        return {"code": "TRANSCRIPTION_FAILED", "cause": "INVALID_TIMESTAMPS", "message": "Il motore ha prodotto timestamp non validi. "
-                + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato."}
+        return {"code": "TRANSCRIPTION_FAILED", "cause": "INVALID_TIMESTAMPS", "message": "Trascrizione non riuscita. "
+                "I tempi segnati dal programma che trascrive non tornano: puoi riprovare da zero. L’audio è conservato."}
     cause, sentence = explain(message)
-    return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": "Trascrizione non riuscita. " + sentence}
+    return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": sentence if sentence == FAILED else "Trascrizione non riuscita. " + sentence}
 
 
 def _left_empty(path):
@@ -925,7 +925,7 @@ def run(workspace, *, tick=1):
             atomic_json_write(directory / "wait.json", {"reason": reason})
             blocked = blocked or pressure_hold
             if ready and not blocked and len(children) < snapshot["parallel"]:
-                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or time.time() - j["updated"] >= 10)), None)
+                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)), None)
                 if pending:
                     try:
                         if not refresh_queued_association(workspace, pending['id']):

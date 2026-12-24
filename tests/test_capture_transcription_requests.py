@@ -229,7 +229,7 @@ def test_failed_queue_retry_is_explicit_and_keeps_original_profile(ws, monkeypat
         conn.execute("UPDATE jobs SET status='FAILED',error='Model missing' WHERE id=?", (job['id'],))
     item = queue.library(ws)[0]
     assert item['can_transcribe'] and item['transcription_status'] == 'FAILED'
-    assert 'Model missing' in item['warnings'][-1]['message']
+    assert item['warnings'][-1]['message'].startswith('La trascrizione non è riuscita: riprova.')
     code = add_course(ws, 'Another class')['course']['code']
     capture_associations.assign(capture.CaptureStore(ws), {'assignments': [
         {'recordingID': identifier, 'courseCode': code}]})

@@ -3,6 +3,7 @@
 
 It writes a line in $FAKE_AGENT/calls for each request, then does what $FAKE_AGENT/plan says:
 one word per call, the last one repeated. `write` answers with the lessons it was asked for.
+$FAKE_AGENT/asked has what each request said: its lessons, the earlier ones it could read, the slides already explained.
 """
 import json
 import os
@@ -26,16 +27,31 @@ def lesson(lecture, turns, slides, *, words='', times=1):
     return {'lecture_id': lecture, 'notes': {'title': f'Orders in {lecture}', 'blocks': [*blocks, {'kind': 'recap', 'text': f'Recap of {lecture}.'}]}}
 
 
+def listed(ranges):
+    """`S001-S003, S007` as four ids."""
+    for part in ranges.split(', '):
+        first, last = part.split('-') if '-' in part else (part, part)
+        yield from (f'S{n:03d}' for n in range(int(first[1:]), int(last[1:]) + 1))
+
+
 def answer(prompt, mode):
     lines = prompt.splitlines()
-    settings = json.loads(lines[next(i for i, line in enumerate(lines) if line.startswith('SETTINGS saved')) + 1])
+    settings, index = (json.loads(lines[next(i for i, line in enumerate(lines) if line.startswith(title)) + 1]) for title in ('SETTINGS saved', 'SOURCE INDEX'))
+    earlier = index.get('earlier_lessons_for_continuity_not_evidence', [])
+    explained = [page for pages in settings.get('slides_explained_in_earlier_lessons', {}).values() for page in listed(pages)]
+    with (HOME / 'asked').open('a') as log:
+        log.write(json.dumps({'lessons': settings['lessons'], 'earlier': {row['lesson']: ' '.join(row.get('passages', [])) for row in earlier},
+                              'explained': explained, 'rule': 'what the student has just read' in prompt}) + '\n')
     files = re.findall(r'"path":"([^"]+\.jsonl)"', prompt)
     rows = [json.loads(line) for line in ([row for file in files for row in Path(file).read_text().splitlines()] or lines) if line.startswith('["')]
     turns, slides = (list(dict.fromkeys(row[0] for row in rows if row[0][0] == kind)) for kind in 'TS')
+    slides, left = [s for s in slides if s not in explained], []
+    if mode == 'half of the slides':
+        slides, left = slides[:len(slides) // 2], slides[len(slides) // 2:]
     lessons = settings['lessons']
     words = settings.get('style', {}).get('lesson_instructions', '')
     value = {'lessons': [lesson(lecture, [turns[min(n, len(turns) - 1)]], slides if n == 0 else [], words=words + ' ' if words else '',
-                                times=400 if mode == 'huge' else 1) for n, lecture in enumerate(lessons)], 'slides_not_explained': []}
+                                times=400 if mode == 'huge' else 1) for n, lecture in enumerate(lessons)], 'slides_not_explained': left}
     if mode in {'one topic', 'one topic of the first'}:  # Every topic listed, one written, and it ends as if it had finished.
         for row in value['lessons'][:None if mode == 'one topic' else 1]:
             notes = row['notes']; notes['blocks'] = [{'kind': 'overview', 'items': [f'Topic {n}' for n in range(1, 11)]}, *notes['blocks'][1:3]]

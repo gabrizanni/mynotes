@@ -70,8 +70,11 @@ def test_ambiguous_notes_dry_run_and_missing_pin_never_create_replacements(tmp_p
     before = workspace.configuration_path.read_bytes()
     assert link_course_folder(workspace, 'HIST', root)['status'] == 'NEEDS_SELECTION'
     assert workspace.configuration_path.read_bytes() == before
-    with pytest.raises(SourcePackError, match='Non trovo il tuo quaderno'):
-        build_source_pack(workspace, 'HIST-L01')
+    (root / 'L1.md').write_text('First lesson evidence.')  # Written without the notebook, never with the other one.
+    pack = build_source_pack(workspace, 'HIST-L01')
+    assert [Path(row['path']).name for row in pack['sources']] == ['L1.md']
+    from mynotes.notes_sources import file_warnings
+    assert '«first.md»' in file_warnings(workspace, ['HIST-L01'])[0]['reason']
     assert not (root / 'Appunti personali.docx').exists()
 
 

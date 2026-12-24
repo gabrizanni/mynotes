@@ -29,6 +29,7 @@ KINDS = {'overview': ('items',), 'heading': ('level', 'text'), 'paragraph': ('te
          'table': ('label', 'rows', 'evidence_ids'), 'formula': ('label', 'expression', 'evidence_ids'), 'visual': ('visual_id', 'text'),
          'qa': ('question', 'answer', 'evidence_ids'), 'recap': ('text',)}
 LAYOUT = re.compile(r'(?:_pt|_cm|_font|_color|_spacing|_position)$|^page_')
+WHOLE_EARLIER = 2  # So many earlier lessons are read in full, those before them in brief.
 ROW = re.compile(r'(?s).{1,2000}(?:\n|\Z)|.{1,2000}\s|.{1,2000}')  # At a line break, or else at a space.
 
 
@@ -90,6 +91,12 @@ def _passage(block):
     return ' '.join(str(value) for value in values if value)
 
 
+def _briefly(entry):
+    """An earlier lesson by its topics, terms and recap: enough to know that it was explained."""
+    terms = {term for block in entry.get('blocks') or [] for term in re.findall(r'\[\[term:([^\]]+)\]\]', _passage(block))}
+    return {**entry, 'topics': [*entry.get('topics', []), *sorted(terms - set(entry.get('topics', [])))], 'blocks': []}
+
+
 def parts(request):
     """Trusted settings, source index and source rows, each stated once."""
     pack, batch = request.source_pack, request.batch_context
@@ -99,6 +106,8 @@ def parts(request):
     for page in batch['ownership']:
         if not page.get('provisional') and page['status'] not in {'deferred', 'pending'} and page['owner'] not in batch['lessons']:
             earlier.setdefault(page['owner'], []).append(page['evidence_id'])
+    before = batch['earlier_lessons'] if 'earlier_lessons' in batch else batch.get('continuity') or []
+    before = [_briefly(entry) for entry in before[:-WHOLE_EARLIER]] + before[-WHOLE_EARLIER:]
     settings = _filled({
         'lessons': batch['lessons'], 'course': _filled(course),
         'original_course_answer_provenance_not_current_preferences': request.course.get('context'),
@@ -124,7 +133,7 @@ def parts(request):
         'earlier_lessons_for_continuity_not_evidence': [
             _filled({'lesson': entry['lecture_id'], 'topics': entry.get('topics'), 'recap': entry.get('recap'),
                      'passages': [_passage(block) for block in entry.get('blocks') or [] if block['kind'] not in {'heading', 'overview', 'qa', 'recap'}]})
-            for entry in batch.get('continuity') or []],
+            for entry in before],
         'previous_draft_to_improve_not_evidence': request.previous_notes})
     return settings, index, [row for item in pack['evidence'] for row in _rows(item)]
 
@@ -208,6 +217,10 @@ def instructions(request):
          if lecture else
          'Explain every slide supplied. One the professor never mentions goes where its topic is treated, without a T id. slides_not_explained lists every other slide: only covers and dividers.'),
         *(['Each slide has one main explanation, in the lesson where the professor explains it. In another lesson write only what is new there.'] if several else []),
+        *(['earlier_lessons_for_continuity_not_evidence is what the student has just read in the same document, before this lesson. Do not explain it again. When the professor returns to one of its topics, '
+           'recall it in one sentence that names the lesson (for example: "come visto nella lezione 1"), then write in full what is new about it: every further detail, number, example, comparison or correction. '
+           'What it does not contain is new and is explained in full, as in any lesson. Keep its terms for the same things. It is not a source: cite only SOURCES.']
+          if request.batch_context.get('earlier_lessons') else []),
         'A slide in slides_explained_in_earlier_lessons is already in the notes: do not explain it again. If the professor returns to it, write only what is new, citing the slide and the speech.',
         *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place or whose data you use. '
            'Place every diagram or chart the professor explains: words do not replace it. '

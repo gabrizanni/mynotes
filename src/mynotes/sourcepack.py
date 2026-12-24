@@ -13,6 +13,8 @@ from typing import Any, Iterable
 from .asr import SpeechEngine, speaker_role, transcribe_audio
 from .extraction import (
     ExtractionError,
+    NeedsConverter,
+    UnreadableSource,
     extract_material,
     linked_urls,
     source_descriptor,
@@ -66,27 +68,38 @@ def _matches_lesson(path: Path, lesson_number: int) -> bool:
     )
 
 
-def _manifest_paths(course: dict[str, Any], lesson_number: int) -> tuple[list[Path], Path | None] | None:
+def _manifest_paths(course: dict[str, Any], lesson_number: int, absent: list[Path] | None = None) -> tuple[list[Path], Path | None] | None:
     entry = course.get("lesson_sources", {}).get(str(lesson_number))
     if entry is None:
         return None
     materials = [Path(value) for value in entry["materials"]]
+    notes = Path(entry["personal_notes"]) if entry.get("personal_notes") else None
+    if absent is not None:
+        absent += [path for path in [*materials, notes] if path and not path.is_file()]
+        materials, notes = [path for path in materials if path.is_file()], notes if notes and notes.is_file() else None
     for path in materials:
         if not path.is_file() or path.suffix.casefold() not in SUPPORTED_MATERIALS:
             raise SourcePackError(f"Non trovo «{path.name}», che avevi collegato a questa lezione: rimettilo dov’era, oppure toglilo dalla lezione.")
-    notes = Path(entry["personal_notes"]) if entry.get("personal_notes") else None
     if notes is not None and (not notes.is_file() or notes.suffix.casefold() not in NOTEBOOK_FORMATS):
         raise SourcePackError(f"Non trovo i tuoi appunti «{notes.name}» per questa lezione: rimetti il file dov’era, oppure scegline un altro.")
     return materials, notes
 
 
-def discover_materials(course: dict[str, Any], lesson_number: int) -> tuple[list[Path], Path | None]:
-    """Find lesson-labelled files; include a configured syllabus for context."""
+def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[Path] | None = None) -> tuple[list[Path], Path | None]:
+    """Find lesson-labelled files; include a configured syllabus for context.
+
+    A file or folder that the course remembers and that is not there is added to `absent`, or refused without it:
+    never replaced in silence by another one.
+    """
     pinned = course.get("files", {}).get("personal_notes")
-    # A missing remembered notebook must never silently fall back to discovery.
     if pinned and not Path(pinned).is_file():
-        raise SourcePackError(f"Non trovo il tuo quaderno «{Path(pinned).name}»: rimettilo dov’era, oppure scegli dov’è ora nella pagina del corso.")
-    manifest = _manifest_paths(course, lesson_number)
+        if absent is None:
+            raise SourcePackError(f"Non trovo il tuo quaderno «{Path(pinned).name}»: rimettilo dov’era, oppure scegli dov’è ora nella pagina del corso.")
+        absent.append(Path(pinned))
+    if absent is not None:
+        absent += [Path(value) for value in (course["folders"]["materials"], course["folders"].get("personal_notes", "") if not pinned else "")
+                   if value and not Path(value).exists()]
+    manifest = _manifest_paths(course, lesson_number, absent)
     if manifest is not None:
         materials, personal_notes = manifest
     else:
@@ -103,7 +116,7 @@ def discover_materials(course: dict[str, Any], lesson_number: int) -> tuple[list
             if path.suffix.casefold() in NOTEBOOK_FORMATS
             and not re.search(r"course[_ -]?notes|generated[_ -]?notes", path.stem, re.IGNORECASE)
         ]
-        personal_notes = Path(pinned) if pinned else notes_candidates[0] if len(notes_candidates) == 1 else next(
+        personal_notes = (Path(pinned) if Path(pinned).is_file() else None) if pinned else notes_candidates[0] if len(notes_candidates) == 1 else next(
             (path for path in notes_candidates if _matches_lesson(path, lesson_number)), None
         )
     syllabus_value = course["folders"].get("syllabus", "")
@@ -163,6 +176,9 @@ def validate_source_pack(pack: dict[str, Any]) -> None:
     missing = [key for key in required if key not in pack]
     if missing:
         raise SourcePackError(f"Source pack misses fields: {', '.join(missing)}")
+    from .notes_sources import files_read
+    if files_read(pack) is None:
+        raise SourcePackError("Source pack does not list the files it was read from")
     ids = [str(item.get("id", "")) for item in pack["evidence"]]
     if any(not EVIDENCE_ID_RE.fullmatch(value) for value in ids):
         raise SourcePackError("Every evidence row requires a valid T/S/H/W/K id")
@@ -262,20 +278,20 @@ def _import_transcript(path: Path, lecture_id: str, *, bound_recording_id: str |
 
 
 def _prior_hashes(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
+    from .notes_sources import files_read
     try:
-        import json
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        return {item["path"]: item["sha256"] for item in payload.get("sources", []) if item.get("path") and item.get("sha256")}
-    except (OSError, ValueError, KeyError):
+        return {item["path"]: item["sha256"] for item in files_read(json.loads(path.read_text(encoding="utf-8"))) or []}
+    except (OSError, ValueError):
         return {}
 
 
 def _extract_prepared_source(workspace: Workspace, path: Path, **options):
     """Bind extracted content to the descriptor observed before extraction."""
     descriptor = source_descriptor(path)
-    chunks, visuals = extract_cached(path, workspace.state_dir / "extraction-cache", **options)
+    try:
+        chunks, visuals = extract_cached(path, workspace.state_dir / "extraction-cache", **options)
+    except UnreadableSource as error:  # The lesson is written without it, and says so: see notes_sources.file_warnings.
+        return [], [], {**descriptor, "unreadable": "old_format" if isinstance(error, NeedsConverter) else "damaged"}
     if file_sha256(path) != descriptor["sha256"]:
         raise SourcePackError(f"«{Path(path).name}» è cambiato mentre lo leggevo: aspetta che finisca di essere salvato, poi riprova.")
     return chunks, visuals, descriptor
@@ -307,7 +323,7 @@ def _build_source_pack_locked(
 
     material_paths = list(dict.fromkeys(Path(path) for path in materials))
     if not material_paths and personal_notes is None:
-        material_paths, discovered_notes = discover_materials(course, material_number)
+        material_paths, discovered_notes = discover_materials(course, material_number, absent=[])
         personal_notes = discovered_notes
     if personal_notes is None:
         pinned = course.get('files', {}).get('personal_notes')
@@ -316,7 +332,7 @@ def _build_source_pack_locked(
         if remembered:
             personal_notes = Path(remembered)
             if not personal_notes.is_file():
-                raise SourcePackError(f"Non trovo il tuo quaderno «{Path(remembered).name}»: rimettilo dov’era, oppure scegli dov’è ora nella pagina del corso.")
+                personal_notes = None
     from .note_files import handout_path
     final_path = handout_path(course, workspace).resolve()
     if any(Path(item).resolve() == final_path for item in [*material_paths, *([personal_notes] if personal_notes else [])]):

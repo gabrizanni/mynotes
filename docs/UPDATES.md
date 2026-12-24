@@ -21,6 +21,8 @@ Notes
   computer, a workspace made again or a damaged record. MyNotes replaces only text
   it can prove it wrote; a lesson it finds already in the Word stays as it is. The
   list shows it as present, and the plan says what will happen before you pay.
+- Two lessons with the same lecture, transcribed twice, are named before you pay for
+  both.
 - Notes in Italian have Italian labels.
 - The model returns only the lesson; MyNotes works out page owners, coverage and
   figure registers from its citations. On one real 18,000-word lecture Gemini 4
@@ -28,8 +30,14 @@ Notes
   76 seconds instead of 107; GPT-6.1 Terra Medium wrote 55% more words with 21%
   fewer tokens. One run each: a direction, not a benchmark.
 - Slides that no passage cites stay available for the next lesson.
-- When a request covers several lessons and the model leaves one out, the others are
-  delivered and the missing one is named.
+- Several lessons are written one at a time, and each knows the notes of the ones
+  before it: it builds on them and does not explain the same things again. The Word
+  grows after each. If one stops (quota, network, the computer), the earlier ones are
+  already in the Word and one «Riprendi» writes all the rest. Nothing is paid twice.
+- A lesson has at most 20 minutes, then it stops and says so. Sleep does not count.
+- Notes that were paid for before you replaced the text reach the Word at no cost, and
+  say that they are older than your correction. They used to be paid for again.
+- A lesson without a text no longer holds back the others of the same request.
 - Figures opened by Codex 0.179 are recognised.
 - A transcript or audio file named from the current folder is saved with its full
   path. It used to be reported as changed right after being imported.
@@ -53,10 +61,17 @@ Notes
   the complete notes. You read how far it goes and what is missing; the Word keeps the
   version it had, and the part is in the lesson's own Word. If there was nothing yet
   you get the part, marked as such. MyNotes never asks again without you.
-
 - A LibreOffice that crashes no longer holds the Word back: you get it, with the note
   that its layout was not checked.
 - With two windows open, each shows the jobs of the other and can stop them.
+- A damaged or very old list of what a lesson was read from no longer closes the library or
+  the plan. A finished lesson stays as it is, unless its text says something else today.
+- A job stopped at any point, by you, a crash, a full disk or a restart, says why it stopped,
+  whether the answer is saved and what going on costs. If the answer had arrived, resuming is
+  free: tried by stopping it at each of its two hundred or so writes to disk.
+- "Interrompi" also stops the agent, and so does a crash of the job: it could go on spending
+  by itself. Closing the app does not stop a job: it goes on, and the app finds it again.
+- An update that cannot be undone says why: there is none, or you edited the Word since.
 
 Recordings
 - An import that was interrupted no longer leaves a hidden copy of the recording, up to
@@ -69,7 +84,14 @@ Recordings
   what the engine had written. It no longer stays "in progress" because another
   program has taken its process number, and "Interrompi" never touches that program.
 - When MyNotes stops, the speech engine stops too.
-- A recordings folder on a disk without hard links, such as a USB stick, works.
+- Recordings from a dictaphone with the wrong date are no longer "still being copied"
+  until that day comes.
+- A recordings folder on a disk without hard links, such as a USB stick, works, and a
+  file that is already there is never replaced.
+- There, and between two disks, transcripts can be renamed, given to another course and
+  taken along when you change the collection folder. It used to stop halfway.
+- When the text of a transcription cannot be saved in the collection, you read which folder
+  refuses it. "Completa il salvataggio" saves it without transcribing again.
 
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited
@@ -170,6 +192,14 @@ Any pieces, in any order
   transcribed: the text finds the right lesson when it is ready. Only moving, renaming
   or removing that audio waits, and the message says why.
 - A time zone or a date typed wrong is explained, and nothing changes.
+- A slide deck, PDF or notebook that is damaged, empty or locked by a password no longer
+  stops the lesson: the notes are written without it and name it. The same for a folder on
+  a disk that is away. A file that breaks after the notes never makes a lesson paid again.
+- Text materials and transcripts in UTF-16 or in an old Windows encoding are read, also
+  in the transcript view.
+- A notebook that comes back to the same lesson further on gives all its parts.
+- Renaming a course to the name of another one, or changing the code of a course that has
+  lessons, is refused.
 - An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
   the notes: the lesson is written, and it says which pictures could not be seen.
 - A lesson recorded or saved in two parts can be joined: both recordings can be

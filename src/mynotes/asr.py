@@ -1169,7 +1169,7 @@ def save_primary_text(workspace, lecture_id, course, audio, attempt, error, *, e
                     'language': raw.get('language') or course['transcription']['language'],
                     'timestamp_quality': 'mixed' if untimed else 'indicative',
                     'completion_policy': 'text_saved', 'human_verified': False,
-                    'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': said(error)}],
+                    'quality_warnings': [{'code': 'POSTPROCESSING_INCOMPLETE', 'message': 'La trascrizione è salvata, ma il controllo dei passaggi dubbi non è finito: rileggili prima di usarla.', 'detail': str(error)}],
                     'quality_summary': 'Trascrizione salvata. Il controllo successivo non è stato completato.' + (' Alcuni passaggi non hanno timestamp attendibili.' if untimed else ''),
                     'passes': [{k:raw.get(k) for k in ('engine','model','version')}], 'segments': segments}
         manifest['segments_sha256'] = segments_digest(segments)

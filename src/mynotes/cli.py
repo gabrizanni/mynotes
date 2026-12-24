@@ -680,7 +680,17 @@ def _course(arguments: argparse.Namespace) -> int:
             before = current["courses"][positions[0]]
             if revision is not None and fingerprint(before) != revision:
                 raise ConfigurationError("COURSE_CONFLICT: Questo corso è cambiato in un’altra finestra. Riaprilo e ripeti la modifica: non ho salvato nulla.")
-            current["courses"][positions[0]] = merge_course(before, course)
+            from . import lesson_registry
+            from .capture_courses import named
+            after = merge_course(before, course)
+            if after["code"] != code and (any(row["course"] == code for row in lesson_registry.load(workspace)["lessons"].values())
+                                          or any(workspace.runs_dir.glob(f"{code}-L*"))):
+                raise ConfigurationError(f"Il codice di un corso non si cambia: le lezioni e il Word di «{before['name']}» sono salvati con {code}. "
+                                         "Puoi cambiare il nome. Non ho cambiato nulla.")
+            twin = named(current, after["name"]) if after["name"] != before["name"] else None
+            if twin and twin["code"] != code:
+                raise ConfigurationError(f"Hai già il corso «{twin['name']}» ({twin['code']}): scegli un altro nome. Non ho cambiato nulla.")
+            current["courses"][positions[0]] = after
             edited["position"] = positions[0]
         return current
     # A course revision, checked under the settings lock, is more precise than the whole file.
@@ -923,12 +933,13 @@ def _lesson_numbers(value: str) -> list[int]:
     """Parse explicit numeric selections before opening any source or provider."""
     numbers: set[int] = set()
     for part in value.split(","):
-        match = re.fullmatch(r"\s*(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s*", part)
+        match = re.fullmatch(r"\s*(\d{1,4})(?:\s*-\s*(\d{1,4}))?\s*", part)
         if not match:
             raise WorkflowError("Scrivi i numeri delle lezioni così: 1-6 oppure 1,3-5.")
         start, end = int(match[1]), int(match[2] or match[1])
-        if not 1 <= start <= end <= 99:
-            raise WorkflowError("Scrivi i numeri delle lezioni dal più piccolo al più grande, da 1 a 99: per esempio 1-6.")
+        if not 1 <= start <= end <= 99:  # The same limit as batch.plan_batch.
+            raise WorkflowError("MyNotes scrive gli appunti delle lezioni da 1 a 99. Se la tua ha un numero più alto, cambialo dalla scheda della lezione: "
+                                "trascrizione e file restano dove sono.")
         numbers.update(range(start, end + 1))
     return sorted(numbers)
 
@@ -1024,39 +1035,46 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
 
 
 def _notes(arguments: argparse.Namespace) -> int:
+    from . import notes_chain
+    from .lesson_pipeline import NOTES_DONE
+    workspace, code = _workspace(arguments), arguments.course.upper()
+    numbers = _lesson_numbers(arguments.lessons) if arguments.lessons else []
+    options = dict(provider=arguments.provider, quality=arguments.quality, instructions=arguments.instructions, image_limit=arguments.image_limit,
+                   budgets=_load_json(arguments.budgets) if arguments.budgets else None, speaker_focus=arguments.speaker_focus,
+                   context_lessons=[f'{code}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)] if arguments.context_lessons else None)
+    if arguments.selection or arguments.review_defects or arguments.review_references:
+        result = _reviewed_notes(arguments, workspace, numbers, options)
+    else:
+        way = dict(resume=arguments.resume, regenerate=arguments.regenerate, contiguous_transcripts=arguments.contiguous_transcripts, **options)
+        result = (notes_chain.plan(workspace, code, numbers, **way) if arguments.plan_only else
+                  notes_chain.run(workspace, code, numbers, progress=_notes_progress, **way))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if arguments.plan_only or result['status'] in NOTES_DONE else 2
+
+
+def _notes_progress(stage, detail):
     import sys
+    print(json.dumps({'stage': stage, **detail}, ensure_ascii=False), file=sys.stderr, flush=True)
+
+
+def _reviewed_notes(arguments, workspace, numbers, options):
+    """One job with a slide selection or defects that somebody reviewed: they are about exactly its lessons."""
     from . import notes_sources
-    from .notes_run import run_notes
     from .batch import load_batch_manifest
-    workspace = _workspace(arguments)
-    saved = load_batch_manifest(workspace, arguments.resume) if arguments.resume else {}
-    numbers = _lesson_numbers(arguments.lessons) if arguments.lessons else [int(l.rsplit('-L', 1)[1]) for l in saved.get('lectures', [])]
+    from .notes_run import run_notes
+    numbers = numbers or [int(l.rsplit('-L', 1)[1]) for l in (load_batch_manifest(workspace, arguments.resume)['lectures'] if arguments.resume else ())]
     if not numbers:
         raise WorkflowError('Supply --lessons or --resume BATCH_ID')
     selection = _load_json(arguments.selection) if arguments.selection else None
     pending, scope = notes_sources.request(workspace, arguments.course, numbers, instructions=arguments.instructions, regenerate=arguments.regenerate,
         resume=arguments.resume, selection=selection, contiguous=arguments.contiguous_transcripts, plan_only=arguments.plan_only)
     if pending and not arguments.plan_only and not arguments.contiguous_transcripts:
-        print(json.dumps({'status': 'NEEDS_TRANSCRIPT', 'message': ' '.join(row['message'] for row in pending), 'lessons_needing_preparation': pending,
-                          'provider_invoked': False, 'asr_started': False}, ensure_ascii=False, indent=2))
-        return 2
-    def progress(stage, detail):
-        print(json.dumps({'stage': stage, **detail}, ensure_ascii=False), file=sys.stderr, flush=True)
-    result = run_notes(workspace, arguments.course, numbers, resume=arguments.resume,
-                       review_defects=_load_json(arguments.review_defects) if arguments.review_defects else None, regenerate=arguments.regenerate,
-                       reference_review=_load_json(arguments.review_references) if arguments.review_references else None,
-        provider=arguments.provider, quality=arguments.quality, instructions=arguments.instructions,
-        image_limit=arguments.image_limit, selection=selection, scope=scope,
-        budgets=_load_json(arguments.budgets) if arguments.budgets else None, speaker_focus=arguments.speaker_focus,
-        context_lessons=[f'{arguments.course.upper()}-L{n:02d}' for n in _lesson_numbers(arguments.context_lessons)] if arguments.context_lessons else None,
-        plan_only=arguments.plan_only, contiguous_transcripts=arguments.contiguous_transcripts, progress=progress)
-    if arguments.plan_only and result['status'] in {'PLANNED', 'NEEDS_PREPARATION'} and not arguments.resume and not arguments.contiguous_transcripts:
-        unread = [*(row['lecture_id'] for row in result.pop('lessons_needing_preparation', [])), *(scope['changed'] if scope else ())]
-        rows = notes_sources.unread(workspace, [lecture for lecture in unread if not scope or lecture not in scope['done']], pending)
-        result = {**result, 'status': 'NEEDS_PREPARATION', 'lessons_needing_preparation': rows} if rows else {**result, 'status': 'PLANNED'}
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    from .lesson_pipeline import NOTES_DONE
-    return 0 if arguments.plan_only or result['status'] in NOTES_DONE else 2
+        return {'status': 'NEEDS_TRANSCRIPT', 'message': ' '.join(row['message'] for row in pending), 'lessons_needing_preparation': pending,
+                'provider_invoked': False, 'asr_started': False}
+    return run_notes(workspace, arguments.course, numbers, resume=arguments.resume, regenerate=arguments.regenerate, selection=selection, scope=scope,
+                     review_defects=_load_json(arguments.review_defects) if arguments.review_defects else None,
+                     reference_review=_load_json(arguments.review_references) if arguments.review_references else None,
+                     plan_only=arguments.plan_only, contiguous_transcripts=arguments.contiguous_transcripts, progress=_notes_progress, **options)
 
 
 def _lesson(arguments: argparse.Namespace) -> int:
@@ -1309,7 +1327,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .usage import batch_usage, lecture_usage
             if bool(arguments.batch) == bool(arguments.lecture_id):
                 raise WorkflowError("Supply one lecture ID or --batch BATCH_ID")
-            workspace = _workspace(arguments)
+            workspace = _workspace(arguments, create=False)
             report = batch_usage(workspace, arguments.batch) if arguments.batch else lecture_usage(workspace, arguments.lecture_id)
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0

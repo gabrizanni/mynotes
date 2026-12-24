@@ -728,13 +728,13 @@ def batch_status(workspace,batch_id):
             if row['lecture_id'] in value.get('lessons',[]):
                 budgets.append(sum(value['phases'].values()) if 'phases' in value else value.get('used_seconds',0))
                 if 'phases' in value:
-                    has_phases=True
+                    has_phases=True;model_limit=value.get('phase_limit_seconds')
                     for phase, seconds in value['phases'].items():
                         phases[phase]=max(phases.get(phase,0),seconds)
                     blocked.extend(value.get('model_block_reasons',[]))
         if has_phases:
             from .generation_budget import MODEL_PHASE_SECONDS, LOCAL_CHECK_SECONDS
-            row['phase_budget']={'used_seconds':phases, 'phase_limit_seconds':None, 'model_timeout_policy':'soft_progress',
+            row['phase_budget']={'used_seconds':phases, 'phase_limit_seconds':model_limit,
                 'local_check_limit_seconds':LOCAL_CHECK_SECONDS, 'model_block_reasons':sorted(set(blocked)),
                 'remaining_from_saved_accounting':{phase:0 if blocked and phase!='local_checks' else (None if phase!='local_checks' else max(0,limit-phases.get(phase,0)))
                     for phase,limit in [('writing',MODEL_PHASE_SECONDS),('coverage_repair',MODEL_PHASE_SECONDS),('local_checks',LOCAL_CHECK_SECONDS)]}}

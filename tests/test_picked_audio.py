@@ -1,5 +1,6 @@
 """A lesson the student just downloaded is imported and transcribed now, not in ninety seconds."""
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -198,6 +199,7 @@ def test_notes_find_the_text_of_an_imported_lesson_when_no_collection_was_chosen
     from mynotes.capture import read_json
     ws, _, engine, downloads = picked
     (library.directory(ws) / 'settings.json').unlink()
+    shutil.rmtree(ws.state_dir / 'last-good')  # Never chosen, so there is no copy to bring back.
     code = add_course(ws, 'Mathematics')['course']['code']
     lesson = f'{code}-L03'
     imported = sources.import_audio(ws, [str(audio(downloads))], course=code, lesson=3)['imported'][0]['recording_id']

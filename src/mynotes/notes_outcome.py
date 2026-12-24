@@ -34,6 +34,7 @@ CAUSES = {
     'lesson_incomplete': 'L’agente ha scritto solo una parte della lezione.',
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
+    'changed_meanwhile': 'I file della lezione sono cambiati durante il lavoro.',
     'text_elsewhere': 'Il testo da cui sono scritti questi appunti ora è di un’altra lezione, perciò il Word non è stato toccato.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
     'course_word_missing': 'Gli appunti sono scritti, ma non trovo più il Word del corso. Se l’hai spostato, rimettilo dov’era oppure indica il file nelle impostazioni del corso.',
@@ -96,16 +97,43 @@ def _quota_returns(root, style):
     return quota_returns(f"{last['error']}\n{last.get('stderr') or ''}", datetime.fromisoformat(when)) if when else None
 
 
+def _numbers(lectures):
+    """`lezione 3`, or `lezioni 3, 4 e 5`."""
+    numbers = [str(int(lecture.rsplit('-L', 1)[1])) for lecture in lectures]
+    return f'lezione {numbers[0]}' if len(numbers) == 1 else f'lezioni {", ".join(numbers[:-1])} e {numbers[-1]}'
+
+
+def _others(place, stopped, code, again, own):
+    """What to say of the lessons that were asked together with the one that stopped."""
+    left, written, paid, words = place['left'], place['written'], place['paid'], []
+    if written:
+        words.append(f'Le {_numbers(written)} sono già scritte.' if len(written) > 1 else f'La {_numbers(written)} è già scritta.')
+    if left:
+        many = len(left) > 1
+        names, them = f'{"le" if many else "la"} {_numbers(left)}', 'le' if many else 'la'
+        price = ('senza altri costi' if not paid else 'con un’altra richiesta all’agente' if own and paid == 1 else 'con una richiesta all’agente' if paid == 1 else
+                 f'con {"altre " if own else ""}{paid} richieste all’agente')
+        words.append(f'Poi chiedi di nuovo {names}.' if code == 'already_running' else
+                     f'{"Restano" if many else "Resta"} {"anche " if stopped else ""}{names}, {price}: {them} scrive {"«Genera da capo»" if again else "Riprendi"}'
+                     + (', subito dopo.' if stopped else '.'))
+        if code == 'lesson_incomplete':
+            words.append(f'Riprendi lascia questa com’è e scrive solo {names}.')
+    return ''.join(' ' + word for word in words)
+
+
 def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None) -> dict:
     """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file."""
+    from .notes_chain import beside
+    place = beside(workspace, batch_id)
     root = workspace.runs_dir / '_batches' / batch_id
     try:
         job = batch.load_batch_manifest(workspace, batch_id)
     except WorkflowError:  # It stopped before its request was saved, or that file was damaged: there is nothing to resume.
-        job = {'lectures': lectures, 'style': None}
+        job = {'lectures': lectures or [], 'style': None}
     known = job['style'] is not None
+    stopped = lectures or (place['mine'] if place else job['lectures'])
     saved = known and code not in UNUSABLE and answer_saved(root, job['style'])
-    again = not saved and (not known or code in UNUSABLE or batch._spent(root, 'writing', job['style']))
+    again = not saved and (code in UNUSABLE or (batch._spent(root, 'writing', job['style']) if known else not place))
     price = ('' if code == 'already_running' else
              ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’agente.'
              if code == 'earlier_answer' else
@@ -113,7 +141,7 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
              ' Riprendere non costa nulla: la risposta è già salvata.' if saved else
              ' Per avere gli appunti serve «Genera da capo», che costa una richiesta all’agente.' if again else
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
-    if not saved and price and code != 'lesson_incomplete' and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
+    if not saved and price and code != 'lesson_incomplete' and any(lecture in published_lessons(workspace) for lecture in stopped):
         price += ' Nel Word restano gli appunti di prima.'
     more, what = {}, said or CAUSES[code]
     if code == 'quota_exhausted' and known:
@@ -130,6 +158,15 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
         else:
             price = (f' {GONE[code]} «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
                      if more['can_restore'] else ' MyNotes non ne ha una copia.') if saved else price
-    return {**more, 'code': code, 'message': what + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
+    own = 0 if saved or code == 'already_running' or not stopped else 1
+    requests, message, missing = own, what + price, stopped
+    if place:
+        place['written'] = [lecture for lecture in place['written'] if lecture not in stopped]
+        if place['left'] or place['written']:
+            message = (f'{_numbers(stopped).capitalize()}. {message}' if stopped else what) + _others(place, stopped, code, again, own)
+        requests = own + (0 if code == 'already_running' else place['paid'])
+        missing = sorted({*stopped, *place['left']}, key=lambda lecture: int(lecture.rsplit('-L', 1)[1]))
+        more.update(lecture_id=(stopped or missing)[0], written=place['written'])
+    return {**more, 'code': code, 'message': message, 'batch_id': batch_id, 'lectures': missing, 'answer_saved': saved,
             'next': 'wait' if code == 'already_running' else 'regenerate' if again else 'resume',
-            'cost': 'one_request' if not saved and code != 'already_running' else 'free'}
+            'cost': ('free', 'one_request', 'several_requests')[min(requests, 2)], 'requests': requests}

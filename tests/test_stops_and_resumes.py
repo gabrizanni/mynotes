@@ -64,16 +64,20 @@ class Desk:
 
 
 def still_running(desk):
-    """The stand-ins of this desk that nobody stopped, found by the folder only they are started from."""
+    """{pid: command} of the stand-ins of this desk that nobody stopped, found by the folder only they are started from."""
     rows = subprocess.run(['/bin/ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout.splitlines()
-    return {int(row.split()[0]) for row in rows if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
+    return {int(row.split()[0]): row for row in rows if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
 
 
-def left_running(desk, seconds=5):
+def left_running(desk, seconds=15):
+    """Whoever is still there after that time. The last look begins after it: on a busy computer one look can take seconds."""
     deadline = time.monotonic() + seconds
-    while (left := still_running(desk)) and time.monotonic() < deadline:
+    while True:
+        last = time.monotonic() > deadline
+        left = still_running(desk)
+        if last or not left:
+            return left
         time.sleep(.05)
-    return left
 
 
 @pytest.fixture

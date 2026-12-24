@@ -22,6 +22,20 @@ def file_sha256(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+def atomic_bytes_write(path: Path, content: bytes) -> None:
+    """Replace a file whole or not at all: a full disk or a stop never leaves half of it."""
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> None:
     """Persist JSON atomically so an interrupted write cannot corrupt settings."""
     atomic_write(path, (json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=sort_keys) + "\n").encode())
@@ -55,9 +69,12 @@ def give_name(temporary: Path, target: Path) -> None:
     except FileExistsError:
         raise
     except OSError:
-        if os.path.lexists(target):
-            raise FileExistsError(errno.EEXIST, "The file is already there", str(target))
-        os.replace(temporary, target)
+        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY))  # Takes the name only if it is free, even this instant.
+        try:
+            os.replace(temporary, target)
+        except BaseException:
+            os.unlink(target)
+            raise
 
 
 def temporary_beside(target: Path) -> Path:

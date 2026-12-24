@@ -26,6 +26,8 @@ AGAIN = {
                 'lì resta com’è, e la versione nuova va nel Word della singola lezione.',
     'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
 }
+BEFORE = ('Gli appunti di questa lezione sono già pagati e pronti, ma scritti prima {what}. Vanno nel Word così, senza costi. '
+          'Se poi li vuoi con i file di adesso, chiedili di nuovo: costa una richiesta all’agente.')
 
 
 def _candidate(workspace, lecture):
@@ -40,7 +42,7 @@ def writer(workspace, lecture):
     return _candidate(workspace, lecture).get('batch_id')
 
 
-def _same_sources(workspace, lecture, batch_id, pack_hash=None):
+def reads_the_same(workspace, lecture, batch_id, pack_hash=None):
     """True when the lesson still says what it said to that job: files moved, prepared again or marked by the student say the same."""
     path = workspace.runs_dir / lecture / 'source_pack.json'
     try:
@@ -58,11 +60,33 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
         return False
 
 
+def answered(workspace, batch_id):
+    """True when the agent has already answered this job: finishing it needs nothing from the files of today."""
+    try:
+        job = batch.load_batch_manifest(workspace, batch_id)
+    except WorkflowError:  # Whoever resumes it says so.
+        return False
+    return job.get('progressive_protocol') == 3 and answer_saved(workspace.runs_dir / '_batches' / batch_id, job['style'])
+
+
+def _named(files):
+    """(True when the student only corrected the text, the names of these files with what happened to them)."""
+    words = {'new': 'nuovo', 'changed': 'modificato', 'gone': 'non c’è più'}
+    corrected = bool(files) and all(row.get('role') == 'transcript' and row['change'] == 'changed' for row in files)
+    return corrected, ', '.join(f'«{row["name"]}»' + ('' if corrected else ' ' + words[row['change']]) for row in files)
+
+
+def _before(lecture, files):
+    """An answer that is paid for and older than the files of today: it is delivered as it is, and says so."""
+    corrected, names = _named(files)
+    what = f'della tua correzione a {names}' if corrected else 'che cambiassero i file della lezione' + (f' ({names})' if names else '')
+    return {'lecture_id': lecture, 'code': 'notes_outdated', 'reason': BEFORE.format(what=what), 'files': files}
+
+
 def rewrite(workspace, lecture, code, files):
     """Why a lesson that is in the Word is written again: the same words in the plan and in the list of lessons."""
-    words = {'new': 'nuovo', 'changed': 'modificato', 'gone': 'non c’è più'}
-    corrected = code == 'sources_changed' and files and all(row.get('role') == 'transcript' and row['change'] == 'changed' for row in files)
-    names = ', '.join(f'«{row["name"]}»' + ('' if corrected else ' ' + words[row['change']]) for row in files)
+    corrected, names = _named(files)
+    corrected = corrected and code == 'sources_changed'
     reason = AGAIN['text_corrected' if corrected else code].replace('{files}', names if corrected else f' ({names})' if names else '')
     reason = reason if _ours(workspace, lecture) else AGAIN['not_ours']
     return {'lecture_id': lecture, 'code': code, 'reason': reason, **({'files': files} if files else {})}
@@ -74,25 +98,8 @@ def not_compared(lecture, files):
     unsure, unreadable = names('unsure'), names('unreadable')
     return {'lecture_id': lecture, 'files': files, 'reason': ' '.join(filter(None, (
         unsure and f'{unsure}: il file è diverso, ma ha pagine senza testo che MyNotes non può confrontare con quelle di prima.',
-        unreadable and f'{unreadable}: il file è cambiato e non si riesce ad aprirlo.',
+        unreadable and f'{unreadable}: il file non si apre, è rovinato, vuoto o protetto da password.',
         'Gli appunti nel Word restano quelli di prima. Se il contenuto è davvero diverso, usa «Genera da capo».')))}
-
-
-def _still_there(word, lecture):
-    """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
-    if word is None or not opens_as_word(word):
-        return True
-    from .publication import PublicationError, _boundaries
-    try:
-        return _boundaries(_document(word, Path(word).stat().st_mtime_ns), lecture) is not None
-    except (PublicationError, OSError, ValueError, KeyError):
-        return True  # Unreadable or ambiguous: the update itself says so.
-
-
-@lru_cache(1)
-def _document(word, _changed):
-    from docx import Document
-    return Document(word)
 
 
 def _former_notes(workspace, lecture, published):
@@ -164,9 +171,10 @@ def scope(workspace, lectures, instructions=None, changed=None, asked=()):
     for lecture in lectures:
         if lecture in published and _in_word(published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
-            if (not changed.get(lecture) and _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
+            if (not changed.get(lecture) and reads_the_same(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
                     and (lecture in recorded or delivered(workspace, notes.get('batch_id')))):
-                done.append(lecture)
+                if not _on_the_way(workspace, lecture, notes):
+                    done.append(lecture)
             else:
                 again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
     if done == lectures and (instructions or '').strip():
@@ -179,6 +187,26 @@ def scope(workspace, lectures, instructions=None, changed=None, asked=()):
         if taken and old.rsplit('-L', 1)[0] == row['lecture_id'].rsplit('-L', 1)[0]:
             row['reason'] += _old_section(old, asked or lectures)
     return done, rows + renumbered(workspace, lectures, asked or lectures)
+
+
+def _on_the_way(workspace, lecture, notes):
+    """True when the Word has older notes than these, which are paid for and never got there: `saved_work` delivers them.
+    Notes that did get there and were taken back, by an undo or an older copy, are not brought again."""
+    return notes.get('published_to_word') is False and not delivered(workspace, notes['batch_id']) and (saved_work(workspace, [lecture]) or {}).get('batch_id') == notes['batch_id']
+
+
+def asked(workspace, lectures, found):
+    """What the student is told about a request, before and after: the fields are listed in docs/SERVE.md."""
+    done = [lecture for lecture in found['done'] if lecture in lectures]
+    halfway = incomplete(workspace, done)
+    return {'requested_lectures': lectures, 'already_in_word': done, 'rewritten': [row for row in found['again'] if row['lecture_id'] in lectures],
+            'not_compared': [row for row in found.get('not_compared', []) if row['lecture_id'] in lectures], **({'incomplete': halfway} if halfway else {})}
+
+
+def overdue(rows, work):
+    """`rewritten` without the lessons that get an answer already paid for: they are not written again."""
+    ready = {row['lecture_id'] for row in work.get('outdated', [])}
+    return [row for row in rows if row['lecture_id'] not in ready or row['code'] != 'sources_changed']
 
 
 def _ours(workspace, lecture):
@@ -212,8 +240,23 @@ def other_request(job, provider=None, quality=None, instructions=None, image_lim
             or image_limit not in (None, style.get('image_limit')))
 
 
-def saved_work(workspace, lectures, *wanted, changed=()):
-    """The newest job that is writing some of these lessons now, or whose paid answer has them as they are today."""
+def _waits(workspace, root, lecture):
+    """True when the paid answer of this job never reached the Word, and nothing later took its place.
+
+    It is delivered even if a file of the lesson has changed since, unless its text is of another lesson now.
+    """
+    from .notes_sources import now_of
+    state = job_state(root / 'notes-run.json')
+    return (state.get('status') not in {'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'INCOMPLETE_ANSWER'}
+            and writer(workspace, lecture) in (state.get('replaces', {}).get(lecture), root.name)
+            and not now_of(workspace, lecture, json.loads((workspace.runs_dir / lecture / 'source_pack.json').read_text())))
+
+
+def saved_work(workspace, lectures, *wanted, changed={}):
+    """The newest job that is writing some of these lessons now, or whose paid answer is for them.
+
+    `changed` has the files that changed since, by lesson: `outdated` then says so, for the student.
+    """
     from .lesson_registry import assert_generation_allowed
     from .workflow import parse_lecture_id
     roots = sorted((workspace.runs_dir / '_batches').glob('*/notes-run.json'), key=lambda path: path.stat().st_mtime_ns, reverse=True)
@@ -225,13 +268,14 @@ def saved_work(workspace, lectures, *wanted, changed=()):
                 continue
             saved, running = answer_saved(root, job['style']), held(root / '.notes.lock')
             if not running:
-                if not saved or not all(l not in changed and _same_sources(workspace, l, root.name) for l in covered):
+                if not saved or not all(reads_the_same(workspace, l, root.name) and (l not in changed or _waits(workspace, root, l)) for l in covered):
                     continue
                 for lecture in job['lectures']:  # One of them may have been deleted since.
                     assert_generation_allowed(workspace, *parse_lecture_id(lecture))
                     if not (workspace.runs_dir / lecture / 'source_pack.json').is_file():
                         raise WorkflowError(f'{lecture} is not there')
-            return {'batch_id': root.name, 'lectures': job['lectures'], 'answer_saved': saved,
+            before = [_before(lecture, changed[lecture]) for lecture in covered if lecture in changed and not running]
+            return {'batch_id': root.name, 'lectures': job['lectures'], 'answer_saved': saved, **({'outdated': before} if before else {}),
                     **({'other_request': True} if not running and other_request(job, *wanted) else {})}
         except (WorkflowError, OSError, ValueError, KeyError, TypeError):
             continue
@@ -245,6 +289,12 @@ def job_state(path):
     except WorkflowError:
         set_aside(path)
         return {}
+
+
+def finished(workspace, lecture):
+    """True when the lesson is in the Word with notes that MyNotes still has."""
+    published = published_lessons(workspace)
+    return lecture in published and _in_word(published[lecture][1], lecture) and bool(_candidate(workspace, lecture))
 
 
 def delivered(workspace, batch_id):

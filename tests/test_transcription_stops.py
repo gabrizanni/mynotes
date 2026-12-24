@@ -4,12 +4,15 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import threading
 import time
+import uuid
 
 import pytest
 
 from mynotes.cli import main
-from mynotes import asr, recording_library as library, transcription_queue as queue
+from mynotes import asr, ingestion, recording_library as library, transcription_queue as queue
+from test_capture_queue import audio as audio_for_queue, ws  # noqa: F401  (ws is a fixture)
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='fork and signals')
@@ -85,6 +88,18 @@ def test_after_a_restart_another_program_with_the_same_number_is_not_the_transcr
         other.kill(); other.wait()
 
 
+def test_a_recorder_with_the_wrong_date(setup):
+    """Its files are dated years from now: they are there, whole, and are not "still being copied" until that day."""
+    ws, folder, _ = setup
+    source = audio(folder); future = time.time() + 5 * 365 * 86400
+    os.utime(source, (future, future)); library.sync(ws)
+    item, = queue.library(ws)
+    assert item['can_transcribe'] and not item['blocking_reasons']
+    assert transcribe(ws, item['id'])['status'] == 'COMPLETED'
+    now = audio(folder, 'New.wav')
+    assert not ingestion.is_stable(now, 90)  # Just written: this one may still be arriving.
+
+
 def test_the_lid_closed_during_a_transcription_changes_nothing(setup):
     """Suspended for a while, the transcription still holds its lock: it is not taken for a dead one."""
     ws, _, _ = setup
@@ -129,3 +144,50 @@ def test_the_engine_stops_with_the_transcription(tmp_path, number):
         time.sleep(.05)
     os.killpg(engine, signal.SIGKILL)
     pytest.fail('the engine is still working')
+
+
+LISTENER = """
+import os, sqlite3, sys, time
+base, log, job = sys.argv[1:]
+def one(sql, *values):
+    with sqlite3.connect(base, timeout=20) as conn:
+        return conn.execute(sql, values).fetchone()
+while one('SELECT pid FROM jobs WHERE id=?', job)[0] != os.getpid():
+    time.sleep(.02)
+with open(log, 'a') as out:
+    out.write(job + '\\n')
+time.sleep(.4)
+one("UPDATE jobs SET status='COMPLETED',pid=NULL WHERE id=?", job)
+"""
+
+
+def test_two_windows_and_one_queue(ws, monkeypatch):
+    """Both start the queue, then one is closed: every recording is listened to once, and none waits for ever."""
+    from mynotes import capture
+    monkeypatch.setattr(capture, 'capture_status', lambda *_: {})
+    monkeypatch.setattr(subprocess, 'run', lambda *_, **__: type('Pressure', (), {'stdout': 'free percentage: 80%'})())
+    for n in range(3):
+        path, _ = audio_for_queue(ws, f'Lesson {n}')
+        path.write_bytes(path.read_bytes()[:-2] + bytes([n, 1]))  # Three different recordings.
+    queue.enqueue(ws)
+    jobs = [job['id'] for job in queue.status(ws)['jobs']]
+    with queue.database(ws) as conn:
+        base = conn.execute('PRAGMA database_list').fetchone()[2]
+    log = ws.root / 'heard'
+    monkeypatch.setattr(queue, '_start_worker', lambda _, job: (subprocess.Popen([sys.executable, '-c', LISTENER, base, str(log), job]), None))
+    left, closed = (str(uuid.uuid4()) for _ in range(2))
+    queue.ui_lease(ws, left); queue.ui_lease(ws, closed)
+    windows = [threading.Thread(target=queue.run, args=(ws,), kwargs={'tick': .05}) for _ in range(2)]
+    for window in windows:
+        window.start()
+    deadline = time.monotonic() + 30
+    while not log.exists() and time.monotonic() < deadline:
+        time.sleep(.02)
+    queue.ui_lease(ws, closed, opened=False)
+    assert not queue.status(ws)['ui_open']
+    windows[0].join(20); windows[1].join(20)  # The recording being listened to is finished, the others wait...
+    assert len(log.read_text().split()) == 1 and queue.runner_needed(ws)
+    queue.ui_lease(ws, left)  # ...until the window that is left says that it is there, as it does every few seconds.
+    queue.run(ws, tick=.05)
+    assert sorted(log.read_text().split()) == sorted(jobs) and len(jobs) == 3
+    assert {job['status'] for job in queue.status(ws)['jobs']} == {'COMPLETED'}

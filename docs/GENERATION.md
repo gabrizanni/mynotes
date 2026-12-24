@@ -57,14 +57,17 @@ missing or explicitly partial transcript. Plain TXT is usable, but its size or
 line count cannot prove complete audio coverage. The returned requested and
 delivered lesson ranges and boundary warnings remain explicit.
 
-New complete notes requests organize all selected lessons in the ordinary joint
-writing response, using all selected complete transcripts and one copy of each
-shared source page. Each page receives a source-bound owner; a single lesson
-covers all supplied teaching slides, and multiple lessons distribute them by
-topic without accumulating leftovers in the final lesson. Unspoken content is
-labelled supplementary. Existing unfinished progressive jobs keep their prior
-checkpoints through a compatibility path. See [verified delivery](NOTES_DELIVERY.md)
-for model-budget preflight, publication checks and measurement boundaries.
+Several lessons are written one request at a time, in the order of their numbers,
+and the course Word is updated after each (`notes_chain.py`). The writer of a
+lesson can read the notes of the earlier lessons of the course: the last two in
+full, the others as headings, key terms and recap (`earlier_lessons.py`). They are
+context and never a source, and they are no part of what identifies a request:
+earlier notes that change leave the later ones as they are. A lesson that stops
+ends the request there, and one `--resume` writes it and all those after it. What
+the apps receive is in [SERVE.md](SERVE.md#several-lessons-in-one-request). A job
+saved when several lessons shared one request is resumed as it was. See
+[verified delivery](NOTES_DELIVERY.md) for model-budget preflight, publication
+checks and measurement boundaries.
 
 The controller retains generation, delivery and publication checkpoints in
 `notes-run.json`. `batch-status` reports that request and verifies the actual
@@ -73,8 +76,9 @@ review approval, personal conflicts and external provider blockers remain
 distinct states. A changed personal Word is reconciled against the current file
 by the normal three-way merge. Review mode never becomes automatic publication.
 
-Writing and targeted correction each retain their independent 20-minute active
-allowance across resumes. Local Word rendering has separate limits: 300 seconds
+Writing a lesson may take 20 minutes; the time the computer sleeps does not
+count. After that the request stops with `agent_timeout` and keeps what arrived.
+Targeted correction has its own 20 minutes. Local Word rendering has separate limits: 300 seconds
 per standalone and 900 for the cumulative/update. One local timeout/temporary IO
 retry is allowed; it cannot grant another model retry or accept invalid content.
 
@@ -163,10 +167,9 @@ Lessons are sorted numerically. With supplied selected-model context/output
 limits, the planner selects consecutive groups that pass conservative text,
 image/output reservations and CLI-launch checks. `--budgets FILE` accepts
 `verified_for_model`, `context_tokens`, `output_tokens`,
-`output_reserve_per_lesson`, and `visual_tokens_per_image`. Candidate-only diagnostics with missing model limits
-use single-lesson groups with shared continuity; new ordinary joint notes requests
-attempt one joint request with an explicit unverified-limit warning, preserving
-work on error instead of repeating the deck in separate writing calls. This is not proof that unknown
+`output_reserve_per_lesson`, and `visual_tokens_per_image`. That is for `generate-batch`; `notes` always asks for one
+lesson at a time. Without model limits it goes ahead with an explicit
+unverified-limit warning and preserves the work on error. This is not proof that unknown
 model limits or hidden CLI overhead fit; evidence is never silently truncated.
 
 New Agy complete jobs use progressive v2 writing with bounded risk verification

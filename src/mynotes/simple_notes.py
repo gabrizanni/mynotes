@@ -4,7 +4,8 @@ from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import subprocess
-from .providers import (ProviderAnswerError, ProviderCancelledError, ProviderError, ProviderResponse, ProviderUnavailableError, _decode_agy, _prompt, _save_attempt, failure_type,
+from .generation_budget import invocation_timeout
+from .providers import (ProviderAnswerError, ProviderCancelledError, ProviderError, ProviderResponse, ProviderTimeoutError, ProviderUnavailableError, _decode_agy, _prompt, _save_attempt, failure_type,
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
     agy_writer_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
@@ -194,7 +195,7 @@ def _single(request,context,sheets,access,observe):
         try:
             with prevent_idle_sleep():
                 completed=run_session(args,_prompt(request,context=context),accept,cwd=str(request.run_dir),
-                    env=agy_writer_environment(),on_event=observe,
+                    env=agy_writer_environment(),on_event=observe,total_seconds=invocation_timeout(request.timeout_seconds),
                     abort_errors=False,log_file=request.run_dir/'joint-provider.log')
         except ProviderCancelledError:
             raise
@@ -202,8 +203,10 @@ def _single(request,context,sheets,access,observe):
             # A session that fails after its final object has still written it.
             if usable_answer(answers) is None:
                 said=_completion(args,error).stderr.strip()
-                if type(error) is not ProviderError or not said:raise
-                known=failure_type(said)(f'{error}: {said[:500]}')  # Agy stopped before opening its stream.
+                late=isinstance(error,subprocess.TimeoutExpired)
+                if not late and (type(error) is not ProviderError or not said):raise
+                known=(ProviderTimeoutError(f'No complete answer within {error.timeout:.0f} seconds; what arrived is saved') if late else
+                       failure_type(said)(f'{error}: {said[:500]}'))  # Agy stopped before opening its stream.
                 known.output,known.stderr=error.output,error.stderr
                 raise known from error
             completed=_completion(args,error)

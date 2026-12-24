@@ -984,11 +984,13 @@ def _ensure_template_styles(document: Document) -> None:
     paragraphs retain their own definitions.
     """
     template = Document(str(files("mynotes").joinpath("resources/base-template.docx")))
-    style_ids = {s.style_id for s in document.styles}
+    style_ids, named = {s.style_id for s in document.styles}, {}
+    for style in document.styles:  # Read once: python-docx looks through all of them for every name.
+        named.setdefault(style.name, style.style_id)
     mapping = {}; missing = []
     for style in template.styles:
-        if style.name in document.styles:
-            mapping[style.style_id] = document.styles[style.name].style_id
+        if style.name in named:
+            mapping[style.style_id] = named[style.name]
         else:
             identifier = style.style_id
             while identifier in style_ids: identifier = "MyNotesBase" + identifier
@@ -1823,8 +1825,8 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
         # This candidate replaces the whole lesson: only text that is MyNotes' own may go.
         from .course_update import holds_edits
         if not accept_current_word and current is not None and holds_edits(workspace, code, lecture_id, target):
-            raise PublicationError(f"Nel Word del corso la lezione {lecture_id} contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: "
-                                   f"non l'ho sostituita. «mynotes update {lecture_id}» aggiorna la lezione e conserva le tue aggiunte.")
+            raise PublicationError("Nel Word del corso questa lezione contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: non l’ho sostituita. "
+                                   "Genera di nuovo gli appunti per aggiornarla: le tue aggiunte restano.")
         source_candidate = workspace.runs_dir / lecture_id / "lecture_notes.candidate.json"
         source_candidate_hash = validation.get("source_candidate_hash")
         if not source_candidate_hash:

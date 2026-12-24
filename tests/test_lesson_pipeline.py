@@ -323,7 +323,7 @@ def test_resume_and_regenerate_reach_the_notes_step(ops, monkeypatch, capsys):
     calls = fake_steps(monkeypatch, pending_before=[])
     assert main(["lesson", "process", "OPS-L01", "--resume", "OPS-0123456789ab", "--workspace", str(ops.root), "--json"]) == 0
     assert main(["lesson", "process", "OPS-L01", "--regenerate", "--workspace", str(ops.root), "--json"]) == 0
-    assert [(kwargs["resume"], kwargs["regenerate"]) for _, _, kwargs in calls["notes"]] == [("OPS-0123456789ab", False), (None, True)]
+    assert [(kwargs.get("resume"), bool(kwargs.get("regenerate"))) for _, _, kwargs in calls["notes"]] == [("OPS-0123456789ab", False), (None, True)]
     with pytest.raises(SystemExit):
         main(["lesson", "process", "OPS-L01", "--resume", "B", "--regenerate", "--workspace", str(ops.root)])
     assert "not allowed with argument" in capsys.readouterr().err

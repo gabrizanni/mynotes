@@ -21,7 +21,7 @@ from . import whole_lesson
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
-from .utils import atomic_json_write, file_sha256, now_compact_utc, read_state, temporary_beside
+from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 
@@ -543,7 +543,7 @@ def publish_course_revision(workspace, candidate_path):
             else:
                 target.unlink(missing_ok=True)
             for lecture, content in originals.items():
-                (workspace.runs_dir/lecture/'lecture_notes.candidate.json').write_bytes(content)
+                atomic_bytes_write(workspace.runs_dir/lecture/'lecture_notes.candidate.json', content)
             with sqlite3.connect(workspace.database_path) as connection:
                 for lecture in originals:
                     path = workspace.runs_dir/lecture/'lecture_notes.candidate.json'
@@ -585,7 +585,7 @@ def recover_course_revision(workspace, transaction):
             finally: temporary.unlink(missing_ok=True)
         elif transaction.get('baseline_hash') is None:
             target.unlink(missing_ok=True)
-        for path, content in originals.items(): path.write_bytes(content)
+        for path, content in originals.items(): atomic_bytes_write(path, content)
         with sqlite3.connect(workspace.database_path) as connection:
             for path in originals:
                 connection.execute('UPDATE candidate_runs SET candidate_hash=? WHERE lecture_id=?', (file_sha256(path), path.parent.name))
@@ -604,6 +604,7 @@ def update_course(workspace, lectures, *, timeout_seconds=None, before_publish=N
         assert_generation_allowed(workspace, course_code, number)
     code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code); target = pub._target(course, workspace)
+    recover_interrupted(workspace, code)  # Also what the first try of this same update left halfway.
     transactions = pub._transactions(workspace, target)
     state = WorkflowState(workspace.database_path)
     try:

@@ -354,27 +354,34 @@ def resolve_path(ws, path, *, recording_id=None):
     return Path(next((x['path'] for x in known.values() if value in {x['path'], x.get('original_path'), x.get('move_source')}), value))
 
 
+def second_name(source, destination, digest):
+    """Put a file in another place too, never over one that is there: a link, or a verified copy where the disk has no links or is another."""
+    try:
+        os.link(source, destination)
+    except FileExistsError:
+        raise
+    except OSError:
+        out = temporary_copy(destination.parent)
+        temporary = Path(out.name)
+        try:
+            with out, source.open('rb') as original:
+                shutil.copyfileobj(original, out)
+                out.flush(); os.fsync(out.fileno())
+            if file_sha256(temporary) != digest:
+                raise ValueError('La copia non corrisponde all’originale, che è rimasto al suo posto: riprova.')
+            when = source.stat()
+            os.utime(temporary, ns=(when.st_atime_ns, when.st_mtime_ns))
+            give_name(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def _move_original(source, destination, digest):
     """Exclusive publication, verified before unlink; safe after interruption."""
     source, destination = Path(source), Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists():
-        try:
-            os.link(source, destination)
-        except FileExistsError:
-            raise
-        except OSError:  # Another disk, or one without hard links.
-            out = temporary_copy(destination.parent)
-            temporary = Path(out.name)
-            try:
-                with out, source.open('rb') as audio:
-                    shutil.copyfileobj(audio, out)
-                    out.flush(); os.fsync(out.fileno())
-                if file_sha256(temporary) != digest:
-                    raise ValueError('La copia audio non corrisponde all’originale')
-                give_name(temporary, destination)
-            finally:
-                temporary.unlink(missing_ok=True)
+        second_name(source, destination, digest)
     if file_sha256(destination) != digest or (source.exists() and file_sha256(source) != digest):
         raise ValueError('L’audio è cambiato mentre lo spostavo: è rimasto dov’era. Riprova quando non lo usa nessun altro programma.')
     if source != destination:

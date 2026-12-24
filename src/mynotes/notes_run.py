@@ -58,6 +58,10 @@ def _current_batch(workspace, lectures):
         return None
 
 
+def current_job(workspace, lectures):
+    return _current_batch(workspace, lectures) or batch.job_name(lectures)
+
+
 def _valid_files(files):
     from .batch_documents import usable
     return bool(files) and all(usable(row) for row in files)
@@ -136,9 +140,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
               quality=None, instructions=None, image_limit=None, selection=None,
               budgets=None, speaker_focus=None, context_lessons=None, plan_only=False,
               contiguous_transcripts=False, provider_adapter=None, progress=None, review_defects=None, regenerate=False, reference_review=None, scope=None):
-    """Run one explicit request; existing candidate-only commands are unchanged.
+    """One job, from its sources to the Word: a lesson, or the lessons of a job saved when several shared one request.
 
-    `scope` is what `notes_sources.request` found before it read the files again.
+    What a student asks goes through `notes_chain`. `scope` is what `notes_sources.request` found before it read the files
+    again. `regenerate` can be the name of the new writing, for a request that may stop and go on.
     """
     if regenerate and resume:
         raise WorkflowError('--regenerate and --resume are mutually exclusive')
@@ -162,7 +167,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     for number in numbers: assert_generation_allowed(workspace, code, number)
     original_lectures = [f'{code}-L{n:02d}' for n in numbers]
     from .notes_sources import PART_WARNINGS, left_out
-    boundary_warnings = left_out(workspace, original_lectures)
+    from .same_lecture import warnings as same_lecture
+    boundary_warnings = left_out(workspace, original_lectures) + same_lecture(workspace, original_lectures)
     if contiguous_transcripts:
         if numbers != list(range(numbers[0], numbers[-1] + 1)):
             raise WorkflowError('A contiguous transcript request cannot skip lesson numbers')
@@ -191,28 +197,32 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         if not plan_only and scope is None:
             from .course_update import recover_interrupted
             recover_interrupted(workspace, code)  # The records say what is in the Word: settle them first.
-        changed = scope['changed'] if scope else {}
-        done, again = (scope['done'], scope['again']) if scope else notes_scope.scope(workspace, lectures, instructions)
-        done, again = [l for l in done if l in lectures], [row for row in again if row['lecture_id'] in lectures]
-        known = {'requested_lectures': original_lectures, 'already_in_word': done, 'rewritten': again,
-                 'not_compared': scope.get('not_compared', []) if scope else []}
-        if done and (halfway := notes_scope.incomplete(workspace, done)):
-            known['incomplete'] = halfway
+        found = scope or dict(zip(('done', 'again'), notes_scope.scope(workspace, lectures, instructions)), changed={})
+        known = {**notes_scope.asked(workspace, lectures, found), 'requested_lectures': original_lectures}
+        done, again = known['already_in_word'], known['rewritten']
         if done == lectures:
             if not plan_only and not notes_scope.delivered(workspace, _current_batch(workspace, done)):
                 return {**notes_scope.all_done(workspace, code, done), **known}
         else:
             todo = [lecture for lecture in lectures if lecture not in done]
-            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit, changed=changed)):
+            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit, changed=found['changed'])):
                 if work.pop('other_request', False):
                     if any(row['code'] == 'instructions_changed' for row in again):
                         break  # That answer is in the Word already: the new instructions are the whole request.
                     return ask_first(work['batch_id'])
                 known.setdefault('saved_work', []).append(work)
-                if not plan_only:
+                known['rewritten'] = notes_scope.overdue(known['rewritten'], work)
+                before = [{key: row[key] for key in ('lecture_id', 'code', 'reason')} for row in work.get('outdated', [])]
+                if plan_only:
+                    boundary_warnings = boundary_warnings + before
+                else:
                     result = run_notes(workspace, code, resume=work['batch_id'], provider_adapter=provider_adapter, progress=progress)
                     if result['status'] not in {'COMPLETED', 'COMPLETED_WITH_WARNINGS', 'AWAITING_APPROVAL'}:
                         return {**result, **known}
+                    if before:  # It says the same as `source_changed`, and what to do.
+                        old = {row['lecture_id'] for row in before}
+                        result['warnings'] = [row for row in result.get('warnings', []) if row['code'] != 'source_changed' or row['lecture_id'] not in old] + before
+                        result['status'] = {'COMPLETED': 'COMPLETED_WITH_WARNINGS'}.get(result['status'], result['status'])
                     boundary_warnings = boundary_warnings + result.get('warnings', [])
                     # Deliver it before asking for the others: it costs nothing and an earlier lesson helps the next.
                 todo = [lecture for lecture in todo if lecture not in work['lectures']]
@@ -222,12 +232,12 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             numbers = [parse_lecture_id(lecture)[1] for lecture in todo]
     if not saved and not regenerate:
         lectures = [f'{code}-L{n:02d}' for n in numbers]
-        existing = _current_batch(workspace, lectures) or code + '-' + batch._hash(lectures)[:12]
+        existing = current_job(workspace, lectures)
         if (workspace.runs_dir/'_batches'/existing/'manifest.json').is_file():
             saved = batch.load_batch_manifest(workspace, existing)
     # Explicit regeneration creates a distinct root; old candidates and guards stay intact.
     import uuid
-    generation_id = uuid.uuid4().hex if regenerate else saved.get('generation_id')
+    generation_id = (regenerate if isinstance(regenerate, str) else uuid.uuid4().hex) if regenerate else saved.get('generation_id')
     options = saved.get('request_options', {})
     from .workflow import resolve_model
     selected_model = resolve_model(workspace.configuration_store().load(), provider or saved.get('requested_model',{}).get('provider'),

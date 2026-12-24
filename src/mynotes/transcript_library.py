@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 import re
 
-from .utils import atomic_json_write
-from .recording_library import assert_reachable, directory, folder, keep_texts, locked, records, save
+from .utils import atomic_json_write, file_sha256
+from .recording_library import assert_reachable, directory, folder, keep_texts, locked, records, save, second_name
 
 
 def index(ws):
@@ -141,7 +141,7 @@ def _move(source, target):
     while True:
         target = unique(target)
         try:
-            os.link(source, target)
+            second_name(source, target, file_sha256(source))
             break
         except FileExistsError:
             continue
@@ -345,7 +345,6 @@ def join_transcripts(ws, identifier, chosen=None):
         pages.append(f'Parte {len(titles)}\n\n{text}')
     done = _import_text(ws, f'Lezione {row["number"]} unita.txt', None, '\n\n'.join(pages), row['course'], row['number'], True, True)
     joined, known, value = done['transcript']['id'], index(ws), snapshot(ws)
-    from .utils import file_sha256
     known[joined].update(parts={key: file_sha256(Path(texts[key]['path'])) for key in chosen}, parts_titles=titles)
     atomic_json_write(directory(ws) / 'transcripts.json', known)
     value['lessons'][identifier]['preferred_transcript'] = joined
