@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -194,6 +195,32 @@ def normalize_event(raw: dict, courses: set[str], source_id: str = "static") -> 
     return result
 
 
+# The recorders name the audio after a short title: "STAT 12" becomes STAT_L12.
+SHORT_TITLE = re.compile(r"([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})")
+
+
+def mark_repeated_titles(events: list[dict], config: dict) -> list[dict]:
+    """In a weekly "FISICA 2" the number belongs to the course, not to the lesson. Every
+    occurrence would take the same audio name and the recorders would refuse them all:
+    `uniqueName` asks for the name with date and identity instead.
+    """
+    def stem(event: dict) -> str | None:
+        match = SHORT_TITLE.fullmatch(event["title"].strip())
+        return f"{match[1]}_L{int(match[2]):02d}".casefold() if match else None
+
+    counts = Counter(stem(event) for event in events if event["eligibility"] == "SCHEDULED")
+    try:
+        recorded = {path.stem.casefold() for path in Path(config["outputDirectory"]).iterdir() if path.suffix.casefold() in {".m4a", ".wav"}}
+    except (KeyError, OSError):
+        recorded = set()
+    for event in events:
+        event.pop("uniqueName", None)
+        name = stem(event)
+        if name and event.get("recordingID") and event["lessonNumber"] is None and (counts[name] > 1 or name in recorded):
+            event["uniqueName"] = True
+    return events
+
+
 def validate_windows(events: list[dict], config: dict) -> list[dict]:
     result = copy.deepcopy(events)
     seen = set()
@@ -226,7 +253,7 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
             second["recordAt"] = first["endsAt"]
         if first["stopAt"] > second["recordAt"]:
             first["stopAt"] = second["recordAt"]
-    return ordered
+    return mark_repeated_titles(ordered, config)
 
 
 def configure(store: CaptureStore, patch: dict) -> dict:
@@ -913,6 +940,7 @@ def run_cli(arguments) -> int:
                 raw["recordingID"] = uuid.uuid4().hex
             event = normalize_event(raw, courses, "manual")
             event["recordAt"], event["stopAt"] = event["startsAt"], event["endsAt"]
+            mark_repeated_titles([event], store.config())
             payload = {"event": event}
         elif action == "recover" and arguments.session:
             payload = {"sessionID": arguments.session}

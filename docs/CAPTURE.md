@@ -314,7 +314,9 @@ Course recordings use the familiar short calendar label and lesson number, such
 as `QNT_L14.m4a`, `STAT_L12.m4a` and `DEMO_L11.m4a`. The persistent recording ID
 remains private metadata and does not replace these filenames. A short calendar
 label can name the file before course association; this does not assign a course.
-Free recordings without a lesson retain their title-based unique filenames.
+Free recordings without a lesson retain their title-based unique filenames. A title
+that repeats, such as a weekly `FISICA 2`, or whose short name already exists in the
+recordings folder, also takes the unique filename, so that no occurrence is blocked.
 The recording collection is chosen by the user; an existing `registration agent`
 folder can be selected. Existing originals are never overwritten.
 
