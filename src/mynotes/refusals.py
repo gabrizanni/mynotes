@@ -38,7 +38,13 @@ def no_course(code: str) -> str:
     return f'COURSE_NOT_FOUND: Non trovo il corso «{code}»: forse è stato tolto. Aggiungilo di nuovo con lo stesso nome e ritrovi le sue lezioni.'
 
 
+def without_names(text: str) -> str:
+    """The sentence alone: a folder of the student may well be called "JSON" or "0x30c1"."""
+    return re.sub(r"«[^«»]*»|(?:\b[A-Za-z]:)?[\\/][^\s»)]+", "", text)
+
+
 def for_students(text: str) -> bool:
+    text = without_names(text)
     return bool(ITALIAN.search(text)) and not TECHNICAL.search(text)
 
 
