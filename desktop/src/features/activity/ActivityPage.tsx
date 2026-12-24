@@ -7,6 +7,7 @@ import { useI18n, type Messages } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { routeToHash, shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { troubleWords } from "../audioTrouble";
 import { useWhy } from "../useWhy";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
@@ -56,7 +57,7 @@ function Section({ title, count, icon, children }: { title: string; count: numbe
 
 /** Activity (UX-SPEC §3): the transcription queue by section, plus notes jobs. */
 export function ActivityPage() {
-  const { t, format } = useI18n();
+  const { t, format, lang } = useI18n();
   const actions = useActions();
   const why = useWhy();
   const now = useNow(30_000);
@@ -105,7 +106,7 @@ export function ActivityPage() {
     if (row.chip.status === "RUNNING") description = row.elapsedSeconds !== null ? t.activity.elapsed(format.minutes(row.elapsedSeconds)) : t.status.transcription.running;
     else if (row.chip.status === "QUEUED") description = row.queuePosition ? t.activity.position(row.queuePosition) : t.activity.queued;
     else if (row.chip.status === "CANCELLING") description = t.activity.stopping;
-    else if (row.reason) description = t.activity.reasons[row.reason];
+    else if (row.reason) description = (row.reason !== "archive" && troubleWords(t, lang, row.trouble)) || t.activity.reasons[row.reason];
     else if (row.chip.status === "COMPLETED") description = row.elapsedSeconds ? t.activity.historyDone(format.minutes(row.elapsedSeconds)) : undefined; // The chip says it.
     else if (row.chip.status === "CANCELLED") description = t.activity.historyRemoved;
     else description = row.lesson.courseCode ? t.activity.readyBody : `${t.activity.noCourse} · ${t.activity.readyBody}`;

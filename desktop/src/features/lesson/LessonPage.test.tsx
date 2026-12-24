@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
-import type { LibraryLesson } from "../../rpc";
+import type { LibraryLesson, LibraryRecording } from "../../rpc";
 import { StoreProvider } from "../../state";
 import { LessonPage } from "./index";
 
@@ -568,4 +568,40 @@ it("opens the Word of a lesson written from a TXT before the library lists it", 
   expect(screen.getByText("The notes of this lesson are in the course Word.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Open in Word" }));
   await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining("Marketing.docx")]));
+});
+
+describe("audio that has no transcript", () => {
+  const withAudio = (change: Partial<LibraryRecording>) =>
+    openEdited("STAT-L07", ({ lesson, recording }) => {
+      Object.assign(lesson("STAT", 7), { transcript_ids: [] });
+      Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true, audio_available: true }, change);
+    });
+
+  it("says why the attempt failed, and tries again", async () => {
+    const { user, sent } = await withAudio({ transcription_status: "FAILED", warnings: [{ code: "TRANSCRIPTION_FAILED", cause: "NO_SPEECH", message: "…" }] });
+    expect(screen.getByText(/^There are no words in this recording/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Transcribe again" }));
+    await waitFor(() => expect(sent("transcription.run")).toHaveLength(1));
+  });
+
+  it("asks for another file when this one is empty or damaged: waiting and trying again are useless", async () => {
+    await withAudio({ transcription_status: "WAITING", can_transcribe: false, blocking_reasons: [{ code: "AUDIO_EMPTY", message: "…" }] });
+    expect(screen.getByText(/^The audio file is empty: copy it again/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Transcribe/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeTruthy();
+  });
+
+  it("waits for a file that is still being saved, and looks again when asked", async () => {
+    const { user, sent } = await withAudio({ transcription_status: "WAITING", can_transcribe: false, blocking_reasons: [{ code: "AUDIO_NOT_FINAL", message: "…" }] });
+    expect(screen.getByText(/^The audio is still being saved/)).toBeTruthy();
+    const before = sent("library.list").length;
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(sent("library.list").length).toBeGreaterThan(before));
+  });
+
+  it("never shows the technical words of an engine that has no others", async () => {
+    await withAudio({ transcription_status: "FAILED", can_transcribe: false, warnings: [{ code: "TRANSCRIPTION_FAILED", message: "ENGINE_ERROR: whisper: Traceback" }], blocking_reasons: [{ code: "ASR_RESULT_INVALID", message: "Traceback" }] });
+    expect(document.body.textContent).not.toContain("Traceback");
+    expect(screen.getByRole("button", { name: "Transcribe again" })).toBeTruthy();
+  });
 });

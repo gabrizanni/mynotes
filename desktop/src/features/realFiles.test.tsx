@@ -122,7 +122,7 @@ describe("Import audio", () => {
 
   it("names each file it cannot take and why, and imports the others", async () => {
     const bad = {
-      "/srv/in/broken.m4a": "Il file audio non è leggibile o è incompleto",
+      "/srv/in/broken.m4a": "broken.m4a: Il file audio è incompleto o rovinato: copialo di nuovo dal registratore o dal telefono.",
       "/srv/in/cloud.m4a": "Scarica il file dal cloud prima di importarlo",
       "/srv/in/odd.m4a": "Un motivo nuovo",
     };

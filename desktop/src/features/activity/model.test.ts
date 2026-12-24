@@ -12,6 +12,14 @@ async function modelFor(scenario: string): Promise<ActivityModel> {
   return deriveActivity({ queue: state.queue.status, library: state.library.library, jobs, courses: state.capture.dashboard?.courses ?? [] });
 }
 
+const modelOf = (job: Record<string, unknown>, folder = true) =>
+  deriveActivity({
+    queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "a", recording_id: "r1", title: "STAT-L01", status: "COMPLETED", actions: ["finish"], ...job }] },
+    library: { recordings: [], lessons: [], folder_configured: folder },
+    jobs: [],
+    courses: [],
+  });
+
 describe("Activity view-model", () => {
   it("splits the default queue into in progress and to check", async () => {
     const model = await modelFor("default");
@@ -45,13 +53,6 @@ describe("Activity view-model", () => {
   });
 
   it("asks to finish saving only what is not saved yet, and hides a TXT copy it cannot write", () => {
-    const modelOf = (job: Record<string, unknown>, folder = true) =>
-      deriveActivity({
-        queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "a", recording_id: "r1", title: "STAT-L01", status: "COMPLETED", actions: ["finish"], ...job }] },
-        library: { recordings: [], lessons: [], folder_configured: folder },
-        jobs: [],
-        courses: [],
-      });
     // The engine offers `finish` for every completed transcript: saved, it only writes the copy again.
     const saved = modelOf({ archive_status: "COMPLETED" });
     expect(saved.toCheck).toEqual([]);
@@ -62,6 +63,14 @@ describe("Activity view-model", () => {
       expect(pending.history).toEqual([]);
       expect(pending.toCheck[0]).toMatchObject({ reason: "archive", primary: "finish", more: [], archivePending: true });
     }
+  });
+
+  it("carries why a transcription failed, only in words written for the student", () => {
+    const job = { status: "FAILED", error: "La registrazione è vuota.", error_code: "AUDIO_DAMAGED" };
+    expect(modelOf(job).toCheck[0]?.trouble).toEqual({ code: "AUDIO_DAMAGED", words: "La registrazione è vuota." });
+    expect(modelOf({ ...job, error_code: null }).toCheck[0]?.trouble).toEqual({ code: null, words: "La registrazione è vuota." });
+    // An older engine: technical words, and no code beside them.
+    expect(modelOf({ status: "FAILED", error: "ENGINE_ERROR: Traceback" }).toCheck[0]?.trouble).toBeNull();
   });
 
   it("drops unknown row actions and gives queued jobs a Remove", () => {

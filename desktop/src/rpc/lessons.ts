@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording } from "./schema";
+import type { CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, QueueJob } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -31,6 +31,26 @@ export function recordingsOf(lesson: Pick<LibraryLesson, "recording_ids">, libra
 export function isTranscribed(lesson: Pick<LibraryLesson, "transcript_ids">, recordings: readonly LibraryRecording[]): boolean {
   return lesson.transcript_ids.length > 0 || recordings.some((recording) => recording.transcription_status === "COMPLETED");
 }
+
+/** Why a recording has no transcript: `code` is stable, `words` are the engine's, in Italian. */
+export interface AudioTrouble {
+  readonly code: string | null;
+  readonly words: string | null;
+}
+
+/** Null when nothing went wrong, or when the engine tells it only in technical words. */
+export function audioTrouble(recording: LibraryRecording | null | undefined, job?: QueueJob | null): AudioTrouble | null {
+  if (job?.error && job.error_code !== undefined) return { code: job.error_code ?? null, words: job.error };
+  if (recording?.transcription_status === "COMPLETED") return null;
+  const failed = recording?.warnings?.find((warning) => warning.code === "TRANSCRIPTION_FAILED" && warning.cause !== undefined);
+  if (failed) return { code: failed.cause ?? null, words: failed.message ?? null };
+  // The words of ASR_RESULT_INVALID are those of the attempt, technical ones too.
+  const reason = recording?.can_transcribe === false ? recording.blocking_reasons?.find(({ code }) => code !== "ASR_RESULT_INVALID") : undefined;
+  return reason ? { code: reason.code ?? null, words: reason.message ?? null } : null;
+}
+
+/** Trying again is useless: the file has to be copied again. */
+export const needsAnotherFile = (trouble: AudioTrouble | null): boolean => trouble?.code === "AUDIO_EMPTY" || trouble?.code === "AUDIO_DAMAGED";
 
 /** A lesson's notes in the course Word, as the engine records them. */
 export interface PublishedNotes {

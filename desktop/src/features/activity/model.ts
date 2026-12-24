@@ -6,6 +6,7 @@
  */
 import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
+import { audioTrouble, type AudioTrouble } from "../../rpc/lessons";
 import { notesStatusOf, parseLectureId } from "../today/model";
 
 export type RowAction = QueueJobAction | "finish";
@@ -30,6 +31,8 @@ export interface QueueRow {
   elapsedSeconds: number | null;
   queuePosition: number | null;
   reason: CheckReason | null;
+  /** What the engine says of it, when it does. */
+  trouble: AudioTrouble | null;
   /** The one button of the row, and what goes in its menu. */
   primary: RowAction | null;
   more: RowAction[];
@@ -155,6 +158,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       elapsedSeconds: job.elapsed_seconds ?? null,
       queuePosition: job.queue_position ?? null,
       reason: pending && !ACTIVE.has(job.status) ? "archive" : (PROBLEMS[job.status] ?? null),
+      trouble: PROBLEMS[job.status] ? audioTrouble(recording, job) : null,
       ...rowActions(job.status === "QUEUED" && !job.actions?.length ? ["remove"] : job.actions, pending, hasFolder),
       createdAt: job.created_at ?? null,
     };
@@ -181,6 +185,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       elapsedSeconds: null,
       queuePosition: null,
       createdAt: recording.recorded_at ?? recording.created_at,
+      trouble: PROBLEMS[status] ? audioTrouble(recording) : null,
     };
     // Without a job in the queue only `finish` takes a recording.
     const pending = recording.archive_status === "PENDING";

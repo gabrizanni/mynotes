@@ -38,6 +38,20 @@ export const activity: Messages["activity"] = {
     waiting: "L'audio non è ancora pronto. Forse è in salvataggio.",
     archive: "Il salvataggio non è finito.",
   },
+  /** Why a recording has no transcript, by the engine's code; Italian has its own words. */
+  causes: {
+    AUDIO_EMPTY: "Il file audio è vuoto: copialo di nuovo dal registratore o dal telefono.",
+    AUDIO_NOT_FINAL: "L'audio è ancora in salvataggio: aspetta che finisca.",
+    AUDIO_DAMAGED: "Il file audio è incompleto o rovinato: copialo di nuovo dal registratore o dal telefono.",
+    AUDIO_NOT_CONVERTED: "MyNotes non legge questo file. Riprova; se succede ancora, esportalo di nuovo in M4A o MP3.",
+    AUDIO_CHANGED: "Il file audio è cambiato durante la trascrizione. Se lo stavi copiando, aspetta che finisca e riprova.",
+    NO_SPEECH: "In questa registrazione non ci sono parole. Ascoltala: se la voce si sente, riprova.",
+    INTERRUPTED: "La trascrizione si è interrotta prima della fine: riprova. L'audio è salvato.",
+    ENGINE_TIMEOUT: "Il motore di trascrizione non ha risposto in tempo: riprova. L'audio è salvato.",
+    ENGINE_FAILED: "Il motore di trascrizione si è fermato con un errore. Riprova; se succede ancora, controlla la Trascrizione nelle Impostazioni.",
+    DISK_FULL: "Lo spazio sul disco è finito: liberane un po' e riprova. L'audio è salvato.",
+    BUSY: "In attesa: altre trascrizioni occupano i posti liberi.",
+  },
   historyDone: (time: string) => `Trascritta in ${time}`,
   historyRemoved: "Tolta dalla coda. L'audio resta salvato.",
   actions: {

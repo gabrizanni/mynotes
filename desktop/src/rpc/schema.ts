@@ -160,7 +160,9 @@ export const queueJobSchema = z.looseObject({
   source_present: optBool,
   /** QUEUED · RUNNING · CANCELLING · COMPLETED · FAILED · INTERRUPTED · NEEDS_REVIEW · OUTDATED · WAITING */
   status: str,
+  /** Italian, ready to show, with an engine that gives `error_code` too (null when the sentence says it all); technical otherwise. */
   error: optStr,
+  error_code: optStr,
   phase: optStr,
   elapsed_seconds: optNum,
   actions: z.array(str).optional(),
@@ -180,6 +182,9 @@ export const queueStatusSchema = z.looseObject({
   activity_counts: z.record(str, z.number()).optional(),
   history_events: z.array(z.looseObject({ id: str })).optional(),
 });
+
+/** `message` is Italian, ready to show; `cause` is the stable code of a transcription that failed. */
+const recordingNotes = z.array(z.looseObject({ code: optStr, message: optStr, cause: optStr })).nullable().optional();
 
 export const libraryRecordingSchema = z.looseObject({
   id: str,
@@ -201,6 +206,9 @@ export const libraryRecordingSchema = z.looseObject({
   archive_status: optStr,
   /** What the engine offers for it now; `download`: the audio is only a cloud placeholder. */
   actions: z.array(str).optional(),
+  warnings: recordingNotes,
+  /** Why it cannot be used yet. */
+  blocking_reasons: recordingNotes,
 });
 
 export const libraryTranscriptSchema = z.looseObject({

@@ -8,7 +8,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
-import { backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type CourseWord } from "../../rpc/lessons";
+import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord } from "../../rpc/lessons";
 import { broughtNotes, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
@@ -61,6 +61,8 @@ export interface LessonDetail {
   /** From a local edit or the calendar event; null when neither says. */
   endsAt: Date | null;
   recordings: LibraryRecording[];
+  /** Why it has no transcript, when something is in the way. */
+  trouble: AudioTrouble | null;
   /** The recording the player and transcription use. */
   recording: LibraryRecording | null;
   transcriptId: string | null;
@@ -314,9 +316,12 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
   else if (transcription && TRANSCRIPTION_PROBLEM.has(transcription.status)) state = "transcriptProblem";
   else if (recordings.filter(isLocal).length > 1) state = "chooseSource";
+  // The queue was cleared, or the attempt was made elsewhere.
+  else if (TRANSCRIPTION_PROBLEM.has(preferred?.transcription_status ?? "")) state = "transcriptProblem";
   else state = "notTranscribed";
 
   const courseCode = lesson.course ?? null;
+  const trouble = state === "transcriptProblem" || state === "notTranscribed" ? audioTrouble(preferred, transcription) : null;
   const chips = lessonChips({ lesson, recordings, transcription, notes, input });
   return {
     id,
@@ -328,6 +333,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     number: lesson.number ?? null,
     ...lessonTimes(lesson, eventOf(lesson, input.dashboard)),
     recordings,
+    trouble,
     recording: preferred,
     transcriptId,
     transcriptPath: transcript?.path ?? null,

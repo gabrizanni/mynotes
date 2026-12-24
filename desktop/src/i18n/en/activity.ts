@@ -37,6 +37,20 @@ export const activity = {
     waiting: "The audio isn't ready yet. It may still be saving.",
     archive: "Saving isn't finished yet.",
   },
+  /** Why a recording has no transcript, by the engine's code; Italian has its own words. */
+  causes: {
+    AUDIO_EMPTY: "The audio file is empty: copy it again from the recorder or the phone.",
+    AUDIO_NOT_FINAL: "The audio is still being saved: wait for it to finish.",
+    AUDIO_DAMAGED: "The audio file is incomplete or damaged: copy it again from the recorder or the phone.",
+    AUDIO_NOT_CONVERTED: "MyNotes can't read this file. Try again; if it happens again, export it as M4A or MP3.",
+    AUDIO_CHANGED: "The audio file changed during the transcription. If you were copying it, wait for it to finish, then retry.",
+    NO_SPEECH: "There are no words in this recording. Listen to it: if you can hear the voice, retry.",
+    INTERRUPTED: "The transcription stopped before the end: retry. The audio is saved.",
+    ENGINE_TIMEOUT: "The transcription engine didn't answer in time: retry. The audio is saved.",
+    ENGINE_FAILED: "The transcription engine stopped with an error. Retry; if it happens again, check Transcription in Settings.",
+    DISK_FULL: "The disk is full: free some space, then retry. The audio is saved.",
+    BUSY: "Waiting: other transcriptions are using the free places.",
+  },
   historyDone: (time: string) => `Transcribed in ${time}`,
   historyRemoved: "Removed from the queue. The audio is kept.",
   actions: {
