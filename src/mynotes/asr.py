@@ -1102,7 +1102,7 @@ def _transcribe_audio_locked(
         'engine_reports': {str(p.relative_to(run_dir)): file_sha256(p) for p in (run_dir/'primary').glob('*.json')}})
     repair_report = None
     if selective:
-        from .asr_recovery import repair, PARSER_VERSION, POLICY_VERSION
+        from .asr_recovery import doubts_summary, repair, PARSER_VERSION, POLICY_VERSION
         recovery_name = settings.get('recovery_engine', 'fluidaudio')
         primary, repair_report = repair(primary, audio=normalized_audio, duration=duration,
             engine=registry.get(recovery_name), settings={**settings, 'language':primary.language if settings['language'] == 'auto' and primary.language else settings['language'], '_force_fresh': force}, directory=run_dir, update=update)
@@ -1160,8 +1160,7 @@ def _transcribe_audio_locked(
                         verification_mode='selective', repair=repair_report,
                         completion_policy='checked_with_warnings', human_verified=False,
                         quality_warnings=(repair_report or {}).get('warnings', []),
-                        quality_summary=('Pronta per gli appunti. I passaggi dubbi sono stati confrontati con un secondo motore; alcune incertezze restano segnalate.'
-                                         if (repair_report or {}).get('warnings') else None),
+                        quality_summary=doubts_summary(repair_report),
                         primary_decoder_prompt='recovered_legacy_report' if recover_from else 'none',
                         recovered_from= recover_from)
         for receipt in (repair_report or {}).get('attempted_clips', []):

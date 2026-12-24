@@ -7,7 +7,7 @@ import wave
 
 import pytest
 from mynotes import asr
-from mynotes.asr_recovery import assessment, repair, attest_recovery, load_recovery, POLICY_VERSION
+from mynotes.asr_recovery import assessment, doubts_summary, repair, attest_recovery, load_recovery, POLICY_VERSION
 from mynotes.utils import file_sha256, atomic_json_write
 
 
@@ -101,6 +101,30 @@ def test_one_local_repair_preserves_good_text_and_reuses_valid_clips(tmp_path):
     fresh=tmp_path/'asr/attempts'/'c';fresh.mkdir()
     repair(primary,audio=audio,duration=100,engine=engine,settings={**settings,'_force_fresh':True},directory=fresh,update=lambda *a,**k:None)
     assert engine.calls==2
+
+
+def test_without_a_second_engine_the_doubts_are_marked_where_they_are(tmp_path):
+    """Setup installs one engine: a professor who says a sentence three times is no reason to distrust the whole text."""
+    data = rows()
+    for index in (5, 6, 7):
+        data[index]['text'] = 'One is the demand.'
+    data[12]['avg_logprob'] = -1.4
+    primary = asr.EngineResult('argmax', 'fixture', 'fixture', data, 'segment')
+    settings = {'language': 'en', 'vocabulary': [], 'recovery_model': 'v2'}
+    directory = tmp_path/'asr/attempts/a'; directory.mkdir(parents=True)
+    done, report = repair(primary, audio=tmp_path/'none.wav', duration=100, engine=None, settings=settings, directory=directory, update=lambda *a, **k: None)
+    assert [row['text'] for row in done.segments] == [row['text'] for row in data]
+    marked = {index: row['uncertainty_codes'] for index, row in enumerate(done.segments) if row.get('uncertainty_codes')}
+    assert marked == {5: ['REPETITIVE_SEGMENTS'], 6: ['REPETITIVE_SEGMENTS'], 7: ['REPETITIVE_SEGMENTS'], 12: ['ENGINE_QUALITY_WARNING']}
+    assert not any(row.get('uncertainty_codes') for row in data)  # The report of the engine stays as it was.
+    assert doubts_summary(report) == 'Pronta per gli appunti. Un passaggio da riascoltare: 00:00:15.'
+    assert doubts_summary({'warnings': []}) is None and doubts_summary(None) is None
+    many = {'warnings': [{'start': 60*n, 'end': 60*n+2} for n in range(1, 7)]}
+    assert doubts_summary(many) == 'Pronta per gli appunti. Alcuni passaggi da riascoltare: 00:01:00, 00:02:00, 00:03:00 e altri 3.'
+    # A time that cannot be true still needs the other engine: it is never made up.
+    data[3]['end'] = data[3]['start'] - 1
+    with pytest.raises(asr.ASRReviewError):
+        repair(asr.EngineResult('argmax', 'fixture', 'fixture', data, 'segment'), audio=tmp_path/'none.wav', duration=100, engine=None, settings=settings, directory=directory, update=lambda *a, **k: None)
 
 
 def test_extensive_repairs_never_start_second_engine(tmp_path):
