@@ -353,7 +353,13 @@ describe("a lesson that cannot be written yet", () => {
     const call = vi.spyOn(app.rpc, "call");
     await user.click(await button("Transcribe · Lesson 7"));
     await waitFor(() => expect(call.mock.calls.filter(([method]) => method === "transcription.run").map(([, params]) => params)).toEqual([{ lectureId: "STAT-L07" }]));
+  });
+
+  it("does not offer to transcribe one that is being heard already", async () => {
+    const hearing = { id: "t1", method: "transcription.run", params: { lectureId: "STAT-L07" }, state: "RUNNING", startedAt: Date.now() / 1000 };
+    await openSheet({ lessons: [6, 7], fixtures: { "job.list@generate": { jobs: [hearing] } }, answers: partly(row(6, "NOT_READ_YET", "…"), row(7, "MISSING_TRANSCRIPT", "…")) });
     expect(await screen.findByText("Transcribing")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Transcribe/ })).toBeNull();
   });
 
   it("never starts the notes by itself when the transcript comes: it says they can be created", async () => {
