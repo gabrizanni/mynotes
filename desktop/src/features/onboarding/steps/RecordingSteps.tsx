@@ -212,6 +212,11 @@ export function ReadyStep() {
   const transcribing = firstNotes?.stage === "TRANSCRIBING";
   return (
     <StepLayout display title={t.onboarding.steps.ready} lede={r.lede} primary={{ label: r.open, onSelect: finish }}>
+      {notes && (
+        <p className={styles.note} role="status">
+          {notes === "running" ? (transcribing ? r.notesTranscribing : r.notesRunning) : notes === "done" ? r.notesReady : r.notesStopped}
+        </p>
+      )}
       <section aria-labelledby="ready-summary">
         <h2 id="ready-summary" className="visually-hidden">
           {r.summary}
@@ -239,11 +244,6 @@ export function ReadyStep() {
           ))}
         </List>
       </section>
-      {notes && (
-        <p className={styles.note} role="status">
-          {notes === "running" ? (transcribing ? r.notesTranscribing : r.notesRunning) : notes === "done" ? r.notesReady : r.notesStopped}
-        </p>
-      )}
       {inToday.length > 0 && <p className={styles.note}>{r.laterToday(inToday.map(itemName).join(", "))}</p>}
       {elsewhere.length > 0 && <p className={styles.note}>{r.laterElsewhere(elsewhere.map(itemName).join(", "))}</p>}
     </StepLayout>

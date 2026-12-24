@@ -74,7 +74,9 @@ describe("the last step", () => {
     const row = () => screen.getByText("First notes").closest("li")?.textContent;
     expect(row()).toContain("In progress");
     expect(row()).not.toContain("Done");
-    expect(screen.getByText("Your first notes are being written. When they are ready, open them in Word from Today.")).toBeTruthy();
+    const message = screen.getByText("Your first notes are being written. When they are ready, open them in Word from Today.");
+    // Before the long list: under it, it would be out of the window.
+    expect(message.compareDocumentPosition(screen.getByRole("list")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says they are ready once the Word has them", async () => {
@@ -88,5 +90,7 @@ describe("the last step", () => {
     const today = screen.getByText(/^On Today, under Finish setup:/).textContent ?? "";
     expect(today).toContain("Class schedule");
     expect(today).not.toContain("Note style");
+    expect(today).not.toContain("What you study");
+    expect(screen.getByText(/^In Courses and Settings:/).textContent).toContain("What you study");
   });
 });

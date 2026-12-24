@@ -753,8 +753,8 @@ export function readySummary(record: OnboardingRecord, backend: BackendProgress,
   });
 }
 
-/** What Today lists under "Finish setup"; the rest is finished in Courses and Settings. */
-export const TODAY_SETUP: ReadonlySet<StepId> = new Set(["studies", "schedule", "microphone", "automatic"]);
+/** What Today lists under "Finish setup". Not "studies": skipping it is an answer for the engine, so it is in Settings. */
+export const TODAY_SETUP: ReadonlySet<StepId> = new Set(["schedule", "microphone", "automatic"]);
 
 // ---------------------------------------------------------------------------------------------
 // Keyboard: Enter = primary action, Esc = back where safe
