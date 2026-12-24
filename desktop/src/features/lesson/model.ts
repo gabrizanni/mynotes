@@ -10,6 +10,7 @@ import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesso
 import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
 import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, needsAudio, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
+import { liveRecording, liveStatus } from "../../rpc/recorder";
 import { broughtNotes, doneInRun, justEnded, latestNotesJob, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
@@ -196,7 +197,8 @@ export function isAhead(lesson: Unrecorded, { dashboard, now }: Pick<LessonInput
 export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dashboard" | "now">): string {
   const { dashboard, now } = input;
   const event = eventOf(lesson, dashboard);
-  if (event && dashboard?.running === true && dashboard.runtime.recording === true && dashboard.runtime.currentSession?.event.id === event.id) return "RECORDING";
+  const live = liveRecording(dashboard);
+  if (event && live?.session.event.id === event.id) return liveStatus(live);
   if (lesson.cancelled || event?.eligibility === "CANCELLED") return "CANCELLED";
   return { ahead: "SCHEDULED", over: "MISSED", undated: "NONE" }[lessonPhase(lessonTimes(lesson, event), now)];
 }
@@ -216,8 +218,8 @@ interface ChipInput {
 
 function lessonChips({ lesson, recordings, transcription, notes, input }: ChipInput): LessonChips {
   if (hasOnlyNotes(notes, lesson, recordings)) {
-    const live = noAudioStatus(lesson, input) === "RECORDING";
-    return { recording: live ? { kind: "recording", status: "RECORDING" } : null, transcript: null, notes: notes.chip };
+    const status = noAudioStatus(lesson, input);
+    return { recording: status === "RECORDING" || status === "MIC_WAITING" ? { kind: "recording", status } : null, transcript: null, notes: notes.chip };
   }
   const audio = recordings.some(isLocal);
   const recording: Chip = audio

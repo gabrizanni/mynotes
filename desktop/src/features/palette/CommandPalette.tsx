@@ -6,7 +6,9 @@ import { Icon, useNativeDialog } from "../../components";
 import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
 import { useI18n } from "../../i18n";
+import { liveRecording } from "../../rpc/recorder";
 import { useActions, useAppState } from "../../state";
+import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { UndoUpdate } from "../courses/UndoUpdate";
 import { useCourseList } from "../courses/useCourseList";
@@ -38,7 +40,8 @@ export function CommandPalette() {
   const actions = useActions();
   const why = useWhy();
   const courses = useCourseList();
-  const recording = useAppState((state) => state.capture.dashboard?.running === true && state.capture.dashboard.runtime.recording === true);
+  const stopRecording = useStopRecording();
+  const recording = useAppState((state) => liveRecording(state.capture.dashboard) !== null);
   const theme = useAppState((state) => state.ui.theme);
   const assistantOpen = useAppState((state) => state.ui.assistantOpen);
 
@@ -136,7 +139,7 @@ export function CommandPalette() {
       }
       case "stop":
         setOpen(false);
-        void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: why(result, t.nav.stopFailed), tone: "danger" }));
+        void stopRecording();
         return;
       case "import":
         setOpen(false);

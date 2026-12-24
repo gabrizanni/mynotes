@@ -9,6 +9,7 @@ export const capture = {
   saved: (duration: string) => `Saved · ${duration}`,
   transcribe: "Transcribe",
   micBlocked: "Microphone blocked",
+  micWaiting: "Waiting for the microphone",
   failed: "Recording failed",
   fix: "Fix",
   details: "Details",

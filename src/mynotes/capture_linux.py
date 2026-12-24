@@ -733,6 +733,7 @@ class Worker:
             "recording": self.current is not None, "exporting": bool(self.exports),
             "microphonePermission": self.permission, "title": self.title, "detail": self.detail,
             "currentSession": self.current,
+            "waitingSession": None if stopped or self.current is not None else self._waiting(now),
             "sessions": sorted(self.sessions.values(), key=_started, reverse=True),
             "capabilities": list(CAPABILITIES),
             "scheduleIssues": [f"{item['title']}: {self.blocked[item['id']]}" for item in events if item["id"] in self.blocked],

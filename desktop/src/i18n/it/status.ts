@@ -39,6 +39,7 @@ export const status: Messages["status"] = {
     needsCourse: "Senza corso",
     excluded: "Non registrata",
     micBlocked: "Microfono bloccato",
+    micWaiting: "Aspetto il microfono",
     off: "Registratore spento",
   },
   assistant: {

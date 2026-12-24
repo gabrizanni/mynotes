@@ -15,6 +15,7 @@
 import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, Library } from "../../rpc";
 import { lectureIdOf, isTranscribed, lessonOfEvent, needsAudio, pastRecording, recordingsOf } from "../../rpc/lessons";
+import { liveRecording, liveStatus } from "../../rpc/recorder";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -402,7 +403,7 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
   const names = new Map(dashboard.courses.map((course) => [course.code, course.name]));
   const sources = new Map(dashboard.sources.map((source) => [source.sourceID, source.label]));
   const runtime = dashboard.runtime;
-  const live = dashboard.running === true && runtime.recording === true ? (runtime.currentSession ?? null) : null;
+  const live = liveRecording(dashboard);
   const sessions = new Map((runtime.sessions ?? []).map((session) => [session.event.id, session]));
   const transcription = new Map<string, string>();
   for (const recording of library?.recordings ?? []) {
@@ -427,7 +428,7 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
     const session = sessions.get(event.id);
     const lesson = lessonOfEvent(event.id, library);
     let recording: CalendarChip;
-    if (live?.event.id === event.id) recording = { kind: "recording", status: "RECORDING" };
+    if (live?.session.event.id === event.id) recording = { kind: "recording", status: liveStatus(live) };
     else if (excluded) recording = { kind: "recording", status: "CANCELLED" };
     else if (session || end.getTime() <= now.getTime()) {
       const audio = lesson ? recordingsOf(lesson, library) : [];

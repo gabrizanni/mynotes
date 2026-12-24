@@ -93,6 +93,7 @@ const recording: Record<string, ChipSpec> = {
   CONFLICT: { tone: "warning", icon: Split, label: (t) => t.recording.clash },
   NEEDS_COURSE: { tone: "warning", icon: Tag, label: (t) => t.recording.needsCourse },
   CANCELLED: { tone: "neutral", icon: CircleDashed, label: (t) => t.recording.excluded },
+  MIC_WAITING: { tone: "warning", icon: MicOff, label: (t) => t.recording.micWaiting },
   MIC_BLOCKED: { tone: "danger", icon: MicOff, label: (t) => t.recording.micBlocked },
   OFF: { tone: "neutral", icon: MicOff, label: (t) => t.recording.off },
 };

@@ -70,6 +70,8 @@ export const captureRuntimeSchema = z.looseObject({
   title: optStr,
   detail: optStr,
   currentSession: captureSessionSchema.nullable().optional(),
+  /** The attempt that lost its microphone and is tried again by itself; older recorders do not say it. */
+  waitingSession: captureSessionSchema.nullable().optional(),
   sessions: z.array(captureSessionSchema).optional(),
   scheduleIssues: z.array(str).optional(),
   blockedEvents: z.record(str, str).optional(),

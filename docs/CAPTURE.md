@@ -190,7 +190,9 @@ A recording started by hand does the same until its own end (three hours from th
 automatic recording is paused. After a sleep or a restart of the recorder only a lesson of the
 calendar goes on by itself: what was recorded by hand is saved when its time ends. What the
 student stops does not start again by itself: not when its export fails, not when the recorder
-restarts before the file is saved, not when it was waiting for a microphone.
+restarts before the file is saved, not when it was waiting for a microphone. While it waits,
+`runtime.waitingSession` of `capture.dashboard` is the attempt that would go on, and `capture stop`
+ends it; it is null while recording, and older recorders do not send it.
 Startup reconciles stale in-progress state. Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
 Missing/corrupt segments fail the export of a recording reported as complete. In an

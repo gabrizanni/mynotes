@@ -6,6 +6,7 @@
  * `{topic, hash, data}`). Both unwrap to the dashboard, checked with the app's schema.
  */
 import type { CapsuleState } from "./components/RecordingCapsule";
+import { liveRecording } from "./rpc/recorder";
 import { captureDashboardSchema, type CaptureDashboard } from "./rpc/schema";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -42,6 +43,8 @@ export function capsuleState(dashboard: CaptureDashboard | null, now: Date): Cap
     const fallback = event?.courseCode ? `${event.courseCode}${event.lessonNumber ? ` · ${event.lessonNumber}` : ""}` : "";
     return { kind: "recording", elapsed, title: event?.title ?? runtime.title ?? fallback };
   }
+  const waiting = liveRecording(dashboard);
+  if (waiting) return { kind: "waiting", title: waiting.session.event.title ?? "" };
   if (runtime.exporting) return { kind: "saving" };
   return null;
 }
