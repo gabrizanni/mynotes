@@ -182,12 +182,16 @@ async function first(step: Do): Promise<void> {
   await step("files", async (w) => { await w.click(o.style.use); await w.see(o.steps.files, 180); }, "files");
   await step("word", async (w) => { await w.click(go, true); await w.see(o.steps.word); }, "word");
   await step("schedule", async (w) => { await w.click(go, true); await w.see(o.steps.schedule); }, "schedule");
-  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "example.org"); await w.click(o.schedule.preview); await w.see(o.schedule.errors.scheme); });
+  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "http://example.org/timetable.ics"); await w.click(o.schedule.preview); await w.see(o.schedule.errors.scheme); });
   await step("microphone", async (w) => { await w.click(o.window.skip); await w.see(o.steps.microphone); }, "microphone");
   await step("microphone-live", async (w) => { await w.click(o.microphone.test); await w.see(o.microphone.left, 60); });
   await step("microphone-saved", (w) => w.see(o.microphone.question, 100));
   await step("microphone-played", async (w) => { await w.click(o.microphone.play); await sleep(4000); await w.see(o.microphone.pause, 1); });
   await step("automatic", async (w) => { await w.click(o.microphone.yes); await w.see(o.steps.automatic); }, "automatic");
+  // Pressed on the keyboard, not in the page: the system must bring them back to the app.
+  if (process.platform === "linux") {
+    await step("shortcut", async (w) => { spawnSync("xdotool", ["key", "alt+shift+r"]); await w.see(o.automatic.shortcutDone, 10); });
+  }
   await step("automatic-on", async (w) => { await w.click(o.automatic.turnOn); await w.see(o.steps["first-notes"], 60); }, "first-notes");
   await step("first-notes-file", async (w) => { await w.click(o.firstNotes.have.title); await w.see(o.firstNotes.dropTitle); });
   await step("ready", async (w) => { await w.click(o.firstNotes.later.title); await w.click(o.firstNotes.finish); await w.see(o.steps.ready); }, "ready");
@@ -256,8 +260,12 @@ async function record(step: Do): Promise<void> {
 async function transcript(step: Do, lesson: string): Promise<void> {
   const s = t.lesson.states;
   await step("lesson", async (w) => { await w.go(`#/lessons/${lesson}`); await w.see(s.notTranscribedTitle); });
-  await step("transcribing", async (w) => { await w.click(s.transcribeOnly); await w.see(s.transcribingTitle, 30); });
-  await step("transcript", (w) => w.until("the transcript", (state) => /country/i.test(state.text), 900));
+  const asked = await step("transcribing", async (w) => {
+    await w.click(s.transcribeOnly);
+    await w.until("the transcription", (state) => !state.text.includes(s.notTranscribedTitle));
+    await sleep(3000);
+  });
+  if (asked) await step("transcript", (w) => w.until("the transcript", (state) => /country/i.test(state.text), 900));
 }
 
 async function lesson(step: Do): Promise<void> {

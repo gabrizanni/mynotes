@@ -1,7 +1,7 @@
 name: Installed app on Linux
 
-# The packages that the other workflows built are installed as a student would, on a computer that
-# never had MyNotes, and the real app is used as they would: first launch, every page in both
+# The packages of this branch are built and installed as a student would, on a computer that never had
+# MyNotes, and the real app is used as they would: first launch, every page in both
 # languages, a recording from the microphone, one from the timetable with the window closed, its
 # transcript by the real engine, its notes in the Word. A picture of every step is kept. There is no
 # microphone (a public sample plays into a virtual one) and no account: a small script answers in
@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: installed-app-${{ github.ref }}
@@ -22,16 +21,89 @@ concurrency:
 
 env:
   TAURI_DRIVER_VERSION: "2.1.0"
-  # The commit whose packages are tried.
-  PACKAGES_OF: "13ffb6a"
-  PACKAGES_BRANCH: feat/one-mynotes
-  GH_TOKEN: ${{ github.token }}
   APP: /usr/bin/mynotes-desktop
   APP_DATA: .local/share/io.github.gabrizanni.mynotes.desktop
   RUNTIME: .local/share/mynotes/state/capture/runtime.json
 
 jobs:
+  # As in ci.yml.
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.12.15"
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ github.workspace }}/.whisper-build
+          key: linux-x64-build-walk-${{ hashFiles('setup/components.linux.lock.json') }}
+      - name: Build the payload
+        run: |
+          uv sync --locked
+          uv run python scripts/build_linux_payload.py --cache "$PWD/.whisper-build" --jobs 4
+      - name: Test the recorder
+        run: uv run pytest -q tests/test_capture_linux.py tests/test_capture_without_calendar.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine-of-this-branch
+          path: dist/MyNotes-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  # As in desktop.yml, on the oldest Ubuntu that the packages are for.
+  packages:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.12.15"
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install the build libraries and Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev build-essential file patchelf
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+      - name: Build the app
+        run: |
+          npm ci
+          npm run tauri build -- --bundles deb,appimage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app-of-this-branch
+          path: |
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check Rust
+        env:
+          MYNOTES_SERVE_REPO: ${{ github.workspace }}
+        run: |
+          (cd .. && uv sync --locked)
+          cd src-tauri && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+
   linux:
+    needs: [engine, packages]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -39,12 +111,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
-      - name: Download the packages
-        run: |
-          run_of() { gh run list --workflow "$1" --branch "$PACKAGES_BRANCH" --limit 20 --json databaseId,headSha -q "[.[]|select(.headSha|startswith(\"$PACKAGES_OF\"))][0].databaseId"; }
-          gh run download "$(run_of CI)" -n mynotes-linux-x64-candidate -D packages
-          gh run download "$(run_of Desktop)" -n mynotes-desktop-ubuntu-22.04 -D packages
-          find packages -type f | xargs ls -la
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "*-of-this-branch"
+          path: packages
+          merge-multiple: true
       - name: Install tauri-driver
         run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
 
@@ -84,15 +155,19 @@ jobs:
 
       - name: The app, before its engine
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
+          codecs() { for codec in avdec_aac faad fdkaacdec qtdemux wavparse; do gst-inspect-1.0 "$codec" >/dev/null 2>&1 && echo "sound: $codec is there" || echo "sound: no $codec"; done; }
+          find packages -type f -exec ls -la {} +; codecs
           deb=$(find packages -name '*.deb'); name=$(dpkg-deb -f "$deb" Package)
           sudo apt-get install -y "./$deb"
           dpkg -s "$name" | grep -i "depends\|recommends"
           dpkg -L "$name" | grep -v licenses
-          for codec in avdec_aac faad fdkaacdec qtdemux wavparse; do gst-inspect-1.0 "$codec" >/dev/null 2>&1 && echo "sound: $codec is there" || echo "sound: no $codec"; done
+          codecs
           node desktop/tests/wdio/tour.ts --part alone --app "$APP" --out "$RUNNER_TEMP/tour/0-alone"
       - name: The AppImage, on an Ubuntu as it comes
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           image=$(find packages -name '*.AppImage'); chmod +x "$image"; out="$RUNNER_TEMP/tour/0-appimage"; mkdir -p "$out"
           dpkg -l | grep -i libfuse || true
@@ -109,17 +184,21 @@ jobs:
 
       - name: The first launch
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: node desktop/tests/wdio/tour.ts --part first --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py
       - name: A recording in the collection
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           course=$(~/.local/share/mynotes/app/current/venv/bin/python -I -X utf8 tests/installed_app/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
           echo "COURSE=$course" >> "$GITHUB_ENV"
       - name: Its transcript and its notes
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: node desktop/tests/wdio/tour.ts --part lesson --app "$APP" --out "$RUNNER_TEMP/tour/2-lesson" --lesson "$COURSE-L01"
       - name: The Word that came out
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           pkill soffice || true; sleep 2
           out="$RUNNER_TEMP/tour/2-word"; mkdir -p "$out"
@@ -128,14 +207,17 @@ jobs:
           soffice --headless --convert-to pdf --outdir "$out" "$word" && pdftoppm -r 60 -png "$out"/*.pdf "$out/page"
       - name: A recording from Today
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: node desktop/tests/wdio/tour.ts --part record --app "$APP" --out "$RUNNER_TEMP/tour/3-record" --course "$COURSE"
       - name: A lesson of the timetable, with the window closed
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           node desktop/tests/wdio/tour.ts --part schedule --app "$APP" --out "$RUNNER_TEMP/tour/4-schedule" --course "$COURSE"; date
           if pgrep -af "mynotes serve"; then echo "an engine survived the app"; fi
       - name: The AppImage, with the engine
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           image=$(find packages -name '*.AppImage'); out="$RUNNER_TEMP/tour/5-appimage"; mkdir -p "$out"
           sudo apt-get install -y libfuse2t64 > /dev/null
@@ -146,18 +228,23 @@ jobs:
           sleep 150
       - name: What came of the lesson
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: node desktop/tests/wdio/tour.ts --part recorded --app "$APP" --out "$RUNNER_TEMP/tour/6-recorded" --course "$COURSE"
       - name: Opened, closed and asked from outside
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: bash tests/installed_app/window.sh "$(find /usr/share/applications -iname '*mynotes*.desktop')" "$RUNNER_TEMP/tour/7-window" "$HOME/$RUNTIME"
       - name: Every page, in English
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: node desktop/tests/wdio/tour.ts --part pages --app "$APP" --out "$RUNNER_TEMP/tour/8-pages-en" --course "$COURSE"
       - name: Every page, in Italian
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: LANG=it_IT.UTF-8 LANGUAGE=it node desktop/tests/wdio/tour.ts --part pages --lang it --app "$APP" --out "$RUNNER_TEMP/tour/9-pages-it" --course "$COURSE"
       - name: An Italian computer that opens it for the first time
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-used"
           (LANG=it_IT.UTF-8 LANGUAGE=it "$APP" > /dev/null 2>&1 &) ; sleep 12

@@ -7,6 +7,9 @@ import sys
 if "--version" in sys.argv:
     print("2.0.0 (Claude Code)")
     raise SystemExit(0)
+if "--help" in sys.argv:
+    print("--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools")
+    raise SystemExit(0)
 if "auth" in sys.argv[1:3]:
     print(json.dumps({"loggedIn": True}))
     raise SystemExit(0)
