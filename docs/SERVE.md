@@ -22,7 +22,8 @@ mynotes serve --stdio --workspace "$WORKSPACE"
 
 - The workspace is resolved like every command (`--workspace`, then
   `MYNOTES_WORKSPACE`, then the default) and passed to every command the
-  server runs. The server does not initialize it.
+  server runs. One that was never made is prepared by the first command; one
+  that is gone is not (see What the student reads).
 - Before anything else runs, the server moves the JSON-RPC streams to private
   file descriptors. File descriptor 0 then reads `/dev/null` and descriptor 1
   writes to stderr, so a stray `print` or a child process (an agent's
@@ -117,8 +118,8 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 | -32600 | Invalid request, batch, duplicate id, line over 16 MiB | — |
 | -32601 | Unknown method | — |
 | -32602 | Invalid parameters: unknown, missing, wrong type or choice, or a positional or `object<string>` value that starts with `-` | sometimes `topics` |
-| -32603 | Internal server error | — |
-| -32001 | The command failed with text such as `mynotes: Course not found: X`; `message` is that text without the prefix | `{exitCode, stdout, stderr}` |
+| -32603 | Internal server error; `message` is a sentence for the student, the traceback is in the log (stderr) | `{exitCode, code?, detail?}` |
+| -32001 | The command failed; `message` is a sentence for the student | `{exitCode, code?, detail?, stdout?, stderr?}` |
 | -32002 | BUSY: exit 3 with `status: BUSY` | `{exitCode, data}` |
 | -32003 | NEEDS_REVIEW: exit 4 with `status: NEEDS_REVIEW` | `{exitCode, data}` |
 | -32004 | Unknown job id | — |
@@ -128,6 +129,36 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 | -32008 | A reply is still running in this conversation, or 3 replies already run | — |
 | -32009 | `library.transcript`: unknown recording, or no transcript yet | `{lectureId}` or `{recordingId}` |
 | -32800 | Request cancelled before it started | — |
+
+### What the student reads
+
+`message` is always one sentence in Italian: what happened, what is safe, what
+to do. Show it as it is. When an app has something to offer, it reads
+`error.data.code`, never the words; the technical detail is for the log only.
+A command prints the same record as one line of JSON on stderr,
+`{"code"?, "message", "detail"?}`, when its output is not a terminal.
+
+| `data.code` | What happened | What an app can offer |
+| --- | --- | --- |
+| `SETTINGS_DAMAGED` | `config/settings.json` is missing or cannot be used, and an intact copy was kept | `config.restore` |
+| `SETTINGS_LOST` | The same, and no copy was kept | `config.restore`: new settings |
+| `SETTINGS_NEWER` | The settings were saved by a newer MyNotes | Update MyNotes |
+| `SETTINGS_UNREADABLE` | The computer does not let MyNotes read them | Try again |
+| `WORKSPACE_GONE` | A workspace that was in use is not there | Try again, or `workspace.create` after a confirmation |
+| `WORKSPACE_UNREACHABLE` | It is on a disk or a cloud that is not connected | Try again |
+
+With one of these codes every method that needs the workspace answers the same
+error and nothing is written. `doctor.get` still answers: the same `code` is in
+`checks.installation`.
+
+`config.restore` answers `{status, saved_at, courses, damaged_file, message}`.
+`status` is `RESTORED` (the last version saved, from `config/history`), `RESET`
+(new settings: the same course name finds the same lessons again) or
+`ALREADY_FINE` (nothing changed). The damaged file is never deleted:
+`damaged_file` says where it is.
+
+A workspace counts as gone when this process has used it, or when setup
+recorded it in `setup.json` outside it. Any other one was never made.
 
 ## Lanes
 
@@ -592,7 +623,7 @@ sends `<topic>.changed` only when a snapshot's hash changes.
 | `config` | Private configuration | `config.get` |
 
 Snapshot: `{topic, hash, data}`, or `{topic, hash, data: null, error}` when
-the computation fails (for example before the workspace is initialized).
+the computation fails; `error` is the one the method in the table would answer, `data.code` included.
 
 Every second while the window is visible (every 2 s once nothing has changed
 for 30 s and no queue job runs, no capture request is awaited and no request
@@ -784,6 +815,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
 | `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
+| `config.restore` | slow | — | `{exitCode, data}` of `mynotes config restore`: `{status, saved_at, courses, damaged_file, message}` (see What the student reads) | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
@@ -861,5 +893,6 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `watch.subscribe` | server | `topics`?: string[] | `{topics, snapshots: {<topic>: Snapshot}}` | `<topic>.changed` (a Snapshot) | -32602 |
 | `watch.unsubscribe` | server | `topics`?: string[] | `{topics}` still subscribed | — | -32602 |
 | `word.verifyRenderer` | job | — | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes verify-word-renderer` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
+| `workspace.create` | slow | — | `{exitCode, data: null, text}` of `mynotes init`; an existing workspace is not changed | — | -32602, -32001 |
 
 A parameter marked `?` is optional. Types: `json` is any JSON value, written to a request file when the flag takes a file; `string[]` repeats the flag; `object<string>` passes `--flag KEY VALUE` per entry.

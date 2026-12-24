@@ -46,7 +46,7 @@ from .providers import (ProviderAuthenticationError, ProviderCancelledError, Pro
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
                         PROVIDER_INSTALL_URLS, agy_denied, agy_environment, failure_type, provider_environment, provider_executable,
                         provider_override_flags)
-from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError
+from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError, refused
 
 # Limits --------------------------------------------------------------------
 MAX_MESSAGE_CHARS = 20_000
@@ -880,13 +880,11 @@ class Assistant:
 
     def _configuration(self):
         from .workspace import Workspace
-        workspace = Workspace.from_value(self.workspace)
-        if not workspace.is_initialized():
-            raise RpcError(COMMAND_FAILED, "Initialize MyNotes first")
         try:
+            workspace = Workspace.from_value(self.workspace).require()
             return workspace, workspace.configuration_store().load()
         except Exception as error:
-            raise RpcError(COMMAND_FAILED, f"Unable to read the MyNotes configuration: {error}") from error
+            raise refused(error) from error
 
     def _new_turn(self, session: Session, params: dict) -> dict:
         with session.lock:

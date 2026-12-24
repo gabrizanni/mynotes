@@ -1027,9 +1027,7 @@ def add_parser(subparsers):
 
 def run_cli(args):
     from .workspace import Workspace
-    ws, action = Workspace.from_value(args.workspace), args.queue_command
-    if not ws.is_initialized():
-        raise ValueError("Initialize MyNotes first")
+    ws, action = Workspace.from_value(args.workspace).require(), args.queue_command
     if action == 'lessons':
         from .lesson_registry import listing
         value = {'status': 'OK', 'lessons': listing(ws)}

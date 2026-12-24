@@ -82,9 +82,7 @@ def service_home() -> Path:
 
 class CaptureStore:
     def __init__(self, workspace: Workspace):
-        if not workspace.is_initialized():
-            raise CaptureError("Initialize the MyNotes workspace before configuring Capture")
-        self.workspace = workspace
+        self.workspace = workspace.require()
         self.config_path = workspace.config_dir / "capture.json"
         self.directory = workspace.state_dir / "capture"
         self.schedule_path = self.directory / "schedule.json"

@@ -60,15 +60,8 @@ def save_background(workspace: Workspace, background: str, *, skip: bool = False
 
 def model_preferences(workspace: Workspace) -> dict:
     """Read model choices without initializing a workspace or contacting providers."""
-    import hashlib
-    import json
-    from .configuration import validate_configuration
-    # Read one atomically replaced file once: the revision must describe the
-    # same bytes as the returned settings, even if another editor saves now.
-    content = workspace.configuration_path.read_bytes()
-    settings = validate_configuration(json.loads(content))
-    revision = hashlib.sha256(content).hexdigest()
-    return _model_preferences_snapshot(settings, revision)
+    # The revision must describe the same bytes as the returned settings, even if another editor saves now.
+    return _model_preferences_snapshot(*workspace.configuration_store().read())
 
 
 def _model_preferences_snapshot(settings: dict, revision: str) -> dict:

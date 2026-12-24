@@ -37,9 +37,11 @@ def atomic_json_write(path: Path, payload: Any, *, sort_keys: bool = True) -> No
             os.unlink(temporary)
 
 
-def set_aside(path: Path) -> None:
+def set_aside(path: Path) -> Path:
     """Keep a file that cannot be read any more under another name: what it held is worked out again, or asked again."""
-    os.replace(path, path.with_name(f"{path.name}.damaged-{now_compact_utc()}"))
+    kept = path.with_name(f"{path.name}.damaged-{now_compact_utc()}")
+    os.replace(path, kept)
+    return kept
 
 
 def read_state(path: Path) -> Any:

@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
 import shutil
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from . import file_lock
 from .platform_paths import is_linux
-from .utils import atomic_json_write, now_compact_utc
+from .refusals import Refusal
+from .resources import default_configuration
+from .utils import atomic_json_write, iso_utc, now_compact_utc, set_aside
+
+SCHEMA_VERSION = 2
 
 ONBOARDING_GROUPS = ("personal", "paths", "courses", "style", "providers")
 COURSE_CODE_RE = re.compile(r"^[A-Z0-9]+$")
@@ -361,7 +367,7 @@ def validate_configuration(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ConfigurationError("Configuration must be an object")
     configuration = copy.deepcopy(raw)
-    if configuration.get("workspace_schema_version") != 2:
+    if configuration.get("workspace_schema_version") != SCHEMA_VERSION:
         raise ConfigurationError("Unsupported workspace configuration version")
     onboarding = configuration.get("onboarding")
     if not isinstance(onboarding, dict) or onboarding.get("status") not in {
@@ -494,22 +500,59 @@ def merge_group_answers(configuration: dict[str, Any], group: str, answers: dict
 
 @dataclass
 class ConfigurationStore:
-    """Persist one workspace configuration with immutable prior versions."""
+    """Persist one workspace configuration; every saved version is kept."""
 
     path: Path
     history_dir: Path
 
     def load(self) -> dict[str, Any]:
-        with self.path.open(encoding="utf-8") as handle:
-            return validate_configuration(json.load(handle))
+        return self.read()[0]
+
+    def read(self) -> tuple[dict[str, Any], str]:
+        """The saved settings and the hash of exactly those bytes, or a Refusal that says what the student can do."""
+        raw = None
+        try:
+            content = self.path.read_bytes()
+            raw = json.loads(content)
+            return validate_configuration(raw), hashlib.sha256(content).hexdigest()
+        except (FileNotFoundError, ValueError, TypeError, KeyError, AttributeError) as error:
+            raise self._unusable(raw, missing=isinstance(error, FileNotFoundError)) from error
+        except OSError as error:
+            raise Refusal("SETTINGS_UNREADABLE", f"Non riesco a leggere le impostazioni di MyNotes nella cartella «{self.path.parent}»: "
+                          "controlla i permessi della cartella e riprova. Non ho cambiato nulla.") from error
+
+    def _unusable(self, raw: Any, *, missing: bool) -> Refusal:
+        version = raw.get("workspace_schema_version") if isinstance(raw, dict) else None
+        if type(version) is int and version > SCHEMA_VERSION:
+            return Refusal("SETTINGS_NEWER", "Queste impostazioni sono state salvate da una versione più nuova di MyNotes: aggiorna MyNotes "
+                           "su questo computer e riapri. Non ho cambiato nulla.")
+        happened = ("Non trovo le impostazioni di MyNotes." if missing else
+                    "Le impostazioni di MyNotes sono rovinate, forse per una copia o una sincronizzazione interrotta.")
+        if copy := self.intact_copy():
+            return Refusal("SETTINGS_DAMAGED", f"{happened} Ne ho una copia del {_when(copy)}: ripristinala e ritrovi corsi e preferenze. "
+                           "Lezioni, trascrizioni e Word non sono stati toccati.")
+        return Refusal("SETTINGS_LOST", f"{happened} Non ne ho una copia: puoi ripartire con impostazioni nuove. Aggiungi poi i corsi con lo "
+                       "stesso nome e ritrovi le loro lezioni. Trascrizioni e Word non sono stati toccati.")
 
     def _persist_locked(self, normalized: dict[str, Any]) -> None:
-        """Write history and settings while the caller owns settings.lock."""
+        """Write the settings and keep them as they are now, while the caller owns settings.lock.
+
+        The version on disk is kept too, when something else wrote it. The newest one kept is
+        therefore the last one saved, and a damaged file loses nothing.
+        """
         if self.path.exists():
-            snapshot = self.history_dir / f"{now_compact_utc()}-{uuid.uuid4().hex[:8]}-settings.json"
-            self.history_dir.mkdir(parents=True, exist_ok=True)
-            atomic_json_write(snapshot, json.loads(self.path.read_text(encoding="utf-8")))
+            self._keep(json.loads(self.path.read_text(encoding="utf-8")))
         atomic_json_write(self.path, normalized)
+        self._keep(normalized)
+
+    def _keep(self, version: dict[str, Any]) -> None:
+        newest = self.history()[-1:]
+        try:
+            if newest and json.loads(newest[0].read_text(encoding="utf-8")) == version:
+                return
+        except ValueError:
+            pass
+        atomic_json_write(self.history_dir / f"{now_compact_utc()}-{uuid.uuid4().hex[:8]}-settings.json", version)
 
     def save(self, configuration: dict[str, Any]) -> dict[str, Any]:
         """Replace an explicitly supplied full configuration under the write lock."""
@@ -564,12 +607,51 @@ class ConfigurationStore:
     def history(self) -> list[Path]:
         return sorted(self.history_dir.glob("*-settings.json")) if self.history_dir.is_dir() else []
 
+    def intact_copy(self) -> Path | None:
+        """The newest kept version that can be used."""
+        for entry in reversed(self.history()):
+            try:
+                validate_configuration(json.loads(entry.read_text(encoding="utf-8")))
+                return entry
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                continue
+        return None
+
     def restore(self, name: str) -> dict[str, Any]:
         candidate = self.history_dir / Path(name).name
         if candidate.parent != self.history_dir or not candidate.is_file():
             raise ConfigurationError("Configuration history entry not found")
+        self._set_unusable_aside()
         with candidate.open(encoding="utf-8") as handle:
             return self.save(json.load(handle))
+
+    def recover(self) -> dict[str, Any]:
+        """Put the newest intact version in place of settings that cannot be used, or new ones if none was kept."""
+        try:
+            self.load()
+            return {"status": "ALREADY_FINE", "message": "Le impostazioni sono a posto: non ho cambiato nulla."}
+        except Refusal as refusal:
+            if refusal.code not in {"SETTINGS_DAMAGED", "SETTINGS_LOST"}:
+                raise
+        damaged, copy = self._set_unusable_aside(), self.intact_copy()
+        saved = self.save(json.loads(copy.read_text(encoding="utf-8")) if copy else default_configuration())
+        kept = " Il file rovinato è conservato accanto a quello nuovo." if damaged else ""
+        message = (f"Ho rimesso le impostazioni del {_when(copy)}." if copy else
+                   "Ho creato impostazioni nuove: scegli di nuovo l’agente e aggiungi i corsi con lo stesso nome di prima.")
+        return {"status": "RESTORED" if copy else "RESET", "saved_at": copy and iso_utc(copy.name.split("-")[0]),
+                "courses": [course["code"] for course in saved["courses"]], "damaged_file": damaged and str(damaged), "message": message + kept}
+
+    def _set_unusable_aside(self) -> Path | None:
+        try:
+            self.load()
+        except Refusal as refusal:
+            if refusal.code in {"SETTINGS_DAMAGED", "SETTINGS_LOST"} and self.path.exists():
+                return set_aside(self.path)
+        return None
+
+
+def _when(entry: Path) -> str:
+    return f"{datetime.fromisoformat(iso_utc(entry.name.split('-')[0])).astimezone():%d/%m/%Y alle %H:%M}"
 
 
 def configured_directories(configuration: dict[str, Any]) -> Iterable[Path]:

@@ -67,7 +67,7 @@ def test_idempotence_history_and_stale_revision_preserve_latest(workspace):
         update_memory(workspace, scope="global", area="notes", expected_revision=stale,
                       set_rules={"examples": "Stale edit"})
     assert read(workspace)["effective"]["examples"] == "Use examples."
-    workspace.configuration_store().restore(history[-1].name)
+    workspace.configuration_store().restore(history[-2].name)  # The last one kept is what is saved now.
     assert workspace.configuration_store().load() == before
 
 

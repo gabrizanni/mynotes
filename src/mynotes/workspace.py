@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
@@ -9,15 +10,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from . import file_lock
+from .refusals import Refusal
 from .resources import default_configuration
 from .utils import atomic_json_write
 
 WORKSPACE_SCHEMA_VERSION = 2
 WORKSPACE_ENVIRONMENT_VARIABLE = "MYNOTES_WORKSPACE"
+_seen: set[Path] = set()  # The workspaces this process has used.
 
 
 class WorkspaceError(RuntimeError):
-    """Raised when a requested workspace is invalid or not initialized."""
+    """Raised when a requested workspace is invalid."""
 
 
 @dataclass(frozen=True)
@@ -82,14 +86,52 @@ class Workspace:
     def is_initialized(self) -> bool:
         return self.configuration_path.is_file() and self.database_path.is_file()
 
+    def check(self) -> None:
+        """Raise when this workspace was here and is not any more: an empty one in its place would hide that."""
+        if self.configuration_path.is_file() or self.database_path.is_file() or self.configuration_store().history():
+            return
+        from .note_files import missing_disk
+        if absent := missing_disk(self.root):
+            raise Refusal("WORKSPACE_UNREACHABLE", f"{absent} La cartella di lavoro di MyNotes è lì, con impostazioni e lezioni: quando torna, "
+                          "riprova. Non è andato perso nulla.")
+        if self.root in _seen or self._was_set_up():
+            raise Refusal("WORKSPACE_GONE", f"Non trovo più la cartella di lavoro di MyNotes, con impostazioni e lezioni: era «{self.root}». "
+                          "Se l’hai spostata o è nel cestino, rimettila lì e riprova: ritrovi tutto. Altrimenti puoi ricominciare con una "
+                          "cartella nuova. Non ho cancellato nulla.")
+
+    def _was_set_up(self) -> bool:
+        """Setup records, outside the workspace, the one it prepared."""
+        from .onboarding import runtime_home
+        try:
+            record = json.loads((runtime_home() / "setup.json").read_text(encoding="utf-8"))
+            return Workspace.from_value(record["workspace"]) == self
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def require(self) -> "Workspace":
+        """This workspace, prepared if it is new; a Refusal if it is gone."""
+        self.check()
+        self.initialize()
+        return self
+
     def initialize(self) -> None:
-        """Create an empty private workspace without reading any legacy data."""
+        """Create what is missing of a private workspace, without reading any legacy data."""
+        if self.is_initialized() and all(directory.is_dir() for directory in self.required_directories()):
+            _seen.add(self.root)
+            return
         # Newly created technical state must not expose notes/attempts to other
         # local accounts. Preserve permissions on any existing user directory.
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         for directory in self.required_directories():
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if not self.configuration_path.exists():
+        with self.configuration_path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
+            file_lock.flock(lock.fileno(), file_lock.LOCK_EX)  # Two windows, or two requests, can be the first together.
+            self._create_files()
+        _seen.add(self.root)
+
+    def _create_files(self) -> None:
+        # Settings that are gone are not replaced by empty ones: loading them says so, and how to get them back.
+        if not (self.configuration_path.exists() or self.database_path.exists() or self.configuration_store().history()):
             atomic_json_write(self.configuration_path, default_configuration())
         if not self.database_path.exists():
             with sqlite3.connect(self.database_path) as connection:
@@ -135,7 +177,6 @@ class Workspace:
         transactions = self.state_dir / "publication-transactions"
         incomplete = 0
         if transactions.is_dir():
-            import json
             for path in transactions.glob("*.json"):
                 try:
                     if json.loads(path.read_text(encoding="utf-8")).get("status") not in {"COMPLETED", "ABORTED", "NEEDS_REVIEW"}:

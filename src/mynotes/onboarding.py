@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from . import refusals
 from .office import find_soffice
 from .platform_paths import default_runtime_home, is_linux
 from .provider_process import run_windows_job
@@ -296,13 +297,13 @@ def _check(ready: bool, action: str, **extra: Any) -> dict:
 def doctor(workspace: Workspace, provider: str | None = None) -> dict:
     """Report readiness without changing settings or sending provider prompts."""
     tools, registry_error = _managed_registry()
-    settings = {}
-    config_error = None
-    if workspace.is_initialized():
-        try:
+    settings, problem = {}, {}
+    try:
+        workspace.check()
+        if workspace.is_initialized() or workspace.configuration_store().history():
             settings = workspace.configuration_store().load()
-        except Exception as error:
-            config_error = str(error)
+    except Exception as error:
+        problem = refusals.record(error)
     proof = tools.get("execution_proof", {})
     managed_soffice = managed_tool("soffice")
     if os.name == "nt":
@@ -349,7 +350,8 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
         asr_action = "Open MyNotes setup to download local transcription components."
     from .models import resolve_role_selection
     checks = {
-        "installation": _check(workspace.is_initialized() and config_error is None, "Open MyNotes setup.", workspace=str(workspace.root), configuration_error=config_error),
+        "installation": _check(workspace.is_initialized() and not problem, problem.get("message", "Open MyNotes setup."), workspace=str(workspace.root),
+                               configuration_error=problem.get("message"), **({"code": problem["code"]} if "code" in problem else {})),
         "agent": agent_check(workspace, resolve_role_selection(settings, 'chat', provider)['provider']),
         "transcription": _check(bool(asr_executable and model_ready and asr_verified), asr_action, executable=asr_executable, model_present=model_ready, execution_verified=asr_verified),
         "word": _check(bool(soffice and word_verified), word_action, executable=soffice, execution_verified=word_verified),
