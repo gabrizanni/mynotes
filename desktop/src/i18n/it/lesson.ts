@@ -427,6 +427,7 @@ export const lesson: Messages["lesson"] = {
       lesson_not_written: "Il modello non ha scritto questa lezione. Le altre sono pronte: chiedi di nuovo gli appunti solo per questa.",
       course_word_missing: "Il Word del corso ora non si può usare: gli appunti sono nel Word della lezione. Rimetti il file al suo posto e premi Riprendi.",
       old_number_kept: "La sezione con il vecchio numero della lezione è rimasta nel Word, perché può avere modifiche tue: copia ciò che ti serve e poi toglila.",
+      old_course_kept: "Questi appunti sono ancora anche nel Word del corso in cui era prima la lezione. Se lì non ti servono, cancellali da quel Word.",
       related_lessons: "Alcune slide sono passate da una lezione all'altra: gli appunti delle due possono ripetersi.",
       repeated_passage: "Un passaggio compare anche negli appunti di un'altra lezione.",
       cross_lesson_recall: "Un passaggio riguarda un argomento spiegato in un'altra lezione, ed è rimasto come richiamo: può ripeterla.",

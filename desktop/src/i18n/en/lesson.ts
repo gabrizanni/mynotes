@@ -429,6 +429,7 @@ export const lesson = {
       lesson_not_written: "The model didn't write this lesson. The others are ready: ask for the notes of this one again.",
       course_word_missing: "The course Word can't be used now, so the notes are in the lesson's own Word. Put the file back, then choose Resume.",
       old_number_kept: "The section with the lesson's former number stays in the Word, because it may have edits of yours: copy what you need, then delete it.",
+      old_course_kept: "These notes are still in the Word of the course the lesson was in before, too. If you don't need them there, delete them from that Word.",
       related_lessons: "Some slides moved from one lesson to another: the notes of the two may repeat each other.",
       repeated_passage: "A passage is also in the notes of another lesson.",
       cross_lesson_recall: "A passage is about a topic explained in another lesson, and stays as a reminder: it may repeat it.",

@@ -275,10 +275,18 @@ def _retire_old_numbers(workspace, lectures, code, current, generated):
     """Take out of the Word the sections these lessons had under another number. One edited by hand stays, and it is said."""
     from . import publication as pub
     from .lesson_registry import former_lectures
-    from .published_lessons import published_lessons
+    from .published_lessons import lessons_in, published_lessons
     published, retired = published_lessons(workspace), []
     for lecture, old in [(lecture, old) for lecture in lectures for old, taken in former_lectures(workspace, lecture).items() if not taken]:
-        if old not in published or not old.startswith(code + '-L'):
+        if old not in published:
+            continue
+        if not old.startswith(code + '-L'):  # Another course: its Word is not written here, and may have been studied from.
+            before, number = parse_lecture_id(old)
+            if (word := published[old][1]) and old in lessons_in(word):
+                name = next((row['name'] for row in workspace.configuration_store().load()['courses'] if row['code'] == before), before)
+                degrade(pub.PublicationError('The notes are also in the Word of the former course: ' + old), 'old_course_kept',
+                        f'Gli appunti di questa lezione sono ancora anche nel Word di «{name}», alla lezione {number}: era in quel corso quando li hai chiesti. '
+                        'Se lì non ti servono, cancellali da quel Word.')
             continue
         if not _marked(current, old) or _section(current, old):
             if not (_marked(current, old) and _marked(generated, old)) or _edited(workspace, code, old, current):

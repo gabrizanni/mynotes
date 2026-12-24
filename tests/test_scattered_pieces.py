@@ -1140,6 +1140,8 @@ def test_a_lesson_moved_to_another_course_leaves_the_other_word_alone(student):
     assert plain(reason) and course in reason and 'toglila tu' in reason
     done = student.notes(other, 3)
     assert 'TEXT3X' in section(done.word, f'{other}-L03') and before.read_bytes() == kept
+    said, = [row['reason'] for row in done.data['warnings'] if row['code'] == 'old_course_kept']
+    assert plain(said) and '«Gestione operativa», alla lezione 3' in said
 
 
 @pytest.mark.parametrize('gesture,code', [('hide', 'LESSON_REMOVED'), ('move', 'LESSON_RENUMBERED')])
