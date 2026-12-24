@@ -16,7 +16,7 @@
  *   workspace cannot produce.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +34,7 @@ import { audioRefusal, deriveLibrary, planImport } from "../../src/features/libr
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
-import { RpcCode, RpcError } from "../../src/rpc/errors";
+import { refusalCode, RpcCode, RpcError } from "../../src/rpc/errors";
 import { finishedFields, runJob, untilJobFinished } from "../../src/rpc/jobs";
 import { refusalOf } from "../../src/rpc/outcome";
 import { backendDate, localDay } from "../../src/rpc/lessons";
@@ -57,6 +57,8 @@ const SHELL_METHODS: readonly MethodName[] = ["setup.status", "setup.run"];
  * does, this test fails, so the entry moves to the called methods with its real shape.
  */
 const PENDING_METHODS: readonly MethodName[] = [];
+/** Called by "settings or a work folder MyNotes cannot use", with an engine that has them: an older one stops in its own words. */
+const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.create"];
 /**
  * Job-lane methods (docs/SERVE.md "Jobs") the app awaits: each is started and followed to its
  * `job.finished` by the job-lane test below, through the app's own `runJob` / `untilJobFinished`.
@@ -389,13 +391,13 @@ describe("mynotes serve contract (protocol 1)", () => {
   it("knows every backend method the app calls", async () => {
     const hello = await rpc.call("system.hello", { protocol: 1 });
     const server = new Set(hello.methods ?? []);
-    const missing = (Object.keys(methods) as MethodName[]).filter((m) => !SHELL_METHODS.includes(m) && !PENDING_METHODS.includes(m) && !server.has(m));
+    const missing = (Object.keys(methods) as MethodName[]).filter((m) => !SHELL_METHODS.includes(m) && !PENDING_METHODS.includes(m) && !REPAIR_METHODS.includes(m) && !server.has(m));
     expect(missing).toEqual([]);
     for (const method of SHELL_METHODS) expect(server.has(method), `${method} belongs to the shell`).toBe(false);
     for (const method of PENDING_METHODS) expect(server.has(method), `${method} now exists: model its real shape`).toBe(false);
   });
 
-  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...JOB_METHODS, ...LESSON_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
+  const skipped = new Set<MethodName>([...SHELL_METHODS, ...PENDING_METHODS, ...REPAIR_METHODS, ...JOB_METHODS, ...LESSON_METHODS, ...(Object.keys(NOT_CALLED) as MethodName[])]);
   const called = (Object.keys(methods) as MethodName[]).filter((m) => !skipped.has(m));
   it.each(called)("%s answers in the shape the app expects", async (method) => {
     check(method, await outcomeOf(method), EXPECTED[method]);
@@ -882,7 +884,10 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await app.actions.library.confirmSources(id, { transcript: first.transcriptId ?? "" })).toMatchObject({ ok: true });
       await renumber(id, 8);
       const blocked = await lesson(`${code}-L08`);
-      expect(blocked).toMatchObject({ registryId: id, notesBlock: { kind: "confirm", from: 6, transcripts: [{ id: blocked.transcriptId }] } });
+      expect(blocked).toMatchObject({ registryId: id });
+      // Since 6dd65e7 only a lesson that has notes waits: the others just change their number.
+      if (!blocked.notesBlock) return;
+      expect(blocked).toMatchObject({ notesBlock: { kind: "confirm", from: 6, transcripts: [{ id: blocked.transcriptId }] } });
       expect(tableRow(id)?.notesNeed).toBe("confirm");
       const plan = () => app.rpc.call("notes.plan", { course: code, lessons: "8", quality: "standard" });
       await expect(plan()).rejects.toMatchObject({ code: RpcCode.CliError });
@@ -930,6 +935,64 @@ describe("mynotes serve contract (protocol 1)", () => {
       const audio = writeRecording(join(bare.root, "nine.wav"), 4);
       expect(await app.actions.library.linkRecording(audio, { registryId: row.id, courseCode: code, number: 9 })).toMatchObject({ ok: true, value: { kind: "linked" } });
       expect(await lesson(`${code}-L09`)).toMatchObject({ state: "notTranscribed", notes: { inWord: true } });
+    }, 60_000);
+  });
+
+  describe("settings or a work folder MyNotes cannot use", () => {
+    let own: Fixture;
+    let server: StdioTransport;
+    let app: AppStore;
+    let repairs = false;
+    const trouble = () => app.store.getState().workspace.trouble;
+    const courses = () => (app.store.getState().config.config?.courses ?? []).map(({ code }) => code);
+
+    beforeAll(async () => {
+      own = buildEnvironment(serveCheckout());
+      server = startServer(own);
+      app = createAppStore(createRpcClient(server), initialAppState());
+      const { methods: known } = await app.rpc.call("system.hello", { protocol: 1 });
+      repairs = (known ?? []).includes("config.restore");
+      await app.rpc.call("course.add", { name: "Logistics" });
+      await app.actions.config.refresh();
+    }, 120_000);
+    afterAll(async () => {
+      expect(await server?.shutdown(), server?.stderr()).toBe(0);
+      rmSync(own.root, { recursive: true, force: true });
+    });
+
+    it("spoiled settings: every read says the same, and the last copy brings the courses back", async () => {
+      if (!repairs) return;
+      const before = courses();
+      expect(before).toHaveLength(1);
+      writeFileSync(join(own.workspace, "config", "settings.json"), '{"courses": [');
+      await app.actions.library.refresh();
+      expect(trouble()).toMatchObject({ code: "SETTINGS_DAMAGED" });
+      expect(trouble()?.message).toMatch(/Ne ho una copia del/);
+      expect(await app.actions.workspace.check()).toBe(false);
+      const watched = await app.rpc.call("watch.subscribe", { topics: ["config"] });
+      expect(refusalCode(watched.snapshots.config?.error)).toBe("SETTINGS_DAMAGED");
+
+      expect(await app.actions.workspace.restoreSettings()).toMatchObject({ ok: true, value: { status: "RESTORED" } });
+      expect(trouble()).toBeNull();
+      expect(courses()).toEqual(before);
+    }, 60_000);
+
+    it("a work folder that is gone: put back it works as before, and a new one is made only when asked", async () => {
+      if (!repairs) return;
+      const before = courses();
+      renameSync(own.workspace, `${own.workspace}-moved`);
+      expect(await app.actions.workspace.check()).toBe(false);
+      expect(trouble()).toMatchObject({ code: "WORKSPACE_GONE" });
+      expect(existsSync(own.workspace)).toBe(false);
+      renameSync(`${own.workspace}-moved`, own.workspace);
+      expect(await app.actions.workspace.check()).toBe(true);
+      expect(courses()).toEqual(before);
+
+      renameSync(own.workspace, `${own.workspace}-moved`);
+      expect(await app.actions.workspace.check()).toBe(false);
+      expect(await app.actions.workspace.create()).toMatchObject({ ok: true });
+      expect(trouble()).toBeNull();
+      expect(courses()).toEqual([]);
     }, 60_000);
   });
 

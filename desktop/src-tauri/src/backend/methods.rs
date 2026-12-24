@@ -72,6 +72,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("capture.test", Lane::Slow),
     ("capture.unsubscribe", Lane::Slow),
     ("config.get", Lane::Fast),
+    ("config.restore", Lane::Slow),
     ("course.add", Lane::Slow),
     ("course.deferContext", Lane::Slow),
     ("course.edit", Lane::Slow),
@@ -151,6 +152,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("watch.subscribe", Lane::Server),
     ("watch.unsubscribe", Lane::Server),
     ("word.verifyRenderer", Lane::Job),
+    ("workspace.create", Lane::Slow),
 ];
 
 /// Lane of a protocol-1 method, `None` when the server does not know it.

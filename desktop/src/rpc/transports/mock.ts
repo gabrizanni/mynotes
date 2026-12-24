@@ -126,6 +126,9 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       return { exitCode: 0, data: saved ? configView(saved) : null };
     },
 
+    "config.restore": () => ({ exitCode: 0, data: { status: "ALREADY_FINE", message: "Le impostazioni sono a posto: non ho cambiato nulla." } }),
+    "workspace.create": () => ({ exitCode: 0, data: null, text: "" }),
+
     "capture.start": () => {
       const dashboard = envelopeData("capture.dashboard");
       const requestID = `mock-${Date.now().toString(16)}`;

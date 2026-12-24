@@ -10,6 +10,7 @@ import { BackendFailure } from "./BackendFailure";
 import { shownFailure } from "./backendFailureModel";
 import { Shell } from "./Shell";
 import { useBackendStatus } from "./useBackendStatus";
+import { WorkspaceTrouble } from "./WorkspaceTrouble";
 
 function Themed() {
   const theme = useAppState((state) => state.ui.theme);
@@ -46,7 +47,12 @@ function Themed() {
   ) : (
     <Shell />
   );
-  return <I18nProvider lang={lang}>{page}</I18nProvider>;
+  return (
+    <I18nProvider lang={lang}>
+      {page}
+      {!failure && !gallery && <WorkspaceTrouble />}
+    </I18nProvider>
+  );
 }
 
 export function App({ app }: { app: AppStore }) {

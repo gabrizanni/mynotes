@@ -57,6 +57,8 @@
 
 ## 3. Main screens
 
+**When MyNotes cannot work.** With settings it cannot use, or without its work folder, every engine method answers the same refusal (`error.data.code`, docs/SERVE.md). One dialog over the whole window, which cannot be dismissed, says why in the engine's words and offers the way out: put the settings back, start with new ones, try again, or make a new work folder after a second question. It goes away by itself when the disk or the folder is back; the page under it stays as it was. No page shows its own version of this.
+
 **Shell**
 - Sidebar is 232 px wide on `bg.sunken`. The window opens at 1200×800, minimum 960×640.
 - The Assistant panel docks on the right, resizable from 360 to 560 px. Below 1100 px it overlays the page instead.

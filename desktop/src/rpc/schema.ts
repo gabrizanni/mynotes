@@ -714,6 +714,9 @@ export const transcriptTextSchema = z.looseObject({
 // ---------------------------------------------------------------------------------------------
 
 /** `course.restoreWord` (course_restore.py). `message` says it all, in Italian; `not_restored`: lessons that nothing was kept of. */
+/** `config restore`: `RESTORED` from the last copy, `RESET` to new settings, `ALREADY_FINE`. */
+export const settingsRestoreSchema = z.looseObject({ status: str, message: optStr, saved_at: optStr, damaged_file: optStr });
+
 export const wordRestoreSchema = z.looseObject({ status: str, message: optStr, output: optStr, copy_date: optStr, lectures: lectureIds, added: lectureIds, not_restored: lectureIds });
 
 /** One cumulative-Word backup (`mynotes history CODE`). `reason`: "before STAT-L06 publication". */
@@ -905,6 +908,9 @@ export const methods = {
   "provider.status": { params: z.object({ provider: str }), result: cli(providerStatusSchema) },
   "provider.login": { params: z.object({ provider: providerIdSchema }), result: jobRefSchema },
   "config.get": { params: none, result: cli(configSchema) },
+  "config.restore": { params: none, result: cli(settingsRestoreSchema) },
+  /** Only in place of a work folder that is gone: one that is there is not changed. */
+  "workspace.create": { params: none, result: cli(z.looseObject({}).nullable()) },
   "profile.save": { params: z.union([z.object({ background: str }), z.object({ skip: z.literal(true) })]), result: cli(anyObject) },
   "preferences.get": { params: none, result: cli(modelPreferencesSchema) },
   "preferences.saveModels": {
@@ -1146,6 +1152,7 @@ export type QueueJobAction = z.output<typeof queueJobActionSchema>;
 export type Library = z.output<typeof librarySchema>;
 export type LibraryLesson = z.output<typeof libraryLessonSchema>;
 export type LibraryRecording = z.output<typeof libraryRecordingSchema>;
+export type SettingsRestore = z.output<typeof settingsRestoreSchema>;
 export type WordRestore = z.output<typeof wordRestoreSchema>;
 export type TranscriptImport = z.output<typeof transcriptImportSchema>;
 export type LibraryTranscript = z.output<typeof libraryTranscriptSchema>;

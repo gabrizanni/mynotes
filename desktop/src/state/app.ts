@@ -13,6 +13,7 @@ import { libraryActions, libraryInitial } from "./slices/library";
 import { queueActions, queueInitial } from "./slices/queue";
 import { settingsActions, settingsInitial } from "./slices/settings";
 import { uiActions, uiInitial, type UiState } from "./slices/ui";
+import { workspaceActions, workspaceInitial } from "./slices/workspace";
 import { createStore, type Store } from "./store";
 import type { AppState, SliceContext, SliceKey } from "./types";
 
@@ -26,6 +27,7 @@ export function initialAppState(ui: Partial<UiState> = {}): AppState {
     assistant: assistantInitial,
     ui: { ...uiInitial, ...ui },
     settings: settingsInitial,
+    workspace: workspaceInitial,
   };
 }
 
@@ -42,7 +44,7 @@ function bindActions(store: Store<AppState>, rpc: RpcClient) {
     rpc,
     root: () => store.getState(),
   });
-  return {
+  const actions = {
     capture: captureActions(context("capture")),
     queue: queueActions(context("queue")),
     library: libraryActions(context("library")),
@@ -52,6 +54,8 @@ function bindActions(store: Store<AppState>, rpc: RpcClient) {
     ui: uiActions(context("ui")),
     settings: settingsActions(context("settings")),
   };
+  const readAll = () => Promise.all([actions.capture.refresh(), actions.queue.refresh(), actions.library.refresh(), actions.config.refresh(), actions.jobs.refresh()]);
+  return { ...actions, workspace: workspaceActions(context("workspace"), readAll) };
 }
 
 export type AppActions = ReturnType<typeof bindActions>;
@@ -62,7 +66,22 @@ export interface AppStore {
   readonly rpc: RpcClient;
 }
 
-export function createAppStore(rpc: RpcClient, initial: AppState = initialAppState()): AppStore {
+export function createAppStore(client: RpcClient, initial: AppState = initialAppState()): AppStore {
   const store = createStore(initial);
-  return { store, actions: bindActions(store, rpc), rpc };
+  // Whichever call finds that MyNotes cannot work, the whole app knows (slices/workspace.ts).
+  const rpc: RpcClient = {
+    transport: client.transport,
+    on: (name, handler) => client.on(name, handler),
+    close: () => client.close(),
+    call: async (method, ...args) => {
+      try {
+        return await client.call(method, ...args);
+      } catch (error) {
+        actions.workspace.report(error);
+        throw error;
+      }
+    },
+  };
+  const actions = bindActions(store, rpc);
+  return { store, actions, rpc };
 }

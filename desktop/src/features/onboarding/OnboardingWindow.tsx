@@ -187,11 +187,15 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
  * incomplete step unless onboarding was finished here or the install is already complete.
  */
 export function useOnboardingLaunch(): void {
-  const { route, load, config } = useAppState((state) => ({ route: state.ui.route, load: state.config.load.status, config: state.config.config }), shallowEqual);
+  const { route, load, config, trouble } = useAppState(
+    (state) => ({ route: state.ui.route, load: state.config.load.status, config: state.config.config, trouble: state.workspace.trouble !== null }),
+    shallowEqual,
+  );
   const { ui } = useActions();
   const decided = useRef(false);
   useEffect(() => {
-    if (decided.current || (load !== "ready" && load !== "error")) return;
+    // Settings that cannot be read say nothing of what was set up (app/WorkspaceTrouble.tsx).
+    if (decided.current || trouble || (load !== "ready" && load !== "error")) return;
     decided.current = true;
     if (route.name === "welcome" || route.name === "gallery") return;
     const record = loadRecord(browserStorage());
@@ -199,5 +203,5 @@ export function useOnboardingLaunch(): void {
     if (!shouldOpenOnboarding(record, backend)) return;
     const step = resumeStep(record, backend);
     if (step) ui.navigate({ name: "welcome", step });
-  }, [load, config, route.name, ui]);
+  }, [load, config, trouble, route.name, ui]);
 }

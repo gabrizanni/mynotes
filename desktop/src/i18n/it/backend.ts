@@ -1,6 +1,51 @@
 import type { Messages } from "../en";
 
 export const backend: Messages["backend"] = {
+  workspace: {
+    codes: {
+      SETTINGS_DAMAGED: {
+        title: "Le impostazioni di MyNotes vanno riparate",
+        body: "MyNotes non riesce a usare le sue impostazioni, ma ne ha tenuto una copia. Rimettila e ritrovi corsi e scelte. Lezioni, trascrizioni e Word non sono stati toccati.",
+      },
+      SETTINGS_LOST: {
+        title: "Le impostazioni di MyNotes non ci sono più",
+        body: "MyNotes non riesce a usare le sue impostazioni e non ne ha una copia. Riparti con impostazioni nuove e aggiungi i corsi con lo stesso nome: ritrovi le loro lezioni. Trascrizioni e Word non sono stati toccati.",
+      },
+      SETTINGS_NEWER: {
+        title: "Aggiorna MyNotes per continuare",
+        body: "Queste impostazioni sono state salvate da una versione più nuova di MyNotes. Aggiorna MyNotes su questo computer e riaprilo. Non è cambiato nulla.",
+      },
+      SETTINGS_UNREADABLE: {
+        title: "MyNotes non può leggere le sue impostazioni",
+        body: "Il computer non lascia leggere a MyNotes le sue impostazioni. Controlla i permessi della sua cartella e riprova. Non è cambiato nulla.",
+      },
+      WORKSPACE_GONE: {
+        title: "La cartella di lavoro di MyNotes non c'è",
+        body: "La cartella con impostazioni e lezioni non è più al suo posto. Se l'hai spostata o è nel Cestino, rimettila lì e riprova: ritrovi tutto com'era. MyNotes non ha cancellato nulla.",
+      },
+      WORKSPACE_UNREACHABLE: {
+        title: "La cartella di lavoro di MyNotes non è collegata",
+        body: "Impostazioni e lezioni sono su un disco o in un cloud che ora non è collegato. Collegalo e riprova. Non è andato perso nulla.",
+      },
+    },
+    unknown: { title: "MyNotes non può ancora lavorare", body: "MyNotes non riesce a usare le sue impostazioni o la sua cartella di lavoro. Riprova; non è cambiato nulla." },
+    still: "Ho riprovato: per ora non è cambiato niente.",
+    failed: "Non ha funzionato. Non è cambiato nulla: riprova.",
+    works: "MyNotes funziona di nuovo.",
+    restore: "Ripristina le impostazioni",
+    startSettings: "Riparti con impostazioni nuove",
+    restored: {
+      RESTORED: "Le tue impostazioni sono tornate, come nell'ultima copia.",
+      RESET: "Le impostazioni nuove sono pronte: scegli l'assistente e aggiungi i corsi con lo stesso nome di prima.",
+      ALREADY_FINE: "Le impostazioni sono a posto: non è cambiato nulla.",
+    },
+    createAsk: "Ricomincia con una cartella nuova…",
+    createTitle: "Ricominciare con una cartella nuova?",
+    createBody:
+      "MyNotes crea una cartella di lavoro vuota nello stesso posto: scegli di nuovo l'assistente e aggiungi i corsi. I tuoi Word non vengono toccati. Se puoi ancora ritrovare la cartella di prima, annulla e rimettila al suo posto.",
+    create: "Crea la cartella nuova",
+    created: "La cartella nuova è pronta. Scegli l'assistente e aggiungi i corsi.",
+  },
   failure: {
     title: "MyNotes si è fermato",
     crashLoop: (count: number) =>
