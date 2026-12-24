@@ -655,7 +655,7 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 
 ```json
 "course_word": {"status": "RELINKED", "path": "/new/Handouts/OPS.docx", "previous": "/old/Handouts/OPS.docx",
-                "edited_since": true, "also_here": [], "message": "Il Word del corso è in questa posizione: …"}
+                "edited_since": true, "also_here": [], "open": false, "message": "Il Word del corso è in questa posizione: …"}
 ```
 
 | `status` | Meaning |
@@ -666,6 +666,11 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 | `NEEDS_SELECTION` | Several files can be it: `ambiguities.handout_file` lists them, the answer goes in `handoutFile` |
 | `MISSING` | It is neither there nor here. `course.restoreWord` puts the last copy in the new folder |
 | `NOT_YET` | The course has no Word yet: `path` is where it will be |
+
+`open: true` means that Word or LibreOffice has that file open now, as the file they leave beside it says. Nothing is
+refused: the app says to close it before notes are added. `courseWordOpen` in `config.get` says the same of the Word each
+course is linked to, looked at when the method is called: opening or closing a Word sends no `config.changed`, so read it
+again when the page is shown.
 
 `recordings_found`, in the same answers, says whose the recordings of the linked folder are, because one folder may
 hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder and when it
@@ -1146,7 +1151,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.sync` | job | `ifDue`?: boolean<br>`source`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture sync` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
-| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` and `courseWordExists: {<code>: boolean}` (the linked Word, only a name until the first notes) | — | -32602, -32001 |
+| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` and `courseWordExists: {<code>: boolean}` (the linked Word, only a name until the first notes) and `courseWordOpen: {<code>: boolean}` (see Connecting a course folder again) | — | -32602, -32001 |
 | `config.restore` | slow | — | `{exitCode, data}` of `mynotes config restore`: `{status, saved_at, courses, damaged_file, message}` (see What the student reads) | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |

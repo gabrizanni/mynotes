@@ -22,7 +22,8 @@ from mynotes.context import render_context, task_context
 from mynotes.course_links import link_course_folder, recordings_found
 from mynotes.course_restore import restore_course_word
 from mynotes.course_update import build_course_revision, publish_course_revision
-from mynotes.memory import writing_configuration
+from mynotes.memory import config_view, writing_configuration
+from mynotes.note_files import is_open
 from mynotes.published_lessons import lessons_in, published_lessons
 from mynotes.providers import ProviderRequest, RequestedModel, _context, _prompt
 from mynotes.serve_methods import BY_NAME, build_argv, validate
@@ -158,6 +159,42 @@ def publish(workspace, lecture):
     built = build_course_revision(workspace, [lecture])
     assert built["status"] == "WORD_CANDIDATE_VALIDATED"
     assert publish_course_revision(workspace, Path(built["candidate"]))["status"] == "PUBLISHED"
+
+
+@pytest.mark.parametrize("beside", ["~$spensa.docx", ".~lock.Dispensa.docx#"], ids=["Word", "LibreOffice"])
+def test_a_word_that_is_open_is_linked_and_said_until_it_is_closed(course, student_word, capsys, beside):
+    workspace, folder = course
+    original = student_word.read_bytes()
+    lock = folder / beside
+    lock.write_bytes(b"somebody")
+
+    def shown():
+        return config_view(workspace.configuration_store().load())["courseWordOpen"]
+
+    assert shown() == {"OPS7": False, "HIST": False}
+    assert link(workspace, folder, student_word, capsys, dry_run=True)[1]["course_word"]["open"] is True
+    status, result = link(workspace, folder, student_word, capsys)
+    assert (status, result["status"], result["course_word"]["open"]) == (0, "LINKED", True)
+    assert shown() == {"OPS7": True, "HIST": False} and student_word.read_bytes() == original
+    lock.unlink()
+    assert shown() == {"OPS7": False, "HIST": False}
+    assert link(workspace, folder, student_word, capsys)[1]["course_word"]["open"] is False
+
+
+@pytest.mark.parametrize("name, beside, said", [
+    ("Storia.docx", "~$Storia.docx", True),
+    ("Storia1.docx", "~$toria1.docx", True),
+    ("Storia 1.docx", "~$oria 1.docx", True),
+    ("Storia 1.docx", "~$Storia 1.docx", True),
+    ("Storia 1.docx", "~$Fisica.docx", False),
+    ("Storia 1.docx", ".~lock.Fisica.docx#", False),
+])
+def test_the_file_word_leaves_beside_an_open_document_has_a_shortened_name(tmp_path, name, beside, said):
+    word = tmp_path / name
+    (tmp_path / beside).touch()
+    assert not is_open(word)  # Only a name, until the first notes.
+    word.touch()
+    assert is_open(word) is said
 
 
 def test_link_publish_rewrite_and_undo_preserve_the_students_word(course, student_word, capsys):

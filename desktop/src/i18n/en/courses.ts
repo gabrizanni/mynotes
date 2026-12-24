@@ -257,6 +257,8 @@ export const courses = {
     handoutFile: (name: string) => `Course Word: ${name}`,
     /** The student goes on in another Word when lessons are written already. */
     previousWord: (name: string) => `The lessons already written stay in the Word used so far, “${name}”: they aren't copied into this one.`,
+    /** The course Word is open in Word or LibreOffice. */
+    wordOpen: (name: string) => `“${name}” is open: close it before MyNotes adds notes to it.`,
     othersStay: "Nothing else changes.",
     questions: {
       recordings: "Which folder has the recordings?",

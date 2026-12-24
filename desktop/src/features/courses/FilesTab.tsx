@@ -50,6 +50,14 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
   /** The folder was linked without the course Word in it. */
   const [absent, setAbsent] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const wordOpen = input.config?.courseWordOpen?.[code] === true ? fileName(files.handout_file) : null;
+  // Whether the Word is open is only known when it is asked: now, and when the student comes back from closing it.
+  useEffect(() => {
+    const look = () => void actions.config.refresh();
+    look();
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [actions]);
   const panel = useRef<HTMLDivElement>(null);
   const shown = proposal !== null;
   // The keyboard and the eye go to what has to be checked, below the rows.
@@ -203,6 +211,7 @@ export function FilesTab({ code, name, record, input }: { code: string; name: st
       </Card>
 
       {!proposal && <PlacedError>{failed}</PlacedError>}
+      {wordOpen && <Banner tone="warning">{f.wordOpen(wordOpen)}</Banner>}
       {absent && (
         <Banner tone="warning" action={canRestore ? { label: t.courses.restoreWord.open, onSelect: () => setRestoring(true) } : undefined} onDismiss={() => setAbsent(null)}>
           {absent}

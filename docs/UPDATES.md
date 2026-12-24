@@ -2,6 +2,10 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.1 · In preparation
+
+- If the Word you link to a course is open in Word or LibreOffice, MyNotes says so at once: close it before notes are added.
+
 ## 0.5.0 · A Word for every lesson, one app for the Mac
 
 Notes

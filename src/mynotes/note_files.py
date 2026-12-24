@@ -71,6 +71,18 @@ def opens_as_word(path):
         return False
 
 
+def is_open(path):
+    """True while Word or LibreOffice has this document open: each leaves a small file beside it, and removes it on closing.
+
+    Only a word to the student, never a reason to stop: after a crash that file can stay, and a cloud may not show it.
+    """
+    path = Path(os.path.realpath(path))
+    # Word writes its "~$" over the first letters of a long name: "Statistica.docx" has "~$atistica.docx".
+    cut = min(2, max(0, len(path.stem) - 6))
+    return os.path.isfile(path) and any(os.path.exists(path.with_name(name)) for name in (
+        f'~${path.name}', f'~${path.name[cut:]}', f'.~lock.{path.name}#'))
+
+
 def missing_course_place(workspace, code):
     course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == code), None)
     return course and missing_place(handout_path(course, workspace))

@@ -9,6 +9,8 @@ export interface LinkedWord {
   edited: boolean;
   /** Copies in the chosen folder that MyNotes does not use. */
   copies: number;
+  /** Word or LibreOffice has it open now. */
+  open: boolean;
   /** In Italian. */
   words: string | null;
 }
@@ -16,7 +18,7 @@ export interface LinkedWord {
 export function linkedWord(result: Pick<CourseLink, "course_word">): LinkedWord | null {
   const word = result.course_word;
   if (!word) return null;
-  return { status: word.status, name: word.path?.split(/[\\/]/).filter(Boolean).at(-1) ?? "", edited: word.edited_since === true, copies: word.also_here?.length ?? 0, words: word.message?.trim() || null };
+  return { status: word.status, name: word.path?.split(/[\\/]/).filter(Boolean).at(-1) ?? "", edited: word.edited_since === true, copies: word.also_here?.length ?? 0, open: word.open === true, words: word.message?.trim() || null };
 }
 
 /** The engine's own words in Italian, ours otherwise. */

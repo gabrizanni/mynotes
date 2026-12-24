@@ -485,6 +485,35 @@ describe("Files tab", () => {
     expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: MINE.materials, handoutFile: "~/Documents/University/Dispensa di Statistica.docx" });
   });
 
+  it.each([
+    ["en", "Change the course Word", "Go on in this Word", "“Dispensa di Statistica.docx” is open: close it before MyNotes adds notes to it."],
+    ["it", "Cambia il Word del corso", "Continua in questo Word", "«Dispensa di Statistica.docx» è aperto: chiudilo prima che MyNotes ci aggiunga gli appunti."],
+  ] as const)("links a Word that is open, and says to close it until it is closed (%s)", async (lang, change, go, words) => {
+    let open = false;
+    const { app, rpc } = mockApp("course", { now: new Date(NOW) });
+    const call = rpc.call.bind(rpc);
+    vi.spyOn(rpc, "call").mockImplementation((async (method: "config.get", params: undefined) => {
+      const answer = await call(method, params);
+      return method === "config.get" ? { ...answer, data: { ...answer.data, courseWordOpen: { STAT: open } } } : answer;
+    }) as typeof rpc.call);
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang={lang}>{files}</I18nProvider>
+      </StoreProvider>,
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await screen.findByRole("button", { name: change }));
+    expect(screen.queryByText(words)).toBeNull();
+    open = true;
+    await user.click(await screen.findByRole("button", { name: go }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(app.store.getState().ui.toasts).toHaveLength(1); // Linked as always.
+    open = false;
+    act(() => void window.dispatchEvent(new Event("focus"))); // Back from Word, where it was closed.
+    await waitFor(() => expect(screen.queryByText(words)).toBeNull());
+  });
+
   it("changes the file of the student's own notes alone", async () => {
     const { user, sent, toasts } = await renderWith(files, "course", "en");
     await user.click(await screen.findByRole("button", { name: "Change the file of your notes" }));

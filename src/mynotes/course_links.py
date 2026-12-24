@@ -134,7 +134,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
     `recordings_of`: 'course' when the student says that all the recordings of the folder are of this course, 'names' when only
     their names tell; left out, nothing changes for the same folder.
     """
-    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
+    from .note_files import create_notebook, file_path, files_guidance, is_open, NOTE_FORMATS
     code = code.upper()
     if not workspace.is_initialized():
         raise ConfigurationError(no_course(code))
@@ -165,6 +165,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         if chosen and (other := course_word_moved.word_of_another(workspace, settings['courses'], code, chosen)):
             raise ConfigurationError(f"«{chosen.name}» è già il Word del corso «{other}»: scegline un altro.")
         final, several, course_word = course_word_moved.look(workspace, course, root, words, chosen)
+        course_word['open'] = is_open(final)
         if same_notebook and pinned and file_path(pinned) == chosen:
             pinned = ''  # The student's notes become the course Word: they are no longer the notebook.
         if several and not one_thing:

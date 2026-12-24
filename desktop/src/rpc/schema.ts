@@ -349,6 +349,8 @@ export const configSchema = z.looseObject({
   courseRevisions: z.record(str, str).optional(),
   /** By course code: false while the linked Word is only a name, before the first notes. */
   courseWordExists: z.record(str, z.boolean()).optional(),
+  /** By course code: Word or LibreOffice has the linked Word open, as of this read. */
+  courseWordOpen: z.record(str, z.boolean()).optional(),
   ingestion: z.looseObject({ audio_extensions: z.array(str).optional() }).optional(),
 });
 
@@ -598,8 +600,8 @@ export const courseEditResultSchema = z.object({
 });
 
 /** `course link CODE PATH [--dry-run] --json` (course_links.link_course_folder): READY · LINKED · NEEDS_SELECTION. */
-/** Which Word the course uses once this folder is linked: RELINKED · IN_USE · NEEDS_SELECTION · MISSING · NOT_YET. `message` is ready to show, in Italian. */
-export const linkedWordSchema = z.looseObject({ status: str, path: optStr, previous: optStr, edited_since: optBool, also_here: z.array(str).nullable().optional(), message: optStr });
+/** Which Word the course uses once this folder is linked: RELINKED · IN_USE · NEEDS_SELECTION · MISSING · NOT_YET. `open`: Word or LibreOffice has it open now. `message` is ready to show, in Italian. */
+export const linkedWordSchema = z.looseObject({ status: str, path: optStr, previous: optStr, edited_since: optBool, also_here: z.array(str).nullable().optional(), open: optBool, message: optStr });
 
 export const courseLinkSchema = z.looseObject({
   status: str,

@@ -1,5 +1,5 @@
 /** The two pages about files in the first setup: every answer reaches the engine, which remembers none, in one call. */
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -214,6 +214,33 @@ describe("a new course", () => {
     expect(screen.queryByRole("radio", { name: "Old.docx" })).toBeNull();
     await page.next();
     await waitFor(() => expect(page.linked()).toEqual([{ code: "ECONO", path: PATH, notesFile: `${PATH}/Appunti personali.docx`, publicationMode: "automatic" }]));
+  });
+
+  it("says that the chosen Word is open until it is closed, and goes on all the same", async () => {
+    let closed = false;
+    const page = await open(NEW, {
+      folder: { path: PATH, reviewFirst: false },
+      answers: {
+        "course.link": (params) => {
+          const { handoutFile } = params as { handoutFile?: string };
+          return folderWith({ personal_notes: [`${PATH}/Old.docx`] }, handoutFile ? { course_word: { status: "CONTINUES", path: handoutFile, open: !closed } } : {})(params);
+        },
+      },
+    });
+    const words = "“Old.docx” is open: close it before MyNotes adds notes to it.";
+    await page.next();
+    expect(screen.queryByText(words)).toBeNull();
+    await page.pick(/^A Word I already have/);
+    expect(await screen.findByText(words)).toBeTruthy();
+    closed = true;
+    act(() => void window.dispatchEvent(new Event("focus"))); // Back from Word.
+    await waitFor(() => expect(screen.queryByText(words)).toBeNull());
+    closed = false;
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(screen.queryByText(words)).toBeNull(); // Nothing is asked again and again once it was closed.
+    await page.next();
+    await waitFor(() => expect(page.linked()).toMatchObject([{ handoutFile: `${PATH}/Old.docx` }]));
+    expect(page.step()).toBe("schedule");
   });
 
   it("proposes that only Word also when the folder is still being read", async () => {

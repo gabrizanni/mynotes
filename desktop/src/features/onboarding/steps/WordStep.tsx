@@ -40,6 +40,13 @@ export function WordStep() {
   const has = !added && now !== null && now.status !== "NOT_YET" && !copies;
   const newWord = (now?.status === "NOT_YET" ? check.data?.course_word?.path : null) || files.newWord;
   const word = chosen.data ? linkedWord(chosen.data) : null;
+  // The Word the notes will go in, if it is open: looked at again when the student comes back from closing it.
+  const [open, look] = draft.word ? [word?.open && word.name, chosen.look] : [!existing && now?.open && now.name, check.look];
+  useEffect(() => {
+    if (!open) return;
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, [open, look]);
 
   const pick = (path: string | undefined) => {
     setTried(false);
@@ -141,6 +148,7 @@ export function WordStep() {
             )}
           </>
         )}
+        {open && <Banner tone="warning">{t.courses.files.wordOpen(open)}</Banner>}
       </section>
 
       <PublicationChoice value={draft.reviewFirst ? "first" : "now"} onChange={(mode) => set({ reviewFirst: mode === "first" })} />

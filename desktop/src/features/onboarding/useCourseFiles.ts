@@ -12,6 +12,8 @@ export interface LinkCheck {
   error: unknown;
   /** Asks the same thing once more: what kept the folder from being read may be over. */
   again: () => void;
+  /** The same, without a word: the last answer stays until the new one. */
+  look: () => void;
 }
 
 /** What `course.link` would do, asked again at every change. It writes nothing. */
@@ -19,10 +21,11 @@ export function useLinkCheck(next: (data: CourseLink | null) => LinkParams | nul
   const rpc = useRpc();
   const [state, setState] = useState<{ asked: string | null; folder: string; data: CourseLink | null; error: unknown }>({ asked: null, folder, data: null, error: null });
   const [tries, setTries] = useState(0);
+  const look = useCallback(() => setTries((count) => count + 1), []);
   const again = useCallback(() => {
     setState((before) => ({ ...before, asked: null, error: null }));
-    setTries((count) => count + 1);
-  }, []);
+    look();
+  }, [look]);
   const data = state.folder === folder ? state.data : null;
   const params = next(data);
   const asked = params ? JSON.stringify(params) : null;
@@ -42,7 +45,7 @@ export function useLinkCheck(next: (data: CourseLink | null) => LinkParams | nul
     };
   }, [rpc, asked, folder, tries]);
   const answered = state.asked === asked;
-  return { data: asked ? data : null, loading: asked !== null && !answered, error: asked !== null && answered ? state.error : null, again };
+  return { data: asked ? data : null, loading: asked !== null && !answered, error: asked !== null && answered ? state.error : null, again, look };
 }
 
 /** The choices of the two pages about files, and what is in the folders they name. */
