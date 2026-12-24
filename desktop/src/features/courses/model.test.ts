@@ -110,7 +110,7 @@ describe("notes history", () => {
     const elsewhere = known((n) => (n === 2 ? { in_course_word: true, notes_updated_at: "2026-11-26T07:55:12Z", course_word: word } : absent));
     expect(notesSummary("STAT", elsewhere)).toMatchObject({ lessons: [2], lessonNumber: 2, updatedAt: new Date("2026-11-26T07:55:12Z"), word: { path: word, missing: false } });
     const chips = new Map(courseLessons("STAT", elsewhere).map((row) => [row.number, row.chips.notes.status]));
-    expect([chips.get(2), chips.get(5), chips.get(6)]).toEqual(["COMPLETED", "NONE", "NONE"]);
+    expect([chips.get(2), chips.get(5), chips.get(6)]).toEqual(["COMPLETED", "NONE", "DECLINED"]);
     // Nothing in the Word any more: no old copy, and no old job, says otherwise.
     expect(notesSummary("STAT", known(() => absent))).toMatchObject({ lessons: [], updatedAt: null, canUndo: false });
     // Notes whose date nobody knows are still notes.

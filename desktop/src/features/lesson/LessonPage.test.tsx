@@ -778,7 +778,7 @@ describe("what a run that ended leaves on the page", () => {
   it("gives back the notes the student did not want, also when the run that wrote them is forgotten", async () => {
     const { app, user } = await openAfter({ status: "PAUSED_QUOTA" }, ({ lesson }) => Object.assign(lesson("STAT", 7), { notes_declined: true }), "5");
     const call = vi.spyOn(app.rpc, "call");
-    expect(states()).toContain("Not added");
+    expect(states()).toContain("Not in the Word");
     expect(screen.getByText("The notes are ready, but you didn't add them to the Word.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Read them again" }));
     const sheet = within(await screen.findByRole("dialog", { name: /Lesson 7/ }));

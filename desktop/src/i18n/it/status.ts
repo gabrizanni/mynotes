@@ -8,7 +8,7 @@ export const status: Messages["status"] = {
     updating: "Aggiornamento",
     ready: "Appunti pronti",
     toReview: "Da rivedere",
-    declined: "Non aggiunti",
+    declined: "Non nel Word",
     paused: "In pausa",
     readyCheck: "Pronti, da controllare",
     incomplete: "Appunti incompleti",

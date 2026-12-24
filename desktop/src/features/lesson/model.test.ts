@@ -61,7 +61,7 @@ describe("a lesson's notes", () => {
   });
 
   it("are gone once their update is undone, not while the library is still being read again", () => {
-    expect(said(absent, job("COMPLETED", "2026-11-26T09:10:00Z"))).toEqual(["NONE", false, false]);
+    expect(said(absent, job("COMPLETED", "2026-11-26T09:10:00Z"))).toEqual(["DECLINED", false, false]); // Written, and out of the Word.
     expect(said(absent, job("COMPLETED", "2026-11-26T09:41:55Z"))).toEqual(["COMPLETED", true, true]);
   });
 

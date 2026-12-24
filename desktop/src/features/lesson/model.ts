@@ -179,7 +179,7 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const settled = job === null || (job.state !== "running" && (kept || (added && !justEnded(job, input.now))));
   const outdated = (settled && published?.outdated) || null;
   return {
-    chip: outdated && !word.missing && !half ? { kind: "notes", status: "OUTDATED" } : job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? (declined ? "DECLINED" : "NONE") : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
+    chip: outdated && !word.missing && !half ? { kind: "notes", status: "OUTDATED" } : job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? (declined || undone ? "DECLINED" : "NONE") : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
     job,
     kept,
     half,

@@ -7,7 +7,7 @@ export const status = {
     updating: "Updating notes",
     ready: "Notes ready",
     toReview: "To review",
-    declined: "Not added",
+    declined: "Not in the Word",
     paused: "Paused",
     readyCheck: "Ready, check",
     incomplete: "Notes incomplete",
