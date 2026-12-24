@@ -4,13 +4,15 @@ import Combine
 /// A lesson that can be chosen for notes, with the transcript the library uses for it.
 struct NotesLessonChoice: Equatable, Identifiable, Sendable {
     var id: String; var course: String; var number: Int?; var title: String; var transcriptPath: String?
+    /// Writing it again costs a second generation: the person must know before confirming.
+    var inCourseWord = false
     var lecture: String? { number.flatMap { NotesLecture.numbers.contains($0) ? NotesLecture.id(course, $0) : nil } }
     var name: String { number.map { "Lezione \($0) · \(title)" } ?? title }
 
     /// The course's lessons with something to write about, in teaching order.
     static func all(_ lessons: [WorkspaceLesson], course: String) -> [NotesLessonChoice] {
         lessons.filter { $0.courseCode == course && $0.registry?.cancelled != true && $0.registry?.notRecorded != true && $0.hasContent }
-            .map { NotesLessonChoice(id: $0.id, course: course, number: $0.registry?.number, title: $0.title, transcriptPath: $0.transcriptPath) }
+            .map { NotesLessonChoice(id: $0.id, course: course, number: $0.registry?.number, title: $0.title, transcriptPath: $0.transcriptPath, inCourseWord: $0.inCourseWord) }
             .sorted { ($0.number ?? .max, $0.title) < ($1.number ?? .max, $1.title) }
     }
 }

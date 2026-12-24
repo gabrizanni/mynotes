@@ -496,8 +496,13 @@ struct LibraryLesson: Codable, Identifiable {
     var endOverride: String?
     var pendingRenames: [[String: String]]?
     var manual: Bool?
+    /// The lesson is in the course Word; when; and that file, only while it is in its place. Older engines say none of it.
+    var inCourseWord: Bool?
+    var notesUpdatedAt: String?
+    var courseWord: String?
     enum CodingKeys: String, CodingKey {
         case id, course, number, title, date, hidden
+        case inCourseWord = "in_course_word", notesUpdatedAt = "notes_updated_at", courseWord = "course_word"
         case preferredTranscript = "preferred_transcript", cancelled
         case timezoneOverride = "timezone_override", endOverride = "end_override"
         case pendingRenames = "pending_renames"

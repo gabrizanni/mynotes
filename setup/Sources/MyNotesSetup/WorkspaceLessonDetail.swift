@@ -59,12 +59,13 @@ struct WorkspaceLessonDetail: View {
                     Label("Il titolo e il numero associato non coincidono. Verifica l’associazione prima di proseguire.", systemImage: "exclamationmark.circle")
                         .font(.callout).foregroundStyle(.orange)
                 }
-                if let event = lesson.event, !lesson.hasContent, let snapshot = model.snapshot {
+                if let event = lesson.event, !lesson.hasContent, !lesson.inCourseWord, let snapshot = model.snapshot {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(snapshot.eventStatusLabel(event), systemImage: "calendar").font(.callout.weight(.medium))
                         Text(snapshot.eventStatusExplanation(event)).font(.callout).foregroundStyle(.secondary)
                     }
                 }
+                if lesson.inCourseWord { notesSection }
                 audioSection
                 if lesson.registry?.revisionRequired == true {
                     Label("Scegli il TXT corretto qui sotto e conferma i collegamenti per proseguire con il numero attuale.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange)
@@ -117,7 +118,7 @@ struct WorkspaceLessonDetail: View {
                         Label(lesson.transcriptionLabel + " · segui l’avanzamento in Attività", systemImage: "waveform.path").font(.callout).foregroundStyle(.secondary)
                     }
                 }
-                notesSection
+                if !lesson.inCourseWord { notesSection }
                 if let path = lesson.transcriptPath {
                     Divider()
                     VStack(alignment: .leading, spacing: 12) {
@@ -199,25 +200,50 @@ struct WorkspaceLessonDetail: View {
         } message: { audio in Text("Verrà spostato solo \(audio.originalName ?? audio.title). La trascrizione e gli altri audio restano conservati.") }
     }
     /// Notes need a transcript, a course and a number; without them the section says what is missing.
+    /// Once they are in the course Word, the section moves to the top: opening it comes first, writing them again is a side road.
     @ViewBuilder private var notesSection: some View {
-        if let course = lesson.courseCode, let choice = NotesLessonChoice.all([lesson], course: course).first {
+        let choice = lesson.courseCode.flatMap { NotesLessonChoice.all([lesson], course: $0).first }
+        if lesson.inCourseWord || choice != nil {
+            let ready = choice?.lecture != nil && choice?.transcriptPath != nil
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Appunti").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if let run = notes.run, choice.lecture.map(run.lectures.contains) == true {
-                        ProgressView().controlSize(.small)
+                    if let run = notes.run, let lecture = choice?.lecture, run.lectures.contains(lecture) {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
                         Button("Mostra avanzamento") { sheet = .notes }
-                    } else {
-                        Button("Genera appunti…", systemImage: "doc.text") { sheet = .notes }.disabled(choice.lecture == nil || choice.transcriptPath == nil || model.isPreview)
+                    } else if !lesson.inCourseWord {
+                        Button("Genera appunti…", systemImage: "doc.text") { sheet = .notes }.disabled(!ready || model.isPreview)
+                    } else if ready, lesson.courseWord != nil {
+                        Button("Genera da capo…") { sheet = .notes }.controlSize(.small).disabled(model.isPreview)
                     }
                 }
-                Text(choice.lecture == nil ? "Assegna un numero alla lezione da «Modifica lezione…» per generare gli appunti."
-                     : choice.transcriptPath == nil ? "Prima serve una trascrizione: trascrivi l’audio o collega un TXT."
-                     : "Dalla trascrizione e dai materiali del corso al documento Word. Prima di partire vedi le fonti e confermi tu.")
-                    .font(.callout).foregroundStyle(.secondary)
+                if lesson.inCourseWord { courseWord }
+                else {
+                    Text(choice?.lecture == nil ? "Assegna un numero alla lezione da «Modifica lezione…» per generare gli appunti."
+                         : !ready ? "Prima serve una trascrizione: trascrivi l’audio o collega un TXT."
+                         : "Dalla trascrizione e dai materiali del corso al documento Word. Prima di partire vedi le fonti e confermi tu.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
+        }
+    }
+    @ViewBuilder private var courseWord: some View {
+        if let path = lesson.courseWord {
+            let updated = CaptureDates.read(lesson.registry?.notesUpdatedAt).map { ", aggiornati il " + CaptureDates.format($0, zone: displayTimeZone, pattern: "d MMMM yyyy 'alle' HH:mm") }
+            Text("Sono nel Word del corso" + (updated ?? "") + ".").font(.callout)
+            let file = URL(fileURLWithPath: path)
+            Text("\(file.lastPathComponent) · cartella \(file.deletingLastPathComponent().lastPathComponent)").font(.callout).foregroundStyle(.secondary)
+                .lineLimit(2).truncationMode(.middle).textSelection(.enabled).help((path as NSString).abbreviatingWithTildeInPath)
+            HStack(spacing: 10) {
+                Button("Apri Word") { model.openFile(path) }.buttonStyle(.borderedProminent)
+                Button("Mostra nel Finder") { model.revealFile(path) }
+            }.padding(.top, 4)
+        } else {
+            Label("Il Word del corso non è al suo posto.", systemImage: "exclamationmark.circle").font(.callout.weight(.medium)).foregroundStyle(.orange)
+            Text("Gli appunti di questa lezione sono già stati scritti lì. Se hai spostato o rinominato il file, rimettilo dov’era. Se l’hai cancellato, cercalo nel Cestino oppure ripristina una versione da «Cronologia appunti», nella pagina del corso.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
     @ViewBuilder private var audioSection: some View {

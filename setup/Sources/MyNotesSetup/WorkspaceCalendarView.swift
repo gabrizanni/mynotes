@@ -140,7 +140,7 @@ private struct WorkspaceCalendarEvent: View {
     let height: CGFloat
     let select: (String) -> Void
     private var backgroundColor: Color { lesson.needsAttention ? Color.orange.opacity(0.1) : Color.accentColor.opacity(0.09) }
-    private var summary: String { lesson.title + ", " + time + ", " + status + ", " + lesson.transcriptionLabel }
+    private var summary: String { lesson.title + ", " + time + ", " + status + ", " + lesson.progressLabel }
     var body: some View {
         Button(action: { select(lesson.id) }) { card }
             .buttonStyle(.plain).accessibilityLabel(summary)

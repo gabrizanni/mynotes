@@ -197,6 +197,12 @@ func recycleLibraryFile(at path: String) async throws {
         readTask = task
         await task.value
     }
+    /// Something else changed the lessons: read them again, after any read that started before the change.
+    func reloadLibrary() async {
+        libraryDirty = true
+        if let current = readTask { await current.value }
+        await refresh(silent: true, includeLibrary: true)
+    }
     func prepareLesson() async -> Bool {
         if isPreview { return true }
         await refresh(includeLibrary: true)

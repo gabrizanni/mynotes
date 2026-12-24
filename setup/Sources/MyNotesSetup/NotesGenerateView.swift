@@ -2,13 +2,13 @@ import SwiftUI
 
 /// Paid, destructive or course-wide actions always pass through one of these questions.
 private enum NotesQuestion: Identifiable {
-    case start, resume, regenerate, approve, interrupt
+    case start, rewrite, resume, regenerate, approve, interrupt
     var id: Self { self }
     var title: String {
         switch self {
         case .start: return "Generare gli appunti?"
         case .resume: return "Riprendere il lavoro?"
-        case .regenerate: return "Generare di nuovo da capo?"
+        case .rewrite, .regenerate: return "Generare di nuovo da capo?"
         case .approve: return "Aggiornare il Word del corso?"
         case .interrupt: return "Interrompere il lavoro?"
         }
@@ -17,7 +17,7 @@ private enum NotesQuestion: Identifiable {
         switch self {
         case .start: return "Genera"
         case .resume: return "Riprendi"
-        case .regenerate: return "Genera da capo"
+        case .rewrite, .regenerate: return "Genera da capo"
         case .approve: return "Aggiorna Word"
         case .interrupt: return "Interrompi"
         }
@@ -42,6 +42,8 @@ struct NotesGenerateView: View {
         self.notes = notes; self.capture = capture; self.writer = writer; self.course = course; self.preselected = preselected
     }
     private var choices: [NotesLessonChoice] { course.map { NotesLessonChoice.all(capture.lessons, course: $0) } ?? [] }
+    /// Chosen lessons whose notes are already in the course Word: writing them again is paid again.
+    private var rewritten: [NotesLessonChoice] { choices.filter { chosen.contains($0.id) && $0.inCourseWord } }
     private var courseName: String { course.flatMap { code in capture.snapshot?.courses.first { $0.code == code }?.name } ?? "" }
 
     /// The outcome filling the sheet: the run just followed, or earlier work opened from its summary.
@@ -105,6 +107,7 @@ struct NotesGenerateView: View {
                             check()
                         })) { Text(lesson.name).font(.body.weight(.medium)).lineLimit(2) }
                             .toggleStyle(.checkbox).disabled(lesson.lecture == nil)
+                        if lesson.inCourseWord { Text("Già nel Word del corso").font(.callout).foregroundStyle(.secondary).padding(.leading, 20) }
                         if lesson.lecture == nil {
                             Text(lesson.number == nil ? "Assegna un numero alla lezione da «Modifica lezione…» per generare gli appunti." : "Gli appunti sono disponibili per i numeri di lezione da 1 a 99.")
                                 .font(.callout).foregroundStyle(.secondary).padding(.leading, 20)
@@ -189,7 +192,9 @@ struct NotesGenerateView: View {
                 if opened != nil, course != nil { Button("Altre lezioni") { check() } }
                 actions(work)
             } else if course != nil {
-                Button("Genera appunti…") { question = .start }.buttonStyle(.borderedProminent)
+                let again = !rewritten.isEmpty
+                Button(again && rewritten.count == chosen.count ? "Genera da capo…" : "Genera appunti…") { question = again ? .rewrite : .start }
+                    .buttonStyle(NotesProminence(prominent: !again))
                     .disabled(!notes.canStart || capture.isPreview)
             }
         }
@@ -210,7 +215,7 @@ struct NotesGenerateView: View {
 
     private func confirm(_ value: NotesQuestion) {
         switch value {
-        case .start: notes.start(.new)
+        case .start, .rewrite: notes.start(.new)
         case .resume: notes.start(.resume)
         case .regenerate: notes.start(.regenerate)
         case .approve: notes.approve()
@@ -223,6 +228,10 @@ struct NotesGenerateView: View {
         case .start:
             let agent = notes.agent?.label ?? writer
             return "\(NotesLecture.label(notes.selection.compactMap(\.lecture))). \(agent) scrive gli appunti una sola volta e usa la quota del tuo abbonamento. MyNotes non ripete la richiesta da solo: se qualcosa si ferma, il lavoro salvato resta sul Mac e decidi tu."
+        case .rewrite:
+            let lectures = rewritten.compactMap(\.lecture)
+            return "\(NotesLecture.label(lectures)): gli appunti sono già nel Word del corso. Se continui, MyNotes li riscrive con una nuova generazione completa, che usa altra quota del tuo abbonamento. "
+                + (lectures.count < chosen.count ? "Se vuoi solo gli appunti nuovi, togli dalla scelta le lezioni già nel Word." : "Per rileggerli basta aprire il Word.")
         case .resume:
             return "MyNotes riparte da ciò che è già salvato. Se l’agente non aveva ancora consegnato gli appunti, può servire altra quota del tuo abbonamento."
         case .regenerate:

@@ -75,6 +75,16 @@ struct WorkspaceLesson: Identifiable {
         if !audio.isEmpty { return "Scegli audio" }
         return "Nessun audio"
     }
+    var inCourseWord: Bool { registry?.inCourseWord == true }
+    /// The course Word that holds this lesson, if the file is where the engine left it.
+    var courseWord: String? { inCourseWord ? registry?.courseWord : nil }
+    /// How far the lesson has come: finished notes count more than their transcript,
+    /// but never hide work in progress or something to fix.
+    var progressLabel: String {
+        guard inCourseWord, registry?.cancelled != true, registry?.revisionRequired != true, !needsChoice else { return transcriptionLabel }
+        if let state = selectedAudio?.transcriptionState, ["QUEUED", "RUNNING", "CANCELLING", "FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"].contains(state) { return transcriptionLabel }
+        return courseWord == nil ? "Word non trovato" : "Appunti pronti"
+    }
     func recordingLabel(_ snapshot: CaptureSnapshot?) -> String {
         if registry?.notRecorded == true { return "Non registrata" }
         if let event, snapshot?.isRecording == true, snapshot?.runtime.currentSession?.event.id == event.id { return "In registrazione" }
