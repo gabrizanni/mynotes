@@ -437,25 +437,27 @@ def file_warnings(workspace, lectures):
             continue
         number = int(lecture.rsplit('-L', 1)[1])
         read = [Path(source['path']) for source in (prior or {}).get('sources', [])]
-        missing = ', '.join(f'«{path.name}» ({path.parent})' for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read))
-        shut = lambda why: ', '.join(f'«{Path(source["path"]).name}»' for source in (prior or {}).get('sources', []) if source.get('unreadable') == why
-                                     and Path(source['path']).is_file() and fingerprint(Path(source['path'])) == source['sha256'])
+        gone = [path for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read)]
+        missing = ', '.join(f'«{path.name}» ({path.parent})' for path in gone)
+        shut = lambda why: [Path(source['path']).name for source in (prior or {}).get('sources', []) if source.get('unreadable') == why
+                                     and Path(source['path']).is_file() and fingerprint(Path(source['path'])) == source['sha256']]
+        listed = lambda names: ', '.join(f'«{name}»' for name in names)
         closed, old, away = shut('damaged'), shut('old_format'), shut('closed')
         if missing:
-            warnings.append({'lecture_id': lecture, 'code': 'file_missing', 'reason': (
+            warnings.append({'lecture_id': lecture, 'code': 'file_missing', 'names': [path.name for path in gone], 'reason': (
                 f'Non trovo {missing}, o non posso aprirlo: forse è ancora nel cloud o su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti della lezione {number} '
                 'ne fanno a meno. Se ti serve, rimettilo dov’era oppure scegli di nuovo la cartella nelle impostazioni del corso.')})
         if closed:
-            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
-                f'{closed}: il file non si apre, è rovinato, vuoto o protetto da password. Gli appunti della lezione {number} ne fanno a meno. '
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': closed, 'why': 'damaged', 'reason': (
+                f'{listed(closed)}: il file non si apre, è rovinato, vuoto o protetto da password. Gli appunti della lezione {number} ne fanno a meno. '
                 'Se lo sostituisci con uno che si apre, puoi chiederli di nuovo.')})
         if away:
-            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
-                f'{away}: il computer non mi lascia aprire il file, forse perché è ancora nel cloud o mancano i permessi. Gli appunti della lezione {number} '
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': away, 'why': 'closed', 'reason': (
+                f'{listed(away)}: il computer non mi lascia aprire il file, forse perché è ancora nel cloud o mancano i permessi. Gli appunti della lezione {number} '
                 'ne fanno a meno. Aprilo una volta per controllare, poi puoi chiederli di nuovo.')})
         if old:
-            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
-                f'{old}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': old, 'why': 'old_format', 'reason': (
+                f'{listed(old)}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
                 'Salva la presentazione come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.')})
     return warnings
 
@@ -475,7 +477,7 @@ def left_out(workspace, lectures):
     except ValueError:  # The collection is away, and says so by itself.
         return file_warnings(workspace, lectures)
     choices = policy(workspace)
-    warnings, title = file_warnings(workspace, lectures), lambda name, recording: f'«{shown_title(name, [recording], choices["imports"])}»'
+    warnings, title = file_warnings(workspace, lectures), lambda name, recording: shown_title(name, [recording], choices["imports"])
     for lecture in lectures:
         row = rows.get(lecture)
         if row is None:
@@ -492,11 +494,12 @@ def left_out(workspace, lectures):
         written = {text['recording_id'] for text in mine if text.get('recording_id')}
         decided = used and row.get('preferred_transcript') == used['id']
         out = [key for key in row['recording_ids'] if key in heard and key not in inside and key not in choices['excluded'] and not (key in written and decided)]
-        name = title(used['title'], used.get('recording_id')) if used else f'«{next(iter(spoken.values()))}»'
+        name = title(used['title'], used.get('recording_id')) if used else next(iter(spoken.values()))
         if out:
-            names = ', '.join(title(heard[key]['title'], key) + ('' if key in written else ' (non ancora trascritto)') for key in out)
-            warnings.append({'lecture_id': lecture, 'code': 'part_left_out', 'recordings': out, 'reason': (
-                f'Gli appunti della lezione {number} usano solo {name}: resta fuori {names}. Se è un’altra parte della lezione, '
+            names = {key: title(heard[key]['title'], key) for key in out}
+            apart = ', '.join(f'«{names[key]}»' + ('' if key in written else ' (non ancora trascritto)') for key in out)
+            warnings.append({'lecture_id': lecture, 'code': 'part_left_out', 'recordings': out, 'names': [*names.values()], 'reason': (
+                f'Gli appunti della lezione {number} usano solo «{name}»: resta fuori {apart}. Se è un’altra parte della lezione, '
                 + ('unisci i testi' if set(out) <= written else 'riammettilo, trascrivilo e poi unisci i testi' if set(choices['preferred'].values()) & set(row['recording_ids'])
                    else 'trascrivilo e poi unisci i testi') + '; se non serve, escludilo.')})
         old = [texts[key]['title'] for key, sha in (used or {}).get('parts', {}).items() if key in texts and file_sha256(Path(texts[key]['path'])) != sha]

@@ -28,6 +28,7 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   FILE_DAMAGED: "One of MyNotes' own files is damaged, perhaps by a copy or a sync that stopped halfway. Your Word files weren't touched.",
   SAVING_ELSEWHERE: "Another MyNotes window is saving: try again in a few seconds.",
   JOB_INTERRUPTED: "The work stopped before the end. What was already saved is intact: try again.",
+  ANSWER_TOO_LARGE: "There is too much to show at once. Nothing was lost.",
   UNEXPECTED: "MyNotes stopped because of an unexpected error. What was already saved is intact: try again. If it happens again, close and reopen MyNotes.",
 
   // Courses, lessons and the course Word.

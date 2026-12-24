@@ -15,6 +15,8 @@ from mynotes.refusals import CODE, details, record, told
 
 ENGINE = Path(mynotes.__file__).parent
 APP = ENGINE.parents[1] / 'desktop' / 'src'
+SETUP = ENGINE.parents[1] / 'scripts' / 'setup_runtime.py'
+INSTALLER = ENGINE.parents[1] / 'desktop' / 'src-tauri' / 'src' / 'installer.rs'
 # Refusals without a sentence of their own in English: the screen says what did not work.
 SCREEN_SAYS = {
     'REFUSED': 'any error without a code',
@@ -31,6 +33,7 @@ NOT_POINTS = {
     'renumbered': 'why a lesson is written again (`generate.renumbered`)', 'sources_unknown': 'the same (`generate.rewritten`)',
     'interrupted': 'why a job stopped (`stop.code`)',
 }
+GENERIC = 'the setup page says to try again (`failedGeneric`)'
 LOUD = {'batch.py', 'generation_diagnostics.py', 'notes_run.py'}  # Their warnings have codes in capitals too.
 SMALL = re.compile(r'[a-z]+(?:_[a-z]+)*')
 
@@ -43,10 +46,18 @@ def text(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
+def coded(tree):
+    """The `code` of every dictionary written in this source."""
+    return {text(value) for node in ast.walk(tree) if isinstance(node, ast.Dict)
+            for key, value in zip(node.keys, node.values) if text(key) == 'code'} - {None}
+
+
 def refusals():
-    """`Refusal('CODE', …)`, and the sentences that begin with their code."""
-    found = {'JOB_INTERRUPTED'}
-    for tree in trees().values():
+    """`Refusal('CODE', …)`, the sentences that begin with their code, and the errors that the server writes by itself."""
+    found = set()
+    for name, tree in trees().items():
+        if name.startswith('serve'):
+            found |= coded(tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'Refusal' and node.args:
                 found.add(text(node.args[0]))
@@ -87,13 +98,21 @@ def blocks():
     return found - {None, 'ASR_RESULT_INVALID'}  # Only its attempt knows why: `cause` says it.
 
 
+def setup():
+    """Why the setup did not start or finish: the codes of its script, and of the app that starts it."""
+    tree = ast.parse(SETUP.read_text(encoding='utf-8'))
+    causes = {text(node.value) for node in ast.walk(tree) if isinstance(node, ast.Return) and node.value and re.fullmatch('[A-Z_]{4,}', text(node.value) or '')}
+    given = {text(keyword.value) for node in ast.walk(tree) if isinstance(node, ast.Call) for keyword in node.keywords if keyword.arg == 'code'}
+    return (causes | given | coded(tree) | set(re.findall(r'=> "([A-Z_]+)"', INSTALLER.read_text(encoding='utf-8')))) - {None}
+
+
 def table(path, name):
     """The keys of one object of the app's words, whatever their values."""
     source = (APP / path).read_text(encoding='utf-8')
     opening = re.search(rf'^( *)(?:export const )?{name}\b[^\n]*\{{\n', source, re.M)
     assert opening, (path, name)
     body = source[opening.end():source.index(f'\n{opening[1]}}}', opening.end())]
-    return set(re.findall(rf'^{opening[1]}  (\w+): ', body, re.M))
+    return set(re.findall(rf'^{opening[1]}  (\w+):\s', body, re.M))
 
 
 @pytest.mark.parametrize('codes, words, elsewhere', [
@@ -101,7 +120,8 @@ def table(path, name):
     (points, ('i18n/en/lesson.ts', 'points'), NOT_POINTS),
     (blocks, ('i18n/en/activity.ts', 'causes'), {}),
     (lambda: set(capture_links.ERRORS), ('i18n/en/settings.ts', 'problems'), {'INTERNAL_ERROR': 'said by `generic`'}),
-], ids=['refusals', 'points to check', 'recordings', 'calendars'])
+    (setup, ('i18n/en/onboarding.ts', 'reasons'), dict.fromkeys(('OTHER', 'INVALID_WORKSPACE', 'SPAWN_FAILED'), GENERIC)),
+], ids=['refusals', 'points to check', 'recordings', 'calendars', 'setup'])
 def test_every_code_of_the_engine_has_english_words(codes, words, elsewhere):
     codes, known = codes(), table(*words)
     assert len(codes) > 10
@@ -122,3 +142,23 @@ def test_a_refusal_carries_its_names_and_lesson_for_the_english_sentence(tmp_pat
     assert record(missing)['names'] == ['Lecture 4.m4a'] and told(missing)[0] == 'FILE_GONE'
     assert record(Refusal('LESSON_REMOVED', 'La lezione 7 è stata tolta dal corso.'))['lesson'] == 7
     assert details('Riprova.') == {}
+
+
+def test_the_warnings_about_a_file_have_its_name_in_english():
+    """`names` and `why` of `notes_sources`: a sentence for each, as in Italian."""
+    named, rows = table('i18n/en/lesson.ts', 'pointsNamed'), set()
+    for node in ast.walk(trees()['notes_sources.py']):
+        if isinstance(node, ast.Dict) and 'names' in (keys := {text(key): text(value) for key, value in zip(node.keys, node.values)}) and keys.get('code'):
+            rows.add((keys['code'], keys.get('why')))
+    assert {code for code, _ in rows} == {'file_missing', 'file_unreadable', 'part_left_out'}
+    # A damaged file has the sentence of the code alone.
+    assert not {f'{code}_{why}' if why not in {None, 'damaged'} else code for code, why in rows} ^ named
+
+
+def test_the_app_still_knows_why_an_audio_file_was_refused():
+    """The import screen recognises those refusals by their words (`REFUSALS` in library/model.ts): they have no code."""
+    source = (APP / 'features/library/model.ts').read_text(encoding='utf-8')
+    known = dict(re.findall(r'^  (\w+): "([^"]+)",$', source[source.index('const REFUSALS'):source.index('} as const')], re.M))
+    known['damaged'] = re.search(r'DAMAGED = "([^"]+)"', source)[1]
+    said = [part.value for name in ('audio_sources.py', 'asr_outcome.py', 'ingestion.py') for part in ast.walk(trees()[name]) if text(part)]
+    assert len(known) == 9 and not {name for name, words in known.items() if not any(words in sentence for sentence in said)}

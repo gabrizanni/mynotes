@@ -88,6 +88,8 @@ export interface Outcome {
   cost: "free" | "request" | "rewrite" | "unsaid" | null;
   /** The engine's own words: what happened and what going on costs, in Italian. */
   message: string | null;
+  /** The code of a refusal, for its words in English. */
+  refused?: string;
   /** For `incomplete`: how many lessons got their notes, of how many, and which did not. */
   short?: { written: number; asked: number; missing: readonly number[] };
   /** For `partWritten`, and for notes waiting for approval: the lessons whose notes stop before the end. */
@@ -344,7 +346,7 @@ const NOT_WRITTEN = "lesson_not_written";
 
 /** An answer that ended before the last lessons: the ones it has are in the Word, the others were never written. */
 function incomplete(job: Job): Outcome | null {
-  const rows = z.looseObject({ warnings: z.array(warningSchema.catch({ message: null, reason: null, lecture_id: null, code: null })) }).safeParse(runAnswer(job));
+  const rows = z.looseObject({ warnings: z.array(warningSchema.catch({ message: null, reason: null, lecture_id: null, code: null, names: [] })) }).safeParse(runAnswer(job));
   const left = [...new Set((rows.success ? rows.data.warnings : []).flatMap((row) => (row.code === NOT_WRITTEN && row.lecture_id ? [row.lecture_id] : [])))];
   const missing = numbersOf(left);
   if (missing.length === 0) return null;
@@ -384,8 +386,9 @@ export function outcomeOf(job: Job): Outcome | null {
   if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" && notOurs(runAnswer(job)) ? { notOurs: true } : {}) };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   const message = job.refusal?.message ?? sentence(job.result?.message);
-  if (job.state === "failed" && !job.batchId) return { ...NOT_STARTED, message, ...(REFUSED[job.refusal?.code ?? ""] ?? {}) };
-  return { ...stopped({ code: "", next: "resume", message }), ...cancelled };
+  const refused = job.refusal ? { refused: job.refusal.code } : {};
+  if (job.state === "failed" && !job.batchId) return { ...NOT_STARTED, message, ...refused, ...(REFUSED[job.refusal?.code ?? ""] ?? {}) };
+  return { ...stopped({ code: "", next: "resume", message }), ...refused, ...cancelled };
 }
 
 /** Going on asks the agent for something, or may: the student says yes first. */
@@ -679,8 +682,8 @@ export function missingTranscripts(rows: readonly SourceRow[]): SourceRow[] {
 // ---------------------------------------------------------------------------------------------
 
 const warningSchema = z.union([
-  z.string().transform((message) => ({ message, reason: null, lecture_id: null, code: null, same_as: null })),
-  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText, code: optionalText, same_as: optionalText }),
+  z.string().transform((message) => ({ message, reason: null, lecture_id: null, code: null, same_as: null, names: [], why: null })),
+  z.looseObject({ message: optionalText, reason: optionalText, lecture_id: optionalText, code: optionalText, same_as: optionalText, names: z.array(z.string()).catch([]), why: optionalText }),
 ]);
 const resultWarningsSchema = z.looseObject({ warnings: z.array(z.unknown()).optional() });
 
@@ -692,6 +695,9 @@ export interface ReviewPoint {
   code: string | null;
   /** For `same_lecture`: the other lesson. */
   sameAs?: number;
+  /** The files or recordings it is about, and what is wrong with them. */
+  names?: readonly string[];
+  why?: string;
 }
 
 /** What is worth checking in the notes: the engine writes it for the student, in `reason`. */
@@ -704,7 +710,8 @@ export function warningsOf(source: unknown): ReviewPoint[] {
     if (!warning.success || warning.data.code === NOT_WRITTEN) continue;
     const written = [warning.data.message, warning.data.reason].map((value) => value?.trim() ?? "").find((value) => value !== "") ?? "";
     const sameAs = lessonNumberOf(warning.data.same_as ?? "");
-    const point: ReviewPoint = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? ""), code: warning.data.code ?? null, ...(sameAs === null ? {} : { sameAs }) };
+    const { names, why } = warning.data;
+    const point: ReviewPoint = { text: written === "" || CODE.test(written) ? null : written, lessonNumber: lessonNumberOf(warning.data.lecture_id ?? ""), code: warning.data.code ?? null, ...(sameAs === null ? {} : { sameAs }), ...(names.length > 0 ? { names } : {}), ...(why ? { why } : {}) };
     if (!points.some((other) => other.text === point.text && other.lessonNumber === point.lessonNumber)) points.push(point);
   }
   return points;

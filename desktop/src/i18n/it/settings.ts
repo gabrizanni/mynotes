@@ -128,6 +128,7 @@ export const settings: Messages["settings"] = {
       TLS_ERROR: "La connessione a questo calendario non è sicura: controlla la data del computer e la rete.",
       INVALID_CALENDAR: "Quello che dà questo link non è un calendario: controlla che sia quello iCal.",
       FEED_TOO_LARGE: "Questo calendario è troppo grande (più di 10 MB): usane uno con meno eventi.",
+      APP_ONLY: "Per sicurezza l'assistente non collega calendari nuovi: incolla tu il link, in Impostazioni, Calendari.",
       INSECURE_REDIRECT: "Questo link porta a un indirizzo non sicuro: usa un link iCal che inizia con https://.",
       RECORDER_INCOMPATIBLE: "Il registratore è più vecchio di MyNotes: aggiornalo, poi aggiorna il calendario.",
       SOURCE_CHANGED: "Questo link ora è di un altro calendario: collegalo come nuovo.",

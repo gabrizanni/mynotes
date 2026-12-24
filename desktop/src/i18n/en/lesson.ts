@@ -385,6 +385,15 @@ export const lesson = {
       PROFESSOR_NOT_ISOLATED: "The transcript doesn't tell all the voices apart: the notes may include words of the students.",
       UNVERIFIED_MODEL_LIMITS: "The agent doesn't say how much text it can read: MyNotes tries with all the files. If it stops, the work done is saved.",
     },
+    /** The same, when the engine names the files or recordings (and, after the code, what is wrong with them). */
+    pointsNamed: {
+      part_left_out: (files: string, n: number) => `${files} ${n === 1 ? "stays" : "stay"} out of the notes of this lesson. If it's another part of the lesson, join the texts; if it isn't needed, exclude it.`,
+      file_missing: (files: string) => `MyNotes can't find or open ${files}: it may still be in the cloud, on a disk that isn't connected, or moved or renamed. The notes do without it. If you need it, put it back, or choose the folder again in the course's settings.`,
+      file_unreadable: (files: string) => `${files} can't be opened: damaged, empty or protected by a password. The notes do without it. Replace it with a file that opens, then you can ask for the notes again.`,
+      file_unreadable_closed: (files: string) => `This computer doesn't let MyNotes open ${files}: it may still be in the cloud, or the permissions are missing. The notes do without it. Open it once to check, then you can ask for the notes again.`,
+      file_unreadable_old_format: (files: string) => `${files}: this is the old PowerPoint format, which MyNotes opens only with LibreOffice. The notes do without it. Save it as .pptx or PDF in the same folder, then you can ask for the notes again.`,
+    },
+    quoted: (name: string) => `“${name}”`,
     /** Two lessons with the same content, asked for as if they were two. */
     sameLecture: (lessons: string) => `${lessons} contain the same lecture: check them before you pay for the same notes twice.`,
     writeOthers: (n: number) => plural("en", n, { one: "Write the one that's missing…", other: `Write the other ${n}…` }),

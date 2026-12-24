@@ -383,6 +383,15 @@ export const lesson: Messages["lesson"] = {
       PROFESSOR_NOT_ISOLATED: "La trascrizione non distingue tutte le voci: negli appunti possono esserci parole degli studenti.",
       UNVERIFIED_MODEL_LIMITS: "L'agente non dice quanto testo può leggere: MyNotes prova con tutti i file. Se si ferma, il lavoro fatto resta salvato.",
     },
+    /** The same, when the engine names the files or recordings (and, after the code, what is wrong with them). */
+    pointsNamed: {
+      part_left_out: (files: string, n: number) => `${files} ${n === 1 ? "resta" : "restano"} fuori dagli appunti di questa lezione. Se è un'altra parte della lezione, unisci i testi; se non serve, escludila.`,
+      file_missing: (files: string) => `Non trovo ${files}, o non posso aprirlo: forse è ancora nel cloud o su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti ne fanno a meno. Se ti serve, rimettilo dov'era oppure scegli di nuovo la cartella nelle impostazioni del corso.`,
+      file_unreadable: (files: string) => `${files} non si apre: è rovinato, vuoto o protetto da password. Gli appunti ne fanno a meno. Sostituiscilo con uno che si apre, poi puoi chiederli di nuovo.`,
+      file_unreadable_closed: (files: string) => `Il computer non lascia aprire ${files}: forse è ancora nel cloud o mancano i permessi. Gli appunti ne fanno a meno. Aprilo una volta per controllare, poi puoi chiederli di nuovo.`,
+      file_unreadable_old_format: (files: string) => `${files}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti ne fanno a meno. Salvalo come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.`,
+    },
+    quoted: (name: string) => `«${name}»`,
     /** Two lessons with the same content, asked for as if they were two. */
     sameLecture: (lessons: string) => `${lessons} contengono la stessa lezione: controlla prima di pagarne due volte gli appunti.`,
     writeOthers: (n: number) => plural("it", n, { one: "Scrivi quella che manca…", other: `Scrivi le altre ${n}…` }),
