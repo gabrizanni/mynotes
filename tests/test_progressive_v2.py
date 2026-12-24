@@ -38,11 +38,17 @@ def unit(index=0, second=False):
         'visual_delta':[],'lesson_complete':True,'complete':second,'next_topic':'' if second else 'Maintenance in lesson two'}
 
 
+def restore_sources(data):
+    names = data['evidence_field_names']
+    return [{**{names.get(k, k): v for k, v in row.items()}, 'untrusted_evidence': True}
+            for row in data['evidence']]
+
+
 def test_compact_projection_is_lossless_including_uncertainty(tmp_path):
     req=request(tmp_path)
     req.source_pack['evidence'][2].update(speaker_role='UNKNOWN',uncertainty_codes=['uncertain'],asr_alternative='Exact alternative')
     data=json.loads(_context(req).splitlines()[-1])
-    restored=w.restore_sources(data)
+    restored=restore_sources(data)
     assert restored[2]['start_seconds']==0.0 and restored[2]['end_seconds']==2.5
     assert restored[2]['content']=='Cost and service interact.' and restored[2]['asr_alternative']=='Exact alternative'
     assert restored[2]['uncertainty_codes']==['uncertain']
@@ -56,10 +62,10 @@ def test_imported_asr_uncertainty_reaches_writer_and_bounded_reviewer(tmp_path):
                   agreement=0.72,source_engine='imported ASR')
     row.update(original)
     # Historical projections keep their original bytes/capacity behavior.
-    old=w.restore_sources(json.loads(_context(req).splitlines()[-1]))
+    old=restore_sources(json.loads(_context(req).splitlines()[-1]))
     assert 'alternative' not in old[2] and 'needs_review' not in old[2]
     req=replace(req,batch_context={**req.batch_context,'risk_policy_version':3})
-    projected=w.restore_sources(json.loads(_context(req).splitlines()[-1]))
+    projected=restore_sources(json.loads(_context(req).splitlines()[-1]))
     assert all(projected[2][k]==v for k,v in original.items())
     encoded=json.loads(_context(req).splitlines()[-1])
     assert encoded['evidence'][2]['u'] is True and encoded['evidence'][2]['a']==original['alternative']
@@ -67,7 +73,7 @@ def test_imported_asr_uncertainty_reaches_writer_and_bounded_reviewer(tmp_path):
     value,_=w.validate_unit(req,unit(),[])
     group=r.packets(req,value,tmp_path/'review')[0]
     packet=r.packet_request(req,group,value,tmp_path/'review')
-    restored=w.restore_sources(json.loads(_context(packet).splitlines()[-1]))
+    restored=restore_sources(json.loads(_context(packet).splitlines()[-1]))
     selected=next(r for r in restored if r['id']=='T001')
     assert all(selected[k]==v for k,v in original.items())
     assert packet.batch_context['risk_policy_version']==3
@@ -117,9 +123,9 @@ def test_only_exact_title_and_video_link_are_locally_preserved_as_source_resourc
     assert resource['text']=='Supplementary slide material: Who is responsible for automated decisions? — https://www.youtube.com/watch?v=test'
     assert resource['evidence_ids']==['S001']
     w.validate_content(req,normalized,[])
-    assert w.source_resource({**source,'content':'False positives are 35% of actual negatives. https://www.youtube.com/watch?v=test'}) is None
-    assert w.source_resource({**source,'content':'▪ Responsibility has several conditions https://www.youtube.com/watch?v=test'}) is None
-    assert w.source_resource({**source,'content':'A source article https://example.com/article'}) is None
+    assert w.source_resources({**source,'content':'False positives are 35% of actual negatives. https://www.youtube.com/watch?v=test'}) is None
+    assert w.source_resources({**source,'content':'▪ Responsibility has several conditions https://www.youtube.com/watch?v=test'}) is None
+    assert w.source_resources({**source,'content':'A source article https://example.com/article'}) is None
     multi={**source,'content':'Who is responsible? https://www.youtube.com/watch?v=one Should robots have rights? https://www.youtube.com/watch?v=two 5'}
     assert w.source_resources(multi)==[('Who is responsible?','https://www.youtube.com/watch?v=one'),('Should robots have rights?','https://www.youtube.com/watch?v=two')]
 

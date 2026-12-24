@@ -146,10 +146,6 @@ def _merge_text(base, personal, generated):
     return ''.join(result)
 
 
-def _paragraph_text(node):
-    return ''.join(node.itertext()) if node.tag.endswith('}p') else None
-
-
 def _plain_text(node):
     ns = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
     if not node.tag.endswith('}p') or etree.XPath('.//w:drawing|.//w:fldChar|.//w:hyperlink|.//m:oMath', namespaces={**ns, 'm': 'http://schemas.openxmlformats.org/officeDocument/2006/math'})(node):
