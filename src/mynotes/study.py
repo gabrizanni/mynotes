@@ -23,7 +23,7 @@ from .configuration import effective_style
 from .publication import (PublicationError, _course, _docx_structure, _heading,
                           _marker, _new_document, _render_and_validate,
                           append_note_blocks)
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .utils import atomic_json_write, file_sha256, give_name, now_compact_utc
 from .workspace import Workspace
 
 
@@ -322,7 +322,7 @@ def build_study_candidate(workspace: Workspace, course_code: str, candidate_path
                     raise StudyError("Study inputs changed during Word build")
             validate_manifest(manifest)
             try:
-                os.link(temporary, output_path)
+                give_name(temporary, output_path)
             except FileExistsError as error:
                 raise StudyError("Study destination appeared during build; preserved it") from error
         finally:

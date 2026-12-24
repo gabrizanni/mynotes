@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from .context import CORE, instruction_module
+from .utils import give_name
 
 
 class IntegrationError(RuntimeError):
@@ -116,7 +117,7 @@ def install_shared_chat_rules(workspace: Path) -> bool:
         else:
             try:
                 # Make simultaneous first launches safe without clobbering a new file.
-                os.link(temporary, path)
+                give_name(temporary, path)
             except FileExistsError:
                 return not path.is_symlink() and path.is_file() and path.read_bytes() == content.encode("utf-8")
     finally:
