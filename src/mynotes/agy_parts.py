@@ -356,7 +356,7 @@ def run_session(command: list[str], prompt: str, accept: Callable[[dict], str | 
                 pending += data
                 while b'\n' in pending:
                     line, pending = pending.split(b'\n',1)
-                    if not line.strip(): continue
+                    if not line.lstrip().startswith(b'{'): continue  # A notice for a person, not an event.
                     try: event = json.loads(line)
                     except (ValueError, UnicodeError) as error: raise ProviderError('Invalid Agy streaming event') from error
                     if on_event is not None: on_event(event)

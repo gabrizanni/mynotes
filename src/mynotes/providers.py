@@ -1187,10 +1187,10 @@ class ClaudeAdapter:
             self._raise(request, command, _exception_completion(command, error), started, str(error))
         if completed.returncode != 0:
             self._raise(request, command, completed, started, _said(completed) or completed.stdout + "\n" + completed.stderr)
-        try:
-            envelope = json.loads(completed.stdout)
-        except json.JSONDecodeError as error:
-            self._raise(request, command, completed, started, f"Claude did not return JSON: {error}")
+        # A notice for a person can come before the answer, which is one line.
+        envelope = next((event for event in reversed(_jsonl_events(completed.stdout)) if event.get("type", "result") == "result"), None)
+        if envelope is None:
+            self._raise(request, command, completed, started, "Claude did not return JSON: " + _compact(completed.stdout[:200]))
         if not isinstance(envelope, dict) or envelope.get("is_error") or envelope.get("subtype") != "success":
             self._raise(request, command, completed, started, "Claude unsuccessful result: " + _compact(envelope))
         notes = envelope.get("structured_output")

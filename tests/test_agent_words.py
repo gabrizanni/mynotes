@@ -4,12 +4,14 @@ Read in Codex 0.179, Agy 1.6.4 and Claude Code 2.1.357, in the documentation of 
 request for a model that does not exist. `requires a newer version` comes from public reports.
 """
 import json
+import os
 import subprocess
 
 import pytest
 
 from mynotes import providers
 from mynotes.notes_outcome import cause
+from mynotes.provider_process import run_leashed
 from mynotes.providers import ProviderRequest, RequestedModel
 
 CODEX_GONE = "The 'gpt-5.9-terra' model is not supported when using Codex with a ChatGPT account."
@@ -62,3 +64,39 @@ def test_codex_without_the_model_is_not_a_generic_error(tmp_path, monkeypatch):
     with pytest.raises(providers.ProviderError) as stopped:
         ask(tmp_path, monkeypatch, 'codex', 1, '\n'.join(map(json.dumps, events)), 'Reading additional input from stdin. Close stdin to start the turn.\n')
     assert cause(stopped.value) == 'agent_unavailable'
+
+
+NOTES = {'lessons': []}
+NOTICE = 'A newer version is available: run the update command.'
+
+
+def test_a_notice_before_the_answer_of_claude_does_not_lose_it(tmp_path, monkeypatch):
+    answer = {'type': 'result', 'subtype': 'success', 'is_error': False, 'structured_output': NOTES}
+    assert ask(tmp_path, monkeypatch, 'claude', 0, f'{NOTICE}\n{json.dumps(answer)}\n').notes == NOTES
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='The stand-in agent is a shell script')
+def test_a_notice_before_the_events_of_agy_does_not_stop_it(tmp_path):
+    from mynotes.agy_parts import run_session
+    agent = tmp_path / 'agy'
+    result = json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'response': '{}'}})
+    agent.write_text(f"#!/bin/sh\nread -r line\necho '{NOTICE}'\necho '{result}'\n")
+    agent.chmod(0o755)
+    answers = []
+    run_session([str(agent)], 'Write', answers.append, cwd=str(tmp_path), env=dict(os.environ), total_seconds=20, abort_errors=False)
+    assert [answer['status'] for answer in answers] == ['SUCCESS']
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows gives the agent an empty input already')
+def test_an_agent_that_asks_something_reads_an_empty_input(tmp_path):
+    """The input of MyNotes can be the channel of the app: an agent must neither wait on it nor read from it."""
+    reading, writing = os.pipe()
+    before = os.dup(0)
+    os.dup2(reading, 0)
+    try:
+        done = run_leashed(['/bin/cat'], timeout=3)
+    finally:
+        os.dup2(before, 0)
+        for number in (before, reading, writing):
+            os.close(number)
+    assert (done.returncode, done.stdout) == (0, '')
