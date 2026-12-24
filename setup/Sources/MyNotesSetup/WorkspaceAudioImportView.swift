@@ -52,9 +52,17 @@ struct WorkspaceAudioImportView: View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Importa audio").font(.title2.weight(.semibold))
             Text("Scegli la destinazione di ogni file. Gli originali esterni restano conservati.").font(.callout).foregroundStyle(.secondary)
-            if inspecting { ProgressView("Verifica dei file…") }
+            // The sheet keeps the size it opens with: leave room for the first file while it is being read.
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if inspecting { HStack(spacing: 10) { ProgressView().controlSize(.small).accessibilityHidden(true); Text("Verifica dei file…").foregroundStyle(.secondary) } }
+                    if let failure {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(failure).foregroundStyle(.red).font(.callout).textSelection(.enabled)
+                            Spacer(minLength: 0)
+                            Button("Riprova") { Task { await inspect() } }
+                        }
+                    }
                     ForEach(files) { file in
                         VStack(alignment: .leading, spacing: 10) {
                             Label(file.name, systemImage: "waveform").font(.headline)
@@ -93,14 +101,7 @@ struct WorkspaceAudioImportView: View {
                         Divider()
                     }
                 }
-            }.frame(maxHeight: 430)
-            if let failure {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(failure).foregroundStyle(.red).font(.callout).textSelection(.enabled)
-                    Spacer(minLength: 0)
-                    Button("Riprova") { Task { await inspect() } }
-                }
-            }
+            }.frame(height: urls.count == 1 ? 270 : 430)
             if let error = model.error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
             if let missing { Label(missing.prefix(1).uppercased() + missing.dropFirst(), systemImage: "info.circle").font(.callout) }
             HStack {
