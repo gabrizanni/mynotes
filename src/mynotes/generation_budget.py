@@ -65,7 +65,8 @@ def receipt_consumption(directories, *, paths=()):
     invocation state, missing durations and modified symlink records fail closed.
     """
     intervals = {}; receipts = []; seen = set()
-    groups = [(Path(directory), sorted(Path(directory).rglob("provider-attempts/*.json"))) for directory in directories]
+    groups = [(Path(directory), sorted(path for path in Path(directory).rglob("provider-attempts/*.json")
+               if not path.name.endswith((".schema.json", ".final.json")))) for directory in directories]
     groups += [(Path(path).parent, [Path(path)]) for path in paths]
     for directory, attempt_paths in groups:
         for path in attempt_paths:
@@ -111,6 +112,38 @@ def receipt_consumption(directories, *, paths=()):
             end = max(stop, end if end is not None else stop)
         totals[phase] = total
     return totals, receipts
+
+
+class PhaseRecord:
+    """How long each phase of one joint answer took. It has no allowance, so nothing here can stop a job."""
+    model_block_reasons = ()
+
+    def __init__(self, path: Path, lessons):
+        self.path = Path(path); self.lessons = list(lessons); self.used = {}; self.active_phase = None
+        try:
+            saved = json.loads(self.path.read_text())["phases"]
+            self.used = {phase: _seconds(value, "saved phase duration") for phase, value in saved.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, GenerationBudgetError):
+            pass
+
+    def snapshot(self):
+        return {"schema_version": 2, "lessons": self.lessons, "phases": dict(self.used), "phase_limit_seconds": None,
+                "model_timeout_policy": "soft_progress", "active_phase": self.active_phase, "used_seconds": sum(self.used.values())}
+
+    def save(self):
+        atomic_json_write(self.path, self.snapshot())
+
+    @contextmanager
+    def track(self, phase):
+        self.active_phase = {"phase": phase, "started_at_epoch": time.time()}
+        self.save()
+        started = time.monotonic()
+        try:
+            yield phase_limit(phase)
+        finally:
+            self.used[phase] = self.used.get(phase, 0.) + max(0., time.monotonic() - started)
+            self.active_phase = None
+            self.save()
 
 
 class PhaseBudget:

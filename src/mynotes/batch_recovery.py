@@ -40,6 +40,7 @@ def prompt_matches(directory,old,plan,lectures,continuity):
     Use that second proof, never blindly ignore the historical contract hash.
     """
     if old['prompt_contract']==plan['prompt_contract']:return True
+    if plan.get('progressive_protocol')==3:return False  # One joint answer: `recovered_attempt` finds it by lesson and sources.
     from .batch import _request
     from .providers import RequestedModel,_prompt,_context
     from .agy_parts import fingerprint,part_schema,_writing_identity

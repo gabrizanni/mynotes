@@ -126,6 +126,19 @@ func exists(_ document: NotesDocument?) -> Bool { document.map { FileManager.def
             precondition(exists(outcome.documents.first) && outcome.documents.first?.title == "Word · Lezione 1")
             precondition(outcome.points.contains { $0.contains("MY OWN SENTENCE") }, outcome.points.description)
 
+        case "merged":
+            mode("reworded")
+            let model = await opened(1)
+            await model.start(.regenerate)?.value
+            precondition(model.outcome!.kind == .delivered, model.outcome!.title)
+
+        case "word-gone":
+            let model = await opened(1)
+            await model.start(.regenerate)?.value
+            let outcome = model.outcome!
+            precondition(outcome.kind == .notInCourseWord && outcome.canResume, outcome.title)
+            precondition(exists(outcome.documents.first) && outcome.documents.first?.title == "Word · Lezione 1")
+
         case "missing":
             let model = await opened(1)
             await model.check([lesson(1), lesson(3, transcript: false)])?.value
@@ -316,17 +329,40 @@ def test_course_word_waits_for_approval(tmp_path, monkeypatch, driver, scenario,
     assert len(sandbox.jobs('notes.publish')) == 1
 
 
-def test_personal_text_in_the_course_word_is_kept(tmp_path, monkeypatch, driver):
+def edit_first_paragraph(word, change):
     import docx
+    document = docx.Document(str(word))
+    paragraph = next(row for row in document.paragraphs if 'policy number 1' in row.text)
+    paragraph.text = change(paragraph.text)
+    document.save(str(word))
+
+
+def test_personal_text_in_the_course_word_is_kept(tmp_path, monkeypatch, driver):
     sandbox = NotesSandbox(tmp_path, monkeypatch)
     sandbox.run(driver, 'deliver')
-    document = docx.Document(str(sandbox.word))
-    paragraph = next(row for row in document.paragraphs if 'policy number 1' in row.text)
-    paragraph.text += ' MY OWN SENTENCE'
-    document.save(str(sandbox.word))
+    # The student and the new version rewrite the same word: nobody can decide for them.
+    edit_first_paragraph(sandbox.word, lambda text: text.replace('explains', 'MY OWN SENTENCE'))
     before = sandbox.word.read_bytes()
     sandbox.run(driver, 'conflict')
     assert sandbox.word.read_bytes() == before
+
+
+def test_a_sentence_added_by_the_student_stays_inside_the_new_version(tmp_path, monkeypatch, driver):
+    import docx
+    sandbox = NotesSandbox(tmp_path, monkeypatch)
+    sandbox.run(driver, 'deliver')
+    edit_first_paragraph(sandbox.word, lambda text: text + ' MY OWN SENTENCE')
+    sandbox.run(driver, 'merged')
+    text = next(row.text for row in docx.Document(str(sandbox.word)).paragraphs if 'policy number 1' in row.text)
+    assert 'describes again' in text and text.endswith('MY OWN SENTENCE')
+
+
+def test_a_missing_course_word_leaves_the_lesson_word_and_can_be_resumed(tmp_path, monkeypatch, driver):
+    sandbox = NotesSandbox(tmp_path, monkeypatch)
+    sandbox.run(driver, 'deliver')
+    sandbox.word.unlink()
+    sandbox.run(driver, 'word-gone')
+    assert not sandbox.word.exists()
 
 
 @pytest.mark.parametrize('scenario', ['missing', 'sources'])

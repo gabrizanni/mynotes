@@ -43,6 +43,7 @@ export const today = {
     notesPausedNetwork: "Connection lost. Progress is saved.",
     notesConflict: "Your edits overlap the new lesson. Nothing was changed.",
     notesPartial: "Partly updated: your own edits stayed.",
+    notesWordMissing: "The course notes file is no longer where it was.",
     notesWarnings: "Added. A few things to check.",
     notesNeedsReview: "This needs a closer look. Your work is saved.",
     notesNeedsTranscript: "This lesson has no transcript yet.",

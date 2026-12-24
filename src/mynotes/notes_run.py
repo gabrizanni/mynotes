@@ -266,7 +266,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     for lecture in written():_load_candidate(workspace,lecture)
                     if review_defects is not None:review_defects=None
             from .publication import word_renderer_hash
-            from .course_update import course_word, recover_interrupted, update_course
+            from .course_update import CourseWordMissing, recover_interrupted, update_course
             recover_interrupted(workspace, code)
             if (state.get('delivery') and state['delivery'].get('renderer_hash') != word_renderer_hash()):
                 # Rebuild Word locally; preserve certified notes and model work.
@@ -288,6 +288,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             reusable = review_defects is None and bool(state.get('generation_complete'))
             if review_defects is not None:
                 state.pop('delivery', None)
+            if reusable:
+                from .batch_recovery import batch_status
+                reusable = all(row['content_validated'] for row in batch_status(workspace, state['batch_id'])['lessons'] if row['lecture_id'] in written())
             for lecture in written():
                 if not reusable:
                     break
@@ -296,7 +299,6 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 if reusable:
                     _load_candidate(workspace, lecture)
             if not reusable:
-                course_word(workspace, code)  # A missing course Word is found before paying.
                 if review_defects is not None and plan.get('progressive_protocol')==2:
                     emit('REVIEWING_OBSERVED_DEFECTS', {'whole_writing_restarted':False})
                     from .reviewed_revision import review_saved
@@ -334,8 +336,14 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             if plan.get('progressive_protocol') == 2 and plan['requested_model']['quality'] == 'revisione':
                 from .agy_progressive import audit_document
                 before_publish = lambda built: audit_document(workspace, plan, built)
-            result = _local_word(lambda: update_course(workspace, written(), timeout_seconds=900,
-                **({'before_publish':before_publish} if before_publish else {})), emit)
+            try:
+                result = _local_word(lambda: update_course(workspace, written(), timeout_seconds=900,
+                    **({'before_publish':before_publish} if before_publish else {})), emit)
+            except CourseWordMissing as error:
+                # Never replaced by an empty one. The lesson has its own Word; resuming adds it once the file is back.
+                result = {'status': 'COURSE_WORD_MISSING', 'lectures': written(), 'reason': str(error), 'published_to_word': False,
+                          'review_points': [{'code': 'course_word_missing', 'reason': 'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '
+                                             'rimetti il file dov’era e premi Riprendi per aggiungerli.'}]}
             state['publication'] = result
             from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
@@ -345,10 +353,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason': 'Nel Word del corso questa lezione contiene modifiche tue '
                     'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}]
                 + edited_elsewhere(workspace, written(), state['delivery']['files']))
+            if state.get('problem'):
+                state.setdefault('resolved_problems', []).append({
+                    **state.pop('problem'), 'resolved_at_epoch': time.time()})
             if result['status'] in {'PUBLISHED', 'SKIPPED'}:
-                if state.get('problem'):
-                    state.setdefault('resolved_problems', []).append({
-                        **state.pop('problem'), 'resolved_at_epoch': time.time()})
                 target = Path(result.get('output', result.get('target', '')))
                 if target.is_file():
                     state['publication'].update(output=str(target), output_hash=file_sha256(target), renderer_hash=word_renderer_hash())

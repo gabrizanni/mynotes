@@ -1001,19 +1001,26 @@ def _notes_preparation(workspace, lectures, *, contiguous=False):
     from .utils import file_sha256
     from .recording_library import options
     from .ingestion import parse_recording_name
+    from .lesson_registry import source_revision
     configuration = workspace.configuration_store().load()
     transcripts = None
     pending = []
     for lecture in lectures:
         path = workspace.runs_dir / lecture / 'source_pack.json'
         prior = _load_json(str(path)) if path.is_file() else None
-        changed = not prior or any(not Path(s['path']).is_file() or file_sha256(Path(s['path'])) != s['sha256']
+        # Recordings or transcripts moved between lessons since: found now, not after paying for the notes.
+        relinked = bool(prior) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
+        changed = not prior or relinked or any(not Path(s['path']).is_file() or file_sha256(Path(s['path'])) != s['sha256']
                                    for s in prior.get('sources', []))
         if prior and not changed:
             continue
+        # A file that was moved: its text and images were already read, and preparing again would lose them.
+        gone = {s.get('role') for s in prior.get('sources', []) if not Path(s['path']).is_file()} if prior else set()
+        if gone - {'imported_transcript'} and not relinked:
+            continue
         sources = prior.get('sources', []) if prior else []
         transcript = next((Path(s['path']) for s in sources if s.get('role') == 'imported_transcript' and Path(s['path']).is_file()), None)
-        if transcript is None:
+        if transcript is None or relinked:
             if transcripts is None:
                 from .transcript_library import scan
                 transcripts = scan(workspace, persist=False) if options(workspace).get('folder') else []
@@ -1021,6 +1028,8 @@ def _notes_preparation(workspace, lectures, *, contiguous=False):
             matches = [row for row in transcripts if row.get('lecture_id') == lecture or (
                 not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
                 and row.get('course_code') in {None, code})]
+            if gone and len(matches) != 1 and not relinked:
+                continue
             if len(matches) > 1:
                 pending.append({'lecture_id': lecture, 'reason': 'AMBIGUOUS_TRANSCRIPT', 'paths': [row['path'] for row in matches]})
                 if contiguous: break

@@ -255,6 +255,11 @@ independent personal additions survive subsequent revisions. Overlapping
 contradictions retain the current lesson and return PERSONAL_CONTENT_CONFLICT,
 or PARTIALLY_PUBLISHED when independent lessons were updated. Resolve against
 sources and ask the user only for an irreconcilable substantive contradiction.
+An edit is what the reader sees: text, formatting, pictures, formulas, comments.
+Opening and saving the file in Word rewrites its XML and is not an edit.
+When the course Word is no longer in its place it is never replaced by an empty
+one: the lesson keeps its own Word, the run returns COURSE_WORD_MISSING, and
+resuming after the file is back adds the lesson without another model call.
 Interrupted commits roll back Word, publication membership and merge baselines;
 the staged candidate remains available. Review publication mode still requires
 approval of the concrete candidate.

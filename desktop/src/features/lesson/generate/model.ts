@@ -29,6 +29,7 @@ export type OutcomeKind =
   | "awaitingApproval"
   | "partial"
   | "conflict"
+  | "wordMissing"
   | "needsReview"
   | "cancelled";
 
@@ -68,6 +69,8 @@ const OUTCOMES: Record<string, OutcomeSpec> = {
   // Some lessons met the student's own edits, which stay: their new notes are in a Word of their own (`lessonWords`).
   PARTIALLY_PUBLISHED: { kind: "partial", tone: "warning", fix: "askAssistant", secondary: "openWord" },
   PERSONAL_CONTENT_CONFLICT: { kind: "conflict", tone: "warning", fix: "askAssistant", secondary: null },
+  // The course Word was moved or deleted: once it is back, resuming adds the lessons without writing them again.
+  COURSE_WORD_MISSING: { kind: "wordMissing", tone: "warning", fix: "resume", secondary: null, resumable: true },
   NEEDS_REVIEW: { kind: "needsReview", tone: "danger", fix: "askAssistant", secondary: "copyDetails", retry: true },
   STOPPED: { kind: "needsReview", tone: "danger", fix: "askAssistant", secondary: "copyDetails", retry: true },
 };

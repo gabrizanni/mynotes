@@ -57,11 +57,23 @@ Apps
   through `mynotes serve --stdio`. It is new: installers are not published yet.
 - Two open apps cannot overwrite each other's course settings: the second save is
   refused and asks to reload.
-- A course Word that was moved or deleted is reported before the model is called.
+- A course Word that was only opened and saved is no longer taken for one you edited.
+  Word rewrites the file at every save, so new versions of a lesson stopped entering
+  the course Word. Text, formatting, pictures, formulas and comments still count.
+- When the course Word was moved or deleted, the lesson still has its own Word
+  (`COURSE_WORD_MISSING`). Put the file back and resume to add it.
 - An update that stopped halfway is put right by the next run, and its text is no
   longer taken for your edits.
 - Asking again for lessons that already have a newer version opens that version
   instead of failing.
+- Resuming finds the answer already paid even if earlier lessons, slide links or
+  files changed since. Passages that came from a source with other text lose that
+  reference, and the list of points says so. A job that was started and left no
+  answer is never written again by itself.
+- Slides or recordings that were moved do not stop a lesson: their text and images
+  were already read. Lessons whose recordings were rearranged are prepared again
+  before the model is called.
+- Earlier lessons whose Word or files changed no longer block the next lesson.
 - A slide image that changes while the notes are written becomes a point to check.
 - A passage the model repeats word for word appears once.
 - A single-lesson Word you changed stays yours and stays the one the app opens. If a

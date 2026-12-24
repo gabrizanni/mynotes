@@ -188,7 +188,9 @@ struct NotesOutcome: Equatable, Sendable {
     var lectures: [String] = []
     /// Preview waiting for approval; publishing it updates the course Word.
     var candidate: String?
-    var canResume: Bool { batchID != nil && (kind == .stopped || kind == .awaitingApproval) }
+    /// The lesson is written and waits only for the course Word to be back in its place.
+    private(set) var waitsForCourseWord = false
+    var canResume: Bool { batchID != nil && (kind == .stopped || kind == .awaitingApproval || waitsForCourseWord) }
 
     init(_ result: NotesResult) {
         let publication = result.publication
@@ -230,6 +232,10 @@ struct NotesOutcome: Equatable, Sendable {
             for (lecture, rows) in (publication?.conflicts ?? [:]).sorted(by: { $0.key < $1.key }) {
                 for row in rows { if let text = row.current, !text.isEmpty { add(lecture, "testo conservato: «\(text.prefix(140))\(text.count > 140 ? "…" : "")»") } }
             }
+        case "COURSE_WORD_MISSING":
+            kind = .notInCourseWord; documents = standalone; waitsForCourseWord = true
+            title = "Appunti pronti, Word del corso non trovato"
+            explanation = "Il Word del corso non è più dove l’avevo salvato, e non lo sostituisco con uno vuoto. I nuovi appunti sono in un Word separato: rimetti il file al suo posto e premi «Riprendi» per aggiungerli."
         case "NEEDS_TRANSCRIPT":
             kind = .needsTranscript
             let missing = result.pending.compactMap(\.lectureID)

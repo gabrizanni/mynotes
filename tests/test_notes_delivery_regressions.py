@@ -72,7 +72,7 @@ def test_failed_envelope_cannot_trigger_whole_job_restart_on_resume(tmp_path):
         generate_batch(ws, 'OPS', [1, 2], autonomous_organization=True,
                        budgets=VERIFIED, provider_adapter=writer)
     identifier = next((ws.runs_dir / '_batches').iterdir()).name
-    with pytest.raises(WorkflowError, match='no automatic whole-lesson restart'):
+    with pytest.raises(WorkflowError, match='per non consumare quota due volte'):
         generate_batch(ws, 'OPS', [1, 2], autonomous_organization=True,
                        budgets=VERIFIED, provider_adapter=writer, batch_id=identifier)
     assert writer.calls == 1
@@ -97,7 +97,7 @@ def test_updating_program_cannot_reset_failed_whole_writing_guard(tmp_path, monk
             marker.unlink()  # Construct the previous guard format.
     original = batch.file_sha256
     monkeypatch.setattr(batch, 'file_sha256', lambda p: 'updated-provider-module' if str(p).endswith('/providers.py') else original(p))
-    with pytest.raises(WorkflowError, match='no automatic whole-lesson restart'):
+    with pytest.raises(WorkflowError, match='per non consumare quota due volte'):
         generate_batch(ws, 'OPS', [1, 2], autonomous_organization=True,
                        provider_adapter=writer, batch_id=root.name)
     assert writer.calls == 1

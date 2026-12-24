@@ -284,7 +284,7 @@ def test_after_a_failed_paid_attempt_regenerate_is_the_explicit_way_out(ops, mon
     for retry in ({}, {"resume": first["notes"]["batch_id"]}):
         code, refused = process_lesson(ops, "OPS-L01", provider_adapter=adapter, **retry)
         assert code == 2 and refused["status"] == "FAILED" and adapter.calls == []
-        assert "no automatic whole-lesson restart" in refused["notes"]["problem"]["message"]
+        assert "per non consumare quota due volte" in refused["notes"]["problem"]["message"]
         assert refused["notes"]["problem"]["next_action"] == "mynotes notes OPS --lessons 1 --regenerate"
     with pytest.raises(WorkflowError, match="--resume continues a saved notes job"):
         process_lesson(ops, "OPS-L01", resume="OPS-0123456789ab", regenerate=True)

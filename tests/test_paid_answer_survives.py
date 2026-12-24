@@ -1,7 +1,8 @@
 """What happens around a paid answer must not waste it, and what can be known before is checked before."""
+from dataclasses import asdict, replace
 import json
-import os
 from pathlib import Path
+from uuid import uuid4
 
 from docx import Document
 import pytest
@@ -11,16 +12,35 @@ from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
 
 
+class Writer(IntegratedWriter):
+    """Keeps its answer on disk as the real adapters do."""
+    def generate(self, request):
+        response = super().generate(request)
+        path = request.run_dir / 'provider-attempts' / f'writing-{uuid4().hex[:12]}.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'attempt_id': uuid4().hex, 'requested': asdict(request.requested), 'phase': 'writing', 'returncode': 0,
+            'stdout': json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': json.dumps(response.notes)}})}))
+        return replace(response, attempt_path=str(path))
+
+
 @pytest.fixture
 def lessons(tmp_path, monkeypatch):
     monkeypatch.setattr(publication, '_render_and_validate', fake_render)
     monkeypatch.setattr(batch_documents, '_render_and_validate', fake_render)
     ws = prepared(tmp_path)
     def run(writer=None, **options):
-        run.writer = writer or IntegratedWriter()
+        run.writer = writer or Writer()
         return notes_run.run_notes(ws, 'OPS', provider_adapter=run.writer, **options)
     run.workspace = ws
     return run
+
+
+def give_slides(ws):
+    """The second lesson goes on with the slides of the first."""
+    first, second = (ws.runs_dir / f'OPS-L0{n}/source_pack.json' for n in (1, 2))
+    pack, other = json.loads(first.read_text()), json.loads(second.read_text())
+    second.write_text(json.dumps({**other, 'sources': pack['sources'], 'visuals': pack['visuals'],
+        'evidence': [row for row in pack['evidence'] if row['id'].startswith('S')] + other['evidence']}))
 
 
 def done(result):
@@ -39,11 +59,97 @@ def rewrite(value, _request):
                 block['text'] = 'A second draft. ' + block['text']
 
 
-def test_a_missing_course_word_is_found_before_paying(lessons):
+def test_a_missing_course_word_still_gives_the_lesson_its_own(lessons):
     first = done(lessons(lesson_numbers=[1], provider='codex'))
-    Path(first['publication']['output']).unlink()
-    result = lessons(lesson_numbers=[2], provider='codex')
-    assert not lessons.writer.calls and 'missing' in result['problem']['message']
+    target = Path(first['publication']['output']); saved = target.read_bytes()
+    target.unlink()
+    second = lessons(Writer(rewrite), lesson_numbers=[1], provider='codex', regenerate=True)
+    assert second['status'] == 'COURSE_WORD_MISSING' and not target.exists()
+    assert 'course_word_missing' in {row['code'] for row in second['warnings']}
+    assert all(Path(row['path']).is_file() for row in second['delivery']['files'])
+    target.write_bytes(saved)
+    done(lessons(resume=second['batch_id']))
+    assert not lessons.writer.calls and target.read_bytes() != saved
+
+
+def stopped(lessons, monkeypatch, **options):
+    """A job that stopped right after the answer arrived, before accepting it."""
+    from mynotes import batch
+    def crash(*_args, **_kwargs): raise RuntimeError('stopped')
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, '_validate_group', crash)
+        result = lessons(provider='codex', **options)
+    assert len(lessons.writer.calls) == 1 and result['status'] not in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
+    return result['batch_id']
+
+
+def reword(ws, lecture, prefix):
+    """The sources of a lesson with other text under the ids that start with `prefix`."""
+    path = ws.runs_dir / lecture / 'source_pack.json'
+    pack = json.loads(path.read_text())
+    for row in pack['evidence']:
+        if row['id'].startswith(prefix):
+            row['content' if 'content' in row else 'text'] = 'Different words, said on another day.'
+            row.pop('canonical_slide_id', None)
+    path.write_text(json.dumps(pack))
+
+
+def test_a_paid_answer_is_used_when_only_the_earlier_lessons_changed(lessons, monkeypatch):
+    give_slides(lessons.workspace)
+    batch_id = stopped(lessons, monkeypatch, lesson_numbers=[2])
+    done(lessons(lesson_numbers=[1], provider='codex'))  # Now there is an earlier lesson to continue from.
+    result = done(lessons(resume=batch_id))
+    assert not lessons.writer.calls
+    assert 'source_changed' not in {row['code'] for row in result['warnings']}
+
+
+def test_a_paid_answer_is_read_with_the_sources_it_was_written_from(lessons, monkeypatch):
+    batch_id = stopped(lessons, monkeypatch, lesson_numbers=[1])
+    reword(lessons.workspace, 'OPS-L01', 'T')
+    result = done(lessons(resume=batch_id))
+    assert not lessons.writer.calls
+    assert 'source_changed' in {row['code'] for row in result['warnings']}
+
+
+def test_an_answer_that_no_longer_matches_any_source_is_not_paid_for_twice(lessons, monkeypatch):
+    batch_id = stopped(lessons, monkeypatch, lesson_numbers=[1])
+    reword(lessons.workspace, 'OPS-L01', '')
+    result = lessons(resume=batch_id)
+    assert not lessons.writer.calls and '--regenerate' in result['problem']['next_action']
+
+
+def test_recordings_moved_between_lessons_are_noticed_before_paying(lessons, monkeypatch):
+    from mynotes import cli, lesson_registry, sourcepack
+    monkeypatch.setattr(lesson_registry, 'source_revision', lambda *_: 'moved')
+    prepared_again = []
+    monkeypatch.setattr(cli, 'build_source_pack', lambda _ws, lecture, **_: prepared_again.append(lecture))
+    pending = cli._notes_preparation(lessons.workspace, ['OPS-L01'])
+    assert prepared_again == ['OPS-L01'] or [row['reason'] for row in pending] == ['MISSING_TRANSCRIPT']
+
+
+def test_a_job_killed_while_the_model_was_writing_is_not_paid_twice_by_itself(lessons, monkeypatch):
+    class Killed(BaseException): pass
+    def killed(*_args, **_kwargs): raise Killed
+    from mynotes import batch
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, 'invoke_provider', killed)
+        with pytest.raises(Killed): lessons(lesson_numbers=[1], provider='codex')
+    batch_id = next((lessons.workspace.runs_dir / '_batches').glob('*/notes-run.json')).parent.name
+    result = lessons(resume=batch_id)
+    assert not lessons.writer.calls and '--regenerate' in result['problem']['next_action']
+    done(lessons(lesson_numbers=[1], provider='codex', regenerate=True))
+
+
+def test_slides_that_were_moved_do_not_stop_a_new_lesson(lessons):
+    from mynotes.cli import _notes_preparation
+    ws = lessons.workspace
+    pack = json.loads((ws.runs_dir / 'OPS-L01/source_pack.json').read_text())
+    moved = [Path(row['path']) for row in pack['sources'] if row.get('role') != 'recording']
+    assert moved
+    for path in moved: path.unlink(missing_ok=True)
+    assert _notes_preparation(ws, ['OPS-L01']) == []
+    result = done(lessons(lesson_numbers=[1], provider='codex'))
+    assert 'source_missing' in {row['code'] for row in result['warnings']}
 
 
 def test_an_interrupted_update_is_put_right_by_the_next_run(lessons, monkeypatch):

@@ -51,6 +51,7 @@ describe("outcome mapping", () => {
     ["AWAITING_APPROVAL", "awaitingApproval", "openPreview", "warning"],
     ["PARTIALLY_PUBLISHED", "partial", "askAssistant", "warning"],
     ["PERSONAL_CONTENT_CONFLICT", "conflict", "askAssistant", "warning"],
+    ["COURSE_WORD_MISSING", "wordMissing", "resume", "warning"],
     ["NEEDS_REVIEW", "needsReview", "askAssistant", "danger"],
     ["STOPPED", "needsReview", "askAssistant", "danger"],
   ])("%s → %s with one fix", (status, kind, fix, tone) => {
@@ -74,6 +75,7 @@ describe("outcome mapping", () => {
         "AWAITING_APPROVAL",
         "COMPLETED",
         "COMPLETED_WITH_WARNINGS",
+        "COURSE_WORD_MISSING",
         "NEEDS_REVIEW",
         "NEEDS_TRANSCRIPT",
         "PARTIALLY_PUBLISHED",

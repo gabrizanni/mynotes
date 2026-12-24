@@ -62,6 +62,7 @@ export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
       awaitingApproval: o.awaitingApproval,
       partial: o.partial,
       conflict: o.conflict(ctx.lessons, ctx.count),
+      wordMissing: o.wordMissing,
       needsReview: o.needsReview,
       cancelled: o.cancelled,
     };

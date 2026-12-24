@@ -264,6 +264,8 @@ export const lesson = {
     conflict: (lessons: string, _count: number) => `Your edits overlap the new ${lessons}. Nothing was changed.`,
     partial: "Your course notes are partly updated: where you had made edits, yours stayed.",
     separateWord: "The new notes are in a separate Word file.",
+    wordMissing: "The course notes file is no longer where it was.",
+    wordMissingBody: "The new notes are in a separate Word file. Put the file back, then resume to add them.",
     openNewNotes: (lesson: string) => `Open the new notes: ${lesson}`,
     askToMerge: "Ask the assistant to merge",
     needsReview: "This needs a closer look. Your work is saved.",

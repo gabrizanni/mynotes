@@ -66,6 +66,7 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
       cancelled: t.common.progressSaved,
       partial: t.lesson.outcome.separateWord,
       conflict: t.lesson.outcome.needsReview,
+      wordMissing: t.lesson.outcome.wordMissing,
       needsReview: t.lesson.outcome.needsReview,
     };
     notesBody = bodies[kind];

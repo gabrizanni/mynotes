@@ -30,6 +30,8 @@ export function reasonText(t: Messages, reason: NeedsReason): string {
       return n.notesConflict;
     case "notesPartial":
       return n.notesPartial;
+    case "notesWordMissing":
+      return n.notesWordMissing;
     case "notesWarnings":
       return n.notesWarnings;
     case "notesNeedsReview":

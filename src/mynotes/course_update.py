@@ -10,15 +10,21 @@ import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import unicodedata
 import uuid
 
 from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
+from .publication import PublicationError
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_json_write, file_sha256, now_compact_utc
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
+
+
+class CourseWordMissing(PublicationError):
+    """The course Word is not where it was: the lesson still has its own Word."""
 
 
 def _index_path(workspace, code):
@@ -44,25 +50,71 @@ def _own_comments(document):
     return {node.get(qn('w:id')) for node in etree.fromstring(part.blob) if node.get(qn('w:author')) == 'MyNotes'}
 
 
+LOOK = ('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'shd', 'vertAlign', 'sz')
+MATH = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
+RELATED = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
+
+
+def _look(run):
+    """The character formatting a student can add: bold, colour, highlight…"""
+    properties = run.find(qn('w:rPr'))
+    found = {} if properties is None else {child.tag: child for child in properties}
+    return tuple((name, (node.get(qn('w:fill')) if name == 'shd' else node.get(qn('w:val'))) or 'on')
+                 for name in LOOK if (node := found.get(qn('w:' + name))) is not None)
+
+
+def _formula(node):
+    if node.tag == MATH + 't':
+        return ''.join(unicodedata.normalize('NFKC', node.text or '').split())
+    inner = ''.join(_formula(child) for child in node if isinstance(child.tag, str) and not child.tag.endswith('Pr'))
+    name = node.tag.rsplit('}', 1)[-1]
+    return inner if name in {'r', 'oMath', 'oMathPara'} else f'{name}({inner})'
+
+
 def _signature(element, document, own):
-    node = deepcopy(element)
-    for mark in [child for child in node.iter(qn('w:commentRangeStart'), qn('w:commentRangeEnd'), qn('w:commentReference'))
-                 if child.get(qn('w:id')) in own]:
-        run = mark.getparent()
-        run.remove(mark)
-        if run.tag == qn('w:r') and not [child for child in run if child.tag != qn('w:rPr')]:
-            run.getparent().remove(run)
-    # Word rewrites rsid/paragraph IDs and relationship IDs during an ordinary
-    # save. Compare actual relationship content rather than incidental names.
-    for child in node.iter():
-        for key in list(child.attrib):
-            if key.rsplit('}', 1)[-1] in {'rsidR', 'rsidRPr', 'rsidP', 'rsidDel', 'rsidRDefault', 'paraId', 'textId'}:
-                del child.attrib[key]
-            elif key.startswith('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'):
-                rel = document.part.rels.get(child.attrib[key])
-                if rel:
-                    child.attrib[key] = rel.target_ref if rel.is_external else hashlib.sha256(rel.target_part.blob).hexdigest()
-    return etree.tostring(node, method='c14n')
+    """What the reader sees of one paragraph or table.
+
+    Opening the file and saving it makes Word rewrite nearly all of the XML: identifiers,
+    redundant properties, namespaces, how the text is cut into runs. None of that is an edit.
+    """
+    seen = []
+    def add(kind, value, look=()):
+        if kind == 'text' and seen and seen[-1][0] == 'text' and seen[-1][2] == look:
+            value = seen.pop()[1] + value
+        if value or kind != 'text':
+            seen.append((kind, value, look))
+    def linked(node):
+        """Pictures, ink and links by what they contain: Word renames them."""
+        for key, value in node.attrib.items():
+            if key.startswith(RELATED):
+                rel = document.part.rels.get(value)
+                add('linked', value if rel is None else rel.target_ref if rel.is_external else hashlib.sha256(rel.target_part.blob).hexdigest())
+    def visit(node, look=()):
+        if not isinstance(node.tag, str):
+            return
+        name = node.tag.rsplit('}', 1)[-1]
+        if node.tag.startswith(MATH):
+            add('formula', _formula(node))
+        elif name in {'p', 'tbl', 'tr', 'tc'}:
+            chosen = [node.find('./' + qn('w:pPr') + '/' + qn(key)) for key in ('w:pStyle', 'w:jc')]
+            add(name, tuple(None if value is None else value.get(qn('w:val')) for value in chosen))
+            for child in node: visit(child)
+            add('/' + name, '')
+        elif name == 't':
+            add('text', node.text or '', look)
+        elif name in {'tab', 'br', 'cr', 'noBreakHyphen', 'sym'}:
+            add('text', {'tab': '\t', 'noBreakHyphen': '-'}.get(name, '\n'), look)
+        elif name in {'commentReference', 'footnoteReference', 'endnoteReference'}:
+            if name != 'commentReference' or node.get(qn('w:id')) not in own:
+                add(name, '')
+        elif not name.endswith('Pr') and name not in {'delText', 'lastRenderedPageBreak'}:
+            if name in {'drawing', 'pict', 'object'}:
+                add(name, '')
+            linked(node)
+            look = _look(node) if name == 'r' else look
+            for child in node: visit(child, look)
+    visit(element)
+    return tuple(seen)
 
 
 def _edits(before, after):
@@ -217,7 +269,6 @@ def _baseline(workspace, code, lecture, expected):
     return None
 
 
-@collecting()
 def course_word(workspace, code):
     """Where the course Word is and its last known content. A Word that disappeared is never replaced by an empty one."""
     from . import publication as pub
@@ -226,7 +277,7 @@ def course_word(workspace, code):
     try: expected = state.expected_output_hash(target)
     finally: state.close()
     if expected and not target.is_file():
-        raise pub.PublicationError(f'Saved final handout is missing; locate or restore it before updating: {target}')
+        raise CourseWordMissing(f'Saved final handout is missing; locate or restore it before updating: {target}')
     return target, expected
 
 
@@ -240,6 +291,7 @@ def recover_interrupted(workspace, code):
             except (OSError, ValueError, RuntimeError): pass  # Still running, or changed since: leave every file as it is.
 
 
+@collecting()
 def build_course_revision(workspace, lectures, *, timeout_seconds=None):
     from . import publication as pub
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])

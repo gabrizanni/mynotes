@@ -452,7 +452,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     const line = point.text ?? o.needsReview;
     return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
   });
-  const separate = outcome.kind === "partial" || outcome.kind === "conflict" ? lessonWords(answer) : [];
+  const separate = outcome.kind === "partial" || outcome.kind === "conflict" || outcome.kind === "wordMissing" ? lessonWords(answer) : [];
 
   const open = (path: string | null) => {
     if (!path) {
@@ -608,6 +608,10 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     case "conflict":
       headline = o.conflict(lessons, count);
       detail = separate.length > 0 ? o.separateWord : null;
+      break;
+    case "wordMissing":
+      headline = o.wordMissing;
+      detail = o.wordMissingBody;
       break;
     case "needsReview":
       headline = o.needsReview;

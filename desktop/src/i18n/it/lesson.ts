@@ -264,6 +264,8 @@ export const lesson: Messages["lesson"] = {
     conflict: (lessons: string, count: number) => `Le tue modifiche si sovrappongono ${count > 1 ? "alle nuove" : "alla nuova"} ${lessons}. Nulla è cambiato.`,
     partial: "La dispensa del corso è aggiornata in parte: dove c'erano modifiche tue, sono rimaste.",
     separateWord: "Gli appunti nuovi sono in un Word a parte.",
+    wordMissing: "Il Word della dispensa non è più al suo posto.",
+    wordMissingBody: "Gli appunti nuovi sono in un Word a parte. Rimetti il file dov'era, poi riprendi per aggiungerli.",
     openNewNotes: (lesson: string) => `Apri i nuovi appunti: ${lesson}`,
     askToMerge: "Chiedi all'assistente di unirle",
     needsReview: "Serve un controllo. Il lavoro è salvato.",

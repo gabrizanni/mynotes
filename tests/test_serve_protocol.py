@@ -34,11 +34,12 @@ def test_hello_lists_the_same_methods_as_list_methods(served):
 
 def test_framing_and_request_errors(served):
     client, _, _ = served
-    client.write(b"not json\n")
-    client.write(b"[" + json.dumps({"jsonrpc": "2.0", "id": 9, "method": "system.ping"}).encode() + b"]\n")
+    # One at a time: replies without an id cannot be told apart.
+    for line, code in ((b"not json\n", -32700), (b"\xff\xfe\n", -32700),
+                       (b"[" + json.dumps({"jsonrpc": "2.0", "id": 9, "method": "system.ping"}).encode() + b"]\n", -32600)):
+        client.write(line)
+        assert client.response(None)["error"]["code"] == code
     client.write(json.dumps({"jsonrpc": "1.0", "id": 10, "method": "system.ping"}).encode() + b"\n")
-    client.write(b"\xff\xfe\n")
-    assert client.response(None)["error"]["code"] == -32700
     assert client.response(10)["error"]["code"] == -32600
     errors = {
         "missing method": client.request("no.such.method"),

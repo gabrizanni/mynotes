@@ -240,7 +240,7 @@ def test_quota_resume_preserves_first_group_and_usage_refs(tmp_path):
         generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     first = (workspace.runs_dir / "OPS-L01/lecture_notes.candidate.json").read_bytes()
     adapter.fail_at = None
-    with pytest.raises(WorkflowError, match='no automatic whole-lesson restart'):
+    with pytest.raises(WorkflowError, match='per non consumare quota due volte'):
         generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     identifier = plan_batch(workspace, "OPS", [1, 2], selection=selection)['batch_id']
     result = generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter, batch_id=identifier)
