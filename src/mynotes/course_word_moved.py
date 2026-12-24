@@ -79,7 +79,7 @@ def owner(workspace, courses, code, root, words):
 def word_of_another(workspace, courses, code, chosen):
     """The other course whose lessons go in this file. Two courses in one Word could not be undone one at a time."""
     # Lessons of a course that is not in MyNotes are no obstacle: the same course can have had another code.
-    inside = _courses_in(chosen, chosen=True)
+    inside = _courses_in(chosen, chosen=True) if chosen.is_file() else ()  # One that is not there yet can already be of another course.
     return next((other['name'] for other in courses if other['code'] != code and (
         other['code'] in inside or handout_path(other, workspace).resolve() == chosen)), None)
 
@@ -120,7 +120,8 @@ def look(workspace, course, root, words, chosen=None):
 
 
 def _edited(word, rows):
-    return file_sha256(word) != rows[0][2] if rows else None
+    """Since the last update of this Word: the last one of the course can be in another. Of a Word that was moved, the course's."""
+    return file_sha256(word) != next((row for row in rows if row[1] == str(word)), rows[0])[2] if rows else None
 
 
 def follow(workspace, code, word):
@@ -141,5 +142,6 @@ def follow(workspace, code, word):
             connection.executemany('UPDATE lesson_runs SET output_path=? WHERE lecture_id=?', [(str(word), lecture) for lecture, _ in away])
         for path in (workspace.state_dir / 'publication-transactions').glob('*.json'):
             record = read_state(path)
-            if record and Path(record.get('target', '')) in places:
+            if record and Path(record.get('target', '')) in places and (
+                    not Path(record['target']).is_file() or inside & {record['lecture_id'], *record.get('lecture_ids', [])}):
                 atomic_json_write(path, {**record, 'target': str(word), 'moved_from': record['target']})

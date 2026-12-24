@@ -130,6 +130,7 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
             path for path in _configured_paths(course["folders"].get("personal_notes", ""))
             if path.suffix.casefold() in NOTEBOOK_FORMATS
             and not re.search(r"course[_ -]?notes|generated[_ -]?notes", path.stem, re.IGNORECASE)
+            and path.resolve() not in ours
         ]
         personal_notes = (Path(pinned) if Path(pinned).is_file() else None) if pinned else notes_candidates[0] if len(notes_candidates) == 1 else next(
             (path for path in notes_candidates if _matches_lesson(path, lesson_number)), None

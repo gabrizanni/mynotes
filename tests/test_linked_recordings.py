@@ -111,6 +111,31 @@ def test_large_link_never_populates_the_queue(folders, monkeypatch):
     assert queue.launch_runner(ws) is None
 
 
+def test_putting_a_large_folder_in_order_reads_the_catalogue_a_fixed_number_of_times(folders, monkeypatch):
+    """Read once for each file, 2500 recordings held the library for thirty seconds at the end of every transcription."""
+    ws, audio = folders
+    exemplar = make_audio(audio / 'Registrazione 0.wav')
+    link(ws, 'HIST', audio)
+    reads, records = [], recording_library.records
+    monkeypatch.setattr(recording_library, 'records', lambda ws: reads.append(1) or records(ws))
+    recording_library.sync(ws)
+    few = len(reads)
+    for n in range(1, 40):
+        shutil.copy2(exemplar, audio / f'Registrazione {n}.wav')
+    reads.clear()
+    recording_library.sync(ws)
+    assert len(reads) == few and len(records(ws)) == 40
+
+
+def test_a_subfolder_already_given_to_mynotes_keeps_its_names_once_the_folder_is_linked(folders):
+    ws, audio = folders
+    path = make_audio(audio / 'Storia' / 'Storia 1.wav')
+    ws.configuration_store().update(lambda s: (s['paths']['recording_dirs'].insert(0, str(path.parent)), s)[1])
+    link(ws, 'HIST', audio)
+    row, = discover_recordings(ws, ws.configuration_store().load(), apply_renames=True)
+    assert (row['path'], row['status'], row['lecture_id']) == (str(path), 'DISCOVERED', 'HIST-L01') and path.is_file()
+
+
 def test_shared_and_replaced_folder_updates_watcher(folders):
     ws, audio = folders
     path = make_audio(audio / 'Storia' / 'lez 1.wav')

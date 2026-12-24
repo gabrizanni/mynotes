@@ -549,7 +549,7 @@ def publish_course_revision(workspace, candidate_path):
             'target': str(target), 'candidate': str(candidate_path), 'candidate_hash': validation['candidate_hash'],
             'baseline_hash': validation['baseline_hash'], 'status': 'PREPARED', 'created_at': now_compact_utc(),
             'content_hashes': validation['content_hashes'], 'content_hash': validation['content_hashes'][lectures[0]],
-            'publication_state': pub._publication_state(workspace, target, code)}
+            'publication_state': pub._publication_state(workspace, target, code, lectures)}
         transaction['renderer_hash'] = validation.get('renderer_hash')
         originals_dir = candidate_path.parent / 'original-candidates'
         originals_dir.mkdir(exist_ok=True)
@@ -559,7 +559,7 @@ def publish_course_revision(workspace, candidate_path):
             saved = originals_dir/(lecture+'.json'); saved.write_bytes(original.read_bytes())
             transaction['original_candidates'][lecture] = {'path': str(saved), 'sha256': file_sha256(saved)}
         journal = pub._journal(workspace, transaction)
-        transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures))
+        transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures), updated=lectures)
         transaction['status'] = 'BACKED_UP'; pub._journal(workspace, transaction)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = temporary_beside(target)

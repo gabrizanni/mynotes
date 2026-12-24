@@ -190,9 +190,10 @@ def discover_recordings(
 
     from .capture_associations import registry, apply
     from .capture import CaptureStore
-    from .recording_library import local_audio, roots
+    from .recording_library import local_audio, our_folders, roots, students_own
     capture_store = CaptureStore(workspace)
-    linked, seen = {base for base, inside in roots(workspace).items() if inside}, set()
+    bases, ours, seen = roots(workspace), our_folders(workspace), set()
+    linked = {base for base, inside in bases.items() if inside}
     links = registry(capture_store)["recordings"]
     directories = list(dict.fromkeys([*configuration["paths"]["recording_dirs"], capture_store.config()["outputDirectory"]]))
     for raw_directory in directories:
@@ -226,7 +227,7 @@ def discover_recordings(
                 continue
             course_code, lesson_number = resolved
             lecture_id = f"{course_code}-L{lesson_number:02d}"
-            target = path if managed_recording or students else path.with_name(f"{course_code}_L{lesson_number:02d}{path.suffix.casefold()}")
+            target = path if managed_recording or students or students_own(path.resolve(), bases, ours) else path.with_name(f"{course_code}_L{lesson_number:02d}{path.suffix.casefold()}")
             if lecture_id in claimed:
                 duplicates.add(lecture_id)
                 results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason=f"C’è un’altra registrazione della stessa lezione, «{claimed[lecture_id].name}»: scegli quale usare."))

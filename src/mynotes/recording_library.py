@@ -428,9 +428,9 @@ def sync(ws):
             legacy = Path(recording['original_path']).stem + '-' + recording['id'][:8] + '.txt'
             if Path(transcript['path']).name == legacy:
                 rename(ws, transcript['id'], Path(recording['original_path']).stem)
+    linked = records(ws)  # scan/rename may have just updated the TXT link. Read once: a folder can have thousands of files.
     for item in found:
-        # scan/rename may have just updated the TXT link.
-        latest = records(ws).get(item['id'], {})
+        latest = linked.get(item['id'], {})
         for key in ('export_text', 'transcript_name', 'transcript_id'):
             if key in latest: item[key] = latest[key]
         if item['audio_available'] and item.get('audio_sha256'):
