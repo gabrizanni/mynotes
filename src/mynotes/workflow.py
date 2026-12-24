@@ -340,7 +340,6 @@ def _sources(
     materials: Path | None,
     personal_notes: Path | None,
     web_source: Path | None,
-    course: dict[str, Any],
 ) -> tuple[dict[str, bool], dict[str, str]]:
     values = {
         "transcript": _text(transcript),
@@ -374,18 +373,18 @@ def _style(document: Document, profile: dict | None = None) -> None:
     _configure_document(document, profile)
 
 
-def _append_lesson(document: Document, notes: dict[str, Any], sources: dict[str, bool]) -> None:
+def _append_lesson(document: Document, notes: dict[str, Any]) -> None:
     from .publication import _append_block
     _append_block(document, notes, {"visuals": []}, language=notes.get("language", "en"),
                   recap_language=notes.get("recap_language", "it"))
 
 
-def _replace_block(document: Document, lecture_id: str, notes: dict[str, Any], sources: dict[str, bool], *, profile: dict | None = None) -> None:
+def _replace_block(document: Document, lecture_id: str, notes: dict[str, Any], *, profile: dict | None = None) -> None:
     children = list(document._body._element)
     starts = [index for index, item in enumerate(children) if f"MYNOTES START {lecture_id}" in "".join(item.itertext())]
     ends = [index for index, item in enumerate(children) if f"MYNOTES END {lecture_id}" in "".join(item.itertext())]
     if not starts and not ends:
-        _append_lesson(document, notes, sources)
+        _append_lesson(document, notes)
         return
     if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
         raise WorkflowError("Existing lecture boundaries are ambiguous; cumulative document was not changed")
@@ -393,7 +392,7 @@ def _replace_block(document: Document, lecture_id: str, notes: dict[str, Any], s
     from docx.oxml.ns import qn
     temporary = Document()
     _style(temporary, profile)
-    _append_lesson(temporary, notes, sources)
+    _append_lesson(temporary, notes)
     replacement = [deepcopy(item) for item in list(temporary._body._element) if item.tag != qn("w:sectPr")]
     body = document._body._element
     insertion = starts[0]
@@ -458,7 +457,7 @@ def process(
     from .memory import writing_configuration
     course, profile = writing_configuration(configuration, course_code)
     requested = resolve_model(configuration, provider, quality)
-    sources, texts = _sources(transcript, materials, personal_notes, web_source, course)
+    sources, texts = _sources(transcript, materials, personal_notes, web_source)
     input_hash = hashlib.sha256(
         json.dumps(
             {"texts": texts, "quality": requested.quality, "course": course, "style": profile, "provider": requested.__dict__},
@@ -521,7 +520,7 @@ def process(
             profile = effective_style(configuration, course_code)
             document = Document(target) if target.exists() else _new_document(course, profile)
             _style(document, profile)
-            _replace_block(document, lecture_id, notes, sources, profile=profile)
+            _replace_block(document, lecture_id, notes, profile=profile)
             temporary = temporary_beside(target)
             try:
                 document.save(temporary)

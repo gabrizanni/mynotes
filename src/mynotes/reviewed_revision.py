@@ -159,7 +159,7 @@ def verify(candidate,workspace_root):
         raise WorkflowError('Candidate differs from its source-bound reviewed revision')
 
 
-def review_saved(workspace,batch_id,review,*,invoke=None):
+def review_saved(workspace,batch_id,review):
     from . import batch
     from .publication import _load_candidate
     from .generation_budget import PhaseBudget
@@ -223,7 +223,7 @@ def review_saved(workspace,batch_id,review,*,invoke=None):
             nonlocal budget
             if budget is None:budget=PhaseBudget(directory/'phase-budget.json',manifest['lectures'],receipt_directories=[directory])
             with budget.track('progressive_review'):
-                return (invoke or transport.run_single)(packet)
+                return transport.run_single(packet)
         corrected,packets=_apply_packets(request,base,{'receipt':receipt,'targets':targets,'requested':intent['requested']},directory,invoke=call)
         validated=batch._validate_group(corrected,runtime,manifest['lectures'],intent['maps'],final_phase=True,continuity=[])
         batch._unchanged(runtime)

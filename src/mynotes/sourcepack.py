@@ -544,13 +544,11 @@ def _build_source_pack_locked(
 
 
 
-def transcription_course_context(workspace: Workspace, lecture_id: str, *, course=None, materials=None) -> dict:
+def transcription_course_context(workspace: Workspace, lecture_id: str) -> dict:
     """Shared text-only glossary; never render images merely to launch ASR."""
     code, number = parse_lecture_id(lecture_id)
-    if course is None:
-        course = course_for(workspace.configuration_store().load(), code)
-    if materials is None:
-        materials, _ = discover_materials(course, number)
+    course = course_for(workspace.configuration_store().load(), code)
+    materials, _ = discover_materials(course, number)
     chunks = []
     for path in dict.fromkeys(materials):
         if Path(path).suffix.casefold() == ".ppt":

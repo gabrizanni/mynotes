@@ -530,7 +530,7 @@ def verify_receipt(record, workspace_root):
     return notes
 
 
-def audit_document(workspace, plan, built):
+def audit_document(plan, built):
     """Full-review only: inspect the final merged PDF before the atomic update."""
     import pypdfium2 as pdfium
     pdf=Path(built['render']['pdf']);root=pdf.parent/'editorial-review'

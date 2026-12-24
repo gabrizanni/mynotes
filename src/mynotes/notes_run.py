@@ -421,7 +421,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             before_publish = None
             if plan.get('progressive_protocol') == 2 and plan['requested_model']['quality'] == 'revisione':
                 from .agy_progressive import audit_document
-                before_publish = lambda built: audit_document(workspace, plan, built)
+                before_publish = lambda built: audit_document(plan, built)
             try:
                 result = _local_word(lambda: update_course(workspace, written(), timeout_seconds=900,
                     **({'before_publish':before_publish} if before_publish else {})), emit)

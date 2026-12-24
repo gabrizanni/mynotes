@@ -475,7 +475,7 @@ def settle_figures(note, pack, style, source_root):
     return note
 
 
-def page_list(rows, most=6):
+def page_list(rows):
     """Readable slide pages grouped by file, short enough to be read."""
     files = {}
     for row in rows:
@@ -490,6 +490,6 @@ def page_list(rows, most=6):
             if page is not None and start is None:
                 start = page
             last = page
-        shown = ranges[:max(1, most // len(files))]
+        shown = ranges[:max(1, 6 // len(files))]
         parts.append(f'{name} p. ' + ', '.join(shown) + (' e altre' if len(shown) < len(ranges) else ''))
     return '; '.join(parts)

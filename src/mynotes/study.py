@@ -76,7 +76,7 @@ def _unique(items: list[dict], label: str) -> dict[str, dict]:
     return result
 
 
-def validate_manifest(manifest: dict, *, verify_files: bool = True) -> dict:
+def validate_manifest(manifest: dict) -> dict:
     if manifest.get("schema_version") != SCHEMA_VERSION or not manifest.get("course"):
         raise StudyError("Unsupported study manifest")
     lessons = parse_lessons(manifest.get("lessons", []))
@@ -92,7 +92,7 @@ def validate_manifest(manifest: dict, *, verify_files: bool = True) -> dict:
         if not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise StudyError(f"Source fingerprint is missing: {source['id']}")
         paths = [path, *(Path(item) for item in source.get("aliases", []))]
-        if verify_files and any(not item.is_file() or file_sha256(item) != digest for item in paths):
+        if any(not item.is_file() or file_sha256(item) != digest for item in paths):
             raise StudyError(f"Study source changed or disappeared: {source['id']}")
         if not set(source.get("lesson_ids", [])).issubset(set(lessons)):
             raise StudyError(f"Source lesson scope is outside the request: {source['id']}")
