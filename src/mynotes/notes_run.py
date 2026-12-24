@@ -348,7 +348,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
             state['warnings'] = summary([row for row in state['warnings'] if not row.get('word')
-                    and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept'}]
+                    and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept', 'course_word_missing'}]
                 + state['delivery'].get('review_points', []) + result.get('review_points', [])
                 + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason': 'Nel Word del corso questa lezione contiene modifiche tue '
                     'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}]

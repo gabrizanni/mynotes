@@ -68,8 +68,9 @@ def test_a_missing_course_word_still_gives_the_lesson_its_own(lessons):
     assert 'course_word_missing' in {row['code'] for row in second['warnings']}
     assert all(Path(row['path']).is_file() for row in second['delivery']['files'])
     target.write_bytes(saved)
-    done(lessons(resume=second['batch_id']))
+    third = done(lessons(resume=second['batch_id']))
     assert not lessons.writer.calls and target.read_bytes() != saved
+    assert 'course_word_missing' not in {row['code'] for row in third['warnings']}
 
 
 def stopped(lessons, monkeypatch, **options):
