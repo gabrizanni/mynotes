@@ -1,65 +1,34 @@
-# MyNotes Capture
+# MyNotes Capture: recorder, calendars, transcription
 
-Capture is the native macOS 14+ menu-bar recorder included with MyNotes.
-It records selected lectures through the Mac microphone and works with the chat
-closed. Configuration goes through MyNotes Settings, your agent or the CLI. Capture never
-starts transcription, AI generation, or Word publication.
+Capture is the small recorder that comes with MyNotes. It records from the microphone of the
+computer, also with the app closed, and saves the audio in the folder you chose. It never writes
+notes. The app shows it as **Recorder**; macOS asks for the microphone in the name of **MyNotes
+Capture**. This page is about the Mac recorder and what the three systems share; the Linux one is in
+[LINUX.md](LINUX.md).
 
-## Calendar and recording in MyNotes
+## From the app
 
-Open **Settings → Calendars**. Connect an HTTPS/webcal calendar with
-its timezone, teaching period and title-to-course mappings. Calendar cards show
-the last successful refresh, next attempt and failures; refresh one calendar or
-all connected calendars. The subscription URL remains private.
+- **Settings → Calendars** connects an HTTPS, `webcal` or private Google iCal address, with the first
+  and last day of lessons. **Calendar** shows the lessons and lets you change time and title or leave
+  one out: your changes stay on this computer, survive a refresh and are never written to the calendar.
+- **Settings → Recording** turns the recorder and the automatic recording on and off, sets the margins
+  and the folder, and tests the microphone. Automatic recording starts turned off.
+- **The Mac must be on and awake, with the lid open.** Capture keeps it from falling asleep only while
+  it records; it cannot wake it.
+- Make a test and listen to it before you count on a scheduled lesson. A saved file alone does not
+  prove that the voice can be heard.
 
-The **Calendar** page shows lessons in a week or month grid. Select a lesson to inspect
-its origin, times, timezone and recording eligibility. **Modifica** saves local
-time/title changes and recording exclusions without writing to the external
-calendar. The lesson page edits the same time and title: the last change wins.
-These changes survive refresh; **Ripristina calendario** restores the
-latest source values. Conflicts, cancellations and unresolved events are explicit.
-An externally cancelled or disappeared event cannot be re-enabled locally.
+## From the terminal
 
-**Today** shows lessons and situations that need attention. Each lesson
-distinguishes scheduling eligibility from actual recording, saving, completion,
-interruption or failure. A scheduled lesson is not proof of microphone capture.
-Timing errors, unknown courses, cancelled events and conflicts have different
-explanations and corrective actions. Native recorder validation failures also
-appear on the affected lesson rather than only in a general warning.
-
-**Aggiungi → Programma lezione** schedules a special lesson for an existing course.
-**Registra** requests a recording with course, number and duration when
-Capture is running. A pending request is not proof that recording started;
-the UI confirms recording only from the recorder's reported state. Reading the calendar does not activate a disabled Capture or request microphone permission. Editing a
-currently recorded/exported lesson is blocked, and Stop remains available while
-a calendar refresh runs.
-
-The tab polls local state every 15 seconds while visible and no form is open.
-Calendar downloads remain explicit or follow Capture's configured refresh cycle.
-
-## Set up through the agent
-
-Tell the agent: “Here is my teaching calendar; configure Capture”, or give it an
-ICS/iCal subscription link. Provide the teaching period, timezone, course names
-and official lesson numbers when they are not present in the calendar. The agent
-normalizes documents/text into JSON; the recorder does not interpret documents.
-For a feed without official lesson numbers, give the first lesson number for each
-course. Later imports preserve assigned numbers. New occurrences receive the next
-unused number; inserted earlier lessons may need manual verification.
-
-Configure and inspect first. Activate with `capture enable` when ready. macOS
-asks for microphone access and optional notifications. Run the menu's 60-second
-microphone test and listen to its output before relying on scheduled recordings.
-
-All commands accept `--workspace PATH`; otherwise they use `MYNOTES_WORKSPACE`
-or the usual private MyNotes workspace. JSON files must stay in that workspace.
+The same things for the assistant in the chat and for scripts. Every command accepts `--workspace
+PATH`; JSON files must be inside that workspace.
 
 ```sh
-mynotes capture configure --workspace "$MYNOTES_WORKSPACE"
-mynotes capture import --workspace "$MYNOTES_WORKSPACE" --file timetable.json
-mynotes capture schedule --workspace "$MYNOTES_WORKSPACE"
-mynotes capture enable --workspace "$MYNOTES_WORKSPACE"
-mynotes capture status --workspace "$MYNOTES_WORKSPACE"
+mynotes capture configure
+mynotes capture import --file timetable.json
+mynotes capture schedule
+mynotes capture enable
+mynotes capture status
 ```
 
 ## Complete timetable input
@@ -232,31 +201,29 @@ rechecks staged audio after its settling period; failed automatic exports are
 not retried in a tight loop, and explicit recovery remains available. Unjournalled
 audio segments are retained rather than overwritten when recording resumes.
 
-## Build and release
+## Connect and check in one step
 
-```sh
-uv sync --locked
-uv run pytest
-uv run python scripts/test_capture_native.py
-uv run python scripts/build_capture.py --native-only
-uv run python scripts/build_release.py
-```
+Use `mynotes capture connect --file calendar-source.json --json` for a verified
+connection. It accepts the subscription payload above, or `importMode: all_timed`
+with optional mappings. The command resolves the URL, downloads once and validates
+the calendar before writing a new source or schedule. A valid feed with no events
+in the selected period is a successful connection with a warning. The selected
+period/timezone is not replaced by Google display parameters.
 
-The release builder produces a universal arm64/x86_64 app and includes it in the
-hashed archive. The installer copies the app with Capture disabled for a new
-workspace. Existing active Capture is restarted only while idle; an exclusive
-recording/export lease protects updates and rollback. Rollback to a version that
-does not contain Capture requires disabling Capture first. Private workspaces
-and staged recordings are never removed by the installer.
+`subscribe` remains available for existing scripts. Synchronization also resolves
+Google embed links saved by earlier versions, preserving the source ID, event
+identities, recording IDs and local overrides. Successful resolution stores the
+feed URL. Replacing a
+populated source with a different calendar requires a new connection. A failed
+source with no successful import or events can be corrected in place.
 
-Set `MYNOTES_CAPTURE_SIGNING_IDENTITY` to a Developer ID certificate for a
-distribution signature. Without it, builds are explicitly local ad-hoc signed
-candidates and may require renewed microphone permission after an upgrade.
-Notarization and public release are separate steps. `MYNOTES_CAPTURE_APP` selects
-a development app bundle; `MYNOTES_CAPTURE_HOME` isolates local test runtime.
-It does not isolate the macOS login service: there is one LaunchAgent label per
-user, and launchd starts it without that variable, so its locks are always in the
-default Capture home.
+JSON failures provide `code`, `message`, `retryable` and `suggestedAction` without
+provider response bodies or secret URLs. The dashboard includes these optional
+fields while remaining readable with legacy metadata. `capture source --source ID
+--json` returns the private subscription only for explicitly editing that source;
+it must not be included in public diagnostics.
+
+## Whose recorder it is
 
 What is installed says whose recorder it is: the LaunchAgent on macOS, the systemd
 user service on Linux. On Windows `active.json` says it. `capture enable` and
@@ -275,39 +242,6 @@ installer, rewritten at every enable and removed at every disable. The installer
 the recorder of its own Capture home; otherwise it leaves the recorder running
 and prints one line about it.
 
-
-## Verified connection and repair (0.2.11)
-
-Use `mynotes capture connect --file calendar-source.json --json` for a verified
-connection. It accepts the subscription payload above, or `importMode: all_timed`
-with optional mappings. The command resolves the URL, downloads once and validates
-the calendar before writing a new source or schedule. A valid feed with no events
-in the selected period is a successful connection with a warning. The selected
-period/timezone is not replaced by Google display parameters.
-
-`subscribe` remains available for existing scripts. Synchronization also resolves
-Google embed links saved by earlier versions, preserving the source ID, event
-identities, recording IDs and local overrides. Successful resolution stores the
-feed URL. Correct a source in the UI with **Correggi collegamento**; replacing a
-populated source with a different calendar requires a new connection. A failed
-source with no successful import or events can be corrected in place.
-
-JSON failures provide `code`, `message`, `retryable` and `suggestedAction` without
-provider response bodies or secret URLs. The dashboard includes these optional
-fields while remaining readable with legacy metadata. `capture source --source ID
---json` returns the private subscription only for explicitly editing that source;
-it must not be included in public diagnostics.
-
-
-### Indicative transcript timestamps
-
-Argmax transcription uses timestamps for passages rather than individual words.
-They are engine-produced navigation cues, not precise word synchronization.
-The technical glossary and selected language/model remain in use. A transcript
-with invalid intervals is retained for review; sorting or inventing times does
-not certify it. Confidence may be an explicitly labelled log-probability proxy
-or unavailable, and should not be read as a percentage of correct words.
-
 ## Recording filenames
 
 Course recordings use the familiar short calendar label and lesson number, such
@@ -315,8 +249,7 @@ as `QNT_L14.m4a`, `STAT_L12.m4a` and `DEMO_L11.m4a`. The persistent recording ID
 remains private metadata and does not replace these filenames. A short calendar
 label can name the file before course association; this does not assign a course.
 Free recordings without a lesson retain their title-based unique filenames.
-The recording collection is chosen by the user; an existing `registration agent`
-folder can be selected. Existing originals are never overwritten.
+Existing originals are never overwritten.
 
 Filename inference preserves numeric boundaries: `DEMO 12 2` identifies the
 course but leaves the lesson unset; `DEMO 12 (2)` identifies lesson 12 of a copy.
@@ -332,12 +265,10 @@ admission; an active worker keeps its frozen ASR settings. Changed source bytes
 require an explicit retry. Cancelled and completed jobs are never reactivated by
 renaming or refreshing.
 
+## How a transcription is checked
 
-
-## Selective local verification
-
-New Argmax passes use segment timestamps without a decoder prompt. Timestamps
-are indicative navigation aids; word timing precision is not promised. The
+On a Mac the engine is Argmax (WhisperKit), on Linux and Windows whisper.cpp. Timestamps are for
+whole passages: they help to find a point in the audio and are not precise to the word. The
 saved language override and course language remain authoritative. Unknown or
 model-derived confidence is not treated as measured agreement.
 
@@ -370,8 +301,7 @@ unavailable and a repair is required, the attempt stops with a recoverable
 explanation. Capture, direct chat transcription and lesson preparation all use
 the same pipeline, shared ASR slot and finalization.
 
-
-### Queue controls and unassigned transcripts
+## Queue controls and unassigned transcripts
 
 `transcription-queue clear --json` removes pending jobs only and preserves pause,
 originals and previous attempts. `pause` preserves pending jobs for `resume`.
@@ -388,3 +318,15 @@ number that is already taken is retained as a proposal on the independent record
 without overwriting an occupied destination, and the answer is `CONFLICT`. An explicit
 number that is already taken is refused and nothing is saved. Valid unassigned TXT exports are in
 `Trascrizioni/Dubbi`; originals still archive in `processate`.
+
+## Build it
+
+```sh
+uv run python scripts/test_capture_native.py
+uv run python scripts/build_capture.py --native-only
+```
+
+`MYNOTES_CAPTURE_SIGNING_IDENTITY` signs with a Developer ID; without it the signature is ad-hoc and
+macOS may ask for the microphone again after an update. `MYNOTES_CAPTURE_APP` selects a development
+bundle and `MYNOTES_CAPTURE_HOME` isolates its files, but not the macOS login service: there is one
+per user, and launchd starts it without that variable.
