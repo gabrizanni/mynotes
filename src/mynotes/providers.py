@@ -470,6 +470,10 @@ def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
     Gemini currently rejects numeric enum values as empty declarations.  Keep
     the integer type and state the allowed values in the prompt; local strict
     validation remains the authority before accepting a candidate.
+
+    A choice between objects becomes one object with every field. With the choice,
+    Gemini Hydrogen (High) never closed its answer: 262,144 output tokens in one real
+    lesson, 131,072 in another, stopped only by the clock.
     """
     def visit(value: Any) -> Any:
         if isinstance(value, list):
@@ -477,6 +481,16 @@ def _agy_schema(schema: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, dict):
             return value
         result = {key: visit(item) for key, item in value.items() if key != "$schema"}
+        choices = result.get("anyOf")
+        if choices and all(isinstance(choice, dict) and choice.get("type") == "object" for choice in choices):
+            properties: dict[str, Any] = {}
+            for choice in choices:
+                for name, field in choice["properties"].items():
+                    known = properties.setdefault(name, dict(field))
+                    if "enum" in field:
+                        known["enum"] = list(dict.fromkeys([*known["enum"], *field["enum"]]))
+            common = set.intersection(*(set(choice.get("required", [])) for choice in choices))
+            return {"type": "object", "required": [name for name in properties if name in common], "properties": properties}
         if isinstance(result.get("enum"), list) and any(not isinstance(item, str) for item in result["enum"]):
             result.pop("enum")
         return result

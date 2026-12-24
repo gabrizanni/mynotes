@@ -9,7 +9,7 @@ import pytest
 
 from mynotes import agy_parts, batch_documents, notes_run, providers, publication
 from mynotes.evidence_refs import spread
-from mynotes.providers import ProviderResponse, _codex_schema
+from mynotes.providers import ProviderResponse, _agy_schema, _codex_schema
 from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, ranges, staged_context
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
@@ -218,7 +218,8 @@ def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):
     next(row for row in request.source_pack['evidence'] if row['id'] == 'T001').update(text=text, content=text)
     prompt = staged_context(request, tmp_path)
     files = sorted((tmp_path / 'request-inputs').rglob('*.jsonl'))
-    assert len(prompt.encode()) < 32000 and all(str(path) in prompt and path.stat().st_size <= 20000 for path in files)
+    assert len(prompt.encode()) < 32000 and all(path.stat().st_size <= 20000 for path in files)
+    assert json.loads(prompt.splitlines()[-1]) == {str(files[0].parent): [path.name for path in files]}  # Each folder is stated once.
     rows = [json.loads(line) for path in files for line in path.read_text().splitlines()]
     assert ''.join(row[2] for row in rows if row[0] == 'T001') == text
     assert {row[0] for row in rows} == {row['id'] for row in request.source_pack['evidence']}
@@ -289,6 +290,15 @@ def test_ranges_are_read_back():
 def test_every_agent_is_asked_for_the_fields_of_each_block():
     blocks = answer_schema()['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']['anyOf']
     assert {row['properties']['kind']['enum'][0]: row['required'][1:] for row in blocks} == {kind: list(fields) for kind, fields in KINDS.items()}
+
+
+def test_agy_gets_one_shape_of_block_and_reads_the_fields_of_each_kind(workspace, monkeypatch):
+    schema = _agy_schema(answer_schema())
+    block = schema['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']
+    assert 'anyOf' not in json.dumps(schema) and block['required'] == ['kind'] and next(iter(block['properties'])) == 'kind'
+    assert block['properties']['kind']['enum'] == list(KINDS) and set(block['properties']) == {'kind', *(field for fields in KINDS.values() for field in fields)}
+    _, prompt = deliver(workspace, monkeypatch, 'agy', FIRST, [1])
+    assert all(f"{kind}: {', '.join(fields)}" in prompt for kind, fields in KINDS.items())
 
 
 def test_strict_outputs_have_no_field_to_leave_empty():

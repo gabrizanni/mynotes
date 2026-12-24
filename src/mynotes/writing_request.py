@@ -165,7 +165,7 @@ def parts(request):
         'slide_images': ({f'{folder}/<id>{Path(next(iter(images.values()))).suffix}': ranges(images) for folder in folders}
                          if len(folders) == 1 and len({Path(path).suffix for path in images.values()}) == 1
                          and all(Path(path).stem == identifier for identifier, path in images.items()) else images),
-        'preview_sheets': [sheet['path'] for sheet in batch.get('preview_sheets', [])],
+        'preview_sheets': _by_folder(sheet['path'] for sheet in batch.get('preview_sheets', [])),
         'imported_note_markers': pack.get('directives'),
         'earlier_lessons_for_continuity_not_evidence': [
             _filled({'lesson': entry['lecture_id'], 'topics': entry.get('topics'), 'recap': entry.get('recap'),
@@ -174,6 +174,14 @@ def parts(request):
         'previous_draft_to_improve_not_evidence': request.previous_notes})
     starts = {next((i for i in identifiers if i.startswith('T')), None) for identifiers in (batch.get('lesson_evidence') or {}).values()}
     return settings, index, _joined([row for item in pack['evidence'] for row in _rows(item)], starts)
+
+
+def _by_folder(paths):
+    """File names under the folder they share, stated once."""
+    folders = {}
+    for path in map(Path, paths):
+        folders.setdefault(str(path.parent), []).append(path.name)
+    return folders
 
 
 def _line(value):
@@ -217,7 +225,7 @@ def staged_context(request, directory, *, write=True):
     if write:
         atomic_json_write(folder / 'manifest.json', {'schema_version': 2, 'line_count': len(rows), 'files': files})
     return _text(settings, index, 'The lines are in these files. Read every file completely with view_file before writing, in parallel; '
-                 'if one is cut, read the missing range. Open no other text file.\n' + _line(files))
+                 'if one is cut, read the missing range. Open no other text file.\n' + _line(_by_folder(file['path'] for file in files)))
 
 
 def instructions(request):
@@ -247,6 +255,9 @@ def instructions(request):
         '',
         'WHAT TO RETURN',
         'lessons: one entry for each id in settings.lessons, in that order, with title and blocks. The blocks are the whole lesson, in reading order.',
+        # Its schema cannot say which fields go with a kind: see _agy_schema.
+        *(['Every block has its kind and all the fields of that kind, none empty: ' + '; '.join(f"{kind}: {', '.join(fields)}" for kind, fields in KINDS.items()) + '.']
+          if request.requested.provider == 'agy' else []),
         'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, number, comparison and warning, also when no slide shows it or when the professor '
         'reviews an earlier topic. The length follows the content; skip only greetings, logistics and digressions.',
         'Give every paragraph, bullets, table, formula and qa block its evidence_ids: the ids, exactly as written in SOURCES, of what that passage explains. Consecutive ids can be a range such as T012-T018. '
@@ -261,7 +272,7 @@ def instructions(request):
            'What it does not contain is new and is explained in full, as in any lesson. Keep its terms for the same things. It is not a source: cite only SOURCES.']
           if request.batch_context.get('earlier_lessons') else []),
         'A slide in slides_explained_in_earlier_lessons is already in the notes: do not explain it again. If the professor returns to it, write only what is new, citing the slide and the speech.',
-        *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place or whose data you use. '
+        *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place. The text of every slide is already in SOURCES: open another image only for data you need that its text does not have. '
            'Place every diagram or chart the professor explains: words do not replace it. '
            'A visual block next to the passage it clarifies has visual_id and, in text, a one-line caption that says what the figure shows. Nothing else is needed for the others.'] if figures else []),
         '',
