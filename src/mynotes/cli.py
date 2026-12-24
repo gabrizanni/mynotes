@@ -20,6 +20,7 @@ from .configuration import (
     configured_directories,
     course_template,
     effective_style,
+    check_new_code,
     merge_course,
     merge_group_answers,
     normalize_style_profile,
@@ -671,6 +672,7 @@ def _course(arguments: argparse.Namespace) -> int:
     edited = {}
     def edit(current):
         if arguments.course_command == "add":
+            check_new_code(str(course.get("code", "")).strip().upper())
             current["courses"].append(course)
         else:
             code = arguments.code.upper()
