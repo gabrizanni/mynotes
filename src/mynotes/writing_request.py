@@ -241,7 +241,7 @@ def instructions(request):
     }.get(request.phase, 'Write clear notes a student can study from.')
     rules = [
         'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: open only the files and images named below, run no program, use no skills, write no second draft.',
-        ('Every step sends all the sources again, so take three: open every source file and every preview sheet together; then, together, every slide image you need; then finish. '
+        ('Open every source file and every preview sheet together, in one step; then, together, every slide image you need. '
          'Finish by calling the finish tool with the JSON object. Do not write the answer anywhere else first.' if request.requested.provider == 'agy'
          else 'Return one JSON object that matches the schema.'),
         '',
@@ -272,7 +272,7 @@ def instructions(request):
            'What it does not contain is new and is explained in full, as in any lesson. Keep its terms for the same things. It is not a source: cite only SOURCES.']
           if request.batch_context.get('earlier_lessons') else []),
         'A slide in slides_explained_in_earlier_lessons is already in the notes: do not explain it again. If the professor returns to it, write only what is new, citing the slide and the speech.',
-        *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place. The text of every slide is already in SOURCES: open another image only for data you need that its text does not have. '
+        *(['Figures: choose them from slide_images' + (', using the preview sheets,' if request.batch_context.get('preview_sheets') else '') + ' and open the image file of each one you place or whose data you use. '
            'Place every diagram or chart the professor explains: words do not replace it. '
            'A visual block next to the passage it clarifies has visual_id and, in text, a one-line caption that says what the figure shows. Nothing else is needed for the others.'] if figures else []),
         '',
