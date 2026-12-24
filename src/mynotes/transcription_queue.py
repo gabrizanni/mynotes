@@ -923,7 +923,7 @@ def run(workspace, *, tick=1):
             atomic_json_write(directory / "wait.json", {"reason": reason})
             blocked = blocked or pressure_hold
             if ready and not blocked and len(children) < snapshot["parallel"]:
-                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or time.time() - j["updated"] >= 10)), None)
+                pending = next((j for j in snapshot["jobs"] if j["status"] == "QUEUED" and (not j.get("error") or abs(time.time() - j["updated"]) >= 10)), None)
                 if pending:
                     try:
                         if not refresh_queued_association(workspace, pending['id']):

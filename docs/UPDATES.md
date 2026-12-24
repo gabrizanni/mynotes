@@ -69,6 +69,8 @@ Recordings
   what the engine had written. It no longer stays "in progress" because another
   program has taken its process number, and "Interrompi" never touches that program.
 - When MyNotes stops, the speech engine stops too.
+- Recordings from a dictaphone with the wrong date are no longer "still being copied"
+  until that day comes.
 - A recordings folder on a disk without hard links, such as a USB stick, works.
 
 Lessons and calendar
