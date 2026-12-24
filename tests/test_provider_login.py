@@ -19,7 +19,7 @@ echo "$*" >> "{home}/{name}.log"
 case "$*" in
   --version) echo "{name} 1.0" ;;
   *--help) echo "--sandbox --cd --output-schema --output-last-message --json --ephemeral --skip-git-repo-check --print \
---output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --agent \
+--output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools --ignore-user-config --agent \
 --mode --prompt-interactive" ;;
   "login status") [ -e "{home}/{name}.signed" ] && echo "Logged in using ChatGPT" || {{ echo "Not logged in"; exit 1; }} ;;
   "auth status") {claude_status} ;;

@@ -124,6 +124,9 @@ def integrated_schema():
                       "required": ["canonical_slide_id", "status", "reason", "evidence_ids"]}}
 
 
+UNASSIGNED_PAGE = 'The answer neither explains nor assigns this page.'
+
+
 def settle_pages(response, plan, lectures, mappings):
     """One usable decision for every open page, from the answer or its citations.
 
@@ -167,7 +170,7 @@ def settle_pages(response, plan, lectures, mappings):
             owner = next((lecture for lecture in lectures if lecture in explained), present[-1])
             row = {'canonical_slide_id': canonical, 'owner': owner, 'status': 'taught' if explained else 'pending', 'evidence_ids': [],
                    'reason': ('Derived from the citations of the written notes; the answer had no usable decision for this page.'
-                              if explained else 'The answer neither explains nor assigns this page.')}
+                              if explained else UNASSIGNED_PAGE)}
         owner, status = row['owner'], row['status']
         ids = [i for i in row['evidence_ids'] if i in turns[owner]]
         if status == 'taught':

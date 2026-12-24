@@ -61,7 +61,7 @@ def test_joint_transport_uses_stdin_compact_schema_previews_and_requested_settin
     assert codex_notes.certified(record,req) == response.notes
     assert len(calls)==1 and '--sandbox' in calls[0]
     record['stdout']='{"type":"turn.failed"}'
-    with pytest.raises(ProviderError, match='completed turn'):codex_notes.certified(record, req)
+    with pytest.raises(ProviderError, match='no complete answer'):codex_notes.certified(record, req)
 
 
 def test_image_access_never_confuses_previews_or_failed_events_with_full_images(tmp_path):

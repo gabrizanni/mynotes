@@ -32,7 +32,7 @@ def fake_agent(tmp_path, seconds=60):
                       "  exit 0\n"
                       "fi\n"
                       "echo claude 0.0 --print --output-format --permission-mode --no-session-persistence --json-schema "
-                      "--append-system-prompt-file --add-dir\n")
+                      "--append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools\n")
     script.chmod(0o755)
 
 

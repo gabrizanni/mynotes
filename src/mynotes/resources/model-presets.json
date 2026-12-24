@@ -63,7 +63,11 @@
       "model": "gpt-6.1-terra",
       "default_effort": "high",
       "supported_efforts": [
-        "high"
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
       ]
     }
   ],

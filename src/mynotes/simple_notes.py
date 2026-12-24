@@ -8,6 +8,7 @@ from .providers import (ProviderCancelledError, ProviderError, ProviderQuotaErro
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
     provider_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
+from .note_repair import has_text
 from .utils import file_sha256
 
 
@@ -16,6 +17,7 @@ def writing_schema(request):
     schema=deepcopy(request.response_schema)
     note=schema['properties']['lessons']['items']['properties']['notes']
     note['properties']['evidence_coverage']['maxItems']=0
+    note['properties']['blocks']['minItems']=1  # An empty lesson was a valid answer, and a small model gave it.
     choice=schema['properties']['organization']['items']['properties']
     identifiers=[r['evidence_id'] for r in request.batch_context['ownership']]
     choice['canonical_slide_id']={'type':'string',**({'enum':identifiers} if identifiers else {})}
@@ -27,7 +29,10 @@ def writing_schema(request):
 
 def derive_coverage(request, result):
     """Keep cited coverage, or the declared lecture ledger, without a semantic audit."""
+    evidence=[source['id'] for source in request.source_pack['evidence'] if source['id'].startswith(('S','H','W'))]
     for row in result['lessons']:
+        # A joint request holds the sources of every selected lesson.
+        own=(request.batch_context.get('lesson_evidence') or {}).get(row['lecture_id'],evidence)
         note=row['notes']
         original=note['evidence_coverage']
         used={i for block in note['blocks'] for i in block.get('evidence_ids',[])}
@@ -37,11 +42,11 @@ def derive_coverage(request, result):
         lecture_scope=request.style.get('slide_scope')=='lecture'
         if lecture_scope:
             used|={i for i,c in declared.items() if c['status'] in {'taught','supplement'}}
-        note['evidence_coverage']=[{'evidence_id':source['id'],
-            'disposition':'used' if source['id'] in used else 'uncertain',
-            'reason':'Derived from explicit block citations; not semantic certification.' if source['id'] in used else
+        note['evidence_coverage']=[{'evidence_id':source,
+            'disposition':'used' if source in used else 'uncertain',
+            'reason':'Derived from explicit block citations; not semantic certification.' if source in used else
                      'Not explicitly cited in this lesson; substantive coverage is checked separately.'}
-            for source in request.source_pack['evidence'] if source['id'].startswith(('S','H','W'))]
+            for source in evidence if source in own]
         if lecture_scope:
             for entry in note['evidence_coverage']:
                 choice=declared.get(entry['evidence_id'])
@@ -63,11 +68,24 @@ def usable_answer(results):
         try:
             notes=_decode_agy(result)
         except (ProviderError,ValueError):
-            continue
-        if any(isinstance(row,dict) and isinstance(row.get('notes'),dict) and row['notes'].get('blocks')
-               for row in notes.get('lessons') or []):
+            notes=_wrapped_answer(result.get('response'))
+        if notes and has_text(notes.get('lessons')):
             return notes,result
     return None
+
+
+def _wrapped_answer(text):
+    """The complete answer inside prose or a Markdown fence, or None. A cut object never matches."""
+    decoder,position,found=json.JSONDecoder(),0,None
+    while isinstance(text,str) and (start:=text.find('{',position))>=0:
+        try:
+            value,position=decoder.raw_decode(text,start)
+        except ValueError:
+            position=start+1
+            continue
+        if isinstance(value,dict) and value.get('lessons'):
+            found=value
+    return found
 
 
 def _completion(args,error):
@@ -253,7 +271,8 @@ def _single(request,context,sheets,access,observe):
             raise (ProviderQuotaError if _quota_error(detail) else ProviderError)(message)
         notes=_normalize_transport_notes(answer[0],request.response_schema,provider='agy')
         attempt=_save_attempt(request,command=args,completed=completed,started=started,
-            envelope={'transport':'agy_joint_v1','status':answer[1].get('status') or 'UNKNOWN','source_access':access,'preview_sheets':sheets})
+            envelope={'transport':'agy_joint_v1',# An error after the chosen answer may have cut the last topics.
+                'status':(answer[1].get('status') or 'UNKNOWN') if answer[1] is answers[-1] else 'ERROR_AFTER_ANSWER','source_access':access,'preview_sheets':sheets})
         model,effort=_reported_settings(answers)
         return ProviderResponse(notes,'agy',model,effort,answer[1].get('usage') or {},str(attempt))
     except BaseException as error:

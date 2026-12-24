@@ -310,3 +310,14 @@ def test_imported_numbering_is_schema_ordered_and_new_overviews_are_independent(
         assert not list(abstract.iter(qn('w:pStyle')))
         assert number.find(qn('w:lvlOverride')).find(qn('w:startOverride')).get(qn('w:val'))=='1'
     assert len(set(ids))==2
+
+
+def test_nested_emphasis_and_acronyms_in_running_text():
+    from docx import Document
+    from mynotes.publication import _append_inline, _new_document
+    document = _new_document({'name': 'Test', 'code': 'T', 'languages': {'notes': 'it'}}, {})
+    paragraph = document.add_paragraph()
+    _append_inline(paragraph, 'Apple in *"The price of **Apple** rises"* e adattarli ai casi della AI e del Bias', ('AI', 'bias'))
+    assert '*' not in paragraph.text
+    assert [run.text for run in paragraph.runs if run.bold and run.italic] == ['Apple']
+    assert [run.text for run in paragraph.runs if run.style.name == 'Termine tecnico'] == ['AI', 'Bias']

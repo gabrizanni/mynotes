@@ -235,6 +235,7 @@ def test_rendered_source_ids_stay_in_metadata_and_caption_uses_description(tmp_p
     assert _display_source_citations('Evidence (S001, T002).',['S001','T002'])=='Evidence.'
     assert _display_source_citations('Value (S001, T999).',['S001','T002'])=='Value (S001, T999).'
     assert _display_source_citations('Keep (37%) and ($1).',['S001'])=='Keep (37%) and ($1).'
+    assert _display_source_citations('Several meanings (S001–S002).',['S001','S002'])=='Several meanings.'
     assert _display_source_citations('Code `(T002)` and math $f(T002)$.',['T002'])=='Code `(T002)` and math $f(T002)$.'
     image=tmp_path/'graph.png';Image.new('RGB',(50,50),'orange').save(image)
     notes={'blocks':[{'kind':'paragraph','text':'Evidence (S001, T002).','evidence_ids':['S001','T002']},

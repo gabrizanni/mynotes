@@ -701,6 +701,11 @@ class CodexAdapter:
         final_path = attempt_dir / f"{request.phase}-{uuid.uuid4().hex[:8]}.final.json"
         atomic_json_write(schema_path, _codex_schema(request.response_schema or notes_schema(compact=True)))
         command = [executable, "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only"]
+        if request.requested.model:
+            # The user's own MCP servers and settings are not for reading lessons: they cost
+            # tokens and time, and a source could reach them. Sign-in is not affected. With no
+            # chosen model the file stays, because it holds the user's default one.
+            command.append("--ignore-user-config")
         command.extend(provider_override_flags(request.requested))
         prompt = _prompt(request)
         if joint:
@@ -746,7 +751,9 @@ class CodexAdapter:
         envelope = {"events": len(events), "usage": _usage_from_events(events)}
         if joint:
             from .codex_notes import source_access
-            envelope.update(transport='codex_joint_v1', preview_sheets=sheets, input_path=str(input_path),
+            finished = [event['type'] for event in events if event.get('type') in {'turn.completed', 'turn.failed'}]
+            envelope.update(transport='codex_joint_v1', preview_sheets=sheets,
+                            status='SUCCESS' if finished[-1:] == ['turn.completed'] else 'ERROR', input_path=str(input_path),
                             input_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
                             source_access=source_access(events, request),
                             final_sha256=hashlib.sha256(final_path.read_bytes()).hexdigest())
@@ -1036,7 +1043,9 @@ class ClaudeAdapter:
             attempt = _save_attempt(request, command=[self.executable], completed=None,
                                     started=AttemptStart(), error=message, invocation_started=False)
             raise ProviderUnavailableError(f"{message} (attempt: {attempt})")
+        # No personal settings, instructions or MCP servers, as for Codex. Reading images is all it needs.
         command = [executable, "--print", "--output-format", "json", "--permission-mode", "plan",
+                   "--setting-sources=", "--strict-mcp-config", "--tools", "Read",
                    "--no-session-persistence", "--json-schema",
                    json.dumps(request.response_schema or notes_schema(compact=True), ensure_ascii=False, separators=(",", ":"))]
         command.extend(provider_override_flags(request.requested))

@@ -56,7 +56,7 @@ def test_auth_detection_does_not_send_generation(monkeypatch):
     def run(command, **kwargs):
         calls.append(command)
         if "--help" in command:
-            text = "--add-dir --cd --output-schema --output-last-message --json --ephemeral --sandbox --skip-git-repo-check"
+            text = "--add-dir --cd --output-schema --output-last-message --json --ephemeral --sandbox --skip-git-repo-check --ignore-user-config"
         else:
             text = "Logged in using ChatGPT" if "login" in command else "codex 1.0"
         return subprocess.CompletedProcess(command, 0, text, "")
@@ -119,7 +119,7 @@ def test_compatible_claude_without_auth_requires_sign_in(monkeypatch):
     monkeypatch.setattr(onboarding.shutil, "which", lambda _: "/test/claude")
     def run(command, **kwargs):
         if "--help" in command:
-            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir"
+            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools"
         elif "auth" in command:
             text = '{"loggedIn": false}'
         else:
@@ -274,7 +274,7 @@ def test_claude_malformed_auth_status_remains_unverified(monkeypatch, payload):
     monkeypatch.setattr(onboarding.shutil, "which", lambda *args,**kwargs: "/test/claude")
     def run(command, **kwargs):
         if "--help" in command:
-            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir"
+            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --append-system-prompt-file --add-dir --setting-sources --strict-mcp-config --tools"
         elif "auth" in command:
             text = json.dumps(payload)
         else:
@@ -300,7 +300,7 @@ def test_claude_current_hidden_flag_help_spelling(combined, expected, monkeypatc
         if "--help" in command:
             # Observed Claude Code 2.1.296 help: the -file option is hidden,
             # but described in the --bare section with this combined spelling.
-            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --add-dir " + combined
+            text = "--print --output-format --permission-mode --no-session-persistence --json-schema --add-dir --setting-sources --strict-mcp-config --tools " + combined
             return subprocess.CompletedProcess(command, 0, text, "")
         if "auth" in command:
             return subprocess.CompletedProcess(command, 1, '{"loggedIn": false, "authMethod": "none"}', "")

@@ -59,6 +59,10 @@ class WorkflowError(RuntimeError):
     pass
 
 
+class NewGenerationNeeded(WorkflowError):
+    """The writing ran and left no usable lesson: resuming it can only repeat this."""
+
+
 def parse_lecture_id(value: str) -> tuple[str, int]:
     match = LECTURE_ID_RE.fullmatch(value.upper())
     if not match or not 1 <= int(match["number"]) <= 999:

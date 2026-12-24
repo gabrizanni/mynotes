@@ -523,8 +523,9 @@ def _inline_math_tokens(line: str) -> list[str]:
 
 def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -> None:
     """Accent declared technical terms on recurring narrative uses."""
-    term_pattern = (re.compile(r"(?<!\w)(?:" + "|".join(re.escape(term) for term in key_terms) + r")(?!\w)", re.IGNORECASE)
-                    if key_terms else None)
+    # An acronym is a term only in capitals: "AI" is not the Italian word "ai".
+    names = "|".join(re.escape(term) if term.isupper() else f"(?i:{re.escape(term)})" for term in key_terms)
+    term_pattern = re.compile(rf"(?<!\w)(?:{names})(?!\w)") if key_terms else None
 
     def append_plain(value: str) -> None:
         value = value.replace(r"\\$", "$" ).replace(r"\$", "$").replace(r'\"', '"')
@@ -580,7 +581,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
                 math.append(item)
             paragraph._p.append(math)
             continue
-        if match.group("bold") is not None and any(marker in match.group("bold") for marker in ("$", "[[term:", "`")):
+        if match.group("bold") is not None and any(marker in match.group("bold") for marker in ("$", "[[term:", "`", "*")):
             first = len(paragraph.runs)
             _append_inline(paragraph, match.group("bold"), key_terms)
             for nested in paragraph.runs[first:]:
@@ -588,7 +589,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
                     nested.bold = True
             cursor = match.end()
             continue
-        if match.group("italic") is not None and any(marker in match.group("italic") for marker in ("$", "[[term:", "`")):
+        if match.group("italic") is not None and any(marker in match.group("italic") for marker in ("$", "[[term:", "`", "**")):
             first = len(paragraph.runs)
             _append_inline(paragraph, match.group("italic"), key_terms)
             for nested in paragraph.runs[first:]:
@@ -780,8 +781,8 @@ def _display_source_citations(text: str, evidence_ids: list[str]) -> str:
     """Keep technical source IDs in metadata, removing only exact cited lists."""
     known = set(evidence_ids)
     protected = ['`[^`]*`', *[re.escape(value) for value in _inline_math_tokens(text)]]
-    pattern = '|'.join(protected) + r'|[ \t]*\((?P<ids>[ST]\d+(?:\s*[,;]\s*[ST]\d+)*)\)'
-    return re.sub(pattern, lambda m: '' if m['ids'] and set(re.findall(r'[ST]\d+', m['ids'])) <= known else m[0], text)
+    pattern = '|'.join(protected) + r'|[ \t]*\((?P<ids>[STHW]\d+(?:\s*[,;–—-]\s*[STHW]\d+)*)\)'
+    return re.sub(pattern, lambda m: '' if m['ids'] and set(re.findall(r'[STHW]\d+', m['ids'])) <= known else m[0], text)
 
 
 def _append_plain(document: Document, block: dict[str, Any]) -> None:
@@ -1370,7 +1371,15 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
                 from .providers import ProviderRequest, RequestedModel
                 certified(record, ProviderRequest(lecture_id, {}, {}, RequestedModel(**record['requested']),
                     response_schema=batch_notes_schema(autonomous_organization=True)))
-                envelope = record.get('envelope', {})
+                continue  # As above: the complete answer was just decoded.
+            elif record.get("requested", {}).get("provider") == "claude" and (record.get("error") or record.get("returncode") != 0):
+                from .batch import batch_notes_schema
+                from .batch_recovery import saved_answer
+                from .providers import ProviderRequest, RequestedModel
+                if saved_answer(record, ProviderRequest(lecture_id, {}, {}, RequestedModel(**record['requested']),
+                        response_schema=batch_notes_schema(autonomous_organization=True))) is not None:
+                    continue
+                envelope = {}
             elif record.get("envelope", {}).get("transport") == "agy_parts_v1":
                 from .agy_parts import verify_receipt
                 verify_receipt(record, workspace.root)

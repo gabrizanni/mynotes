@@ -13,6 +13,7 @@ import tempfile
 import uuid
 
 from docx import Document
+from docx.oxml.ns import qn
 from lxml import etree
 
 from .review_points import collecting, degrade, drain, summary
@@ -35,8 +36,22 @@ def _section(document, lecture):
     return list(document._body._element)[bounds[0]:bounds[1]+1] if bounds else []
 
 
-def _signature(element, document):
+def _own_comments(document):
+    """Ids of the comments MyNotes wrote: reading and deleting them changes no notes."""
+    part = next((rel.target_part for rel in document.part.rels.values() if rel.reltype.endswith('/comments')), None)
+    if part is None:
+        return set()
+    return {node.get(qn('w:id')) for node in etree.fromstring(part.blob) if node.get(qn('w:author')) == 'MyNotes'}
+
+
+def _signature(element, document, own):
     node = deepcopy(element)
+    for mark in [child for child in node.iter(qn('w:commentRangeStart'), qn('w:commentRangeEnd'), qn('w:commentReference'))
+                 if child.get(qn('w:id')) in own]:
+        run = mark.getparent()
+        run.remove(mark)
+        if run.tag == qn('w:r') and not [child for child in run if child.tag != qn('w:rPr')]:
+            run.getparent().remove(run)
     # Word rewrites rsid/paragraph IDs and relationship IDs during an ordinary
     # save. Compare actual relationship content rather than incidental names.
     for child in node.iter():
@@ -115,9 +130,9 @@ def _set_text(node, text):
 
 def merge_section(base, current, generated, base_doc, current_doc, generated_doc):
     """Return merged elements or a concrete conflict; never discard user changes."""
-    a = [_signature(node, base_doc) for node in base]
-    b = [_signature(node, current_doc) for node in current]
-    c = [_signature(node, generated_doc) for node in generated]
+    a, b, c = [[_signature(node, document, own) for node in nodes] for nodes, document, own in (
+        (nodes, document, _own_comments(document)) for nodes, document in (
+            (base, base_doc), (current, current_doc), (generated, generated_doc)))]
     if a == b:
         return generated, []
     if b == c:

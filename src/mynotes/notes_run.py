@@ -21,7 +21,7 @@ from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .review_points import summary
 from .utils import file_sha256
-from .workflow import WorkflowError, parse_lecture_id
+from .workflow import NewGenerationNeeded, WorkflowError, parse_lecture_id
 
 
 @contextmanager
@@ -333,7 +333,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 # choices, never silently override them to display completion.
                 emit(result['status'], {'published_to_word': result.get('published_to_word', False)})
             return deepcopy(state)
-        except (ProviderError, WorkflowError, PublicationError, OSError, ValueError, KeyError, TypeError) as error:
+        except Exception as error:  # A saved job never stays on GENERATING because of an error nobody foresaw.
             if 'NEEDS_REVIEW' in str(error) and (current_stage=='REVIEWING_OBSERVED_DEFECTS' or state.get('observed_defects_unresolved')):
                 state['observed_defects_unresolved']=True
             state['problem'] = {'kind': type(error).__name__, 'message': str(error),
@@ -341,7 +341,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                                 # Resuming a spent writing only repeats this error.
                                 'next_action': f'mynotes notes {code} ' + (
                                     f"--lessons {','.join(str(parse_lecture_id(v)[1]) for v in state['lectures'])} --regenerate"
-                                    if isinstance(error, batch.WritingAlreadySpent) else f'--resume {state["batch_id"]}')}
+                                    if isinstance(error, NewGenerationNeeded) else f'--resume {state["batch_id"]}')}
             # Batch owns all provider retry accounting; the controller never
             # wraps an exhausted/failed model call in another retry loop.
             try:

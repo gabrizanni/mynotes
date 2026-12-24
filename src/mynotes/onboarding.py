@@ -252,8 +252,9 @@ def provider_check(provider: str | None) -> dict:
         # A successful --version alone establishes neither API compatibility nor auth.
         probes = {
             "codex": [(["--help"], ("--sandbox", "--cd")),
-                      (["exec", "--help"], ("--output-schema", "--output-last-message", "--json", "--ephemeral", "--sandbox", "--skip-git-repo-check"))],
-            "claude": [(["--help"], ("--print", "--output-format", "--permission-mode", "--no-session-persistence", "--json-schema", "--append-system-prompt-file", "--add-dir"))],
+                      (["exec", "--help"], ("--output-schema", "--output-last-message", "--json", "--ephemeral", "--sandbox", "--skip-git-repo-check", "--ignore-user-config"))],
+            "claude": [(["--help"], ("--print", "--output-format", "--permission-mode", "--no-session-persistence", "--json-schema", "--append-system-prompt-file", "--add-dir",
+                                        "--setting-sources", "--strict-mcp-config", "--tools"))],
             "agy": [(["--help"], ("--agent", "--mode", "--add-dir", "--prompt-interactive", "--print", "--output-format", "--json-schema"))],
         }
         missing = []

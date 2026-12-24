@@ -12,7 +12,7 @@ import re
 
 from .evidence_refs import known_reference, reference_index
 from .review_points import MISSING_FIGURE, attach, collecting, comment, degrade
-from .workflow import WRITTEN_NUMBER, WorkflowError
+from .workflow import WRITTEN_NUMBER, NewGenerationNeeded, WorkflowError
 
 NARRATIVE = {'paragraph', 'bullets', 'table', 'formula', 'visual'}
 KINDS = NARRATIVE | {'overview', 'heading', 'qa', 'recap'}
@@ -212,7 +212,6 @@ def _outside(note, index, formulas):
     rows += [{'kind': 'bullets', 'items': note.get('bullets')}, {'kind': 'table', 'rows': note.get('table')}]
     rows += [{**(row if isinstance(row, dict) else {'expression': row}), 'kind': 'formula'}
              for row in [*_many(note.get('formula')), *_many(note.get('formulas'))]]
-    rows += [{'kind': 'paragraph', 'text': text} for key, value in note.items() if key not in LESSON_FIELDS for text in _words(value)]
     return [block for row in rows for block in _blocks(row, index, formulas)]
 
 
@@ -265,14 +264,34 @@ def _ledger(rows, index, allowed, field, default):
     return list(result.values())
 
 
+def _rows_of(lessons):
+    """The lesson entries, also when an answer lists them by name."""
+    if isinstance(lessons, dict) and not {'lecture_id', 'notes', 'blocks'} & set(lessons):
+        return [{'lecture_id': name, 'notes': note} for name, note in lessons.items()]
+    return _many(lessons)
+
+
+def has_text(lessons):
+    """True when some lesson carries words besides its name and title."""
+    return any(_words({key: value for key, value in (row if isinstance(row, dict) else {'blocks': row}).items()
+                       if key not in {'lecture_id', 'title'}}) for row in _rows_of(lessons))
+
+
+def _requested(name, lectures):
+    """The requested lesson this name means: `OPS-L2` and `Lecture 2` are `OPS-L02`."""
+    number = re.search(r'(\d+)$', name)
+    same = [lecture for lecture in lectures if number and int(re.search(r'(\d+)$', lecture)[1]) == int(number[1])]
+    return same[0] if name not in lectures and same else name
+
+
 def _returned(source, lectures):
     """The returned parts of each requested lesson, and the points about their names."""
     parts = []
-    for row in _many(source.get('lessons')):
+    for row in _rows_of(source.get('lessons')):
         row = row if isinstance(row, dict) else {'blocks': row}
         inner = row.get('notes') if isinstance(row.get('notes'), dict) else {'blocks': row.get('notes')} if row.get('notes') else {}
         beside = {key: [value, inner[key]] if key in inner else value for key, value in row.items() if key not in {'lecture_id', 'notes'}}
-        parts.append((str(row.get('lecture_id') or '').upper(), {**inner, **beside}))
+        parts.append((_requested(str(row.get('lecture_id') or '').upper(), lectures), {**inner, **beside}))
     result = {lecture: ([part for name, part in parts if name == lecture], None) for lecture in lectures}
     others = [(name, part) for name, part in parts if name not in result]
     for lecture in lectures:
@@ -309,6 +328,7 @@ def tidy(notes, sources, *, interrupted=False):
                         for row in _list(part.get('formulas')) if isinstance(row, dict)}
             blocks = [block for part in parts for raw in _many(part.get('blocks')) for block in _blocks(raw, index, formulas)]
             outside = [block for part in parts for block in _outside(part, index, formulas)]
+            unknown = [text for part in parts for key, value in part.items() if key not in LESSON_FIELDS for text in _words(value)]
             joined = lambda key: [value for part in parts for value in _many(part.get(key))]
             titles = list(dict.fromkeys(_strings([part.get('title') for part in parts])))
             summary = [*titles[1:], *_strings(joined('summary'))]
@@ -318,13 +338,21 @@ def tidy(notes, sources, *, interrupted=False):
                     degrade(WorkflowError('Text outside the ordered blocks'), 'outside_main_text',
                             'Il modello ha messo questi passaggi fuori dal testo principale: possono ripetere la lezione con altre parole.', block=extra[0])
                 blocks += extra
+                # Fields nobody asked for: tool notes and labels, seldom a passage of the lesson.
+                if unasked := [text for text in unknown if re.search(r'[^\W\d_]', text) and not set(_tokens(text)) <= {t for v in _words(blocks) for t in _tokens(v)}]:
+                    degrade(WorkflowError('Fields outside the contract'), 'outside_the_notes',
+                            _aside('Il modello ha restituito anche questo testo, non inserito negli appunti: ', unasked))
             else:
-                blocks += [block for text in summary for block in _blocks(text, index, formulas)] + outside
+                blocks += [block for text in [*summary, *unknown] for block in _blocks(text, index, formulas)] + outside
                 if not _narrative(blocks):
-                    raise WorkflowError(f'The saved answer has no usable text for {lecture}')
+                    raise NewGenerationNeeded(f'The saved answer has no usable text for {lecture}')
                 degrade(WorkflowError('No ordered blocks'), 'rebuilt_lesson',
                         'La risposta non aveva il testo principale: la lezione è stata composta dagli altri campi. Controlla che sia completa.')
             note['blocks'] = _ordered(blocks)
+            said = _words([{k: v for k, v in block.items() if k != 'review_comments'} for block in blocks])
+            if len(blocks) <= 2 and not any(block['evidence_ids'] for block in blocks) and sum(len(_tokens(text)) for text in said) < 60:
+                # A refusal or an apology is not a lesson, and must not replace one.
+                raise NewGenerationNeeded(f'The model wrote no lesson for {lecture}: «{" ".join(said)[:300]}»')
             knowledge, questions = _strings(joined('model_knowledge')), _strings(joined('review_questions'))
             start = next(block for block in note['blocks'] if block['kind'] != 'visual')
             for intro, texts in (('Riassunto del modello, non riportato nel testo: ', [text for text in summary if not _shown(text, blocks)]),
@@ -335,6 +363,11 @@ def tidy(notes, sources, *, interrupted=False):
                 degrade(WorkflowError('Open questions'), 'open_question', _aside('Il modello ha lasciato aperto: ', questions))
             # The ordered blocks are the lesson; the parallel legacy fields stay empty.
             note = {key: value for key, value in note.items() if key in LESSON_FIELDS}
+            # Only MyNotes writes this list: it is there when a saved draft is reopened.
+            note['review_issues'] = [row for row in _list(note.get('review_issues')) if isinstance(row, dict)
+                                     and isinstance(row.get('issue_code'), str) and isinstance(row.get('reason'), str)]
+            if not note['review_issues']:
+                del note['review_issues']
             note.update(title=_text(next(iter(titles), ''), terms=False) or lecture, summary=_text(note.get('summary')),
                         bullets=[], table=[], formula=None, formulas=[], sections=[],
                         evidence_coverage=_ledger(joined('evidence_coverage'), index, ('used', 'excluded', 'uncertain'), 'disposition', 'uncertain'),

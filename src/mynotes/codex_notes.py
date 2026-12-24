@@ -58,22 +58,23 @@ def source_access(events, request):
 
 
 def certified(record, request):
-    """Reconstruct success from retained transport, not a mutable candidate."""
-    if record.get('error') or record.get('returncode') != 0 or record.get('requested') != asdict(request.requested):
-        raise ProviderError('Codex retained transport failed or requested settings changed')
-    events = _jsonl_events(record.get('stdout', ''))
-    if (not any(e.get('type') == 'turn.completed' for e in events)
-            or any(e.get('type') in {'turn.failed', 'error'} for e in events)):
-        raise ProviderError('Codex retained transport has no certified completed turn')
-    messages = [e['item'].get('text', '') for e in events
-                if e.get('type') == 'item.completed' and e.get('item', {}).get('type') == 'agent_message']
-    try:
-        raw = json.loads(messages[-1])
-    except (IndexError, ValueError) as error:
-        raise ProviderError('Codex retained transport has no structured final message') from error
-    if not isinstance(raw, dict):
-        raise ProviderError('Codex retained final message is not an object')
-    return _normalize_transport_notes(raw, request.response_schema)
+    """The last complete answer in the retained transport, not a mutable candidate.
+
+    Each `agent_message` arrives whole. A reconnection notice before it, or a
+    failure after it, does not undo the text that was already written.
+    """
+    if record.get('requested') != asdict(request.requested):
+        raise ProviderError('Codex requested settings changed')
+    for event in reversed(_jsonl_events(record.get('stdout') or '')):
+        if event.get('type') != 'item.completed' or event.get('item', {}).get('type') != 'agent_message':
+            continue
+        try:
+            raw = json.loads(event['item'].get('text', ''))
+        except ValueError:
+            continue
+        if isinstance(raw, dict):
+            return _normalize_transport_notes(raw, request.response_schema)
+    raise ProviderError('Codex retained transport has no complete answer')
 
 
 def project(request, notes, *, access=None, preview_sheets=None):

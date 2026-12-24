@@ -29,7 +29,8 @@ from .note_repair import page_list, settle_figures, tidy
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
 from .utils import atomic_json_write, file_sha256
-from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, WorkflowError,
+from .lesson_organization import UNASSIGNED_PAGE
+from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGenerationNeeded, WorkflowError,
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
                        _save_generation_phase, _validate_candidate_notes, parse_lecture_id,
                        resolve_model)
@@ -51,7 +52,7 @@ class CoverageError(WorkflowError):
 class ContentRevisionError(WorkflowError):
     def __init__(self, lecture, index, block, reason):
         self.defects = [{'lecture_id': lecture, 'path': f'blocks[{index}]',
-                         'evidence_id': block['evidence_ids'][0], 'reason': reason}]
+                         'evidence_id': next(iter(block['evidence_ids']), None), 'reason': reason}]
         super().__init__(reason)
 
 
@@ -101,10 +102,6 @@ def _interrupted_answer(root, group_dir, request, plan, lectures, continuity, ma
                 if response is not None:
                     return response
     return None
-
-
-class WritingAlreadySpent(WorkflowError):
-    """The writing already ran and left no usable answer: only a new generation can help."""
 
 
 def _nothing_was_written(group_dir, phase):
@@ -1040,6 +1037,12 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
                                   "reason":"No substantive owner explanation; headings/recaps do not establish coverage"}
                                  for key in sorted(required-primary)])
             degrade(error, 'slides_not_explained', f'Slide senza una spiegazione collegata negli appunti ({len(error.defects)}): {page_list(error.defects)}.')
+        ignored = [{**item, 'source_file': local_evidence[item['occurrences'][lecture]]['source_file']} for key, item in plan['inventory'].items()
+                   if plan['ownership'][key]['owner'] == lecture and plan['ownership'][key].get('reason') == UNASSIGNED_PAGE]
+        if ignored:
+            degrade(WorkflowError(UNASSIGNED_PAGE), 'slides_not_mentioned',
+                    f'Il modello non ha detto nulla di queste slide ({len(ignored)}): {page_list(ignored)}. '
+                    'Se sono state spiegate a lezione, mancano negli appunti.')
         for canonical in required:
             choice = plan["ownership"][canonical]
             if choice["owner"] != lecture or choice["status"] != "supplement":
@@ -1347,7 +1350,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             and any(_read(guard).get(key) is True for key in ('paused_quota', 'paused_auth')))
                         if (guard.exists() or started_path.exists()) and not (resumable_parts or explicit_external_resume
                                                                               or _nothing_was_written(group_dir, phase)):
-                            raise WritingAlreadySpent('This paid writing phase was already started without a reusable successful response. Saved attempts preserved; no automatic whole-lesson restart.')
+                            raise NewGenerationNeeded('This paid writing phase was already started without a reusable successful response. Saved attempts preserved; no automatic whole-lesson restart.')
                         started_record = {'phase': phase, 'lessons': lectures,
                             'started_at_epoch': time.time(), 'requested': asdict(runtime['requested'])}
                         _save(started_path, started_record); _save(guard, started_record)
@@ -1396,9 +1399,10 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                                 from .codex_notes import project
                             else:
                                 from .simple_notes import project
-                            proof=(json.loads(Path(response.attempt_path).read_text()).get('envelope') or {}) if response.attempt_path else {}
+                            record=json.loads(Path(response.attempt_path).read_text()) if response.attempt_path else {}
+                            proof=record.get('envelope') or {}
                             response=replace(response,notes=tidy(response.notes,{l:list(maps[l].values()) for l in lectures},
-                                interrupted=proof.get('transport')=='agy_joint_v1' and proof.get('status')!='SUCCESS'))
+                                interrupted=bool(record.get('error')) or (proof.get('transport') in {'agy_joint_v1','codex_joint_v1'} and proof.get('status','SUCCESS')!='SUCCESS')))
                             from .lesson_organization import settle_pages
                             response=settle_pages(response,runtime,lectures,maps)
                             response=replace(response,notes=project(active,response.notes,access=proof.get('source_access',[]) if active.requested.provider=='agy' or proof.get('transport')=='codex_joint_v1' else None,preview_sheets=proof.get('preview_sheets',[])))
