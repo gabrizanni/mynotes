@@ -741,7 +741,7 @@ class Worker:
     def persist_runtime(self, now: datetime, *, stopped: bool = False) -> None:
         self.next_status = now + timedelta(seconds=STATUS_SECONDS)
         events = self._events()
-        atomic_json_write(self.state_directory / "runtime.json", {
+        status = {
             "schemaVersion": 1, "pid": 0 if stopped else os.getpid(), "updatedAt": iso(now),
             "recording": self.current is not None, "exporting": bool(self.exports),
             "microphonePermission": self.permission, "title": self.title, "detail": self.detail,
@@ -751,7 +751,11 @@ class Worker:
             "capabilities": list(CAPABILITIES),
             "scheduleIssues": [f"{item['title']}: {self.blocked[item['id']]}" for item in events if item["id"] in self.blocked],
             "blockedEvents": dict(self.blocked),
-        })
+        }
+        try:
+            atomic_json_write(self.state_directory / "runtime.json", status)
+        except OSError as error:  # Only what is shown: never a reason to stop a recording.
+            _log("Status not written", error=error)
 
     # -- leases
 

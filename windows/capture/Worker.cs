@@ -764,16 +764,24 @@ internal sealed class Worker : IDisposable
     private void PersistRuntime(DateTimeOffset now, bool stopped = false)
     {
         nextStatus = now.AddSeconds(4);
-        CaptureJson.Write(Path.Combine(stateDirectory, "runtime.json"), new
+        try
         {
-            SchemaVersion = 1, Pid = stopped ? 0 : Environment.ProcessId, UpdatedAt = now,
-            Recording = current is not null, Exporting = exports.Count != 0,
-            MicrophonePermission = permission, Title = title, Detail = detail,
-            CurrentSession = current, WaitingSession = stopped || current is not null ? null : Waiting(now), Sessions = sessions.Values.OrderByDescending(s => s.ActualStart).ToArray(),
-            Capabilities = new[] { "standalone-recordings-v1", "calendar-recordings-v1" },
-            ScheduleIssues = schedule.Events.Where(item => blocked.ContainsKey(item.Id))
-                .Select(item => $"{item.Title}: {blocked[item.Id]}").ToArray(), BlockedEvents = blocked
-        });
+            CaptureJson.Write(Path.Combine(stateDirectory, "runtime.json"), new
+            {
+                SchemaVersion = 1, Pid = stopped ? 0 : Environment.ProcessId, UpdatedAt = now,
+                Recording = current is not null, Exporting = exports.Count != 0,
+                MicrophonePermission = permission, Title = title, Detail = detail,
+                CurrentSession = current, WaitingSession = stopped || current is not null ? null : Waiting(now), Sessions = sessions.Values.OrderByDescending(s => s.ActualStart).ToArray(),
+                Capabilities = new[] { "standalone-recordings-v1", "calendar-recordings-v1" },
+                ScheduleIssues = schedule.Events.Where(item => blocked.ContainsKey(item.Id))
+                    .Select(item => $"{item.Title}: {blocked[item.Id]}").ToArray(), BlockedEvents = blocked
+            });
+        }
+        catch (Exception error) when (ResourceError(error))
+        {
+            // Only what is shown: never a reason to stop a recording.
+            Log("Status not written. " + error.Message);
+        }
     }
 
     private void Announce(string message, string details)

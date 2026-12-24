@@ -437,6 +437,26 @@ def test_resume_from_suspend_interrupts_the_recording(store):
     worker.shutdown()
 
 
+def test_a_status_that_cannot_be_written_does_not_stop_the_recording(store, monkeypatch):
+    """A disk full for a moment: the app sees an old status, and the lesson goes on."""
+    clock = Clock()
+    worker = make_worker(store, clock)
+    capture.request(store, "start", {"event": standalone_event(clock.now)}, wait_seconds=0)
+    worker.tick()
+    write = capture_linux.atomic_json_write
+
+    def full(path, *_):
+        raise OSError(28, "No space left on device", str(path))
+    monkeypatch.setattr(capture_linux, "atomic_json_write", full)
+    clock.advance(seconds=5)
+    worker.tick()
+    monkeypatch.setattr(capture_linux, "atomic_json_write", write)
+    clock.advance(seconds=5)
+    worker.tick()
+    assert worker.current is not None and dashboard(store)["runtime"]["recording"]
+    worker.shutdown()
+
+
 def test_invalid_requests_are_rejected_and_disable_ends_the_loop(store):
     clock = Clock()
     worker = make_worker(store, clock)
