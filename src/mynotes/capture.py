@@ -146,6 +146,14 @@ class CaptureStore:
         config["pythonExecutable"] = str(stable_python(Path(sys.executable)))  # The recorder goes on with the new version after an update.
         self.save(self.config_path, config)
 
+    def prepare(self) -> None:
+        """The two files a recorder reads: who has no calendar tries the microphone and records too."""
+        with self.lock():
+            if not self.config_path.exists():
+                self.save_config(self.config())
+            if not self.schedule_path.exists():
+                self.save_schedule(self.source_events(), self.config())
+
     def effective(self, events: list[dict], changes: dict, config: dict) -> list[dict]:
         """Calendar events with their lesson's course and number, then the local changes: what recorder and pages show."""
         from .capture_associations import project_events
@@ -848,8 +856,7 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
             active_path.unlink(missing_ok=True)
             return {"status": "DISABLED"}
         app = app_path()
-        if not store.config_path.exists() or not store.schedule_path.exists():
-            raise CaptureError("Prima collega un calendario oppure aggiungi una lezione, poi attiva la registrazione automatica.")
+        store.prepare()
         log_dir = runtime_home() / "logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         for name in ("capture.out.log", "capture.err.log"):

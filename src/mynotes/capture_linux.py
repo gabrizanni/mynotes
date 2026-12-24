@@ -1301,8 +1301,8 @@ def set_enabled(store: CaptureStore, enabled: bool, *,
         owner = installed_option("--workspace")
         require_own_recorder(store, owner)
         installed = is_workspace_of(store, owner)
-        if enabled and (not store.config_path.exists() or not store.schedule_path.exists()):
-            raise CaptureError("Configure Capture and import or synchronize a calendar first")
+        if enabled:
+            store.prepare()
         state = capture_status(store)
         # Computed first: a running service whose unit differs (another
         # version, other recorder settings) is rewritten and restarted below.

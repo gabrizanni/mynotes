@@ -115,8 +115,8 @@ def set_enabled(store: CaptureStore, enabled: bool) -> dict:
             require_own_recorder(store, active["workspace"])
             if not is_workspace_of(store, active["workspace"]):
                 active = {}  # Moved or deleted since: the installed task still names the old folder.
-        if enabled and (not store.config_path.exists() or not store.schedule_path.exists()):
-            raise CaptureError("Prima collega un calendario oppure aggiungi una lezione, poi attiva la registrazione automatica.")
+        if enabled:
+            store.prepare()
 
         sid = _user_sid()
         name = task_name(sid)
