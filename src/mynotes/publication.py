@@ -29,6 +29,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Inches, Pt, RGBColor
+from lxml import etree
 
 from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
@@ -389,10 +390,23 @@ def _marker(document: Document, value: str, *, page_break_before: bool = False) 
     paragraph.paragraph_format.page_break_before = page_break_before
 
 
+_plain = etree.XPath("string()", smart_strings=False)
+
+
+def _marker_text(plain: str, item: Any) -> str:
+    """The text of a paragraph that may hold a marker, and nothing for one without the letters of its first word.
+
+    python-docx puts the text of a paragraph together again at every step of `itertext`: too slow for each one of a course Word.
+    """
+    return "".join(item.itertext()) if all(letter in plain for letter in "YMNOTES") else ""
+
+
 def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     children = list(document._body._element)
-    starts = [index for index, item in enumerate(children) if f"MYNOTES START {lecture_id}" in "".join(item.itertext())]
-    ends = [index for index, item in enumerate(children) if f"MYNOTES END {lecture_id}" in "".join(item.itertext())]
+    plain = [_plain(item) for item in children]
+    marked = [(index, _marker_text(text, children[index])) for index, text in enumerate(plain)]
+    starts = [index for index, text in marked if f"MYNOTES START {lecture_id}" in text]
+    ends = [index for index, text in marked if f"MYNOTES END {lecture_id}" in text]
     # Older note tools used hidden, fully scoped START/END metadata. Accept
     # only the exact paired grammar; a visible quote or a course title is not
     # a writable lesson boundary. Never infer sections from headings alone.
@@ -400,7 +414,7 @@ def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     code = lecture_id.rsplit('-L', 1)[0]
     pattern = re.compile(r'\[([A-Z][A-Z0-9-]*)-(START|END) course=([A-Z0-9]+) lecture=([A-Z0-9]+-L\d+) revision=([^ ]+) created=([^\]]+)\]')
     for index, item in enumerate(children):
-        if item.tag != qn('w:p'):
+        if item.tag != qn('w:p') or '[' not in plain[index]:
             continue
         text = ''.join(item.xpath('.//w:t/text()'))
         match = pattern.fullmatch(text)
@@ -862,7 +876,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
             elif kind in {"paragraph", "recap"}:
                 if kind == "recap":
                     _heading(document, _recap_heading(italian, recap_language), 3)
-                first_paragraph = len(document.paragraphs)
+                first_paragraph = len(document._body._element.p_lst)
                 _append_text(document, block["text"], key_terms)
                 if kind == "recap":
                     recap_paragraphs = document.paragraphs[first_paragraph:]
@@ -900,7 +914,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 _append_visual(document, visuals[identifier], {**decisions[identifier],
                     'reason': block.get('text') or _slide_title(pack, identifier)}, italian=italian)
         for original_block in blocks:
-            first_rendered_paragraph=len(document.paragraphs)
+            first_rendered_paragraph=len(document._body._element.p_lst)
             rendered_before = len(document._body._element)
             block = deepcopy(original_block)
             for field in ('text', 'question', 'answer'):
@@ -1262,13 +1276,14 @@ def _replace_or_append(document: Document, notes: dict[str, Any], pack: dict[str
     if boundary is None:
         code, number = lecture_id.rsplit('-L', 1)
         for index, item in enumerate(before):
-            match = re.search(r'MYNOTES START ' + re.escape(code) + r'-L(\d+)', ''.join(item.itertext()))
+            match = re.search(r'MYNOTES START ' + re.escape(code) + r'-L(\d+)', _marker_text(_plain(item), item))
             if match and int(match[1]) > int(number):
                 insertion = index; break
     preceding = before[:insertion]
     page_break_before = any(item.tag != qn("w:sectPr") and "".join(item.itertext()).strip() for item in preceding)
     _append_block(document, notes, pack, page_break_before=page_break_before, language=language, recap_language=recap_language)
-    added = [item for item in list(body) if item not in before and item.tag != qn("w:sectPr")]
+    old = set(before)
+    added = [item for item in list(body) if item not in old and item.tag != qn("w:sectPr")]
     for item in added:
         body.remove(item)
     if boundary is not None:
