@@ -47,6 +47,13 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
 
   const lost = notes.word.missing ? (notes.word.restorable ? t.courses.notes.wordRestorable : t.courses.notes.wordMissing) : null;
 
+  // Notes that are ready can be written again from here: the sheet says what it costs, and asks.
+  const writeAgain = transcriptReady && (
+    <Button variant="ghost" fullWidth onClick={onGenerate}>
+      {r.generateAgain}
+    </Button>
+  );
+
   let notesBody: string;
   let action: ReactNode = null;
   if (view.view === "running") {
@@ -65,7 +72,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         {r.seeDetails}
       </Button>
     );
-    if (kind === "completed" || kind === "warnings" || kind === "unchanged") {
+    if (kind === "completed" || kind === "warnings" || kind === "unchanged" || kind === "incomplete") {
       notesBody = lost ?? r.notesReady;
       action = (
         <>
@@ -75,6 +82,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
             </Button>
           )}
           {details}
+          {writeAgain}
         </>
       );
     } else if (blocked && kind !== "awaitingApproval") {
@@ -83,7 +91,8 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
       const numbers = jobLessonNumbers(view.job);
       const words = outcomeWords(t, lang, view.outcome, { assistant, lessons: t.lesson.lessonsLabel(numbers), count: numbers.length });
       notesBody = kind === "partial" && words.detail ? words.detail : words.headline;
-      action = (
+      // Without a transcript the page itself has what to do: transcribing, or adding a file.
+      action = kind === "needsTranscript" ? null : (
         <Button variant={blocked ? "soft" : "primary"} fullWidth icon={kind === "awaitingApproval" ? FileSearch : undefined} onClick={() => onShowJob(view.job)}>
           {kind === "awaitingApproval" ? r.reviewNotes : r.seeDetails}
         </Button>
@@ -108,15 +117,12 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         <Button variant={onlyNotes ? "primary" : "soft"} fullWidth onClick={onOpenWord}>
           {r.openInWord}
         </Button>
-        {attempt ? (
+        {attempt && (
           <Button variant="ghost" fullWidth onClick={() => onShowJob(attempt)}>
             {r.seeDetails}
           </Button>
-        ) : transcriptReady && (
-          <Button variant="ghost" fullWidth onClick={onGenerate}>
-            {r.generateAgain}
-          </Button>
         )}
+        {writeAgain}
       </>
     );
   } else if (transcriptReady) {

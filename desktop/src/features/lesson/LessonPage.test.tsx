@@ -483,6 +483,42 @@ describe("notes the course Word already has", () => {
   });
 });
 
+describe("what a run that ended leaves on the page", () => {
+  const ended = (data: Record<string, unknown>, lessons = "7") => ({
+    "job.list": { jobs: [{ id: "j1", method: "notes.run", params: { course: "STAT", lessons }, state: "FAILED", startedAt: Date.parse("2026-11-26T09:20:00Z") / 1000, finishedAt: Date.parse("2026-11-26T09:25:00Z") / 1000, exitCode: 3, result: { exitCode: 3, data } }] },
+  });
+  const openAfter = (data: Record<string, unknown>, edit: (library: LibraryEdit) => void = () => {}, lessons?: string) =>
+    openLesson("STAT-L07", "generate", undefined, { fixtures: { ...libraryWith("generate", edit), ...ended(data, lessons) } });
+  const states = () => within(screen.getByRole("list", { name: "Lesson status" })).getAllByRole("listitem").map((item) => item.textContent);
+  const inWord = { in_course_word: true, notes_updated_at: "2026-11-26T09:10:12Z", course_word: "/srv/Words/Statistics.docx" };
+  const missing = { status: "NEEDS_TRANSCRIPT", lessons_needing_preparation: [{ lecture_id: "STAT-L07", code: "MISSING_TRANSCRIPT", reason: "…" }] };
+
+  it("is one state with the thing to do: a transcript that came since can be written", async () => {
+    await openAfter(missing);
+    expect(states()).toContain("Transcribed");
+    expect(document.body.textContent).not.toMatch(/needs? a transcript|Transcript missing|Unknown/i);
+    expect(screen.getByRole("button", { name: "Generate notes" })).toBeTruthy();
+  });
+
+  it.each([
+    ["a missing transcript", missing],
+    ["a failure", { status: "FAILED", error: "…" }],
+    ["a status this app has never seen", { status: "SOMETHING_NEW" }],
+  ])("keeps saying that the notes are in the Word after %s", async (_name, data) => {
+    const { user } = await openAfter(data, ({ lesson }) => Object.assign(lesson("STAT", 7), inWord));
+    expect(states()).toContain("Notes ready");
+    expect(document.body.textContent).not.toMatch(/Unknown/i);
+    expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Write from scratch…" }));
+    expect(await screen.findByRole("dialog", { name: /Lesson 7/ })).toBeTruthy();
+  });
+
+  it("offers the notes of a lesson the answer never got to", async () => {
+    await openAfter({ status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], unwritten: { "STAT-L07": "…" }, warnings: [{ code: "lesson_not_written", lecture_id: "STAT-L07", reason: "…" }] }, () => {}, "6,7");
+    expect(screen.getByRole("button", { name: "Generate notes" })).toBeTruthy();
+  });
+});
+
 describe("a lesson written from a text file", () => {
   const open = (change: Partial<LibraryLesson> = {}) => openEdited("STAT-L12", ({ lessons }) => lessons.push(writtenFromText("STAT", 12, change)));
 
