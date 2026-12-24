@@ -22,6 +22,7 @@ LABELS = {
 # A recap can be asked for in Italian or English, whatever the notes are in: its title then says so.
 RECAP_IN = {'it': 'Riepilogo in italiano', 'en': 'Recap in English'}
 NAMES = {'it': 'it', 'fr': 'fr', 'es': 'es', 'sp': 'es', 'de': 'de', 'ge': 'de', 'te': 'de'}  # `fr`, `fr-CH`, `French`, `francese`…
+CALLED = {'en': 'English', 'it': 'Italian', 'fr': 'French', 'es': 'Spanish', 'de': 'German', 'pt': 'Portuguese', 'nl': 'Dutch'}
 SPELLING = {'en': 'en-US', 'it': 'it-IT', 'fr': 'fr-FR', 'es': 'es-ES', 'de': 'de-DE'}  # What Word checks the spelling in.
 OTHERS = ('en', 'fr', 'es', 'de')
 # `{}` is a name or a number, which stays as it is.
@@ -210,6 +211,11 @@ PARTS = (
 )
 BETWEEN = ('”, “', ' », « ', '», «', '“, „')
 HALF = ('These notes are incomplete: ', 'Ces notes sont incomplètes : ', 'Estos apuntes están incompletos: ', 'Diese Notizen sind unvollständig: ')
+
+
+def named(language: str) -> str:
+    """A language as a writer reads it: `it` alone was the English word, in "write any other question in it"."""
+    return CALLED.get(str(language or 'en').strip().casefold(), str(language or 'English').strip())
 
 
 def language_of(name: str) -> str:

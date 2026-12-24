@@ -49,7 +49,7 @@ def answer(prompt, mode):
     if mode == 'half of the slides':
         slides, left = slides[:len(slides) // 2], slides[len(slides) // 2:]
     lessons = settings['lessons']
-    words = settings.get('style', {}).get('lesson_instructions', '')
+    words = settings.get('this_lesson', '')
     value = {'lessons': [lesson(lecture, [turns[min(n, len(turns) - 1)]], slides if n == 0 else [], words=words + ' ' if words else '',
                                 times=400 if mode == 'huge' else 1) for n, lecture in enumerate(lessons)], 'slides_not_explained': left}
     if mode in {'one topic', 'one topic of the first'}:  # Every topic listed, one written, and it ends as if it had finished.
