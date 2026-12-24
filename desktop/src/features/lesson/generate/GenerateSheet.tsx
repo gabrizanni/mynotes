@@ -8,7 +8,7 @@ import { useI18n } from "../../../i18n";
 import { refusalOf, type Job, type MethodParams } from "../../../rpc";
 import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
-import { courseWord, publishedNotes } from "../../../rpc/lessons";
+import { backendDate, courseWord, publishedNotes } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useAppStore, useRpc } from "../../../state";
 import { useWhy } from "../../useWhy";
 import type { StageTiming } from "../../../state/slices/jobs";
@@ -51,6 +51,7 @@ import {
   stageTimeline,
   warningsOf,
   knowBefore,
+  putBackParams,
   lessonsOf,
   writtenBy,
   type GenerateOptions,
@@ -503,8 +504,12 @@ interface OutcomeArgs {
 }
 
 /** These lessons are what the last update of the course added, so undoing it takes back just them. */
-function canUndo(summary: ReturnType<typeof notesSummary>, numbers: readonly number[]): boolean {
-  return summary.canUndo && numbers.length === summary.lastUpdate.length && numbers.every((number) => summary.lastUpdate.includes(number));
+function canUndo(summary: ReturnType<typeof notesSummary>, numbers: readonly number[], job: Job | null): boolean {
+  const { updatedAt, lastUpdate } = summary;
+  if (!summary.canUndo || lastUpdate.length === 0 || !lastUpdate.every((number) => numbers.includes(number))) return false;
+  // Several lessons are as many updates, and the last one is of this run if it was made while it ran.
+  const [from, to] = [backendDate(job?.startedAt), backendDate(job?.finishedAt)];
+  return lastUpdate.length === numbers.length || Boolean(job?.chain && updatedAt && from && to && updatedAt >= from && updatedAt <= to);
 }
 
 const toneIcon: Record<Outcome["tone"], LucideIcon> = { success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
@@ -588,7 +593,12 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         setListOpen((value) => !value);
         return;
       case "resume": {
-        const params = job && resumeParams(job);
+        const params = job && (outcome.takenOut ? putBackParams(job, outcome.takenOut, jobs) : resumeParams(job));
+        // Without the saved work by name only the plan can say that it is free.
+        if (params && outcome.takenOut && !params.resume) {
+          onAsk({ kind: "resume", params, requests: 0 });
+          return;
+        }
         // Resuming after a lesson that came out short keeps it, and writes the others.
         if (params && outcome.kind === "partOnly") onAsk({ kind: "keep", params, kept: outcome.place?.at, requests: numbers.length - 1 });
         else if (params && mayCost(outcome)) onAsk({ kind: "resume", params, requests: outcome.place?.requests });
@@ -690,10 +700,10 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     const params = job && rewriteParams(job, jobs);
     if (params) onAsk({ kind: "rewrite", params: { ...params, lessons: numbersOf([lectureId]).join(",") } });
   };
-  const words = outcomeWords(t, lang, outcome, { assistant, lessons, count, points: warnings.length, separate: separate.length > 0, leftOut: kept.length > 0 ? { lessons: t.lesson.lessonsLabel(kept), count: kept.length } : null });
+  const words = outcomeWords(t, lang, outcome, { assistant, lessons: outcome.takenOut ? t.lesson.lessonsLabel(numbersOf(outcome.takenOut)) : lessons, count: outcome.takenOut?.length ?? count, points: warnings.length, separate: separate.length > 0, leftOut: kept.length > 0 ? { lessons: t.lesson.lessonsLabel(kept), count: kept.length } : null });
   const place = placeWords(t, outcome, job ? numbersOf(lessonsOf(job)) : [], (number) => (library?.lessons ?? []).some((lesson) => lesson.course === courseCode && lesson.number === number && publishedNotes(lesson)?.inWord));
   // Only the last update of the course can be undone: offered here, it must be the one on screen.
-  const undoable = outcome.others.includes("undo") && canUndo(notesSummary(courseCode, { library, config, backups: [], jobs }), numbers);
+  const undoable = outcome.others.includes("undo") && canUndo(notesSummary(courseCode, { library, config, backups: [], jobs }), numbers, job);
 
   const label: Record<OutcomeAction, string> = {
     openWord: o.openInWord,

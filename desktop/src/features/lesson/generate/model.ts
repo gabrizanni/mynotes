@@ -98,6 +98,8 @@ export interface Outcome {
   retryAt?: string;
   /** For a run of several lessons that stopped at one of them. */
   place?: Place;
+  /** For `undone`: the lessons that are out of the Word. An undo takes back one update, so one lesson of several. */
+  takenOut?: string[];
 }
 
 /** Where a run of several lessons stopped. */
@@ -442,6 +444,17 @@ export function resumeParams(job: Job): MethodParams<"notes.run"> | null {
   return batch ? { course, lessons, resume: batch } : { ...choicesOf(job), course, lessons };
 }
 
+/**
+ * The notes of an undone update, back in the Word. A run of several lessons has saved work for each,
+ * and the engine finds it when they are asked for with the same choices; the plan says that it is free.
+ */
+export function putBackParams(job: Job, takenOut: readonly string[], jobs: readonly Job[]): MethodParams<"notes.run"> | null {
+  const course = courseOf(job);
+  const lessons = numbersIn(takenOut);
+  if (!job.chain || !course || !lessons) return resumeParams(job);
+  return { ...firstChoices(job, jobs), course, lessons };
+}
+
 /** Resuming names only the saved work: what the student chose is in the run that first asked for it. */
 function firstChoices(job: Job, jobs: readonly Job[]): Partial<MethodParams<"notes.run">> | undefined {
   const seen = new Set<string>();
@@ -489,7 +502,9 @@ export function flowView(job: Job | null | undefined, library: Library | null = 
     if (missing.length === 0 || !outcome.short) return added(warningsOf(runAnswer(job)).length > 0 ? "COMPLETED_WITH_WARNINGS" : "COMPLETED");
     return { ...outcome, short: { ...outcome.short, missing } };
   };
-  const outcome = every((lesson) => wasTakenOut(job, lesson, now)) ? UNDONE : back ? { ...added("COMPLETED"), others: [] } : told?.short ? stillShort(told) : told;
+  const takenOut = lessons.filter((lesson) => wasTakenOut(job, lesson, now)).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []);
+  const undone: Outcome = { ...UNDONE, others: takenOut.length < lessons.length ? ["openWord"] : [], takenOut };
+  const outcome = takenOut.length > 0 ? undone : back ? { ...added("COMPLETED"), others: [] } : told?.short ? stillShort(told) : told;
   return outcome ? { view: "outcome", job, outcome } : { view: "running", job };
 }
 

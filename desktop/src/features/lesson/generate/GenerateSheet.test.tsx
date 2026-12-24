@@ -158,6 +158,39 @@ describe("undoing the update", () => {
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
   });
 
+  describe("of several lessons, each its own update", () => {
+    const three = { ...asked, lessons: "6,7,8" };
+    const record = { ...doneJob("6,7,8"), startedAt: Date.parse("2026-11-26T09:10:00Z") / 1000, finishedAt: Date.parse("2026-11-26T09:35:00Z") / 1000, lastProgress: { stage: "COMPLETED", batch_id: "b8", lecture_id: "STAT-L08", position: 3, total: 3 } };
+    const at = (number: number) => ({ notes_updated_at: `2026-11-26T09:${number === 6 ? "15" : number === 7 ? "24" : "34"}:00Z` });
+    const written = (missing: readonly number[]) => ({ lessons }: LibraryEdit) => lessons.splice(0, lessons.length, ...[6, 7, 8].map((number) => writtenFromText("STAT", number, missing.includes(number) ? { in_course_word: false, notes_updated_at: null } : at(number))));
+
+    it("takes back the last one, and names it", async () => {
+      const { user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([]) });
+      expect(await screen.findByText(/^Lessons 6–8 are in your course notes\./)).toBeTruthy();
+      await user.click(await button("Undo this update…"));
+      expect(within(await question()).getByText(/before the last update \(Lesson 8\)/)).toBeTruthy();
+    });
+
+    it("says which lesson is out of the Word, and puts back that one after the plan has said the cost", async () => {
+      const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([8]), answers: { "notes.plan": planOf({ requests: 0 }) } });
+      expect(await screen.findByText("The last update was undone: Lesson 8 is no longer in your course notes.")).toBeTruthy();
+      expect(screen.queryByText(/are in your course notes/)).toBeNull();
+      expect(await button("Open in Word")).toBeTruthy();
+      await user.click(await button("Put back in the Word"));
+      const dialog = within(await question());
+      expect(dialog.getByText(/Resuming uses no requests/)).toBeTruthy();
+      await user.click(await dialog.findByRole("button", { name: "Resume" }));
+      // As it was asked: other choices would be another writing.
+      await waitFor(() => expect(started(run)).toEqual([{ ...three, lessons: "8" }]));
+    });
+
+    it("is not offered when the last update is of a later run", async () => {
+      await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: (library) => { written([])(library); Object.assign(library.lesson("STAT", 7), { notes_updated_at: "2026-11-26T09:40:00Z" }); } });
+      expect(await button("Open in Word")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Undo this update…" })).toBeNull();
+    });
+  });
+
   it("is offered only for the last update of the course", async () => {
     await openSheet({
       jobs: [doneJob()],
