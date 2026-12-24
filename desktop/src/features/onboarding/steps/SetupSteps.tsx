@@ -1,4 +1,4 @@
-import { AudioLines, CircleCheck, FileText, Image, LoaderCircle, Mic, NotebookPen, Presentation, Settings, ShieldCheck } from "lucide-react";
+import { AudioLines, CircleCheck, FileText, LoaderCircle, Mic, NotebookPen, Presentation, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Banner, Card, ChoiceCards, Icon, Segmented, StatusChip } from "../../../components";
@@ -236,7 +236,7 @@ export function SignInStep() {
   return (
     <StepLayout
       title={s.title(providerName)}
-      lede={phase === "installing" ? s.ledeInstalling : provider === "agy" ? s.ledeByHand : s.lede}
+      lede={phase === "installing" ? s.ledeInstalling : phase === "ready" ? s.ledeReady : provider === "agy" ? s.ledeByHand : s.lede}
       primary={primary}
       secondary={phase === "ready" || phase === "installing" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
     >
@@ -282,7 +282,7 @@ export function PrivacyStep() {
   const p = t.onboarding.privacy;
   const company = t.onboarding.assistant.providers[provider ?? "claude"].company;
   const localIcons = [Mic, AudioLines, NotebookPen, Settings];
-  const sentIcons = [FileText, Presentation, Image];
+  const sentIcons = [FileText, Presentation, NotebookPen, UserRound];
   return (
     <StepLayout title={t.onboarding.steps.privacy} lede={p.lede} width="wide" primary={{ label: p.accept, onSelect: () => complete("privacy") }}>
       <div className={styles.columns}>

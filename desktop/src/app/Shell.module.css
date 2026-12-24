@@ -38,8 +38,9 @@
   padding-top: var(--space-6);
 }
 
+/* The page takes the focus when it changes, so the keyboard goes on from there. It is not a control: no ring around it. */
 .main:focus-visible {
-  outline-offset: -2px;
+  outline: none;
 }
 
 .dock {

@@ -119,7 +119,8 @@ export const onboarding = {
 
   signIn: {
     title: (provider: string) => `Sign in to ${provider}`,
-    lede: "Your browser opens next. Come back when you're done.",
+    lede: "Choose Sign in: your browser opens. Come back when you're done.",
+    ledeReady: "All set: MyNotes can write your notes.",
     ledeByHand: "This sign-in happens in a terminal, just once.",
     ledeInstalling: "MyNotes is still installing: you can go on in the meantime.",
     installing: "As soon as it is done, MyNotes checks whether you are already signed in.",
@@ -146,11 +147,11 @@ export const onboarding = {
     lede: "Your recordings never leave this computer.",
     local: {
       title: "On this computer",
-      items: ["Recordings", "Transcription", "Your notebook", "Settings"],
+      items: ["Recordings", "The transcribing", "Your files and Word documents", "Settings"],
     },
     sent: {
       title: (provider: string) => `Sent to ${provider} when you generate notes`,
-      items: ["Transcript", "Selected slides", "Relevant images"],
+      items: ["The text of the lesson", "Its slides and the images that help", "Your notes and those of earlier lessons", "What you wrote about yourself and the course"],
     },
     terms: (company: string) => `${company}'s terms and possible usage costs apply.`,
     noAccount: "MyNotes has no account and never sees your password.",

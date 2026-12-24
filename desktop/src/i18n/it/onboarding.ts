@@ -121,7 +121,8 @@ export const onboarding: Messages["onboarding"] = {
 
   signIn: {
     title: (provider: string) => `Accedi ${to(provider)}`,
-    lede: "Ora si apre il browser. Torna qui quando hai finito.",
+    lede: "Premi «Accedi»: si apre il browser. Torna qui quando hai finito.",
+    ledeReady: "Tutto a posto: MyNotes può scrivere i tuoi appunti.",
     ledeByHand: "Questo accesso si fa dal terminale, una volta sola.",
     ledeInstalling: "MyNotes si sta ancora installando: intanto puoi andare avanti.",
     installing: "Appena ha finito controllo se hai già fatto l'accesso.",
@@ -148,11 +149,11 @@ export const onboarding: Messages["onboarding"] = {
     lede: "Le tue registrazioni non lasciano mai questo computer.",
     local: {
       title: "Su questo computer",
-      items: ["Registrazioni", "Trascrizione", "Il tuo quaderno", "Impostazioni"],
+      items: ["Registrazioni", "Il lavoro di trascrizione", "I tuoi file e i Word", "Impostazioni"],
     },
     sent: {
       title: (provider: string) => `Inviato ${to(provider)} quando generi gli appunti`,
-      items: ["Trascrizione", "Slide selezionate", "Immagini pertinenti"],
+      items: ["Il testo della lezione", "Le slide della lezione e le immagini utili", "I tuoi appunti e quelli delle lezioni prima", "Cosa hai scritto su di te e sul corso"],
     },
     terms: (company: string) => `Valgono i termini di ${company} ed eventuali costi d'uso.`,
     noAccount: "MyNotes non ha account e non vede mai la tua password.",

@@ -281,6 +281,11 @@ export function ReadyStep() {
           {notes === "running" ? (transcribing ? r.notesTranscribing : r.notesRunning) : notes === "done" ? r.notesReady : r.notesStopped}
         </p>
       )}
+      {left.includes("sign-in") && (
+        <Banner tone="info" action={{ label: t.onboarding.signIn.action, onSelect: () => goTo("sign-in") }}>
+          {r.signInLeft(providerName)}
+        </Banner>
+      )}
       <section aria-labelledby="ready-summary">
         <h2 id="ready-summary" className="visually-hidden">
           {r.summary}
@@ -308,11 +313,6 @@ export function ReadyStep() {
           ))}
         </List>
       </section>
-      {left.includes("sign-in") && (
-        <Banner tone="info" action={{ label: t.onboarding.signIn.action, onSelect: () => goTo("sign-in") }}>
-          {r.signInLeft(providerName)}
-        </Banner>
-      )}
       {inToday.length > 0 && <p className={styles.note}>{r.laterToday(inToday.map(itemName).join(", "))}</p>}
       {elsewhere.length > 0 && <p className={styles.note}>{r.laterElsewhere(elsewhere.map(itemName).join(", "))}</p>}
     </StepLayout>
