@@ -30,6 +30,13 @@ def test_dashboard_does_not_configure_enable_sync_or_expose_link(store, monkeypa
     assert store.config_path.read_bytes()==before
 
 
+@pytest.mark.parametrize('source,paused,waits',[('calendar',False,True),('calendar',True,False),('manual',True,True)])
+def test_a_paused_recorder_waits_only_for_what_was_started_by_hand(store,source,paused,waits):
+    config=store.config();config['paused']=paused;store.save_config(config)
+    atomic_json_write(store.directory/'runtime.json',{'recording':False,'waitingSession':{'id':'one','event':{'id':'lesson','sourceID':source}}})
+    assert bool(dashboard.dashboard(store)['runtime'].get('waitingSession')) is waits
+
+
 def test_special_lesson_survives_static_reimport_and_course_defaults(store):
     added=dashboard.add_lesson(store,future())
     capture.import_schedule(store,[event()])
