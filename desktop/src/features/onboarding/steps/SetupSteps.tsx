@@ -5,7 +5,7 @@ import { Banner, Card, ChoiceCards, Icon, Segmented, StatusChip } from "../../..
 import { useT, type Lang } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { useOnboarding } from "../controller";
-import { AUTO_ADVANCE_MS, LOGIN_POLL_MS, LOGIN_TIMEOUT_MS, PROVIDERS, signInPhase, type Provider } from "../model";
+import { AUTO_ADVANCE_MS, commandReady, LOGIN_POLL_MS, LOGIN_TIMEOUT_MS, PROVIDERS, signInPhase, type Provider } from "../model";
 import styles from "../Onboarding.module.css";
 import { GUIDES } from "../platform";
 import { jobOutcome, untilJobFinished } from "../../../rpc/jobs";
@@ -117,7 +117,9 @@ export function AssistantStep() {
 export function SignInStep() {
   const t = useT();
   const rpc = useRpc();
-  const { provider: chosen, complete, skip, providerName, now } = useOnboarding();
+  const { provider: chosen, complete, skip, providerName, now, setup } = useOnboarding();
+  // The engine does the asking: until it is installed there is nothing to say about the sign-in.
+  const installed = commandReady(setup);
   const s = t.onboarding.signIn;
   const provider: Provider = chosen ?? "claude";
   const [status, setStatus] = useState<string | null>(null);
@@ -141,13 +143,14 @@ export function SignInStep() {
   }, [rpc, provider]);
 
   useEffect(() => {
+    if (!installed) return undefined;
     void check();
     return rpc.on("provider.authChanged", (event) => {
       if (event.provider === provider) setStatus(event.status.status);
     });
-  }, [check, rpc, provider]);
+  }, [check, rpc, provider, installed]);
 
-  const phase = failed ? "error" : unfinished && status === "login_required" ? "timeout" : signInPhase(status, loginAt, now.getTime());
+  const phase = !installed ? "installing" : failed ? "error" : unfinished && status === "login_required" ? "timeout" : signInPhase(status, loginAt, now.getTime());
   if (arrivedReady.current === null && status !== null) arrivedReady.current = status === "ready";
 
   // While the browser sign-in runs, ask again every 3 s (UX-SPEC §2 step 3).
@@ -184,6 +187,9 @@ export function SignInStep() {
   let primary: { label: string; onSelect: () => void; loading?: boolean } = { label: s.action, onSelect: () => void login() };
   let message: { tone: "info" | "warning" | "danger" | "success"; text: string; action?: { label: string; onSelect: () => void } } | null = null;
   switch (phase) {
+    case "installing":
+      primary = { label: s.goOn, onSelect: () => skip("sign-in") };
+      break;
     case "checking":
       primary = { label: s.action, onSelect: () => undefined, loading: true };
       break;
@@ -230,9 +236,9 @@ export function SignInStep() {
   return (
     <StepLayout
       title={s.title(providerName)}
-      lede={provider === "agy" ? s.ledeByHand : s.lede}
+      lede={phase === "installing" ? s.ledeInstalling : provider === "agy" ? s.ledeByHand : s.lede}
       primary={primary}
-      secondary={phase === "ready" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
+      secondary={phase === "ready" || phase === "installing" ? [] : [{ label: s.later, onSelect: () => skip("sign-in") }]}
     >
       <Card padding="lg">
         <div className={styles.stack} aria-live="polite">
@@ -240,10 +246,10 @@ export function SignInStep() {
             <span className="type-heading">{providerName}</span>
             {status !== null && !failed && <StatusChip kind="assistant" status={status} />}
           </div>
-          {phase === "checking" && (
+          {(phase === "checking" || phase === "installing") && (
             <p className={styles.liveLine}>
               <Icon icon={LoaderCircle} size={20} className={styles.spin} />
-              {s.checking}
+              {phase === "installing" ? s.installing : s.checking}
             </p>
           )}
           {phase === "waiting" && status !== "unverified" && (

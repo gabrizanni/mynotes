@@ -261,7 +261,7 @@ export function FirstNotesStep() {
 /** 13 · You're ready: what's done, what's left for later (Today's Finish setup card). */
 export function ReadyStep() {
   const t = useT();
-  const { record, backend, finish } = useOnboarding();
+  const { record, backend, finish, goTo, providerName } = useOnboarding();
   const r = t.onboarding.ready;
   const lectureId = record.firstLecture;
   const firstNotes = useAppState(
@@ -271,7 +271,7 @@ export function ReadyStep() {
   const itemName = (step: StepId) => r.items[step as keyof typeof r.items];
   const left = summary.filter((item) => item.state === "later" && item.step !== "first-notes").map((item) => item.step);
   const inToday = left.filter((step) => TODAY_SETUP.has(step));
-  const elsewhere = left.filter((step) => !TODAY_SETUP.has(step));
+  const elsewhere = left.filter((step) => !TODAY_SETUP.has(step) && step !== "sign-in");
   const notes = firstNotes ? summary.find((item) => item.step === "first-notes")?.state : undefined;
   const transcribing = firstNotes?.stage === "TRANSCRIBING";
   return (
@@ -308,6 +308,11 @@ export function ReadyStep() {
           ))}
         </List>
       </section>
+      {left.includes("sign-in") && (
+        <Banner tone="info" action={{ label: t.onboarding.signIn.action, onSelect: () => goTo("sign-in") }}>
+          {r.signInLeft(providerName)}
+        </Banner>
+      )}
       {inToday.length > 0 && <p className={styles.note}>{r.laterToday(inToday.map(itemName).join(", "))}</p>}
       {elsewhere.length > 0 && <p className={styles.note}>{r.laterElsewhere(elsewhere.map(itemName).join(", "))}</p>}
     </StepLayout>

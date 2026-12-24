@@ -290,6 +290,9 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
     },
 
     "provider.status": (raw): Json => {
+      const setup = setupSnapshot();
+      // As in the real app: before the engine is there, nobody can answer.
+      if (isObject(setup) && setup.state === "running") throw new RpcError("provider.status", RpcCode.CliError, "MyNotes is not installed yet", { code: "NOT_INSTALLED" });
       const current = state.get("provider.status");
       const provider = text(params(raw).provider) ?? "claude";
       const data = isObject(current) && isObject(current.data) ? structuredClone(current.data) : { status: "login_required", version: null };

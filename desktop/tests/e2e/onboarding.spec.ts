@@ -35,10 +35,9 @@ test("first launch walks all 14 steps, drafts answers and saves them once setup 
   await expect(page.getByRole("button", { name: /Setting up/ })).toBeVisible();
 
   await expect(heading(page, "Sign in to Claude Code")).toBeVisible();
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.clock.fastForward(5000);
-  await expect(page.getByText("You're signed in to Claude Code.")).toBeVisible();
-  await page.clock.fastForward(1000);
+  // Nothing can answer about the sign-in yet: the last page takes it up again.
+  await expect(page.getByText(/still installing: you can go on/)).toBeVisible();
+  await page.getByRole("button", { name: "Go on" }).click();
 
   await expect(heading(page, "What stays on this computer")).toBeVisible();
   await page.getByRole("button", { name: "I understand" }).click();
@@ -111,6 +110,14 @@ test("first launch walks all 14 steps, drafts answers and saves them once setup 
   const summary = page.getByRole("region", { name: "Summary" });
   await expect(summary.getByRole("listitem").filter({ hasText: "Course files" })).toContainText("Done");
   await expect(summary.getByRole("listitem").filter({ hasText: "Class schedule" })).toContainText("Finish later");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(heading(page, "Sign in to Claude Code")).toBeVisible();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.clock.fastForward(5000);
+  await expect(page.getByText("You're signed in to Claude Code.")).toBeVisible();
+  await page.clock.fastForward(1000);
+  await expect(heading(page, "You're ready.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Open MyNotes" }).click();
   await expect(heading(page, "Today")).toBeVisible();
 });

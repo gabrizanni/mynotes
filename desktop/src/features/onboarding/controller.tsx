@@ -312,6 +312,18 @@ export function OnboardingProvider({ step, flow = "setup", children }: { step: S
     );
   }, [commandReady, pending, queue.error, rpc, update, actions, provider, t, later, close]);
 
+  // The sign-in passed over while MyNotes was installing: most students have done it already.
+  const unsigned = commandReady && !later && step !== "sign-in" && record.marks["sign-in"] === "skipped" ? provider : null;
+  useEffect(() => {
+    if (!unsigned) return;
+    rpc.call("provider.status", { provider: unsigned }).then(
+      ({ data }) => {
+        if (data.status === "ready") update((current) => markStep(current, "sign-in", "done"));
+      },
+      () => undefined, // The last page still offers it.
+    );
+  }, [unsigned, rpc, update]);
+
   const backend = useMemo(() => backendProgress(config), [config]);
   const configCourses = config?.courses ?? [];
   // By its code alone while the configuration is not read yet, or was read before this window added it.
@@ -348,7 +360,8 @@ export function OnboardingProvider({ step, flow = "setup", children }: { step: S
         close(courseCode);
         return;
       }
-      const next = nextStepId(target, recordRef.current);
+      // Signing in from the last page leads back there, not through everything once more.
+      const next = target === "sign-in" && recordRef.current.marks["first-notes"] ? "ready" : nextStepId(target, recordRef.current);
       if (next) navigateTo(actions, next, flow);
     },
     [actions, update, flow, later, close, courseCode, courseName, t],

@@ -12,7 +12,7 @@ import { OnboardingProvider } from "../controller";
 import { EMPTY_RECORD, markStep, type OnboardingRecord, type StepId } from "../model";
 import { browserStorage, loadRecord, saveRecord } from "../storage";
 import { ReadyStep } from "./RecordingSteps";
-import { AssistantStep } from "./SetupSteps";
+import { AssistantStep, SignInStep } from "./SetupSteps";
 
 const NOW = new Date("2026-11-26T09:42:00Z");
 
@@ -25,24 +25,24 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function open(step: StepId, options: { record?: OnboardingRecord; provider?: string; setup?: string; jobs?: unknown[] }) {
+async function open(step: StepId, options: { record?: OnboardingRecord; provider?: string; setup?: string; jobs?: unknown[]; agent?: string }) {
   if (options.record) saveRecord(browserStorage(), options.record);
   const saved = structuredClone(config) as { data: { providers: Record<string, unknown> } };
   saved.data.providers = { default: options.provider ?? "claude" };
   const { app } = mockApp("default", {
     now: NOW,
-    fixtures: { "config.get": saved, "setup.status": { ...setupStatus, state: options.setup ?? "complete" }, "job.list": { jobs: options.jobs ?? [] } },
+    fixtures: { "config.get": saved, "setup.status": { ...setupStatus, state: options.setup ?? "complete" }, "job.list": { jobs: options.jobs ?? [] }, "provider.status": { exitCode: 0, data: { provider: options.provider ?? "claude", status: options.agent ?? "ready", version: "2.3.1" } } },
   });
   await loadAll(app);
   const call = vi.spyOn(app.rpc, "call");
   render(
     <StoreProvider value={app}>
       <I18nProvider lang="en">
-        <OnboardingProvider step={step}>{step === "assistant" ? <AssistantStep /> : <ReadyStep />}</OnboardingProvider>
+        <OnboardingProvider step={step}>{step === "assistant" ? <AssistantStep /> : step === "sign-in" ? <SignInStep /> : <ReadyStep />}</OnboardingProvider>
       </I18nProvider>
     </StoreProvider>,
   );
-  return { user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }), methods: () => call.mock.calls.map(([method]) => method as string) };
+  return { route: () => app.store.getState().ui.route, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }), methods: () => call.mock.calls.map(([method]) => method as string) };
 }
 
 describe("the assistant step", () => {
@@ -65,7 +65,40 @@ describe("the assistant step", () => {
   });
 });
 
+describe("the sign-in step", () => {
+  it("does not ask an engine that is still being installed, and lets the student go on", async () => {
+    const { user, methods } = await open("sign-in", { setup: "running" });
+    expect(await screen.findByText(/still installing: you can go on/)).toBeTruthy();
+    expect(screen.queryByText(/Try again/)).toBeNull();
+    expect(methods()).not.toContain("provider.status");
+    await user.click(screen.getByRole("button", { name: "Go on" }));
+    expect(loadRecord(browserStorage()).marks["sign-in"]).toBe("skipped");
+  });
+
+  it("asks as soon as it can", async () => {
+    await open("sign-in", {});
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeTruthy();
+    expect(screen.queryByText(/still installing/)).toBeNull();
+  });
+});
+
 describe("the last step", () => {
+  it("counts a sign-in that was passed over but is there already, and otherwise offers it", async () => {
+    const passed = markStep({ ...EMPTY_RECORD, provider: "claude" }, "sign-in", "skipped");
+    await open("ready", { record: passed });
+    await waitFor(() => expect(loadRecord(browserStorage()).marks["sign-in"]).toBe("done"));
+    expect(screen.queryByText(/still have to sign in/)).toBeNull();
+  });
+
+  it("offers a sign-in that is missing", async () => {
+    const passed = markStep(markStep({ ...EMPTY_RECORD, provider: "claude" }, "sign-in", "skipped"), "first-notes", "skipped");
+    const { user, route } = await open("ready", { record: passed, agent: "login_required" });
+    expect(await screen.findByText(/still have to sign in to Claude Code/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(route()).toEqual({ name: "welcome", step: "sign-in" });
+    expect(loadRecord(browserStorage()).marks["sign-in"]).toBe("skipped");
+  });
+
   const written = (["language", "assistant", "sign-in", "privacy", "first-notes"] as StepId[]).reduce<OnboardingRecord>((record, step) => markStep(record, step, "done"), { ...EMPTY_RECORD, courseCode: "STAT", firstLecture: "STAT-L04" });
   const job = (change: object) => ({ id: "job-1", method: "lesson.process", params: { lectureId: "STAT-L04" }, state: "RUNNING", startedAt: NOW.getTime() / 1000, ...change });
 
