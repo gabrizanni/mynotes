@@ -97,7 +97,7 @@ export const courses: Messages["courses"] = {
     tipHeadings: "Usa titoli come «Lezione 3», così ogni lezione trova la sua parte.",
     undoTitle: "Annullare l'ultimo aggiornamento?",
     undoBody: (lessons: string | null) => `Il Word torna com'era prima dell'ultimo aggiornamento${lessons ? ` (${lessons})` : ""}. Quello di adesso resta nella Cronologia e gli appunti restano salvati: rimetterli non costa nulla.`,
-    undoOnly: "Non contiene altro: se è nato con questi appunti, il file sparisce dalla cartella.",
+    undoOnly: "Se il Word è nato con questi appunti, il file sparisce dalla cartella; se era già tuo, resta con quello che c'era.",
     undoKeep: "Lascia così",
     undoConfirm: "Ripristina la versione precedente",
     undone: "Aggiornamento annullato. C'è una copia di sicurezza.",
