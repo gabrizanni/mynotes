@@ -1361,8 +1361,9 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
             raise ASRError("Invalid standalone recording ID")
         lecture_id = "_recordings/" + recording_id
     try:
+        from .execution import prevent_idle_sleep
         from .transcription_queue import present
-        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace):
+        with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace), prevent_idle_sleep():
             directory = workspace.runs_dir / lecture_id / "asr"
             drop_files(spare_audio(directory, Path(audio), finished=False))
             attempt_id = uuid.uuid4().hex
