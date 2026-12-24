@@ -4,7 +4,7 @@
  * the pages are clicked, the settings and the Word are read back. In order: each test goes on from the one before.
  */
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -152,7 +152,8 @@ describe("a student and the real engine", () => {
     await waitFor(() => expect(app.app.store.getState().ui.route.name).toBe("course"), WAIT);
   }, 60_000);
 
-  it("adds a lesson to the student's Word, and takes it out leaving the file as it was", async () => {
+  // The speech engine that `equip` stands in for is the one of the Mac.
+  it.skipIf(process.platform !== "darwin")("adds a lesson to the student's Word, and takes it out leaving the file as it was", async () => {
     const before = readFileSync(word);
     act(() => app.app.actions.ui.navigate({ name: "lesson", id: "STATISTICA-L04" }));
     await app.press(/Trascrivi e crea gli appunti/);
@@ -179,17 +180,22 @@ describe("a student and the real engine", () => {
       await waitFor(() => expect(jobs().find((job) => job.jobId === jobId)?.candidate).toBeTruthy(), { timeout: 20_000 });
       return jobs().find((job) => job.jobId === jobId)!;
     };
-    const first = await candidate(await app.rpc.call("lesson.process", { lectureId: "STATISTICA-L03" }));
-    const second = await candidate(await app.rpc.call("lesson.process", { lectureId: "STATISTICA-L04" }));
+    const written = (lesson: number) => {
+      const transcript = join(home, `lezione ${lesson}.txt`);
+      writeFileSync(transcript, `La media del campione stima la media della popolazione VOCE${lesson}.\n`);
+      return app.rpc.call("lesson.process", { lectureId: `STATISTICA-L0${lesson}`, transcript });
+    };
+    const first = await candidate(await written(5));
+    const second = await candidate(await written(6));
     const publish = (lecture: string, candidate: string) => runJob(app.rpc, "notes.publish", { lecture, candidate });
-    await publish("STATISTICA-L03", first.candidate!);
-    const refused = await publish("STATISTICA-L04", second.candidate!).catch((error: unknown) => error);
+    await publish("STATISTICA-L05", first.candidate!);
+    const refused = await publish("STATISTICA-L06", second.candidate!).catch((error: unknown) => error);
     expect(refusalCode(refused)).toBe("PREVIEW_OUTDATED");
 
     const asked = requests();
-    const again = await candidate(await app.rpc.call("notes.run", { course: "STATISTICA", lessons: "4", resume: second.batchId! }));
-    await publish("STATISTICA-L04", again.candidate!);
+    const again = await candidate(await app.rpc.call("notes.run", { course: "STATISTICA", lessons: "6", resume: second.batchId! }));
+    await publish("STATISTICA-L06", again.candidate!);
     expect(requests()).toBe(asked);
-    expect(readWord(fixture, word).match(/MYNOTES START \S+/g)).toEqual(["MYNOTES START STATISTICA-L03", "MYNOTES START STATISTICA-L04"]);
+    expect(readWord(fixture, word).match(/MYNOTES START \S+/g)).toEqual(["MYNOTES START STATISTICA-L05", "MYNOTES START STATISTICA-L06"]);
   }, 90_000);
 });
