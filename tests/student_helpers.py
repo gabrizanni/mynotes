@@ -113,7 +113,7 @@ class Student:
         from mynotes import batch_documents, publication
         self.root, self.home, self.downloads = root, root / 'home', root / 'Downloads'
         for folder in (self.home, self.downloads, root / 'bin'):
-            folder.mkdir(parents=True)
+            folder.mkdir(parents=True, exist_ok=True)
         for key in [key for key in os.environ if key.startswith('MYNOTES_')]:
             monkeypatch.delenv(key)
         for key, value in {'HOME': self.home, 'MYNOTES_USER_HOME': self.home, 'MYNOTES_HOME': root / 'runtime', 'MYNOTES_CAPTURE_HOME': root / 'capture',

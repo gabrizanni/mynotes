@@ -134,7 +134,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         """The pack was made from this transcript, or from the recording it comes from while nobody has edited it."""
         path = Path(match['path'])
         return (used == path or used.is_file() and file_sha256(used) == file_sha256(path)
-                or same_audio(used, match) and recordings.get(match.get('recording_id'), {}).get('export_sha256') in {None, file_sha256(path)})
+                or same_audio(used, match) and match.get('export_sha256') in {None, file_sha256(path)})
     for lecture in lectures:
         if contiguous and pending: break
         path = workspace.runs_dir / lecture / 'source_pack.json'

@@ -2,6 +2,9 @@
 
 One case is one row. Everything goes through the methods of `mynotes serve` (see student_helpers).
 """
+import json
+import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -378,6 +381,67 @@ def test_the_plan_names_the_slides_it_would_read(student, transcript):
         assert {'SLIDEONE', 'TEXTMINE'} <= set(section(done.word, f'{course}-L04').split())
     else:
         assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
+
+
+# --- The audio goes away after its transcription ------------------------------------------------------
+
+def left_by_an_older_version(student):
+    """The text of each recording only beside it, as before the copies in the collection."""
+    from mynotes.recording_library import directory, folder, records
+    workspace = student.workspace
+    shutil.rmtree(folder(workspace) / 'Trascrizioni')
+    for name in ('transcripts.json', 'kept-texts.json'):
+        (directory(workspace) / name).unlink(missing_ok=True)
+    with queue.database(workspace) as connection:
+        for identifier, row in records(workspace).items():
+            old = {key: value for key, value in row.items() if not key.startswith(('export_', 'transcript_', 'archive_'))}
+            connection.execute('UPDATE recordings SET metadata=? WHERE id=?', (json.dumps(old), identifier))
+    for path in (workspace.runs_dir / '_recordings').glob('*/asr/transcript.json'):
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+
+
+@pytest.mark.parametrize('verify', [False, True], ids=['', 'files verified'])
+@pytest.mark.parametrize('made_by', ['this version', 'an older version', 'an older version, audio already gone'])
+@pytest.mark.parametrize('folder', [False, True], ids=['no folder', 'folder'])
+def test_the_text_outlives_its_audio(student, folder, made_by, verify):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    if folder:
+        student.call('library.folder', path=str(student.root / 'Raccolta'))
+    audio = Path(student.library()['recordings'][0]['path'])
+    assert not student.lesson(course, 3)['audio_missing']
+    if made_by != 'this version':
+        left_by_an_older_version(student)
+    if 'gone' not in made_by:
+        assert len(student.library()['transcripts']) == 1
+    audio.unlink()
+    if verify:
+        student.call('library.verify')
+    lesson = student.lesson(course, 3)
+    assert lesson['audio_missing'] and len(lesson['transcript_ids']) == 1 and not lesson['revision_required']
+    assert 'VOICE4' in student.call('library.transcript', lectureId=f'{course}-L03').data['text']
+    assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03') and student.voice.calls == 1
+    assert student.notes(course, 3).data['already_in_word'] and len(student.writer.requests) == 1
+    corrected(student, course)
+    assert 'TEXTNEW' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
+def test_a_text_the_student_deleted_does_not_come_back(student):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    left_by_an_older_version(student)
+    copy, = student.library()['transcripts']
+    Path(copy['path']).unlink()
+    student.call('library.verify')
+    assert student.library()['transcripts'] == [] and student.library()['transcripts'] == []
+
+
+def test_slides_can_be_added_after_the_audio_heard_in_one_step_is_gone(student):
+    course, audio = student.course(), student.audio('Lezione.wav', 4)
+    student.process(course, 3, audio=audio)
+    audio.unlink()
+    slides()(student, course)
+    assert {'SLIDEONE', 'VOICE4'} <= set(section(student.notes(course, 3).word, f'{course}-L03').split())
 
 
 # --- Courses with the same or almost the same name ---------------------------------------------------

@@ -263,11 +263,14 @@ def _notes_lectures(rows):
 
 
 def listing(ws, audio=None, transcripts=None):
-    from .audio_sources import policy, shown_title
+    from .audio_sources import policy, project, shown_title
     from .published_lessons import published_lessons
+    from .recording_library import discover
     from .transcript_library import scan
     published = published_lessons(ws)
     transcripts = scan(ws) if transcripts is None else transcripts
+    audio = project(ws, discover(ws)) if audio is None else audio
+    present = {item['id'] for item in audio}
     rows = list(snapshot(ws, audio, transcripts, published)['lessons'].values())
     sources, lectures = policy(ws), _notes_lectures(rows)
     imports = sources['imports']
@@ -276,7 +279,8 @@ def listing(ws, audio=None, transcripts=None):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)
         notes = published.get(lectures.get(row['id']))
         updated, word = notes or (None, None)
-        row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word)
+        row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word,
+                   audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']))
         # Two texts for one lesson: the apps ask which one is right, as after a new number.
         if len(lesson_texts(row, [text for text in transcripts if text['id'] in row['transcript_ids']], sources)) > 1:
             row['revision_required'] = True

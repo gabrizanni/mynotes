@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from .utils import atomic_json_write
-from .recording_library import assert_reachable, directory, folder, locked, records, save
+from .recording_library import assert_reachable, directory, folder, keep_texts, locked, records, save
 
 
 def index(ws):
@@ -23,9 +23,11 @@ def scan(ws, *, persist=False):
     from .recording_library import options
     base = folder(ws)
     # Do not prune private metadata when a volume/cloud directory is unavailable.
-    if not base.exists():
-        if not options(ws).get('folder'): return []
+    if not base.exists() and not options(ws).get('folder'):
+        if not (ws.runs_dir / '_recordings').is_dir(): return []
+        base.mkdir(parents=True, exist_ok=True)
     assert_reachable(base)
+    keep_texts(ws)
     home = base / 'Trascrizioni'
     known = index(ws)
     paths = {v['path']: v for v in known.values()}
@@ -63,6 +65,7 @@ def scan(ws, *, persist=False):
                 'created_at': old.get('created_at') or datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
                 'recording_id': old.get('recording_id') or recording.get('id'),
                 'transcript_json': old.get('transcript_json') or recording.get('transcript_json'),
+                'export_sha256': recording.get('export_sha256') or old.get('export_sha256'),
                 'lecture_id': old.get('lecture_id') or recording.get('lecture_id'),
                 'association_state': links.get(old.get('recording_id') or recording.get('id'), {}).get('associationState', old.get('association_state', recording.get('association_state', 'unresolved')))}
         # Linked filename inference is refreshed from the current audio;

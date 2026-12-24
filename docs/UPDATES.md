@@ -122,6 +122,9 @@ Any pieces, in any order
 - "Use for the notes" now decides the text of the notes even when a lesson has several.
 - A transcript corrected by hand after the notes is the one the next notes use, also when
   it came from a recording.
+- Deleting an audio after its transcription no longer takes the transcription away: you can
+  read it, search it and write the notes. This also brings back texts made by earlier
+  versions whose audio is already gone.
 - Slides added after the notes are used: ask for that lesson again and MyNotes says which
   files are new or changed before it writes. They used to be ignored for ever, even when
   writing from scratch, and the lesson was called ready although nothing had changed.

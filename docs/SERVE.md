@@ -339,6 +339,14 @@ transcripts linked to it. A normalized `.json` transcript is read through its
 - A lesson id that is not `COURSE-LNN` gets `-32602`; an unknown recording,
   or a lesson or recording without a transcript, gets `-32009`.
 
+## When the audio is gone
+
+A transcription outlives its audio. `library.transcript`, the notes and the row in
+`transcripts` keep working after the file is deleted, moved or left on another disk;
+the lesson has `audio_missing: true`, false when it never had an audio. Texts made by
+versions that kept them only beside the recording get their TXT the first time the
+library is read; one deleted afterwards is not made again.
+
 ## Which lessons already have notes
 
 Every row of `lessons` in `library.list`, `library.lessons` and the `library`
