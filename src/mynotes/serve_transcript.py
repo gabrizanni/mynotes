@@ -14,7 +14,8 @@ from MyNotes' own records, in this order:
 A normalized `.json` transcript is read through its `.txt` sibling. At most
 `max_bytes` bytes are read (2 MiB unless asked, 8 MiB at most): `truncated`
 says whether the file is longer, and a multi-byte character is never cut.
-Text that is not UTF-8 is decoded as Latin-1 and `encoding` says so.
+Text in UTF-16 or UTF-32 is read as such, any other that is not UTF-8 as
+Latin-1, and `encoding` says so.
 Read-only: nothing is written, scanned with persistence or hashed.
 """
 from __future__ import annotations
@@ -120,12 +121,11 @@ def _readable(value: str) -> Path | None:
 
 
 def decode(raw: bytes, *, truncated: bool) -> tuple[str, str]:
-    """Text and encoding; a truncated read drops an incomplete trailing UTF-8 sequence."""
-    encoding = "utf-8"
-    if raw.startswith(codecs.BOM_UTF8):
-        raw, encoding = raw[len(codecs.BOM_UTF8):], "utf-8-sig"
+    """Text and encoding; a truncated read drops an incomplete trailing character."""
+    from .transcript_text import declared
+    encoding = declared(raw) or "utf-8"
     try:
-        return codecs.getincrementaldecoder("utf-8")().decode(raw, final=not truncated), encoding
+        return codecs.getincrementaldecoder(encoding)().decode(raw, final=not truncated), encoding
     except UnicodeDecodeError:
         return raw.decode("latin-1"), "latin-1"
 

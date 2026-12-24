@@ -92,7 +92,9 @@ nothing.
 A refusal is error `-32001` whose `message` starts with the word above. Keep
 what the user typed, read again, apply it again and save.
 
-`course.edit` merges: top-level fields of `course` replace the saved ones,
+`course.edit` refuses a new `code` for a course that has lessons, and the name of
+another course.
+It merges: top-level fields of `course` replace the saved ones,
 objects such as `style` and `folders` are merged key by key, and new
 `persistent_instructions` are added to the saved ones. A client that sends back
 the whole record it read therefore also writes every field it did not change:
@@ -388,9 +390,10 @@ transcripts linked to it. A normalized `.json` transcript is read through its
 
 - At most `maxBytes` bytes are read: 2 MiB by default, from 1 byte to 8 MiB.
   `truncated` says whether the file is longer, `size` is its length in bytes,
-  and a truncated read never ends inside a UTF-8 character.
-- `encoding` is `utf-8`, `utf-8-sig` (the byte-order mark is removed) or
-  `latin-1` for a file that is not valid UTF-8.
+  and a truncated read never ends inside a character.
+- `encoding` is `utf-8`, `utf-8-sig`, `utf-16` or `utf-32` (the byte-order mark is
+  removed), `utf-16-le` or `utf-16-be` when only the content tells, or `latin-1` for
+  any other file.
 - A lesson id that is not `COURSE-LNN` gets `-32602`; an unknown recording,
   or a lesson or recording without a transcript, gets `-32009`.
 
@@ -666,6 +669,10 @@ The whole lesson is one request to the agent. When the notes use only some of th
 reason, recordings}`: show `reason` before the student starts. `library.excludeAudio` is
 how the student says that a recording is not a part. `part_corrected` means that a part
 was corrected after the texts were joined: join them again to use the correction.
+Two more codes are about the files of the lesson, and the notes are written without them:
+`file_missing` (a folder or file that the course remembers is not there, for example on
+a disk that is away) and `file_unreadable` (damaged, empty, locked by a password, or an
+old `.ppt` without LibreOffice).
 
 ## What `notes.plan` says about lessons not read yet
 

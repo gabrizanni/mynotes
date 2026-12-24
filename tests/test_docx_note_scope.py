@@ -1,11 +1,10 @@
 """Standalone notes and structured notebooks have distinct lesson scopes."""
 from pathlib import Path
 
-import pytest
 from docx import Document
 
 from mynotes.configuration import course_template
-from mynotes.extraction import ExtractionError, extract_docx
+from mynotes.extraction import extract_docx
 from mynotes.sourcepack import build_source_pack
 from mynotes.utils import file_sha256
 from mynotes.workspace import Workspace
@@ -74,17 +73,18 @@ def test_structured_notebook_keeps_exact_lesson_slices_and_missing_lesson_empty(
     assert file_sha256(notes) == original
 
 
-def test_duplicate_target_lesson_in_notebook_still_rejected(tmp_path):
+def test_a_lesson_taken_up_again_in_the_notebook_keeps_all_its_parts(tmp_path):
     notes = tmp_path / "duplicate.docx"
     document = Document()
     document.add_heading("Lecture 1", level=2)
     document.add_paragraph("First occurrence")
+    document.add_heading("Lezione 2", level=2)
+    document.add_paragraph("Of another lesson")
     document.add_heading("Lezione 1", level=2)
     document.add_paragraph("Second occurrence")
     document.save(notes)
     original = file_sha256(notes)
-    with pytest.raises(ExtractionError, match="More than one heading"):
-        extract_docx(notes, lesson_number=1)
+    assert [row["content"] for row in extract_docx(notes, lesson_number=1)[0]] == ["Lecture 1", "First occurrence", "Lezione 1", "Second occurrence"]
     assert file_sha256(notes) == original
 
 
