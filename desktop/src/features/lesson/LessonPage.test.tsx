@@ -7,7 +7,7 @@ import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type 
 import { I18nProvider } from "../../i18n";
 import { RpcCode, RpcError, type LibraryLesson, type LibraryRecording } from "../../rpc";
 import { toJob } from "../../rpc/jobs";
-import { StoreProvider } from "../../state";
+import { startSync, StoreProvider } from "../../state";
 import { LessonPage } from "./index";
 import type * as Platform from "./platform";
 import { pickFiles } from "./platform";
@@ -957,5 +957,35 @@ describe("audio that has no transcript", () => {
     await withAudio({ transcription_status: "FAILED", can_transcribe: false, warnings: [{ code: "TRANSCRIPTION_FAILED", message: "ENGINE_ERROR: whisper: Traceback" }], blocking_reasons: [{ code: "ASR_RESULT_INVALID", message: "Traceback" }] });
     expect(document.body.textContent).not.toContain("Traceback");
     expect(screen.getByRole("button", { name: "Transcribe again" })).toBeTruthy();
+  });
+});
+
+describe("Transcribe again", () => {
+  it("asks first, says what stays, and has the finished recording heard once more", async () => {
+    const { user, sent, menu } = await openLesson("STAT-L07", "generate", undefined, { simulate: true, stageMs: 20 });
+    const dialog = within(await menu("Transcribe again…"));
+    expect(dialog.getByText(/The earlier text, with your corrections, stays among the lesson's transcripts\./)).toBeTruthy();
+    expect(sent("transcription.run")).toEqual([]);
+    await user.click(dialog.getByRole("button", { name: "Transcribe again" }));
+    await waitFor(() => expect(sent("transcription.run")).toEqual([{ lectureId: "STAT-L07", again: true }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says that it is being heard, over the text it has, and does not offer it twice", async () => {
+    const { app, user } = await openLesson("STAT-L07", "generate", undefined, { simulate: true, stageMs: 60_000 });
+    startSync(app);
+    await user.click(screen.getByRole("button", { name: "Lesson actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Transcribe again…" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Transcribe again" }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Lesson status" })).getByText("Transcribing")).toBeTruthy());
+    expect(app.store.getState().library.library?.lessons?.find((lesson) => lesson.course === "STAT" && lesson.number === 7)?.transcript_ids.length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Lesson actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Transcribe again…" })).toBeNull();
+  });
+
+  it("is not offered without an audio that was heard", async () => {
+    const { user } = await openEdited("STAT-L07", ({ lesson, recording }) => lesson("STAT", 7).recording_ids.forEach((id) => Object.assign(recording(id), { audio_available: false })));
+    await user.click(screen.getByRole("button", { name: "Lesson actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Transcribe again…" })).toBeNull();
   });
 });

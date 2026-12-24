@@ -615,6 +615,17 @@ def selected_transcript(ws, row):
     return texts[0] if len(texts) == 1 else None
 
 
+@locked
+def adopt_text(ws, new, earlier):
+    """A recording was heard again: `new` takes the place of the texts it had, unless the student chose one of another source."""
+    value = snapshot(ws)
+    for row in value['lessons'].values():
+        chosen, its = row.get('preferred_transcript'), {new, *earlier}
+        if new in row['transcript_ids'] and (chosen in its or not chosen and its.issuperset(row['transcript_ids'])):
+            row['preferred_transcript'] = new
+            save(ws, value)
+
+
 def lesson_texts(row, texts, sources):
     """Which of these transcripts of one lesson the notes use: more than one means that the student has to choose.
 

@@ -421,7 +421,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     state,
     chips: {
       ...chips,
-      ...(transcriptionJob && !transcribed ? { transcript: { kind: "transcription" as const, status: "RUNNING" } } : {}),
+      ...(transcriptionJob && (!transcribed || transcriptionJob.kind === "transcription") ? { transcript: { kind: "transcription" as const, status: "RUNNING" } } : {}),
       // The transcript's own chip says that it is being heard.
       ...(chips.notes.kind === "transcription" ? { notes: { kind: "notes" as const, status: notes.inWord ? "COMPLETED" : "NONE" } } : {}),
     },
@@ -442,6 +442,13 @@ export function canProcess(lesson: LessonDetail): boolean {
   if (!open || !lesson.lectureId || (lesson.number ?? 0) > LAST_NUMBER || lesson.sharedNumber || lesson.notesBlock || lesson.setAside || lesson.leftOut) return false;
   // With its notes in the Word the engine has nothing to hear the audio for.
   return !lesson.notes.inWord && lesson.notes.undone === null && lesson.notes.declined === null;
+}
+
+/** Its audio is here and was heard: the student can have it heard once more, for example after correcting the language of the course. */
+export function canTranscribeAgain(lesson: LessonDetail): boolean {
+  const { recording, transcription } = lesson;
+  if (lesson.state !== "ready" || lesson.notesBlock || lesson.leftOut || !recording || !isLocal(recording) || recording.transcription_status !== "COMPLETED") return false;
+  return lesson.transcriptionJob === null && !(transcription && TRANSCRIPTION_ACTIVE.has(transcription.status)) && lessonSource(lesson) !== null;
 }
 
 /**

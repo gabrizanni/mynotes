@@ -1192,7 +1192,7 @@ export const methods = {
 
   // transcription, notes, lessons, jobs
   "transcription.run": {
-    params: z.union([z.object({ lectureId: str, audio: str.optional() }), z.object({ recordingId: str, audio: str.optional() })]),
+    params: z.union([z.object({ lectureId: str, audio: str.optional(), again: z.boolean().optional() }), z.object({ recordingId: str, audio: str.optional(), again: z.boolean().optional() })]),
     result: jobRefSchema,
   },
   /** One lesson from an audio file, or from a transcript (`transcript` skips speech recognition). */

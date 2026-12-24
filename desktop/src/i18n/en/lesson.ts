@@ -29,6 +29,7 @@ export const lesson = {
     linkRecording: "Add audio or transcript",
     audio: "Lesson audio",
     texts: "Lesson transcripts",
+    again: "Transcribe again…",
     remove: "Remove lesson",
     delete: "Delete lesson",
   },
@@ -71,6 +72,13 @@ export const lesson = {
     notAudio: "MyNotes can't read that file. Choose audio (M4A, MP3, WAV, CAF) or a text (TXT, MD, DOCX, PDF, SRT, VTT).",
     error: "The recording couldn't be linked. Your file is untouched. Try again.",
     refused: (name: string, why: string) => `${name} wasn't linked. ${why}`,
+  },
+  /** A finished recording, heard once more. */
+  again: {
+    title: "Transcribe this lesson again?",
+    body: "MyNotes listens to the audio again on this computer, in the language the course has now. It doesn't use the AI assistant. The earlier text, with your corrections, stays among the lesson's transcripts.",
+    notesStay: "The notes in the Word don't change. When the new text is ready, you can update them.",
+    ready: (lesson: string) => `${lesson}: the new transcript is ready. The earlier one is among the lesson's transcripts.`,
   },
   remove: {
     title: "Remove this lesson?",
@@ -442,7 +450,7 @@ export const lesson = {
       file_missing: "A file or folder the course remembers can't be found: it may be on a disk that isn't connected. The notes do without it.",
       file_unreadable: "A file of the lesson can't be read: it may be damaged, empty or protected by a password. The notes do without it.",
       slide_not_seen: "Some slides are only pictures and MyNotes couldn't see them: what they show is missing from the notes. Save them as PDF, then ask for the notes again.",
-      other_language: "The lesson was transcribed in another language than the one spoken: some passages may be missing or wrong. Correct the language of the lectures in the course, then transcribe the audio again.",
+      other_language: "The lesson was transcribed in another language than the one spoken: some passages may be missing or wrong. Correct the language of the lectures in the course, then choose “Transcribe again…” in the menu of the lesson.",
       edited_word_kept: "You had edited this lesson's own Word: your version stayed where it was, and the new one is another file.",
       slides_not_explained: "Some slides have no explanation linked to them in the notes.",
       slides_not_mentioned: "The model said nothing about some slides. If they were explained in class, they are missing from the notes.",

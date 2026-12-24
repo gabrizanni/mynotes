@@ -135,5 +135,5 @@ def warnings(packs):
         if heard != told and count[heard] >= max(FEWEST, TIMES * count[told]):
             found.append({'lecture_id': lecture, 'code': 'other_language', 'reason': (
                 f'La lezione è quasi tutta in {CALLED[heard]}, ma è stata trascritta come se fosse in {CALLED[told]}: alcuni passaggi possono mancare o essere sbagliati. '
-                'Correggi la lingua delle lezioni nel corso e trascrivi di nuovo l’audio prima di creare gli appunti.')})
+                'Correggi la lingua delle lezioni nel corso, poi scegli «Trascrivi di nuovo…» dal menu della lezione, prima di creare gli appunti.')})
     return found

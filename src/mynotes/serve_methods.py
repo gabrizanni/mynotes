@@ -293,7 +293,7 @@ METHODS: tuple[Method, ...] = (
     # Transcription, notes and the one-step lesson
     Method("transcription.status", "fast", ("transcription-status",), (LESSON, RECORDING), json_flag=True,
            one_of=("lectureId", "recordingId"), summary="One transcription's persisted progress."),
-    Method("transcription.run", "job", ("transcribe",), (LESSON, RECORDING, P("audio", "--audio")), json_flag=True,
+    Method("transcription.run", "job", ("transcribe",), (LESSON, RECORDING, P("audio", "--audio"), P("again", "--again", "bool")), json_flag=True,
            one_of=("lectureId", "recordingId"), progress="asr", summary="Transcribe one lesson or recording."),
     Method("notes.plan", "slow", ("notes",), NOTES, json_flag=True, fixed=("--plan-only",),
            summary="Inspect sources for a notes request; no generation or writes."),

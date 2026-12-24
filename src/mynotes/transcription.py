@@ -59,7 +59,7 @@ def transcription_status(workspace: Workspace, lecture_id: str | None = None, *,
 
 
 def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Path | None = None,
-                      progress: bool = False, *, engines=None) -> dict:
+                      progress: bool = False, *, engines=None, again: bool = False) -> dict:
     """One direct invocation with minimal ASR checks and a single lesson lock."""
     lecture_id = lecture_id.upper()
     parse_lecture_id(lecture_id)
@@ -90,7 +90,7 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
             from .transcription_queue import profile
             course = profile(workspace, {'course_code': parse_lecture_id(lecture_id)[0], 'lecture_id': lecture_id, 'title': lecture_id})
             manifest = transcribe_audio(workspace, lecture_id, course, audio, engines=engines,
-                                        progress=progress, _lecture_locked=True)
+                                        progress=progress, _lecture_locked=True, force=again)
             directory = workspace.runs_dir / lecture_id / "asr"
             # A source pack is a fixed snapshot; record its staleness without changing it.
             pack_path = directory.parent / "source_pack.json"
@@ -121,6 +121,18 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
         raise
 
 
+def use_the_new_text(workspace, recording_id):
+    """The student asked for it: its lesson uses it without asking which, and the text of before stays in the lesson."""
+    from .lesson_registry import adopt_text
+    from .recording_library import records
+    from .transcript_library import scan
+    export = (records(workspace).get(recording_id) or {}).get('export_text')
+    texts = [text for text in scan(workspace, persist=True) if text.get('recording_id') == recording_id]
+    new = next((text['id'] for text in texts if text['path'] == export), None)
+    if new and len(texts) > 1:
+        adopt_text(workspace, new, {text['id'] for text in texts} - {new})
+
+
 def _recording_result(item, manifest, path, *, reused=False):
     return {"recording_id": item["id"], "lecture_id": item.get("lecture_id"),
             **{k: manifest[k] for k in ('current_audio_path', 'export_text', 'archive_status', 'archive_error', 'language_check') if k in manifest},
@@ -130,7 +142,7 @@ def _recording_result(item, manifest, path, *, reused=False):
             "audio_duration_seconds": manifest.get("audio_duration_seconds"), "warnings": item.get("warnings", [])}
 
 
-def _run_recording_transcription(workspace, item, *, engines=None, progress=False):
+def _run_recording_transcription(workspace, item, *, engines=None, progress=False, again=False):
     """Use the Capture identity and frozen queued profile, without a window lease."""
     from . import transcription_queue as queue
     from .capture_associations import validated_transcript
@@ -141,7 +153,7 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
     state = transcription_status(workspace, recording_id=item["id"])
     if state.get("status") == "RUNNING" and queue._alive(state.get("pid"), workspace):
         raise ASRBusyError("BUSY: Questa registrazione è già in trascrizione: aspetta che finisca.", state)
-    existing = validated_transcript(workspace, item)
+    existing = None if again else validated_transcript(workspace, item)
     if existing:
         path, manifest = existing
         if not wav_intact(manifest):
@@ -185,14 +197,19 @@ def _run_recording_transcription(workspace, item, *, engines=None, progress=Fals
         return {**result, "recording_id": item["id"], "warnings": item.get("warnings", [])}
     course = queue.profile(workspace, item)
     manifest = transcribe_audio(workspace, item.get("lecture_id") or item["id"], course, Path(item["path"]),
-                                engines=engines, progress=progress, recording_id=item["id"] if item.get('storage_recording_id') else None)
-    path = queue.asr_directory(workspace, item) / 'transcript.json' 
+                                engines=engines, progress=progress, recording_id=item["id"] if item.get('storage_recording_id') else None, force=again)
+    path = queue.asr_directory(workspace, item) / 'transcript.json'
+    if again:
+        use_the_new_text(workspace, item["id"])
     return _recording_result(item, manifest, path)
 
 
 def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio: Path | None = None,
-                      progress: bool = False, *, engines=None, recording_id: str | None = None) -> dict:
-    """Resolve managed audio before choosing storage, preserving its ASR identity."""
+                      progress: bool = False, *, engines=None, recording_id: str | None = None, again: bool = False) -> dict:
+    """Resolve managed audio before choosing storage, preserving its ASR identity.
+
+    `again`: the student asked to hear a finished recording once more, for example after correcting the language of the
+    course. The text of before stays until the new one is ready, and then beside it."""
     from .transcription_queue import library
     if recording_id is not None and (lecture_id is not None or audio is not None):
         raise ASRError("Choose one lecture or one recording ID")
@@ -224,7 +241,7 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
     if matches and not matches[0].get('source_selected', True) and (matches[0]['source_excluded'] or not matches[0]['source_selection_required']):
         raise ASRError("SOURCE_SELECTION: Questa lezione ha più di una registrazione: aprila e scegli quale trascrivere.")
     if matches and (matches[0].get("storage_recording_id") or recording_id is not None or audio is None):
-        return _run_recording_transcription(workspace, matches[0], engines=engines, progress=progress)
+        return _run_recording_transcription(workspace, matches[0], engines=engines, progress=progress, again=again)
     if recording_id is not None:
         item = matches[0]
         if not item.get("lecture_id"):
@@ -236,4 +253,4 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
         archived = [r for r in records if r.get('lecture_id') == lecture_id and r.get('collection') in {'processed', 'legacy'}]
         if len(archived) == 1:
             audio = Path(archived[0]['path'])
-    return _run_lecture_transcription(workspace, lecture_id, audio, progress, engines=engines)
+    return _run_lecture_transcription(workspace, lecture_id, audio, progress, engines=engines, again=again)

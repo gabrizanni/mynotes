@@ -384,6 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe.add_argument("--recording", help="specific Capture recording ID, no course required")
     transcribe.add_argument("--workspace", help="private workspace path")
     transcribe.add_argument("--audio", help="specific recording; otherwise resolve only this lecture")
+    transcribe.add_argument("--again", action="store_true", help="hear a finished recording again with the settings of now; the earlier text is kept")
     transcribe.add_argument("--json", action="store_true", help="structured result; progress goes to stderr")
     transcription_status = subparsers.add_parser("transcription-status", help="read one transcription's progress without starting work")
     transcription_status.add_argument("lecture_id", nargs="?", help="COURSE-LNN, alternatively --recording ID")
@@ -889,11 +890,11 @@ def _transcription(arguments: argparse.Namespace) -> int:
         if arguments.command == "transcription-status":
             result = transcription_status(workspace, recording_id=recording) if recording else transcription_status(workspace, lecture)
         elif recording:
-            result = run_transcription(workspace, recording_id=recording, progress=True)
+            result = run_transcription(workspace, recording_id=recording, progress=True, again=arguments.again)
         else:
             result = run_transcription(workspace, lecture,
                                        audio=Path(arguments.audio).expanduser() if arguments.audio else None,
-                                       progress=True)
+                                       progress=True, again=arguments.again)
     except ASRBusyError as error:
         result = {"status": "BUSY", **identity, "message": refusals.said(error), "current": getattr(error, "state", {})}
         print(json.dumps(result, ensure_ascii=False))

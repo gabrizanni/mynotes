@@ -176,7 +176,7 @@ def test_cli_recording_target_and_status_are_readable_and_reject_mixed_targets(w
     seen = []
     monkeypatch.setattr('mynotes.transcription.run_transcription', lambda *a, **kw: seen.append(kw) or {'status': 'COMPLETED'})
     assert main(['transcribe', '--recording', identifier, '--workspace', str(ws.root), '--json']) == 0
-    assert seen == [{'recording_id': identifier, 'progress': True}]
+    assert seen == [{'recording_id': identifier, 'progress': True, 'again': False}]
     assert json.loads(capsys.readouterr().out)['status'] == 'COMPLETED'
     assert main(['transcription-status', '--recording', identifier, '--workspace', str(ws.root), '--json']) == 0
     assert json.loads(capsys.readouterr().out)['recording_id'] == identifier

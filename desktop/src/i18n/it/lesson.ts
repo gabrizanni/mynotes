@@ -31,6 +31,7 @@ export const lesson: Messages["lesson"] = {
     linkRecording: "Aggiungi audio o trascrizione",
     audio: "Audio della lezione",
     texts: "Trascrizioni della lezione",
+    again: "Trascrivi di nuovo…",
     remove: "Rimuovi lezione",
     delete: "Elimina lezione",
   },
@@ -73,6 +74,13 @@ export const lesson: Messages["lesson"] = {
     notAudio: "MyNotes non può leggere quel file. Scegli un audio (M4A, MP3, WAV, CAF) o un testo (TXT, MD, DOCX, PDF, SRT, VTT).",
     error: "La registrazione non è stata collegata. Il tuo file è intatto. Riprova.",
     refused: (name: string, why: string) => `${name} non è stato collegato. ${why}`,
+  },
+  /** A finished recording, heard once more. */
+  again: {
+    title: "Trascrivere di nuovo questa lezione?",
+    body: "MyNotes riascolta l'audio su questo computer, con la lingua che il corso ha adesso. Non usa l'assistente AI. Il testo di prima, con le tue correzioni, resta tra le trascrizioni della lezione.",
+    notesStay: "Gli appunti nel Word non cambiano. Quando il nuovo testo è pronto, puoi aggiornarli tu.",
+    ready: (lesson: string) => `${lesson}: la nuova trascrizione è pronta. Quella di prima è tra le trascrizioni della lezione.`,
   },
   remove: {
     title: "Rimuovere questa lezione?",
@@ -440,7 +448,7 @@ export const lesson: Messages["lesson"] = {
       file_missing: "Un file o una cartella che il corso ricorda non si trova: può essere su un disco scollegato. Gli appunti sono scritti senza.",
       file_unreadable: "Un file della lezione non si può leggere: può essere danneggiato, vuoto o protetto da password. Gli appunti sono scritti senza.",
       slide_not_seen: "Alcune slide sono solo immagini e MyNotes non ha potuto vederle: quello che mostrano manca negli appunti. Salvale in PDF e chiedi di nuovo gli appunti.",
-      other_language: "La lezione è stata trascritta in una lingua diversa da quella parlata: alcuni passaggi possono mancare o essere sbagliati. Correggi la lingua delle lezioni nel corso e trascrivi di nuovo l'audio.",
+      other_language: "La lezione è stata trascritta in una lingua diversa da quella parlata: alcuni passaggi possono mancare o essere sbagliati. Correggi la lingua delle lezioni nel corso, poi scegli «Trascrivi di nuovo…» dal menu della lezione.",
       edited_word_kept: "Avevi modificato il Word di questa lezione: la tua versione è rimasta dov'era e quello nuovo è un altro file.",
       slides_not_explained: "Alcune slide non hanno una spiegazione collegata negli appunti.",
       slides_not_mentioned: "Il modello non ha detto nulla di alcune slide. Se sono state spiegate a lezione, mancano negli appunti.",

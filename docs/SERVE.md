@@ -615,6 +615,10 @@ recording of five minutes or more, unless the language is `auto`, the engine lis
 the recording (6 to 13 seconds in all on a Mac with Apple silicon). Only if the samples agree, and their words confirm it, the lecture is transcribed in
 the language it is in. In doubt, in a lesson in two languages, or if the check fails, the language of the course stays.
 
+A finished recording is not heard twice: `transcription.run` answers with the text it has. With `again` it is, with the
+settings of now, for example after the language of the course was corrected. The text of before, with what the student
+changed in it, stays in the lesson; the lesson uses the new one, unless the student had chosen a text of another source.
+
 `language_check` is in `transcript.json` and in the result of `transcription.run`, when the check was made:
 
 | Field | Value |
@@ -1216,7 +1220,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `system.ping` | server | — | `{ok, uptimeSeconds}` | — | — |
 | `system.shutdown` | server | — | `{ok, jobsRunning}`, then the server exits | — | — |
 | `system.stats` | server | — | `{pid, uptimeSeconds, cpuSeconds, childCpuSeconds, rssBytes, threads, requests, notifications, runnerSpawns, jobsStarted, jobsRunning, assistantRunning, spawns, topicComputations}` | — | — |
-| `transcription.run` | job | `lectureId`?: string<br>`recordingId`?: string<br>`audio`?: string<br>exactly one of `lectureId`, `recordingId` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes transcribe` | `job.started`, `job.progress`, `job.output`, `job.finished`; `job.progress` stage `TRANSCRIBING` with `phase`, `elapsedSeconds` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
+| `transcription.run` | job | `lectureId`?: string<br>`recordingId`?: string<br>`audio`?: string<br>`again`?: boolean<br>exactly one of `lectureId`, `recordingId` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes transcribe` | `job.started`, `job.progress`, `job.output`, `job.finished`; `job.progress` stage `TRANSCRIBING` with `phase`, `elapsedSeconds` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `transcription.status` | fast | `lectureId`?: string<br>`recordingId`?: string<br>exactly one of `lectureId`, `recordingId` | `{exitCode, data}` of `mynotes transcription-status` | — | -32602, -32001 |
 | `usage.get` | fast | `lectureId`?: string<br>`batchId`?: string<br>exactly one of `lectureId`, `batchId` | `{exitCode, data}` of `mynotes usage` | — | -32602, -32001 |
 | `watch.snapshot` | server | `topic`: string<br>`fresh`?: boolean | Snapshot (cached unless `fresh`) | — | -32602 |

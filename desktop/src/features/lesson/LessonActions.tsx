@@ -1,4 +1,4 @@
-import { AudioLines, CalendarX, CircleDashed, FileAudio, FileText, Pencil, Trash2 } from "lucide-react";
+import { AudioLines, CalendarX, CircleDashed, FileAudio, FileText, Pencil, RotateCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Banner, Button, Dialog, Menu, Select, TextField, Toggle, type MenuItem } from "../../components";
@@ -12,13 +12,14 @@ import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, va
 import { LinkRecording } from "./LinkRecording";
 import { LessonAudio } from "./LessonAudio";
 import { LessonTexts } from "./LessonTexts";
-import { isAhead, type LessonDetail } from "./model";
+import { canTranscribeAgain, isAhead, type LessonDetail } from "./model";
 import { canDelete, RemoveLesson } from "./RemoveLesson";
+import { TranscribeAgain } from "./TranscribeAgain";
 import styles from "./Lesson.module.css";
 
-type Open = "edit" | "recording" | "audio" | "texts" | "remove" | null;
+type Open = "edit" | "recording" | "audio" | "texts" | "again" | "remove" | null;
 
-/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Lesson audio, Lesson transcripts, Remove). */
+/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Lesson audio, Lesson transcripts, Transcribe again, Remove). */
 export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const { t } = useI18n();
   const m = t.lesson.menu;
@@ -47,6 +48,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   if (registryId) {
     items.push({ id: "audio", label: m.audio, icon: AudioLines, onSelect: () => setOpen("audio") });
     if (row && row.transcript_ids.length > 0) items.push({ id: "texts", label: m.texts, icon: FileText, onSelect: () => setOpen("texts") });
+    if (canTranscribeAgain(lesson)) items.push({ id: "again", label: m.again, icon: RotateCw, onSelect: () => setOpen("again") });
     items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
     // A lesson with audio, text or notes took place. The card on the page takes a mark back.
     if (row && lesson.state === "noAudio" && !lesson.setAside) {
@@ -62,6 +64,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
       {open === "edit" && registryId && <EditDialog lesson={lesson} registryId={registryId} onClose={close} />}
       {open === "audio" && registryId && <LessonAudio lesson={lesson} registryId={registryId} onClose={close} />}
       {open === "texts" && registryId && <LessonTexts lesson={lesson} registryId={registryId} onClose={close} />}
+      {open === "again" && <TranscribeAgain lesson={lesson} onClose={close} />}
       <Dialog open={open === "recording"} onClose={close} title={t.lesson.link.recordingTitle} description={t.lesson.link.recordingBody}>
         <LinkRecording lesson={lesson} title={t.common.dropHere} body={t.lesson.link.formats} onLinked={close} />
       </Dialog>

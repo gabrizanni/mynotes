@@ -26,14 +26,15 @@ export function useFollowTranscriptions() {
   const actions = useActions();
   const rpc = useRpc();
   return useCallback(
-    (jobIds: readonly string[], about: { lessons: string; count: number; pageId: string | undefined }, isShown: () => boolean, failureShown: () => boolean = () => false) => {
+    (jobIds: readonly string[], about: { lessons: string; count: number; pageId: string | undefined; ready?: string }, isShown: () => boolean, failureShown: () => boolean = () => false) => {
       const o = t.lesson.outcome;
-      const { lessons, count, pageId } = about;
+      const { lessons, count, pageId, ready } = about;
       afterTranscriptions(
         rpc,
         jobIds,
         () => {
-          if (!isShown()) actions.ui.toast({ message: o.transcriptReady(lessons, count), tone: "success", ...(pageId ? { action: { label: t.lesson.generateNotes, run: () => actions.ui.navigate({ name: "lesson", id: pageId }) } } : {}) });
+          if (ready) actions.ui.toast({ message: ready, tone: "success" });
+          else if (!isShown()) actions.ui.toast({ message: o.transcriptReady(lessons, count), tone: "success", ...(pageId ? { action: { label: t.lesson.generateNotes, run: () => actions.ui.navigate({ name: "lesson", id: pageId }) } } : {}) });
         },
         (refusal) => {
           if (!failureShown()) actions.ui.toast({ message: troubleWords(t, lang, refusal ? { code: refusal.code, words: refusal.message } : null) ?? o.transcriptFailed(lessons), tone: "danger", action: { label: t.lesson.generate.openActivity, run: () => actions.ui.navigate({ name: "activity" }) } });
@@ -44,7 +45,7 @@ export function useFollowTranscriptions() {
   );
 }
 
-/** Only transcribes this lesson, from its page or from Library. `isShown`: the student is looking at it, and sees how it goes. */
+/** Only transcribes this lesson, from its page or from Library. `isShown`: the student is looking at it, and sees how it goes. `again`: it has a text already. */
 export function useTranscribeOnly() {
   const { t } = useI18n();
   const follow = useFollowTranscriptions();
@@ -52,13 +53,14 @@ export function useTranscribeOnly() {
   const why = useWhy();
   const rpc = useRpc();
   return useCallback(
-    async (lesson: LessonDetail, isShown: () => boolean) => {
+    async (lesson: LessonDetail, isShown: () => boolean, again = false) => {
       const source = lessonSource(lesson);
       if (!source) return;
       try {
-        const { jobId } = await rpc.call("transcription.run", source);
+        const { jobId } = await rpc.call("transcription.run", again ? { ...source, again } : source);
+        const name = lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title;
         actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
-        follow([jobId], { lessons: lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title, count: 1, pageId: lesson.id }, isShown, isShown);
+        follow([jobId], { lessons: name, count: 1, pageId: lesson.id, ...(again ? { ready: t.lesson.again.ready(name) } : {}) }, isShown, isShown);
       } catch (error) {
         actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
       }
