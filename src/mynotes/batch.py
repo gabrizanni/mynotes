@@ -1198,7 +1198,7 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
             if digest and block.get("coverage_role") != "reference":
                 if digest in duplicate_texts and duplicate_texts[digest] != lecture:
                     degrade(ContentRevisionError(lecture, index, block, "Batch repeats an identical narrative explanation across lessons"),
-                            'repeated_passage', f'Lo stesso passaggio compare anche in {duplicate_texts[digest]}.', block=block)
+                            'repeated_passage', f'Lo stesso passaggio compare anche nella lezione {parse_lecture_id(duplicate_texts[digest])[1]}.', block=block)
                 duplicate_texts[digest] = lecture
         required = {key for key, choice in plan["ownership"].items() if choice["owner"] == lecture and choice['status'] not in {'deferred', 'pending'}
                     and not _structural_review(choice, local_evidence[plan["inventory"][key]["occurrences"][lecture]], pack)}

@@ -320,7 +320,7 @@ def test_an_incomplete_lesson_stops_the_chain(desk, better, choice):
     result = desk.ask([1, 2, 3], regenerate=better)
     stop = result['stop']
     assert (result['status'], stop['code'], stop['lecture_id'], stop['next'], stop['requests']) == ('INCOMPLETE_ANSWER', 'lesson_incomplete', 'OPS-L02', 'regenerate', 2)
-    assert (stop['written'], stop['lectures']) == (names([1]), names([2, 3])) and desk.calls() == 2
+    assert (stop['written'], stop['lectures'], result['requested_lectures']) == (names([1]), names([2, 3]), names([1, 2, 3])) and desk.calls() == 2
     assert 'incompleti' in stop['message'] and 'Resta anche la lezione 3, con' in stop['message']
     assert 'lasciando questa com’è' in stop['message'] and 'Riprendi' not in stop['message'] and 'Genera da capo' not in stop['message']
     assert [row['lecture_id'] for row in result['incomplete']] == names([2]) and desk.in_word() == names([1, 2])

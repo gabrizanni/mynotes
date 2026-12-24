@@ -245,7 +245,9 @@ def _together(workspace, record, last, stopped):
     status = (last['status'] if stopped or not done or last['status'] == 'INCOMPLETE_ANSWER' or statuses == {'PERSONAL_CONTENT_CONFLICT'} else
               'AWAITING_APPROVAL' if publication.get('status') == 'AWAITING_APPROVAL' else
               'PARTIALLY_PUBLISHED' if statuses & {'PERSONAL_CONTENT_CONFLICT', 'PARTIALLY_PUBLISHED'} else 'COMPLETED_WITH_WARNINGS' if warnings else 'COMPLETED')
-    return {**last, **known, 'status': status, 'lectures': sorted(record['lectures'], key=_number), 'warnings': _once(warnings),
+    lectures = sorted(record['lectures'], key=_number)
+    asked = sorted({*record['jobs'], *(row['lecture_id'] for row in waiting)}, key=_number)
+    return {**last, 'requested_lectures': asked, **known, 'status': status, 'lectures': lectures, 'warnings': _once(warnings),
             'delivery': {**(last.get('delivery') or {}), 'files': _once(file for row in done for file in (row.get('delivery') or {}).get('files', []))},
             'publication': {**publication, **({'conflicts': conflicts} if conflicts else {})},
             **({'incomplete': _once(incomplete)} if incomplete else {}), **({'lessons_needing_preparation': waiting} if waiting else {})}
