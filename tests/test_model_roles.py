@@ -133,3 +133,14 @@ def test_save_response_revision_cannot_adopt_a_later_concurrent_edit(ws,monkeypa
     payload=dict(default=saved['default'],overrides=saved['overrides'],language='it')
     with pytest.raises(ConfigurationError,match='CONFIGURATION_CONFLICT'):
         save_model_preferences(ws,payload,saved['revision'])
+
+
+def test_the_language_can_be_saved_before_an_assistant_is_chosen(tmp_path):
+    ws=Workspace(tmp_path/'private');ws.initialize()
+    language=dict(default=None,overrides=dict(chat=None,notes=None),language='it')
+    saved=save_model_preferences(ws,language,model_preferences(ws)['revision'])
+    assert saved['language']=='it' and not saved['default']['provider']
+    save(ws,shared=choice())
+    with pytest.raises(ConfigurationError,match='Scegli l’assistente'):
+        save_model_preferences(ws,language,model_preferences(ws)['revision'])
+    assert model_preferences(ws)['default']['provider']=='codex'

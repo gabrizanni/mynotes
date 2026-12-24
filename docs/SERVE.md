@@ -97,6 +97,9 @@ nothing.
 A refusal is error `-32001` with that `data.code`. Keep what the user typed,
 read again, apply it again and save.
 
+In `preferences.saveModels`, `models.default` can be null until an agent is
+chosen: the language is saved alone.
+
 `course.edit` refuses a new `code` for a course that has lessons, and the name of
 another course.
 It merges: top-level fields of `course` replace the saved ones,

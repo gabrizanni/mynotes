@@ -92,8 +92,8 @@ def save_model_preferences(workspace: Workspace, payload: dict, expected_revisio
                 or not isinstance(value['effort'], str)):
             raise ConfigurationError('Each selection needs an agent, model and effort')
         validate_effort(value['provider'], value['model'], value['effort'])
-    if payload['default'] is None or not isinstance(expected_revision, str) or not expected_revision:
-        raise ConfigurationError('A shared default and expected revision are required')
+    if not isinstance(expected_revision, str) or not expected_revision:
+        raise ConfigurationError('An expected revision is required')
     before = {}
     def edit(settings):
         from copy import deepcopy
@@ -101,11 +101,16 @@ def save_model_preferences(workspace: Workspace, payload: dict, expected_revisio
         if file_sha256(workspace.configuration_path) != expected_revision:
             raise ConfigurationError('CONFIGURATION_CONFLICT: Le impostazioni sono cambiate in un’altra finestra. Riaprile e ripeti la modifica: non ho salvato nulla.')
         shared = payload['default']
-        settings['providers']['default'] = shared['provider']
-        options = settings['providers']['configured'].setdefault(shared['provider'], {})
-        # The app sends back what it was shown, also to change the language alone: what MyNotes proposes is not a choice until it differs.
-        if 'model' in options or (shared['model'], shared['effort']) != resolve_provider_options(settings, shared['provider']):
-            options.update(model=shared['model'], effort=shared['effort'])
+        if shared is None:
+            # The language is asked before the assistant. A choice already made is never taken away.
+            if settings['providers']['default']:
+                raise ConfigurationError('Scegli l’assistente AI che MyNotes deve usare: non ho cambiato nulla.')
+        else:
+            settings['providers']['default'] = shared['provider']
+            options = settings['providers']['configured'].setdefault(shared['provider'], {})
+            # The app sends back what it was shown, also to change the language alone: what MyNotes proposes is not a choice until it differs.
+            if 'model' in options or (shared['model'], shared['effort']) != resolve_provider_options(settings, shared['provider']):
+                options.update(model=shared['model'], effort=shared['effort'])
         settings['providers']['roles'] = payload['overrides']
         for custom in payload['overrides'].values():
             if custom is not None:
