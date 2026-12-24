@@ -64,7 +64,7 @@ interrupted, the version you had stays in use until the new one has passed its c
 | Setup paused | Read the reason (network, disk space, permissions, a recording in progress), fix it, press **Retry**. |
 | The assistant is not ready | **Settings → AI assistant**: sign in or update it, then **Check again**. |
 | The microphone is off | **System Settings → Privacy & Security → Microphone**: turn on **MyNotes Capture**, then repeat the test and listen to it. |
-| Something else | **Settings → Diagnostics** checks each part and says what is missing. **Copy report** leaves out personal folders and calendar links. |
+| Something else | **Settings → Check setup** checks each part and says what is missing. **Copy report** leaves out personal folders and calendar links. |
 
 ## From the Terminal
 
