@@ -26,6 +26,25 @@ def default_runtime_home() -> Path:
     return Path.home() / "Library/Application Support/MyNotes"
 
 
+def documents_home() -> Path:
+    """The Documents folder of the learner. On Windows, the one Explorer shows: OneDrive often moves it."""
+    if os.name == "nt":
+        return _windows_documents() or Path.home() / "Documents"
+    return Path.home() / "Documents"
+
+
+def _windows_documents() -> Path | None:
+    import ctypes
+    import uuid
+    documents = ctypes.create_string_buffer(uuid.UUID("fdd39ad0-238f-46af-adb4-6c85480369c7").bytes_le, 16)
+    found = ctypes.c_wchar_p()
+    failed = ctypes.windll.shell32.SHGetKnownFolderPath(documents, 0, None, ctypes.byref(found))
+    path = "" if failed else found.value or ""
+    ctypes.windll.ole32.CoTaskMemFree(found)
+    # The app opens no file on a network folder (paths.rs).
+    return Path(path) if path and not path.startswith("\\\\") else None
+
+
 def linux_config_home() -> Path:
     configured = os.environ.get("XDG_CONFIG_HOME")
     # The XDG specification ignores relative values.
