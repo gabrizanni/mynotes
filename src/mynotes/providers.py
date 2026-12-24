@@ -846,6 +846,22 @@ def agy_writer_limits() -> list[str]:
     return agy_denied("mcp", "command", "write_file", "read_url", "execute_url")
 
 
+def agy_writer_environment() -> dict[str, str]:
+    """The writer runs no program, so it is not told where the user's programs are.
+
+    Agy starts every configured MCP server before the first word, even though the
+    writer cannot use them, and has no switch for it: one server that did not answer
+    held each lesson for over two minutes. Local servers start through launchers
+    such as npx; without their folder they are skipped at once.
+    """
+    environment = {**provider_environment(), "MYNOTES_GENERATION_WORKER": "1"}
+    if os.name != "nt":
+        # A wrapper around Agy looks for the real one here, so its folders stay.
+        environment["PATH"] = os.pathsep.join(folder for folder in environment["PATH"].split(os.pathsep) if folder and (
+            folder in {"/usr/bin", "/bin", "/usr/sbin", "/sbin"} or (Path(folder) / "agy").is_file()))
+    return environment
+
+
 def _stage_agy_writer(directory: Path) -> None:
     """Select a dedicated worker instead of inheriting the interactive agent."""
     target = directory / ".agents" / "agents" / (AGY_WRITER_AGENT + ".md")
@@ -1014,7 +1030,7 @@ class AgyAdapter:
             _stage_agy_writer(directory)
             staged_context = _stage_agy_context(request, directory)
             command.extend(("--print", _prompt(request, context=staged_context)))
-            environment = {**provider_environment(), "MYNOTES_GENERATION_WORKER": "1"}
+            environment = agy_writer_environment()
             validate_command_size(command, environment)
             completed = _run_agy_worker(command, timeout=timeout,
                                         cwd=str(directory), env=environment)

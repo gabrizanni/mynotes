@@ -202,7 +202,8 @@ def test_preflight_checks_exact_environment_used_for_the_process(provider,adapte
     monkeypatch.setattr('mynotes.providers.validate_command_size',lambda command,env:checked.append(env) or {})
     def run(command,**kwargs):
         assert kwargs['env'] is checked[0]
-        assert all(kwargs['env'][key] == value for key, value in environment.items())
+        # The Agy writer gets a shorter PATH on purpose; everything else is the same.
+        assert all(kwargs['env'][key] == value for key, value in environment.items() if (provider, key) != ('agy', 'PATH'))
         if provider == 'agy': assert kwargs['env']['MYNOTES_GENERATION_WORKER'] == '1'
         return subprocess.CompletedProcess(command,1,'','fixture failure')
     monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.subprocess.run',run)

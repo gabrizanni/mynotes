@@ -14,7 +14,7 @@ from . import progressive_wire as wire
 from .progressive_review import digest, review_unit, review_task, apply_review, review_schema, merge_visual_updates, packets, replacement_blocks
 from .providers import (ProviderError, ProviderCancelledError, joint_writing, ProviderResponse, ProviderRequest, RequestedModel,
     _agy_schema, _context, _decode_agy, _normalize_transport_notes, _prompt,
-    _save_attempt, _stage_agy_context, _stage_agy_writer, provider_environment,
+    _save_attempt, _stage_agy_context, _stage_agy_writer, agy_writer_environment,
     provider_executable, provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
 from .execution import AttemptStart, prevent_idle_sleep
@@ -78,7 +78,7 @@ def command(request, schema, log):
         '--input-format','stream-json','--output-format','stream-json','--print-timeout','0',
         '--log-file',str(log),*agy_writer_limits(),*provider_override_flags(request.requested),
         '--json-schema',json.dumps(schema,separators=(',',':')),'--add-dir',str(request.run_dir)]
-    validate_command_size(args, provider_environment())
+    validate_command_size(args, agy_writer_environment())
     return args
 
 
@@ -130,7 +130,7 @@ def run_single(request, instruction=None):
         answer.update(_normalize_transport_notes(_decode_agy(envelope), request.response_schema, provider='agy'))
         return None
     try:
-        completed = run_session(args,prompt,accept,cwd=str(request.run_dir),env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'},
+        completed = run_session(args,prompt,accept,cwd=str(request.run_dir),env=agy_writer_environment(),
             on_event=observe,abort_errors=True,log_file=request.run_dir/'provider.log')
         if completed.returncode: raise ProviderError('Risk review process failed')
         if wire.size(answer) > wire.MAX_REVIEW_OUTPUT: raise ProviderError('Risk response exceeds 24 KiB')
@@ -403,7 +403,7 @@ def generate(request):
             token=cancel_event.set(pipeline.stopped) if pipeline else None
             try:
                 with prevent_idle_sleep():
-                    completed=run_session(args,prompt,accept,cwd=str(directory),env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'},
+                    completed=run_session(args,prompt,accept,cwd=str(directory),env=agy_writer_environment(),
                         on_event=observe,abort_errors=True,log_file=root/'provider.log')
             finally:
                 if token is not None:cancel_event.reset(token)

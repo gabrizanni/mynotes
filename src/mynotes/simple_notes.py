@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from .providers import (ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderResponse, ProviderUnavailableError, _decode_agy, _prompt, _quota_error, _save_attempt,
     _normalize_transport_notes, _stage_agy_context, _stage_agy_writer, _jsonl_events,
-    provider_environment, _reported_settings)
+    agy_writer_environment, _reported_settings)
 from .execution import AttemptStart, prevent_idle_sleep
 from .note_repair import has_text
 from .utils import file_sha256
@@ -194,7 +194,7 @@ def _single(request,context,sheets,access,observe):
         try:
             with prevent_idle_sleep():
                 completed=run_session(args,_prompt(request,context=context),accept,cwd=str(request.run_dir),
-                    env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'},on_event=observe,
+                    env=agy_writer_environment(),on_event=observe,
                     abort_errors=False,log_file=request.run_dir/'joint-provider.log')
         except ProviderCancelledError:
             raise

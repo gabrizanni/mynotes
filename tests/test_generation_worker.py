@@ -237,3 +237,24 @@ def test_every_agy_writing_command_is_limited(tmp_path, monkeypatch):
     req = ProviderRequest("TEST-L01", {}, {}, RequestedModel("agy", "test", "high", "standard"), run_dir=tmp_path)
     command = agy_progressive.command(req, {"type": "object", "properties": {}}, tmp_path / "log")
     assert command[command.index("--settings"):][:2] == providers.agy_writer_limits()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the full PATH")
+def test_the_agy_writer_does_not_wait_for_the_users_own_servers(tmp_path, monkeypatch):
+    # Agy starts every configured MCP server first; one started by `npx` held a lesson for minutes.
+    node, agy = tmp_path / "node/bin", tmp_path / "agy/bin"
+    for folder, name in ((node, "npx"), (agy, "agy")):
+        folder.mkdir(parents=True); (folder / name).write_text("#!/bin/sh\n"); (folder / name).chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(node), str(agy), "/usr/bin", "/bin"]))
+    environment = providers.agy_writer_environment(); folders = environment["PATH"].split(os.pathsep)
+    assert str(node) not in folders and str(agy) in folders and "/usr/bin" in folders
+    assert environment["MYNOTES_GENERATION_WORKER"] == "1" and environment["HOME"]
+    assert str(node) in providers.provider_environment()["PATH"]  # Everything else still finds the user's programs.
+
+
+def test_every_agy_writer_starts_with_the_reduced_path():
+    import inspect
+    from mynotes import agy_parts, agy_progressive, simple_notes
+    for module in (agy_parts, agy_progressive, simple_notes):
+        source = inspect.getsource(module)
+        assert "env={**provider_environment()" not in source and "agy_writer_environment()" in source

@@ -27,7 +27,7 @@ from .providers import (ProviderError, ProviderCancelledError, ProviderQuotaErro
                         ProviderRequest, ProviderResponse, RequestedModel, _agy_schema, _context,
                         _decode_agy, _normalize_transport_notes, _prompt, _quota_error,
                         _save_attempt, _stage_agy_context, _stage_agy_writer,
-                        notes_schema, provider_environment, provider_executable,
+                        agy_writer_environment, notes_schema, provider_executable,
                         provider_override_flags, agy_writer_limits)
 from .utils import atomic_json_write, file_sha256
 from .provider_limits import validate_command_size
@@ -550,7 +550,7 @@ def _generate_parts(request: ProviderRequest) -> ProviderResponse:
              '--input-format','stream-json','--output-format','stream-json','--print-timeout',CLI_PHASE_TIMEOUT,
              *agy_writer_limits(),*provider_override_flags(request.requested),'--json-schema',json.dumps(_agy_schema(schema),separators=(',',':')),'--add-dir',str(directory)]
     if state.get('conversation_id'): command += ['--conversation',state['conversation_id']]
-    env={**provider_environment(),'MYNOTES_GENERATION_WORKER':'1'};validate_command_size(command,env)
+    env=agy_writer_environment();validate_command_size(command,env)
     started=AttemptStart(); last={}
     def save_state(**changes):
         state.update({'fingerprint':identity,'source_pack_fingerprint':fingerprint(request.source_pack),

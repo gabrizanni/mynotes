@@ -33,8 +33,10 @@ Notes
 - A request that stopped before writing anything can start again. It is no longer
   treated as already paid.
 - Codex and Claude write notes without the user's own configuration, plugins and
-  MCP servers. Agy still starts its configured MCP servers, but while it writes
-  notes it can only read: servers, commands, file edits and web pages are denied.
+  MCP servers. Agy has no switch for its MCP servers: on Mac and Linux those that
+  start with a launcher such as `npx` are now skipped, so one that hangs no longer
+  holds a lesson for minutes. Whatever still starts cannot be used: while it writes
+  notes, Agy can only read; servers, commands, file edits and web pages are denied.
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
 
