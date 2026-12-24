@@ -305,7 +305,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `offline` | The agent's service could not be reached, or the line dropped |
 | `computer_slept` | The computer slept while the agent was writing |
 | `agent_timeout` | The agent did not finish the lesson in 20 minutes. The time the computer sleeps does not count, and what had arrived is kept |
-| `agent_unavailable` | Not installed, or the chosen model is no longer offered |
+| `agent_unavailable` | Not installed, too old, or the chosen model is no longer offered |
 | `agent_error` | The agent stopped with any other error |
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |

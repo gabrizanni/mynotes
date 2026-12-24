@@ -109,8 +109,8 @@ def release(process: subprocess.Popen | None) -> None:
 
 def run_leashed(command: list[str], *, timeout: float | None, input: str | None = None, **options) -> subprocess.CompletedProcess[str]:
     """`subprocess.run` for a program that may start others: whatever stops the wait stops them all, in a few seconds."""
-    if input is not None:
-        options["stdin"] = subprocess.PIPE
+    # Never this process's own input: it can be the channel of the app, and an agent that reads it would wait for ever.
+    options["stdin"] = subprocess.DEVNULL if input is None else subprocess.PIPE
     with popen_leashed(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **options) as process:
         try:
             stdout, stderr = process.communicate(input, timeout=timeout)
