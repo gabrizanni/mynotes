@@ -1634,6 +1634,24 @@ def test_slides_that_cannot_be_seen_are_said(student, kind):
     assert ('«Lezione 3.pdf»' if 'iCloud' in kind else f'«{folder.name}»') in warning['reason']
 
 
+def test_an_audio_taken_out_of_a_lesson_has_its_own_name(student):
+    course = student.course()
+    student.import_audio(student.audio('Parte uno.wav', 4), course, 3)
+    second = student.import_audio(student.audio('Parte due.wav', 5), course, 3)
+    assert not student.call('library.editLesson', edit={'action': 'move-audio', 'recording': second, 'target': None}).error
+    alone, = [row for row in student.library()['lessons'] if not row['hidden'] and row['recording_ids'] == [second]]
+    assert alone['title'] == 'Parte due' and alone['course'] is None
+
+
+def test_leaving_out_all_the_audio_but_one_is_a_choice(student):
+    course = student.course()
+    first = student.import_audio(student.audio('Parte uno.wav', 4), course, 3)
+    second = student.import_audio(student.audio('Parte due.wav', 5), course, 3)
+    assert not student.call('library.excludeAudio', recordingId=second).error
+    kept, = [row for row in student.library()['recordings'] if row['id'] == first]
+    assert kept['source_selected'] and not kept['source_selection_required']
+
+
 @pytest.mark.parametrize('how', ['join', 'replace'])
 def test_the_text_shown_for_a_lesson_is_the_one_of_its_notes(student, how):
     course = student.course()

@@ -666,9 +666,13 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
     if destination is None:
         key = 'audio:' + recording
         identifier = 'lesson-' + uuid.uuid5(uuid.NAMESPACE_URL, key).hex
+        from .audio_sources import policy, shown_title
+        from .recording_library import discover
+        # On its own it has the name and the day of its file, not those of the lesson it leaves.
+        item = next((item for item in discover(ws) if item['id'] == recording), {})
         destination = rows.get(identifier) or {
-            'id': identifier, 'aliases': [key], 'title': sources[0]['title'],
-            'date': sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
+            'id': identifier, 'aliases': [key], 'title': shown_title(item.get('title') or sources[0]['title'], [recording], policy(ws)['imports']),
+            'date': item.get('recorded_at') or item.get('created_at') or sources[0]['date'], 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
             'not_recorded': False, 'hidden': False, 'revision_required': False, 'course': None, 'number': None,
         }
         destination.update(hidden=False, course=None, number=None)

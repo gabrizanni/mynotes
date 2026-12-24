@@ -98,6 +98,8 @@ def project(ws, items):
         confirmed = value.get('preferred_members', {}).get(key)
         if confirmed is not None and {item['id'] for item in group} - set(confirmed):
             chosen = None
+        if len(candidates) == 1 < len(group):  # The student left the others out: this one is the choice.
+            chosen = candidates[0]['id']
         available_ids = {i['id'] for i in candidates}
         needs_choice = bool(candidates and (chosen is None or chosen not in available_ids))
         for item in group:
