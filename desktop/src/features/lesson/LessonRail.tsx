@@ -5,6 +5,7 @@ import { Button, Card, Icon, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
+import { RestoreWordButton } from "../courses/RestoreWord";
 import { flowView, jobLessonNumbers, stageTimeline } from "./generate/model";
 import { outcomeWords } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
@@ -44,6 +45,8 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
   const transcriptReady = lesson.state === "ready" && !blocked;
   const onlyNotes = lesson.state === "onlyNotes";
 
+  const lost = notes.word.missing ? (notes.word.restorable ? t.courses.notes.wordRestorable : t.courses.notes.wordMissing) : null;
+
   let notesBody: string;
   let action: ReactNode = null;
   if (view.view === "running") {
@@ -62,8 +65,8 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         {r.seeDetails}
       </Button>
     );
-    if (kind === "completed" || kind === "warnings") {
-      notesBody = notes.word.missing ? t.courses.notes.wordMissing : r.notesReady;
+    if (kind === "completed" || kind === "warnings" || kind === "unchanged") {
+      notesBody = lost ?? r.notesReady;
       action = (
         <>
           {!notes.word.missing && (
@@ -96,7 +99,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     );
   } else if (notes.inWord && notes.word.missing) {
     // They exist: writing them again would only be paid twice. The file has to come back.
-    notesBody = t.courses.notes.wordMissing;
+    notesBody = lost ?? t.courses.notes.wordMissing;
   } else if (notes.inWord) {
     const attempt = notes.kept ? notes.job : null;
     notesBody = attempt ? `${r.notesReady} ${r.lastTry}` : r.notesReady;
@@ -140,6 +143,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         </div>
         <p className={styles.railBody}>{notesBody}</p>
         {action && <div className={styles.railActions}>{action}</div>}
+        <RestoreWordButton code={lesson.courseCode} show={lesson.notes.inWord && notes.word.restorable} variant="primary" fullWidth />
       </Card>
 
       {(!onlyNotes || materials.files.length > 0) && (

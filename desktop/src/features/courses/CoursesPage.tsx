@@ -65,7 +65,7 @@ function CourseCardView({ card, now }: { card: CourseCard; now: Date }) {
         ? l.hasNotes(notes.lessons.length)
         : l.noNotes;
   return (
-    <a className={styles.card} href={routeToHash({ name: "course", code: card.code, tab: "lessons" })}>
+    <a className={styles.card} href={routeToHash({ name: "course", code: card.code, tab: notes.word.missing ? "notes" : "lessons" })}>
       <span className={styles.cardHead}>
         <span className={styles.cardTitle}>{card.name}</span>
         <span className={styles.cardCount}>{l.lessons(card.lessonCount)}</span>

@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import { useActions } from "../../state";
 import { useOpenFile } from "../lesson/useOpenFile";
 import { notebookOf, fileName, historyEntries, notesSummary, reviewFirst, wordRefusal, type HistoryEntry } from "./model";
+import { RestoreWordButton } from "./RestoreWord";
 import { UndoUpdate } from "./UndoUpdate";
 import type { useCoursesInput } from "./useCourses";
 import styles from "./Courses.module.css";
@@ -71,7 +72,7 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
       <Card
         as="section"
         title={n.courseNotes}
-        description={fileName(word.path) ?? (word.missing ? n.wordMissing : n.noFile)}
+        description={fileName(word.path) ?? (word.missing ? (word.restorable ? n.wordRestorable : n.wordMissing) : n.noFile)}
         className={styles.notesCard}
         actions={<Icon icon={FileText} size={24} className={styles.fileGlyph} />}
       >
@@ -94,7 +95,8 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
           </div>
         </dl>
         <div className={styles.cardActions}>
-          <Button variant="primary" icon={FileText} disabled={!word.path} onClick={() => openWord(word)}>
+          <RestoreWordButton code={code} show={word.restorable} variant="primary" />
+          <Button variant={word.restorable ? "ghost" : "primary"} icon={FileText} disabled={!word.path} onClick={() => openWord(word)}>
             {t.courses.openInWord}
           </Button>
           <Button variant="ghost" icon={FolderOpen} disabled={!word.path} onClick={() => openWord(word, true)}>

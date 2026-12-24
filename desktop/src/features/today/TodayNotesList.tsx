@@ -4,6 +4,7 @@ import { useId } from "react";
 import { Button, Card, List, ListRow, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import { routeToHash } from "../../state";
+import { RestoreWordButton } from "../courses/RestoreWord";
 import { useOpenFile } from "../lesson/useOpenFile";
 import type { TodayNotes } from "./model";
 import { lessonLabel } from "./TodayHero";
@@ -19,7 +20,7 @@ export function TodayNotesList({ items, now }: { items: readonly TodayNotes[]; n
 
   const describe = (item: TodayNotes): string => {
     if (item.running) return item.chip.kind === "transcription" ? n.transcribing : n.writing;
-    return item.updatedAt && !item.word.missing ? n.added(format.relative(item.updatedAt, now)) : t.courses.notes.wordMissing;
+    return item.updatedAt && !item.word.missing ? n.added(format.relative(item.updatedAt, now)) : item.word.restorable ? t.courses.notes.wordRestorable : t.courses.notes.wordMissing;
   };
   return (
     <section className={styles.section} aria-labelledby={titleId}>
@@ -43,6 +44,7 @@ export function TodayNotesList({ items, now }: { items: readonly TodayNotes[]; n
                   {t.courses.openInWord}
                 </Button>
               )}
+              <RestoreWordButton code={item.lesson.courseCode} show={!item.running && item.word.restorable} size="sm" />
             </li>
           ))}
         </List>

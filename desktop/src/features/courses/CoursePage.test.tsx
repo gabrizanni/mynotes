@@ -130,6 +130,58 @@ describe("course screens", () => {
   });
 });
 
+describe("a course Word that is gone", () => {
+  const gone = (can: boolean) =>
+    libraryWith("course", ({ lessons, lesson }) => {
+      for (const row of lessons) if (row.course === "STAT") Object.assign(row, { in_course_word: false, course_word: null });
+      Object.assign(lesson("STAT", 6), { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: null, can_restore_word: can });
+    });
+  const notes = <CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />;
+
+  it("is put back after a yes, and says what the engine did", async () => {
+    const { user, sent } = await renderWith(notes, "course", "it", { simulate: true, fixtures: gone(true) });
+    expect(await screen.findByText(/se non c'è più, MyNotes può ripristinarlo/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Ripristina il Word…" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.getByText(/Non costa nulla/)).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "Annulla" }));
+    expect(sent("course.restoreWord")).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Ripristina il Word…" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Ripristina il Word" }));
+    expect(await screen.findByText("Il Word è di nuovo al suo posto, dalla copia del 25 novembre.")).toBeTruthy();
+    expect(sent("course.restoreWord")).toEqual([{ code: "STAT" }]);
+  });
+
+  it("offers nothing to put back when there is no copy", async () => {
+    await renderWith(notes, "course", "en", { fixtures: gone(false) });
+    expect(await screen.findByText(/put the file back in its place/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Put the Word back…" })).toBeNull();
+  });
+
+  it.each([
+    ["the engine's reason", { exitCode: 2, data: { status: "NOTHING_TO_RESTORE", message: "Il Word di questo corso è in un’altra cartella." } }, "Il Word di questo corso è in un’altra cartella."],
+    ["no code when there is no reason", { exitCode: 2, data: { status: "NOTHING_TO_RESTORE" } }, "Il Word non è stato ripristinato. Puoi riprovare: un file che è già al suo posto non viene mai toccato."],
+  ])("shows %s when it cannot", async (_name, answer, words) => {
+    const { app, rpc } = mockApp("course", { now: new Date(NOW), fixtures: gone(true), answers: { "course.restoreWord": () => ({ jobId: "r1", job: { id: "r1", method: "course.restoreWord", params: { code: "STAT" }, state: "FAILED", startedAt: 1, exitCode: 2, result: answer } }) } });
+    await loadAll(app);
+    vi.spyOn(rpc, "on").mockImplementation((name, listener) => {
+      if (name === "job.finished") setTimeout(() => (listener as (event: unknown) => void)({ jobId: "r1", method: "course.restoreWord", state: "FAILED", exitCode: 2, result: answer }), 5);
+      return () => undefined;
+    });
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">{notes}</I18nProvider>
+      </StoreProvider>,
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await screen.findByRole("button", { name: "Ripristina il Word…" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Ripristina il Word" }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("NOTHING_TO_RESTORE");
+  });
+});
+
 describe("Lessons tab", () => {
   const lessons = <CoursePage route={{ name: "course", code: "STAT", tab: "lessons" }} />;
   const hrefs = () => within(screen.getByRole("table")).getAllByRole("link").map((link) => link.getAttribute("href"));

@@ -5,6 +5,7 @@ import { Button, Icon, Select, StatusChip, TextField } from "../../components";
 import { useI18n, type Messages } from "../../i18n";
 import { routeToHash, useActions } from "../../state";
 import { backendDate, fromRecorder, recordingFile } from "../../rpc/lessons";
+import { RestoreWordButton } from "../courses/RestoreWord";
 import { RestoreLesson } from "../lesson/RestoreLesson";
 import { useOpenFile } from "../lesson/useOpenFile";
 import type { LibraryItem } from "./model";
@@ -167,11 +168,14 @@ export function LibraryDetail({ item, courses, headingLevel = 2 }: LibraryDetail
           <Sub className={styles.detailSubtitle}>{d.notes}</Sub>
           <p className={styles.detailBody}>
             {item.notes.word.missing
-              ? t.courses.notes.wordMissing
+              ? item.notes.word.restorable
+                ? t.courses.notes.wordRestorable
+                : t.courses.notes.wordMissing
               : item.notes.updatedAt
                 ? d.notesAdded(`${format.dayShort(item.notes.updatedAt)} · ${format.time(item.notes.updatedAt)}`)
                 : t.lesson.rail.notesReady}
           </p>
+          <RestoreWordButton code={item.courseCode} show={item.notes.word.restorable} />
         </section>
       )}
 
