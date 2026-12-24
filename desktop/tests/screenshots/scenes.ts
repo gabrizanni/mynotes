@@ -55,6 +55,30 @@ export const WORKSPACE_SCENES: Scene[] = [
       await page.getByRole("dialog").first().waitFor();
     },
   },
+  {
+    name: "calendar-new-course",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Research methods seminar/ }).click();
+      await page.getByRole("dialog").getByRole("combobox").selectOption("+");
+    },
+  },
+  {
+    name: "calendar-clash",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Diritto commerciale, .* 3, / }).click();
+      await page.getByRole("dialog").first().waitFor();
+    },
+  },
+  { name: "calendar-paused", path: "/", hash: "#/calendar", scenario: "paused", time: "2026-11-26T09:42:00Z" },
+  { name: "calendar-empty", path: "/", hash: "#/calendar", scenario: "no-calendar", time: "2026-11-26T09:42:00Z" },
   { name: "calendar-month", path: "/", hash: "#/calendar?view=month", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
   { name: "library", path: "/", hash: "#/library", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
   {

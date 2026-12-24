@@ -297,7 +297,13 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     if (new Set(numbers).size < numbers.length) throw refuse(method, "Questa lezione ha già un’altra registrazione: scegli un altro numero, oppure sposta prima quella.");
     for (const { row, id, number, event, file, lesson, holder } of plans) {
       const course = text(row.courseCode);
-      if (event) Object.assign(event, { courseCode: course, lessonNumber: number, eligibility: "SCHEDULED", reasonCode: null });
+      if (event) {
+        Object.assign(event, { courseCode: course, lessonNumber: number });
+        if (event.reasonCode === "UNKNOWN_COURSE") {
+          event.eligibility = "SCHEDULED";
+          delete event.reasonCode;
+        }
+      }
       if (file) Object.assign(file, { course_code: course, association_state: "resolved", lecture_id: lectureIdOf(course, number) });
       if (isObject(row.rule)) {
         const source = rows(dataOf("capture.dashboard").sources).find((candidate) => candidate.sourceID === event?.sourceID);

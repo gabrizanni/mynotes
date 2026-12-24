@@ -1,0 +1,69 @@
+import { useState } from "react";
+
+import { Button, Toggle } from "../../components";
+import { useI18n } from "../../i18n";
+import { useActions } from "../../state";
+import { attempt } from "../../state/result";
+import { CourseChoice, existingCourse, pickedCourse, useEnsureCourse, type CoursePick } from "../courses/CourseChoice";
+import { useWhy } from "../useWhy";
+import type { CalendarLesson } from "./model";
+import styles from "./Calendar.module.css";
+
+export interface AssignCourseProps {
+  lesson: CalendarLesson;
+  /** The lessons with this name and no course, this one included. */
+  same: readonly CalendarLesson[];
+  /** Its calendar can give the course to the next ones too. */
+  makesRule: boolean;
+  courses: ReadonlyArray<{ code: string; name: string }>;
+  onDone: () => void;
+}
+
+/** The course of a lesson the calendar did not say, or of all those with its name. */
+export function AssignCourse({ lesson, same, makesRule, courses, onDone }: AssignCourseProps) {
+  const { t } = useI18n();
+  const a = t.calendar.assign;
+  const actions = useActions();
+  const why = useWhy();
+  const ensure = useEnsureCourse();
+  // A new course is most often called as the lesson is.
+  const [pick, setPick] = useState<CoursePick>({ ...existingCourse(""), name: lesson.title });
+  const [all, setAll] = useState(true);
+  const [missing, setMissing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // One alone, with no rule for the next ones: there is nothing else to give the course to.
+  const canAll = same.length > 1 || makesRule;
+
+  const save = async () => {
+    const course = pickedCourse(pick, courses);
+    if (!course) return setMissing(true);
+    setBusy(true);
+    const chosen = canAll && all ? same : [lesson];
+    const rows = chosen.flatMap(({ recordingId, takesRules }) => (recordingId ? [{ recordingId, takesRules }] : []));
+    const code = await attempt(() => ensure(course));
+    const result = code.ok ? await actions.capture.assignCourse(rows, code.value, makesRule && all ? lesson.title : null) : code;
+    setBusy(false);
+    if (result.ok && result.value === "later") return actions.ui.toast({ message: a.later, tone: "neutral" });
+    if (!result.ok) return actions.ui.toast({ message: why(result, a.failed), tone: "danger" });
+    actions.ui.toast({ message: a.done(rows.length, course.name), tone: "success" });
+    onDone();
+  };
+
+  return (
+    <form
+      className={styles.assign}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <p>{a.why}</p>
+      <CourseChoice value={pick} courses={courses} missing={missing} disabled={busy} onChange={setPick} />
+      {canAll && <Toggle label={a.all(same.length)} description={makesRule ? a.allLater : undefined} checked={all} disabled={busy} onChange={setAll} />}
+      <Button type="submit" size="sm" variant="soft" loading={busy}>
+        {a.submit}
+      </Button>
+    </form>
+  );
+}

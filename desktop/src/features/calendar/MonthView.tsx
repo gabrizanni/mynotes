@@ -1,4 +1,4 @@
-import { Split, Tag } from "lucide-react";
+import { CircleSlash, Split, Tag } from "lucide-react";
 
 import { Icon } from "../../components";
 import { cx } from "../../design/cx";
@@ -54,6 +54,7 @@ export function MonthView({ cells, fmt, openId, onOpen, onShowDay }: MonthViewPr
                       >
                         {lesson.clash && <Icon icon={Split} size={14} className={styles.chipLessonGlyph} />}
                         {!lesson.clash && lesson.needsCourse && <Icon icon={Tag} size={14} className={styles.chipLessonGlyph} />}
+                        {lesson.excluded && <Icon icon={CircleSlash} size={14} className={styles.chipLessonGlyph} />}
                         <span className={styles.chipLessonTime}>{fmt.time(lesson.start)}</span>
                         <span className={styles.chipLessonTitle}>{lesson.courseName}</span>
                       </button>

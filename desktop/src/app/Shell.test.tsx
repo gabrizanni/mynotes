@@ -11,9 +11,9 @@ import { Shell } from "./Shell";
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
-async function open(hash: string) {
+async function open(hash: string, scenario = "default") {
   window.history.replaceState(null, "", hash);
-  const { app } = mockApp("default");
+  const { app } = mockApp(scenario);
   await loadAll(app);
   app.actions.ui.navigate(parseRoute(hash));
   render(
@@ -40,6 +40,12 @@ describe("Shell", () => {
     scroll(120);
     act(() => app.actions.ui.navigate({ name: "course", code: "STAT", tab: "lessons" }));
     expect(main.scrollTop).toBe(640);
+  });
+
+  it("does not promise the next lesson while recording is paused", async () => {
+    await open("#/calendar", "paused");
+    expect(screen.getByText("Recording paused")).toBeTruthy();
+    expect(screen.queryByText(/^Next: /)).toBeNull();
   });
 
   it("stays where it is while the student searches the same page", async () => {

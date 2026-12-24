@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { addedLater, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { addedLater, dashboardWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import type { CaptureDashboard, CaptureEvent } from "../../rpc";
 import {
   addDays,
   calendarLessons,
+  calendarTrouble,
   clipped,
   dayKey,
   defaultSlot,
@@ -12,10 +14,13 @@ import {
   hourMarks,
   monthCells,
   monthDays,
+  nameMakesRule,
   originalTimeLabel,
-  overlapsOf,
   parseDayKey,
   placements,
+  recorderTrouble,
+  rivals,
+  sameName,
   shiftAnchor,
   startOfDay,
   timelineMinute,
@@ -192,17 +197,6 @@ describe("clipping and placements", () => {
     );
     expect(result[0]).toMatchObject({ height: 30, columnCount: 2 });
   });
-
-  it("lists who overlaps whom", () => {
-    const overlaps = overlapsOf([
-      slot("a", "2026-11-27T08:00:00Z", "2026-11-27T09:30:00Z"),
-      slot("b", "2026-11-27T08:30:00Z", "2026-11-27T10:00:00Z"),
-      slot("c", "2026-11-27T10:00:00Z", "2026-11-27T11:00:00Z"),
-    ]);
-    expect(overlaps.get("a")?.map((item) => item.id)).toEqual(["b"]);
-    expect(overlaps.get("b")?.map((item) => item.id)).toEqual(["a"]);
-    expect(overlaps.has("c")).toBe(false);
-  });
 });
 
 describe("time zone labels", () => {
@@ -263,7 +257,8 @@ describe("lessons from the dashboard", () => {
     const lessons = await lessonsFor("workspace");
     const clash = lessons.filter((lesson) => lesson.clash).map((lesson) => lesson.id);
     expect(clash).toEqual(["uni-timetable:DIRCOM-L03", "special:corpfin-guest"]);
-    expect(lessons.find((lesson) => lesson.id === "uni-timetable:seminar-1127")).toMatchObject({ needsCourse: true, tint: 5, recording: { status: "NEEDS_COURSE" } });
+    // The recorder takes it all the same: only the notes wait for a course.
+    expect(lessons.find((lesson) => lesson.id === "google-seminars:methods:2026-11-27T13:00:00Z")).toMatchObject({ needsCourse: true, takesRules: true, tint: 5, plan: { records: true }, recording: { status: "SCHEDULED" } });
     expect(lessons.find((lesson) => lesson.localChanges)?.id).toBe("uni-timetable:CORPFIN-L04");
     const columns = weekColumns(at("2026-11-26T09:42:00Z"), ROME, lessons, at("2026-11-26T09:42:00Z"));
     const friday = columns.find((column) => column.key === "2026-11-27");
@@ -278,6 +273,105 @@ describe("lessons from the dashboard", () => {
     const friday = monthCells(at("2026-11-26T09:42:00Z"), ROME, many, at("2026-11-26T09:42:00Z")).find((cell) => cell.key === "2026-11-27");
     expect(friday?.visible).toHaveLength(3);
     expect(friday?.more).toBe(3);
+  });
+});
+
+describe("which lessons are recorded by themselves", () => {
+  const NOW = at("2026-11-26T09:42:00Z");
+  /** MICRO 5 is today at 11, still to come. */
+  async function micro5(edit: (dashboard: CaptureDashboard, event: CaptureEvent) => void) {
+    const { app } = mockApp("default", {
+      now: NOW,
+      fixtures: dashboardWith((dashboard) => {
+        const event = dashboard.events.find((row) => row.id === "uni-timetable:MICRO-L05");
+        if (!event) throw new Error("no MICRO 5");
+        edit(dashboard, event);
+      }),
+    });
+    await loadAll(app);
+    const { capture, library } = app.store.getState();
+    const lessons = calendarLessons({ dashboard: capture.dashboard, library: library.library, now: NOW });
+    const lesson = lessons.find((row) => row.id === "uni-timetable:MICRO-L05");
+    if (!lesson || !capture.dashboard) throw new Error("no MICRO 5");
+    return { lesson, lessons, dashboard: capture.dashboard };
+  }
+
+  it("records what is scheduled, and says nothing else", async () => {
+    const { lesson, lessons, dashboard } = await micro5(() => undefined);
+    expect(lesson.plan).toEqual({ records: true });
+    expect([recorderTrouble(lessons), calendarTrouble(dashboard)]).toEqual([null, null]);
+    expect(lessons.find((row) => row.id === "uni-timetable:STAT-L06")?.plan).toBeNull(); // Over: it went as `recording` says.
+  });
+
+  it.each<[string, (dashboard: CaptureDashboard) => void, string]>([
+    ["is off", (dashboard) => (dashboard.enabled = false), "off"],
+    ["stopped", (dashboard) => (dashboard.running = false), "stopped"],
+    ["is paused", (dashboard) => (dashboard.paused = true), "paused"],
+    ["has no microphone", (dashboard) => (dashboard.runtime.microphonePermission = "DENIED"), "microphone"],
+  ])("records none while the recorder %s", async (_name, edit, why) => {
+    const { lesson, lessons } = await micro5(edit);
+    expect(lesson.plan).toEqual({ records: false, why });
+    expect(recorderTrouble(lessons)).toBe(why);
+  });
+
+  it.each<[string, Partial<CaptureEvent>, string]>([
+    ["left out here", { eligibility: "CANCELLED", reasonCode: "LOCAL_EXCLUSION", recordingEnabled: false }, "excluded"],
+    ["cancelled in its calendar", { eligibility: "CANCELLED", reasonCode: "CALENDAR_CANCELLED" }, "cancelled"],
+    ["gone from its calendar", { eligibility: "NEEDS_REVIEW", reasonCode: "EVENT_DISAPPEARED" }, "gone"],
+    ["with a time that cannot be", { eligibility: "NEEDS_REVIEW", reasonCode: "INVALID_END" }, "invalid"],
+  ])("does not record a lesson %s, and no other lesson suffers", async (_name, change, why) => {
+    const { lesson, lessons } = await micro5((_dashboard, event) => Object.assign(event, change));
+    expect(lesson).toMatchObject({ excluded: true, clash: false, plan: { records: false, why } });
+    expect(recorderTrouble(lessons)).toBeNull();
+  });
+
+  it("keeps how a lesson went when its calendar later drops it", async () => {
+    const { app } = mockApp("default", {
+      now: NOW,
+      fixtures: dashboardWith(({ events }) => {
+        for (const event of events) if (event.id === "uni-timetable:STAT-L07") Object.assign(event, { eligibility: "NEEDS_REVIEW", reasonCode: "EVENT_DISAPPEARED" });
+      }),
+    });
+    await loadAll(app);
+    const { capture, library } = app.store.getState();
+    const lesson = calendarLessons({ dashboard: capture.dashboard, library: library.library, now: at("2026-11-26T12:00:00Z") }).find((row) => row.id === "uni-timetable:STAT-L07");
+    expect(lesson).toMatchObject({ excluded: false, plan: null, recording: { status: "COMPLETED" } });
+  });
+
+  it("tells a clash of time from a number used twice", async () => {
+    const same = await micro5(({ events }, event) => {
+      event.eligibility = "CONFLICT";
+      const other = events.find((row) => row.courseCode === "MICRO" && Date.parse(row.startsAt) > Date.parse(event.endsAt));
+      if (!other) throw new Error("no later MICRO");
+      Object.assign(other, { eligibility: "CONFLICT", lessonNumber: 5 });
+    });
+    expect(same.lesson.plan).toEqual({ records: false, why: "sameNumber" });
+    expect(rivals(same.lesson, same.lessons)).toHaveLength(1);
+    const { app } = mockApp("workspace", { now: NOW });
+    await loadAll(app);
+    const lessons = calendarLessons({ dashboard: app.store.getState().capture.dashboard, library: null, now: NOW });
+    const clash = lessons.find((row) => row.id === "uni-timetable:DIRCOM-L03");
+    expect(clash?.plan).toEqual({ records: false, why: "clash" });
+    expect(clash && rivals(clash, lessons).map((row) => row.id)).toEqual(["special:corpfin-guest"]);
+  });
+
+  it("finds the lessons with one name and the calendars left behind", async () => {
+    const { app } = mockApp("workspace", { now: NOW });
+    await loadAll(app);
+    const { dashboard } = app.store.getState().capture;
+    const lessons = calendarLessons({ dashboard, library: null, now: NOW });
+    const seminar = lessons.find((row) => row.needsCourse);
+    expect(seminar && sameName(seminar, lessons).map((row) => row.start.toISOString().slice(0, 10))).toEqual(["2026-11-27", "2026-12-04"]);
+    expect(seminar && sameName(seminar, lessons.map((row) => ({ ...row, live: row.id !== seminar.id }))).length).toBe(1);
+    if (!seminar) throw new Error("no seminar");
+    expect(nameMakesRule(seminar, lessons)).toBe(true);
+    // Its words are in another name: a rule on them would take that lesson from its course.
+    const [other] = lessons.filter((row) => row.title === "Statistics");
+    if (!other) throw new Error("no Statistics");
+    expect(nameMakesRule(seminar, [...lessons, { ...other, id: "x", title: "RESEARCH  methods seminar, Statistics" }])).toBe(false);
+    expect(nameMakesRule({ ...seminar, title: "Finance" }, lessons)).toBe(false);
+    expect(nameMakesRule({ ...seminar, title: "Fin" }, lessons)).toBe(true);
+    expect(dashboard && calendarTrouble(dashboard)).toEqual({ labels: ["Seminars"], since: at("2026-11-20T06:00:00Z") });
   });
 });
 

@@ -1,16 +1,22 @@
-import { CalendarClock, CircleAlert, CircleSlash, Clock, Globe, History, Mic, PencilLine, Split, Tag, Trash2, X } from "lucide-react";
+import { CalendarClock, CircleAlert, CircleSlash, Clock, Globe, History, Mic, MicOff, PencilLine, Split, Tag, Trash2, X } from "lucide-react";
 
 import { Button, Icon, IconButton, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import { routeToHash } from "../../state";
 import { recordingWords } from "../useRecoverAudio";
+import { AssignCourse } from "./AssignCourse";
 import type { CalendarFormat } from "./format";
 import { originalTimeLabel, type CalendarLesson } from "./model";
 import styles from "./Calendar.module.css";
 
 export interface LessonPopoverProps {
   lesson: CalendarLesson;
-  overlaps: readonly CalendarLesson[];
+  /** The lessons that keep this one from being recorded. */
+  rivals: readonly CalendarLesson[];
+  /** The lessons with this name and no course, this one included. */
+  same: readonly CalendarLesson[];
+  makesRule: boolean;
+  courses: ReadonlyArray<{ code: string; name: string }>;
   fmt: CalendarFormat;
   zone: string;
   locale: string;
@@ -20,17 +26,22 @@ export interface LessonPopoverProps {
   onRestore: () => void;
   onEdit: () => void;
   onToggleRecording: (record: boolean) => void;
+  /** Leave the rivals out, so that this one is recorded. */
+  onPrefer: () => void;
   /** For a lesson added here: `label` says whether it is deleted or only hidden. */
   removal?: { label: string; onSelect: () => void };
 }
 
-/** Lesson details from the calendar grid: what will happen, what clashes, and one fix each. */
-export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, removal }: LessonPopoverProps) {
+/** Lesson details from the calendar grid: whether it will be recorded, why not, and one fix each. */
+export function LessonPopover({ lesson, rivals, same, makesRule, courses, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
   const { t, lang } = useI18n();
   const p = t.calendar.popover;
   const original = originalTimeLabel(lesson.start, lesson.timezone, zone, locale);
   const future = lesson.start.getTime() > now.getTime();
-  const canToggle = future && !lesson.needsCourse;
+  const { plan } = lesson;
+  const blocked = plan?.records === false ? plan.why : null;
+  // What its calendar cancelled or lost cannot be recorded from here.
+  const canToggle = future && !lesson.clash && blocked !== "cancelled" && blocked !== "gone" && blocked !== "invalid";
   return (
     <div className={styles.popover}>
       <div className={styles.popoverHead}>
@@ -61,28 +72,41 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
         </li>
       </ul>
 
-      <div className={styles.popoverChips}>
-        <StatusChip kind={lesson.recording.kind} status={lesson.recording.status} />
-        {lesson.transcription && <StatusChip kind={lesson.transcription.kind} status={lesson.transcription.status} />}
-      </div>
-
-      {lesson.clash && (
-        <div className={styles.notice}>
-          <Icon icon={Split} size={16} className={styles.noticeIcon} />
-          <div>
-            {overlaps.map((other) => (
-              <p key={other.id}>{p.clashWith(other.courseName, fmt.range(other.start, other.end))}</p>
+      {plan === null && (
+        <div className={styles.popoverChips}>
+          <StatusChip kind={lesson.recording.kind} status={lesson.recording.status} />
+          {lesson.transcription && <StatusChip kind={lesson.transcription.kind} status={lesson.transcription.status} />}
+        </div>
+      )}
+      {plan?.records && (
+        <p className={styles.plan}>
+          <Icon icon={Mic} size={16} className={styles.factIcon} />
+          {p.records}
+        </p>
+      )}
+      {blocked && (
+        <div className={blocked === "excluded" || blocked === "cancelled" ? styles.noticeQuiet : styles.notice}>
+          <Icon icon={lesson.clash ? Split : MicOff} size={16} className={blocked === "excluded" || blocked === "cancelled" ? styles.factIcon : styles.noticeIcon} />
+          <div className={styles.noticeText}>
+            <p>{p.blocked[blocked]}</p>
+            {rivals.map((other) => (
+              <p key={other.id} className={styles.noticeFix}>
+                {blocked === "sameNumber" ? `${other.courseName}, ${fmt.dayLong(other.start)}` : `${other.courseName}, ${fmt.range(other.start, other.end)}`}
+              </p>
             ))}
-            <p className={styles.noticeFix}>{p.clashFix}</p>
           </div>
         </div>
       )}
-      {lesson.needsCourse && (
-        <div className={styles.notice}>
-          <Icon icon={Tag} size={16} className={styles.noticeIcon} />
-          <p>{p.needsCourse}</p>
-        </div>
-      )}
+      {lesson.clash && plan === null && lesson.recording.status === "MISSED" && <p className={styles.noticeQuiet}>{p.missedForClash}</p>}
+      {lesson.needsCourse &&
+        (lesson.live || !lesson.recordingId ? (
+          <div className={styles.notice}>
+            <Icon icon={Tag} size={16} className={styles.noticeIcon} />
+            <p>{lesson.live ? p.courseAfter : p.courseGone}</p>
+          </div>
+        ) : (
+          <AssignCourse key={lesson.id} lesson={lesson} same={same} makesRule={makesRule} courses={courses} onDone={onClose} />
+        ))}
       {lesson.failed?.failure && (
         <div className={styles.notice}>
           <Icon icon={CircleAlert} size={16} className={styles.noticeIcon} />
@@ -97,9 +121,19 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
       )}
 
       <div className={styles.popoverActions}>
-        {lesson.needsCourse && (
-          <a className={styles.popoverLink} href={routeToHash({ name: "courses" })} onClick={onClose}>
-            {p.openCourses}
+        {lesson.clash && future && (
+          <>
+            <Button size="sm" variant="soft" icon={Mic} loading={busy} disabled={rivals.length === 0} onClick={onPrefer}>
+              {p.recordThis}
+            </Button>
+            <Button size="sm" variant="ghost" icon={CircleSlash} disabled={busy} onClick={() => onToggleRecording(false)}>
+              {p.skip}
+            </Button>
+          </>
+        )}
+        {lesson.needsCourse && !lesson.live && !lesson.recordingId && (
+          <a className={styles.popoverLink} href={routeToHash({ name: "settings", section: "calendars" })} onClick={onClose}>
+            {p.openCalendars}
           </a>
         )}
         {lesson.localChanges && (
@@ -122,9 +156,9 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
             {removal.label}
           </Button>
         )}
-        {lesson.lectureId && !future && (
-          <a className={styles.popoverLink} href={routeToHash({ name: "lesson", id: lesson.lectureId })} onClick={onClose}>
-            {p.openLesson}
+        {lesson.pageId && (!future || blocked === "sameNumber") && (
+          <a className={styles.popoverLink} href={routeToHash({ name: "lesson", id: lesson.pageId })} onClick={onClose}>
+            {future ? p.changeNumber : p.openLesson}
           </a>
         )}
       </div>

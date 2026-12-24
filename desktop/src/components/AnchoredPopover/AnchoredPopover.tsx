@@ -29,13 +29,24 @@ export function AnchoredPopover({ open, anchor, onClose, title, children, inline
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
 
   useLayoutEffect(() => {
-    if (!open || inline || !anchor || !panel.current) return;
-    const rect = anchor.getBoundingClientRect();
-    const { offsetWidth: width, offsetHeight: height } = panel.current;
-    const roomRight = window.innerWidth - rect.right - MARGIN;
-    const left = roomRight >= width + GAP ? rect.right + GAP : Math.max(MARGIN, rect.left - width - GAP);
-    const top = Math.min(Math.max(MARGIN, rect.top), Math.max(MARGIN, window.innerHeight - height - MARGIN));
-    setPosition({ top, left });
+    const element = panel.current;
+    if (!open || inline || !anchor || !element) return undefined;
+    const place = () => {
+      // Its lesson may be gone from the page while the panel is open: it stays where it was.
+      if (!anchor.isConnected) return;
+      const rect = anchor.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = element;
+      const roomRight = window.innerWidth - rect.right - MARGIN;
+      const left = roomRight >= width + GAP ? rect.right + GAP : Math.max(MARGIN, rect.left - width - GAP);
+      const top = Math.min(Math.max(MARGIN, rect.top), Math.max(MARGIN, window.innerHeight - height - MARGIN));
+      setPosition((now) => (now?.top === top && now.left === left ? now : { top, left }));
+    };
+    place();
+    // What is inside can grow (a field that appears): the whole panel stays on the screen.
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [open, inline, anchor]);
 
   useEffect(() => {

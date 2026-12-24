@@ -21,7 +21,9 @@ export function lessonSummary(t: Messages, fmt: CalendarFormat, lesson: Calendar
   if (lesson.clash) parts.push(t.calendar.flags.clash);
   if (lesson.needsCourse) parts.push(t.calendar.flags.needsCourse);
   if (lesson.localChanges) parts.push(t.calendar.flags.edited);
-  if (!lesson.clash && !lesson.needsCourse) parts.push(chipFor(lesson.recording.kind, lesson.recording.status).label(t.status));
+  if (lesson.plan) {
+    if (!lesson.clash) parts.push(lesson.plan.records ? t.calendar.flags.records : t.calendar.flags.excluded);
+  } else parts.push(chipFor(lesson.recording.kind, lesson.recording.status).label(t.status));
   return parts.join(", ");
 }
 
@@ -107,11 +109,12 @@ function LessonBlock({ placement, fmt, open, onOpen }: BlockProps) {
             </span>
           )}
         </span>
-        {/* Narrow face of a side-by-side block: start time and the flag icon. The full name stays in the
+        {/* Narrow face of a side-by-side block: start time, what fits of the name and the flag icon. The full name stays in the
             accessible name, the tooltip and the popover; the CSS swaps faces by the block's real width. */}
         {shared && (
           <span className={styles.blockBrief}>
             <span className={styles.blockBriefTime}>{fmt.time(lesson.start)}</span>
+            <span className={styles.blockBriefName}>{lesson.courseName}</span>
             {flag && <Icon icon={flag.icon} size={14} className={styles.blockBriefFlag} />}
           </span>
         )}

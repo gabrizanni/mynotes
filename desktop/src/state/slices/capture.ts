@@ -1,5 +1,5 @@
 /** Recorder snapshot (`capture.dashboard`, pushed by `capture.changed`). */
-import type { CaptureDashboard, CaptureSettingsPatch, LessonInput, LessonPatch, MethodParams } from "../../rpc";
+import { refusalOf, RpcCode, RpcError, type CaptureDashboard, type CaptureSettingsPatch, type LessonInput, type LessonPatch, type MethodParams } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
 import { recoverAudio, startRecording } from "../../rpc/recorder";
 import { failed, idle, loading, ready, type Load } from "../load";
@@ -16,19 +16,20 @@ export interface CaptureState {
 export const captureInitial: CaptureState = { load: idle, dashboard: null, pendingAction: null };
 
 export function captureActions(ctx: SliceContext<"capture">) {
+  const refresh = async () => {
+    ctx.set({ load: ctx.get().dashboard ? ctx.get().load : loading });
+    try {
+      const { data } = await ctx.rpc.call("capture.dashboard");
+      ctx.set({ dashboard: data, load: ready });
+    } catch (error) {
+      ctx.set({ load: failed(error) });
+    }
+  };
   return {
     apply: (dashboard: CaptureDashboard) => {
       ctx.set({ dashboard, load: ready });
     },
-    refresh: async () => {
-      ctx.set({ load: ctx.get().dashboard ? ctx.get().load : loading });
-      try {
-        const { data } = await ctx.rpc.call("capture.dashboard");
-        ctx.set({ dashboard: data, load: ready });
-      } catch (error) {
-        ctx.set({ load: failed(error) });
-      }
-    },
+    refresh,
     start: async (params: MethodParams<"capture.start">) => {
       ctx.set({ pendingAction: "start" });
       const result = await attempt(() => startRecording(ctx.rpc, params));
@@ -45,6 +46,32 @@ export function captureActions(ctx: SliceContext<"capture">) {
     addLesson: (lesson: LessonInput) => attempt(async () => (await ctx.rpc.call("capture.addLesson", { lesson })).data),
     editLesson: (event: string, patch: LessonPatch) => attempt(async () => (await ctx.rpc.call("capture.editLesson", { event, patch })).data),
     resetLesson: (event: string) => attempt(async () => (await ctx.rpc.call("capture.resetLesson", { event })).data),
+    /**
+     * Put lessons of the calendar in a course. `match`: from now on the calendars that take rules give it to
+     * every lesson with this name. `later`: one of them is being recorded, and nothing was changed.
+     */
+    assignCourse: (lessons: ReadonlyArray<{ readonly recordingId: string; readonly takesRules: boolean }>, courseCode: string, match: string | null) =>
+      attempt(async (): Promise<"assigned" | "later"> => {
+        const save = (number: { lessonNumber?: null }) =>
+          ctx.rpc.call("capture.assign", {
+            assignments: { assignments: lessons.map(({ recordingId, takesRules }) => ({ recordingID: recordingId, courseCode, ...number, ...(match !== null && takesRules ? { rule: { match } } : {}) })) },
+          });
+        try {
+          try {
+            // The engine reads the number in the name of a lesson; more with one name would all have the same.
+            await save(lessons.length > 1 ? { lessonNumber: null } : {});
+          } catch (error) {
+            if (lessons.length > 1 || !(error instanceof RpcError) || error.code !== RpcCode.CliError) throw error;
+            // Another lesson has that number: this one gets its own later.
+            await save({ lessonNumber: null });
+          }
+        } catch (error) {
+          if (refusalOf(error)?.status === "DEFERRED") return "later";
+          throw error;
+        }
+        await refresh();
+        return "assigned";
+      }),
     // Job lane (docs/SERVE.md): each resolves when `job.finished` carries the command's answer.
     syncCalendars: (source?: string) =>
       attempt(async () => (await runJob(ctx.rpc, "capture.sync", source ? { source } : {})).data),

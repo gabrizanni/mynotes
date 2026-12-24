@@ -102,9 +102,13 @@
 
 **Calendar**
 - Week view by default, with a now-line. Month view is also available.
-- Blocks use neutral course tints. Conflicts show a striped border, an icon and a label.
-- Toolbar: Today, ‹ ›, view switch, Add ▾ (Schedule lesson, Import audio), Refresh.
-- A lesson without a course leads to Courses: adding the course is what makes MyNotes recognize it.
+- Blocks use neutral course tints. Conflicts show a dashed border, an icon and a label.
+- Toolbar: Today, ‹ ›, view switch, Schedule lesson, Refresh. Without a calendar and without lessons only Schedule lesson is left, with one way to connect a calendar.
+- **What is recorded:** the subtitle says that scheduled lessons record by themselves, and names the flags of the exceptions. What stops all of them (recorder off, stopped or paused, no microphone) is a notice over the grid that fixes it there. The details of a lesson say "Records by itself" or why not: at the same time as another one, same course and number, left out here, cancelled, gone from its calendar.
+- **Conflicts:** the recorder takes neither lesson. "Record this one" leaves the others out; "Don't record" leaves this one out. Two lessons with one number can also change it.
+- **A lesson without a course** is recorded all the same. Its details give it a course there is or a new one, called as the lesson; by default all the lessons with that name go together, and the calendar gives the course to the next ones (`rule` of `capture.assign`). No rule is saved for a name whose words are in the name of other lessons.
+- A calendar that did not refresh is named over the grid, with the day of its last refresh and the way to its settings.
+- The time zone is written only when a lesson shown was planned in another one.
 - Local edits come with "Restore from calendar". A lesson added here can be deleted, or hidden when it has files or notes; one of the university's calendar can only be left out of the recordings.
 
 **Library**
@@ -113,8 +117,10 @@
 - Drag audio anywhere to import: `inspect-audio`, then pick a target per file, then `import-audio`. Files the engine can't take are listed by name, each with the reason, and the others go on. A copy that has begun can't be stopped: the dialog offers "Keep working" and a notice tells how it ended.
 - On a wide window the first item opens by itself and stays open while newer files arrive.
 - Without courses, an empty Library and a recording to sort offer "Add course" instead of an empty choice.
-- "Add to course" says "Added" only when the library then shows the recording in that course.
-- "Verify files" runs `verify-library`.
+- **Next step:** the details have one main button, what the file needs now: course, number, audio, transcript, notes, Word. A lesson that is done, or being worked on, says so and links to its page.
+- **Sort into courses:** with two or more files without a course a notice opens one window for all of them. One course at a time, there or new; MyNotes ticks those whose name looks like it and proposes the numbers; "Transcribe now" is off, and says how many it would start.
+- "Added" is said only when the library then shows the files in that course.
+- "Check files again" (`library.verify`) is in the ⋯ menu, with what it is for: MyNotes does it by itself when it opens.
 
 **Activity**
 - **Sections:** In progress / Ready to transcribe / To check / History, plus Notes jobs (from `batch-status`).

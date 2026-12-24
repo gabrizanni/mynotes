@@ -18,13 +18,13 @@ export function WorkspaceSpecimens() {
         <div className={`${styles.stage} ${styles.menuStage}`}>
           <div className={styles.row}>
             <Menu
-              label={t.calendar.add}
+              label="Add"
               icon={Plus}
               size="sm"
               defaultOpen
               items={[
-                { id: "schedule", label: t.calendar.scheduleLesson, description: t.calendar.scheduleLessonBody, icon: CalendarPlus, onSelect: () => undefined },
-                { id: "import", label: t.calendar.importAudio, description: t.calendar.importAudioBody, icon: FileAudio, onSelect: () => undefined },
+                { id: "schedule", label: t.calendar.scheduleLesson, description: "Record a lesson your calendar doesn't have.", icon: CalendarPlus, onSelect: () => undefined },
+                { id: "import", label: "Import audio or text", description: "From this computer.", icon: FileAudio, onSelect: () => undefined },
               ]}
             />
             <Menu
@@ -70,7 +70,7 @@ export function WorkspaceSpecimens() {
           <AnchoredPopover open inline anchor={null} onClose={() => undefined} title={t.calendar.popover.label("Corporate Finance")}>
             <div className={styles.stack}>
               <p className="type-heading">Corporate Finance</p>
-              <p className="type-small text-muted">{t.calendar.popover.clashWith("Diritto commerciale", "09:00–10:30")}</p>
+              <p className="type-small text-muted">{t.calendar.popover.blocked.clash}</p>
               <div className={styles.row}>
                 <StatusChip kind="recording" status="CONFLICT" />
               </div>

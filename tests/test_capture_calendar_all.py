@@ -159,6 +159,22 @@ def test_saved_rule_survives_sync_and_invalidates_old_http_validators(store,monk
     assert all(e['courseCode']=='MATH' for e in store.schedule()['events'])
 
 
+def test_lessons_with_one_name_take_a_course_together_and_so_do_the_next_ones(store,monkeypatch):
+    """What the calendar page asks: no number, for a series has none, and one rule for the name."""
+    capable(store,monkeypatch);capture.subscribe(store,source())
+    first=component(uid='a',title='Seminar',start='20261012T100000Z',end='20261012T110000Z')
+    second=component(uid='b',title='Seminar',start='20261019T100000Z',end='20261019T110000Z')
+    monkeypatch.setattr(capture,'download',lambda *_:(feed(first,second),{}))
+    capture.sync(store)
+    rows=[{'recordingID':e['recordingID'],'courseCode':'MATH','lessonNumber':None,'rule':{'match':'Seminar'}} for e in store.schedule()['events']]
+    assert links.assign(store,{'assignments':rows})['status']=='ASSIGNED'
+    assert [(e['courseCode'],e['lessonNumber'],e['eligibility']) for e in store.schedule()['events']]==[('MATH',None,'SCHEDULED')]*2
+    assert store.config()['sources'][0]['mappings']==[{'match':'Seminar','courseCode':'MATH'}]
+    monkeypatch.setattr(capture,'download',lambda *_:(feed(first,second,component(uid='c',title='Seminar',start='20261026T100000Z',end='20261026T110000Z')),{}))
+    capture.sync(store)
+    assert [e['courseCode'] for e in store.schedule()['events']]==['MATH']*3
+
+
 def test_association_rejects_duplicate_lesson_before_any_registry_write(ws,monkeypatch):
     from mynotes.capture_courses import add_course
     code=add_course(ws,'Example')['course']['code']

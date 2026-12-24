@@ -50,7 +50,8 @@ describe("Calendar", () => {
     const clash = screen.getByRole("button", { name: /^Diritto commerciale, Lesson 3, .*Time clash/ });
     await user.click(clash);
     const popover = screen.getByRole("dialog", { name: "Diritto commerciale, details" });
-    expect(within(popover).getByText(/Overlaps Corporate Finance, 09:30–11:00\./)).toBeTruthy();
+    expect(within(popover).getByText(/^Neither will be recorded for now/)).toBeTruthy();
+    expect(within(popover).getByText("Corporate Finance, 09:30–11:00")).toBeTruthy();
     expect(primaryButtons()).toHaveLength(0);
   });
 
@@ -96,8 +97,7 @@ describe("Calendar", () => {
       throw new RpcError("capture.addLesson", RpcCode.CliError, "This course and lesson number already exist");
     };
     const { user } = await setup("workspace", week, "it", guest({ hidden: true }), { "capture.addLesson": refuse });
-    await user.click(screen.getByRole("button", { name: "Aggiungi" }));
-    await user.click(screen.getByRole("menuitem", { name: /^Programma una lezione/ }));
+    await user.click(screen.getByRole("button", { name: "Programma una lezione" }));
     const dialog = screen.getByRole("dialog", { name: "Programma una lezione" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Corso" }), "CORPFIN");
     await user.type(within(dialog).getByRole("textbox", { name: /^Numero della lezione/ }), "5");
@@ -110,15 +110,6 @@ describe("Calendar", () => {
     expect(screen.getAllByRole("button", { name: /^Mostra la settimana di / })).toHaveLength(42);
     expect(screen.getByRole("heading", { level: 2, name: "Novembre 2026" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/CONFLICT|NEEDS_REVIEW|UNKNOWN_COURSE/);
-  });
-});
-
-describe("a lesson without its course", () => {
-  it("leads to Courses, where the course is added", async () => {
-    const { user } = await setup("workspace", () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />);
-    await user.click(screen.getByRole("button", { name: /^Research methods seminar/ }));
-    const popover = screen.getByRole("dialog", { name: /^Research methods seminar/ });
-    expect(within(popover).getByRole("link", { name: "Open Courses" }).getAttribute("href")).toBe("#/courses");
   });
 });
 

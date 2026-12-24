@@ -13,7 +13,7 @@
  * Every function takes the IANA zone explicitly; the page passes the computer's own zone.
  */
 import type { ChipKind } from "../../components/StatusChip";
-import type { CaptureDashboard, CaptureSession, Library } from "../../rpc";
+import type { CaptureDashboard, CaptureEvent, CaptureSession, Library } from "../../rpc";
 import { lectureIdOf, isTranscribed, lessonOfEvent, needsAudio, pastRecording, recordingsOf } from "../../rpc/lessons";
 import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
 
@@ -326,23 +326,6 @@ export function placements<T extends Timed>(items: readonly T[], day: Date, zone
   return result;
 }
 
-/** Pairs of lessons whose times overlap, for "Clashes with …" in the popover. */
-export function overlapsOf<T extends Timed>(items: readonly T[]): Map<string, T[]> {
-  const sorted = [...items].sort((a, b) => a.start.getTime() - b.start.getTime() || a.id.localeCompare(b.id));
-  const map = new Map<string, T[]>();
-  for (let i = 0; i < sorted.length; i += 1) {
-    const a = sorted[i];
-    if (!a) continue;
-    for (let j = i + 1; j < sorted.length; j += 1) {
-      const b = sorted[j];
-      if (!b || b.start.getTime() >= a.end.getTime()) break;
-      map.set(a.id, [...(map.get(a.id) ?? []), b]);
-      map.set(b.id, [...(map.get(b.id) ?? []), a]);
-    }
-  }
-  return map;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Lessons from the recorder dashboard
 // ---------------------------------------------------------------------------------------------
@@ -354,6 +337,29 @@ export interface CalendarChip {
   status: string;
 }
 
+/** Why a lesson still to come will not be recorded by itself. */
+export type NotRecorded =
+  | "off"
+  /** On, but not running: it has to be started again. */
+  | "stopped"
+  | "paused"
+  /** The system does not let MyNotes use the microphone. */
+  | "microphone"
+  /** At the same time as another one: the recorder takes neither. */
+  | "clash"
+  /** Another one has its course and number: the recorder takes neither. */
+  | "sameNumber"
+  /** Left out here, by the student. */
+  | "excluded"
+  /** Cancelled in its calendar. */
+  | "cancelled"
+  /** No longer in its calendar. */
+  | "gone"
+  /** The calendar gives a time that cannot be. */
+  | "invalid";
+
+export type RecordingPlan = { readonly records: true } | { readonly records: false; readonly why: NotRecorded };
+
 export interface CalendarLesson extends Timed {
   eventId: string;
   title: string;
@@ -363,11 +369,22 @@ export interface CalendarLesson extends Timed {
   lectureId: string | null;
   /** The calendar's own zone (source timezone). */
   timezone: string;
-  /** Backend says this lesson's recording window overlaps another one. */
+  /** The engine found another lesson at the same time, or with the same course and number: neither is recorded. */
   clash: boolean;
+  /** Recorded all the same, but notes need a course. */
   needsCourse: boolean;
-  /** Not recorded: cancelled in the calendar or excluded here. */
+  /** What to give a course to (`capture.assign`); null for a lesson whose course the calendar's own rules decide. */
+  recordingId: string | null;
+  /** Its calendar takes a rule for every event with a name. */
+  takesRules: boolean;
+  /** Not recorded for a reason of its own: cancelled, left out here, or no longer good in the calendar. */
   excluded: boolean;
+  /** On now, in the recorder. */
+  live: boolean;
+  /** Null once it has begun: then `recording` says how it went. */
+  plan: RecordingPlan | null;
+  /** The lesson's page: its own id, which no other lesson shares. */
+  pageId: string | null;
   recordingEnabled: boolean;
   localChanges: boolean;
   /** Added in MyNotes ("Schedule lesson"), not from a calendar feed. */
@@ -399,11 +416,26 @@ export function tintFor(courseCode: string | null, courseOrder: readonly string[
   return (hash % TINT_COUNT) + 1;
 }
 
+function whyNot(event: CaptureEvent, all: readonly CaptureEvent[], dashboard: CaptureDashboard): NotRecorded | null {
+  if (event.eligibility === "CANCELLED") return event.reasonCode === "LOCAL_EXCLUSION" || !event.recordingEnabled ? "excluded" : "cancelled";
+  // A course that is gone keeps an event from the recorder; so does whatever else its calendar got wrong.
+  if (event.eligibility === "NEEDS_REVIEW") return event.reasonCode === "EVENT_DISAPPEARED" ? "gone" : "invalid";
+  if (event.eligibility === "CONFLICT") {
+    const overlaps = all.some((other) => other !== event && other.eligibility === "CONFLICT" && other.startsAt < event.endsAt && event.startsAt < other.endsAt);
+    return overlaps ? "clash" : "sameNumber";
+  }
+  if (!dashboard.enabled) return "off";
+  if (dashboard.running === false) return "stopped";
+  const microphone = dashboard.runtime.microphonePermission;
+  if (microphone === "DENIED" || microphone === "RESTRICTED") return "microphone";
+  return dashboard.paused ? "paused" : null;
+}
+
 export function calendarLessons({ dashboard, library, now }: LessonsInput): CalendarLesson[] {
   if (!dashboard) return [];
   const courseOrder = dashboard.courses.map((course) => course.code);
   const names = new Map(dashboard.courses.map((course) => [course.code, course.name]));
-  const sources = new Map(dashboard.sources.map((source) => [source.sourceID, source.label]));
+  const sources = new Map(dashboard.sources.map((source) => [source.sourceID, source]));
   const runtime = dashboard.runtime;
   const live = liveRecording(dashboard);
   const sessions = new Map((runtime.sessions ?? []).map((session) => [session.event.id, session]));
@@ -411,8 +443,6 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
   for (const recording of library?.recordings ?? []) {
     if (recording.lecture_id && recording.transcription_status) transcription.set(recording.lecture_id, recording.transcription_status);
   }
-  const recorderOff = !dashboard.enabled || dashboard.running === false;
-
   // A lesson added here and then deleted is gone; one of a calendar stays there, not recorded.
   const lessons = library?.lessons ?? [];
   const deleted = (eventId: string) => {
@@ -424,22 +454,27 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
     const start = new Date(event.startsAt);
     const end = new Date(event.endsAt);
     const lectureId = lectureIdOf(event.courseCode, event.lessonNumber);
-    const excluded = event.eligibility === "CANCELLED";
+    const unknownCourse = event.reasonCode === "UNKNOWN_COURSE";
+    const past = end.getTime() <= now.getTime();
+    const isLive = live?.session.event.id === event.id;
+    // Many calendars drop what is over: that says nothing of how it was recorded.
+    const excluded = event.eligibility === "CANCELLED" || (event.eligibility === "NEEDS_REVIEW" && !unknownCourse && !past);
     const clash = event.eligibility === "CONFLICT";
-    const needsCourse = event.eligibility === "NEEDS_REVIEW" && (event.courseCode === null || event.reasonCode === "UNKNOWN_COURSE");
     const session = sessions.get(event.id);
     const lesson = lessonOfEvent(event.id, library);
+    // Of a past one nothing is left to sort, unless it was recorded.
+    const needsCourse = !excluded && (event.courseCode === null || unknownCourse) && (!past || (lesson?.recording_ids.length ?? 0) > 0);
+    const why = whyNot(event, dashboard.events, dashboard);
+    const source = sources.get(event.sourceID);
     let recording: CalendarChip;
-    if (live?.session.event.id === event.id) recording = { kind: "recording", status: liveStatus(live) };
+    if (isLive) recording = { kind: "recording", status: liveStatus(live) };
     else if (excluded) recording = { kind: "recording", status: "CANCELLED" };
-    else if (session || end.getTime() <= now.getTime()) {
+    else if (session || past) {
       const audio = lesson ? recordingsOf(lesson, library) : [];
       recording = { kind: "recording", status: pastRecording(session?.status, audio, !lesson || needsAudio(lesson, audio)) };
     }
     else if (clash) recording = { kind: "recording", status: "CONFLICT" };
-    else if (needsCourse) recording = { kind: "recording", status: "NEEDS_COURSE" };
-    else if (recorderOff) recording = { kind: "recording", status: "OFF" };
-    else recording = { kind: "recording", status: "SCHEDULED" };
+    else recording = { kind: "recording", status: why === null ? "SCHEDULED" : why === "off" || why === "stopped" ? "OFF" : "CANCELLED" };
     const heard = lectureId ? transcription.get(lectureId) : undefined;
     // A text the student added has no recording to say so.
     const transcribed = heard && heard !== "NOT_STARTED" ? heard : lesson && isTranscribed(lesson, []) ? "COMPLETED" : null;
@@ -456,17 +491,72 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
       timezone: event.timezone,
       clash,
       needsCourse,
+      recordingId: event.recordingID ?? null,
+      takesRules: source?.importMode === "all_timed",
       excluded,
+      live: isLive,
+      plan: isLive || start.getTime() <= now.getTime() ? null : why === null ? { records: true } : { records: false, why },
+      pageId: lesson?.id ?? lectureId,
       recordingEnabled: event.recordingEnabled,
       localChanges: event.localChanges,
       special: event.special,
-      sourceLabel: sources.get(event.sourceID) ?? null,
+      sourceLabel: source?.label ?? null,
       tint: tintFor(event.courseCode, courseOrder),
       recording,
       failed: recording.status === "FAILED" || recording.status === "INTERRUPTED" ? failedAttempt([event.id], dashboard) : null,
       transcription: transcribed ? { kind: "transcription", status: transcribed } : null,
     };
   });
+}
+
+/** The lessons that have no course and the same name as this one, itself included. The one being recorded has to end first. */
+export function sameName(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): CalendarLesson[] {
+  const name = titleKey(lesson.title);
+  return lessons.filter((other) => other.id === lesson.id || (other.needsCourse && !other.live && other.recordingId !== null && titleKey(other.title) === name));
+}
+
+/** As `title_key` in capture_calendar.py: words alone, in small letters. */
+const titleKey = (title: string) => (title.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+
+/**
+ * Whether the calendar can be told that this name is always one course. Its rule takes every lesson whose name
+ * has these words, before the course it was recognized by: "Lab" would take "Statistics lab" too.
+ */
+export function nameMakesRule(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): boolean {
+  const name = titleKey(lesson.title);
+  return lesson.takesRules && name !== "" && !lessons.some((other) => titleKey(other.title) !== name && ` ${titleKey(other.title)} `.includes(` ${name} `));
+}
+
+/** The other lessons that keep this one from being recorded: at its time, or with its course and number. */
+export function rivals(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): CalendarLesson[] {
+  if (!lesson.clash) return [];
+  return lessons.filter(
+    (other) => other.id !== lesson.id && other.clash && ((other.start < lesson.end && lesson.start < other.end) || (lesson.lessonNumber !== null && other.courseCode === lesson.courseCode && other.lessonNumber === lesson.lessonNumber)),
+  );
+}
+
+export type RecorderTrouble = Extract<NotRecorded, "off" | "stopped" | "microphone" | "paused">;
+
+/** What keeps every lesson to come from being recorded: said once, over the grid. */
+export function recorderTrouble(lessons: readonly CalendarLesson[]): RecorderTrouble | null {
+  for (const { plan } of lessons) {
+    if (plan?.records === false && (plan.why === "off" || plan.why === "stopped" || plan.why === "microphone" || plan.why === "paused")) return plan.why;
+  }
+  return null;
+}
+
+export interface CalendarTrouble {
+  /** The calendars that did not refresh the last time MyNotes tried. */
+  readonly labels: readonly string[];
+  /** The oldest good refresh among them; null when one never had any. */
+  readonly since: Date | null;
+}
+
+export function calendarTrouble(dashboard: CaptureDashboard): CalendarTrouble | null {
+  const failing = dashboard.sources.filter((source) => source.error || source.code);
+  if (failing.length === 0) return null;
+  const times = failing.map((source) => (source.lastSuccess ? new Date(source.lastSuccess).getTime() : null));
+  return { labels: failing.map((source) => source.label), since: times.some((time) => time === null) ? null : new Date(Math.min(...times.filter((time) => time !== null))) };
 }
 
 // ---------------------------------------------------------------------------------------------
