@@ -11,9 +11,10 @@ from pathlib import Path
 
 from . import batch
 from .file_lock import held
+from .note_files import opens_as_word
 from .notes_outcome import answer_saved, stop
 from .published_lessons import published_lessons
-from .utils import file_sha256
+from .utils import file_sha256, set_aside
 from .workflow import WorkflowError
 
 AGAIN = {
@@ -55,7 +56,7 @@ def _same_sources(workspace, lecture, batch_id, pack_hash=None):
 
 def _still_there(word, lecture):
     """False when the student deleted the lesson from the Word by hand. A Word that is missing says nothing."""
-    if word is None:
+    if word is None or not opens_as_word(word):
         return True
     from .publication import PublicationError, _boundaries
     try:
@@ -121,10 +122,19 @@ def saved_work(workspace, lectures, *wanted):
     return None
 
 
+def job_state(path):
+    """What a job wrote about itself. Damaged, it is set aside: the saved answer and the Word are looked at again."""
+    try:
+        return batch._read(path) if path.is_file() else {}
+    except WorkflowError:
+        set_aside(path)
+        return {}
+
+
 def delivered(workspace, batch_id):
     """True when that job finished: a later try with other instructions may have reopened it and stopped."""
     path = workspace.runs_dir / '_batches' / str(batch_id) / 'notes-run.json'
-    return path.is_file() and batch._read(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
+    return job_state(path).get('status') in {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
 
 
 def all_done(workspace, code, lectures):
@@ -133,7 +143,7 @@ def all_done(workspace, code, lectures):
     names = {lecture: writer(workspace, lecture) for lecture in lectures}
     for name in sorted(filter(None, set(names.values()))):
         path = workspace.runs_dir / '_batches' / name / 'notes-run.json'
-        state = batch._read(path) if path.is_file() else {}
+        state = job_state(path)
         mine = {lecture for lecture in lectures if names[lecture] == name}
         files += [row for row in state.get('delivery', {}).get('files', []) if row.get('lecture_id') in mine]
         warnings += [row for row in state.get('warnings', []) if row.get('lecture_id') in mine]

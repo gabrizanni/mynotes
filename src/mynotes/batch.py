@@ -29,7 +29,7 @@ from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, set_aside
 from .lesson_organization import UNASSIGNED_PAGE
 from .workflow import (GENERATION_CONTRACT_VERSION, QUALITY_PHASES, NewGenerationNeeded, WorkflowError,
                        WorkflowState, _course, _generation_lock, _load_generation_phase,
@@ -1428,13 +1428,15 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                     _read(version_group / "complete.json")
                 if completed_path.exists():
                     completed = _read(completed_path)
-                    repair_lineage=completed.get("repair_lineage")
-                    for saved in completed["candidates"]:
-                        if saved["lecture_id"] in (leave_out or {}):
-                            continue
-                        path = workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json"
-                        if not path.is_file() or _candidate_digest(path) != saved["sha256"]:
-                            raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
+                    notes = [(workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json", saved["sha256"])
+                             for saved in completed["candidates"] if saved["lecture_id"] not in (leave_out or {})]
+                    if any(path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
+                        raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
+                    if all(path.is_file() for path, _ in notes):
+                        repair_lineage = completed.get("repair_lineage")
+                    else:  # A lost file is made again from the saved answer.
+                        set_aside(completed_path)
+                        group_reused = False
                 phases_to_run = (("writing", "thorough"),) if progressive_protocol == 2 else QUALITY_PHASES[runtime["requested"].quality]
                 for phase, context_mode in phases_to_run:
                     active = with_phase(request, phase, context_mode, previous)

@@ -17,7 +17,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from .publication import CourseWordMissing, PublicationError
+from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_json_write, file_sha256, now_compact_utc
@@ -269,9 +269,11 @@ def course_word(workspace, code):
     try: expected = state.expected_output_hash(target)
     finally: state.close()
     from .course_restore import vanished
-    from .note_files import missing_place
+    from .note_files import missing_place, opens_as_word
     if absent := missing_place(target):
         raise CourseWordMissing(absent)
+    if target.is_file() and not opens_as_word(target):
+        raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}')
     if vanished(workspace, code, target):
         raise CourseWordMissing(f'Non trovo più il Word del corso: {target}')
     return target, expected

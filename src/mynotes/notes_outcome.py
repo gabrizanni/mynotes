@@ -35,6 +35,8 @@ CAUSES = {
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
     'course_word_missing': 'Gli appunti sono scritti, ma non trovo più il Word del corso. Se l’hai spostato, rimettilo dov’era oppure indica il file nelle impostazioni del corso.',
+    'course_word_unreadable': 'Gli appunti sono scritti, ma il Word del corso non si apre: il file è rovinato, oppure protetto da una password.',
+    'course_word_not_writable': 'Gli appunti sono scritti, ma non posso scrivere nel Word del corso: se è aperto in Word chiudilo, altrimenti controlla i permessi della cartella.',
     'disk_full': 'Lo spazio sul disco è finito: libera spazio.',
     'already_running': 'Questi appunti sono già in lavorazione in un’altra finestra: aspetta che finiscano.',
     'stopped': 'Il lavoro si è fermato per un errore imprevisto.',
@@ -45,8 +47,11 @@ KINDS = ((ProviderAnswerError, 'no_lesson_in_answer'), (ProviderQuotaError, 'quo
          (NewGenerationNeeded, 'no_answer'), (PublicationError, 'word_failed'))
 
 
+GONE = {'course_word_missing': 'Se non c’è più,',
+        'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
 # The saved answer gives no lesson, whatever is done with it again.
+DENIED = {errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY}
 UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed'}
 
 
@@ -60,6 +65,17 @@ def cause(error: BaseException) -> str:
     if any(isinstance(link, BlockingIOError) for link in chain):
         return 'already_running'
     return getattr(error, 'code', None) or next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
+
+
+def plain(error: BaseException) -> str:
+    """What a command says when the machine, not the lesson, is the problem. Other errors speak for themselves."""
+    if cause(error) == 'disk_full':
+        return CAUSES['disk_full'] + ' Quello che era già salvato è intatto: poi riprova.'
+    if isinstance(error, OSError) and error.errno in DENIED and error.filename:
+        return f'Non posso scrivere o leggere «{Path(error.filename).parent}»: se il file è aperto in un altro programma chiudilo, altrimenti controlla i permessi.'
+    if isinstance(error, json.JSONDecodeError):
+        return 'Un file di lavoro di MyNotes è rovinato, forse per una copia o una sincronizzazione interrotta. I tuoi Word non sono stati toccati.'
+    return str(error)
 
 
 def answer_saved(root: Path, style: dict) -> bool:
@@ -90,9 +106,13 @@ def _quota_returns(root, style):
 def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None) -> dict:
     """What an app needs to say about a stopped job and to offer the right button."""
     root = workspace.runs_dir / '_batches' / batch_id
-    job = batch.load_batch_manifest(workspace, batch_id) if (root / 'manifest.json').is_file() else {'lectures': lectures, 'style': {}}
-    saved = code not in UNUSABLE and answer_saved(root, job['style'])
-    again = not saved and (code in UNUSABLE or batch._spent(root, 'writing', job['style']))
+    try:
+        job = batch.load_batch_manifest(workspace, batch_id)
+    except WorkflowError:  # It stopped before its request was saved, or that file was damaged: there is nothing to resume.
+        job = {'lectures': lectures, 'style': None}
+    known = job['style'] is not None
+    saved = known and code not in UNUSABLE and answer_saved(root, job['style'])
+    again = not saved and (not known or code in UNUSABLE or batch._spent(root, 'writing', job['style']))
     price = ('' if code == 'already_running' else
              ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’agente.'
              if code == 'earlier_answer' else
@@ -102,11 +122,11 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
     if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
         price += ' Nel Word restano gli appunti di prima.'
     more, what = {}, CAUSES[code]
-    if code == 'quota_exhausted':
+    if code == 'quota_exhausted' and known:
         returns = _quota_returns(root, job['style'])
         more['retry_at'] = returns and f'{returns:%Y-%m-%dT%H:%M:%SZ}'
         what = in_words(returns, datetime.now(timezone.utc)) if returns else what
-    if code == 'course_word_missing':
+    if code in {'course_word_missing', 'course_word_unreadable'}:
         from .course_restore import can_restore
         course = batch_id.rsplit('-', 1)[0]
         more['can_restore'] = can_restore(workspace, course)
@@ -114,7 +134,7 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
             what = f'Gli appunti sono scritti. {absent} Il Word del corso è lì: quando torna, premi Riprendi.'
             price = ' Non costa nulla.' if saved else price
         else:
-            price = (' Se non c’è più, «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
+            price = (f' {GONE[code]} «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
                      if more['can_restore'] else ' MyNotes non ne ha una copia.') if saved else price
     return {**more, 'code': code, 'message': what + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
             'next': 'wait' if code == 'already_running' else 'regenerate' if again else 'resume',

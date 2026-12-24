@@ -10,7 +10,7 @@ import re
 import sqlite3
 import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -30,7 +30,7 @@ from .providers import (
     with_phase,
     invoke_provider,
 )
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .utils import atomic_json_write, file_sha256, now_compact_utc, set_aside
 from .workspace import Workspace
 
 LECTURE_ID_RE = re.compile(r"^(?P<course>[A-Z0-9]+)-L(?P<number>[0-9]{2,3})$")
@@ -95,6 +95,24 @@ def resolve_model(configuration: dict[str, Any], provider: str | None, quality: 
         effort,
         normalize_quality(quality),
     )
+
+
+def settle_database(path: Path) -> None:
+    """Set a damaged database aside and start another: what is in the Word is also in the index and in the journals.
+
+    One that is only busy, or that this computer may not open now, is left alone.
+    """
+    if not path.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as connection:
+            if connection.execute("PRAGMA quick_check(1)").fetchone() == ("ok",):
+                return
+    except sqlite3.OperationalError:
+        return
+    except sqlite3.DatabaseError:
+        pass
+    set_aside(path)
 
 
 class WorkflowState:

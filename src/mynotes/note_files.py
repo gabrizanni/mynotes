@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import tempfile
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 from .configuration import ConfigurationError, clean_path
 
@@ -45,6 +46,15 @@ def missing_place(target):
     root = home / target.relative_to(home).parts[0] if target.is_relative_to(home) and target != home else Path(*parts[:2])
     return None if root == target or root.is_dir() else (
         f'La cartella «{root}» non c’è: se è di un disco o di un cloud, ricollegalo; se l’hai eliminata, creala di nuovo.')
+
+
+def opens_as_word(path):
+    """False for a file that Word would refuse: cut by a broken sync, empty, something else, or locked by a password."""
+    try:
+        with ZipFile(path) as parts:
+            return 'word/document.xml' in parts.namelist()
+    except BadZipFile:
+        return False
 
 
 def missing_course_place(workspace, code):

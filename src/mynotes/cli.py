@@ -1024,7 +1024,7 @@ def _recording_transcript(workspace, lecture):
 
 def _notes_preparation(workspace, lectures, *, contiguous=False):
     """Prepare from existing text only. A notes request never implicitly starts ASR."""
-    from .utils import file_sha256
+    from .utils import file_sha256, read_state
     from .recording_library import options
     from .ingestion import parse_recording_name
     from .lesson_registry import source_revision
@@ -1033,7 +1033,7 @@ def _notes_preparation(workspace, lectures, *, contiguous=False):
     pending = []
     for lecture in lectures:
         path = workspace.runs_dir / lecture / 'source_pack.json'
-        prior = _load_json(str(path)) if path.is_file() else None
+        prior = read_state(path)  # A damaged one is prepared again: it costs nothing.
         # Recordings or transcripts moved between lessons since: found now, not after paying for the notes.
         relinked = bool(prior) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
         changed = not prior or relinked or any(not Path(s['path']).is_file() or file_sha256(Path(s['path'])) != s['sha256']
@@ -1448,7 +1448,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"status": "BUSY", "message": str(error), "current": error.state}, ensure_ascii=False))
         return 3
     except (ConfigurationError, WorkflowError, ProviderError, *_deferred_errors("PublicationError"), ChatError, MigrationError, IntegrationError, IngestionError, ASRError, *_deferred_errors("ExtractionError", "SourcePackError"), OSError, ValueError) as error:
-        print(f"mynotes: {error}")
+        from .notes_outcome import plain
+        print(f"mynotes: {plain(error)}")
         return 2
     parser.error(f"unsupported command: {arguments.command}")
     return 2

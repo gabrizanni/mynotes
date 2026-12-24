@@ -33,7 +33,7 @@ from docx.shared import Cm, Inches, Pt, RGBColor
 from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .utils import atomic_json_write, file_sha256, now_compact_utc, read_state
 from .workspace import Workspace
 
 
@@ -43,6 +43,17 @@ class PublicationError(RuntimeError):
 
 class CourseWordMissing(PublicationError):
     """The course Word is not where it was: the lesson still has its own Word."""
+    code = 'course_word_missing'
+
+
+class CourseWordNotWritable(PublicationError):
+    """Open in Word on Windows, or a folder this account may not write in."""
+    code = 'course_word_not_writable'
+
+
+class CourseWordUnreadable(CourseWordMissing):
+    """There is a file, but it is not a Word that opens. It may be the student's only copy: never replaced."""
+    code = 'course_word_unreadable'
 
 
 def word_renderer_hash() -> str:
@@ -1685,8 +1696,7 @@ def _publication_state(workspace, target, code):
     candidates = {}
     for row in rows:
         path = workspace.runs_dir / row['lecture_id'] / 'lecture_notes.candidate.json'
-        if path.is_file():
-            payload = json.loads(path.read_text())
+        if payload := read_state(path):
             candidates[row['lecture_id']] = {"content_hash": _content_fingerprint(payload),
                 "publication": {k: payload[k] for k in ('published_to_word', 'published_path', 'published_hash') if k in payload}}
     from .published_lessons import baseline_index
@@ -1874,8 +1884,8 @@ def _transactions(workspace, target):
     root = workspace.state_dir / 'publication-transactions'
     records = []
     for path in root.glob('*.json'):
-        record = json.loads(path.read_text())
-        if Path(record['target']).resolve() == target.resolve():
+        record = read_state(path)
+        if record and Path(record['target']).resolve() == target.resolve():
             records.append(record)
     return sorted(records, key=lambda r: r.get('created_at', ''), reverse=True)
 
@@ -1902,6 +1912,8 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     course = _course(workspace.configuration_store().load(), course_code.upper())
     target = _target(course, workspace)
     _place_is_there(target)
+    from .workflow import settle_database
+    settle_database(workspace.database_path)
     # The computer stopped during an update or an undo: what the student sees as the last update is settled first.
     from .course_update import recover_interrupted
     before = file_sha256(target) if target.is_file() else None
@@ -1976,6 +1988,8 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     metadata = matches[0]; source = Path(metadata["path"]); target = Path(metadata["source"])
     if not source.is_file() or file_sha256(source) != metadata["sha256"]:
         raise PublicationError("Backup is missing or corrupted")
+    from .workflow import settle_database
+    settle_database(workspace.database_path)
     with _restore_locks(workspace, target, [row["lecture_id"] for row in metadata.get("publication_state", {}).get("lessons", [])]):
         current_hash = file_sha256(target) if target.is_file() else None
         safety = _archive(workspace, target, metadata["course"], reason=f"before restore {backup_id}")

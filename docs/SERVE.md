@@ -243,7 +243,7 @@ not work either out from `status`, `problem` or the text of an error. When
 
 | `code` | When |
 | --- | --- |
-| `quota_exhausted` | The agent's allowance is finished |
+| `quota_exhausted` | The agent's allowance is finished. This `stop` also has `retry_at`: when it is back, ISO 8601, if the agent said so, otherwise `null`. `message` says the hour |
 | `sign_in_needed` | The agent is not signed in, or the sign-in expired |
 | `offline` | The agent's service could not be reached, or the line dropped |
 | `computer_slept` | The computer slept while the agent was writing |
@@ -256,7 +256,9 @@ not work either out from `status`, `problem` or the text of an error. When
 | `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
 | `word_failed` | The notes are written; the Word could not be built or updated |
-| `course_word_missing` | The course's Word is not where it was. This `stop` also has `can_restore`: with `true`, offer `course.restoreWord` next to `resume` |
+| `course_word_missing` | The course's Word is not where it was. This `stop` also has `can_restore`: with `true`, offer `course.restoreWord` next to `resume`. When its disk is not connected or its cloud is signed out, `message` says that instead and `can_restore` is `false`: nothing was lost |
+| `course_word_unreadable` | There is a file, but it does not open: damaged, or locked by a password. It is never replaced. `can_restore` as above; the student moves that file first |
+| `course_word_not_writable` | The course's Word is open in Word, or its folder is read-only |
 | `disk_full` | No space left, at any step |
 | `already_running` | The same notes are being written by another window; result `status` is `ALREADY_RUNNING` |
 | `stopped` | Anything else |
@@ -304,7 +306,7 @@ of each lesson. `result.data`:
 
 | Field | Value |
 | --- | --- |
-| `status` | `RESTORED` from a copy; `REBUILT` from the notes; `ALREADY_THERE`: the file is there, nothing was touched; `NOTHING_TO_RESTORE` (exit 2): no copy and no notes, or the Word is in another folder |
+| `status` | `RESTORED` from a copy; `REBUILT` from the notes; `ALREADY_THERE`: the file is there, nothing was touched; `NOTHING_TO_RESTORE` (exit 2): no copy and no notes, or the Word is in another folder, on a disk that is not connected or in a cloud that is signed out |
 | `message` | What happened, in plain Italian, ready to show: the date of the copy, what was added, what is not there any more |
 | `output` | Path of the Word |
 | `copy_date` | When that copy was published, ISO 8601; `null` unless `RESTORED`. What the student typed later is lost |

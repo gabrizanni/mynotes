@@ -19,10 +19,10 @@ from docx import Document
 
 from . import publication as pub
 from .course_update import build_course_revision, publish_course_revision, recover_interrupted
-from .note_files import missing_place
+from .note_files import missing_place, opens_as_word
 from .published_lessons import baseline_index, index_path
-from .utils import atomic_json_write, file_sha256, iso_utc
-from .workflow import WorkflowState, parse_lecture_id
+from .utils import atomic_json_write, file_sha256, iso_utc, read_state
+from .workflow import WorkflowState, parse_lecture_id, settle_database
 
 
 def _rows(workspace, code):
@@ -31,13 +31,19 @@ def _rows(workspace, code):
         with closing(sqlite3.connect(workspace.database_path.absolute().as_uri() + '?mode=ro', uri=True)) as connection:
             rows = connection.execute("SELECT lecture_id,output_path,output_hash FROM lesson_runs WHERE status='PUBLISHED' ORDER BY updated_at DESC").fetchall()
     except sqlite3.Error:
-        return []
+        rows = []
+    # The database was lost: the index says which lessons, the journal which file.
+    if not rows and (index := baseline_index(workspace, code)):
+        journals = filter(None, map(read_state, (workspace.state_dir / 'publication-transactions').glob('*.json')))
+        last = max((row for row in journals if row.get('status') == 'COMPLETED' and parse_lecture_id(row['lecture_id'])[0] == code),
+                   key=lambda row: row.get('created_at', ''), default=None)
+        rows = [(lecture, last['target'], last['target_hash']) for lecture in index] if last else []
     return [row for row in rows if parse_lecture_id(row[0])[0] == code]
 
 
 def vanished(workspace, code, target):
     """The published lessons of a course whose Word is nowhere: neither where the course says nor where it was last written."""
-    if Path(target).is_file():
+    if Path(target).is_file() and opens_as_word(target):
         return []
     rows = _rows(workspace, code)
     return rows if rows and (rows[0][1] == str(target) or not Path(rows[0][1]).is_file()) else []
@@ -140,12 +146,14 @@ def _names(lectures, one='la lezione', more='le lezioni'):
 def restore_course_word(workspace, code):
     code = code.upper()
     target = pub._target(pub._course(workspace.configuration_store().load(), code), workspace)
+    settle_database(workspace.database_path)
     WorkflowState(workspace.database_path).close()
     rows, waiting = vanished(workspace, code, target), _waiting(workspace, code)
     answer = {'course': code, 'output': str(target), 'copy_date': None, 'lectures': [], 'added': [], 'not_restored': [], 'provider_invoked': False}
     there = {**answer, 'status': 'ALREADY_THERE', 'message': 'Il Word del corso è al suo posto: non ho toccato nulla.'}
     if target.is_file():
-        return there
+        return there if opens_as_word(target) else {**there, 'message': 'Al posto del Word del corso c’è un file che non si apre: è rovinato, oppure '
+                'protetto da una password. Spostalo o cambiagli nome, poi ripristina il Word. Non ho toccato nulla.'}
     if absent := missing_place(target):
         return {**answer, 'status': 'NOTHING_TO_RESTORE', 'message': f'{absent} Il Word del corso è lì, quindi non l’ho ricreato: quando torna, è tutto al suo posto.'}
     if not rows:
