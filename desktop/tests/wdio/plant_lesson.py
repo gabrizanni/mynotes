@@ -1,4 +1,4 @@
-"""One recording in the collection of the default workspace, as a student would find it there. Prints the id of its lesson."""
+"""One recording of the course "Rhetoric" in the collection of the default workspace, as a student would find it there. Prints the code of the course."""
 import shutil
 import sys
 from pathlib import Path
@@ -21,4 +21,4 @@ set_folder(workspace, collection)
 shutil.copy2(audio, collection / f"{code}-L01{audio.suffix}")
 if not [item for item in queue.library(workspace) if Path(item["path"]).parent == collection]:
     raise SystemExit("the library does not find the recording")
-print(f"{code}-L01")
+print(code)

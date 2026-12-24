@@ -1,9 +1,11 @@
 name: Installed app on Linux
 
 # The packages that the other workflows built are installed as a student would, on a computer that
-# never had MyNotes, and the real app is walked through: first launch, every page, one recording
-# transcribed by the real engine. The pictures of every step are kept. No agent is signed in there,
-# so no notes are written, and there is no microphone.
+# never had MyNotes, and the real app is used as they would: first launch, every page in both
+# languages, a recording from the microphone, one from the timetable with the window closed, its
+# transcript by the real engine, its notes in the Word. A picture of every step is kept. There is no
+# microphone (a public sample plays into a virtual one) and no account: a small script answers in
+# place of the agent, so nothing here can reach a real one.
 
 on:
   push:
@@ -24,11 +26,14 @@ env:
   PACKAGES_OF: "13ffb6a"
   PACKAGES_BRANCH: feat/one-mynotes
   GH_TOKEN: ${{ github.token }}
+  APP: /usr/bin/mynotes-desktop
+  APP_DATA: .local/share/io.github.gabrizanni.mynotes.desktop
+  RUNTIME: .local/share/mynotes/state/capture/runtime.json
 
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -40,32 +45,134 @@ jobs:
           gh run download "$(run_of CI)" -n mynotes-linux-x64-candidate -D packages
           gh run download "$(run_of Desktop)" -n mynotes-desktop-ubuntu-22.04 -D packages
           find packages -type f | xargs ls -la
-      - name: Install what a Linux desktop has
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb webkit2gtk-driver libreoffice-writer libreoffice-math dbus-x11 fonts-dejavu
       - name: Install tauri-driver
         run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
-      - name: Install MyNotes from its packages
+
+      - name: A Linux desktop with a sound card
         run: |
+          sudo timedatectl set-timezone Europe/Rome
+          sudo locale-gen it_IT.UTF-8 en_GB.UTF-8
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool wmctrl imagemagick desktop-file-utils x11-utils \
+            webkit2gtk-driver libreoffice-writer libreoffice-math poppler-utils fonts-dejavu fonts-noto-core xdg-utils libnotify-bin \
+            dbus-user-session pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
+          {
+            echo "XDG_RUNTIME_DIR=/run/user/$(id -u)"
+            echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
+            echo "DISPLAY=:99"
+            echo "LANG=en_GB.UTF-8"
+          } >> "$GITHUB_ENV"
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl restart "user@$(id -u).service"
+          mkdir -p "$RUNNER_TEMP/tour"
+      - name: Start the session
+        run: |
+          systemd-run --user --unit=screen Xvfb :99 -screen 0 1280x860x24
+          sleep 2
+          systemd-run --user --unit=windows --setenv=DISPLAY=:99 openbox
+          systemctl --user set-environment DISPLAY=:99
+          systemctl --user start pipewire.service pipewire-pulse.service wireplumber.service
+          sleep 2
+          curl --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav' --output "$RUNNER_TEMP/jfk.wav"
+          # A classroom that says the same sentence over and over, heard by the only microphone there is.
+          pactl load-module module-null-sink sink_name=classroom sink_properties=device.description=Classroom
+          pactl load-module module-remap-source master=classroom.monitor source_name=microphone source_properties=device.description=Microphone
+          pactl set-default-source microphone
+          pactl info | grep -i default
+          systemd-run --user --unit=voice bash -c "while :; do paplay --device=classroom '$RUNNER_TEMP/jfk.wav'; sleep 1; done"
+
+      - name: The app, before its engine
+        if: ${{ !cancelled() }}
+        run: |
+          deb=$(find packages -name '*.deb'); name=$(dpkg-deb -f "$deb" Package)
+          sudo apt-get install -y "./$deb"
+          dpkg -s "$name" | grep -i "depends\|recommends"
+          dpkg -L "$name" | grep -v licenses
+          for codec in avdec_aac faad fdkaacdec qtdemux wavparse; do gst-inspect-1.0 "$codec" >/dev/null 2>&1 && echo "sound: $codec is there" || echo "sound: no $codec"; done
+          node desktop/tests/wdio/tour.ts --part alone --app "$APP" --out "$RUNNER_TEMP/tour/0-alone"
+      - name: The AppImage, on an Ubuntu as it comes
+        if: ${{ !cancelled() }}
+        run: |
+          image=$(find packages -name '*.AppImage'); chmod +x "$image"; out="$RUNNER_TEMP/tour/0-appimage"; mkdir -p "$out"
+          dpkg -l | grep -i libfuse || true
+          (timeout 15 "$image" 2>&1 || echo "it ended with $?") | tee "$out/first-try.txt" & sleep 10
+          import -window root "$out/first-try.png"; wait
+
+      - name: Install the engine
+        run: |
+          mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-alone" || true
           mkdir payload && tar -xzf packages/MyNotes-*-linux-x86_64.tar.gz -C payload
           root=$(ls -d payload/mynotes-*)
           time python3.12 "$root/scripts/setup_runtime.py" --release-root "$root" --provider claude
-          sudo apt-get install -y ./"$(find packages -name '*.deb')"
           ~/.local/bin/mynotes doctor --json | head -60 || true
-      - name: Walk through the first launch
+
+      - name: The first launch
+        if: ${{ !cancelled() }}
+        run: node desktop/tests/wdio/tour.ts --part first --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent desktop/tests/wdio/agent.py
+      - name: A recording in the collection
         if: ${{ !cancelled() }}
         run: |
-          app=$(dpkg -L "$(dpkg-deb -f "$(find packages -name '*.deb')" Package)" | grep -m1 '^/usr/bin/')
-          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x860x24" node desktop/tests/wdio/tour.ts --app "$app" --out "$RUNNER_TEMP/tour/first"
-      - name: Transcribe a recording from the app
+          course=$(~/.local/share/mynotes/app/current/venv/bin/python -I -X utf8 desktop/tests/wdio/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
+          echo "COURSE=$course" >> "$GITHUB_ENV"
+      - name: Its transcript and its notes
+        if: ${{ !cancelled() }}
+        run: node desktop/tests/wdio/tour.ts --part lesson --app "$APP" --out "$RUNNER_TEMP/tour/2-lesson" --lesson "$COURSE-L01"
+      - name: The Word that came out
         if: ${{ !cancelled() }}
         run: |
-          curl --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav' --output "$RUNNER_TEMP/jfk.wav"
-          python=$(find ~/.local/share/mynotes -path '*current/venv/bin/python' | head -1)
-          lesson=$("$python" -I -X utf8 desktop/tests/wdio/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
-          app=$(dpkg -L "$(dpkg-deb -f "$(find packages -name '*.deb')" Package)" | grep -m1 '^/usr/bin/')
-          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x860x24" node desktop/tests/wdio/tour.ts --app "$app" --out "$RUNNER_TEMP/tour/lesson" --lesson "$lesson"
+          pkill soffice || true; sleep 2
+          out="$RUNNER_TEMP/tour/2-word"; mkdir -p "$out"
+          word=$(find ~ -path '*Handouts*' -name '*.docx' -not -name '.*' | head -1); echo "$word"
+          cp "$word" "$out/"
+          soffice --headless --convert-to pdf --outdir "$out" "$word" && pdftoppm -r 60 -png "$out"/*.pdf "$out/page"
+      - name: A recording from Today
+        if: ${{ !cancelled() }}
+        run: node desktop/tests/wdio/tour.ts --part record --app "$APP" --out "$RUNNER_TEMP/tour/3-record" --course "$COURSE"
+      - name: A lesson of the timetable, with the window closed
+        if: ${{ !cancelled() }}
+        run: |
+          node desktop/tests/wdio/tour.ts --part schedule --app "$APP" --out "$RUNNER_TEMP/tour/4-schedule" --course "$COURSE"; date
+          if pgrep -af "mynotes serve"; then echo "an engine survived the app"; fi
+      - name: The AppImage, with the engine
+        if: ${{ !cancelled() }}
+        run: |
+          image=$(find packages -name '*.AppImage'); out="$RUNNER_TEMP/tour/5-appimage"; mkdir -p "$out"
+          sudo apt-get install -y libfuse2t64 > /dev/null
+          sleep 60
+          ("$image" 2>&1 || true) | tee "$out/log.txt" & sleep 25
+          import -window root "$out/open.png"; wmctrl -l
+          pkill -x mynotes-desktop; sleep 5; pgrep -af "mynotes serve" || echo "no engine left"
+          sleep 150
+      - name: What came of the lesson
+        if: ${{ !cancelled() }}
+        run: node desktop/tests/wdio/tour.ts --part recorded --app "$APP" --out "$RUNNER_TEMP/tour/6-recorded" --course "$COURSE"
+      - name: Opened, closed and asked from outside
+        if: ${{ !cancelled() }}
+        run: bash desktop/tests/wdio/window.sh "$(find /usr/share/applications -iname '*mynotes*.desktop')" "$RUNNER_TEMP/tour/7-window" "$HOME/$RUNTIME"
+      - name: Every page, in English
+        if: ${{ !cancelled() }}
+        run: node desktop/tests/wdio/tour.ts --part pages --app "$APP" --out "$RUNNER_TEMP/tour/8-pages-en" --course "$COURSE"
+      - name: Every page, in Italian
+        if: ${{ !cancelled() }}
+        run: LANG=it_IT.UTF-8 LANGUAGE=it node desktop/tests/wdio/tour.ts --part pages --lang it --app "$APP" --out "$RUNNER_TEMP/tour/9-pages-it" --course "$COURSE"
+      - name: An Italian computer that opens it for the first time
+        if: ${{ !cancelled() }}
+        run: |
+          mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-used"
+          (LANG=it_IT.UTF-8 LANGUAGE=it "$APP" > /dev/null 2>&1 &) ; sleep 12
+          import -window root "$RUNNER_TEMP/tour/9-pages-it/first-time.png"; pkill -x mynotes-desktop
+
+      - name: Keep what the app and the recorder said
+        if: always()
+        run: |
+          out="$RUNNER_TEMP/tour/logs"; mkdir -p "$out"
+          cp "$RUNNER_TEMP"/app-used/logs/* "$HOME/$APP_DATA"/logs/* "$out/" 2>/dev/null || true
+          journalctl --user -u mynotes-capture.service --no-pager > "$out/recorder.txt" 2>&1 || true
+          cat ~/.config/systemd/user/mynotes-capture.service > "$out/unit.txt" 2>&1 || true
+          ~/.local/bin/mynotes doctor --json > "$out/doctor.json" 2>&1 || true
+          cp "$HOME/$RUNTIME" "$out/" 2>/dev/null || true
+          find ~/.local/share/mynotes ~/Lectures ~/Documents \( -name '*.m4a' -o -name '*.docx' -o -name '*.wav' \) -exec ls -la {} + > "$out/files.txt" 2>&1 || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

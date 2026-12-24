@@ -1,23 +1,47 @@
 /**
  * A walk through the installed app on a computer nobody sits at (Linux under Xvfb, Windows on its
- * hosted desktop): it opens the real window with `tauri-driver`, does what a student does the first
- * time, transcribes one recording with the real engine and saves a picture of every page.
+ * hosted desktop): it opens the real window with `tauri-driver`, does what a student does, and
+ * saves a picture of every step.
  *
- *   node tests/wdio/tour.ts --app <binary> --out <folder> [--native-driver <msedgedriver.exe>] [--lesson <id>]
+ *   node tests/wdio/tour.ts --part <name> --app <binary> --out <folder>
+ *     [--lang en|it] [--agent <script>] [--lesson <id>] [--course <code>] [--native-driver <msedgedriver.exe>]
+ *
+ * Parts: `alone` (the app without its engine), `first` (the first launch; `--agent` is put on PATH
+ * as `claude` halfway, the way a student installs it when asked), `pages` (every page), `record`
+ * (from Today, then into the course), `lesson` (transcript, playing, notes in the Word), `schedule`
+ * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it).
  *
  * A step that fails keeps its picture and what the page said, and the walk goes on from the next
  * page: one run shows everything that is wrong. `tour.json` has every step; exit 1 if one failed.
  */
-import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { homedir } from "node:os";
 import { join } from "node:path";
+
+// The walk presses the words of the app itself, in either language: a changed label never breaks it.
+registerHooks({
+  resolve(name, context, next) {
+    try {
+      return next(name, context);
+    } catch (error) {
+      if (!name.startsWith(".")) throw error;
+      try { return next(`${name}.ts`, context); } catch { return next(`${name}/index.ts`, context); }
+    }
+  },
+});
+const { en } = await import("../../src/i18n/en/index");
+const { it } = await import("../../src/i18n/it/index");
 
 const DRIVER = "http://127.0.0.1:4444";
 const args = new Map<string, string>();
 for (let at = 2; at < process.argv.length; at += 2) args.set(process.argv[at] ?? "", process.argv[at + 1] ?? "");
 const app = args.get("--app");
 const out = args.get("--out");
-if (!app || !out) throw new Error("usage: tour.ts --app <binary> --out <folder>");
+const part = args.get("--part") ?? "pages";
+const t = args.get("--lang") === "it" ? it : en;
+if (!app || !out) throw new Error("usage: tour.ts --part <name> --app <binary> --out <folder>");
 mkdirSync(out, { recursive: true });
 
 interface Step { step: string; ok: boolean; seconds: number; heading?: string | null; problem?: string; clipped?: string[]; errors?: unknown[]; text?: string }
@@ -35,13 +59,23 @@ async function webdriver(method: "GET" | "POST" | "DELETE", path: string, body?:
   return answer.value;
 }
 
-/** Runs in the page: finds what a student would read as `name`, visible and not covered by its own state. */
+/** Runs in the page: finds what a student would read as `name`, in the dialog on top if there is one. */
 const FIND = `
   const [name, exact] = arguments;
   const shown = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
   const says = (e) => (e.getAttribute("aria-label") || e.innerText || "").replace(/\\s+/g, " ").trim();
-  const all = [...document.querySelectorAll("button, a, [role=button], [role=radio], [role=tab], [role=menuitem], label, summary")].filter(shown);
+  const page = [...document.querySelectorAll("dialog[open]")].pop() || document;
+  const all = [...page.querySelectorAll("button, a, [role=button], [role=radio], [role=tab], [role=menuitem], label, summary")].filter(shown);
   const hit = all.find((e) => says(e) === name) || (exact ? null : all.find((e) => says(e).startsWith(name)) || all.find((e) => says(e).includes(name)));
+`;
+const FIELD = `
+  const page = [...document.querySelectorAll("dialog[open]")].pop() || document;
+  const field = [...page.querySelectorAll("input, textarea")].find((e) => e.getClientRects().length
+    && ([...(e.labels || [])].some((l) => l.innerText.trim().startsWith(arguments[0])) || (e.getAttribute("aria-label") || "").startsWith(arguments[0])));
+  const set = (value) => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value").set.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
 `;
 const STATE = `
   const h = [...document.querySelectorAll("[role=dialog] h1, [role=dialog] h2, h1, h2")].find((e) => e.getClientRects().length);
@@ -79,26 +113,210 @@ class Window {
     }
   }
   async fill(label: string, value: string): Promise<void> {
-    const found = await this.run(`const [label] = arguments;
-      const field = [...document.querySelectorAll("input, textarea")].find((e) => e.getClientRects().length && ([...(e.labels || [])].some((l) => l.innerText.trim().startsWith(label)) || (e.getAttribute("aria-label") || "").startsWith(label)));
-      if (!field) return null; field.focus(); return field;`, label);
+    const found = await this.run(`${FIELD} if (!field) return null; set(""); field.focus(); return field;`, label);
     if (!found) throw new Error(`no field "${label}"`);
     const element = Object.values(found as Record<string, string>)[0];
     await webdriver("POST", `/session/${this.id}/element/${element}/value`, { text: value });
+  }
+  /** A day or an hour: each system types them in its own order. */
+  async put(label: string, value: string): Promise<void> {
+    if (!(await this.run(`${FIELD} if (!field) return false; set(arguments[1]); return true;`, label, value))) throw new Error(`no field "${label}"`);
   }
   go = (hash: string) => this.run("location.hash = arguments[0]", hash);
   async picture(name: string): Promise<void> {
     const png = await webdriver("GET", `/session/${this.id}/screenshot`);
     if (typeof png === "string") writeFileSync(join(out as string, `${name}.png`), Buffer.from(png, "base64"));
   }
+  /** Moves what scrolls to its end; false when all of it was on screen. */
+  scroll = (to: "end" | "start") => this.run(`
+    const long = [...document.querySelectorAll("*")].filter((e) => e.scrollHeight > e.clientHeight + 24 && e.clientHeight > 300 && /auto|scroll/.test(getComputedStyle(e).overflowY)).pop();
+    if (!long) return false; long.scrollTop = arguments[0] === "end" ? long.scrollHeight : 0; return true;`, to);
 }
 
+/** The whole screen, with the frame of the window and what is over it. */
+function screen(name: string): void {
+  if (process.platform === "linux") spawnSync("import", ["-window", "root", join(out as string, `${name}.png`)]);
+}
+
+type Act = (window: Window) => Promise<unknown>;
+/** `next`: where the walk goes on when the step does not get there by itself. */
+type Do = (name: string, act: Act, next?: string) => Promise<boolean>;
+
+const PROVIDER = "Claude Code";
+
+/** The app alone, before its engine is installed. */
+async function alone(step: Do): Promise<void> {
+  const o = t.onboarding;
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await step("assistant", async (w) => { await w.click(o.getStarted); await w.see(o.steps.assistant); });
+  await step("setup-asked", async (w) => { await w.click(PROVIDER); await w.click(t.common.continue, true); await sleep(6000); });
+}
+
+async function first(step: Do): Promise<void> {
+  const o = t.onboarding;
+  const go = t.common.continue;
+  await step("opens", async (w) => {
+    await w.until("a first page", (state) => !!state.heading, 90);
+    await w.see(o.steps.language);
+  });
+  await step("assistant", async (w) => { await w.click(o.getStarted); await w.see(o.steps.assistant); }, "assistant");
+  await step("assistant-help", async (w) => { await w.click(o.assistant.which); await w.see(o.assistant.whichBody); });
+  await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");
+  await step("privacy", async (w) => {
+    const agent = args.get("--agent");
+    if (agent) {
+      const claude = join(homedir(), ".local", "bin", "claude");
+      copyFileSync(agent, claude);
+      chmodSync(claude, 0o755);
+      await w.click(o.signIn.checkAgain);
+    } else await w.click(o.signIn.later);
+    await w.see(o.steps.privacy, 40);
+  }, "privacy");
+  await step("study", async (w) => { await w.click(o.privacy.accept); await w.see(o.steps.studies); }, "studies");
+  await step("study-filled", async (w) => { await w.fill(o.studies.label, "Second-year history."); await w.click(o.studies.goals.exam); });
+  await step("course", async (w) => { await w.click(go, true); await w.see(o.steps.course); }, "course");
+  await step("course-empty", async (w) => { await w.click(go, true); await w.see(o.course.nameRequired); });
+  await step("course-filled", async (w) => { await w.fill(o.course.name, "Rhetoric"); await w.fill(o.course.about, "Famous speeches, read closely."); await w.click(o.course.details); });
+  await step("style", async (w) => { await w.click(go, true); await w.see(o.steps.style); }, "style");
+  await step("style-chosen", async (w) => { await w.click(o.style.layouts.lists); await w.scroll("end"); });
+  await step("files", async (w) => { await w.click(o.style.use); await w.see(o.steps.files, 180); }, "files");
+  await step("word", async (w) => { await w.click(go, true); await w.see(o.steps.word); }, "word");
+  await step("schedule", async (w) => { await w.click(go, true); await w.see(o.steps.schedule); }, "schedule");
+  await step("schedule-wrong", async (w) => { await w.fill(o.schedule.url, "example.org"); await w.click(o.schedule.preview); await w.see(o.schedule.errors.scheme); });
+  await step("microphone", async (w) => { await w.click(o.window.skip); await w.see(o.steps.microphone); }, "microphone");
+  await step("microphone-live", async (w) => { await w.click(o.microphone.test); await w.see(o.microphone.left, 60); });
+  await step("microphone-saved", (w) => w.see(o.microphone.question, 100));
+  await step("microphone-played", async (w) => { await w.click(o.microphone.play); await sleep(4000); await w.see(o.microphone.pause, 1); });
+  await step("automatic", async (w) => { await w.click(o.microphone.yes); await w.see(o.steps.automatic); }, "automatic");
+  await step("automatic-on", async (w) => { await w.click(o.automatic.turnOn); await w.see(o.steps["first-notes"], 60); }, "first-notes");
+  await step("first-notes-file", async (w) => { await w.click(o.firstNotes.have.title); await w.see(o.firstNotes.dropTitle); });
+  await step("ready", async (w) => { await w.click(o.firstNotes.later.title); await w.click(o.firstNotes.finish); await w.see(o.steps.ready); }, "ready");
+  await step("enter", async (w) => { await w.click(o.ready.open); await w.see(t.today.title); });
+}
+
+async function pages(step: Do): Promise<void> {
+  await step("opens", async (w) => {
+    await w.until("a first page", (state) => !!state.heading, 90);
+    await w.go("#/settings/general");
+    await w.click(args.get("--lang") === "it" ? "Italiano" : "English");
+    await w.see(t.settings.general.intro);
+  });
+  const course = args.get("--course");
+  const tabs = ["lessons", "notes", "style", "profile", "files"].map((tab) => `courses/${course}/${tab}`);
+  const settings = ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"].map((section) => `settings/${section}`);
+  for (const page of ["today", "calendar", "calendar?view=month", "library", "courses", ...(course ? tabs : []), "courses/new", "activity", ...settings]) {
+    await step(page.replace(/\W+/g, "-"), async (w) => {
+      await w.go(`#/${page}`);
+      await w.until(page, (state) => state.route.startsWith(`#/${page.split("?")[0]}`) && !!state.heading);
+      await sleep(1500); // What the engine is asked for has come.
+      if (page === "settings/diagnostics") await w.until("the checks", (state) => state.text.includes(t.settings.diagnostics.names.word ?? ""), 60);
+    });
+  }
+  for (const page of ["language", "assistant", "sign-in", "privacy", "studies", "course", "schedule", "microphone", "automatic", "first-notes", "ready"]) {
+    await step(`welcome-${page}`, async (w) => { await w.go(`#/welcome/${page}`); await w.until(page, (state) => state.route.endsWith(page) && !!state.heading); await sleep(1500); });
+  }
+  await step("import", async (w) => { await w.go("#/library"); await w.click(t.library.importAudio); await w.see(t.library.import.chooseBody); });
+  await step("import-closed", async (w) => { await w.click(t.common.close); await sleep(500); });
+  await step("schedule-lesson", async (w) => { await w.go("#/calendar"); await w.click(t.calendar.scheduleLesson); });
+  await step("schedule-lesson-closed", (w) => w.click(t.common.cancel));
+  await step("palette", async (w) => {
+    await w.run(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }))`);
+    await w.until("the commands", (state) => state.text.includes(t.palette.goTo(t.nav.today)));
+  });
+  await step("palette-closed", (w) => w.run(`document.querySelector("dialog[open]")?.dispatchEvent(new Event("cancel", { cancelable: true }))`));
+  await step("chat", async (w) => { await w.go("#/today"); await w.click(t.nav.assistant); await w.see(t.assistant.suggestions); });
+  await step("chat-closed", (w) => w.click(t.assistant.close));
+  await step("dark", async (w) => { await w.go("#/settings/general"); await w.click(t.settings.themeDark); });
+  await step("dark-today", (w) => w.go("#/today"));
+  await step("dark-library", (w) => w.go("#/library"));
+  await step("light-again", async (w) => { await w.go("#/settings/general"); await w.click(t.settings.themeSystem); });
+  await step("narrow", async (w) => { await webdriver("POST", `/session/${w.id}/window/rect`, { width: 960, height: 640 }); await w.go("#/today"); });
+}
+
+async function record(step: Do): Promise<void> {
+  const course = args.get("--course") ?? "";
+  await step("opens", async (w) => { await w.until("a first page", (state) => !!state.heading, 90); await w.go("#/today"); await w.see(t.today.action.record); });
+  await step("recording", async (w) => { await w.click(t.today.action.record); await w.see(t.today.hero.recordingNow, 40); await sleep(20_000); });
+  screen("recording-screen");
+  if (process.platform === "linux") spawnSync("bash", ["-c", 'systemd-inhibit --list --no-pager > "$0/inhibit.txt" 2>&1', out as string]);
+  await step("elsewhere", async (w) => { await w.go("#/settings/recording"); await sleep(1000); });
+  await step("stopped", async (w) => { await w.go("#/today"); await w.click(t.today.action.stop); await sleep(1500); });
+  screen("stopped-screen");
+  await step("saved", (w) => w.until("the saved audio", (state) => !state.text.includes(t.today.hero.recordingNow) && !state.text.includes(t.nav.recorderSaving), 60));
+  await step("in-the-library", async (w) => { await w.go("#/library?unassigned=1"); await w.see(t.common.unassigned); await sleep(1500); });
+  await step("chosen", async (w) => {
+    await w.run(`const row = [...document.querySelectorAll("main li, main [role=option], main [role=row]")].find((e) => e.innerText.includes(arguments[0])); (row?.querySelector("button, a") || row)?.click();`, t.common.unassigned);
+    await w.see(t.library.detail.assignTitle);
+  });
+  await step("assigned", async (w) => { await w.fill(t.library.detail.assignNumber, "2"); await w.click(t.library.detail.assign); await w.see(t.library.detail.assigned("Rhetoric"), 30); });
+  await transcript(step, `${course}-L02`);
+}
+
+/** The lesson heard by the real engine, asked from its page. */
+async function transcript(step: Do, lesson: string): Promise<void> {
+  const s = t.lesson.states;
+  await step("lesson", async (w) => { await w.go(`#/lessons/${lesson}`); await w.see(s.notTranscribedTitle); });
+  await step("transcribing", async (w) => { await w.click(s.transcribeOnly); await w.see(s.transcribingTitle, 30); });
+  await step("transcript", (w) => w.until("the transcript", (state) => /country/i.test(state.text), 900));
+}
+
+async function lesson(step: Do): Promise<void> {
+  const id = args.get("--lesson") ?? "";
+  const g = t.lesson.generate;
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await transcript(step, id);
+  await step("playing", async (w) => {
+    await w.click(t.lesson.player.play, true);
+    await w.until("the sound", (state) => /0:0[2-9]/.test(state.text), 10);
+  });
+  await step("paused", (w) => w.click(t.lesson.player.pause, true, 3));
+  await step("notes-sheet", async (w) => { await w.click(t.lesson.generateNotes); await w.see(g.quality); await sleep(2500); });
+  await step("notes-running", async (w) => { await w.click(g.start); await sleep(2500); });
+  await step("notes-written", (w) => w.until("the notes in the Word", (state) => state.text.includes(t.lesson.outcome.completed(t.common.lesson(1), 1)) || /to check|da controllare/.test(state.text), 300));
+  await step("lesson-after", async (w) => {
+    await w.run(`document.querySelector("dialog[open]")?.dispatchEvent(new Event("cancel", { cancelable: true }))`);
+    await w.go("#/today"); await w.go(`#/lessons/${id}`); await sleep(2000);
+  });
+  await step("today-after", async (w) => { await w.go("#/today"); await sleep(1500); });
+  await step("open-word", async (w) => { await w.go(`#/lessons/${id}`); await w.click(t.lesson.rail.openInWord); await sleep(25_000); });
+  screen("open-word-screen");
+}
+
+async function schedule(step: Do): Promise<void> {
+  const d = t.calendar.dialog;
+  const hour = (minutes: number) => new Date(Date.now() + minutes * 60_000).toTimeString().slice(0, 5);
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await step("lesson-to-schedule", async (w) => {
+    await w.go("#/calendar");
+    await w.click(t.calendar.scheduleLesson);
+    await w.see(d.addTitle);
+    await w.fill(d.lessonNumber, "3");
+    await w.put(d.start, hour(2));
+    await w.put(d.end, hour(3));
+  });
+  await step("scheduled", async (w) => { await w.click(d.submitAdd); await w.see(d.added, 20); });
+  await step("in-the-calendar", async (w) => { await sleep(1000); await w.go("#/calendar"); });
+  await step("on-today", async (w) => { await w.go("#/today"); await sleep(1000); });
+}
+
+async function recorded(step: Do): Promise<void> {
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await step("today", async (w) => { await w.go("#/today"); await sleep(1500); });
+  await transcript(step, `${args.get("--course")}-L03`);
+  await step("library", async (w) => { await w.go("#/library"); await sleep(1500); });
+  await step("activity", async (w) => { await w.go("#/activity"); await sleep(1500); });
+}
+
+const PARTS: Record<string, (step: Do) => Promise<void>> = { alone, first, pages, record, lesson, schedule, recorded };
+
 async function main(): Promise<void> {
+  const walk = PARTS[part];
+  if (!walk) throw new Error(`no part "${part}"`);
   const native = args.get("--native-driver");
   const driver = spawn("tauri-driver", native ? ["--native-driver", native] : [], { stdio: ["ignore", "inherit", "inherit"] });
   let window: Window | null = null;
-  const step = async (name: string, act: (window: Window) => Promise<unknown>) => {
-    if (!window) return;
+  const step: Do = async (name, act, next) => {
+    if (!window) return false;
     const label = `${String(steps.length + 1).padStart(2, "0")}-${name}`;
     const from = Date.now();
     let problem: string | undefined;
@@ -109,9 +327,16 @@ async function main(): Promise<void> {
     if (!problem && state?.crash) problem = "the page crashed";
     if (!problem && state?.wide) problem = "the page is wider than its window";
     await window.picture(label).catch((error: unknown) => { problem ??= `no picture: ${String(error)}`; });
+    if (await window.scroll("end").catch(() => false)) {
+      await sleep(200);
+      await window.picture(`${label}-below`).catch(() => undefined);
+      await window.scroll("start").catch(() => undefined);
+    }
     steps.push({ step: label, ok: !problem, seconds: Math.round((Date.now() - from) / 100) / 10, heading: state?.heading, problem,
       clipped: state?.clipped, errors: state?.errors, text: state?.text.slice(0, 3000) });
     console.warn(`${problem ? "FAIL" : "ok  "} ${label} ${state?.heading ?? ""} ${problem ?? ""}`);
+    if (problem && next) await window.go(`#/welcome/${next}`).catch(() => undefined);
+    return !problem;
   };
   try {
     for (let tries = 0; ; tries++) {
@@ -123,50 +348,11 @@ async function main(): Promise<void> {
       capabilities: { alwaysMatch: { browserName: "wry", "tauri:options": { application: app } } },
     })) as { sessionId: string };
     window = new Window(session.sessionId);
-
-    const lesson = args.get("--lesson");
-    await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
-    const first = await window.state();
-    if (!lesson && first.route.includes("welcome")) {
-      await step("assistant", async (w) => { await w.click("Get started"); await w.see("Choose your AI assistant"); });
-      await step("assistant-chosen", async (w) => { await w.click("Claude Code"); await w.click("Continue", true); await w.see("Sign in to Claude Code"); });
-      await step("privacy", async (w) => { await w.click("Go on").catch(() => w.click("Skip for now")); await w.see("What stays on this computer"); });
-      await step("study", async (w) => { await w.click("I understand"); await w.see("What do you study?"); });
-      await step("course", async (w) => { await w.click("Skip", true); await w.see("Add your first course"); });
-      await step("course-filled", async (w) => { await w.fill("Course name", "Statistics"); await w.click("Continue", true); await w.see("How should your notes read?"); });
-      await step("style", async (w) => { await w.click("Lists"); await w.click("Use this style"); await w.see("Where are your course files?", 180); });
-      await step("destination", async (w) => { await w.click("Skip for now").catch(() => w.click("Continue", true)); await w.see("Where do the notes go?"); });
-      await step("schedule", async (w) => { await w.click("Continue", true); await w.see("Add your class schedule"); });
-      await step("microphone", async (w) => { await w.click("Skip for now"); await w.see("Let MyNotes hear your lectures"); });
-      await step("automatic", async (w) => { await w.click("Skip for now"); await w.until("the next step", (state) => !state.text.includes("Let MyNotes hear your lectures")); });
-      await step("ready", async (w) => {
-        for (const name of ["Not now", "Finish"]) await w.click(name, false, 4).catch(() => undefined);
-        await w.see("You're ready.");
-      });
-      await step("enter", async (w) => { await w.click("Open MyNotes"); await w.see("Today"); });
-    }
-    if (!lesson) for (const page of ["today", "calendar", "library", "courses", "activity"]) {
-      await step(page, async (w) => { await w.go(`#/${page}`); await w.until(page, (state) => state.route.startsWith(`#/${page}`) && !!state.heading); });
-    }
-    if (!lesson) for (const page of ["assistant", "transcription", "recording", "calendars", "general", "profile", "diagnostics"]) {
-      await step(`settings-${page}`, async (w) => { await w.go(`#/settings/${page}`); await w.until("settings", (state) => !!state.heading); });
-    }
-
-    // One recording, with the real engine.
-    if (lesson) {
-      await step("lesson", async (w) => { await w.go(`#/lessons/${lesson}`); await w.until("the lesson", (state) => /transcribe/i.test(state.text)); });
-      await step("transcribing", async (w) => { await w.click("Transcribe"); await sleep(1500); });
-      await step("transcript", (w) => w.until("the transcript", (state) => /country/i.test(state.text), 600));
-      await step("back-in-the-library", async (w) => { await w.go("#/library"); await sleep(1000); });
-    }
-    await step("narrow-window", async (w) => {
-      await webdriver("POST", `/session/${w.id}/window/rect`, { width: 900, height: 640 });
-      await w.go("#/today");
-    });
+    await walk(step);
   } finally {
     if (window) await webdriver("DELETE", `/session/${window.id}`).catch(() => undefined);
     driver.kill();
-    writeFileSync(join(out as string, "tour.json"), JSON.stringify({ platform: process.platform, steps }, null, 1));
+    writeFileSync(join(out as string, "tour.json"), JSON.stringify({ platform: process.platform, part, steps }, null, 1));
   }
   const failed = steps.filter((item) => !item.ok);
   console.warn(`${steps.length - failed.length} of ${steps.length} steps`);
