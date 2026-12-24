@@ -299,7 +299,8 @@ export const lesson: Messages["lesson"] = {
   },
   outcome: {
     completed: (lessons: string, count: number) => (count > 1 ? `${lessons} sono nella dispensa del corso.` : `${lessons} è nella dispensa del corso.`),
-    warnings: (n: number) => plural("it", n, { one: "Aggiunta. 1 cosa da controllare.", other: `Aggiunta. ${n} cose da controllare.` }),
+    /** `count`: how many lessons were added. */
+    warnings: (n: number, count: number) => `${count > 1 ? "Aggiunte" : "Aggiunta"}. ${plural("it", n, { one: "1 cosa da controllare.", other: `${n} cose da controllare.` })}`,
     viewList: "Vedi l'elenco",
     hideList: "Nascondi l'elenco",
     unchanged: (lessons: string, count: number) => `${lessons} ${count > 1 ? "erano" : "era"} già nel Word: non è cambiato nulla.`,
@@ -437,6 +438,8 @@ export const lesson: Messages["lesson"] = {
     openInWord: "Apri in Word",
     undo: "Riporta il Word a prima…",
     undone: (lessons: string, count: number) => `L'ultimo aggiornamento è stato annullato: ${lessons} non ${count > 1 ? "sono" : "è"} più nella dispensa.`,
+    /** The Word has the version of before the run that was undone. */
+    setBack: (lessons: string, count: number) => `L'ultimo aggiornamento è stato annullato: nella dispensa ${lessons} ${count > 1 ? "sono tornate" : "è tornata"} alla versione di prima.`,
     undoneBody: "Gli appunti sono salvati. Rimetterli nel Word non costa nulla.",
     putBack: "Rimetti nel Word",
     openError: "Il file non si è aperto. Controlla che esista ancora.",

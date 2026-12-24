@@ -300,7 +300,8 @@ export const lesson = {
   },
   outcome: {
     completed: (lessons: string, count: number) => (count > 1 ? `${lessons} are in your course notes.` : `${lessons} is in your course notes.`),
-    warnings: (n: number) => plural("en", n, { one: "Added. 1 thing to check.", other: `Added. ${n} things to check.` }),
+    /** `count`: how many lessons were added. */
+    warnings: (n: number, _count: number) => plural("en", n, { one: "Added. 1 thing to check.", other: `Added. ${n} things to check.` }),
     viewList: "View list",
     hideList: "Hide list",
     unchanged: (lessons: string, count: number) => `${lessons} ${count > 1 ? "were" : "was"} already in the Word: nothing changed.`,
@@ -441,6 +442,8 @@ export const lesson = {
     openInWord: "Open in Word",
     undo: "Undo this update…",
     undone: (lessons: string, count: number) => `The last update was undone: ${lessons} ${count > 1 ? "are" : "is"} no longer in your course notes.`,
+    /** The Word has the version of before the run that was undone. */
+    setBack: (lessons: string, count: number) => `The last update was undone: ${lessons} ${count > 1 ? "are" : "is"} back to the earlier version in your course notes.`,
     undoneBody: "The notes are saved. Putting them back in the Word costs nothing.",
     putBack: "Put back in the Word",
     openError: "The file couldn't open. Check that it still exists.",
