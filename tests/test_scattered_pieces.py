@@ -246,6 +246,27 @@ def test_a_transcript_is_read_whatever_program_wrote_it(student, name, content):
     assert 'TEXTMINE' in section(student.notes(course, 4).word, f'{course}-L04') and path.read_bytes() == before
 
 
+EXPORTED = {
+    # case: (name, what the program wrote, the words of the lesson)
+    'Teams': ('L.vtt', 'WEBVTT\n\nab12-34/12-0\n00:00:03.120 --> 00:00:05.990\n<v Docente>Ricerca &amp; sviluppo</v>\n\nab12-34/12-1\n00:00:06.120 --> 00:00:09.990\n<v Docente>a &lt; b</v>\n', 'Ricerca & sviluppo\na < b'),
+    'Zoom': ('L.vtt', 'WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:02.000\r\nDocente: prima\r\n\r\n2\r\n00:00:02.000 --> 00:00:04.000\r\nDocente: seconda\r\n', 'Docente: prima\nDocente: seconda'),
+    'no empty lines': ('L.srt', '1\n00:00:01,000 --> 00:00:02,000\nprima\n2\n00:00:02,000 --> 00:00:04,000\nseconda\n', 'prima\nseconda'),
+    'an empty line after each': ('L.srt', '1\r\r\n00:00:01,000 --> 00:00:02,000\r\r\nprima\r\r\n\r\r\n2\r\r\n00:00:02,000 --> 00:00:04,000\r\r\nseconda\r\r\n', 'prima\nseconda'),
+    'an empty line inside a caption': ('L.srt', '1\n00:00:01,000 --> 00:00:02,000\nprima\n\ncontinua\n\n2\n00:00:02,000 --> 00:00:04,000\nseconda\n', 'prima\ncontinua\nseconda'),
+    'a number that was said': ('L.vtt', 'WEBVTT\n\n00:01.000 --> 00:02.000\nil lotto è\n42\n\n00:02.000 --> 00:03.000\npezzi\n', 'il lotto è\n42\npezzi'),
+    'comments and styles': ('L.vtt', 'WEBVTT\nLanguage: it\n\nSTYLE\n::cue { color: red }\n\n00:01.000 --> 00:02.000 align:start\nprima\n\nNOTE solo per chi scrive\nancora\n\n00:02.000 --> 00:03.000\nNOTE a piè di pagina\n', 'prima\nNOTE a piè di pagina'),
+    'subtitles called TXT': ('L.txt', '1\n00:00:01,000 --> 00:00:02,000\nprima\n\n2\n00:00:02,000 --> 00:00:04,000\nseconda\n', 'prima\nseconda'),
+    'a text called SRT': ('L.srt', 'Un testo senza tempi', 'Un testo senza tempi'),
+}
+
+
+@pytest.mark.parametrize('name,content,expected', EXPORTED.values(), ids=EXPORTED)
+def test_captions_give_all_the_words_and_only_those(tmp_path, name, content, expected):
+    from mynotes.transcript_text import read_transcript
+    (tmp_path / name).write_bytes(content.encode())
+    assert read_transcript(tmp_path / name) == expected
+
+
 UNREADABLE = {
     # case: (name, content, what the sentence says)
     'empty': ('L.txt', b'', 'vuoto'), 'only spaces': ('L.txt', b' \n\n ', 'vuoto'),
