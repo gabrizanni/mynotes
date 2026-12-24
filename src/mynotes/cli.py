@@ -946,7 +946,7 @@ def _lesson_numbers(value: str) -> list[int]:
 
 def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: bool) -> list[dict[str, Any]]:
     """Preserve explicitly selected sources when refreshing changed packs."""
-    from .utils import file_sha256
+    from .extraction import fingerprint
     configuration = workspace.configuration_store().load()
     pending: list[dict[str, Any]] = []
     inventory = None
@@ -954,7 +954,7 @@ def _batch_preparation(workspace: Workspace, lectures: list[str], *, plan_only: 
         path = workspace.runs_dir / lecture / "source_pack.json"
         prior = _load_json(str(path)) if path.exists() else None
         changed = not prior or any(
-            not Path(source["path"]).is_file() or file_sha256(Path(source["path"])) != source["sha256"]
+            not Path(source["path"]).is_file() or fingerprint(Path(source["path"])) != source["sha256"]
             for source in prior.get("sources", [])
         )
         missing_slide_evidence = bool(prior and any(
@@ -1000,7 +1000,7 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
     elif saved:
         numbers = [int(lecture.rsplit("-L", 1)[1]) for lecture in saved["lectures"]]
     else:
-        raise WorkflowError("Supply --lessons or --resume BATCH_ID")
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     lectures = [f"{arguments.course.upper()}-L{number:02d}" for number in numbers]
     if arguments.stop_after is not None and arguments.stop_after not in numbers:
         raise WorkflowError('--stop-after must be one of the selected lessons')
@@ -1064,7 +1064,7 @@ def _reviewed_notes(arguments, workspace, numbers, options):
     from .notes_run import run_notes
     numbers = numbers or [int(l.rsplit('-L', 1)[1]) for l in (load_batch_manifest(workspace, arguments.resume)['lectures'] if arguments.resume else ())]
     if not numbers:
-        raise WorkflowError('Supply --lessons or --resume BATCH_ID')
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     selection = _load_json(arguments.selection) if arguments.selection else None
     pending, scope = notes_sources.request(workspace, arguments.course, numbers, instructions=arguments.instructions, regenerate=arguments.regenerate,
         resume=arguments.resume, selection=selection, contiguous=arguments.contiguous_transcripts, plan_only=arguments.plan_only)

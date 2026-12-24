@@ -562,6 +562,9 @@ def _writable(path):
         with tempfile.TemporaryFile(dir=path, prefix='.mynotes-'):
             pass
     except OSError as error:
+        from .note_files import missing_disk
+        if absent := missing_disk(path):
+            raise ValueError(f'{absent} Collegalo e riprova, oppure scegli un’altra cartella. Non è cambiato nulla.') from error
         raise ValueError(f'MyNotes non può scrivere nella cartella «{path.name}». Scegline un’altra, oppure controlla i permessi della cartella. Non è cambiato nulla.') from error
 
 

@@ -92,7 +92,9 @@ def lecture_candidates(view: dict, runs: Path, lecture: str, code: str, number: 
     transcripts = {row["id"]: row for row in view.get("transcripts", []) if isinstance(row, dict) and "id" in row}
     lesson = next((row for row in view.get("lessons", [])
                    if isinstance(row, dict) and row.get("course") == code and row.get("number") == number), {})
-    paths = [transcripts[key]["path"] for key in lesson.get("transcript_ids", []) if key in transcripts]
+    # First the text that the notes use: the one the student chose, or made by joining the parts.
+    chosen = sorted(lesson.get("transcript_ids", []), key=lambda key: key != lesson.get("preferred_transcript"))
+    paths = [transcripts[key]["path"] for key in chosen if key in transcripts]
     linked = list(lesson.get("recording_ids", [])) + [key for key, row in recordings.items() if row.get("lecture_id") == lecture]
     for key in linked:
         paths += _text_paths(recordings.get(key, {}))

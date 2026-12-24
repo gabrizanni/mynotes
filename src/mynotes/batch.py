@@ -21,6 +21,7 @@ from typing import Any
 
 from .configuration import effective_style
 from .earlier_lessons import earlier_lessons
+from .extraction import fingerprint
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
@@ -349,7 +350,7 @@ def _packs(workspace: Workspace, lectures: list[str], *, paths=None, gone=None, 
         for source in pack["sources"]:
             source_path = located[source["path"]]
             source_hashes[source["path"]] = source["sha256"]
-            if source_path.is_file() and file_sha256(source_path) == source["sha256"]:
+            if source_path.is_file() and fingerprint(source_path) == source["sha256"]:
                 intact[source["path"]] = source["sha256"]
             elif kept:
                 if source.get("role") != "recording":  # Nothing is read from the audio once it is transcribed.
@@ -1280,7 +1281,7 @@ def _unchanged(plan: dict, *, written=False) -> None:
         path = Path(value)
         return path if path.is_absolute() else Path(plan.get('workspace_state', str(Path.cwd() / 'state'))).parent / path
     def changed(files):
-        return [path for path, digest in files.items() if not source_path(path).is_file() or file_sha256(source_path(path)) != digest]
+        return [path for path, digest in files.items() if not source_path(path).is_file() or fingerprint(source_path(path)) != digest]
     if changed(plan.get('review_assets', {})):
         raise WorkflowError('An inspected source-planning image changed; retained writing preserved')
     # The course update has its own protection for Word files edited meanwhile.

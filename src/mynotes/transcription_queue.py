@@ -498,14 +498,14 @@ def enqueue(workspace, parallel=None, *, recording_id=None, ready_recording_ids=
         raise ValueError("Puoi trascrivere da 1 a 4 registrazioni insieme.")
     from .recording_library import sync, discover
     if recording_id is not None and not any(item['id'] == recording_id for item in discover(workspace)):
-        raise ValueError("Registrazione non trovata")
+        raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
     sync(workspace)
     recordings = library(workspace)
     added, skipped, reuse_archives, notices = 0, [], [], []
     if recording_id is not None:
         recordings = [item for item in recordings if item["id"] == recording_id]
         if not recordings:
-            raise ValueError("Registrazione non trovata")
+            raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
     if ready_recording_ids is not None:
         by_id = {item["id"]: item for item in recordings}
         recordings = []
@@ -974,7 +974,7 @@ def change_job(workspace, identifier, action):
         conn.execute('BEGIN IMMEDIATE')
         row = conn.execute('SELECT * FROM jobs WHERE id=?', (identifier,)).fetchone()
         if row is None:
-            raise ValueError('Lavoro non trovato')
+            raise ValueError('Questa trascrizione non è più in coda: aggiorna la pagina.')
         if action == "cancel" and row["status"] not in {"QUEUED", "RUNNING", "CANCELLING"}:
             return {"status": "OK", "message": "Il tentativo è già terminato."}
         live = row['pid'] and _alive(row['pid'], workspace)
@@ -983,7 +983,7 @@ def change_job(workspace, identifier, action):
         if action == 'remove' and row['status'] != 'QUEUED':
             raise ValueError('Solo un lavoro in attesa può essere rimosso dalla coda')
         if action in {'retry', 'restart', 'recover'} and (live or row['status'] == 'QUEUED'):
-            raise ValueError('Attendi che la trascrizione attiva termini')
+            raise ValueError('Questa trascrizione è già in corso: aspetta che finisca, oppure interrompila.' if live else 'Questa registrazione è già in coda: aspetta il suo turno.')
         payload = json.loads(row['payload'])
         if action in {'retry', 'restart', 'recover'}:
             previous = payload['recording']
@@ -1168,7 +1168,7 @@ def run_cli(args):
         if not title or len(title) > 120 or any(ord(c) < 32 for c in title):
             raise ValueError("Il titolo deve contenere 1–120 caratteri stampabili")
         if not any(r["id"] == args.recording for r in library(ws)):
-            raise ValueError("Registrazione non trovata")
+            raise ValueError("Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
         with database(ws) as conn:
             conn.execute("BEGIN IMMEDIATE")
             labels = _read(root(ws) / "labels.json", {})
@@ -1185,7 +1185,7 @@ def run_cli(args):
         from .ingestion import hydrate
         from .recording_library import sync
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
-        if not item or not Path(item['path']).is_file(): raise ValueError('Audio non trovato: ripristinalo dal Finder')
+        if not item or not Path(item['path']).is_file(): raise ValueError('Non trovo più questo audio: rimettilo dov’era, oppure aggiungilo di nuovo.')
         hydrate(Path(item['path'])); sync(ws)
         value = {'status': 'OK', 'message': 'Audio disponibile sul Mac.'}
     elif action == 'associate':
@@ -1198,7 +1198,7 @@ def run_cli(args):
     elif action == 'finish':
         from .recording_library import finish
         item = next((r for r in library(ws) if r['id'] == args.recording), None)
-        if not item: raise ValueError('Registrazione non trovata')
+        if not item: raise ValueError('Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.')
         value = {'status': 'OK', **finish(ws, item, item.get('transcript_json') or asr_directory(ws, item) / 'transcript.json')}
         if value.get('archive_status') == 'PENDING':
             value.update(status='DEFERRED', message=value.get('archive_error'))
