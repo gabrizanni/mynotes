@@ -95,7 +95,15 @@ def test_course_revision_includes_inherited_values_but_not_unrelated_dialogue(wo
                       set_rules={"examples": "Numerical examples"})
 
 
+def written_before_rules_had_names(workspace):
+    store = workspace.configuration_store()
+    settings = store.load()
+    settings["style"]["freeform_preferences"] = "Written before rules had names."
+    store.save(settings)
+
+
 def test_legacy_rules_remain_editable_without_model_migration(workspace):
+    written_before_rules_had_names(workspace)
     old = read(workspace)
     key = next(iter(old["own"]))
     updated = put(workspace, set_rules={key: "A replacement preference."})
@@ -111,6 +119,7 @@ def test_legacy_rules_remain_editable_without_model_migration(workspace):
 
 
 def test_course_override_stays_attached_when_legacy_global_text_changes(workspace):
+    written_before_rules_had_names(workspace)
     key = next(iter(read(workspace)["own"]))
     put(workspace, code="OPS", set_rules={key: "Use the course rule."})
     put(workspace, set_rules={key: "A new general preference."})

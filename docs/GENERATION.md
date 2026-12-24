@@ -66,6 +66,9 @@ mynotes lesson import-transcript --help
 - `--instructions TEXT`, `--image-limit N`, `--quality` and `--provider` count for this request only.
   `--quality` is `base`, `standard` (default), `approfondito` or `revisione`: the last two add
   requests to check the text.
+- What the student wrote is in the request once, in their own words. When two things disagree, the first
+  wins: the sources, `--instructions`, their free words on the style, the choices of style, and what they
+  said about the course and the exam, which decides what gets more room. Questions are in the language of the notes.
 - `--contiguous-transcripts` stops before the first lesson without a transcript.
   `--speaker-focus professor` leaves out the voices from the room, if the transcript tells them apart.
 - `--regenerate` writes again from the start and keeps the earlier jobs. `--resume` finishes a saved

@@ -56,9 +56,15 @@ def _field(area):
     return "note_instructions" if area == "notes" else "dialogue_instructions"
 
 
+# Until 0.5.0 every new workspace had this among the words of the student. It is how the Word is made, and no writer needs it.
+NOBODY_WROTE = (
+    "Word design: margins 1.5 cm on every side; built-in Heading 1 for lesson titles, Heading 2 for sections and Heading 3 for subsections; "
+    "orange key terms use the character style Termine tecnico.")
+
+
 def _legacy(settings, code):
     return (_course(settings, code)["preferences"].get("persistent_instructions", []) if code else
-            [settings["style"].get("freeform_preferences", "")])
+            [settings["style"].get("freeform_preferences", "").replace(NOBODY_WROTE, "").strip()])
 
 
 def _legacy_key(text, code=None):
@@ -208,7 +214,6 @@ def writing_configuration(settings, code, *, instructions="", image_limit=None):
     style["notes_language"] = course["languages"]["notes"]
     if settings.get("personal", {}).get("background"):
         style["learner_background"] = settings["personal"]["background"]
-    style["question_language"] = str(settings.get("personal", {}).get("interface_language") or course["languages"]["notes"])
     if instructions.strip():
         style["lesson_instructions"] = instructions.strip()
     if image_limit is not None:
@@ -218,11 +223,34 @@ def writing_configuration(settings, code, *, instructions="", image_limit=None):
     return course, style
 
 
+# What the student wrote in their own words, in the order of its weight, and what a writer does with it.
+STUDENTS_WORDS = {
+    "this_lesson": "What the student asks for this lesson only.",
+    "how_i_want_my_notes": "Each request in it changes how you write; when two disagree, the later one wins.",
+    "course_in_the_students_words": "How the professor teaches, what counts and what is hard.",
+    "exam": "Ask the questions the way this exam does. If it is on the slides, make what they say complete with the speech.",
+    "hard_topics": "When the lesson treats one of them, explain it step by step, with an example of the sources, and ask a question about it.",
+    "notes_are_for": "What the notes have to be good for.",
+    "about_me": "Who the student is: it sets how much you explain, and which terms they know already.",
+}
+
+
+def students_words(course, style):
+    """The saved words of the student under the names of STUDENTS_WORDS, each once and as they were written.
+
+    The same for whoever writes the notes and for the chat. The style choices are not words: they are rules of the request.
+    """
+    words = {
+        "this_lesson": style.get("lesson_instructions"), "how_i_want_my_notes": style.get("freeform_preferences"),
+        "course_in_the_students_words": course.get("context"), "exam": course.get("assessment"), "hard_topics": course.get("difficult_topics"),
+        "notes_are_for": course.get("preparation"), "about_me": style.get("learner_background"),
+    }
+    return {key: words[key] for key in STUDENTS_WORDS if words[key]}
+
+
 def generation_course(course):
     course = deepcopy(course)
-    # Note rules are already resolved in the writing style; original answers are
-    # provenance, not a second authoritative preference set. Keep the academic
-    # context available but explicitly label its role in the provider prompt.
+    # Note rules are already resolved in the writing style, once: see `students_words`.
     course["preferences"] = {}
     # Search hints are administrative; an export/relink alone must not create
     # a new paid writing identity. Academic source hashes are checked separately.

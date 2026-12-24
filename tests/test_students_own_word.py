@@ -17,10 +17,11 @@ from PIL import Image
 
 from mynotes import publication
 from mynotes.cli import main
-from mynotes.configuration import course_template, effective_style
+from mynotes.configuration import course_template
 from mynotes.context import render_context, task_context
 from mynotes.course_links import recordings_found
 from mynotes.course_update import build_course_revision, publish_course_revision
+from mynotes.memory import writing_configuration
 from mynotes.published_lessons import published_lessons
 from mynotes.providers import ProviderRequest, RequestedModel, _context, _prompt
 from mynotes.serve_methods import BY_NAME, build_argv, validate
@@ -357,23 +358,22 @@ def test_course_words_reach_writer_and_current_style_takes_precedence(course, jo
         preferences={"persistent_instructions": ["Spiega i casi in prosa."]},
     )
     settings = store.save(settings)
-    saved_course = settings["courses"][0]
+    saved_course, style = writing_configuration(settings, "OPS7")
     lecture = "OPS7-L01"
     request = ProviderRequest(
         lecture, saved_course, {}, RequestedModel("codex", "", "", "standard"),
         source_pack={"evidence": []},
         batch_context={"progressive_protocol": 3, "lessons": [lecture], "lesson_evidence": {lecture: []}} if joint else None,
-        style=effective_style(settings, "OPS7"),
+        style=style,
     )
     context = _context(request)
     trusted = json.loads(context.splitlines()[1])
     assert trusted["course_in_the_students_words"] == words
-    assert trusted["course"]["style"]["writing_style"] == "detailed"
-    assert trusted["course"]["preferences"]["persistent_instructions"] == ["Spiega i casi in prosa."]
+    assert (trusted if joint else trusted["global_note_style"])["how_i_want_my_notes" if joint else "freeform_preferences"] == "Spiega i casi in prosa."
     prompt = _prompt(request)
     assert context in prompt
     assert "Write detailed" in prompt
-    assert ("Where it disagrees with course.style or course.preferences, those win" if joint
+    assert ("how_i_want_my_notes; every other rule above; course_in_the_students_words" if joint
             else "Resolved writing preferences override older original answers") in prompt
     coordinator = task_context(settings, "notes", "OPS7", workspace=workspace)
     assert coordinator["course_in_the_students_words"] == words
