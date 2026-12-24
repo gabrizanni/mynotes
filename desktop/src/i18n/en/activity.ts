@@ -54,6 +54,7 @@ export const activity = {
     AUDIO_UNAVAILABLE: "There is no audio of this lesson to transcribe: add it, or show where its file is.",
     RECORDING_NOT_FOUND: "This recording isn't in the collection any more: add it again.",
     SOURCE_SELECTION: "MyNotes isn't using this audio for the lesson: choose it, then transcribe it.",
+    LESSON_STATE: "The lesson was removed, cancelled or marked as not recorded: take that back on its page, then transcribe it.",
     COURSE_UNASSIGNED: "This recording has no course yet: choose one, then transcribe it.",
     UNKNOWN_COURSE: "The course of this recording isn't in MyNotes any more: choose another one.",
     DUPLICATE_LECTURE: "Another recording has this lesson's number: choose which one to use.",

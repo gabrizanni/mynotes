@@ -702,6 +702,16 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(basename(recordingOf()?.path ?? "")).toBe("found again.wav");
     }, 60_000);
 
+    it("library.editLesson: a lesson marked as cancelled says so, and can be taken back", async () => {
+      const id = (await rowWith(unsorted))?.id ?? "";
+      // The app has no such button: another app, or the assistant, marks it.
+      await transport.request("library.editLesson", { edit: { action: "cancelled", id } });
+      expect(await rowWith(unsorted)).toMatchObject({ cancelled: true, hidden: false });
+      expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)).toMatchObject({ can_transcribe: false });
+      expect(await app.actions.library.takeBack(id, "cancelled")).toMatchObject({ ok: true });
+      expect((await rowWith(unsorted))?.cancelled).toBe(false);
+    }, 60_000);
+
     it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {
       const good = writeRecording(incoming("good.wav"), 4);
       const broken = incoming("broken.wav");

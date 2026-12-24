@@ -116,6 +116,15 @@ export const lesson: Messages["lesson"] = {
     notTheFile: (name: string) => `${name} non può prendere il suo posto: è un altro audio, oppure non è nella cartella delle registrazioni. Puoi aggiungerne una copia a questa lezione.`,
     error: "Il download non è finito. La registrazione è ancora nel cloud. Controlla la connessione e l'app del cloud, poi riprova.",
   },
+  setAside: {
+    cancelled: "Questa lezione è segnata come annullata",
+    notRecorded: "Questa lezione è segnata come non registrata",
+    waiting: "Finché lo è, MyNotes non trascrive il suo audio, e senza trascrizione non ci sono appunti da scrivere. I suoi file sono tutti qui.",
+    ready: "MyNotes non la registra. Quello che ha non è stato toccato.",
+    takeBack: { cancelled: "Si è tenuta", notRecorded: "È stata registrata" },
+    done: "Lezione aggiornata.",
+    error: "La lezione non è stata modificata. I suoi file sono al sicuro. Se i suoi appunti sono in corso, aspetta che finiscano e riprova.",
+  },
   removed: {
     title: "Hai rimosso questa lezione.",
     body: "Registrazioni e trascrizioni sono ancora su questo computer. Ripristinala per modificarla o scriverne gli appunti.",

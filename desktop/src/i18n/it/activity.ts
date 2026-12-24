@@ -55,6 +55,7 @@ export const activity: Messages["activity"] = {
     AUDIO_UNAVAILABLE: "Non c'è un audio di questa lezione da trascrivere: aggiungilo, o indica dov'è il file.",
     RECORDING_NOT_FOUND: "Questa registrazione non è più nella raccolta: aggiungila di nuovo.",
     SOURCE_SELECTION: "MyNotes non sta usando questo audio per la lezione: sceglilo, poi trascrivilo.",
+    LESSON_STATE: "La lezione è rimossa, annullata o segnata come non registrata: rimettila dalla sua pagina, poi trascrivila.",
     COURSE_UNASSIGNED: "Questa registrazione non ha ancora un corso: sceglilo, poi trascrivila.",
     UNKNOWN_COURSE: "Il corso di questa registrazione non è più in MyNotes: scegline un altro.",
     DUPLICATE_LECTURE: "Un'altra registrazione ha il numero di questa lezione: scegli quale usare.",

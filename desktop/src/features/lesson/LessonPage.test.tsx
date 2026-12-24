@@ -650,6 +650,27 @@ describe("audio that has no transcript", () => {
       Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true, audio_available: true }, change);
     });
 
+  it("says why a cancelled lesson goes no further, and takes it back", async () => {
+    const { user, sent } = await openEdited("STAT-L07", ({ lesson, recording }) => {
+      Object.assign(lesson("STAT", 7), { transcript_ids: [], cancelled: true });
+      Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: false, audio_available: true, actions: [], blocking_reasons: [{ code: "LESSON_STATE", message: "…" }] });
+    });
+    const card = screen.getByRole("region", { name: "This lesson is marked as cancelled" });
+    expect(card.textContent).toMatch(/without a transcript there are no notes to write/);
+    expect(screen.queryByRole("button", { name: /Transcribe|Check again/ })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "It took place" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "This lesson is marked as cancelled" })).toBeNull());
+    expect(sent("library.editLesson")).toMatchObject([{ edit: { action: "uncancelled" } }]);
+  });
+
+  it("lets a cancelled lesson with a transcript have its notes", async () => {
+    await openEdited("STAT-L07", ({ lesson }) => {
+      lesson("STAT", 7).cancelled = true;
+    });
+    expect(screen.getByRole("region", { name: "This lesson is marked as cancelled" }).textContent).toMatch(/Nothing it has was touched/);
+    expect(screen.getAllByRole("button", { name: /Generate notes/ }).length).toBeGreaterThan(0);
+  });
+
   it("says why the attempt failed, and tries again", async () => {
     const { user, sent } = await withAudio({ transcription_status: "FAILED", warnings: [{ code: "TRANSCRIPTION_FAILED", cause: "NO_SPEECH", message: "…" }] });
     expect(screen.getByText(/^There are no words in this recording/)).toBeTruthy();

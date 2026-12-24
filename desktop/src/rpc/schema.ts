@@ -284,6 +284,8 @@ export const libraryLessonSchema = z.looseObject({
   notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
   /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
   notes_to_check: optBool,
+  /** Marked as cancelled, here or elsewhere: the engine neither records nor transcribes it. Absent when it never was. */
+  cancelled: optBool,
   /** It had a recording whose file is gone: that one is in `recording_ids`, and no longer in `recordings`. */
   audio_missing: optBool,
 });
@@ -712,7 +714,8 @@ export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), dat
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
-  z.strictObject({ action: z.enum(["hide", "restore", "inventory"]), id: str }),
+  /** `uncancelled`, `recorded`: the lesson takes place, or has an audio, after all. */
+  z.strictObject({ action: z.enum(["hide", "restore", "inventory", "uncancelled", "recorded"]), id: str }),
   /** `files`: exactly what `inventory` lists. The app only deletes a lesson that has none. */
   z.strictObject({ action: z.literal("delete"), id: str, files: z.array(str) }),
   z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),

@@ -79,6 +79,8 @@ export interface LessonDetail {
   transcription: QueueJob | null;
   /** A `transcription.run` job this app started and that still runs. */
   transcriptionJob: Job | null;
+  /** Marked as cancelled, or as not recorded while it has an audio: the engine leaves its audio alone. */
+  setAside: "cancelled" | "notRecorded" | null;
   state: LessonState;
   chips: LessonChips;
   notes: LessonNotes;
@@ -181,7 +183,7 @@ function eventOf(lesson: Pick<LibraryLesson, "event_ids">, dashboard: CaptureDas
   return dashboard?.events.find((event) => lesson.event_ids.includes(event.id));
 }
 
-type Unrecorded = Pick<LibraryLesson, "date" | "end_override" | "event_ids">;
+type Unrecorded = Pick<LibraryLesson, "date" | "end_override" | "event_ids" | "cancelled">;
 
 /** The lesson has not ended, so having no audio is no news yet. */
 export function isAhead(lesson: Unrecorded, { dashboard, now }: Pick<LessonInput, "dashboard" | "now">): boolean {
@@ -193,7 +195,7 @@ export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dash
   const { dashboard, now } = input;
   const event = eventOf(lesson, dashboard);
   if (event && dashboard?.running === true && dashboard.runtime.recording === true && dashboard.runtime.currentSession?.event.id === event.id) return "RECORDING";
-  if (event?.eligibility === "CANCELLED") return "CANCELLED";
+  if (lesson.cancelled || event?.eligibility === "CANCELLED") return "CANCELLED";
   return { ahead: "SCHEDULED", over: "MISSED", undated: "NONE" }[lessonPhase(lessonTimes(lesson, event), now)];
 }
 
@@ -373,6 +375,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     trouble,
     recording: preferred,
     lostAudio,
+    setAside: lesson.cancelled ? "cancelled" : lesson.not_recorded && hasAudio ? "notRecorded" : null,
     transcriptId,
     transcriptPath: transcript?.path ?? null,
     transcriptSource,

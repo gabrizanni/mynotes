@@ -23,6 +23,7 @@ import { deriveLesson, initialPlayer, isInCloud, isLocal, keyBelongsToControl, l
 import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
+import { SetAside } from "./SetAside";
 import { TranscriptPanel, type TranscriptHandle } from "./TranscriptPanel";
 import { useOpenFile } from "./useOpenFile";
 import { useRpcData } from "./useRpcData";
@@ -220,6 +221,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
       <div className={styles.layout}>
         <div className={styles.main}>
+          {lesson.setAside && lesson.registryId && !removed && <SetAside key={`${lesson.id}:${lesson.setAside}`} registryId={lesson.registryId} mark={lesson.setAside} waiting={["notTranscribed", "transcriptProblem", "chooseSource"].includes(lesson.state)} />}
           {lesson.notesBlock && !removed && <ReviewSources key={lesson.id} lesson={lesson} block={lesson.notesBlock} primary={lesson.state === "ready"} onOpen={(path) => void openFile(path)} />}
           {lesson.recording && isInCloud(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
           {lesson.lostAudio && !removed && <LostAudio key={lesson.lostAudio} lesson={lesson} recordingId={lesson.lostAudio} />}
@@ -374,6 +376,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
     case "lostAudio":
       return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
     case "noAudio":
+      if (lesson.setAside) return null;
       return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />;
     case "transcribing": {
       const queued = lesson.transcription && (lesson.transcription.status === "QUEUED" || lesson.transcription.status === "WAITING") && !lesson.transcriptionJob;
@@ -403,6 +406,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
       );
     }
     case "chooseSource":
+      if (lesson.setAside) return null;
       return (
         <Card as="section" aria-label={s.chooseTitle} className={styles.chooseCard}>
           <ChoiceList
@@ -429,6 +433,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, o
       );
     case "transcriptProblem":
     case "notTranscribed": {
+      if (lesson.setAside) return null; // SetAside says why, and undoes it.
       const problem = lesson.state === "transcriptProblem";
       const why = troubleWords(t, lang, lesson.trouble);
       // Trying again with the same file is useless: another one is.

@@ -125,6 +125,12 @@ export function libraryActions(ctx: SliceContext<"library">) {
         await refresh();
         return { kind: "restored" };
       }),
+    /** The lesson was marked as cancelled, or as not recorded, and it is not. */
+    takeBack: (registryId: string, mark: "cancelled" | "notRecorded") =>
+      attempt(async () => {
+        await ctx.rpc.call("library.editLesson", { edit: { action: mark === "cancelled" ? "uncancelled" : "recorded", id: registryId } });
+        await refresh();
+      }),
     /**
      * After a new number: the transcript, or while there is none the recording, that is right for
      * the lesson. The engine writes no notes for it until then.

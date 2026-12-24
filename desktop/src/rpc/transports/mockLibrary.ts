@@ -129,6 +129,11 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     }
     if (edit.action === "review-sources") return review(method, edit);
     const row = lessons().find((lesson) => lesson.id === edit.id);
+    if (row && (edit.action === "uncancelled" || edit.action === "recorded")) {
+      row[edit.action === "recorded" ? "not_recorded" : "cancelled"] = false;
+      changed();
+      return { exitCode: 0, data: { status: "OK", files: [], message: "Stato della lezione aggiornato." } };
+    }
     if (!row || !["hide", "restore", "inventory", "delete"].includes(text(edit.action))) throw refuse(method, "Lezione non disponibile");
     const files = [...ids(row.recording_ids), ...ids(row.transcript_ids)];
     if (edit.action === "inventory") return { exitCode: 0, data: { status: "OK", files } };

@@ -114,6 +114,15 @@ export const lesson = {
     notTheFile: (name: string) => `${name} can't take its place: it is another audio, or it isn't in the recordings folder. You can add a copy of it to this lesson.`,
     error: "The download didn't finish. The recording is still in the cloud. Check your connection and your cloud app, then try again.",
   },
+  setAside: {
+    cancelled: "This lesson is marked as cancelled",
+    notRecorded: "This lesson is marked as not recorded",
+    waiting: "While it is, MyNotes doesn't transcribe its audio, and without a transcript there are no notes to write. Its files are all still here.",
+    ready: "MyNotes doesn't record it. Nothing it has was touched.",
+    takeBack: { cancelled: "It took place", notRecorded: "It was recorded" },
+    done: "Lesson updated.",
+    error: "The lesson couldn't be changed. Its files are safe. If its notes are being written, wait for that to finish, then try again.",
+  },
   removed: {
     title: "You removed this lesson.",
     body: "Its recordings and transcripts are still on this computer. Restore it to edit it or write its notes.",
