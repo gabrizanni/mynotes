@@ -305,8 +305,8 @@ def test_recordings_found_reports_known_courses_unknown_and_missing(course, caps
     audio = folder / "Registrazioni"
     audio.mkdir()
     settings = workspace.configuration_store().load()
-    assert recordings_found(str(audio / "missing"), settings) is None
-    assert recordings_found(str(audio), settings) == {
+    assert recordings_found(workspace, str(audio / "missing"), settings) is None
+    assert recordings_found(workspace, str(audio), settings) == {
         "folder": str(audio), "total": 0, "by_course": {}, "unknown": 0,
     }
     for name in ("OPS7-L1.m4a", "Operations 2.WAV", "HIST 1.mp3", "Voice memo.m4a", ".HIST 2.mp3", "OPS7 3.txt"):

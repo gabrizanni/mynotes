@@ -105,7 +105,7 @@ def inspect_course_folder(path: Path, *, max_entries: int = 1000, max_files_per_
 
 def recordings_found(workspace: Workspace, folder: str | None, settings: dict[str, Any]) -> dict[str, Any] | None:
     """Whose the recordings of a folder are, as the library will show them: one folder may hold those of several courses."""
-    if not folder:
+    if not folder or not os.path.isdir(folder):
         return None
     from .recording_library import discover
     codes = [item['course_code'] for item in discover(workspace, preview=folder)]
