@@ -44,7 +44,7 @@ from typing import Any
 
 from .providers import (ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError,
                         ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel,
-                        PROVIDER_INSTALL_URLS, _quota_error, agy_denied, agy_environment, provider_environment, provider_executable,
+                        PROVIDER_INSTALL_URLS, agy_denied, agy_environment, failure_type, provider_environment, provider_executable,
                         provider_override_flags)
 from .serve_methods import COMMAND_FAILED, INVALID_PARAMS, RpcError
 
@@ -106,10 +106,6 @@ ERROR_CODES: tuple[tuple[type[ProviderError], str], ...] = (
     (ProviderCancelledError, "CANCELLED"), (ProviderQuotaError, "QUOTA"), (ProviderAuthenticationError, "AUTH"),
     (ProviderTimeoutError, "TIMEOUT"), (ProviderTransportError, "NETWORK"), (ProviderUnavailableError, "UNAVAILABLE"),
     (ProviderError, "PROVIDER"))
-AUTH_TEXT = re.compile(r"not logged in|please run /login|log ?in again|invalid api key|authenticat|unauthori[sz]ed|"
-                       r"\b401\b|oauth|credentials? (?:expired|missing|invalid)|codex login|sign in", re.I)
-NETWORK_TEXT = re.compile(r"network|connection (?:refused|reset|error|closed)|econn|enotfound|getaddrinfo|"
-                          r"timed? ?out|stream disconnected|offline|dns|tls|\b50[234]\b|overloaded|unreachable", re.I)
 
 
 def provider_failure(text: str, hint: str | None = None) -> ProviderError:
@@ -117,15 +113,7 @@ def provider_failure(text: str, hint: str | None = None) -> ProviderError:
     message = _clean(text or "The assistant stopped without an answer", MAX_ERROR_CHARS)
     hinted = {"authentication_failed": ProviderAuthenticationError, "billing_error": ProviderQuotaError,
               "rate_limit": ProviderQuotaError, "server_error": ProviderTransportError}.get(hint or "")
-    if hinted is not None:
-        return hinted(message)
-    if _quota_error(message):
-        return ProviderQuotaError(message)
-    if AUTH_TEXT.search(message):
-        return ProviderAuthenticationError(message)
-    if NETWORK_TEXT.search(message):
-        return ProviderTransportError(message)
-    return ProviderError(message)
+    return (hinted or failure_type(message))(message)
 
 
 def error_code(error: ProviderError) -> str:

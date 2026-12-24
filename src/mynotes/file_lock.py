@@ -53,3 +53,17 @@ else:
 
     def flock(file, operation: int) -> None:
         fcntl.flock(file, operation)
+
+
+def held(path) -> bool:
+    """True while another process holds the exclusive lock of this file. A process ID can be reused; a lock cannot."""
+    try:
+        with open(path, "r+") as handle:
+            try:
+                flock(handle, LOCK_EX | LOCK_NB)
+            except BlockingIOError:
+                return True
+            flock(handle, LOCK_UN)
+    except OSError:
+        pass
+    return False

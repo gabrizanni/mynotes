@@ -178,13 +178,13 @@ the app exits.
   print). For `transcription.run` the server also reads the persisted ASR
   status every 2 s: `stage: TRANSCRIBING`, `phase`, `status`, `elapsedSeconds`.
 - `job.output {jobId, stream: "stderr", text}` for other stderr lines.
-- `job.finished {jobId, state, exitCode, result?, error?, resumeHint?}`.
+- `job.finished {jobId, state, exitCode, result?, error?, resumeHint?, stop?}`.
   `result` and `error` are what the command's output maps to, as above.
 
 Job (from `job.get`, `job.list`, `job.wait`, `job.cancel`): `id`, `method`,
 `params`, `state` (`RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`,
 `INTERRUPTED`), `pid`, `startedAt`, `finishedAt`, `exitCode`, `result`,
-`error`, `lastProgress`, `cancelRequested`, `resumeHint`.
+`error`, `lastProgress`, `cancelRequested`, `resumeHint`, `stop`.
 
 **Cancellation.** `job.cancel {jobId}` interrupts the job, waits 10 s,
 terminates it, waits 10 s, then kills its process group. On Unix the
@@ -220,7 +220,78 @@ is held, finalizes one that ended meanwhile from its exit file, and marks one
 that died without an exit file `INTERRUPTED`. `INTERRUPTED` and `CANCELLED`
 jobs carry `resumeHint {method, params}`: `notes.run` with `resume` set to
 the saved batch for notes and lesson jobs, otherwise the same call again.
-Records are kept; nothing is deleted.
+Records are kept; nothing is deleted. A job killed while the server watched it
+is `INTERRUPTED` too, never `FAILED`: it left no exit file.
+
+## Why a notes job stopped
+
+Every notes job that did not finish says why in `stop`, always with the same
+fields: on the job (`job.finished`, `job.get`, `job.list`), in the result of
+`notes.run`, in `notes.batchStatus`, and in the last `job.progress`
+(`stage: INTERRUPTED`) of a cancelled one. Show `message` and offer `next`; do
+not work either out from `status`, `problem` or the text of an error. When
+`stop` is present, `error.message` of the job is the same sentence.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | Why, from the table below |
+| `message` | What happened, what it costs to go on: plain Italian, ready to show |
+| `batch_id`, `lectures` | The saved work, and the lessons it covers |
+| `answer_saved` | `true`: the notes were already returned and paid for |
+| `next` | `resume`: `notes.run {course, resume: batch_id}`. `regenerate`: `notes.run {course, lessons, regenerate: true}`. `wait`: nothing to do |
+| `cost` | `free`: the agent is not called. `one_request`: it is called once |
+
+| `code` | When |
+| --- | --- |
+| `quota_exhausted` | The agent's allowance is finished |
+| `sign_in_needed` | The agent is not signed in, or the sign-in expired |
+| `offline` | The agent's service could not be reached, or the line dropped |
+| `computer_slept` | The computer slept while the agent was writing |
+| `agent_timeout` | The agent did not finish within the time the caller set |
+| `agent_unavailable` | Not installed, or the chosen model is no longer offered |
+| `agent_error` | The agent stopped with any other error |
+| `interrupted` | Cancelled, killed, or the computer restarted |
+| `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
+| `no_lesson_in_answer` | The agent answered, but without a usable lesson |
+| `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
+| `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
+| `word_failed` | The notes are written; the Word could not be built or updated |
+| `course_word_missing` | The course's Word is not where it was |
+| `disk_full` | No space left, at any step |
+| `already_running` | The same notes are being written by another window; result `status` is `ALREADY_RUNNING` |
+| `stopped` | Anything else |
+
+The cost depends on what was saved, not on the code: `interrupted` after the
+answer is `resume`/`free`; when the agent certainly had not written a word it is
+`resume`/`one_request`; otherwise it is `regenerate`/`one_request`, because that
+attempt may have been charged and is never repeated as if it had not.
+
+Every `job.progress` of a notes job carries `batch_id` and `lectures`.
+`notes.batchStatus` adds `lectures`, `stop` and `answer_saved` (`null` when the
+job did not stop).
+
+## What a notes request leaves out
+
+Without `regenerate`, `notes.run` never pays for a lesson that is in the course
+Word already, written from the files it has now, nor for one whose answer is
+saved in an unfinished job. `notes.plan` says so before, and the result of
+`notes.run` after, with the same fields:
+
+| Field | Meaning |
+| --- | --- |
+| `requested_lectures` | The lessons that were asked |
+| `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
+| `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+
+What a plan will ask the agent for is `lectures` without `already_in_word` and
+without the lessons of `saved_work`: none left means that running it is free.
+The answer of a job is delivered only for the instructions it was written with.
+`instructions` missing or empty means "those of the saved job", if there is one;
+with other ones the outcome is `EARLIER_ANSWER`, in the plan too.
+To write a finished lesson again, use `regenerate`. A saved job resumed after one
+of its lessons was written again leaves that lesson as it is.
 
 ## Languages of a new course
 

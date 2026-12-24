@@ -36,6 +36,10 @@ class ProviderError(RuntimeError):
     """A provider ran but did not return an acceptable, certified result."""
 
 
+class ProviderAnswerError(ProviderError):
+    """The agent finished normally, but what it returned is not a lesson."""
+
+
 class ProviderCancelledError(ProviderError):
     """A running writer was explicitly interrupted."""
 
@@ -574,6 +578,42 @@ def _quota_error(text: str) -> bool:
     ))
 
 
+AUTH_TEXT = re.compile(r"not logged in|please run /login|log ?in again|invalid api key|authenticat|unauthori[sz]ed|"
+                       r"\b401\b|oauth|credentials? (?:expired|missing|invalid)|codex login|sign in", re.I)
+NETWORK_TEXT = re.compile(r"network|connection (?:refused|reset|error|closed)|econn|enotfound|getaddrinfo|"
+                          r"timed? ?out|stream disconnected|offline|dns|\btls\b|\b50[234]\b|overloaded|unreachable|"
+                          r"no such host|dial tcp|name resolution|error sending request", re.I)
+
+
+def failure_type(message: str) -> type[ProviderError]:
+    """The kind of failure an agent's own error text describes: each one has a different way out."""
+    if _quota_error(message):
+        return ProviderQuotaError
+    if AUTH_TEXT.search(message):
+        return ProviderAuthenticationError
+    return ProviderTransportError if NETWORK_TEXT.search(message) else ProviderError
+
+
+def _said(completed: subprocess.CompletedProcess[str] | None) -> str:
+    """What the agent reports as its error, without the lesson: a lecture on networks is not a network error."""
+    def text(value: Any) -> str:
+        return value if isinstance(value, str) else str(value.get("message") or "") if isinstance(value, dict) else ""
+    reported = []
+    for event in _jsonl_events(completed.stdout or "") if completed else []:
+        result = event["result"] if isinstance(event.get("result"), dict) else event
+        reported.append(text(result.get("error")) or (text(event) if event.get("type") == "error" else "")
+                        or (text(result.get("result")) if result.get("is_error") else ""))
+    return "\n".join(filter(None, reported)) or (completed.stderr if completed and completed.returncode else "") or ""
+
+
+def _failure(completed: subprocess.CompletedProcess[str] | None, error: str) -> type[ProviderError]:
+    """Why a call gave no notes: the agent's own error when it reported one, otherwise its unusable answer."""
+    said = _said(completed)
+    if completed and completed.returncode == 0 and completed.stdout.strip() and not said:
+        return ProviderAnswerError
+    return failure_type(said or (completed.stderr if completed else "") or error)
+
+
 def _attempt_dir(request: ProviderRequest) -> Path:
     root = request.run_dir or Path.cwd()
     directory = root / "provider-attempts"
@@ -754,7 +794,7 @@ class CodexAdapter:
             if any(marker in combined for marker in ('Operation not permitted', 'unable to open database file')):
                 self._raise(request, command, completed, started,
                     'CODEX_LAUNCH_DENIED: Codex could not initialize its local runtime. Run this MyNotes command through the coordinator permission mechanism; changing the child sandbox cannot grant parent permissions. No automatic retry. ' + _compact(combined))
-            self._raise(request, command, completed, started, _compact(combined))
+            self._raise(request, command, completed, started, _said(completed) or combined)
         try:
             notes = json.loads(final_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
@@ -787,12 +827,10 @@ class CodexAdapter:
     @staticmethod
     def _raise(request: ProviderRequest, command: list[str], completed: subprocess.CompletedProcess[str] | None, started: float, error: str, *, invocation_started: bool | None = None, error_type: type[ProviderError] = ProviderError) -> None:
         attempt = _save_attempt(request, command=command, completed=completed, started=started, error=error, invocation_started=invocation_started)
-        message = f"Codex failed (attempt: {attempt}): {error}"
+        message = f"Codex failed (attempt: {attempt}): {error[:800]}"
         if error_type is not ProviderError:
             raise error_type(message)
-        if _quota_error(error):
-            raise ProviderQuotaError(message)
-        raise error_type(message)
+        raise _failure(completed, error)(message)
 
 
 def _decode_agy(value: Any) -> dict[str, Any]:
@@ -1062,7 +1100,7 @@ class AgyAdapter:
             self._raise(request, command, None, started, str(error))
         combined = f"{completed.stdout}\n{completed.stderr}"
         if completed.returncode != 0:
-            self._raise(request, command, completed, started, _compact(combined))
+            self._raise(request, command, completed, started, _said(completed) or combined)
         try:
             envelope = json.loads(completed.stdout)
         except json.JSONDecodeError as error:
@@ -1092,9 +1130,7 @@ class AgyAdapter:
         message = f"Agy failed (attempt: {attempt}): {error[:800]}"
         if error_type is not ProviderError:
             raise error_type(message)
-        if _quota_error(error):
-            raise ProviderQuotaError(message)
-        raise error_type(message)
+        raise _failure(completed, error)(message)
 
 
 class ClaudeAdapter:
@@ -1139,7 +1175,7 @@ class ClaudeAdapter:
         except OSError as error:
             self._raise(request, command, _exception_completion(command, error), started, str(error))
         if completed.returncode != 0:
-            self._raise(request, command, completed, started, _compact(completed.stdout + "\n" + completed.stderr))
+            self._raise(request, command, completed, started, _said(completed) or completed.stdout + "\n" + completed.stderr)
         try:
             envelope = json.loads(completed.stdout)
         except json.JSONDecodeError as error:
@@ -1162,12 +1198,10 @@ class ClaudeAdapter:
     def _raise(request: ProviderRequest, command: list[str], completed: subprocess.CompletedProcess[str] | None,
                started: float, error: str, *, invocation_started: bool | None = None, error_type: type[ProviderError] = ProviderError) -> None:
         attempt = _save_attempt(request, command=command, completed=completed, started=started, error=error, invocation_started=invocation_started)
-        message = f"Claude failed (attempt: {attempt}): {error}"
+        message = f"Claude failed (attempt: {attempt}): {error[:800]}"
         if error_type is not ProviderError:
             raise error_type(message)
-        if _quota_error(error):
-            raise ProviderQuotaError(message)
-        raise error_type(message)
+        raise _failure(completed, error)(message)
 
 
 def default_adapter(provider: str) -> ProviderAdapter:

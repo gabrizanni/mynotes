@@ -14,6 +14,7 @@ last. Cancellation reuses the commands' existing KeyboardInterrupt paths:
 from __future__ import annotations
 
 import _thread
+import json
 import os
 import signal
 import sys
@@ -59,8 +60,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from .cli import main as cli_main
         code = int(cli_main(command) or 0)
-    except KeyboardInterrupt:
-        print('{"stage": "INTERRUPTED", "job_cancelled": true}', file=sys.stderr, flush=True)
+    except KeyboardInterrupt as error:
+        stop = getattr(error, "notes_stop", {})  # Only a notes job has work to resume.
+        print(json.dumps({"stage": "INTERRUPTED", "job_cancelled": True, **({"stop": stop} if stop else {}),
+                          **{key: stop[key] for key in ("batch_id", "lectures", "answer_saved") if key in stop}},
+                         ensure_ascii=False), file=sys.stderr, flush=True)
+        # The line a command that failed ends with: it is what the apps show.
+        print("mynotes: " + stop.get("message", "Operazione interrotta."), flush=True)
         code = 130
     except SystemExit as error:
         if isinstance(error.code, int) or error.code is None:
