@@ -39,6 +39,12 @@ export const activity: Messages["activity"] = {
     archive: "Il salvataggio non è finito.",
   },
   /** Why a recording has no transcript, by the engine's code; Italian has its own words. */
+  /** Why the whole queue waits: it goes on by itself. */
+  holds: {
+    MEMORY: "La coda aspetta che si liberi memoria: chiudi i programmi che non usi. Poi riparte da sola.",
+    DISK_FULL: "Lo spazio sul disco non basta per la prossima registrazione: liberane un po' e la coda riparte da sola.",
+    ENGINE_MISSING: "Il motore che trascrive non è completo su questo computer: controlla Trascrizione nelle Impostazioni. Poi la coda riparte da sola.",
+  },
   causes: {
     AUDIO_EMPTY: "Il file audio è vuoto: copialo di nuovo dal registratore o dal telefono.",
     AUDIO_NOT_FINAL: "L'audio è ancora in salvataggio: aspetta che finisca.",

@@ -66,6 +66,8 @@ export interface ActivityModel {
   notes: NotesRow[];
   /** Jobs waiting for a free slot (QUEUED). */
   waiting: number;
+  /** Why the waiting jobs do not start, when it is not only their turn: the engine's `wait_code`. */
+  hold: string | null;
   /** Jobs that keep running while paused (RUNNING, CANCELLING). */
   finishing: number;
   /** Notes jobs that need the student (paused, to review, conflicts). */
@@ -237,6 +239,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
     history,
     notes,
     waiting: inProgress.filter((row) => row.chip.status === "QUEUED").length,
+    hold: (queue?.jobs ?? []).some((job) => job.status === "QUEUED") ? (queue?.wait_code ?? null) : null,
     finishing: inProgress.filter((row) => row.chip.status !== "QUEUED").length,
     notesNeedingYou: notes.filter((row) => !row.running && NOTES_NEED_YOU.has(row.status)).length,
   };

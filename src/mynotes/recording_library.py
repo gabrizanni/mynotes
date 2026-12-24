@@ -331,7 +331,7 @@ def sync(ws):
             if item.get('verified_audio') != signature and file_sha256(Path(item['path'])) == item['audio_sha256']:
                 item['verified_audio'] = signature
         save(ws, item)
-    from .transcription_queue import database
+    from .transcription_queue import database, source_gone
     live = {item['id'] for item in found}
     with database(ws) as conn:
         for row in conn.execute('SELECT id FROM recordings').fetchall():
@@ -339,7 +339,7 @@ def sync(ws):
                 conn.execute('DELETE FROM recordings WHERE id=?', (row['id'],))
         for row in conn.execute("SELECT id,recording_id FROM jobs WHERE status='QUEUED'").fetchall():
             if row['recording_id'] not in live:
-                conn.execute("UPDATE jobs SET status='CANCELLED',error='Audio rimosso dalla raccolta' WHERE id=?", (row['id'],))
+                source_gone(conn, row['id'], found)
     scan(ws, persist=True)
     return {'status': 'OK'}
 

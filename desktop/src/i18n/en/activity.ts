@@ -38,6 +38,12 @@ export const activity = {
     archive: "Saving isn't finished yet.",
   },
   /** Why a recording has no transcript, by the engine's code; Italian has its own words. */
+  /** Why the whole queue waits: it goes on by itself. */
+  holds: {
+    MEMORY: "The queue is waiting for free memory: close the programs you aren't using. Then it goes on by itself.",
+    DISK_FULL: "There isn't enough disk space for the next recording: free some, and the queue goes on by itself.",
+    ENGINE_MISSING: "The transcription engine isn't complete on this computer: check Transcription in Settings. Then the queue goes on by itself.",
+  },
   causes: {
     AUDIO_EMPTY: "The audio file is empty: copy it again from the recorder or the phone.",
     AUDIO_NOT_FINAL: "The audio is still being saved: wait for it to finish.",
