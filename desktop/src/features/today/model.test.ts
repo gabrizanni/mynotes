@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addedLater, dashboardWith, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
-import type { Job } from "../../rpc";
+import type { Job, LibraryLesson } from "../../rpc";
 import { deriveToday, type TodayModel } from "./model";
 
 async function modelFor(scenario: string, iso: string, options: MockAppOptions = {}): Promise<TodayModel> {
@@ -47,6 +47,30 @@ describe("a lesson of the calendar without a course", () => {
     expect(asks(gone)).toEqual([]);
     expect(gone.hero.mode).toBe("none");
     expect(gone.lessons[0]).toMatchObject({ phase: "later", chip: { status: "CANCELLED" } });
+  });
+});
+
+describe("files that have no course yet", () => {
+  type Edit = Parameters<typeof libraryWith>[1];
+  const loose = async (change: Edit = () => undefined) => {
+    const model = await modelFor("unsorted", "2026-11-26T09:42:00Z", { fixtures: libraryWith("unsorted", change) });
+    return model.needsYou.filter((need) => need.reason === "filesWithoutCourse");
+  };
+
+  it("are one row, however many they are, that leads to them in the Library", async () => {
+    const [row, ...others] = await loose();
+    expect(others).toEqual([]);
+    expect(row?.files).toBeGreaterThan(1);
+    expect(row?.target).toEqual({ name: "library", course: null, q: "", unassigned: true });
+  });
+
+  it("ask nothing once they have a course, or when the student hid them", async () => {
+    const all = (set: (lesson: LibraryLesson) => void): Edit => (library) => {
+      for (const lesson of library.lessons ?? []) set(lesson);
+      for (const file of [...library.recordings, ...(library.transcripts ?? [])]) file.course_code ??= "STAT";
+    };
+    expect(await loose(all((lesson) => (lesson.course ??= "STAT")))).toEqual([]);
+    expect(await loose(all((lesson) => (lesson.hidden = true)))).toEqual([]);
   });
 });
 

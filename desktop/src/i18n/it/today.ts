@@ -57,6 +57,8 @@ export const today: Messages["today"] = {
     recordingFailed: "La registrazione non è riuscita. L'audio salvato resta.",
     timeClash: "Due lezioni si sovrappongono. Scegli quale registrare.",
     needsCourse: "Non ha un corso: sceglilo, e potrai creare gli appunti.",
+    files: (n: number) => `${n} registrazioni o testi`,
+    filesWithoutCourse: (n: number): string => (n === 1 ? "Di quale corso è? Sceglilo, e potrai creare gli appunti." : "Di quali corsi sono? Sceglili, e potrai creare gli appunti."),
   },
   notes: {
     title: "Appunti",

@@ -56,6 +56,8 @@ export const today = {
     recordingFailed: "The recording failed. Saved audio is kept.",
     timeClash: "Two lessons overlap. Pick the one to record.",
     needsCourse: "It has no course: choose one, and you can create its notes.",
+    files: (n: number) => `${n} recordings or texts`,
+    filesWithoutCourse: (n: number): string => (n === 1 ? "Which course is it? Choose it, and you can create its notes." : "Which courses are they? Choose them, and you can create the notes."),
   },
   notes: {
     title: "Notes",

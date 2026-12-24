@@ -182,6 +182,26 @@ describe("a new course", () => {
     await waitFor(() => expect(page.linked()).toEqual([{ code: "ECONO", path: PATH, notesFile: `${PATH}/Appunti personali.docx`, publicationMode: "automatic" }]));
   });
 
+  it("proposes that only Word also when the folder is still being read", async () => {
+    const found = folderWith({ personal_notes: [`${PATH}/Old.docx`] });
+    let late = false;
+    let answer = () => {};
+    const page = await open(NEW, {
+      folder: { path: PATH, reviewFirst: false },
+      answers: { "course.link": (params) => (late ? new Promise((resolve) => (answer = () => resolve(found(params)))) : found(params)) },
+    });
+    await screen.findByText("2 slides and PDFs found.");
+    late = true;
+    await page.next();
+    await page.pick(/^A Word I already have/);
+    expect(screen.queryByRole("radio", { name: "Old.docx" })).toBeNull();
+    late = false;
+    answer();
+    await waitFor(() => expect(checked("Old.docx")).toBe("true"));
+    await page.next();
+    await waitFor(() => expect(page.linked()).toMatchObject([{ handoutFile: `${PATH}/Old.docx` }]));
+  });
+
   it("says why a folder or a Word cannot be used, and leaves a way on", async () => {
     const theirs = "Questa è la cartella del corso «Algebra». Scegli quella di «Econometrics»: non ho cambiato nulla.";
     const locked = "«My notes.docx» non si apre come Word: forse è protetto da una password o non è completo. Scegline un altro.";

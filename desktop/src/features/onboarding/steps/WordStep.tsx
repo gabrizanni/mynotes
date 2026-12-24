@@ -1,5 +1,5 @@
 import { LoaderCircle } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Banner, ChoiceList, Icon } from "../../../components";
 import { useI18n } from "../../../i18n";
@@ -52,9 +52,13 @@ export function WordStep() {
   };
   const setTarget = (target: "new" | "existing") => {
     setWants(target === "existing");
-    // Only one: it is most likely the one, and it is there to see.
-    pick(target === "existing" && documents.length === 1 ? documents[0] : undefined);
+    pick(undefined);
   };
+  // Only one: it is most likely the one, and it is there to see. The folder may still be being read when the student asks for it.
+  const only = wants && !draft.word && documents.length === 1 ? documents[0] : undefined;
+  useEffect(() => {
+    if (only) set({ word: only });
+  }, [only, set]);
 
   const failure = failed ?? (chosen.error ? why(chosen.error, w.unusable) : check.error ? why(check.error, t.onboarding.files.problem) : null);
   const missing = existing && !draft.word ? (copies ? w.needsCopy : w.needsWord) : null;

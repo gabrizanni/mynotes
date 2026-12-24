@@ -12,6 +12,7 @@ import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesso
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, leftCalendar, lessonOfEvent, needsAudio, needsCourse, newestFirst, parseLectureId, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
 import { liveRecording, type RecordingFailure } from "../../rpc/recorder";
 import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model";
+import { buildItems } from "../library/model";
 import { flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { canProcess, deriveLesson, lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
@@ -79,7 +80,8 @@ export type NeedsReason =
   | "recordingMissed"
   | "recordingFailed"
   | "timeClash"
-  | "needsCourse";
+  | "needsCourse"
+  | "filesWithoutCourse";
 
 export interface NeedsItem {
   id: string;
@@ -89,6 +91,8 @@ export interface NeedsItem {
   outcome?: Outcome;
   /** Why the recording failed, for `recordingFailed`. */
   failure?: RecordingFailure | null;
+  /** How many there are, for `filesWithoutCourse`: one row for all of them. */
+  files?: number;
   chip: Chip;
   severity: 0 | 1;
   target: Route;
@@ -322,6 +326,7 @@ export function deriveToday(input: TodayInput): TodayModel {
       target: pageOf(lecture),
     });
   }
+  const asked = new Set<string>();
   for (const event of todayEvents) {
     if (live?.event.id === event.id) continue; // Not over: the hero speaks of it.
     const session = sessionByEvent.get(event.id);
@@ -344,7 +349,22 @@ export function deriveToday(input: TodayInput): TodayModel {
       needs.push({ id: `event:${event.id}`, lesson, reason: "timeClash", severity: 1, chip: { kind: "recording", status: "CONFLICT" }, target: calendar });
     } else if (needsCourse(event, library, now)) {
       needs.push({ id: `event:${event.id}`, lesson, reason: "needsCourse", severity: 1, chip: { kind: "recording", status: "NEEDS_COURSE" }, target: calendar });
+      const lessonId = lessonOfEvent(event.id, library)?.id;
+      if (lessonId) asked.add(lessonId);
     }
+  }
+  // Without a course they can become no notes, and only the Library says it: one row, however many they are.
+  const loose = buildItems(library, [], input).filter((item) => item.unassigned && !item.hidden && !asked.has(item.lessonId ?? "") && item.recordings.length + item.transcripts.length > 0);
+  if (loose[0]) {
+    needs.push({
+      id: "files-without-course",
+      lesson: { lectureId: null, courseCode: null, courseName: loose[0].title, lessonNumber: null },
+      reason: "filesWithoutCourse",
+      files: loose.length,
+      severity: 1,
+      chip: { kind: "recording", status: "NEEDS_COURSE" },
+      target: { name: "library", course: null, q: "", unassigned: true },
+    });
   }
 
   // Hero action --------------------------------------------------------------------------------
