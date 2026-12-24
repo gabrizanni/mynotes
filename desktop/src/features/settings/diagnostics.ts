@@ -62,7 +62,7 @@ export interface ReportInput {
 export function buildReport({ doctor, dashboard, appVersion, platform, now }: ReportInput): string {
   const report = {
     generatedAt: now.toISOString(),
-    app: { name: "MyNotes Desktop", version: appVersion, platform },
+    app: { name: "MyNotes", version: appVersion, platform },
     doctor,
     recorder: dashboard
       ? {

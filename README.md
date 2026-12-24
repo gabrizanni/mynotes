@@ -14,7 +14,7 @@ and one of these assistants with its own subscription: **Codex**, **Antigravity*
 **Claude Code** (a free Claude account does not include it).
 
 1. Download the `.dmg` of the latest version from [Releases](https://github.com/gabrizanni/mynotes/releases).
-2. Open it and drag **MyNotes Desktop** into **Applications**.
+2. Open it and drag **MyNotes** into **Applications**.
 3. Open it. The first time macOS blocks it, because the app is not notarized by Apple: go to
    **System Settings → Privacy & Security → Open Anyway**.
 4. Answer a few questions while MyNotes downloads and prepares everything else by itself.

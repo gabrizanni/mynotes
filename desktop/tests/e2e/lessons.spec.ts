@@ -8,12 +8,19 @@ test.use({ locale: "en-GB" });
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: /^Notes for/ });
 
+/** Asked before a request that the subscription pays for. */
+const confirmResume = async (page: Page) => {
+  const ask = page.getByRole("alertdialog", { name: "Resume these notes?" });
+  await expect(ask.getByText(/^Resuming uses one request of your Claude Code subscription/)).toBeVisible();
+  await ask.getByRole("button", { name: "Resume" }).click();
+};
+
 test("Generate notes walks the stages, then offers Word and Undo", async ({ page }) => {
   await page.goto("/?lang=en&scenario=generate&stage=1#/lessons/STAT-L07");
   await page.getByRole("button", { name: "Generate notes" }).click();
   const dialog = sheet(page);
   await expect(dialog.getByText("Lecture 7 - Hypothesis testing.pdf")).toBeVisible();
-  await expect(dialog.getByText("Sends the transcript and selected slides to Claude Code.")).toBeVisible();
+  await expect(dialog.getByText(/^Sends the transcript and selected slides to Claude Code, model .+\. It uses one request of your subscription\.$/)).toBeVisible();
   await dialog.getByRole("radio", { name: /Thorough/ }).click();
   await expect(dialog.getByRole("radio", { name: /Thorough/ })).toHaveAttribute("aria-checked", "true");
   await dialog.getByRole("button", { name: "Generate notes" }).click();
@@ -25,8 +32,9 @@ test("Generate notes walks the stages, then offers Word and Undo", async ({ page
   await expect(dialog.getByRole("button", { name: "Open in Word" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Undo" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("status").getByText("Lesson 7 is in your course notes.")).toBeVisible();
-  await expect(page.getByRole("status").getByRole("button", { name: "Undo" })).toBeVisible();
+  // The sheet has said it: the page shows it too, and no notice repeats it.
+  await expect(page.getByText("This lesson is in your course notes.")).toBeVisible();
+  await expect(page.getByText("Lesson 7 is in your course notes.")).toHaveCount(0);
 });
 
 test("Approve & update Word publishes through a job, then confirms", async ({ page }) => {
@@ -34,43 +42,48 @@ test("Approve & update Word publishes through a job, then confirms", async ({ pa
   await page.getByRole("button", { name: "Review notes" }).click();
   const dialog = sheet(page);
   await dialog.getByRole("button", { name: "Open preview" }).click();
-  // `notes.publish` is a job (LibreOffice renders Word): the toast waits for its `job.finished`.
+  // `notes.publish` is a job (LibreOffice renders Word): the outcome waits for its `job.finished`.
   await dialog.getByRole("button", { name: "Approve & update Word" }).click();
   await expect(dialog.getByRole("status").getByText("Lesson 6 is in your course notes.")).toBeVisible();
-  // The sheet's outcome and the toast both say it.
-  await expect(page.getByText("Lesson 6 is in your course notes.")).toHaveCount(2);
+  // The sheet says it, and no notice repeats it.
+  await expect(page.getByText("Lesson 6 is in your course notes.")).toHaveCount(1);
   await expect(page.getByText("Word couldn't be updated. Close it in Word and try again.")).toHaveCount(0);
 });
 
-test("Try again starts a new generation after a run that needs a closer look", async ({ page }) => {
+test("Resume finishes, for free, a run that needs a closer look", async ({ page }) => {
   await page.goto("/?lang=en&scenario=notes-review&stage=1#/lessons/STAT-L06");
   await page.getByRole("button", { name: "See details" }).click();
   const dialog = sheet(page);
-  await expect(dialog.getByRole("button", { name: "Copy details" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Try again" }).click();
-  await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
-  await expect(dialog.getByText("Lesson 6 is in your course notes.")).toBeVisible({ timeout: 10_000 });
-});
-
-test("a paused job says why, keeps progress and resumes to the end", async ({ page }) => {
-  await page.goto("/?lang=en&scenario=notes-quota&stage=1#/lessons/STAT-L06");
-  await page.getByRole("button", { name: "See details" }).click();
-  const dialog = sheet(page);
-  await expect(dialog.getByText("Claude Code's usage limit is reached. Progress is saved.")).toBeVisible();
+  await expect(dialog.getByText("Resuming costs nothing: the notes are already written.")).toBeVisible();
+  // If resuming does not get past it, there are other ways out.
+  for (const name of ["Copy details", "Ask the assistant", "Write from scratch…"]) await expect(dialog.getByRole("button", { name })).toBeVisible();
   await dialog.getByRole("button", { name: "Resume" }).click();
   await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
   await expect(dialog.getByText("Lesson 6 is in your course notes.")).toBeVisible({ timeout: 10_000 });
 });
 
-test("Stop keeps progress and Resume finishes the same job", async ({ page }) => {
+test("a paused job says why and what resuming costs, then resumes to the end", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=notes-quota&stage=1#/lessons/STAT-L06");
+  await page.getByRole("button", { name: "See details" }).click();
+  const dialog = sheet(page);
+  await expect(dialog.getByText("Claude Code's usage limit is reached.")).toBeVisible();
+  await expect(dialog.getByText("Nothing has been written yet: resuming uses one request of your subscription.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Resume" }).click();
+  await confirmResume(page);
+  await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
+  await expect(dialog.getByText("Lesson 6 is in your course notes.")).toBeVisible({ timeout: 10_000 });
+});
+
+test("Stop says what resuming costs, and Resume finishes the same job", async ({ page }) => {
   await page.goto("/?lang=en&scenario=generate&stage=2#/lessons/STAT-L07");
   await page.getByRole("button", { name: "Generate notes" }).click();
   const dialog = sheet(page);
   await dialog.getByRole("button", { name: "Generate notes" }).click();
   await expect(dialog.getByRole("button", { name: "Stop" })).toBeEnabled();
   await dialog.getByRole("button", { name: "Stop" }).click();
-  await expect(dialog.getByText("Notes stopped. Progress is saved.")).toBeVisible();
+  await expect(dialog.getByText("Notes stopped.")).toBeVisible();
   await dialog.getByRole("button", { name: "Resume" }).click();
+  await confirmResume(page);
   await expect(dialog.getByText("Lesson 7 is in your course notes.")).toBeVisible({ timeout: 15_000 });
 });
 
@@ -129,7 +142,7 @@ test("Undo last update asks first, then confirms", async ({ page }) => {
   await page.goto("/?lang=en&scenario=course&simulate=0#/courses/STAT/notes");
   await page.getByRole("button", { name: "Undo last update" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Undo last update?" });
-  await expect(confirm.getByText("Your current Word is saved as a safety copy first.")).toBeVisible();
+  await expect(confirm.getByText(/^The Word goes back to how it was before the last update \(Lesson 6\)\. Today's Word stays in History/)).toBeVisible();
   await confirm.getByRole("button", { name: "Undo update" }).click();
   await expect(page.getByRole("status").getByText("Update undone. A safety copy is saved.")).toBeVisible();
 });

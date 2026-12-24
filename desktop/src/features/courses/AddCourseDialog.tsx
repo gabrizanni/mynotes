@@ -102,6 +102,7 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
       <form id="new-course" className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
         <TextField
           id="new-course-name"
+          data-autofocus
           label={c.name}
           hint={c.nameHint}
           placeholder={c.namePlaceholder}

@@ -53,6 +53,11 @@ export const backend = {
     start: "Update now",
     running: "Updating. Keep this window open: MyNotes opens by itself as soon as it is done.",
   },
+  oldApps: {
+    body: (names: string) =>
+      `An earlier app is still on this Mac: ${names}. You do not need it any more: move it to the Trash, so you do not open it instead of this one. Courses, recordings and Word files are not inside it.`,
+    show: "Show in Finder",
+  },
   failure: {
     title: "MyNotes stopped working",
     crashLoop: (count: number) =>

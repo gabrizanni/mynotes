@@ -25,6 +25,7 @@ use crate::backend::protocol::{codes, RpcError};
 use crate::backend::supervisor::{BackendStatus, Supervisor};
 use crate::external;
 use crate::installer::{Installer, SetupRunRequest, SetupStatus};
+use crate::old_apps::{self, OldApp};
 use crate::paths;
 
 /// Label of the floating recording capsule window.
@@ -225,6 +226,24 @@ pub fn open_external(url: String) -> Result<(), CommandError> {
     log::info!("[Commands] Opening link — {{ host: {:?} }}", checked.host_str());
     tauri_plugin_opener::open_url(checked.as_str(), None::<&str>)
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
+}
+
+/// The MyNotes apps of before that are still on this Mac ([`old_apps::find`]).
+#[tauri::command]
+pub fn old_apps() -> Vec<OldApp> {
+    old_apps::find(&old_apps::app_folders(), env!("CARGO_PKG_VERSION"))
+}
+
+/// Show them in the Finder. The webview names no path: they are looked for again.
+#[tauri::command]
+pub fn reveal_old_apps() -> Result<(), CommandError> {
+    let paths: Vec<_> = old_apps().into_iter().map(|old| old.path).collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    log::info!("[Commands] Revealing old apps — {{ count: {} }}", paths.len());
+    tauri_plugin_opener::reveal_items_in_dir(&paths)
+        .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not show the apps: {error}")))
 }
 
 /// The language of the window, for the tray menu and the notifications.

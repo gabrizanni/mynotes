@@ -1,8 +1,8 @@
 import { CircleAlert, CircleCheck, LoaderCircle, MicOff } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { cx } from "../../design/cx";
-import { useT } from "../../i18n";
+import { useT, type Messages } from "../../i18n";
 import { Icon } from "../Icon";
 import styles from "./RecordingCapsule.module.css";
 
@@ -27,9 +27,32 @@ export interface RecordingCapsuleProps {
   onFix?: () => void;
 }
 
+/** The state in words, without the running clock. */
+function spoken(state: CapsuleState, t: Messages): string {
+  switch (state.kind) {
+    case "upcoming":
+      return t.capture.upcoming(state.course, state.minutes);
+    case "starting":
+      return t.capture.starting;
+    case "recording":
+      return `${t.status.recording.live}: ${state.title}`;
+    case "waiting":
+      return t.capture.micWaiting;
+    case "saving":
+      return t.capture.saving;
+    case "saved":
+      return t.capture.saved(state.duration);
+    case "problem":
+      return state.problem === "microphone" ? t.capture.micBlocked : t.capture.failed;
+  }
+}
+
 export function RecordingCapsule({ state, expanded = false, onStop, onSkip, onTranscribe, onFix }: RecordingCapsuleProps) {
   const t = useT();
   const c = t.capture;
+  // Said once for each state. A clock read aloud every second would also end up in the recording.
+  const [said, setSaid] = useState(() => ({ kind: state.kind, words: spoken(state, t) }));
+  if (said.kind !== state.kind) setSaid({ kind: state.kind, words: spoken(state, t) });
   let status: ReactNode;
   let details: ReactNode = null;
   let action: ReactNode = null;
@@ -115,7 +138,10 @@ export function RecordingCapsule({ state, expanded = false, onStop, onSkip, onTr
   }
 
   return (
-    <div className={cx(styles.capsule, expanded && styles.expanded)} role="status" aria-label={c.label}>
+    <div className={cx(styles.capsule, expanded && styles.expanded)} role="group" aria-label={c.label}>
+      <span className="visually-hidden" role="status">
+        {said.words}
+      </span>
       {status}
       {details && (
         <span className={styles.details}>

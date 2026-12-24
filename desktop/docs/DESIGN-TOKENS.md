@@ -1,4 +1,4 @@
-# MyNotes Desktop: design tokens
+# MyNotes app: design tokens
 
 The tokens live in `src/design/tokens.css`. Components read only these custom properties.
 `src/design/contrast.test.ts` recomputes the WCAG 2.2 contrast of every pair listed in

@@ -263,7 +263,7 @@ def validate_windows_source(root: Path = ROOT) -> list[str]:
     return errors
 
 
-DESKTOP_SUFFIXES = {".ts", ".tsx", ".css", ".js", ".json", ".html", ".md", ".rs", ".toml", ".lock", ".txt"}
+DESKTOP_SUFFIXES = {".ts", ".tsx", ".css", ".js", ".json", ".html", ".md", ".rs", ".toml", ".lock", ".txt", ".nsh"}
 # Bundled OFL fonts, generated app icons and the sidebar logo: binary, so their reviewed bytes
 # are pinned instead of scanned (random byte runs can match short private terms).
 DESKTOP_BINARY_SHA256 = {

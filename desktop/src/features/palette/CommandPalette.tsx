@@ -76,7 +76,7 @@ export function CommandPalette() {
       if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (open) close();
-        else show();
+        else if (!document.querySelector("dialog[open]")) show();
         return;
       }
       // Esc closes the assistant dock when no dialog or menu holds the key.

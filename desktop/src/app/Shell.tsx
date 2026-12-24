@@ -8,11 +8,13 @@ import { useCourseList } from "../features/courses/useCourseList";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
 import { routeForSection, routeToHash, sectionOf, shallowEqual, useActions, useAppState } from "../state";
+import { OldApps } from "./OldApps";
 import { RecorderStatus } from "./RecorderStatus";
 import { AppRoutes } from "./Routes";
 import styles from "./Shell.module.css";
 import { shortcutLabel } from "./platform";
 import { useHashRoute } from "./useHashRoute";
+import { usePagePlace } from "./usePagePlace";
 import { useShortcuts } from "./useShortcuts";
 
 /** Window layout: sidebar (232 px) · page · assistant dock (right, ⌘J). */
@@ -26,6 +28,7 @@ export function Shell() {
     (state) => ({ route: state.ui.route, assistantOpen: state.ui.assistantOpen, toasts: state.ui.toasts }),
     shallowEqual,
   );
+  const place = usePagePlace(route);
   const courses = useCourseList();
   const attention = useAppState((state) => (state.queue.status?.jobs ?? []).filter((job) => ["FAILED", "NEEDS_REVIEW", "INTERRUPTED"].includes(job.status)).length);
 
@@ -75,8 +78,9 @@ export function Shell() {
           { label: t.nav.settings, icon: Settings, shortcut: shortcutLabel(","), pressed: route.name === "settings", onSelect: () => ui.navigate({ name: "settings", section: "assistant" }) },
         ]}
       />
-      <main id={mainId} className={styles.main} tabIndex={-1}>
+      <main id={mainId} className={styles.main} tabIndex={-1} {...place}>
         <div className={styles.content}>
+          <OldApps />
           <AppRoutes route={route} />
         </div>
       </main>
