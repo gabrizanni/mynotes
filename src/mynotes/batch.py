@@ -123,13 +123,26 @@ def _as_read(request, directory, lectures, plan, maps):
         then = json.loads((directory / 'evidence-marks.json').read_text())
         return {i for i, mark in now.items() if then.get(i) == mark}, any(then.get(i) != now[i] for i in own)
     except (OSError, ValueError, AttributeError):
-        pass  # Saved before marks existed: the same files give the same ids.
+        pass  # Saved before marks existed: the same files give the same ids, one kind of source at a time.
     intent = _read(directory / 'request-intent.json')
-    def files(snapshot): return snapshot.get('sources'), snapshot.get('assets')
-    if any(before.get('sha256') != after['sha256'] and files(before) != files(after)
-           for before, after in ((intent['sources'].get(lecture, {}), plan['sources'][lecture]) for lecture in lectures)):
-        return set(), True
-    return set(now) if intent.get('maps') == maps else own, False
+    before = {digest for lecture in lectures for digest in intent['sources'].get(lecture, {}).get('sources', {}).values()}
+    def same(kind):
+        """No file of this kind (speech, slides, the student's notes…) was added, removed or changed. Moving one changes nothing."""
+        for lecture in lectures:
+            pack = plan['packs'][lecture]
+            if intent['sources'].get(lecture, {}).get('sha256') == plan['sources'][lecture]['sha256']:
+                continue
+            cited = {row.get('source_file'): row['id'][0] for row in pack['evidence']}
+            # Spoken turns do not name their file: it is the one that is neither cited nor given as material.
+            files = {source['sha256'] for source in pack['sources'] if cited.get(source['path']) == kind or (
+                kind == 'T' and source['path'] not in cited and source.get('role') not in {'lecture_material', 'syllabus', 'personal_notes', 'web_snapshot'})}
+            then, today = ({local for local in mapping.get(lecture, {}) if local[0] == kind} for mapping in (intent['maps'], maps))
+            if then != today or (today and not files) or not files <= before:
+                return False
+        return True
+    kinds = {kind for kind in {i[0] for i in now} if same(kind)}
+    known = set(now) if intent['maps'] == maps else own
+    return {i for i in known if i[0] in kinds}, any(i[0] not in kinds for i in own)
 
 
 def _paid_before(root, request, plan, lectures, maps):

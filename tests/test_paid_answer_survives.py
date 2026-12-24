@@ -126,6 +126,33 @@ def test_a_deck_with_the_students_marks_is_still_the_same_deck(lessons, monkeypa
     assert any(i.startswith('S') for i in cited)
 
 
+@pytest.mark.parametrize('case,used,changed', [('notes added', True, False), ('another deck', True, True), ('another recording', False, True)])
+def test_an_answer_saved_before_marks_existed_is_judged_by_its_files(lessons, monkeypatch, tmp_path, case, used, changed):
+    ws = lessons.workspace; path = ws.runs_dir / 'OPS-L01/source_pack.json'
+    def source(name, role, text):
+        file = tmp_path / name; file.write_text(text)
+        return {'path': str(file), 'sha256': file_sha256(file), 'role': role}
+    pack = json.loads(path.read_text())
+    pack['sources'].append(source('lesson.txt', 'imported_transcript', 'What the professor said.'))
+    path.write_text(json.dumps(pack))
+    batch_id = stopped(lessons, monkeypatch, lesson_numbers=[1])
+    for marks in (ws.runs_dir / '_batches' / batch_id).glob('generation-checkpoints/*/evidence-marks.json'): marks.unlink()
+    if case == 'notes added':
+        pack['sources'].append(source('mine.txt', 'personal_notes', 'My notes.'))
+    if case != 'notes added':
+        deck = Path(pack['sources'][0]['path']); deck.write_bytes(deck.read_bytes() + b'\n% another version\n')
+        pack['sources'][0]['sha256'] = file_sha256(deck)
+    if case == 'another recording':
+        pack['sources'][-1] = source('other.txt', 'imported_transcript', 'Another day.')
+    path.write_text(json.dumps(pack))
+    result = lessons(resume=batch_id)
+    assert not lessons.writer.calls
+    if not used:
+        assert '--regenerate' in result['problem']['next_action']
+    else:
+        assert ('source_changed' in {row['code'] for row in done(result)['warnings']}) == changed
+
+
 def test_an_answer_that_no_longer_matches_any_source_is_not_paid_for_twice(lessons, monkeypatch):
     batch_id = stopped(lessons, monkeypatch, lesson_numbers=[1])
     reword(lessons.workspace, 'OPS-L01', '')
