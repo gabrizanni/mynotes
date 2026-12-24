@@ -282,8 +282,10 @@ export function parseTarget(value: string): ImportTarget {
   return { kind: "none" };
 }
 
-/** The engine's default (configuration.py), until the configuration has loaded. */
-const DEFAULT_AUDIO_EXTENSIONS: readonly string[] = ["m4a", "mp3", "wav", "caf"];
+/** The engine's list (`resources/defaults.json`), until the configuration has loaded: `tests/test_audio_types.py` compares them. */
+const DEFAULT_AUDIO_EXTENSIONS: readonly string[] = [
+  "m4a", "mp3", "wav", "aac", "aif", "aiff", "amr", "caf", "flac", "m4b", "mka", "mp2", "oga", "ogg", "opus", "wma", "3ga", "3gp", "avi", "m4v", "mkv", "mov", "mp4", "webm", "wmv",
+];
 
 /** File types `library.importAudio` accepts, without the dot: the engine refuses any other. */
 export function audioExtensions(config: Config | null): readonly string[] {

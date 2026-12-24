@@ -14,6 +14,7 @@ import { StoreProvider } from "../state";
 import { CoursePage } from "./courses/CoursePage";
 import { LessonPage } from "./lesson";
 import { LibraryPage } from "./library";
+import { audioExtensions } from "./library/model";
 import { OnboardingProvider } from "./onboarding/controller";
 import { EMPTY_RECORD, type OnboardingRecord } from "./onboarding/model";
 import { FirstNotesStep } from "./onboarding/steps/RecordingSteps";
@@ -35,7 +36,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 
 const NOW = "2026-11-26T09:42:00Z";
-const AUDIO = ["m4a", "mp3", "wav", "caf"];
+const AUDIO = audioExtensions(null);
 const TEXT = ["txt", "md", "docx", "pdf", "srt", "vtt"];
 
 beforeEach(() => {
@@ -88,7 +89,7 @@ describe("Import audio", () => {
     const { user, sent } = await setup(library);
     await user.click(screen.getByRole("button", { name: "Import audio or text" }));
     await screen.findByRole("dialog", { name: "Import audio or text" });
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ directory: false, multiple: true, filters: [{ name: "M4A, MP3, WAV, CAF, TXT, MD, DOCX, PDF, SRT, VTT", extensions: [...AUDIO, ...TEXT] }] }));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ directory: false, multiple: true, filters: [{ name: "M4A, MP3, WAV, AAC, AIF…", extensions: [...AUDIO, ...TEXT] }] }));
     await waitFor(() => expect(sent("library.inspectAudio")).toEqual([{ paths: picked }]));
   });
 
@@ -440,7 +441,7 @@ describe("Folders and first notes", () => {
     ["Lesson 3.m4a", "3"],
   ])("gives %s the number its name says", async (name, expected) => {
     const { number, generate, sent } = await lastStep(`/srv/in/${name}`, emptyCourse);
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: "M4A, MP3, WAV, CAF, TXT, MD, DOCX, PDF, SRT, VTT", extensions: [...AUDIO, ...TEXT] }] }));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: "M4A, MP3, WAV, AAC, AIF…", extensions: [...AUDIO, ...TEXT] }] }));
     expect(number.value).toBe(expected);
     expect(screen.getByText(/^Read from the file name/)).toBeTruthy();
     await generate();

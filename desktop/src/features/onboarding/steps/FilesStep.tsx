@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { Banner, Button, ChoiceList, Icon } from "../../../components";
 import { useT } from "../../../i18n";
+import { unreadWords } from "../../courses/linkedWord";
 import { PathDropZone } from "../../library/PathDropZone";
 import { useWhy } from "../../useWhy";
 import { useOnboarding } from "../controller";
@@ -76,6 +77,7 @@ export function FilesStep() {
   const counted = check.data?.recordings_found;
   // While another folder is being read, the count of the one before is not said of it.
   const owners = check.data && recordings && (!check.loading || counted?.folder === recordings) ? recordingOwners(check.data, code) : null;
+  const unread = owners && unreadWords(t, counted?.unsupported);
   const heard = found?.recordings ?? [];
 
   const keeps = keepsNotes(draft, context);
@@ -177,7 +179,7 @@ export function FilesStep() {
             {recordings !== "" && recordings === places.shared && draft.recordings === undefined && <p className={styles.note}>{f.recordingsShared}</p>}
             {owners &&
               (owners.total === 0 ? (
-                <p className={styles.note}>{f.noRecordings}</p>
+                <p className={styles.note}>{unread ?? f.noRecordings}</p>
               ) : (
                 <>
                   <ul className={styles.summary} role="list" aria-label={f.ownersLabel}>
@@ -186,6 +188,7 @@ export function FilesStep() {
                     {owners.unknown > 0 && <li className={styles.summaryItem}>{f.unknown(owners.unknown)}</li>}
                   </ul>
                   <p className={styles.note}>{f.ownersHint}</p>
+                  {unread && <p className={styles.note}>{unread}</p>}
                 </>
               ))}
           </>

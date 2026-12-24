@@ -6,14 +6,15 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from .configuration import ConfigurationError
+from .configuration import AUDIO_TYPES, ConfigurationError
 from .path_links import PathLinkError, resolve_course_directory
 from .refusals import no_course, said
 from .workspace import Workspace
 
 MATERIAL_TYPES = {'.pdf', '.ppt', '.pptx', '.xlsx'}
 NOTE_TYPES = {'.docx', '.txt', '.md', '.ipynb'}
-AUDIO_TYPES = {'.mp3', '.wav', '.m4a', '.caf', '.aac', '.aiff', '.flac', '.ogg'}
+# Sound too, but no converter here is known to read it: a folder of these must not look empty.
+OTHER_AUDIO = {'.3g2', '.act', '.ape', '.awb', '.ds2', '.dss', '.dvf', '.m4p', '.mpeg', '.mpg', '.msv', '.ra', '.rm', '.spx', '.vox', '.wv'}
 ROLE_NAMES = {
     'transcripts': {'trascrizioni', 'trascrizione', 'transcripts', 'transcript', 'transcriptions'},
     'personal_notes': {'appunti', 'notes', 'note', 'personal notes', 'class notes', 'appunti personali'},
@@ -105,12 +106,21 @@ def inspect_course_folder(path: Path, *, max_entries: int = 1000, max_files_per_
 
 def recordings_found(workspace: Workspace, folder: str | None, settings: dict[str, Any]) -> dict[str, Any] | None:
     """Whose the recordings of a folder are, as the library will show them: one folder may hold those of several courses."""
-    if not folder or not os.path.isdir(folder):
+    from .ingestion import recording_files, recording_folders
+    from .recording_library import away, discover
+    if not folder or away(workspace, [Path(folder)]):
         return None
-    from .recording_library import discover
     codes = [item['course_code'] for item in discover(workspace, preview=folder)]
     by_course = {code: codes.count(code) for code in sorted({course['code'] for course in settings['courses']} & set(codes))}
-    return {'folder': str(folder), 'total': len(codes), 'by_course': by_course, 'unknown': len(codes) - sum(by_course.values())}
+    found = {'folder': str(folder), 'total': len(codes), 'by_course': by_course, 'unknown': len(codes) - sum(by_course.values())}
+    unread = [path.suffix.casefold() for place in recording_folders(Path(folder), True) for path in recording_files(place)
+              if path.suffix.casefold() in OTHER_AUDIO.difference(settings['ingestion']['audio_extensions']) and not path.name.startswith('.') and os.path.isfile(path)]
+    if unread:
+        types = {suffix: unread.count(suffix) for suffix in sorted(set(unread))}
+        some = 'un file audio' if len(unread) == 1 else f'{len(unread)} file audio'
+        found.update(unsupported=types, message=f"MyNotes non legge {some} di questa cartella ({', '.join(types)}): "
+                     f"{'convertilo' if len(unread) == 1 else 'convertili'} in M4A o MP3.")
+    return found
 
 
 def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: bool = False,

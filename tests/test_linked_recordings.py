@@ -61,7 +61,7 @@ def test_mixed_folder_summary_matches_library(folders, monkeypatch):
     (audio / 'Storia 5.wav').touch()
     os.utime(audio / 'Storia 5.wav', (1_700_000_000, 1_700_000_000))
     (audio / 'notes.pdf').touch()
-    (audio / 'unsupported.ogg').touch()
+    (audio / 'unsupported.dss').touch()
     (audio / '.hidden.m4a').touch()
     (audio / 'shortcut.m4a').symlink_to(audio / 'Storia 3.m4a')
     make_audio(audio / 'deep' / 'folder' / 'Storia 8.m4a')
@@ -77,7 +77,8 @@ def test_mixed_folder_summary_matches_library(folders, monkeypatch):
         report = link(ws, 'HIST', audio)
         rows = {Path(r['path']).relative_to(audio).as_posix(): r for r in queue.library(ws)}
 
-    assert report['recordings_found'] == {'folder': str(audio), 'total': 13, 'by_course': {'ECON': 3, 'HIST': 5}, 'unknown': 5}
+    assert '(.dss)' in report['recordings_found'].pop('message')
+    assert report['recordings_found'] == {'folder': str(audio), 'total': 13, 'by_course': {'ECON': 3, 'HIST': 5}, 'unknown': 5, 'unsupported': {'.dss': 1}}
     assert len(rows) == 13
     assert rows['Storia 3.m4a']['lecture_id'] == rows['Storia 3 (2).m4a']['lecture_id'] == 'HIST-L03'
     assert rows['Storia 3.m4a']['source_selection_required']
@@ -368,3 +369,52 @@ def test_a_folder_that_cannot_be_opened_does_not_close_the_library(folders):
     finally:
         audio.chmod(0o755)
         (audio / 'Chiusa').chmod(0o755)
+
+
+def test_a_linked_disk_gone_before_any_action_is_said_and_comes_back(folders, monkeypatch):
+    ws, audio = folders
+    disk = audio.parent / 'Volumes' / 'Registratore'
+    path = make_audio(disk / 'Audio' / 'Storia 1.wav')
+    link(ws, 'HIST', disk / 'Audio')
+    watcher = Watcher(str(ws.root), lambda *_: None)
+    try:
+        def shown():
+            data = watcher.snapshot('library')['data']
+            return [item['path'] for item in data['recordings']], data['unavailable']
+
+        assert shown() == ([str(path)], [])  # Only looked at: nothing was saved.
+        monkeypatch.setattr('mynotes.note_files.VOLUMES', disk.parent)
+        monkeypatch.setattr(os.path, 'ismount', lambda place: Path(place) == disk and disk.is_dir())
+        disk.rename(audio.parent / 'staccato')
+        found, (gone,) = shown()
+        assert found == [] and gone['folder'] == str(disk / 'Audio')
+        assert gone['message'].startswith('Il disco «Registratore» non è collegato.') and 'non ho cancellato nulla' in gone['message']
+        (audio.parent / 'staccato').rename(disk)
+        assert shown() == ([str(path)], [])
+        (disk / 'Audio').rename(disk / 'Altro nome')
+        assert 'Non trovo la cartella «Audio»' in shown()[1][0]['message']
+        report = link_course_folder(ws, 'HIST', ws.root.parent / 'HIST', dry_run=True)
+        assert report['recordings_found'] is None and report['connections']['recordings'] == str(disk / 'Audio')
+    finally:
+        watcher.close()
+
+
+@pytest.mark.skipif(os.name == 'nt' or hasattr(os, 'geteuid') and os.geteuid() == 0, reason='needs folder permissions')
+def test_a_linked_folder_that_cannot_be_opened_is_said(folders):
+    ws, audio = folders
+    make_audio(audio / 'Storia 1.wav')
+    link(ws, 'HIST', audio)
+    audio.chmod(0)
+    try:
+        gone, = queue.library_view(ws)['unavailable']
+        assert 'permessi' in gone['message']
+        assert link_course_folder(ws, 'HIST', ws.root.parent / 'HIST', dry_run=True)['recordings_found'] is None  # Not zero.
+    finally:
+        audio.chmod(0o700)
+
+
+def test_a_collection_not_made_yet_is_not_a_folder_that_is_away(folders, monkeypatch):
+    ws, _ = folders
+    config = {**capture.CaptureStore(ws).config(), 'outputDirectory': str(ws.root.parent / 'non ancora creata')}
+    monkeypatch.setattr(capture.CaptureStore, 'config', lambda _: config)
+    assert recording_library.away(ws) and queue.library_view(ws)['unavailable'] == []

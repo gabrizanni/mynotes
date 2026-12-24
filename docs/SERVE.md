@@ -524,6 +524,13 @@ the lesson has `audio_missing: true`, false when it never had an audio. Texts ma
 versions that kept them only beside the recording get their TXT the first time the
 library is read; one deleted afterwards is not made again.
 
+## A linked folder that is not there
+
+`unavailable` in `library.list` and in the `library` topic lists the folders linked to a course that cannot be read now,
+for example on a disk that is not connected: `[{folder, message}]`, normally empty. `message` is plain Italian, ready to
+show. Their recordings may be missing from `recordings`: show the message, never fewer recordings without a reason. They
+come back by themselves with the folder.
+
 ## Which lessons already have notes
 
 Every row of `lessons` in `library.list`, `library.lessons` and the `library`
@@ -624,10 +631,16 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 | `NOT_YET` | The course has no Word yet: `path` is where it will be |
 
 `recordings_found`, in the same answers, says whose the recordings of the linked folder are, because one folder may
-hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder. They are
-the ones the library shows once the folder is linked, with the same types of file and the same rules; nothing is read
-from the audio. The ones of no course wait in the library, where the student says which lesson they are.
+hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder and when it
+cannot be read now. They are the ones the library shows once the folder is linked, with the same types of file and the
+same rules; nothing is read from the audio. The ones of no course wait in the library, where the student says which
+lesson they are.
 
+- Audio files that MyNotes does not read are never a silent zero: `unsupported: {".dss": 12}` counts them by type, and
+  `message` says it in Italian. Both are there only when there are some.
+- The types it reads are one list, `ingestion.audio_extensions` in `config.get`: the library, imports, linked folders and
+  the apps all use it. `tests/test_audio_types.py` encodes a file of each and converts it. Of a video, only the sound is
+  used. A workspace made by an earlier version gets the types added later.
 - The folder and the ones just inside it count: `Audio/Storia/lez 1.m4a` is lesson 1 of the course named "Storia". A name
   that goes on is another course: "Storia dell'arte 4" is not of "Storia".
 - An original that was already imported is not counted again: its copy is in the library.

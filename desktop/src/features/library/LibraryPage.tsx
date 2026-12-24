@@ -58,7 +58,7 @@ function rowChip(item: LibraryItem) {
 
 /** Library (UX-SPEC §3): search, filters, list and details, drag files anywhere to import. */
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
-  const { t, format } = useI18n();
+  const { t, lang, format } = useI18n();
   const actions = useActions();
   const why = useWhy();
   const { library, load, dashboard, config, jobsById, jobOrder } = useAppState(select, shallowEqual);
@@ -222,6 +222,11 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   return (
     <>
       {header}
+      {library?.unavailable?.map(({ folder, message }) => (
+        <div key={folder} className={styles.away}>
+          <Banner tone="warning">{lang === "it" ? message : t.library.away(folder)}</Banner>
+        </div>
+      ))}
       <div className={styles.filters} role="search">
         <div className={styles.search}>
           <TextField label={t.library.search} hideLabel leadingIcon={Search} type="search" placeholder={t.library.searchPlaceholder} value={q} onChange={(event) => setQ(event.target.value)} />
