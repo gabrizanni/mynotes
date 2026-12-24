@@ -156,7 +156,7 @@ describe("import plan", () => {
       deriveLibrary({ ...library, lessons: [writtenFromText("STAT", 12, { hidden: true, ...change })] } as Library, courses, { ...none, hidden: true }, schedule).items.length;
     expect(hidden({})).toBe(1);
     expect(hidden({ merged_into: "lesson-other" })).toBe(0);
-    expect(hidden({ aliases: ["audio:moved"] })).toBe(0);
+    expect(hidden({ in_course_word: false })).toBe(0);
   });
 
   it("compares the student's days, not the UTC ones", async () => {

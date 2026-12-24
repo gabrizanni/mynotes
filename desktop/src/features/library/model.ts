@@ -81,12 +81,10 @@ function transcriptionOf(recordings: readonly LibraryRecording[], transcripts: r
   return "NOT_STARTED";
 }
 
-/** Rows the engine leaves behind when it moves their files elsewhere: there is nothing to restore. */
+/** Rows the engine leaves behind when it moves their files elsewhere: without notes either, there is nothing to restore. */
 function isLeftover(lesson: LibraryLesson): boolean {
   if (!lesson.hidden) return false;
-  // Listed for its notes alone (`lesson:STAT-L07` is all it was ever known by): the student removed it.
-  if (!lesson.merged_into && lesson.in_course_word && lesson.aliases?.every((alias) => alias.startsWith("lesson:"))) return false;
-  return Boolean(lesson.merged_into) || (!lesson.manual && lesson.event_ids.length + lesson.recording_ids.length + lesson.transcript_ids.length === 0);
+  return Boolean(lesson.merged_into) || (!lesson.manual && !lesson.in_course_word && lesson.event_ids.length + lesson.recording_ids.length + lesson.transcript_ids.length === 0);
 }
 
 /** Newest first; lessons still to come go after everything there is to open, soonest first. */
