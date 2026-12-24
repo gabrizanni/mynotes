@@ -8,6 +8,7 @@ import { useCourseList } from "../features/courses/useCourseList";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
 import { routeForSection, routeToHash, sectionOf, shallowEqual, useActions, useAppState } from "../state";
+import { OldApps } from "./OldApps";
 import { RecorderStatus } from "./RecorderStatus";
 import { AppRoutes } from "./Routes";
 import styles from "./Shell.module.css";
@@ -77,6 +78,7 @@ export function Shell() {
       />
       <main id={mainId} className={styles.main} tabIndex={-1}>
         <div className={styles.content}>
+          <OldApps />
           <AppRoutes route={route} />
         </div>
       </main>

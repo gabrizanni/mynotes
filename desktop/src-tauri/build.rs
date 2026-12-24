@@ -14,6 +14,8 @@ fn main() {
         "open_external",
         "open_system_settings",
         "ui_language",
+        "old_apps",
+        "reveal_old_apps",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).expect("failed to run tauri-build");
 }

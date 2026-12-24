@@ -82,7 +82,7 @@ the native recorder. MyNotes does not alter their license terms.
   [whisper.cpp model repository](https://huggingface.co/ggerganov/whisper.cpp), which
   declares MIT. LibreOffice comes from the user's own distribution, not from MyNotes.
 
-## MyNotes Desktop
+## The app (`desktop/`)
 
 - Fonts under the SIL Open Font License 1.1, reduced to the characters and weights in use;
   `desktop/src/assets/fonts/` holds each license and how the files were made:

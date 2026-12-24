@@ -19,6 +19,10 @@
   padding: 0 var(--space-10) var(--space-16);
 }
 
+.notice {
+  padding-top: var(--space-6);
+}
+
 .main:focus-visible {
   outline-offset: -2px;
 }

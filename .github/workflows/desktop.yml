@@ -1,6 +1,6 @@
 name: Desktop
 
-# MyNotes Desktop (desktop/): checks, Rust, unsigned bundles for the three systems and a real-app
+# The MyNotes app (desktop/): checks, Rust, unsigned bundles for the three systems and a real-app
 # smoke test on Linux. Every action is pinned by commit SHA (tag in the trailing comment).
 
 on:
@@ -198,6 +198,21 @@ jobs:
           # macOS: ad-hoc signature ("-"), no Apple certificate. Nothing is notarized.
           APPLE_SIGNING_IDENTITY: "-"
         run: npm run tauri build -- --bundles ${{ matrix.bundles }}
+
+      - name: On Windows the app and the student's work are in different folders
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:LOCALAPPDATA 'MyNotes/workspace/lesson.docx'
+          New-Item -ItemType File -Force -Path $work -Value 'my notes' | Out-Null
+          $setup = (Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'MyNotes Desktop'
+          if (!(Test-Path "$app/mynotes-desktop.exe")) { throw "The app is not in $app" }
+          $beside = (Get-ChildItem (Split-Path $work -Parent | Split-Path -Parent)).Name
+          if ("$beside" -ne 'workspace') { throw "The installer wrote among the student's work: $beside" }
+          Start-Process "$app/uninstall.exe" -ArgumentList '/S' -Wait
+          if ((Get-Content $work) -ne 'my notes') { throw 'Uninstalling touched the work of the student' }
 
       - name: Write SHA-256 files
         working-directory: .
