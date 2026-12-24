@@ -29,6 +29,7 @@ export const lesson: Messages["lesson"] = {
     edit: "Modifica lezione",
     linkRecording: "Aggiungi audio o trascrizione",
     remove: "Rimuovi lezione",
+    delete: "Elimina lezione",
   },
   edit: {
     title: "Modifica lezione",
@@ -71,6 +72,14 @@ export const lesson: Messages["lesson"] = {
     confirm: "Rimuovi lezione",
     removed: "Lezione rimossa. La trovi nella Raccolta, tra le nascoste.",
     error: "La lezione non è stata rimossa. Riprova.",
+    hasFiles: "Questa lezione ha dei file, quindi non viene eliminata.",
+    /** A lesson added by hand that has no file and no notes. */
+    empty: {
+      title: "Eliminare questa lezione?",
+      body: "L'hai aggiunta tu e non ha file né appunti. Esce dal calendario e MyNotes non la registra.",
+      confirm: "Elimina lezione",
+      removed: "Lezione eliminata.",
+    },
   },
   review: {
     title: "Conferma i file della lezione",

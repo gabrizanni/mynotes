@@ -86,5 +86,7 @@ export const calendar = {
     added: "Lesson scheduled.",
     saved: "Lesson time saved.",
     failed: "Couldn't save this lesson. Check the course and lesson number.",
+    numberTaken: (n: number) => `This course already has Lesson ${n}. Choose another number.`,
+    numberRemoved: (n: number) => `Lesson ${n} of this course is among the removed ones. Restore it from Library, under Hidden, then change its time.`,
   },
 };

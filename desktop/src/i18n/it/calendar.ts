@@ -88,5 +88,7 @@ export const calendar: Messages["calendar"] = {
     added: "Lezione programmata.",
     saved: "Orario salvato.",
     failed: "Impossibile salvare la lezione. Controlla corso e numero.",
+    numberTaken: (n: number) => `Questo corso ha già la Lezione ${n}. Scegli un altro numero.`,
+    numberRemoved: (n: number) => `La Lezione ${n} di questo corso è tra quelle rimosse. Ripristinala dalla Raccolta, tra le nascoste, poi cambiane l'orario.`,
   },
 };

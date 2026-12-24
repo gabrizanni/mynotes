@@ -6,6 +6,9 @@ import { AnchoredPopover, Banner, Button, EmptyState, IconButton, Menu, PageHead
 import { useI18n } from "../../i18n";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import type { CalendarView, Route } from "../../state/routes";
+import type { LibraryLesson } from "../../rpc";
+import { lessonOfEvent } from "../../rpc/lessons";
+import { canDelete, RemoveLesson } from "../lesson/RemoveLesson";
 import { requestImport } from "../library/importRequest";
 import { calendarFormat, systemZone } from "./format";
 import { LessonDialog, type LessonDraft } from "./LessonDialog";
@@ -57,6 +60,9 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
 
   const [open, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement } | null>(null);
   const [dialog, setDialog] = useState<{ editing: CalendarLesson | null } | null>(null);
+  const [removing, setRemoving] = useState<LibraryLesson | null>(null);
+  // The calendar of a university decides its own lessons: only those added here can be taken out.
+  const openRow = open?.lesson.special ? lessonOfEvent(open.lesson.eventId, library) : null;
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"lesson" | "dialog" | "refresh" | null>(null);
 
@@ -115,7 +121,10 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
         });
     setBusy(null);
     if (!result.ok) {
-      setDialogError(t.calendar.dialog.failed);
+      const number = draft.lessonNumber;
+      const rows = editing || !number ? [] : (library?.lessons ?? []).filter((lesson) => lesson.course === draft.courseCode && lesson.number === number);
+      const words = t.calendar.dialog;
+      setDialogError(!number || rows.length === 0 ? words.failed : rows.every((lesson) => lesson.hidden) ? words.numberRemoved(number) : words.numberTaken(number));
       return;
     }
     setDialog(null);
@@ -260,10 +269,22 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               setOpen(null);
             }}
             onToggleRecording={(record) => void toggleRecording(open.lesson, record)}
+            removal={
+              openRow
+                ? {
+                    label: canDelete(openRow, dashboard) ? t.lesson.menu.delete : t.lesson.menu.remove,
+                    onSelect: () => {
+                      setRemoving(openRow);
+                      setOpen(null);
+                    },
+                  }
+                : undefined
+            }
           />
         )}
       </AnchoredPopover>
 
+      {removing && <RemoveLesson lesson={removing} onClose={() => setRemoving(null)} />}
       <LessonDialog
         open={dialog !== null}
         editing={dialog?.editing ?? null}

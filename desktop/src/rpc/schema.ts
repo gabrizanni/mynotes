@@ -670,7 +670,9 @@ export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), dat
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
-  z.strictObject({ action: z.enum(["hide", "restore"]), id: str }),
+  z.strictObject({ action: z.enum(["hide", "restore", "inventory"]), id: str }),
+  /** `files`: exactly what `inventory` lists. The app only deletes a lesson that has none. */
+  z.strictObject({ action: z.literal("delete"), id: str, files: z.array(str) }),
   z.strictObject({ action: z.literal("move-audio"), recording: str, target: str }),
   /** Confirms the lesson's files after a new number (`revision_required`), by one of its own. */
   z
@@ -689,6 +691,7 @@ export const lessonEditResultSchema = z.looseObject({
   /** The lessons the edit touches, as they are now: only the edited one, unless it swaps or merges. */
   affected: z.array(libraryLessonSchema).optional(),
   renames: z.array(lessonRenameSchema).optional(),
+  files: z.array(str).optional(),
   conflicts: z.array(libraryLessonSchema).optional(),
 });
 

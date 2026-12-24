@@ -27,6 +27,7 @@ export const lesson = {
     edit: "Edit lesson",
     linkRecording: "Add audio or transcript",
     remove: "Remove lesson",
+    delete: "Delete lesson",
   },
   edit: {
     title: "Edit lesson",
@@ -69,6 +70,14 @@ export const lesson = {
     confirm: "Remove lesson",
     removed: "Lesson removed. It's in Library, under Hidden.",
     error: "The lesson couldn't be removed. Try again.",
+    hasFiles: "This lesson has files, so it isn't deleted.",
+    /** A lesson added by hand that has no file and no notes. */
+    empty: {
+      title: "Delete this lesson?",
+      body: "You added it, and it has no files and no notes. It leaves your calendar and MyNotes won't record it.",
+      confirm: "Delete lesson",
+      removed: "Lesson deleted.",
+    },
   },
   review: {
     title: "Confirm this lesson's files",

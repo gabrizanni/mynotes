@@ -24,10 +24,12 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fromSession, isRestricted } from "../../src/features/assistant/model";
+import { calendarLessons } from "../../src/features/calendar/model";
 import { applyProfile, courseLessons, courseRecord, profileDraft, rebaseProfile, withPublicationMode } from "../../src/features/courses/model";
 import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/lesson/edit";
 import { gatheredFiles, outcomeOf as notesOutcomeOf, planBlocks } from "../../src/features/lesson/generate/model";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
+import { canDelete } from "../../src/features/lesson/RemoveLesson";
 import { audioRefusal, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
@@ -706,6 +708,24 @@ describe("mynotes serve contract (protocol 1)", () => {
         [shortcut, "link"],
         [text, "format"],
       ]);
+    }, 60_000);
+
+    it("library.editLesson: a lesson added by hand can be deleted, and leaves the calendar", async () => {
+      const at = (hour: string) => `2030-04-02T${hour}:00:00Z`;
+      const add = () => app.actions.capture.addLesson({ courseCode, lessonNumber: 40, title: "Added by mistake", startsAt: at("09"), endsAt: at("10"), timezone: "UTC" });
+      expect(await add()).toMatchObject({ ok: true });
+      const read = async () => {
+        await Promise.all([app.actions.library.refresh(), app.actions.capture.refresh()]);
+        const { library, capture } = app.store.getState();
+        return { row: library.library?.lessons?.find((item) => item.course === courseCode && item.number === 40), dashboard: capture.dashboard, shown: calendarLessons({ dashboard: capture.dashboard, library: library.library, now: new Date() }).filter((item) => item.lessonNumber === 40).length };
+      };
+      const added = await read();
+      if (!added.row) throw new Error("the lesson is not in the library");
+      expect([canDelete(added.row, added.dashboard), added.shown]).toEqual([true, 1]);
+      expect(await app.actions.library.removeLesson(added.row.id, true)).toEqual({ ok: true, value: "removed" });
+      expect(await read()).toMatchObject({ row: { hidden: true }, shown: 0 });
+      expect(await app.actions.library.restoreLesson(added.row.id)).toEqual({ ok: true, value: { kind: "restored" } });
+      expect(await read()).toMatchObject({ row: { hidden: false }, shown: 1 });
     }, 60_000);
 
     it("library.importTranscript: a second text for a lesson waits for the student, and an empty file is refused in words", async () => {

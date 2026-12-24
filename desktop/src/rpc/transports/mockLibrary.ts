@@ -129,10 +129,13 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     }
     if (edit.action === "review-sources") return review(method, edit);
     const row = lessons().find((lesson) => lesson.id === edit.id);
-    if (!row || (edit.action !== "hide" && edit.action !== "restore")) throw refuse(method, "Lezione non disponibile");
+    if (!row || !["hide", "restore", "inventory", "delete"].includes(text(edit.action))) throw refuse(method, "Lezione non disponibile");
+    const files = [...ids(row.recording_ids), ...ids(row.transcript_ids)];
+    if (edit.action === "inventory") return { exitCode: 0, data: { status: "OK", files } };
+    if (edit.action === "delete" && JSON.stringify(edit.files) !== JSON.stringify(files)) throw refuse(method, "I file sono cambiati. Riapri il riepilogo prima di eliminare.");
     const taken = (other: JsonObject) => other !== row && !other.hidden && Boolean(row.number) && other.course === row.course && other.number === row.number;
     if (edit.action === "restore" && lessons().some(taken)) throw refuse(method, "Il numero della lezione è occupato; libera il numero prima di ripristinare");
-    row.hidden = edit.action === "hide";
+    row.hidden = edit.action !== "restore";
     changed();
     return { exitCode: 0, data: { status: "OK", files: [], message: "Stato della lezione aggiornato." } };
   };

@@ -91,6 +91,20 @@ export function libraryActions(ctx: SliceContext<"library">) {
       }),
     /** Take a recording from the lesson that has it; its transcript follows. */
     moveRecording: (recordingId: string, registryId: string) => attempt(() => move(recordingId, registryId)),
+    /**
+     * Take a lesson out of the lists; `restoreLesson` brings it back. `forGood`: one that has
+     * nothing. The engine is asked first, and with files of its own nothing changes: `hasFiles`.
+     */
+    removeLesson: (registryId: string, forGood: boolean) =>
+      attempt(async (): Promise<"removed" | "hasFiles"> => {
+        if (forGood) {
+          const files = (await ctx.rpc.call("library.editLesson", { edit: { action: "inventory", id: registryId } })).data.files ?? [];
+          if (files.length > 0) return "hasFiles";
+        }
+        await ctx.rpc.call("library.editLesson", { edit: forGood ? { action: "delete", id: registryId, files: [] } : { action: "hide", id: registryId } });
+        await refresh();
+        return "removed";
+      }),
     /** Bring back a removed lesson. */
     restoreLesson: (registryId: string) =>
       attempt(async (): Promise<RestoreOutcome> => {

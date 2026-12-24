@@ -10,6 +10,7 @@ import { courseList, fileName } from "../courses/model";
 import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview, type LessonEditRequest } from "./edit";
 import { LinkRecording } from "./LinkRecording";
 import type { LessonDetail } from "./model";
+import { canDelete, RemoveLesson } from "./RemoveLesson";
 import styles from "./Lesson.module.css";
 
 type Open = "edit" | "recording" | "remove" | null;
@@ -19,41 +20,19 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const { t } = useI18n();
   const m = t.lesson.menu;
   const actions = useActions();
-  const rpc = useRpc();
   const route = useAppState((state) => state.ui.route);
   const [open, setOpen] = useState<Open>(null);
-  const [busy, setBusy] = useState(false);
   const { registryId } = lesson;
+  const row = useAppState((state) => state.library.library?.lessons?.find((item) => item.id === registryId) ?? null);
+  const dashboard = useAppState((state) => state.capture.dashboard);
 
   const close = () => setOpen(null);
-
-  /** From the notice, when this page is already gone: its answer is another notice. */
-  const undo = async (id: string) => {
-    const result = await actions.library.restoreLesson(id);
-    if (result.ok && result.value.kind === "restored") actions.ui.toast({ message: t.lesson.removed.restored, tone: "success" });
-    else actions.ui.toast({ message: result.ok && result.value.kind === "taken" ? t.lesson.removed.taken(result.value.lesson.number ?? 0) : t.lesson.removed.error, tone: "danger" });
-  };
-
-  const remove = async (id: string) => {
-    setBusy(true);
-    try {
-      await rpc.call("library.editLesson", { edit: { action: "hide", id } });
-      await actions.library.refresh();
-      actions.ui.toast({ message: t.lesson.remove.removed, tone: "neutral", action: { label: t.common.undo, run: () => void undo(id) } });
-      close();
-      actions.ui.navigateFrom(route, lesson.courseCode ? { name: "course", code: lesson.courseCode, tab: "lessons" } : { name: "library", course: null, q: "", unassigned: false });
-    } catch {
-      actions.ui.toast({ message: t.lesson.remove.error, tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   // Edit and Remove act on the library's own row; a lesson only the calendar knows has none yet.
   const items: MenuItem[] = [{ id: "recording", label: m.linkRecording, icon: FileAudio, onSelect: () => setOpen("recording") }];
   if (registryId) {
     items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
-    items.push({ id: "remove", label: m.remove, icon: Trash2, tone: "danger", onSelect: () => setOpen("remove") });
+    items.push({ id: "remove", label: row && canDelete(row, dashboard) ? m.delete : m.remove, icon: Trash2, tone: "danger", onSelect: () => setOpen("remove") });
   }
 
   return (
@@ -63,24 +42,13 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
       <Dialog open={open === "recording"} onClose={close} title={t.lesson.link.recordingTitle} description={t.lesson.link.recordingBody}>
         <LinkRecording lesson={lesson} title={t.common.dropHere} body={t.lesson.link.formats} onLinked={close} />
       </Dialog>
-      <Dialog
-        open={open === "remove"}
-        onClose={close}
-        role="alertdialog"
-        dismissible={!busy}
-        title={t.lesson.remove.title}
-        description={t.lesson.remove.body}
-        footer={
-          <>
-            <Button variant="ghost" disabled={busy} onClick={close}>
-              {t.common.cancel}
-            </Button>
-            <Button variant="destructive" loading={busy} onClick={() => registryId && void remove(registryId)}>
-              {t.lesson.remove.confirm}
-            </Button>
-          </>
-        }
-      />
+      {open === "remove" && row && (
+        <RemoveLesson
+          lesson={row}
+          onClose={close}
+          onRemoved={() => actions.ui.navigateFrom(route, lesson.courseCode ? { name: "course", code: lesson.courseCode, tab: "lessons" } : { name: "library", course: null, q: "", unassigned: false })}
+        />
+      )}
     </>
   );
 }

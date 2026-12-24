@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import realLibrary from "../../tests/fixtures/rpc-real/library.list.json";
 import queueStatus from "../../tests/fixtures/rpc/queue.status@workspace.json";
-import { loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
+import { libraryWith, loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
+import { RpcCode, RpcError, type LibraryLesson } from "../rpc";
 import { methods } from "../rpc/schema";
 import { StoreProvider, type AppStore } from "../state";
 import type { SettingsSection } from "../state/routes";
@@ -26,8 +27,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup(scenario: string, ui: (app: AppStore) => React.ReactNode, lang: "en" | "it" = "en", fixtures?: MockAppOptions["fixtures"]) {
-  const { app } = mockApp(scenario, { now: new Date(NOW), fixtures });
+async function setup(scenario: string, ui: (app: AppStore) => React.ReactNode, lang: "en" | "it" = "en", fixtures?: MockAppOptions["fixtures"], answers?: MockAppOptions["answers"]) {
+  const { app } = mockApp(scenario, { now: new Date(NOW), fixtures, answers });
   await loadAll(app);
   render(
     <StoreProvider value={app}>
@@ -59,6 +60,49 @@ describe("Calendar", () => {
     await user.click(screen.getByRole("button", { name: /^Corporate Finance, Lesson 4, .*Edited here/ }));
     await user.click(screen.getByRole("button", { name: "Restore from calendar" }));
     expect(reset).toHaveBeenCalledWith("uni-timetable:CORPFIN-L04");
+  });
+
+  /** CORPFIN 5 was added here, on the calendar and in the library. */
+  const guest = (change: Partial<LibraryLesson> = {}) =>
+    libraryWith("workspace", ({ lessons }) => lessons.push({ id: "lesson-guest", course: "CORPFIN", number: 5, title: "Guest lecture", date: "2026-11-27T08:30:00Z", recording_ids: [], transcript_ids: [], event_ids: ["special:corpfin-guest"], not_recorded: false, hidden: false, revision_required: false, ...change }));
+  const week = () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />;
+
+  it("deletes a lesson added here, after a yes, and can bring it back", async () => {
+    const { app, user } = await setup("workspace", week, "en", guest());
+    const lesson = () => screen.queryByRole("button", { name: /^Corporate Finance, Lesson 5, / });
+    await user.click(lesson() as HTMLElement);
+    await user.click(screen.getByRole("button", { name: "Delete lesson" }));
+    const question = screen.getByRole("alertdialog", { name: "Delete this lesson?" });
+    expect(lesson()).not.toBeNull();
+    await user.click(within(question).getByRole("button", { name: "Delete lesson" }));
+    await waitFor(() => expect(lesson()).toBeNull());
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["Lesson deleted."]));
+    act(() => app.store.getState().ui.toasts[0]?.action?.run());
+    await waitFor(() => expect(lesson()).not.toBeNull());
+  });
+
+  it("only hides one that has files or notes, and offers neither for a calendar's own lessons", async () => {
+    const { user } = await setup("workspace", week, "en", guest({ in_course_word: true, course_word: "/srv/CORPFIN.docx" }));
+    await user.click(screen.getByRole("button", { name: /^Corporate Finance, Lesson 5, / }));
+    await user.click(screen.getByRole("button", { name: "Remove lesson" }));
+    expect(within(screen.getByRole("alertdialog", { name: "Remove this lesson?" })).getByText(/stay on this computer/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: /^Corporate Finance, Lesson 4, / }));
+    expect(screen.queryByRole("button", { name: /^(Delete|Remove) lesson$/ })).toBeNull();
+  });
+
+  it("says where a number that is refused went: the lesson that had it was removed", async () => {
+    const refuse = () => {
+      throw new RpcError("capture.addLesson", RpcCode.CliError, "This course and lesson number already exist");
+    };
+    const { user } = await setup("workspace", week, "it", guest({ hidden: true }), { "capture.addLesson": refuse });
+    await user.click(screen.getByRole("button", { name: "Aggiungi" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Programma una lezione/ }));
+    const dialog = screen.getByRole("dialog", { name: "Programma una lezione" });
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Corso" }), "CORPFIN");
+    await user.type(within(dialog).getByRole("textbox", { name: /^Numero della lezione/ }), "5");
+    await user.click(within(dialog).getByRole("button", { name: "Programma la lezione" }));
+    expect(await within(dialog).findByText(/^La Lezione 5 di questo corso è tra quelle rimosse/)).toBeTruthy();
   });
 
   it("lays out 42 days in the month and speaks Italian", async () => {
