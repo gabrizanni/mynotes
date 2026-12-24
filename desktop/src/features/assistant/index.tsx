@@ -91,7 +91,7 @@ export function AssistantPanel() {
       onDraftChange={assistant.setDraft}
       onClose={() => ui.setAssistantOpen(false)}
       onSend={send}
-      onStop={() => void store.stop()}
+      onStop={() => void store.stop().then((stopped) => !stopped && ui.toast({ message: t.assistant.stopFailed, tone: "danger" }))}
       onNewConversation={() => store.reset()}
       busy={busy}
       status={view.status === "restoring" ? t.assistant.restoring : undefined}

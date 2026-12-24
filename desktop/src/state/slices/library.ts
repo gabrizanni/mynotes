@@ -20,6 +20,14 @@ export interface LinkTarget {
 /** `elsewhere`: the audio already belongs to `lesson`; nothing changed until the student agrees. */
 export type LinkOutcome = { readonly kind: "linked" | "already" } | { readonly kind: "elsewhere"; readonly recordingId: string; readonly lesson: LibraryLesson };
 
+/** A recording on its way to another lesson, or out of its own: `transcripts` are the texts that go with it. */
+export interface AudioMove {
+  readonly recordingId: string;
+  readonly target: string | null;
+  readonly transcripts: readonly string[];
+  readonly token?: string;
+}
+
 /** `taken`: `lesson` has the removed one's number now, so nothing was restored. */
 export type RestoreOutcome = { readonly kind: "restored" } | { readonly kind: "taken"; readonly lesson: LibraryLesson };
 
@@ -60,9 +68,13 @@ export function libraryActions(ctx: SliceContext<"library">) {
       ctx.set({ load: failed(error) });
     }
   };
-  const move = async (recordingId: string, registryId: string) => {
-    await ctx.rpc.call("library.editLesson", { edit: { action: "move-audio", recording: recordingId, target: registryId } });
+  const edit = async (request: MethodParams<"library.editLesson">["edit"]) => {
+    const { data } = await ctx.rpc.call("library.editLesson", { edit: request });
     await refresh();
+    return data;
+  };
+  const move = async (recordingId: string, registryId: string) => {
+    await edit({ action: "move-audio", recording: recordingId, target: registryId });
   };
 
   return {
@@ -125,6 +137,33 @@ export function libraryActions(ctx: SliceContext<"library">) {
         await refresh();
         return { kind: "restored" };
       }),
+    /** Which of its texts the lesson uses. The others stay. */
+    preferTranscript: (registryId: string, transcript: string) => attempt(() => edit({ action: "prefer-transcript", id: registryId, transcript })),
+    /** Give a text that has no audio of its own to another lesson. */
+    moveTranscript: (registryId: string, transcript: string, target: string) => attempt(() => edit({ action: "move-transcript", id: registryId, transcript, target })),
+    /** One text from several parts, in this order; answers with their names. */
+    joinTranscripts: (registryId: string, transcripts: readonly string[]) =>
+      attempt(async () => (await edit({ action: "join-transcripts", id: registryId, transcripts: [...transcripts] })).parts ?? []),
+    /** What would follow this recording to `target` (null: out of its lesson); nothing changes yet. */
+    previewMove: (recordingId: string, target: string | null) =>
+      attempt(async (): Promise<AudioMove> => {
+        const { data } = await ctx.rpc.call("library.editLesson", { edit: { action: "move-audio", recording: recordingId, target, preview: true } });
+        return { recordingId, target, transcripts: data.transcripts ?? [], ...(data.token ? { token: data.token } : {}) };
+      }),
+    /** The move the student saw in the preview; refused if the lessons changed since. */
+    moveAudio: ({ recordingId, target, token }: AudioMove) => attempt(() => edit({ action: "move-audio", recording: recordingId, target, ...(token ? { token } : {}) })),
+    /** Leave a recording out of its lesson, or take it back in. The file stays where it is. */
+    leaveOut: (recordingId: string, out: boolean) =>
+      attempt(async () => {
+        await ctx.rpc.call(out ? "library.excludeAudio" : "library.restoreAudio", { recordingId });
+        await refresh();
+      }),
+    /** The lesson was marked as cancelled, or as not recorded, and it is not. */
+    takeBack: (registryId: string, mark: "cancelled" | "notRecorded") =>
+      attempt(async () => {
+        await ctx.rpc.call("library.editLesson", { edit: { action: mark === "cancelled" ? "uncancelled" : "recorded", id: registryId } });
+        await refresh();
+      }),
     /**
      * After a new number: the transcript, or while there is none the recording, that is right for
      * the lesson. The engine writes no notes for it until then.
@@ -138,6 +177,12 @@ export function libraryActions(ctx: SliceContext<"library">) {
     downloadAudio: (recordingId: string) =>
       attempt(async () => {
         await runJob(ctx.rpc, "library.download", { recordingId });
+        await refresh();
+      }),
+    /** The file of a recording was moved: this is where it is now. */
+    relinkAudio: (recordingId: string, path: string) =>
+      attempt(async () => {
+        await ctx.rpc.call("library.relink", { recordingId, path });
         await refresh();
       }),
     /** The engine refuses the whole list for one bad file, without naming it: then they go one by one. */

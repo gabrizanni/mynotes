@@ -22,6 +22,7 @@ export const library: Messages["library"] = {
   dropOverlayBody: "I file vengono copiati nella cartella MyNotes.",
   empty: "Ancora nessuna registrazione.",
   emptyBody: "Le lezioni compaiono qui quando le registri o le importi.",
+  noCoursesBody: "Aggiungi il primo corso: registrazioni e appunti si conservano per corso.",
   noResults: "Nessun risultato.",
   noResultsBody: "Prova un'altra parola o togli i filtri.",
   clearFilters: "Togli i filtri",

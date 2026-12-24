@@ -87,6 +87,8 @@ export function captureActions(ctx: SliceContext<"capture">) {
         return data;
       }),
     testMicrophone: () => attempt(async () => (await ctx.rpc.call("capture.test")).data),
+    /** The student heard the test: `capture.dashboard` has it as confirmed from now on. */
+    confirmTest: (audio: string) => attempt(async () => (await ctx.rpc.call("capture.confirmTest", { audio, audibleConfirmed: true })).data),
     recoverAudio: () => attempt(async () => (await ctx.rpc.call("capture.recover")).data),
   };
 }

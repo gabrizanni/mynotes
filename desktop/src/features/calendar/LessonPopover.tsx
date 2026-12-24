@@ -91,8 +91,8 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
 
       <div className={styles.popoverActions}>
         {lesson.needsCourse && (
-          <a className={styles.popoverLink} href={routeToHash({ name: "settings", section: "calendars" })} onClick={onClose}>
-            {p.chooseCourse}
+          <a className={styles.popoverLink} href={routeToHash({ name: "courses" })} onClick={onClose}>
+            {p.openCourses}
           </a>
         )}
         {lesson.localChanges && (

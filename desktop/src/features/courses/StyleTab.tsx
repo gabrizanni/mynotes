@@ -56,15 +56,20 @@ export function StyleTab({ code }: { code: string }) {
 
   const sample = async () => {
     setBusy("sample");
+    let kept = false;
     try {
-      if (dirty) await rpc.call("style.edit", { course: code, style: changes });
+      if (dirty) {
+        await rpc.call("style.edit", { course: code, style: changes });
+        kept = true;
+      }
       const { data } = await rpc.call("style.preview", { course: code });
       const result = await openPath(data.preview);
       if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(fileName(data.preview) ?? data.preview), tone: "neutral" });
-      if (dirty) shown.reload();
     } catch (error) {
       actions.ui.toast({ message: why(error, s.sampleError), tone: "danger" });
     } finally {
+      // Saved, also when the sample itself did not come out.
+      if (kept) shown.reload();
       setBusy(null);
     }
   };
@@ -147,7 +152,7 @@ export function StyleTab({ code }: { code: string }) {
             {s.save}
           </Button>
           <Button variant="soft" icon={FileText} loading={busy === "sample"} onClick={() => void sample()}>
-            {s.sample}
+            {dirty ? s.saveAndSample : s.sample}
           </Button>
           <Button variant="ghost" icon={RotateCcw} onClick={() => setResetOpen(true)}>
             {s.reset}

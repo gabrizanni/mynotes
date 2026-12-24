@@ -459,6 +459,34 @@
   overflow-wrap: anywhere;
 }
 
+.fileRows {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fileRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+.fileRowText {
+  display: grid;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.fileRowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 /* Narrow windows: the rail moves under the main column. */
 @media (max-width: 1080px) {
   .layout {

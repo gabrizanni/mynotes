@@ -100,6 +100,8 @@ export interface Outcome {
   place?: Place;
   /** For `undone`: the lessons that are out of the Word. An undo takes back one update, so one lesson of several. */
   takenOut?: string[];
+  /** The Word has the version these lessons had before the run, not nothing. */
+  earlier?: boolean;
 }
 
 /** Where a run of several lessons stopped. */
@@ -272,7 +274,9 @@ function notReady(job: Pick<Job, "result">): string[] {
 /** The lessons a run set out to write: not those it left out. */
 function attempted(job: Pick<Job, "result" | "lectureIds">): string[] {
   const scope = scopeOf(job);
-  const asked = scope?.requested_lectures?.length ? scope.requested_lectures : (job.lectureIds ?? []);
+  // `lectures` has all those of the request that is resumed; `requested_lectures` may be about the last job only.
+  const told = [...new Set([...(scope?.requested_lectures ?? []), ...(scope?.lectures ?? [])])].sort((a, b) => (lessonNumberOf(a) ?? 0) - (lessonNumberOf(b) ?? 0));
+  const asked = told.length > 0 ? told : (job.lectureIds ?? []);
   const left = [...leftOut(job), ...notReady(job)];
   return asked.filter((id) => !left.includes(id));
 }
@@ -422,6 +426,18 @@ export function wasTakenOut(job: Job, lesson: LibraryLesson, now: Date): boolean
   return job.settled === true || !justEnded(job, now);
 }
 
+const publishedSchema = z.looseObject({ publication: z.looseObject({ status: z.literal("PUBLISHED"), lectures: z.array(z.string()) }) });
+
+/** The last update of this run is not the one the Word has now: the lesson went back to an earlier version, by an undo or from the history. */
+export function wasSetBack(job: Job, lesson: LibraryLesson, now: Date): boolean {
+  const kind = outcomeOf(job)?.kind;
+  const published = publishedSchema.safeParse(runAnswer(job));
+  if ((kind !== "completed" && kind !== "warnings") || !published.success || !published.data.publication.lectures.includes(lectureIdOfLesson(lesson) ?? "")) return false;
+  const [writtenAt, startedAt] = [publishedNotes(lesson)?.updatedAt, backendDate(job.startedAt)];
+  // The record counts in whole seconds.
+  return Boolean(writtenAt && startedAt && writtenAt.getTime() < startedAt.getTime() - 1000) && (job.settled === true || !justEnded(job, now));
+}
+
 const courseOf = (job: Job): string | null => job.courseCode ?? job.lectureIds?.[0]?.replace(/-L\d+$/, "") ?? null;
 
 /** What the student chose for a run: `notes.run` takes it again as it was. */
@@ -445,13 +461,16 @@ export function resumeParams(job: Job): MethodParams<"notes.run"> | null {
 }
 
 /**
- * The notes of an undone update, back in the Word. A run of several lessons has saved work for each,
- * and the engine finds it when they are asked for with the same choices; the plan says that it is free.
+ * The notes of an undone update, back in the Word. A run of several lessons has saved work for each:
+ * but for the last one, the engine finds it when they are asked for with the same choices; the plan says that it is free.
  */
 export function putBackParams(job: Job, takenOut: readonly string[], jobs: readonly Job[]): MethodParams<"notes.run"> | null {
   const course = courseOf(job);
   const lessons = numbersIn(takenOut);
-  if (!job.chain || !course || !lessons) return resumeParams(job);
+  if (!course || !lessons) return null;
+  // The saved work a job remembers is that of the last lesson it wrote.
+  if (job.chain && job.batchId && takenOut.length === 1 && takenOut[0] === job.chain.lectureId) return { course, lessons, resume: job.batchId };
+  if (!job.chain) return resumeParams(job);
   return { ...firstChoices(job, jobs), course, lessons };
 }
 
@@ -502,8 +521,10 @@ export function flowView(job: Job | null | undefined, library: Library | null = 
     if (missing.length === 0 || !outcome.short) return added(warningsOf(runAnswer(job)).length > 0 ? "COMPLETED_WITH_WARNINGS" : "COMPLETED");
     return { ...outcome, short: { ...outcome.short, missing } };
   };
-  const takenOut = lessons.filter((lesson) => wasTakenOut(job, lesson, now)).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []);
-  const undone: Outcome = { ...UNDONE, others: takenOut.length < lessons.length ? ["openWord"] : [], takenOut };
+  const those = (test: typeof wasTakenOut) => lessons.filter((lesson) => test(job, lesson, now)).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []);
+  const gone = those(wasTakenOut);
+  const takenOut = gone.length > 0 ? gone : those(wasSetBack);
+  const undone: Outcome = { ...UNDONE, others: gone.length < lessons.length ? ["openWord"] : [], takenOut, ...(gone.length === 0 ? { earlier: true } : {}) };
   const outcome = takenOut.length > 0 ? undone : back ? { ...added("COMPLETED"), others: [] } : told?.short ? stillShort(told) : told;
   return outcome ? { view: "outcome", job, outcome } : { view: "running", job };
 }
