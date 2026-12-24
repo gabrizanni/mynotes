@@ -824,7 +824,7 @@ def _request(plan: dict, lectures: list[str], run_dir: Path, continuity: list[di
         else:
             context['cached_visual_inspections'] = load(Path(plan['workspace_state'])/'visual-inspections',
                 pack['visuals'],plan['requested_model']) if plan.get('workspace_state') else []
-    schema = (answer_schema(by_kind=plan['requested'].provider == 'codex') if joint else
+    schema = (answer_schema() if joint else
               batch_notes_schema(autonomous_organization=plan.get('autonomous_organization', False)))
     request = ProviderRequest(lectures[0], plan["course"], {}, plan["requested"], source_pack=pack, run_dir=run_dir,
                               style=plan["style"], response_schema=schema, batch_context=context)
@@ -1316,10 +1316,29 @@ def _stage_visuals(request: ProviderRequest) -> None:
 def load_batch_manifest(workspace: Workspace, batch_id: str) -> dict:
     if not re.fullmatch(r"[A-Z0-9]+-[0-9a-f]{12}", batch_id):
         raise WorkflowError("Questo lavoro non è più nell’elenco: aggiorna la pagina. Gli appunti già nel Word sono al loro posto.")
-    manifest = _read(workspace.runs_dir / "_batches" / batch_id / "manifest.json")
+    path = workspace.runs_dir / "_batches" / batch_id / "manifest.json"
+    try:
+        manifest = _read(path)
+    except WorkflowError:
+        manifest = _intact_copy(path)
+        if manifest is None:
+            raise
     if manifest.get("batch_id") != batch_id:
         raise WorkflowError("Saved manifest does not match the requested batch ID")
     return manifest
+
+
+def _intact_copy(path: Path) -> dict | None:
+    """A damaged description of a job is put back from the copy that each version of it keeps: its answer is paid for."""
+    for copy in sorted(path.parent.glob("*/manifest.json"), key=lambda copy: copy.stat().st_mtime_ns, reverse=True):
+        try:
+            manifest = _read(copy)
+        except WorkflowError:
+            continue
+        if manifest.get("batch_id") == path.parent.name:
+            _save(path, manifest)
+            return manifest
+    return None
 
 
 def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int], *, provider: str | None = None,

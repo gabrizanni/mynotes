@@ -83,7 +83,7 @@ def test_already_corrected_block_cannot_gain_another_attempt(tmp_path,monkeypatc
     ws,first,review,writing,base=finished(tmp_path,monkeypatch,already_patched=True)
     monkeypatch.setattr(transport,'run_single',lambda *_:pytest.fail('This block already consumed its correction'))
     result=notes_run.run_notes(ws,'OPS',resume=first['batch_id'],review_defects=review)
-    assert result['status']=='NEEDS_REVIEW' and 'already received' in result['problem']['message']
+    assert result['status']=='NEEDS_REVIEW' and 'already received' in result['problem']['detail']
     assert len(writing)==1
     ordinary=notes_run.run_notes(ws,'OPS',resume=first['batch_id'])
     assert ordinary['status']=='NEEDS_REVIEW'

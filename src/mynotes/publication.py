@@ -642,11 +642,15 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
         append_plain(line[cursor:])
 
 
+# What a lesson on prompts or code quotes is written as it is: there \n is two characters, not a new line.
+QUOTED = re.compile(r'(`[^`\n]+`|"[^"|\n]+"|“[^”|\n]+”|«[^»|\n]+»)')
+
+
 def _formatting_residue(value: str, *, inline_supported: bool = False) -> bool:
     """Recognize formatting errors without mistaking TeX or paths for escapes."""
-    text = value
+    text = QUOTED.sub(lambda quoted: quoted[0].replace("\\n", ""), value)
     for token in _inline_math_tokens(text):
-        text = text.replace(token, "")
+        text = text.replace(token, "x")  # A bold formula is still a pair of marks around something.
     text = re.sub(r"(?<!`)`(?!`)[^`]+`(?!`)", "", text)
     # Windows/UNC paths are literal data, not serialized paragraph breaks.
     text = re.sub(r"(?:(?<!\w)[A-Za-z]:\\|\\\\|(?<!\w)\.\.?\\)[^\s]+", "", text)
@@ -662,7 +666,8 @@ def _formatting_residue(value: str, *, inline_supported: bool = False) -> bool:
 
 def _without_residue(value: str) -> str:
     """Drop only unpaired marks; paired emphasis and terms still render."""
-    text = re.sub(r"\\n(?!(?:u|e|eq|eg|i|ot|otin|abla|olimits)\b)", "\n", value).replace("```", "")
+    text = "".join(part if at % 2 else re.sub(r"\\n(?!(?:u|e|eq|eg|i|ot|otin|abla|olimits)\b)", "\n", part)
+                   for at, part in enumerate(QUOTED.split(value))).replace("```", "")
     if text.count("**") % 2:
         text = text.replace("**", "")
     return re.sub(r"\[\[term:(?![^\[\]]+\]\])", "", text)
@@ -677,6 +682,7 @@ def _legacy_table_text(value: str) -> str:
     protected = _inline_math_tokens(value)
     protected.extend(match.group() for match in re.finditer(
         r"(?<!`)`(?!`)[^`]+`(?!`)|(?:(?<!\w)[A-Za-z]:\\|\\\\|(?<!\w)\.\.?\\)[^\s]+", value))
+    protected.extend(quoted for quoted in QUOTED.findall(value) if "\\n" in quoted)
     text = value
     for index, token in enumerate(protected):
         text = text.replace(token, f"\x00MYNOTES_LITERAL_{index}\x00")

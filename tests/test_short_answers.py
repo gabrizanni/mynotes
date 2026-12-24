@@ -255,8 +255,13 @@ def test_ranges_are_read_back():
     assert ranges(ids) == 'S001-S003, S007, T009-T010' and [i for i in spread(ranges(ids))] == ids
 
 
+def test_every_agent_is_asked_for_the_fields_of_each_block():
+    blocks = answer_schema()['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']['anyOf']
+    assert {row['properties']['kind']['enum'][0]: row['required'][1:] for row in blocks} == {kind: list(fields) for kind, fields in KINDS.items()}
+
+
 def test_strict_outputs_have_no_field_to_leave_empty():
-    schema = _codex_schema(answer_schema(by_kind=True))
+    schema = _codex_schema(answer_schema())
     notes = schema['properties']['lessons']['items']['properties']['notes']['properties']
     kinds = {kind['properties']['kind']['enum'][0]: kind for kind in notes['blocks']['items']['anyOf']}
     assert set(kinds) == set(KINDS) and notes['blocks']['minItems'] == 1

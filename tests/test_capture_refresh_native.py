@@ -196,7 +196,7 @@ import Combine
   await model.queueAction("enqueue")
   precondition(model.error == nil && model.notice == "1 registrazione aggiunta alla coda.")
   await model.queueAction("rename")
-  precondition(model.error == "mynotes: Finish the active job before changing it" && model.notice == nil, "Plain CLI stdout errors must remain visible")
+  precondition(model.error == "Finish the active job before changing it" && model.notice == nil, "Plain CLI stdout errors must remain visible")
   let connected = await model.perform("connect", payload:["url":"https://calendar.google.com/calendar/ical/private-token/basic.ics"])
   precondition(!connected && model.error?.contains("private-token") == false && model.error?.contains("https://") == false, "Calendar diagnostics must never expose private URLs")
   withExtendedLifetime(subscription) {}

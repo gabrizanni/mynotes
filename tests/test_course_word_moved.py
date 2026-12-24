@@ -115,7 +115,7 @@ def test_the_folder_of_another_course_is_refused_by_name(uni):
     with pytest.raises(ConfigurationError, match='«Diritto»'):
         link_course_folder(uni.ws, 'OPS', law)
     moved = rename(uni.root)  # Not the folder OPS had, but its Word is in it.
-    with pytest.raises(ConfigurationError, match='OPS'):
+    with pytest.raises(ConfigurationError, match='«Operations»'):
         link_course_folder(uni.ws, 'LAW', moved)
 
 

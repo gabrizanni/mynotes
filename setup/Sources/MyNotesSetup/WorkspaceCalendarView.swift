@@ -19,7 +19,7 @@ struct WorkspaceCalendarView: View {
                 Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Periodo precedente")
                 Button("Oggi") { anchor = now }
                 Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Periodo successivo")
-                Text(clock.label(anchor, format: "MMMM yyyy").capitalized).font(.headline)
+                Text(clock.heading(anchor, format: "MMMM yyyy")).font(.headline)
                 Spacer(minLength: 4)
                 Picker("Corso", selection: $course) {
                     Text("Tutti i corsi").tag("all")
@@ -140,7 +140,7 @@ private struct WorkspaceCalendarEvent: View {
     let height: CGFloat
     let select: (String) -> Void
     private var backgroundColor: Color { lesson.needsAttention ? Color.orange.opacity(0.1) : Color.accentColor.opacity(0.09) }
-    private var summary: String { lesson.title + ", " + time + ", " + status + ", " + lesson.transcriptionLabel }
+    private var summary: String { lesson.title + ", " + time + ", " + status + (status == lesson.progressLabel ? "" : ", " + lesson.progressLabel) }
     var body: some View {
         Button(action: { select(lesson.id) }) { card }
             .buttonStyle(.plain).accessibilityLabel(summary)

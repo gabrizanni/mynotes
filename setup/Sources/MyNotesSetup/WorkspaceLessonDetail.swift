@@ -32,10 +32,10 @@ struct WorkspaceLessonDetail: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(lesson.title).font(.title2.weight(.semibold))
-                        if let number = lesson.registry?.number { Text("Lezione \(number)").font(.headline) }
+                        if let number = lesson.registry?.number, lesson.name != lesson.title { Text("Lezione \(number)").font(.headline) }
                         if lesson.registry != nil { Button("Modifica lezione…") { sheet = .metadata } }
                         Text(courseName).foregroundStyle(.secondary)
-                        Text(CaptureDates.label(CaptureDates.write(lesson.date), zone: displayTimeZone.identifier)).font(.callout).foregroundStyle(.secondary)
+                        if let held = lesson.heldOn { Text(CaptureDates.label(CaptureDates.write(held), zone: displayTimeZone.identifier)).font(.callout).foregroundStyle(.secondary) }
                         if let sourceZone = lesson.event?.timezone, let original = WorkspaceCalendar(timezone: displayTimeZone.identifier).originalTimeLabel(lesson.date, timezone: sourceZone) {
                             Text("Orario originale · " + original).font(.caption).foregroundStyle(.secondary)
                         }
@@ -53,18 +53,19 @@ struct WorkspaceLessonDetail: View {
                             if event.recordingID != nil { Button("Associa a corso e numero…") { sheet = .eventAssociation(event) }.disabled(!snapshot.editable(event)) }
                             if event.localChanges { Button("Ripristina dal calendario") { Task { await model.perform("reset-lesson", arguments: ["--event", event.id]) } } }
                         }
-                    } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Altre azioni sulla lezione")
+                    } label: { Label("Altre azioni sulla lezione", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Altre azioni sulla lezione")
                 }
                 if lesson.numberConflict {
                     Label("Il titolo e il numero associato non coincidono. Verifica l’associazione prima di proseguire.", systemImage: "exclamationmark.circle")
                         .font(.callout).foregroundStyle(.orange)
                 }
-                if let event = lesson.event, !lesson.hasContent, let snapshot = model.snapshot {
+                if let event = lesson.event, !lesson.hasContent, !lesson.inCourseWord, let snapshot = model.snapshot {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(snapshot.eventStatusLabel(event), systemImage: "calendar").font(.callout.weight(.medium))
                         Text(snapshot.eventStatusExplanation(event)).font(.callout).foregroundStyle(.secondary)
                     }
                 }
+                if lesson.inCourseWord { notesSection }
                 audioSection
                 if lesson.registry?.revisionRequired == true {
                     Label("Scegli il TXT corretto qui sotto e conferma i collegamenti per proseguire con il numero attuale.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange)
@@ -117,7 +118,7 @@ struct WorkspaceLessonDetail: View {
                         Label(lesson.transcriptionLabel + " · segui l’avanzamento in Attività", systemImage: "waveform.path").font(.callout).foregroundStyle(.secondary)
                     }
                 }
-                notesSection
+                if !lesson.inCourseWord { notesSection }
                 if let path = lesson.transcriptPath {
                     Divider()
                     VStack(alignment: .leading, spacing: 12) {
@@ -132,7 +133,7 @@ struct WorkspaceLessonDetail: View {
                                     Button("Rinomina trascrizione…") { sheet = .renameTranscript(item) }
                                     if lesson.registry != nil { Button("Sposta trascrizione nel Cestino…", role: .destructive) { trashTranscript = item.path } }
                                 }
-                            } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni trascrizione")
+                            } label: { Label("Azioni trascrizione", systemImage: "ellipsis").labelStyle(.iconOnly) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni trascrizione")
                         }
                         if let identifier = lesson.transcriptAudioID, let original = lesson.audio.first(where: { $0.id == identifier }) {
                             Text("Da: " + (original.originalName ?? URL(fileURLWithPath: original.path).lastPathComponent)).font(.caption).foregroundStyle(.secondary)
@@ -176,7 +177,7 @@ struct WorkspaceLessonDetail: View {
             switch kind {
             case .notes: NotesGenerateView(notes: notes, capture: model, writer: writer, course: lesson.courseCode, preselected: [lesson.id])
             case .transcript(let path):
-                TranscriptReaderView(capture: model, title: lesson.registry?.number.map { "Lezione \($0) · \(lesson.title)" } ?? lesson.title, path: path,
+                TranscriptReaderView(capture: model, title: lesson.name, path: path,
                                      audio: path == lesson.transcriptPath ? lesson.audio.first { $0.id == lesson.transcriptAudioID && $0.audioAvailable != false } : nil)
             case .metadata: LessonMetadataEditor(model: model, lessonID: lesson.id)
             case .linkAudio: LessonLinkEditor(model: model, lessonID: lesson.id, transcriptMode: false)
@@ -199,31 +200,59 @@ struct WorkspaceLessonDetail: View {
         } message: { audio in Text("Verrà spostato solo \(audio.originalName ?? audio.title). La trascrizione e gli altri audio restano conservati.") }
     }
     /// Notes need a transcript, a course and a number; without them the section says what is missing.
+    /// Once they are in the course Word, the section moves to the top: opening it comes first, writing them again is a side road.
     @ViewBuilder private var notesSection: some View {
-        if let course = lesson.courseCode, let choice = NotesLessonChoice.all([lesson], course: course).first {
+        let choice = lesson.courseCode.flatMap { NotesLessonChoice.all([lesson], course: $0).first }
+        if lesson.inCourseWord || choice != nil {
+            let ready = choice?.lecture != nil && choice?.transcriptPath != nil
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Appunti").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if let run = notes.run, choice.lecture.map(run.lectures.contains) == true {
-                        ProgressView().controlSize(.small)
+                    if let run = notes.run, let lecture = choice?.lecture, run.lectures.contains(lecture) {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
                         Button("Mostra avanzamento") { sheet = .notes }
-                    } else {
-                        Button("Genera appunti…", systemImage: "doc.text") { sheet = .notes }.disabled(choice.lecture == nil || choice.transcriptPath == nil || model.isPreview)
+                    } else if !lesson.inCourseWord {
+                        Button("Genera appunti…", systemImage: "doc.text") { sheet = .notes }.disabled(!ready || model.isPreview)
+                    } else if ready, lesson.courseWord != nil {
+                        Button("Genera da capo…") { sheet = .notes }.controlSize(.small).disabled(model.isPreview)
                     }
                 }
-                Text(choice.lecture == nil ? "Assegna un numero alla lezione da «Modifica lezione…» per generare gli appunti."
-                     : choice.transcriptPath == nil ? "Prima serve una trascrizione: trascrivi l’audio o collega un TXT."
-                     : "Dalla trascrizione e dai materiali del corso al documento Word. Prima di partire vedi le fonti e confermi tu.")
-                    .font(.callout).foregroundStyle(.secondary)
+                if lesson.inCourseWord { courseWord }
+                else {
+                    Text(choice?.lecture == nil ? "Assegna un numero alla lezione da «Modifica lezione…» per generare gli appunti."
+                         : !ready ? "Prima serve una trascrizione: trascrivi l’audio o collega un TXT."
+                         : "Dalla trascrizione e dai materiali del corso al documento Word. Prima di partire vedi le fonti e confermi tu.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
+        }
+    }
+    @ViewBuilder private var courseWord: some View {
+        if let path = lesson.courseWord {
+            let updated = CaptureDates.read(lesson.registry?.notesUpdatedAt).map { ", aggiornati il " + CaptureDates.format($0, zone: displayTimeZone, pattern: "d MMMM yyyy 'alle' HH:mm") }
+            Text("Sono nel Word del corso" + (updated ?? "") + ".").font(.callout)
+            let file = URL(fileURLWithPath: path)
+            Text("\(file.lastPathComponent) · cartella \(file.deletingLastPathComponent().lastPathComponent)").font(.callout).foregroundStyle(.secondary)
+                .lineLimit(2).truncationMode(.middle).textSelection(.enabled).help((path as NSString).abbreviatingWithTildeInPath)
+            HStack(spacing: 10) {
+                Button("Apri Word") { model.openFile(path) }.buttonStyle(.borderedProminent)
+                Button("Mostra nel Finder") { model.revealFile(path) }
+            }.padding(.top, 4)
+        } else {
+            Label("Il Word del corso non è al suo posto.", systemImage: "exclamationmark.circle").font(.callout.weight(.medium)).foregroundStyle(.orange)
+            Text("Gli appunti di questa lezione sono già stati scritti lì. Se hai spostato o rinominato il file, rimettilo dov’era. Se l’hai cancellato, cercalo nel Cestino oppure ripristina una versione da «Cronologia appunti», nella pagina del corso.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
     @ViewBuilder private var audioSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack { Text("Audio").font(.headline); Spacer(); if !lesson.audio.isEmpty { Text("\(lesson.audio.count) \(lesson.audio.count == 1 ? "sorgente" : "sorgenti")").font(.caption).foregroundStyle(.secondary) } }
-            if lesson.audio.isEmpty {
+            if lesson.audio.isEmpty, lesson.inCourseWord {
+                Text("Gli appunti ci sono già: l’audio non serve. Se hai la registrazione, puoi aggiungerla per riascoltarla.").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Importa audio…", systemImage: "square.and.arrow.down") { showImporter = true }.controlSize(.small)
+            } else if lesson.audio.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Hai registrato la lezione con un altro dispositivo?").font(.callout).foregroundStyle(.secondary)
                     Button("Importa audio…", systemImage: "square.and.arrow.down") { showImporter = true }.buttonStyle(.borderedProminent)
@@ -273,7 +302,7 @@ struct WorkspaceLessonDetail: View {
             Divider()
             Button(audio.sourceExcluded == true ? "Ripristina audio" : "Escludi dalla trascrizione") { Task { await model.queueAction(audio.sourceExcluded == true ? "restore-audio" : "exclude-audio", arguments: ["--recording", audio.id]) } }
             Button("Sposta nel Cestino…", role: .destructive) { trashCandidate = audio }
-        } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni audio " + audio.title)
+        } label: { Label("Azioni audio " + audio.title, systemImage: "ellipsis").labelStyle(.iconOnly) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Azioni audio " + audio.title)
     }
     private func audioRow(_ audio: CaptureRecording, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -174,7 +174,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       return { recording_id: id, duplicate: false, name };
     });
     changed();
-    return { exitCode: 0, data: { status: "OK", imported, message: `${imported.length} audio riconosciuti; i duplicati non sono stati copiati.` } };
+    return { exitCode: 0, data: { status: "OK", imported, message: imported.length === 1 ? "1 audio riconosciuto nella raccolta." : `${imported.length} audio riconosciuti nella raccolta.` } };
   };
 
   const importTranscript = (params: unknown): Json => {
