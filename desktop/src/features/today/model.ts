@@ -154,7 +154,6 @@ const NOTES_REASONS: Record<string, { reason: NeedsReason; severity: 0 | 1 }> = 
 };
 
 const TRANSCRIPTION_PROBLEMS = new Set(["FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"]);
-const NOTES_RUNNING_STAGES = new Set(["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"]);
 
 /** What a finished notes job asks of the student; null when there is nothing to do, or only to wait. */
 function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; outcome?: Outcome } | null {
@@ -163,12 +162,6 @@ function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; ou
   if (answered) return answered;
   if (outcome.cost === null && outcome.fix === null) return null;
   return ["completed", "unchanged", "cancelled"].includes(outcome.kind) ? null : { reason: "notesStopped", severity: outcome.tone === "danger" ? 0 : 1, outcome };
-}
-
-/** Status a notes job shows on a chip: its live stage while running, its outcome after. */
-export function notesStatusOf(job: Job): string {
-  if (job.state === "running") return job.stage && NOTES_RUNNING_STAGES.has(job.stage) ? job.stage : "GENERATING";
-  return notesChipOf(job).status;
 }
 
 export function deriveToday(input: TodayInput): TodayModel {
@@ -346,7 +339,7 @@ export function deriveToday(input: TodayInput): TodayModel {
 
   // Hero action --------------------------------------------------------------------------------
   let action: HeroAction = { kind: "record" };
-  const approval = notesJobs.find((job) => job.state !== "running" && notesStatusOf(job) === "AWAITING_APPROVAL" && !settledElsewhere(job));
+  const approval = notesJobs.find((job) => job.state !== "running" && notesChipOf(job).status === "AWAITING_APPROVAL" && !settledElsewhere(job));
   const generateCandidate = (library?.lessons ?? [])
     .flatMap((lesson) => {
       const id = lectureIdOfLesson(lesson);

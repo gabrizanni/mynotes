@@ -28,7 +28,7 @@ describe("Activity view-model", () => {
     expect(model.inProgress[0]).toMatchObject({ elapsedSeconds: 412, primary: "cancel", more: [], lesson: { courseName: "Statistics", lessonNumber: 7 } });
     expect(model.toCheck.map((row) => [row.lesson.lectureId, row.reason])).toEqual([["DIRCOM-L02", "review"]]);
     expect(model.readyToTranscribe).toEqual([]);
-    expect(model.notes.map((row) => row.status)).toEqual(["PAUSED_QUOTA", "COMPLETED", "COMPLETED"]);
+    expect(model.notes.map((row) => row.chip.status)).toEqual(["PAUSED_QUOTA", "COMPLETED", "COMPLETED"]);
     expect(model.notesNeedingYou).toBe(1);
     expect(model).toMatchObject({ paused: false, parallel: 1, waiting: 0, finishing: 1 });
   });
@@ -106,6 +106,21 @@ describe("Activity view-model", () => {
     expect(model.parallel).toBe(4);
     // Unknown statuses do not crash and do not land in a section.
     expect([...model.inProgress, ...model.toCheck, ...model.history].some((row) => row.jobId === "c")).toBe(false);
+  });
+
+  it.each([
+    ["TRANSCRIBING", "transcription", "RUNNING", 2, 0, 0],
+    ["GENERATING", "notes", "GENERATING", 1, 1, 0],
+    ["PREPARING", "notes", "CHECKING", 1, 0, 1],
+  ])("keeps the %s stage and counts it alongside a running queue job", (stage, kind, status, transcribing, writing, otherActive) => {
+    const model = deriveActivity({
+      queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "q", recording_id: "r", title: "STAT-L01", status: "RUNNING" }] },
+      library: null,
+      courses: [],
+      jobs: [toJob({ id: "j", method: "lesson.process", state: "RUNNING", startedAt: 1, lastProgress: { stage } })],
+    });
+    expect(model.notes[0]).toMatchObject({ stage, chip: { kind, status }, isLessonProcess: true });
+    expect(model).toMatchObject({ transcribing, writing, otherActive });
   });
 
   it("lists a run of several lessons that stopped by what it still has to write", () => {

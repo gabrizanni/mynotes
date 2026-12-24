@@ -24,6 +24,7 @@ const select = (state: AppState) => ({
   queueLoad: state.queue.load,
   library: state.library.library,
   jobsById: state.jobs.byId,
+  stages: state.jobs.stages,
   jobOrder: state.jobs.order,
 });
 
@@ -56,6 +57,59 @@ function Section({ title, count, icon, children }: { title: string; count: numbe
   );
 }
 
+function LiveElapsed({ startedAt, elapsedSeconds }: { startedAt: string | null; elapsedSeconds: number | null }) {
+  const { t, format } = useI18n();
+  const now = useNow(1000);
+  // Older queue snapshots can report elapsed time without a start timestamp.
+  const [sampledAt] = useState(now);
+  if (!startedAt && elapsedSeconds === null) return null;
+  const seconds = Math.max(0, Math.floor(startedAt
+    ? (now.getTime() - Date.parse(startedAt)) / 1000
+    : (elapsedSeconds ?? 0) + (now.getTime() - sampledAt.getTime()) / 1000));
+  const minutes = Math.floor(seconds / 60) * 60;
+  const duration = minutes ? `${format.minutes(minutes)} ${format.minutes(seconds % 60)}` : format.minutes(seconds);
+  return <span className={styles.elapsed}> · {t.activity.live.elapsed(duration)}</span>;
+}
+
+function LiveJob({ stage, assistant, startedAt, elapsedSeconds = null, showSteps = false }: {
+  stage: string | null;
+  assistant?: string;
+  startedAt: string | null;
+  elapsedSeconds?: number | null;
+  showSteps?: boolean;
+}) {
+  const { t } = useI18n();
+  const live = t.activity.live;
+  const transcribing = stage === "TRANSCRIBING";
+  const buildingWord = stage === "BUILDING_WORD" || stage === "UPDATING_WORD";
+  const message = transcribing ? live.transcribing
+    : buildingWord ? live.word
+    : stage === "GENERATING" && assistant ? live.writing(assistant)
+    : live.checking;
+  const step = buildingWord ? "word" : stage === "GENERATING" || stage === "PREPARING" ? "notes" : "transcription";
+
+  return (
+    <span className={styles.live}>
+      <span>
+        <span role="status">{message}</span>
+        <LiveElapsed key={startedAt ?? elapsedSeconds} startedAt={startedAt} elapsedSeconds={elapsedSeconds} />
+      </span>
+      <span className={styles.liveTrack} aria-hidden="true" />
+      {transcribing && <span className={styles.liveHint}>{live.transcriptionHint}</span>}
+      {showSteps && (
+        <span className={styles.steps} role="list">
+          {(["transcription", "notes", "word"] as const).map((id, index) => (
+            <span key={id} role="listitem" aria-current={id === step ? "step" : undefined}>
+              {index > 0 && <span aria-hidden="true"> → </span>}
+              {live.steps[id]}
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Activity (UX-SPEC §3): the transcription queue by section, plus notes jobs. */
 export function ActivityPage() {
   const { t, format, lang } = useI18n();
@@ -81,23 +135,6 @@ export function ActivityPage() {
   };
   const enqueued = ({ added, skipped }: Enqueued) => t.activity.done.enqueued(added, skipped);
 
-  const header = <PageHeader title={t.activity.title} subtitle={model.ready ? t.activity.summary(model.finishing, model.toCheck.length) : undefined} />;
-
-  if (!model.ready) {
-    return (
-      <>
-        {header}
-        {input.queueLoad.status === "error" ? (
-          <Banner tone="danger" action={{ label: t.common.retry, onSelect: () => void actions.queue.refresh() }}>
-            {t.activity.loadError}
-          </Banner>
-        ) : (
-          <div className={styles.skeleton} aria-busy="true" aria-label={t.common.loading} />
-        )}
-      </>
-    );
-  }
-
   const togglePause = () =>
     void run("pause", () => actions.queue.setPaused(!model.paused), model.paused ? t.activity.done.resumed : t.activity.done.paused);
   const hold = (t.activity.holds as Readonly<Record<string, string>>)[model.hold ?? ""];
@@ -105,8 +142,8 @@ export function ActivityPage() {
 
   const queueRow = (row: QueueRow, extra?: ReactNode) => {
     const label = activityLessonLabel(t, row.lesson);
-    let description: string | undefined;
-    if (row.chip.status === "RUNNING") description = row.elapsedSeconds !== null ? t.activity.elapsed(format.minutes(row.elapsedSeconds)) : t.status.transcription.running;
+    let description: ReactNode;
+    if (row.chip.status === "RUNNING") description = <LiveJob stage="TRANSCRIBING" startedAt={row.startedAt} elapsedSeconds={row.elapsedSeconds} />;
     else if (row.chip.status === "QUEUED") description = row.queuePosition ? t.activity.position(row.queuePosition) : t.activity.queued;
     else if (row.chip.status === "CANCELLING") description = t.activity.stopping;
     else if (row.reason) description = (row.reason !== "archive" && troubleWords(t, lang, row.trouble)) || t.activity.reasons[row.reason];
@@ -154,8 +191,13 @@ export function ActivityPage() {
   const stopNotes = (jobId: string) => void run(jobId, () => attempt(() => actions.jobs.cancel(jobId)), t.activity.notes.stopped);
   const notesRow = (row: NotesRow) => {
     const label = row.lessons.length > 0 ? row.lessons.map((lesson) => activityLessonLabel(t, lesson)).join(", ") : t.activity.notesJobs;
-    const started = t.activity.notes.started(format.relative(new Date(row.startedAt), now));
-    const when = row.running ? (row.chain ? `${t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [row.chain.lectureId] }))}: ${row.chain.position}/${row.chain.total} · ${started}` : started) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
+    const stageStartedAt = input.stages[row.jobId]?.at(-1)?.startedAt ?? row.startedAt;
+    const when = row.running ? (
+      <>
+        <LiveJob stage={row.stage} assistant={assistant} startedAt={stageStartedAt} showSteps={row.isLessonProcess} />
+        {row.chain && <span>{t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [row.chain.lectureId] }))}: {row.chain.position}/{row.chain.total}</span>}
+      </>
+    ) : t.activity.notes.finished(format.relative(new Date(row.finishedAt ?? row.startedAt), now));
     const lectureId = row.stoppedAt ?? row.lessons[0]?.lectureId ?? null;
     return (
       <li key={row.jobId}>
@@ -164,9 +206,9 @@ export function ActivityPage() {
           description={when}
           meta={
             <>
-              <StatusChip kind="notes" status={row.status} />
+              <StatusChip kind={row.chip.kind} status={row.chip.status} />
               {row.running ? (
-                <Button size="sm" variant="ghost" loading={busy.has(row.jobId)} onClick={() => (row.status === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
+                <Button size="sm" variant="ghost" loading={busy.has(row.jobId)} onClick={() => (row.stage === "GENERATING" ? setStopping(row.jobId) : stopNotes(row.jobId))}>
                   {t.activity.notes.stop}
                 </Button>
               ) : (
@@ -183,13 +225,66 @@ export function ActivityPage() {
     );
   };
 
+  // What works now is in one place, whether the queue or a lesson started it.
+  const running = model.notes.filter((row) => row.running);
+  const finished = model.notes.filter((row) => !row.running);
+  const workingNow = model.inProgress.length + running.length;
+  const nowSection = workingNow > 0 && (
+    <Section title={t.activity.inProgress} count={workingNow} icon={AudioLines}>
+      {running.map(notesRow)}
+      {model.inProgress.map((row) => queueRow(row))}
+    </Section>
+  );
+  const notesSection = finished.length > 0 && (
+    <Section title={t.activity.notesJobs} count={finished.length} icon={FilePen}>
+      {finished.map(notesRow)}
+    </Section>
+  );
+
+  const stopDialog = (
+    <StopNotes
+      open={stopping !== null && model.notes.some((row) => row.jobId === stopping && row.running && row.stage === "GENERATING")}
+      assistant={assistant}
+      onClose={() => setStopping(null)}
+      onStop={() => {
+        if (stopping) stopNotes(stopping);
+        setStopping(null);
+      }}
+    />
+  );
+
+  const subtitle = model.ready || model.transcribing + model.writing + model.otherActive > 0
+    ? t.activity.summary({ ...model, toCheck: model.toCheck.length })
+    : undefined;
+  const header = <PageHeader title={t.activity.title} subtitle={subtitle} />;
+
+  if (!model.ready) {
+    return (
+      <>
+        {header}
+        {input.queueLoad.status === "error" ? (
+          <Banner tone="danger" action={{ label: t.common.retry, onSelect: () => void actions.queue.refresh() }}>
+            {t.activity.loadError}
+          </Banner>
+        ) : (
+          <div className={styles.skeleton} aria-busy="true" aria-label={t.common.loading} />
+        )}
+        {nowSection}
+        {notesSection}
+        {stopDialog}
+      </>
+    );
+  }
+
+  // Pause and how many at once are about the queue: with nothing to transcribe they would only be in the way.
+  const queueInUse = model.paused || model.inProgress.length + readyIds.length > 0;
   const nothing = model.inProgress.length + model.readyToTranscribe.length + model.toCheck.length + model.history.length + model.notes.length === 0;
 
   return (
     <>
       {header}
       <div className={styles.page}>
-        <section className={styles.controls} aria-label={t.activity.controls}>
+        {queueInUse && <section className={styles.controls} aria-label={t.activity.controls}>
           <div className={styles.controlsGroup}>
             <Button variant="outline" icon={model.paused ? Play : Pause} loading={busy.has("pause")} onClick={togglePause}>
               {model.paused ? t.activity.resumeAll : t.activity.pauseAll}
@@ -208,20 +303,19 @@ export function ActivityPage() {
             </div>
           </div>
           <div className={styles.controlsGroup}>
-            <Button variant="ghost" icon={ListX} disabled={model.waiting === 0} loading={busy.has("clear")} onClick={() => void run("clear", () => actions.queue.clearWaiting(), t.activity.done.cleared)}>
+            {model.waiting > 0 && <Button variant="ghost" icon={ListX} loading={busy.has("clear")} onClick={() => void run("clear", () => actions.queue.clearWaiting(), t.activity.done.cleared)}>
               {t.activity.clearWaiting}
-            </Button>
-            <Button
+            </Button>}
+            {readyIds.length > 0 && <Button
               variant="primary"
               icon={AudioLines}
-              disabled={readyIds.length === 0}
               loading={busy.has("all")}
               onClick={() => void run("all", () => actions.queue.enqueue(), enqueued)}
             >
               {t.activity.transcribeAll}
-            </Button>
+            </Button>}
           </div>
-        </section>
+        </section>}
 
         {model.paused && (
           <Banner tone="warning">
@@ -252,11 +346,7 @@ export function ActivityPage() {
           </div>
         )}
 
-        {model.inProgress.length > 0 && (
-          <Section title={t.activity.inProgress} count={model.inProgress.length} icon={AudioLines}>
-            {model.inProgress.map((row) => queueRow(row))}
-          </Section>
-        )}
+        {nowSection}
         {model.toCheck.length > 0 && (
           <Section title={t.activity.toCheck} count={model.toCheck.length} icon={TriangleAlert}>
             {model.toCheck.map((row) => queueRow(row))}
@@ -274,26 +364,14 @@ export function ActivityPage() {
             )}
           </Section>
         )}
-        {model.notes.length > 0 && (
-          <Section title={t.activity.notesJobs} count={model.notes.length} icon={FilePen}>
-            {model.notes.map(notesRow)}
-          </Section>
-        )}
+        {notesSection}
         {model.history.length > 0 && (
           <Section title={t.activity.history} count={model.history.length} icon={CircleCheck}>
             {model.history.map((row) => queueRow(row))}
           </Section>
         )}
       </div>
-      <StopNotes
-        open={stopping !== null && model.notes.some((row) => row.jobId === stopping && row.running)}
-        assistant={assistant}
-        onClose={() => setStopping(null)}
-        onStop={() => {
-          if (stopping) stopNotes(stopping);
-          setStopping(null);
-        }}
-      />
+      {stopDialog}
     </>
   );
 }

@@ -82,6 +82,7 @@ export const WORKSPACE_SCENES: Scene[] = [
     },
   },
   { name: "activity", path: "/", hash: "#/activity", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
+  { name: "activity-transcribing", path: "/", hash: "#/activity", scenario: "transcribing", time: "2026-11-26T09:42:00Z" },
   { name: "activity-paused", path: "/", hash: "#/activity", scenario: "paused", time: "2026-11-26T09:42:00Z" },
   ...SETTINGS_SECTIONS.map((section) => ({
     name: `settings-${section}`,

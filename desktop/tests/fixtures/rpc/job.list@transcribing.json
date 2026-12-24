@@ -1,0 +1,27 @@
+{
+  "jobs": [
+    {
+      "id": "job-lesson-process",
+      "method": "lesson.process",
+      "params": {
+        "lectureId": "STAT-L06",
+        "audio": "/Users/student/Recordings/Statistica 6.m4a"
+      },
+      "state": "RUNNING",
+      "pid": 4242,
+      "startedAt": 1795685628,
+      "finishedAt": null,
+      "exitCode": null,
+      "result": null,
+      "error": null,
+      "lastProgress": {
+        "stage": "TRANSCRIBING",
+        "lecture_id": "STAT-L06",
+        "phase": "primary_pass",
+        "elapsed_seconds": 492
+      },
+      "cancelRequested": false,
+      "resumeHint": null
+    }
+  ]
+}

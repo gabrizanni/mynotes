@@ -7,7 +7,9 @@
 import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
 import { audioTrouble, type AudioTrouble } from "../../rpc/lessons";
-import { notesStatusOf, parseLectureId } from "../today/model";
+import { isoTime } from "../../rpc/jobs";
+import { parseLectureId } from "../today/model";
+import { notesChipOf } from "../lesson/model";
 import { lessonsOf } from "../lesson/generate/model";
 
 export type RowAction = QueueJobAction | "finish";
@@ -30,6 +32,7 @@ export interface QueueRow {
   lesson: ActivityLesson;
   chip: { kind: ChipKind; status: string };
   elapsedSeconds: number | null;
+  startedAt: string | null;
   queuePosition: number | null;
   reason: CheckReason | null;
   /** What the engine says of it, when it does. */
@@ -49,7 +52,9 @@ export interface NotesRow {
   stoppedAt: string | null;
   /** The lesson being written, of the ones asked for together. */
   chain: Job["chain"];
-  status: string;
+  chip: ReturnType<typeof notesChipOf>;
+  stage: string | null;
+  isLessonProcess: boolean;
   running: boolean;
   startedAt: string;
   finishedAt: string | null;
@@ -64,6 +69,9 @@ export interface ActivityModel {
   toCheck: QueueRow[];
   history: QueueRow[];
   notes: NotesRow[];
+  transcribing: number;
+  writing: number;
+  otherActive: number;
   /** Jobs waiting for a free slot (QUEUED). */
   waiting: number;
   /** Why the waiting jobs do not start, when it is not only their turn: the engine's `wait_code`. */
@@ -156,13 +164,16 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   for (const job of queue?.jobs ?? []) {
     const recording = recordings.get(job.recording_id);
     const pending = job.archive_status === "PENDING";
+    const elapsedSeconds = job.elapsed_seconds ?? null;
     const row: QueueRow = {
       id: `job:${job.id}`,
       jobId: job.id,
       recordingId: job.recording_id,
       lesson: lessonForRecording(recording, job),
       chip: { kind: "transcription", status: job.status },
-      elapsedSeconds: job.elapsed_seconds ?? null,
+      elapsedSeconds,
+      // Before the worker reports its own start, the RUNNING transition is the queue timestamp.
+      startedAt: isoTime(job.started_at) ?? (job.status === "RUNNING" && elapsedSeconds === null ? isoTime(job.updated) : null),
       queuePosition: job.queue_position ?? null,
       reason: pending && !ACTIVE.has(job.status) ? "archive" : (PROBLEMS[job.status] ?? null),
       trouble: PROBLEMS[job.status] ? audioTrouble(recording, job) : null,
@@ -190,6 +201,7 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       recordingId: recording.id,
       lesson: lessonForRecording(recording),
       elapsedSeconds: null,
+      startedAt: null,
       queuePosition: null,
       createdAt: recording.recorded_at ?? recording.created_at,
       trouble: PROBLEMS[status] ? audioTrouble(recording) : null,
@@ -222,12 +234,18 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
       lessons: lessonsOf(job).map((id) => lessonOf(id, job.courseCode, id)),
       stoppedAt: job.stop?.lecture_id ?? null,
       chain: job.state === "running" ? (job.chain ?? null) : null,
-      status: notesStatusOf(job),
+      chip: notesChipOf(job),
+      stage: job.stage ?? null,
+      isLessonProcess: job.kind === "lesson",
       running: job.state === "running",
       startedAt: job.startedAt,
       finishedAt: job.finishedAt ?? null,
     }))
     .sort((a, b) => Number(b.running) - Number(a.running) || b.startedAt.localeCompare(a.startedAt));
+
+  const activeNotes = notes.filter((row) => row.running);
+  const transcribingNotes = activeNotes.filter((row) => row.stage === "TRANSCRIBING").length;
+  const writing = activeNotes.filter((row) => row.stage === "GENERATING").length;
 
   return {
     ready: queue !== null,
@@ -238,9 +256,12 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
     toCheck,
     history,
     notes,
+    transcribing: transcribingNotes + inProgress.filter((row) => row.chip.status === "RUNNING").length,
+    writing,
+    otherActive: activeNotes.length - transcribingNotes - writing + inProgress.filter((row) => row.chip.status === "CANCELLING").length,
     waiting: inProgress.filter((row) => row.chip.status === "QUEUED").length,
     hold: (queue?.jobs ?? []).some((job) => job.status === "QUEUED") ? (queue?.wait_code ?? null) : null,
     finishing: inProgress.filter((row) => row.chip.status !== "QUEUED").length,
-    notesNeedingYou: notes.filter((row) => !row.running && NOTES_NEED_YOU.has(row.status)).length,
+    notesNeedingYou: notes.filter((row) => !row.running && NOTES_NEED_YOU.has(row.chip.status)).length,
   };
 }
