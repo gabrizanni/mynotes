@@ -276,7 +276,8 @@ fn notify_notes_ready<R: Runtime>(app: &AppHandle<R>) {
     if focused {
         return;
     }
-    let shown = app.notification().builder().title("Notes ready").body("Your handout is up to date in MyNotes.").show();
+    let words = crate::words::words();
+    let shown = app.notification().builder().title(words.notes_ready).body(words.notes_ready_body).show();
     if let Err(error) = shown {
         log::warn!("[Events] Notes-ready notification failed — {{ error: {error} }}");
     }

@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import { RecordingCapsule } from "./components/RecordingCapsule";
 import { capsuleState, dashboardFrom } from "./capsule-model";
 import { detectLang, I18nProvider } from "./i18n";
+import { readStoredLang } from "./i18n/lang";
 import type { CaptureDashboard } from "./rpc/schema";
 import { createTauriTransport } from "./rpc/transports/tauri";
 
@@ -59,7 +60,7 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <I18nProvider lang={detectLang(navigator.languages)}>
+      <I18nProvider lang={readStoredLang(window.localStorage) ?? detectLang(navigator.languages)}>
         <Capsule />
       </I18nProvider>
     </StrictMode>,
