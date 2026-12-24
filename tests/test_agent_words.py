@@ -100,3 +100,12 @@ def test_an_agent_that_asks_something_reads_an_empty_input(tmp_path):
         for number in (before, reading, writing):
             os.close(number)
     assert (done.returncode, done.stdout) == (0, '')
+
+
+@pytest.mark.parametrize('tokens', [17, 502])
+def test_a_number_in_the_usage_is_not_a_network_error(tmp_path, monkeypatch, tokens):
+    answer = {'type': 'result', 'subtype': 'error_max_structured_output_retries', 'is_error': True, 'usage': {'output_tokens': tokens},
+              'errors': ['Failed to provide valid structured output after maximum retries']}
+    with pytest.raises(providers.ProviderError) as stopped:
+        ask(tmp_path, monkeypatch, 'claude', 1, json.dumps(answer))
+    assert cause(stopped.value) == 'agent_error'

@@ -622,7 +622,7 @@ def _said(completed: subprocess.CompletedProcess[str] | None) -> str:
     for event in _jsonl_events(completed.stdout or "") if completed else []:
         result = event["result"] if isinstance(event.get("result"), dict) else event
         reported.append(text(result.get("error")) or (text(event) if event.get("type") == "error" else "")
-                        or (text(result.get("result")) if result.get("is_error") else ""))
+                        or (text(result.get("result")) or "\n".join(map(text, result.get("errors") or [])) if result.get("is_error") else ""))
     return "\n".join(filter(None, reported)) or (completed.stderr if completed and completed.returncode else "") or ""
 
 
