@@ -3,16 +3,17 @@ name: Windows internal candidate
 on:
   pull_request:
     branches: [develop, main]
-    paths: ['windows/**', 'src/**', 'uv.lock', 'pyproject.toml', '.github/workflows/windows-candidate.yml']
+    paths: ['windows/**', 'src/**', 'desktop/src-tauri/**', 'desktop/package-lock.json', 'uv.lock', 'pyproject.toml', '.github/workflows/windows-candidate.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # The WinUI interface of the first candidates: still in the repository, no longer in the installer.
   windows-x64-desktop:
     runs-on: windows-2025
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -27,6 +28,9 @@ jobs:
         with:
           version: "0.12.15"
           python-version: "3.12.14"
+
+      - name: Test the WinUI bridge
+        run: dotnet run --project windows/desktop/tests/MyNotes.Desktop.BridgeTests.csproj --configuration Release
 
       - name: Smoke-test standalone WinUI startup
         shell: pwsh
@@ -50,7 +54,7 @@ jobs:
 
   windows-x64-package:
     runs-on: windows-2025
-    timeout-minutes: 75
+    timeout-minutes: 110
     env:
       PYTHONUTF8: "1"
     steps:
@@ -71,11 +75,24 @@ jobs:
       - name: Audit Windows source
         run: uv run --locked python scripts/check_public_tree.py --windows-source
 
-      - name: Test the desktop bridge
-        run: dotnet run --project windows/desktop/tests/MyNotes.Desktop.BridgeTests.csproj --configuration Release
-
       - name: Test the recorder without a microphone
         run: dotnet run --project windows/capture/tests/MyNotes.Capture.Tests.csproj --configuration Release
+
+      - name: Install Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: desktop/src-tauri
+          cache-on-failure: true
 
       - name: Install checked Inno Setup compiler
         shell: pwsh
@@ -134,7 +151,10 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $app = Join-Path $env:LOCALAPPDATA 'Programs/MyNotes'
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\MyNotes'
+          # The folder of the student's work, which no step below may touch.
+          $lesson = Join-Path $env:LOCALAPPDATA 'MyNotes\workspace\lesson.docx'
+          New-Item -ItemType File -Force -Path $lesson -Value 'my notes' | Out-Null
           $workspace = Join-Path $env:RUNNER_TEMP 'MyNotes workspace'
           $log = Join-Path $env:RUNNER_TEMP 'mynotes-install.log'
           $setup = Join-Path $env:MYNOTES_WINDOWS_ARTIFACT 'MyNotes-Setup-x64-internal.exe'
@@ -145,6 +165,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "MYNOTES_INSTALLED_APP=$app" >> $env:GITHUB_ENV
           "MYNOTES_TEST_WORKSPACE=$workspace" >> $env:GITHUB_ENV
+          "MYNOTES_TEST_LESSON=$lesson" >> $env:GITHUB_ENV
+
+      - name: Start the installed app without a window and let it find its engine
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = $env:MYNOTES_INSTALLED_APP
+          $env:MYNOTES_WORKSPACE = $env:MYNOTES_TEST_WORKSPACE
+          $answer = Join-Path $env:RUNNER_TEMP 'self-check.json'
+          $check = Start-Process "$app\desktop\mynotes-desktop.exe" -ArgumentList '--self-check' -RedirectStandardOutput $answer -Wait -PassThru
+          Get-Content $answer
+          if ($check.ExitCode -ne 0 -or !(Get-Content $answer -Raw | ConvertFrom-Json).ok) { throw 'The installed app did not reach its engine' }
+          if (Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like "$app\*") { throw 'The engine went on without the app' }
 
       - name: Verify the installed Word renderer
         shell: pwsh
@@ -236,38 +271,70 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Smoke-test desktop UI when the runner has an interactive session
+      - name: Test update guards, update over an earlier candidate and data-preserving uninstall
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: pwsh
-        timeout-minutes: 3
-        run: |
-          if (![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {
-              Write-Host 'This runner has no interactive desktop. The Windows 11 VM UI test is still required.'
-              exit 0
-          }
-          powershell.exe -NoProfile -STA -File windows/desktop/tests/SmokeTest.ps1 -DesktopPath "$env:MYNOTES_INSTALLED_APP/desktop/MyNotes.Desktop.exe"
-          exit $LASTEXITCODE
-
-      - name: Test update guard, idle upgrade and data-preserving uninstall
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: pwsh
+        timeout-minutes: 20
         run: |
           $ErrorActionPreference = 'Stop'
           $app = $env:MYNOTES_INSTALLED_APP
           $workspace = $env:MYNOTES_TEST_WORKSPACE
-          $launcher = Join-Path $app 'runtime/mynotes.exe'
-          $log = Join-Path $env:RUNNER_TEMP 'mynotes-update.log'
+          $program = "$app\desktop\mynotes-desktop.exe"
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'MyNotes\MyNotes.lnk'
+          $shell = New-Object -ComObject WScript.Shell
           $setup = Join-Path $env:MYNOTES_WINDOWS_ARTIFACT 'MyNotes-Setup-x64-internal.exe'
-          $captureExe = Join-Path $app 'capture/MyNotes.Capture.exe'
-          $captureHome = Join-Path $env:LOCALAPPDATA 'MyNotes/Capture'
+          $uninstaller = "$app\unins000.exe"
+          $log = Join-Path $env:RUNNER_TEMP 'mynotes-update.log'
+
+          function Invoke-Setup([string]$File) {
+              $result = Start-Process $File -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
+              Write-Host "$(Split-Path $File -Leaf) exited $($result.ExitCode)"
+              return $result.ExitCode
+          }
+          function Get-Engine { Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like "$app\runtime\*" }
+          function Wait-EngineStopped {
+              for ($second = 0; $second -lt 60 -and (Get-Engine); $second++) { Start-Sleep 1 }
+              if (Get-Engine) { throw 'The engine did not stop' }
+          }
+          function Assert-Work([string]$After) {
+              if ((Get-Content $env:MYNOTES_TEST_LESSON) -ne 'my notes' -or !(Test-Path "$workspace/config/settings.json")) {
+                  throw "The work of the student changed after $After"
+              }
+          }
+
+          # A recording holds this lock while it records or saves.
+          $captureExe = Join-Path $app 'capture\MyNotes.Capture.exe'
+          $captureHome = Join-Path $env:LOCALAPPDATA 'MyNotes\Capture'
           $lease = [System.IO.File]::Open((Join-Path $captureHome 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'ReadWrite')
           $lease.Lock(0, 1)
           try {
-              $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
-              if ($result.ExitCode -ne 7) { throw "Expected a busy update exit (7), got $($result.ExitCode)" }
+              if ((Invoke-Setup $setup) -ne 7) { throw 'An update did not wait for the recording' }
           } finally {
               $lease.Dispose()
           }
+
+          # The app, which stays near the clock when its window is closed.
+          if ([Environment]::UserInteractive -and (Get-Process -Id $PID).SessionId -ne 0) {
+              $window = Start-Process $program -PassThru
+              for ($second = 0; $second -lt 60 -and !(Get-Engine); $second++) { Start-Sleep 1 }
+              if ($window.HasExited -or !(Get-Engine)) { throw 'The installed app did not open with its engine' }
+              if ((Invoke-Setup $setup) -ne 1) { throw 'An update did not wait for the open app' }
+              if ((Invoke-Setup $uninstaller) -eq 0) { throw 'Uninstalling did not wait for the open app' }
+              if ($window.HasExited -or !(Test-Path $program)) { throw 'The open app was changed' }
+              Stop-Process -Id $window.Id
+          } else {
+              Write-Host 'This runner has no interactive desktop: try the open app on a Windows 11 computer.'
+          }
+          Wait-EngineStopped
+
+          # Notes or a transcription that go on after the app is closed.
+          $work = Start-Process "$app\runtime\python.exe" -ArgumentList '-I', '-c', '"import time; time.sleep(900)"' -PassThru
+          if ((Invoke-Setup $setup) -ne 7) { throw 'An update did not wait for the engine at work' }
+          if ((Invoke-Setup $uninstaller) -eq 0) { throw 'Uninstalling did not wait for the engine at work' }
+          if ($work.HasExited -or !(Test-Path $program)) { throw 'The engine at work was stopped' }
+          Stop-Process -Id $work.Id
+          Wait-EngineStopped
+
           $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
           $taskName = "MyNotes Capture $sid"
           $action = New-ScheduledTaskAction -Execute $captureExe
@@ -275,14 +342,29 @@ jobs:
           Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
           Disable-ScheduledTask -TaskName $taskName | Out-Null
 
-          $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
-          if ($result.ExitCode -ne 0) { Get-Content $log -Tail 70; throw "Idle update failed: $($result.ExitCode)" }
-          if (!(Test-Path "$workspace/config/settings.json") -or (Get-ScheduledTask -TaskName $taskName).State -ne 'Disabled') {
-              throw 'Update did not preserve the workspace and the disabled Capture task'
-          }
-          $result = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw "Uninstall failed: $($result.ExitCode)" }
-          if (!(Test-Path "$workspace/config/settings.json") -or (Test-Path $launcher) -or
+          # What an earlier candidate leaves: its interface, the Start menu link to it and the version of its engine.
+          if ($shell.CreateShortcut($link).TargetPath -ne $program) { throw 'The Start menu does not open the app' }
+          $old = "$app\desktop\MyNotes.Desktop.exe"
+          $oldVersion = "$app\runtime\Lib\site-packages\mynotes-0.4.0.dist-info"
+          Move-Item $program $old
+          New-Item -ItemType Directory $oldVersion | Out-Null
+          $shortcut = $shell.CreateShortcut($link)
+          $shortcut.TargetPath = $old
+          $shortcut.Save()
+
+          if ((Invoke-Setup $setup) -ne 0) { Get-Content $log -Tail 70; throw 'The update failed' }
+          Assert-Work 'the update'
+          if ((Get-ScheduledTask -TaskName $taskName).State -ne 'Disabled') { throw 'The update changed the Capture task' }
+          if ((Test-Path $old) -or (Test-Path $oldVersion)) { throw 'The update left parts of the earlier candidate' }
+          $targets = @(Get-ChildItem (Split-Path $link) -Filter '*.lnk' | ForEach-Object { $shell.CreateShortcut($_.FullName).TargetPath })
+          if ($targets.Count -ne 1 -or $targets[0] -ne $program) { throw "The Start menu opens: $targets" }
+          $check = Start-Process $program -ArgumentList '--self-check' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw 'The updated app did not reach its engine' }
+          Wait-EngineStopped
+
+          if ((Invoke-Setup $uninstaller) -ne 0) { Get-Content $log -Tail 70; throw 'Uninstalling failed' }
+          Assert-Work 'uninstalling'
+          if ((Test-Path "$app\runtime") -or (Test-Path "$app\desktop") -or (Test-Path $link) -or
               (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
-              throw 'Uninstall did not preserve the workspace and remove the runtime and Capture task'
+              throw 'Uninstalling left the engine, the app, its link or the Capture task'
           }
