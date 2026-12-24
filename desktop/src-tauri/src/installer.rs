@@ -306,7 +306,7 @@ impl Installer {
                 if let Some(previous) = last {
                     return previous;
                 }
-                if let Some(previous) = read_progress_file().filter(|s| s.state == SetupState::Failed) {
+                if let Some(previous) = read_progress_file().and_then(|text| stopped_before(&text)) {
                     return previous;
                 }
                 let reason = if error.code() == "NOT_INSTALLED" { "RUNTIME_MISSING" } else { error.code() };
@@ -458,14 +458,25 @@ impl Installer {
 }
 
 /// The last progress line `setup_runtime.py` saved, so a failed setup survives an app restart.
-fn read_progress_file() -> Option<SetupStatus> {
+fn read_progress_file() -> Option<String> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)?;
     let mynotes_home = std::env::var_os("MYNOTES_HOME").map(PathBuf::from);
     let file = locate::runtime_home(Platform::current(), &home, mynotes_home.as_deref()).join("setup-progress.json");
-    let text = std::fs::read_to_string(file).ok()?;
+    std::fs::read_to_string(file).ok()
+}
+
+/// How the setup of an earlier run of the app stopped. One that was still working when the computer
+/// went off never wrote its end: it is interrupted, not running.
+fn stopped_before(progress: &str) -> Option<SetupStatus> {
     let mut status = SetupStatus::new(SetupState::Idle);
-    let modified = SystemTime::now();
-    apply_progress(&mut status, &text.replace('\n', " "), modified).then_some(status)
+    if !apply_progress(&mut status, &progress.replace('\n', " "), SystemTime::now()) {
+        return None;
+    }
+    if status.state == SetupState::Running {
+        status.state = SetupState::Failed;
+        status = status.with_reason("INTERRUPTED", None);
+    }
+    (status.state == SetupState::Failed).then_some(status)
 }
 
 /// The release root: `MYNOTES_DESKTOP_PAYLOAD`, else `<resources>/payload`.
@@ -595,6 +606,17 @@ mod tests {
         ));
         assert_eq!(status.state, SetupState::Complete);
         assert_eq!(status.error, None);
+    }
+
+    #[test]
+    fn a_setup_cut_by_a_power_failure_is_offered_again() {
+        let working = "{\n  \"stage\": \"components\",\n  \"message\": \"Downloading\"\n}\n";
+        let status = stopped_before(working).unwrap();
+        assert_eq!((status.state, status.reason.as_deref()), (SetupState::Failed, Some("INTERRUPTED")));
+        let full = stopped_before(r#"{"stage":"failed","message":"Setup paused","code":"DISK_FULL"}"#).unwrap();
+        assert_eq!((full.state, full.reason.as_deref()), (SetupState::Failed, Some("DISK_FULL")));
+        assert_eq!(stopped_before(r#"{"stage":"ready","message":"Components installed."}"#), None);
+        assert_eq!(stopped_before(""), None);
     }
 
     #[test]

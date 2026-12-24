@@ -44,10 +44,13 @@ def own_recorder(active: Path, service: Path) -> Path | None:
     """
     if not (active.is_file() and service.is_file()):
         return None
-    workspace = Path(json.loads(active.read_text())["workspace"])
+    try:
+        workspace = Path(json.loads(active.read_text())["workspace"])
+    except (OSError, ValueError, KeyError, TypeError):
+        workspace = None
     owner = installed_option(service, "--workspace")
-    if owner is None:
-        notice("recorder-unreadable", f"cannot read whose recorder is installed ({service}), so this installation will not stop "
+    if owner is None or workspace is None:
+        notice("recorder-unreadable", f"cannot read whose recorder is installed ({service if owner is None else active}), so this installation will not stop "
                "or restart it. Open MyNotes Capture afterwards and check its status.")
         return None
     try:
@@ -103,7 +106,12 @@ def main() -> int:
         domain = f"gui/{os.getuid()}"
         if workspace is not None:
             runtime_path = workspace / "state/capture/runtime.json"
-            runtime = json.loads(runtime_path.read_text()) if runtime_path.exists() else {}
+            try:
+                runtime = json.loads(runtime_path.read_text())
+            except (OSError, ValueError):  # No recorder yet, or a spoiled file: a recording holds the lease anyway.
+                runtime = {}
+            if not isinstance(runtime, dict):
+                runtime = {}
             if runtime.get("pid") and (runtime.get("recording") or runtime.get("exporting")):
                 try:
                     os.kill(runtime["pid"], 0)
