@@ -89,8 +89,10 @@ def parse_recording_name(path: Path, configuration: dict[str, Any]) -> tuple[str
 
 
 def is_stable(path: Path, stable_seconds: int, *, now: float | None = None) -> bool:
+    """Not written for a while. A date in the future is not a write either: the recorder, or this computer, had the wrong day."""
     stat = path.stat()
-    return stat.st_size > 0 and ((time.time() if now is None else now) - stat.st_mtime) >= stable_seconds
+    age = (time.time() if now is None else now) - stat.st_mtime
+    return stat.st_size > 0 and (age >= stable_seconds or age < -60)
 
 
 SETTLE_SECONDS = 3.0  # Without a write, for a file the user picked.
