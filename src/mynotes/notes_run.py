@@ -278,7 +278,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             batch._save(path, {**notes_scope.job_state(path), **ended})
         return {**ended, 'requests': 1, 'provider_invoked': False, 'published_to_word': False}
     if plan_only:
-        return {**plan, 'requested_lectures': original_lectures, 'warnings': boundary_warnings,
+        # What the plan found in the sources is worth knowing before paying, not after.
+        return {**plan, 'requested_lectures': original_lectures, 'warnings': boundary_warnings + [row for row in plan.get('warnings', []) if row.get('reason')],
                 'provider_invoked': False, 'published_to_word': False, 'delivery': 'standalone_and_course_update', **known}
     finished = known.get('already_in_word') == original_lectures  # Whatever has moved since, no agent is asked.
     if plan['status'] != 'PLANNED' and finished:

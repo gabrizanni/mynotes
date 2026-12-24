@@ -19,6 +19,7 @@ import zipfile
 import time
 from typing import Any
 
+from . import spoken_language
 from .earlier_lessons import earlier_lessons
 from .extraction import fingerprint
 from .provider_limits import CommandSizeError, validate_command_size
@@ -1052,6 +1053,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     notices += [{'lecture_id': lecture, 'code': 'slide_not_seen', 'reason': f"Slide fatte solo di immagini, che MyNotes non ha potuto vedere: {page_list(packs[lecture]['unseen_pages'])}. "
                  "Quello che mostrano manca negli appunti. Salvale in PDF, oppure installa LibreOffice, e chiedi di nuovo gli appunti."}
                 for lecture in lectures if packs[lecture]['unseen_pages']]
+    notices += spoken_language.warnings(packs)
     if progressive_protocol == 3:
         for row in prior_unresolved:
             number = int(row['lecture_id'].rsplit('-L', 1)[1])

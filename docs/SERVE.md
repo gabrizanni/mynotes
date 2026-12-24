@@ -823,6 +823,8 @@ does not let MyNotes open it), `old_format` or `other_format` (Keynote, OpenDocu
 Google Slides…). With them the app says it in its own language;
 `reason` is in Italian. `same_lecture` (with `same_as`, the other lesson) means that
 two lessons have the same lecture, transcribed twice: the notes can still be asked.
+`other_language` means that MyNotes transcribed the lesson in the language of the course, but
+most of its words are of another: change the language of the lectures and transcribe it again.
 Show every warning of the plan that has a `reason`, also with a code that is new.
 
 ## What `notes.plan` says about lessons not read yet
