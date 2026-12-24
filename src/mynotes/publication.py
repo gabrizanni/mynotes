@@ -323,7 +323,7 @@ class _FormulaParser:
                 array.append(expression)
             return [array]
         if name in {"operatorname", "text", "textrm", "textbf", "textit", "texttt", "mbox"}:
-            return [_math_run(re.sub(r"\\([_%&#$])", r"\1", self._literal_argument()), normal=True)]
+            return [_math_run(re.sub(r"\\([_%&#$])", r"\1", self._literal_argument()).replace("--", "–"), normal=True)]
         if name == "mathbb":
             items = self._argument()
             for item in items:
@@ -886,7 +886,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                     qa_heading_added = True
                 question = document.add_paragraph(style="MyNotes Question")
                 question.paragraph_format.keep_with_next = True
-                question.add_run(str(block["question"]))
+                _append_inline(question, str(block["question"]))
                 _append_text(document, str(block["answer"]), key_terms)
             elif kind == "table":
                 if block.get("label"):

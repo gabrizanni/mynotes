@@ -360,7 +360,19 @@ def test_products_decimal_commas_roots_and_names_keep_their_meaning():
     assert len(paragraph._p.xpath(".//m:degHide")) == 1
 
     assert written(r"$\text{drop\_factor}^{2}$")[1] == "drop_factor2"
+    assert written(r"bastano $4\text{--}5$ epoche")[1] == "bastano 4–5 epoche"
 
     paragraph, shown = written(r"$[0{,}1,\, 0{,}2]$ su $16\,777\,216$ parametri")
     assert "$" not in shown and "\\" not in shown
     assert len(paragraph._p.xpath(".//m:r[m:rPr/m:nor]")) == 3  # A space in plain math is not shown.
+
+
+def test_a_question_shows_its_formulas_and_code_without_marks(tmp_path, monkeypatch):
+    workspace, _ = prepared(tmp_path)
+    set_notes(workspace, [{"kind": "paragraph", "text": "Two models are compared."},
+                          {"kind": "qa", "question": "Why prefer $M_2$ on `base-model`, *not* $M_1$?", "answer": "It costs less."}])
+    monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
+    document = Document(build_word_candidate(workspace, "OPS7-L01")["candidate"])
+    question = next(p for p in document.paragraphs if p.style.name == "MyNotes Question")
+    assert len(question._p.xpath("./m:oMath")) == 2
+    assert not set("$`*") & set(question.text) and "base-model" in question.text
