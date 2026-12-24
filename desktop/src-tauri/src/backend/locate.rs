@@ -422,13 +422,13 @@ mod tests {
     fn what_an_appimage_adds_for_itself_does_not_reach_the_other_programs() {
         let vars = [
             ("APPDIR", "/tmp/.mount_MyNoteX1"),
-            ("APPIMAGE", "/home/student/MyNotes.AppImage"),
+            ("APPIMAGE", "/srv/student/MyNotes.AppImage"),
             ("ARGV0", "./MyNotes.AppImage"),
             ("LD_LIBRARY_PATH", "/tmp/.mount_MyNoteX1/usr/lib/:/tmp/.mount_MyNoteX1/lib/:"),
             ("PYTHONHOME", "/tmp/.mount_MyNoteX1/usr/"),
             ("XDG_DATA_DIRS", "/tmp/.mount_MyNoteX1/usr/share:/usr/local/share:/usr/share"),
             ("PATH", "/tmp/.mount_MyNoteX1/usr/bin:/usr/bin"),
-            ("HOME", "/home/student"),
+            ("HOME", "/srv/student"),
         ];
         let vars = vars.iter().map(|(name, value)| (name.to_string(), value.to_string()));
         let changed = without_bundle(Path::new("/tmp/.mount_MyNoteX1"), vars);
