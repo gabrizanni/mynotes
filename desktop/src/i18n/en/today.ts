@@ -52,6 +52,12 @@ export const today = {
     timeClash: "Two lessons overlap. Pick the one to record.",
     needsCourse: "This lesson needs a course.",
   },
+  notes: {
+    title: "Notes",
+    writing: "MyNotes is writing them. You can keep working.",
+    transcribing: "The transcript first, then the notes.",
+    added: (relative: string) => `In the course notes · ${relative}`,
+  },
   timeline: {
     title: "Today's lessons",
     count: (n: number) => plural("en", n, { one: "1 lesson", other: `${n} lessons` }),

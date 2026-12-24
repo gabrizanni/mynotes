@@ -48,7 +48,7 @@ describe("lessons table", () => {
   it("lists lessons newest first with their three chips", async () => {
     const rows = courseLessons("STAT", await inputFor("course"));
     expect(rows.map((row) => row.number)).toEqual([7, 6, 5, 4, 3, 2, 1]);
-    expect(rows[0]?.chips.transcript.status).toBe("RUNNING");
+    expect(rows[0]?.chips.transcript?.status).toBe("RUNNING");
     expect(rows[0]?.notesNeed).toBe("transcript");
     expect(rows[2]?.chips.notes.status).toBe("COMPLETED");
     expect(rows[2]?.notesNeed).toBeNull();
@@ -74,8 +74,30 @@ describe("notes history", () => {
   });
 
   it("can undo only when an update exists", () => {
-    expect(notesSummary("DIRCOM", [], []).canUndo).toBe(false);
-    expect(notesSummary("DIRCOM", [], [])).toMatchObject({ updatedAt: null, lessonNumber: null, lessons: [] });
+    expect(notesSummary("DIRCOM", { library: null, config: null, backups: [], jobs: [] })).toMatchObject({ updatedAt: null, lessonNumber: null, lessons: [], canUndo: false });
+  });
+
+  it("goes by the engine's record of the Word, whoever wrote the notes", async () => {
+    const input = await inputFor("course");
+    const known = (notes: (number: number) => Record<string, unknown>): CoursesInput => ({
+      ...input,
+      library: input.library && { ...input.library, lessons: input.library.lessons?.map((lesson) => (lesson.course === "STAT" ? { ...lesson, ...notes(lesson.number ?? 0) } : lesson)) },
+    });
+    const absent = { in_course_word: false, notes_updated_at: null, course_word: null };
+    const word = "/srv/STAT.docx";
+    // Lesson 2 came from another app, after everything this one knows; the others were undone.
+    const elsewhere = known((n) => (n === 2 ? { in_course_word: true, notes_updated_at: "2026-11-26T07:55:12Z", course_word: word } : absent));
+    expect(notesSummary("STAT", elsewhere)).toMatchObject({ lessons: [2], lessonNumber: 2, updatedAt: new Date("2026-11-26T07:55:12Z"), word: { path: word, missing: false } });
+    const chips = new Map(courseLessons("STAT", elsewhere).map((row) => [row.number, row.chips.notes.status]));
+    expect([chips.get(2), chips.get(5), chips.get(6)]).toEqual(["COMPLETED", "NONE", "NONE"]);
+    // Nothing in the Word any more: no old copy, and no old job, says otherwise.
+    expect(notesSummary("STAT", known(() => absent))).toMatchObject({ lessons: [], updatedAt: null, canUndo: false });
+    // Notes whose date nobody knows are still notes.
+    expect(notesSummary("STAT", known(() => ({ in_course_word: true, notes_updated_at: null, course_word: null })))).toMatchObject({
+      lessons: [1, 2, 3, 4, 5, 6, 7],
+      updatedAt: null,
+      word: { path: null, missing: true },
+    });
   });
 });
 

@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import { courseRevision } from "../../rpc/courses";
 import { COURSE_TABS, routeToHash, useActions, type Route } from "../../state";
 import { GenerateSheet } from "../lesson";
+import type { Chip } from "../lesson/model";
 import { courseLessons, courseList, courseRecord, nextLessonOf, type LessonRow } from "./model";
 import { FilesTab } from "./FilesTab";
 import { NotesTab } from "./NotesTab";
@@ -67,6 +68,8 @@ export function CoursePage({ route }: { route: Extract<Route, { name: "course" }
 
 // ---------------------------------------------------------------------------------------------
 
+const chipCell = (chip: Chip | null) => (chip ? <StatusChip kind={chip.kind} status={chip.status} /> : <span className={styles.mutedText}>—</span>);
+
 function LessonsTab({ code, name, rows }: { code: string; name: string; rows: readonly LessonRow[] }) {
   const { t, format } = useI18n();
   const l = t.courses.lessons;
@@ -74,9 +77,10 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
   const [sheet, setSheet] = useState(false);
   const chosen = rows.filter((row) => selected.has(row.id)).sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const needing = (need: LessonRow["notesNeed"]) => chosen.filter((row) => row.notesNeed === need).length;
-  // The sheet can still transcribe what has no transcript; the engine refuses the other two.
-  const lectureIds = chosen.flatMap((row) => (row.lectureId && row.notesNeed !== "confirm" ? [row.lectureId] : []));
+  // The sheet can still transcribe what has no transcript; the engine refuses the others.
+  const lectureIds = chosen.flatMap((row) => (row.lectureId && row.notesNeed !== "confirm" && row.notesNeed !== "none" ? [row.lectureId] : []));
   const left = [
+    needing("none") > 0 && l.onlyNotes(needing("none")),
     needing("transcript") > 0 && l.noTranscript(needing("transcript")),
     needing("number") > 0 && l.noNumber(needing("number")),
     needing("confirm") > 0 && l.toConfirm(needing("confirm")),
@@ -96,9 +100,9 @@ function LessonsTab({ code, name, rows }: { code: string; name: string; rows: re
       ),
     },
     { key: "date", header: l.date, cell: (row) => <span className={styles.date}>{row.date ? format.dayShort(row.date) : "—"}</span> },
-    { key: "recording", header: l.recording, cell: (row) => <StatusChip kind={row.chips.recording.kind} status={row.chips.recording.status} /> },
-    { key: "transcript", header: l.transcript, cell: (row) => <StatusChip kind={row.chips.transcript.kind} status={row.chips.transcript.status} /> },
-    { key: "notes", header: l.notes, cell: (row) => <StatusChip kind={row.chips.notes.kind} status={row.chips.notes.status} /> },
+    { key: "recording", header: l.recording, cell: (row) => chipCell(row.chips.recording) },
+    { key: "transcript", header: l.transcript, cell: (row) => chipCell(row.chips.transcript) },
+    { key: "notes", header: l.notes, cell: (row) => chipCell(row.chips.notes) },
   ];
 
   return (

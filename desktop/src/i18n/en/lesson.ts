@@ -18,6 +18,7 @@ export const lesson = {
   openFullText: "Open full TXT",
   lessonsLabel,
   notFound: "This lesson isn't in your library.",
+  onlyNotes: "The notes of this lesson are in the course Word.",
   notFoundAction: "Open Library",
   loadError: "This lesson couldn't load. Your files are safe.",
   statusLabel: "Lesson status",
@@ -52,7 +53,8 @@ export const lesson = {
     move: "Move here",
     moveError: "The recording couldn't be moved. It is still where it was. If it is being transcribed, wait for that to finish, then try again.",
     notAudio: "MyNotes can't read that file as audio. Choose an M4A, MP3, WAV or CAF file.",
-    error: "The recording couldn't be linked. Your file is untouched. Check that it's fully downloaded; if you just saved it, wait two minutes, then try again.",
+    error: "The recording couldn't be linked. Your file is untouched. Try again.",
+    refused: (name: string, why: string) => `${name} wasn't linked. ${why}`,
   },
   remove: {
     title: "Remove this lesson?",
@@ -131,6 +133,7 @@ export const lesson = {
     truncated: "This is the first part of a long transcript. Open the full text to read it all.",
   },
   states: {
+    onlyNotesBody: "There is no audio or transcript here, and none is needed. If you have the recording, you can add it from the lesson's menu.",
     noAudioTitle: "Add this lesson's recording",
     noAudioBody: "Drop an audio file. MyNotes keeps a copy; your file stays where it is.",
     transcribingTitle: "Transcribing on this computer",

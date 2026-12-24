@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { loadAll, mockApp, writtenFromText } from "../../../tests/unit/helpers";
 import type { AudioInspection, Library, LibraryLesson } from "../../rpc";
 import { audioPaths, audioRefusal, deriveLibrary, followItem, importItems, normalize, parseTarget, planImport, targetValue, type LibraryFilters, type LibrarySchedule } from "./model";
 
@@ -43,6 +43,8 @@ describe("Library view-model", () => {
   it("knows the engine's reasons for refusing a file, and no others", () => {
     expect(audioRefusal("File audio non trovato: /srv/in/a.m4a")).toBe("missing");
     expect(audioRefusal("Il file è ancora in copia o è stato modificato da poco. Attendi e riprova.")).toBe("settling");
+    expect(audioRefusal("Il file è ancora in copia: Lezione 3.m4a sta cambiando. Aspetta che finisca e riprova.")).toBe("settling");
+    expect(audioRefusal("Il file è vuoto: Lezione 3.m4a. Aspetta la fine del download, oppure scegli un’altra copia.")).toBe("empty");
     expect(audioRefusal("Scegli un file audio, non una cartella")).toBe("folder");
     expect(audioRefusal("Scegli un file audio locale, non un collegamento")).toBe("link");
     expect(audioRefusal("Disco pieno")).toBeNull();
@@ -140,6 +142,21 @@ describe("import plan", () => {
     const { library } = await libraryFor("workspace");
     const rows = planImport([file("a.m4a", "2026-11-17T09:00:00+01:00"), file("b.m4a", "2026-11-17T11:00:00+01:00")], library);
     expect(rows.map((row) => targetValue(row.target))).toEqual([`lesson:${STAT_L05}`, "none"]);
+  });
+
+  it("does not take the day some notes were written for the day of a lecture", async () => {
+    const { library } = await libraryFor("workspace");
+    const only = { ...library, lessons: [writtenFromText("STAT", 12)] } as Library;
+    expect(planImport([file("a.m4a", "2026-11-26T10:00:00Z")], only).map((row) => targetValue(row.target))).toEqual(["none"]);
+  });
+
+  it("can bring back a removed lesson that had only its notes", async () => {
+    const { library, courses } = await libraryFor("workspace");
+    const hidden = (change: Partial<LibraryLesson>) =>
+      deriveLibrary({ ...library, lessons: [writtenFromText("STAT", 12, { hidden: true, ...change })] } as Library, courses, { ...none, hidden: true }, schedule).items.length;
+    expect(hidden({})).toBe(1);
+    expect(hidden({ merged_into: "lesson-other" })).toBe(0);
+    expect(hidden({ in_course_word: false })).toBe(0);
   });
 
   it("compares the student's days, not the UTC ones", async () => {

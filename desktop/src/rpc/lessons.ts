@@ -7,7 +7,7 @@
  * - A lesson's `date` is its start, with an offset (`2026-12-23T21:32:39+00:00`), not a day. The
  *   screens show the day it falls on for the student, so a lesson at 23:30 UTC is tomorrow's in Rome.
  */
-import type { CaptureEvent, Library, LibraryLesson, LibraryRecording } from "./schema";
+import type { CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording } from "./schema";
 
 /** `STAT-L07`, or null while the course or the number is missing. */
 export function lectureIdOf(courseCode: string | null | undefined, lessonNumber: number | null | undefined): string | null {
@@ -32,9 +32,59 @@ export function isTranscribed(lesson: Pick<LibraryLesson, "transcript_ids">, rec
   return lesson.transcript_ids.length > 0 || recordings.some((recording) => recording.transcription_status === "COMPLETED");
 }
 
+/** A lesson's notes in the course Word, as the engine records them. */
+export interface PublishedNotes {
+  readonly inWord: boolean;
+  /** When they were written; null when unknown (lessons found in a Word made before MyNotes). */
+  readonly updatedAt: Date | null;
+  /** The Word that has them; null while the file is not where MyNotes left it. */
+  readonly word: string | null;
+}
+
+/** Null for an engine that does not say: then only this app's jobs and the saved copies can tell. */
+export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "notes_updated_at" | "course_word">): PublishedNotes | null {
+  if (typeof lesson.in_course_word !== "boolean") return null;
+  const inWord = lesson.in_course_word;
+  return { inWord, updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null, word: inWord ? (lesson.course_word ?? null) : null };
+}
+
+/** What "Open in Word" opens. `missing`: notes were put in a Word that is not where it was. */
+export interface CourseWord {
+  readonly path: string | null;
+  readonly missing: boolean;
+}
+
+/**
+ * The course Word, the same for every screen: where the engine finds its newest notes, else where a
+ * job of this app put them, else the file the course is linked to.
+ */
+export function courseWord(code: string | null, source: { readonly library: Library | null; readonly config: Config | null; readonly jobs: readonly Job[] }): CourseWord {
+  const written = (source.library?.lessons ?? [])
+    .filter((lesson) => lesson.course === code)
+    .flatMap((lesson) => publishedNotes(lesson) ?? [])
+    .filter((notes) => notes.inWord)
+    .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt));
+  if (written.length > 0) {
+    const path = written.find((notes) => notes.word !== null)?.word ?? null;
+    return { path, missing: path === null };
+  }
+  const own = source.jobs
+    .filter((job) => job.courseCode === code && job.word)
+    .sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
+  const files = source.config?.courses?.find((course) => course.code === code)?.files;
+  return { path: own?.word ?? (files?.handout || null), missing: false };
+}
+
 /** The library's lesson for a calendar event, removed ones left out. */
 export function lessonOfEvent(eventId: string, library: Library | null): LibraryLesson | null {
   return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
+}
+
+/** The file name the student knows, without the code an import adds to its copy (`--13ae1298c1e4`). */
+export function recordingFile(recording: Pick<LibraryRecording, "path" | "original_name">): string {
+  const copy = recording.path.split(/[\\/]/).filter(Boolean).pop() ?? recording.path;
+  // Without an import on record the engine repeats the copy's own name.
+  return recording.original_name && recording.original_name !== copy ? recording.original_name : copy.replace(/--[0-9a-f]{12}(?=\.[^.]+$)/i, "");
 }
 
 /** `origin` of a recording made by the MyNotes recorder (audio_sources.project); others were added. */
@@ -45,10 +95,11 @@ export function fromRecorder(recording: Pick<LibraryRecording, "origin">): boole
 /**
  * Recording status of a lesson that is over. The recorder's word (`session`) stands, unless it lost
  * the lesson and the student has put its audio in the library since; a lesson the recorder knows
- * nothing about was missed only when the library has no audio either.
+ * nothing about was missed only when the library has no audio either. With its notes already in the
+ * course Word (`written`) nothing was missed.
  */
-export function pastRecording(session: string | null | undefined, recordings: readonly LibraryRecording[]): string {
-  if (!session || session === "MISSED") return recordings.length > 0 ? "COMPLETED" : "MISSED";
+export function pastRecording(session: string | null | undefined, recordings: readonly LibraryRecording[], written = false): string {
+  if (!session || session === "MISSED") return recordings.length > 0 ? "COMPLETED" : written ? "NONE" : "MISSED";
   // What a failed session saved is in the library too: only an added file makes up for it.
   const lost = session === "FAILED" || session === "INTERRUPTED";
   return lost && recordings.some((recording) => !fromRecorder(recording)) ? "COMPLETED" : session;

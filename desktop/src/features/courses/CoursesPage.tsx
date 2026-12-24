@@ -54,8 +54,13 @@ function CourseCardView({ card, now }: { card: CourseCard; now: Date }) {
   const next = card.nextLesson;
   const nextText = next ? t.courses.nextLesson(`${format.dayShort(next.start)} · ${format.time(next.start)}`) : l.noNext;
   const notes = card.notes;
-  const notesText =
-    notes.updatedAt && notes.lessonNumber !== null ? t.courses.notesUpdated(format.relative(notes.updatedAt, now), t.common.lesson(notes.lessonNumber)) : l.noNotes;
+  const notesText = notes.word.missing
+    ? l.wordMissing
+    : notes.updatedAt && notes.lessonNumber !== null
+      ? t.courses.notesUpdated(format.relative(notes.updatedAt, now), t.common.lesson(notes.lessonNumber))
+      : notes.lessons.length > 0
+        ? l.hasNotes(notes.lessons.length)
+        : l.noNotes;
   return (
     <a className={styles.card} href={routeToHash({ name: "course", code: card.code, tab: "lessons" })}>
       <span className={styles.cardHead}>
@@ -69,7 +74,7 @@ function CourseCardView({ card, now }: { card: CourseCard; now: Date }) {
         </span>
         <span className={styles.cardFact}>
           <Icon icon={FilePen} size={16} className={styles.cardIcon} />
-          <span className={notes.updatedAt ? undefined : styles.mutedText}>{notesText}</span>
+          <span className={notes.lessons.length > 0 ? undefined : styles.mutedText}>{notesText}</span>
         </span>
       </span>
       {card.attention > 0 && (

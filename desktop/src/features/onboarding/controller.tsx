@@ -15,6 +15,7 @@ import {
   markStep,
   nextStepId,
   pendingOps,
+  PROVIDERS,
   prevStepId,
   setupView,
   type BackendProgress,
@@ -42,8 +43,13 @@ class CourseChanged extends Error {}
 export interface OnboardingController {
   step: StepId;
   record: OnboardingRecord;
+  /** The assistant chosen here, else the one an earlier install or another app already saved. */
+  provider: Provider | null;
+  savedProvider: Provider | null;
   update: (change: (record: OnboardingRecord) => OnboardingRecord) => void;
   setup: SetupView;
+  /** The installer answered at least once: until then nothing is known about what is missing. */
+  setupKnown: boolean;
   backend: BackendProgress;
   /** A course exists in the backend (saved by this flow or an earlier install). */
   courseCode: string | null;
@@ -165,6 +171,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const { config, lang } = useAppState((state) => ({ config: state.config.config, lang: state.ui.lang }), shallowEqual);
   const [record, setRecord] = useState<OnboardingRecord>(() => loadRecord(browserStorage()));
   const [detail, setDetail] = useState<SetupDetail | null>(null);
+  const [setupKnown, setSetupKnown] = useState(false);
   const [queue, setQueue] = useState<QueueState>({ running: null, error: null });
   const [pollKey, setPollKey] = useState(0);
   const recordRef = useRef(record);
@@ -196,6 +203,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
       }
       if (cancelled) return;
       if (next) setDetail(next);
+      setSetupKnown(true);
       const state = next?.state ?? "idle";
       if (state === "complete") return;
       timer = setTimeout(() => void tick(), state === "running" ? 1000 : 4000);
@@ -238,7 +246,9 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const configCourses = config?.courses ?? [];
   const courseName = record.course?.name.trim() || configCourses[0]?.name || "";
   const courseCode = record.courseCode ?? configCourses.find((course) => course.name === courseName)?.code ?? (record.course ? null : (configCourses[0]?.code ?? null));
-  const providerName = t.onboarding.assistant.providers[record.provider ?? "claude"].name;
+  const savedProvider = PROVIDERS.find((candidate) => candidate === config?.providers?.default) ?? null;
+  const provider = record.provider ?? savedProvider;
+  const providerName = t.onboarding.assistant.providers[provider ?? "claude"].name;
 
   const goTo = useCallback((target: StepId) => navigateTo(actions, target), [actions]);
   const back = useCallback(() => {
@@ -284,8 +294,11 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const value: OnboardingController = {
     step,
     record,
+    provider,
+    savedProvider,
     update,
     setup,
+    setupKnown,
     backend,
     courseCode,
     courseName,

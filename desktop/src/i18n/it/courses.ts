@@ -15,6 +15,8 @@ export const courses: Messages["courses"] = {
     subtitle: (n: number) => plural("it", n, { one: "1 corso", other: `${n} corsi` }),
     lessons: (n: number) => plural("it", n, { one: "1 lezione", other: `${n} lezioni` }),
     noNotes: "Ancora nessuna dispensa",
+    hasNotes: (n: number) => plural("it", n, { one: "Appunti di 1 lezione", other: `Appunti di ${n} lezioni` }),
+    wordMissing: "Il Word della dispensa non è al suo posto",
     noNext: "Nessuna lezione in arrivo",
     attention: (n: number) => plural("it", n, { one: "1 lezione ti aspetta", other: `${n} lezioni ti aspettano` }),
     empty: "Ancora nessun corso.",
@@ -42,6 +44,8 @@ export const courses: Messages["courses"] = {
       plural("it", n, { one: "1 lezione selezionata non ha ancora un numero: aprila e aggiungilo. Resta fuori.", other: `${n} lezioni selezionate non hanno ancora un numero: aprile e aggiungilo. Restano fuori.` }),
     toConfirm: (n: number) =>
       plural("it", n, { one: "Di 1 lezione selezionata vanno confermati i file: aprila prima. Resta fuori.", other: `Di ${n} lezioni selezionate vanno confermati i file: aprile prima. Restano fuori.` }),
+    onlyNotes: (n: number) =>
+      plural("it", n, { one: "1 lezione selezionata ha già gli appunti, e nessuna trascrizione da cui riscriverli. Resta fuori.", other: `${n} lezioni selezionate hanno già gli appunti, e nessuna trascrizione da cui riscriverli. Restano fuori.` }),
     noTranscript: (n: number) =>
       plural("it", n, { one: "1 lezione selezionata non ha ancora la trascrizione.", other: `${n} lezioni selezionate non hanno ancora la trascrizione.` }),
     empty: "Ancora nessuna lezione. Le registrazioni compaiono qui dopo ogni lezione.",
@@ -53,6 +57,7 @@ export const courses: Messages["courses"] = {
     holds: (n: number) => plural("it", n, { one: "Contiene 1 lezione", other: `Contiene ${n} lezioni` }),
     reviewMode: "Rivedi le nuove pagine prima che entrino.",
     automaticMode: "Le nuove lezioni entrano da sole.",
+    wordMissing: "Il Word della dispensa non è dove MyNotes l'ha salvato. Gli appunti sono lì dentro: rimetti il file al suo posto.",
     noFile: "Questo corso non ha ancora una dispensa. Collega la cartella in File.",
     notebook: "Il tuo quaderno",
     notebookBody: "I tuoi appunti personali. MyNotes li legge e non li cambia mai.",

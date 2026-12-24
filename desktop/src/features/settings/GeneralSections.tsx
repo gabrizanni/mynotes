@@ -9,6 +9,7 @@ import type { Lang } from "../../i18n/lang";
 import { useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { buildReport, sortedChecks } from "./diagnostics";
+import { LastAnswer, lastAnswer } from "./LastAnswer";
 import { canReveal, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
@@ -180,7 +181,9 @@ export function DiagnosticsSection() {
   };
 
   const checks = sortedChecks(doctor.value);
-  const problems = checks.filter(([, check]) => check.status !== "ready" && check.status !== "optional").length;
+  // An assistant that has answered works, even when nothing can check its sign-in.
+  const answeredAt = (check: (typeof checks)[number][1]) => lastAnswer(check.status, check.last_success_at);
+  const problems = checks.filter(([, check]) => check.status !== "ready" && check.status !== "optional" && !answeredAt(check)).length;
   const allReady = checks.length > 0 && problems === 0;
 
   return (
@@ -210,17 +213,18 @@ export function DiagnosticsSection() {
         </div>
         <List>
           {checks.map(([name, check]) => {
-            const ready = check.status === "ready";
+            const answered = answeredAt(check);
+            const ready = check.status === "ready" || answered !== null;
             const fix = d.fixes[name];
             const target = FIX_ROUTES[name];
             return (
               <li key={name}>
                 <ListRow
                   title={d.names[name] ?? d.unknownCheck}
-                  description={ready ? undefined : (d.problems[name] ?? d.statuses[check.status])}
+                  description={answered ? <LastAnswer at={answered} /> : ready ? undefined : name === "agent" && check.status === "unverified" ? d.agentUnverified : (d.problems[name] ?? d.statuses[check.status])}
                   meta={
                     <>
-                      <StatusChip kind="check" status={check.status} />
+                      <StatusChip kind="check" status={ready ? "ready" : check.status} />
                       {!ready && fix && name === "word" && (
                         <Button size="sm" variant="outline" loading={busy === "word"} onClick={() => void verifyWord()}>
                           {fix}

@@ -3,9 +3,8 @@ import { useState, type ReactNode } from "react";
 
 import { Banner, Button, Card, ChoiceList, Icon } from "../../components";
 import { useI18n } from "../../i18n";
-import { backendDate } from "../../rpc/lessons";
+import { backendDate, recordingFile } from "../../rpc/lessons";
 import { shallowEqual, useActions, useAppState } from "../../state";
-import { fileName } from "../courses/model";
 import { courseNameOf, type LessonDetail, type NotesBlock } from "./model";
 import styles from "./Lesson.module.css";
 
@@ -48,6 +47,7 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
   } else {
     const { transcripts, recording, from } = block;
     const transcript = transcripts.find((candidate) => candidate.id === choice) ?? transcripts[0];
+    const file = transcript ?? recording;
     const source = transcript ? { transcript: transcript.id } : recording ? { recording: recording.id } : null;
     const confirm = async () => {
       if (!source || !lesson.registryId) return;
@@ -69,11 +69,11 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
             onChange={setChoice}
             choices={transcripts.map((candidate) => {
               const created = backendDate(candidate.created_at);
-              return { value: candidate.id, label: fileName(candidate.path) ?? candidate.title, description: created ? format.dayShort(created) : undefined };
+              return { value: candidate.id, label: recordingFile(candidate), description: created ? format.dayShort(created) : undefined };
             })}
           />
-        ) : source ? (
-          <p className={styles.fileName}>{fileName((transcript ?? recording)?.path ?? "")}</p>
+        ) : file ? (
+          <p className={styles.fileName}>{recordingFile(file)}</p>
         ) : (
           <p className={styles.muted}>{r.nothing}</p>
         )}

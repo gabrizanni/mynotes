@@ -8,10 +8,8 @@ import type { NeedsItem, NeedsReason } from "./model";
 import { lessonLabel } from "./TodayHero";
 import styles from "./Today.module.css";
 
-/** The provider name stays explicit whenever data leaves the computer (UX-SPEC §5). */
-const ASSISTANT_NAME = "Claude Code";
-
-export function reasonText(t: Messages, reason: NeedsReason): string {
+/** `assistant`: the one that writes the notes, by name (UX-SPEC §5). */
+export function reasonText(t: Messages, reason: NeedsReason, assistant: string): string {
   const n = t.today.needsYou;
   switch (reason) {
     case "transcriptionToCheck":
@@ -21,9 +19,9 @@ export function reasonText(t: Messages, reason: NeedsReason): string {
     case "notesApproval":
       return n.notesApproval;
     case "notesPausedQuota":
-      return n.notesPausedQuota(ASSISTANT_NAME);
+      return n.notesPausedQuota(assistant);
     case "notesPausedAuth":
-      return n.notesPausedAuth(ASSISTANT_NAME);
+      return n.notesPausedAuth(assistant);
     case "notesPausedNetwork":
       return n.notesPausedNetwork;
     case "notesConflict":
@@ -49,7 +47,7 @@ export function reasonText(t: Messages, reason: NeedsReason): string {
   }
 }
 
-export function NeedsYou({ items, total }: { items: readonly NeedsItem[]; total: number }) {
+export function NeedsYou({ items, total, assistant }: { items: readonly NeedsItem[]; total: number; assistant: string }) {
   const t = useT();
   const titleId = useId();
   return (
@@ -80,7 +78,7 @@ export function NeedsYou({ items, total }: { items: readonly NeedsItem[]; total:
               <li key={item.id}>
                 <ListRow
                   title={lessonLabel(t, item.lesson)}
-                  description={reasonText(t, item.reason)}
+                  description={reasonText(t, item.reason, assistant)}
                   meta={<StatusChip kind={item.chip.kind} status={item.chip.status} />}
                   href={routeToHash(item.target)}
                 />

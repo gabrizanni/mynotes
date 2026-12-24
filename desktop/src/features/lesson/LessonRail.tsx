@@ -4,8 +4,7 @@ import { useId, type ReactNode } from "react";
 import { Button, Card, Icon, StatusChip } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
-import { backendDate } from "../../rpc/lessons";
-import { fileName } from "../courses/model";
+import { backendDate, recordingFile } from "../../rpc/lessons";
 import { flowView, stageTimeline } from "./generate/model";
 import type { StageTiming } from "../../state/slices/jobs";
 import type { LessonDetail } from "./model";
@@ -35,11 +34,12 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
   const notesId = useId();
   const materialsId = useId();
   const recordingId = useId();
-  const job = lesson.notesJob;
-  const view = flowView(job);
+  const { notes } = lesson;
+  const view = flowView(notes.job);
   // The engine refuses to write while the lesson's files wait for a confirmation (ReviewSources).
   const blocked = lesson.notesBlock !== null;
   const transcriptReady = lesson.state === "ready" && !blocked;
+  const onlyNotes = lesson.state === "onlyNotes";
 
   let notesBody: string;
   let action: ReactNode = null;
@@ -71,11 +71,14 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
     };
     notesBody = bodies[kind];
     if (kind === "completed" || kind === "warnings") {
+      if (notes.word.missing) notesBody = t.courses.notes.wordMissing;
       action = (
         <>
-          <Button variant="soft" fullWidth onClick={onOpenWord}>
-            {r.openInWord}
-          </Button>
+          {!notes.word.missing && (
+            <Button variant="soft" fullWidth onClick={onOpenWord}>
+              {r.openInWord}
+            </Button>
+          )}
           <Button variant="ghost" fullWidth onClick={() => onShowJob(view.job)}>
             {r.seeDetails}
           </Button>
@@ -90,11 +93,14 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
         </Button>
       );
     }
-  } else if (lesson.chips.notes.status === "COMPLETED") {
+  } else if (notes.inWord && notes.word.missing) {
+    // They exist: writing them again would only be paid twice. The file has to come back.
+    notesBody = t.courses.notes.wordMissing;
+  } else if (notes.inWord) {
     notesBody = r.notesReady;
     action = (
       <>
-        <Button variant="soft" fullWidth onClick={onOpenWord}>
+        <Button variant={onlyNotes ? "primary" : "soft"} fullWidth onClick={onOpenWord}>
           {r.openInWord}
         </Button>
         {transcriptReady && (
@@ -130,57 +136,61 @@ export function LessonRail({ lesson, history, materials, now, onGenerate, onShow
         {action && <div className={styles.railActions}>{action}</div>}
       </Card>
 
-      <Card as="section" aria-labelledby={materialsId} className={styles.railCard}>
-        <h2 id={materialsId} className={styles.cardTitle}>
-          {r.materialsTitle}
-        </h2>
-        <ul role="list" className={styles.facts}>
-          {materials.files.length === 0 && (
-            <li className={styles.fact}>
-              <Icon icon={Presentation} size={16} className={styles.factIcon} />
-              <span className={styles.muted}>{materials.gathered ? r.noMaterials : r.materialsLater}</span>
-            </li>
-          )}
-          {materials.files.map((name) => (
-            <li key={name} className={styles.fact}>
-              <Icon icon={FileText} size={16} className={styles.factIcon} />
-              <span className={styles.factText}>{name}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
-
-      <Card as="section" aria-labelledby={recordingId} className={styles.railCard}>
-        <h2 id={recordingId} className={styles.cardTitle}>
-          {r.recordingTitle}
-        </h2>
-        {recording ? (
-          <dl className={styles.meta}>
-            <div>
-              <dt>{r.length}</dt>
-              <dd className={styles.tabular}>{format.minutes(recording.duration ?? 0)}</dd>
-            </div>
-            {recorded && (
-              <div>
-                <dt>{r.recorded}</dt>
-                <dd className={styles.tabular}>
-                  {format.dayShort(recorded)} · {format.time(recorded)}
-                </dd>
-              </div>
+      {(!onlyNotes || materials.files.length > 0) && (
+        <Card as="section" aria-labelledby={materialsId} className={styles.railCard}>
+          <h2 id={materialsId} className={styles.cardTitle}>
+            {r.materialsTitle}
+          </h2>
+          <ul role="list" className={styles.facts}>
+            {materials.files.length === 0 && (
+              <li className={styles.fact}>
+                <Icon icon={Presentation} size={16} className={styles.factIcon} />
+                <span className={styles.muted}>{materials.gathered ? r.noMaterials : r.materialsLater}</span>
+              </li>
             )}
-            <div>
-              <dt>{r.source}</dt>
-              <dd>{r.origin(recording.origin ?? "")}</dd>
-            </div>
-            <div>
-              <dt>{r.file}</dt>
-              <dd className={styles.fileName}>{fileName(recording.path) ?? recording.path}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className={styles.muted}>{r.noRecording}</p>
-        )}
-      </Card>
+            {materials.files.map((name) => (
+              <li key={name} className={styles.fact}>
+                <Icon icon={FileText} size={16} className={styles.factIcon} />
+                <span className={styles.factText}>{name}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {!onlyNotes && (
+        <Card as="section" aria-labelledby={recordingId} className={styles.railCard}>
+          <h2 id={recordingId} className={styles.cardTitle}>
+            {r.recordingTitle}
+          </h2>
+          {recording ? (
+            <dl className={styles.meta}>
+              <div>
+                <dt>{r.length}</dt>
+                <dd className={styles.tabular}>{format.minutes(recording.duration ?? 0)}</dd>
+              </div>
+              {recorded && (
+                <div>
+                  <dt>{r.recorded}</dt>
+                  <dd className={styles.tabular}>
+                    {format.dayShort(recorded)} · {format.time(recorded)}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>{r.source}</dt>
+                <dd>{r.origin(recording.origin ?? "")}</dd>
+              </div>
+              <div>
+                <dt>{r.file}</dt>
+                <dd className={styles.fileName}>{recordingFile(recording)}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className={styles.muted}>{r.noRecording}</p>
+          )}
+        </Card>
+      )}
     </aside>
   );
 }

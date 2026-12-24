@@ -8,11 +8,13 @@ import { useI18n } from "../../../i18n";
 import { refusalOf, type Job } from "../../../rpc";
 import { courseRevision, roleProvider, saveCourse } from "../../../rpc/courses";
 import { runJob } from "../../../rpc/jobs";
+import { courseWord } from "../../../rpc/lessons";
 import { useActions, useAppState, useRpc } from "../../../state";
 import type { StageTiming } from "../../../state/slices/jobs";
-import { courseFiles, courseRecord, reviewFirst, withPublicationMode } from "../../courses/model";
+import { courseRecord, reviewFirst, withPublicationMode } from "../../courses/model";
 import { useOpenAssistant } from "../../assistant";
-import { assistantName, copyText, openPath } from "../platform";
+import { assistantName, copyText } from "../platform";
+import { useOpenFile } from "../useOpenFile";
 import { useRpcData } from "../useRpcData";
 import {
   DEFAULT_OPTIONS,
@@ -168,15 +170,6 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
 
   const title = g.title(lessons, courseName);
 
-  async function openFile(path: string) {
-    try {
-      const result = await openPath(path);
-      if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(path.split(/[\\/]/).pop() ?? path), tone: "neutral" });
-    } catch {
-      actions.ui.toast({ message: t.lesson.outcome.openError, tone: "danger" });
-    }
-  }
-
   const needsTranscript: Outcome = { kind: "needsTranscript", status: "NEEDS_TRANSCRIPT", tone: "warning", fix: "transcribe", secondary: null, resumable: false, retry: false };
   const outcomeArgs: OutcomeArgs | null =
     view.view === "outcome" || (view.view === "setup" && missing.length > 0)
@@ -195,7 +188,6 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
           options,
           onClose: close,
           onRun: start,
-          openFile: (path) => void openFile(path),
         }
       : null;
   const outcomeParts = useOutcomeParts(outcomeArgs);
@@ -416,7 +408,6 @@ interface OutcomeArgs {
   options: GenerateOptions;
   onClose: () => void;
   onRun: (params: ReturnType<typeof runParams> & { resume?: string; regenerate?: boolean }) => Promise<void>;
-  openFile: (path: string) => void;
 }
 
 const toneIcon: Record<Outcome["tone"], LucideIcon> = { success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
@@ -429,6 +420,8 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const rpc = useRpc();
   const openAssistant = useOpenAssistant();
   const config = useAppState((state) => state.config.config);
+  const library = useAppState((state) => state.library.library);
+  const { openFile, openWord } = useOpenFile();
   const stages = useStages();
   const [listOpen, setListOpen] = useState(false);
   const [previewed, setPreviewed] = useState(false);
@@ -442,8 +435,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     setTranscribing(false);
   }, [resetKey]);
   if (!args) return null;
-  const { outcome, job, history, courseCode, courseName, lessons, count, missingLectures, assistant, now, numbers, options, onClose, onRun, openFile } = args;
-  const files = courseFiles(courseRecord(config, courseCode));
+  const { outcome, job, history, courseCode, courseName, lessons, count, missingLectures, assistant, now, numbers, options, onClose, onRun } = args;
   // The code lets the assistant find the course; the name is what the student recognises.
   const courseLabel = courseName === courseCode ? courseCode : `${courseName} (${courseCode})`;
   const answer = job?.result ?? null;
@@ -453,14 +445,6 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
   });
   const separate = outcome.kind === "partial" || outcome.kind === "conflict" || outcome.kind === "wordMissing" ? lessonWords(answer) : [];
-
-  const open = (path: string | null) => {
-    if (!path) {
-      actions.ui.toast({ message: t.courses.notes.noFile, tone: "warning" });
-      return;
-    }
-    openFile(path);
-  };
 
   /** The course Word with the new pages, waiting for approval: one for all the lessons of the run. */
   const candidate = async (): Promise<string | null> => {
@@ -489,7 +473,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
         undoLastUpdate({ rpc, actions, t, course: courseCode });
         return;
       case "openWord":
-        open(files.handout);
+        openWord(courseWord(courseCode, { library, config, jobs: job ? [job] : [] }));
         return;
       case "viewWarnings":
         setListOpen((value) => !value);
@@ -511,7 +495,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           noPreview();
           return;
         }
-        open(path);
+        void openFile(path);
         setPreviewed(true);
         return;
       }
@@ -680,7 +664,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
       {separate.length > 0 && (
         <div className={styles.separate}>
           {separate.map((word) => (
-            <Button key={word.path} size="sm" variant="soft" icon={FileText} onClick={() => open(word.path)}>
+            <Button key={word.path} size="sm" variant="soft" icon={FileText} onClick={() => void openFile(word.path)}>
               {o.openNewNotes(t.lesson.lessonsLabel([word.lessonNumber]))}
             </Button>
           ))}

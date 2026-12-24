@@ -1,5 +1,6 @@
 import type { Messages } from "../en";
 import { plural } from "../plural";
+import { to } from "./to";
 
 export const calendar: Messages["calendar"] = {
   title: "Calendario",
@@ -44,7 +45,7 @@ export const calendar: Messages["calendar"] = {
   popover: {
     label: (lesson: string) => `${lesson}, dettagli`,
     lesson: (n: number) => `Lezione ${n}`,
-    clashWith: (other: string, time: string) => `Si sovrappone a ${other}, ${time}.`,
+    clashWith: (other: string, time: string) => `Si sovrappone ${to(other)}, ${time}.`,
     clashFix: "Si registra una lezione sola. Escludi l'altra.",
     needsCourse: "Questa lezione non ha un corso. Sceglilo nelle impostazioni del calendario.",
     chooseCourse: "Scegli un corso",

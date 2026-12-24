@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createRpcClient, type RpcClient } from "./client";
 import { RpcCode, RpcError } from "./errors";
-import { jobAnswer, jobKind, runJob, toJob } from "./jobs";
+import { finishedFields, jobAnswer, jobKind, runJob, toJob } from "./jobs";
 import { refusalOf } from "./outcome";
 import type { Transport } from "./transport";
 import { createMockTransport } from "./transports/mock";
@@ -64,6 +64,23 @@ describe("runJob: job-lane methods awaited like direct calls", () => {
     expect(jobKind("notes.publish")).toBe("publish");
     expect(jobKind("capture.connect")).toBe("capture");
     expect(jobKind("notes.run")).toBe("notes");
+  });
+});
+
+describe("the course Word of a finished run", () => {
+  const word = "/srv/Words/STAT_COURSE_NOTES.docx";
+  const run = (method: string, data: object) => toJob({ id: "job-1", method, params: { lectureId: "STAT-L01" }, state: "COMPLETED", startedAt: 1, result: { exitCode: 0, data } }).word;
+
+  it("is known once the notes are in it, whichever command wrote them", () => {
+    const publication = { status: "PUBLISHED", output: word };
+    expect(run("lesson.process", { status: "COMPLETED", notes: { status: "COMPLETED", publication } })).toBe(word);
+    expect(run("notes.run", { status: "COMPLETED", publication })).toBe(word);
+    expect(finishedFields({ jobId: "job-1", state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: { status: "COMPLETED", publication } } }, "2026-11-26T09:42:00Z").word).toBe(word);
+  });
+
+  it("is not while they wait for approval, or when nothing was written", () => {
+    expect(run("notes.run", { status: "AWAITING_APPROVAL", publication: { status: "AWAITING_APPROVAL", output: word } })).toBeNull();
+    expect(run("notes.run", { status: "NEEDS_REVIEW" })).toBeNull();
   });
 });
 
