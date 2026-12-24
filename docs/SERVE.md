@@ -296,8 +296,9 @@ result then has the warning `personal_edits_kept`. To have the new version in th
 course Word, the student deletes the old lesson from it and asks again, for free.
 
 An agent can end as if it had finished after the first topic. MyNotes sees it from
-the structure of the notes (where the citations stop, topics listed and not
-written, no questions and no recap: two of these, never the length alone) and
+the structure of the notes, never from the length: neither questions nor recap,
+which are always asked for and written last. When the style has no recap it takes
+two signs: no questions, topics without a section, citations that stop early. It
 never asks again by itself. The result of `notes.run`, and a plan for a lesson
 whose current notes are like that, have `incomplete`: `[{lecture_id, code:
 "lesson_incomplete", reason, next: "regenerate", cost: "one_request", kept?}]`.

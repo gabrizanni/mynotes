@@ -255,8 +255,9 @@ independent personal additions survive subsequent revisions. Overlapping
 contradictions retain the current lesson and return PERSONAL_CONTENT_CONFLICT,
 or PARTIALLY_PUBLISHED when independent lessons were updated. Resolve against
 sources and ask the user only for an irreconcilable substantive contradiction.
-An answer that covers only a part of the lesson (`whole_lesson.py`: at least two of
-citations that stop early, topics without a section, neither questions nor recap)
+An answer that covers only a part of the lesson (`whole_lesson.py`: neither questions
+nor recap; or, when the recap is off, two of no questions, topics without a section,
+citations that stop early)
 never replaces a more complete version: INCOMPLETE_ANSWER, the Word and the notes of
 the lesson stay as they were, and nothing is requested again unasked.
 The baseline of a lesson is what its own last update wrote, from the index or, if
