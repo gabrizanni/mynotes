@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from mynotes import transcription_queue as queue
+from mynotes.transcript_text import decode
 from student_helpers import Student, plain, section, words
 
 
@@ -507,7 +508,7 @@ def replaced(student, course):
 
 def corrected(student, course):
     copy = next(Path(row['path']) for row in student.library()['transcripts'] if row['lecture_id'] == f'{course}-L03')
-    copy.write_text(copy.read_text() + ' TEXTNEW')
+    copy.write_text(decode(copy.read_bytes()) + ' TEXTNEW')
 
 
 def nothing(student, course):
@@ -547,6 +548,87 @@ def test_the_plan_says_what_the_run_does_with_a_lesson_that_has_notes(student, h
         assert {row['name']: row['change'] for item in reply.data['rewritten'] for row in item['files']} == again, step
         assert all(plain(item['reason']) and all(f'«{name}»' in item['reason'] for name in again) for item in reply.data['rewritten'])
         assert len(student.writer.requests) - paid == (step == 'run' and bool(files)), step
+
+
+def row_of(student, course):
+    return student.lesson(course, 3)
+
+
+def edited(**edit):
+    def gesture(student, course, copy):
+        row = row_of(student, course)
+        reply = student.call('library.editLesson', edit={'id': row['id'], **{key: row['transcript_ids'][0] if value == 'its text' else value for key, value in edit.items()}})
+        assert not reply.error, reply.error
+    return gesture
+
+
+def then(*gestures):
+    def all_of_them(student, course, copy):
+        for gesture in gestures: gesture(student, course, copy)
+    return all_of_them
+
+
+def patched(*patches):
+    def gesture(student, course, copy):
+        identifier = row_of(student, course)['id']
+        for patch in patches:
+            assert student.edit_lesson(identifier, **patch).status == 'OK'
+        if row_of(student, course)['revision_required']:
+            CONFIRM(student, course, copy)
+    return gesture
+
+
+def moved_text(name):
+    def gesture(student, course, copy):
+        (copy.parent / name).parent.mkdir(exist_ok=True)
+        copy.rename(copy.parent / name)
+    return gesture
+
+
+CONFIRM = edited(action='review-sources', transcript='its text')
+GESTURES = {
+    'title': patched({'title': 'La scorta di sicurezza'}), 'date': patched({'date': '2026-10-05T08:30:00+00:00'}),
+    'another number and back': patched({'number': 9}, {'number': 3}), 'another course and back': patched({'course': 'DIRITTOPRIVA'}, {'course': 'GESTIONEOPER'}),
+    'source confirmed again': CONFIRM, 'text chosen again': edited(action='prefer-transcript', transcript='its text'),
+    'cancelled and not': then(edited(action='cancelled'), edited(action='uncancelled')),
+    'removed and restored': lambda student, course, copy: [student.call('library.editLesson', edit={'action': action, 'id': identifier})
+                                                          for identifier in [row_of(student, course)['id']] for action in ('hide', 'restore')],
+    'list of its files': edited(action='inventory'),
+    'text renamed in the app': lambda student, course, copy: student.call('library.renameTranscript', transcript=row_of(student, course)['transcript_ids'][0], name='Scorta'),
+    'text renamed in the Finder': moved_text('Scorta.txt'), 'text moved into a folder': moved_text('Primo mese/Lezione.txt'),
+    'text renamed, then links verified': then(moved_text('Scorta.txt'), lambda student, *_: student.call('library.verify')),
+    'text saved again by another program': lambda student, course, copy: copy.write_bytes(b'\xef\xbb\xbf' + copy.read_text().replace(' ', '\r\n', 3).encode() + b'\r\n'),
+    'text saved again and renamed': then(lambda student, course, copy: copy.write_text(copy.read_text() + '\n', encoding='utf-16'), moved_text('Scorta.txt')),
+    'dates of the file': lambda student, course, copy: os.utime(copy, (1_600_000_000, 1_600_000_000)),
+    'an audio nobody transcribed': lambda student, course, copy: student.import_audio(student.audio('Altro.wav', 9), course, 3),
+    'the same text given again': lambda student, course, copy: student.call('library.importTranscript', path=str(student.downloads / 'Testo.txt'), course=course, lesson=3),
+}
+
+
+@pytest.mark.parametrize('heard', [False, True], ids=['a text file', 'a recording'])
+@pytest.mark.parametrize('gesture', GESTURES.values(), ids=GESTURES)
+def test_a_gesture_that_leaves_the_words_alone_never_costs_a_request(student, gesture, heard):
+    course, other = student.course(), student.course('Diritto privato')
+    assert (course, other) == ('GESTIONEOPER', 'DIRITTOPRIVA')
+    text = student.text('Testo.txt', 'TEXTONE')
+    if heard:
+        student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    else:
+        student.call('library.importTranscript', path=str(text), course=course, lesson=3)
+    slides()(student, course)
+    notebook((3, 'NOTEONE'))(student, course)
+    word = section(student.notes(course, 3).word, f'{course}-L03')
+    copy, = [Path(row['path']) for row in student.library()['transcripts']]
+    gesture(student, course, copy)
+    plan = student.call('notes.plan', course=course, lessons='3')
+    if heard and row_of(student, course)['revision_required']:  # A recording and another text: the student chooses, nothing is paid.
+        assert plan.data['lessons_needing_preparation'][0]['code'] == 'AMBIGUOUS_TRANSCRIPT' and gesture is GESTURES['the same text given again']
+        return
+    assert plan.data['already_in_word'] == [f'{course}-L03'] and not plan.data['rewritten']
+    done = student.notes(course, 3)
+    assert done.code == 0 and len(student.writer.requests) == 1 and section(done.word, f'{course}-L03') == word
+    corrected(student, course)  # And a correction made after any of them is still seen.
+    assert student.call('notes.plan', course=course, lessons='3').data['rewritten'][0]['code'] == 'sources_changed'
 
 
 def deck(*pages, name='Lezione 3.pptx', marked=False, author='Docente'):

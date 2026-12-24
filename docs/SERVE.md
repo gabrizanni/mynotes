@@ -293,7 +293,9 @@ first, in `rewritten` with the names, so the app can show the cost. Slides count
 the words of their pages, not for their bytes: a deck saved again, exported again,
 underlined, drawn on or with its pages in another order is the same deck, and so is a
 marked copy beside the original. In doubt nothing is paid: see `not_compared`. These do
-not count either: a file that was renamed or moved, a file that was only deleted (its text was
+not count either: a file that was renamed or moved, a transcript whose words are the
+same after another program saved it, any `library.editLesson` that leaves text and
+slides alone (title, date, a number changed and changed back, a source confirmed again), a file that was only deleted (its text was
 already read), the pages of the notebook about other lessons, the course programme.
 A lesson that is not asked for is never written again. `regenerate` reads every file
 of today, whatever changed.

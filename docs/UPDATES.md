@@ -130,6 +130,8 @@ Any pieces, in any order
   writing from scratch, and the lesson was called ready although nothing had changed.
 - A finished lesson is not written, and paid for, again because a slide file was renamed
   or deleted, or because the course notebook has a new page about another lesson.
+- Renaming or moving a transcript, saving it with another program or confirming it again
+  never writes the lesson, and spends a request, a second time: only its words count.
 - Underlining the slides, or a cloud folder saving them again, does not write the lesson
   again either: MyNotes compares the words of each page. If it cannot tell, as with a scan,
   it keeps your notes, says so and leaves the choice to you.

@@ -4,9 +4,11 @@ The plan only looks, a run also reads. Both ask here, so what the plan says is w
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import re
+import tempfile
 import unicodedata
 
 from .utils import atomic_json_write, file_sha256
@@ -48,13 +50,26 @@ def _same_notes(workspace, path, lecture, prior):
         [row['content'] for row in prior['evidence'] if row.get('kind') == 'personal_note'], prior.get('directives', []))
 
 
+def _words(text):
+    return re.findall(r'\w+|[^\w\s]', unicodedata.normalize('NFKC', text).casefold().translate({0xAD: None, 0xFFFE: None, 0xFEFF: None}))
+
+
 def _pages(rows):
     """The words of each page, in any order: a deck exported again, or with its pages moved, says the same."""
     pages = {}
     for row in rows:
-        text = unicodedata.normalize('NFKC', row['content']).casefold().translate({0xAD: None, 0xFFFE: None})
-        pages.setdefault(row.get('page'), []).extend(re.findall(r'\w+|[^\w\s]', text))
+        pages.setdefault(row.get('page'), []).extend(_words(row['content']))
     return sorted(map(sorted, pages.values()))
+
+
+def _said(prior, used):
+    """The words this lesson was read from. Those of a recording are written as in its TXT, with times and speakers."""
+    if used.suffix == '.json' and used.is_file():
+        from .asr import write_transcript_text
+        with tempfile.TemporaryDirectory() as directory:
+            write_transcript_text(copy := Path(directory) / 'text.txt', json.loads(used.read_text(encoding='utf-8')))
+            return _words(copy.read_text(encoding='utf-8'))
+    return _words(' '.join(row['text'] for row in prior['evidence'] if row.get('kind') == 'transcript'))
 
 
 def _same_slides(workspace, path, before, prior):
@@ -150,12 +165,12 @@ def _is_syllabus(workspace, lecture, path):
     return bool(value) and Path(value) == path
 
 
-def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=False, again=False, unsure=None):
+def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=False, again=False, only_text=False, unsure=None):
     """Prepare from existing text only. A notes request never implicitly starts ASR.
 
     Answers the lessons at which the request stops, and {lesson: its new, changed or gone files} for those read before;
     `unsure` receives {lesson: files that may have changed}. With `inspect` no lesson is written. A job that is resumed already has its text: another one that arrived later
-    does not change it. `again` reads every file once more, as `regenerate` asks.
+    does not change it. `again` reads every file once more, as `regenerate` asks; `only_text` leaves slides and notebook out.
     """
     from .audio_sources import policy, shown_title
     from .ingestion import parse_recording_name
@@ -179,11 +194,16 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     def same_audio(used, match):
         heard = recordings.get(match.get('recording_id'), {}).get('transcript_json') or match.get('transcript_json')
         return str(used) == heard or used.suffix == '.json' and used.is_file() and heard_from(heard) is not None and heard_from(used) == heard_from(heard)
-    def same_text(used, match):
-        """The pack was made from this transcript, or from the recording it comes from while nobody has edited it."""
-        path = Path(match['path'])
-        return (used == path or used.is_file() and file_sha256(used) == file_sha256(path)
-                or same_audio(used, match) and match.get('export_sha256') in {None, file_sha256(path)})
+    def says(lecture, prior, used, path, match=None):
+        """True when this file has the words of these notes: another name, place, format or encoding is the same text."""
+        digest = file_sha256(path)
+        if (digest in {source['sha256'] for source in prior['sources'] if source.get('role') == 'imported_transcript'}
+                or used.is_file() and used != path and file_sha256(used) == digest
+                or match and same_audio(used, match) and match.get('export_sha256') in {None, digest}):
+            return True
+        from .transcript_text import read_transcript
+        then = file_sha256(used) if used.suffix == '.json' and used.is_file() else hashlib.sha256(' '.join(_said(prior, used)).encode()).hexdigest()
+        return _compared(workspace, lecture, then, digest, lambda: _words(read_transcript(path)) == _said(prior, used))
     for lecture in lectures:
         if contiguous and pending: break
         path = workspace.runs_dir / lecture / 'source_pack.json'
@@ -202,7 +222,9 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         cached = workspace.runs_dir / lecture / 'asr/transcript.json'
         heard_here = [Path(s['path']) for s in sources if s.get('role') == 'recording']
         used = next((Path(s['path']) for s in sources if s.get('role') == 'imported_transcript'), cached if heard_here and cached.is_file() else None)
-        replaced = bool(prior and matches and not (used and same_text(used, matches[0])))
+        given = Path(matches[0]['path']) if matches else used if used and used.suffix != '.json' and used.is_file() else None
+        spoken = says(lecture, prior, used, given, matches[0] if matches else None) if prior and used and given else None
+        replaced = bool(prior and matches) and spoken in (False, None) and used != given
         decided = bool(matches) and rows.get(lecture, {}).get('preferred_transcript', '') == matches[0].get('id')
         corrected = replaced and used and same_audio(used, matches[0])  # The student edited the TXT of the same recording.
         if replaced and not (decided or corrected) and used and used.is_file() and str(used) not in ours and not used.is_relative_to(home):
@@ -213,16 +235,18 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
                 import_transcript(workspace, text, course=code, lesson=int(number), replace=True, prefer=False, name=name)
             stop(lecture, 'AMBIGUOUS_TRANSCRIPT', matches, [Path(name).stem])
             continue
-        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior) if prior and not resuming else ([], None, [], [], [])
+        materials, notebook, files, lost, doubts = _files(workspace, lecture, prior) if prior and not (resuming or only_text) else ([], None, [], [], [])
+        if spoken == 'unreadable':
+            doubts.append(_change(given, spoken))
         if replaced:
             text = Path(matches[0]['path'])
             files.insert(0, _change(text, 'changed' if corrected else 'new', shown_title(text.stem, [matches[0].get('recording_id')], choices['imports']) + text.suffix))
         # A doubt about a lesson without notes is settled by reading it again, which costs nothing.
         intact = not doubts and all(Path(s['path']).is_file() and (file_sha256(Path(s['path'])) == s['sha256'] or Path(s['path']) in materials) for s in sources)
-        if used and used.is_file() and not replaced and any(Path(s['path']) == used and file_sha256(used) != s['sha256'] for s in sources):
+        if used == given and spoken is False:
             files.insert(0, _change(used, 'changed'))
-        # Recordings or transcripts moved between lessons since: found now, not after paying for the notes.
-        relinked = bool(prior) and (replaced or prior.get('lesson_sources_revision') != source_revision(workspace, lecture))
+        # The text went to another lesson, or was deleted: found now, not after paying for the notes.
+        relinked = replaced or bool(prior and not matches and not resuming) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
         if files:
             changed[lecture] = files + lost
         elif doubts and unsure is not None:
@@ -231,10 +255,6 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             continue
         if prior and lost and not (relinked or files):
             continue  # A file that was moved: its text and images were already read, and preparing again would lose them.
-        if relinked and matches and intact and not (replaced or files or again):
-            if not inspect:  # The same text and files, in a lesson that was put in order.
-                atomic_json_write(path, {**prior, 'lesson_sources_revision': source_revision(workspace, lecture)})
-            continue
         transcript = used if used and used != cached and used.is_file() and not relinked else None
         if transcript is None:
             if matches: transcript = Path(matches[0]['path'])
@@ -269,6 +289,15 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     return pending, changed
 
 
+def still_its_own(workspace, lecture, pack):
+    """True when these notes were read from the text this lesson has now, however often it was moved, renamed or confirmed."""
+    from .lesson_registry import source_revision
+    if pack.get('lesson_sources_revision') == source_revision(workspace, lecture):
+        return True
+    pending, changed = prepare(workspace, [lecture], inspect=True, only_text=True)
+    return not pending and not changed
+
+
 def request(workspace, course, numbers, *, instructions=None, regenerate=False, resume=None, selection=None, contiguous=False, plan_only=False):
     """Everything a notes request settles before the agent: (lessons at which it stops, what it leaves out or writes again).
 
@@ -283,7 +312,8 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     if not resume and not regenerate and selection is None:
         stopped = {row['lecture_id'] for row in stops}
         done, again = notes_scope.scope(workspace, [lecture for lecture in lectures if lecture not in stopped], instructions, changed)
-        scope = {'done': done, 'again': again, 'changed': {**dict.fromkeys(stopped, []), **changed},
+        scope = {'done': done, 'again': again,
+                 'changed': {**dict.fromkeys(stopped, []), **changed},
                  'not_compared': [notes_scope.not_compared(lecture, unsure[lecture]) for lecture in done if lecture in unsure]}
         lectures = [lecture for lecture in lectures if lecture not in done]
     if not plan_only:
