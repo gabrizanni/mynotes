@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import re
 
+from .memory import STUDENTS_WORDS, students_words
 from .utils import atomic_json_write
 
 TEXT = {'type': 'string'}
@@ -28,7 +29,11 @@ FIELDS = {
 KINDS = {'overview': ('items',), 'heading': ('level', 'text'), 'paragraph': ('text', 'evidence_ids'), 'bullets': ('items', 'evidence_ids'),
          'table': ('label', 'rows', 'evidence_ids'), 'formula': ('label', 'expression', 'evidence_ids'), 'visual': ('visual_id', 'text'),
          'qa': ('question', 'answer', 'evidence_ids'), 'recap': ('text',)}
-LAYOUT = re.compile(r'(?:_pt|_cm|_font|_color|_spacing|_position)$|^page_')
+COURSE = {  # The kind of course the student chose: `mixed` says nothing.
+    'quantitative': 'This is a course of exercises: work out every calculation of the lecturer step by step, with its data and what the result means.',
+    'theoretical': 'This is a course of theory: give exact definitions, and for each argument what it claims, why, and where it stops holding.',
+    'cases': 'This is a course of cases: for each case give the facts and their numbers, the question, the options compared, the decision and what it teaches.',
+    'programming': 'This is a course of programming: copy code and commands exactly as the sources show them, and say what each part does and returns.'}
 WHOLE_EARLIER = 2  # So many earlier lessons are read in full, those before them in brief.
 ROW = re.compile(r'(?s).{1,2000}(?:\n|\Z)|.{1,2000}\s|.{1,2000}')  # At a line break, or else at a space.
 TURN = re.compile(r'(?m)^\[(\d{2,}):(\d{2}):\d{2}–\d{2,}:\d{2}:\d{2}\] ([^:\n]{1,60}?)( \[passaggio incerto\])?: ')  # asr.write_transcript_text
@@ -125,6 +130,12 @@ def explained_before(batch):
     return earlier
 
 
+def textless(pack):
+    """The pages that only their image can tell: an empty row alone let a writer skip eight photos of a printed case."""
+    images = {visual['evidence_id'] for visual in pack.get('visuals', []) if visual.get('image_path')}
+    return [item['id'] for item in pack['evidence'] if item['id'] in images and not str(item.get('content', item.get('text')) or '').strip()]
+
+
 def _passage(block):
     values = [block.get('text'), *(block.get('items') or []), block.get('label'), block.get('expression'),
               *(' | '.join(map(str, row)) for row in block.get('rows') or [])]
@@ -140,15 +151,12 @@ def _briefly(entry):
 def parts(request):
     """Trusted settings, source index and source rows, each stated once."""
     pack, batch = request.source_pack, request.batch_context
-    course = {key: request.course.get(key) for key in ('name', 'kind', 'languages', 'instructors', 'modules', 'assessment',
-                                                       'preparation', 'difficult_topics', 'style', 'preferences')}
     earlier = explained_before(batch)
     before = batch['earlier_lessons'] if 'earlier_lessons' in batch else batch.get('continuity') or []
     before = [_briefly(entry) for entry in before[:-WHOLE_EARLIER]] + before[-WHOLE_EARLIER:]
     settings = _filled({
-        'lessons': batch['lessons'], 'course': _filled(course),
-        'course_in_the_students_words': request.course.get('context'),
-        'style': _filled({key: value for key, value in request.style.items() if not LAYOUT.search(key)}),
+        'lessons': batch['lessons'], 'course': _filled({key: request.course.get(key) for key in ('name', 'instructors', 'modules')}),
+        **students_words(request.course, request.style),  # The style choices are rules of `instructions`.
         'speech_of_each_lesson': {lesson: ranges(i for i in identifiers if i.startswith('T'))
                                   for lesson, identifiers in batch['lesson_evidence'].items()} if len(batch['lessons']) > 1 else None,
         'slides_explained_in_earlier_lessons': {lesson: ranges(pages) for lesson, pages in earlier.items()},
@@ -165,6 +173,7 @@ def parts(request):
         'slide_images': ({f'{folder}/<id>{Path(next(iter(images.values()))).suffix}': ranges(images) for folder in folders}
                          if len(folders) == 1 and len({Path(path).suffix for path in images.values()}) == 1
                          and all(Path(path).stem == identifier for identifier, path in images.items()) else images),
+        'slides_without_text': ranges(textless(pack)),
         'preview_sheets': _by_folder(sheet['path'] for sheet in batch.get('preview_sheets', [])),
         'imported_note_markers': pack.get('directives'),
         'earlier_lessons_for_continuity_not_evidence': [
@@ -231,7 +240,7 @@ def staged_context(request, directory, *, write=True):
 def instructions(request):
     """The writing task, the same for every provider."""
     from .providers import _editorial_instructions
-    style, several = request.style, len(request.batch_context['lessons']) > 1
+    style, words, several = request.style, students_words(request.course, request.style), len(request.batch_context['lessons']) > 1
     figures = style.get('image_policy') != 'none' and style.get('image_limit') != 0
     lecture = style.get('slide_scope') == 'lecture'
     goal = {
@@ -255,6 +264,8 @@ def instructions(request):
         'The transcript is automatic and mishears words. Settle a doubtful term, number or claim with the slides and the context and write only the right form: the student does not need to know what the transcript wrote. '
         'Keep every rule and number that the context makes clear. Leave out only a detail that stays doubtful and that the topic does not need; when it matters, add a few words such as "(value unclear in the recording)" in the notes language. '
         'If two values the lecturer compares come out equal or contradict each other, say that the recording is unclear there instead of presenting them as a comparison. Never guess.',
+        *(['slides_without_text are pages whose words are only in their image, such as photos and scans. Open the image of each one before you write: what it shows counts like the text of any other slide. '
+           'The professor may explain one without naming it, and where the transcript is confused the page has the right words.'] if textless(request.source_pack) else []),
         *(['Speaker focus: the professor. Give priority to what the professor verifiably says; if the voices are not verified, say that the professor was not isolated.']
           if request.course.get('speaker_focus') == 'professor' else []),
         '',
@@ -280,15 +291,26 @@ def instructions(request):
            'A visual block next to the passage it clarifies has visual_id and, in text, a one-line caption that says what the figure shows. Nothing else is needed for the others.'] if figures else []),
         '',
         'HOW TO WRITE',
-        *filter(None, _editorial_instructions(style, str(request.course.get('languages', {}).get('notes', 'en')))),
-        *(['course_in_the_students_words says how the professor teaches, what counts and what is hard: let it decide what to explain most and in what order of importance. '
-           'Where it disagrees with course.style or course.preferences, those win. It is not a source of facts about the subject.'] if request.course.get('context') else []),
-        'The document title is added separately. Tables have rows of text with the same number of cells; never fill a cell you cannot read. Every formula is a formula block; variables and short expressions in the text go between $ signs, plain numbers do not. '
-        'Use real line breaks, no Markdown tables or code fences. A price such as $1 is ordinary text.',
+        *_editorial_instructions(style, str(request.course.get('languages', {}).get('notes', 'en'))),
+        *([COURSE[request.course['kind']]] if request.course.get('kind') in COURSE else []),
+        'The document title is added separately. Every formula is a formula block; variables and short expressions in the text go between $ signs, plain numbers and prices such as $1 do not. Use real line breaks, no Markdown tables or code fences.',
         'Check the arithmetic: totals, ratios, percentages, and the denominator of every rate you name (precision counts the predicted positives, the false-positive rate the actual negatives); the dimensions of a matrix product. If the source contradicts itself, say so instead of repeating it as correct.',
-        'Follow the lecture order. Explain definitions, assumptions, examples and calculations next to the concept they clarify, each once.',
+        *_of_the_student(words),
     ]
     return '\n'.join(rules)
+
+
+def _of_the_student(words):
+    """What to do with the words of the student, and which rule wins: said here and nowhere else."""
+    if not words:
+        return []
+    asked = [key for key in ('this_lesson', 'how_i_want_my_notes') if key in words]
+    told = [key for key in words if key not in asked]
+    return ['', 'WHAT THE STUDENT WROTE', 'It is in SETTINGS, under these names:', *(f'- {key}: {STUDENTS_WORDS[key]}' for key in words),
+            'When two requests disagree, the first of these wins: what is said above under SOURCES and WHAT TO RETURN; '
+            + '; '.join([*asked, 'the rules under HOW TO WRITE', *([', '.join(told)] if told else [])]) + '. '
+            'So the words of the student never add a fact, a name or a number that the sources do not have, and never hide a doubt.'
+            + (f" {' and '.join([', '.join(told[:-1]), told[-1]] if told[1:] else told)} decide{'' if told[1:] else 's'} what gets more room, examples and questions, never what is left out." if told else '')]
 
 
 def prompt(request, *, context_text=None):
