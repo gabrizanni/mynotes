@@ -72,9 +72,11 @@ def _matches_lesson(path: Path, lesson_number: int) -> bool:
     normalized = path.stem.replace("_", " ").replace("-", " ")
     if re.search(rf"(?:^|\b)(?:L|lecture|lesson|lezione)\s*0*{lesson_number}(?:\b|$)", normalized, re.IGNORECASE):
         return True
-    # A deck labelled L1-2 is evidence for both lessons; L10 is not L1.
-    for match in re.finditer(r"(?:^|\b)L\s*0*(\d+)\s*[-–]\s*(\d+)(?:\b|$)", path.stem, re.IGNORECASE):
-        if int(match.group(1)) <= lesson_number <= int(match.group(2)):
+    # A deck labelled L1-2, L5-6_Contracts or L13-L15 is evidence for all its lessons. L10 is not L1, L5-2026 is a year and "L5 - 12 October" a day.
+    for match in re.finditer(r"\b(?:L|lectures?|lessons?|lezion[ei])\s*0*(\d+)(\s*[-–]\s*)(L|lecture|lesson|lezione)?\s*0*(\d+)\b",
+                             path.stem.replace("_", " "), re.IGNORECASE):
+        first, dash, label, last = int(match[1]), match[2], match[3], int(match[4])
+        if first <= lesson_number <= last < first + (10 if label or len(dash) == 1 else 2):
             return True
     return any(
         re.fullmatch(rf"(?:L|lecture|lesson|lezione)[ _-]*0*{lesson_number}", part, re.IGNORECASE)

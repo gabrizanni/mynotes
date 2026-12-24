@@ -6,6 +6,7 @@ import time
 import wave
 from pathlib import Path
 
+import pytest
 from docx import Document
 from openpyxl import Workbook
 from pptx import Presentation
@@ -254,6 +255,17 @@ def test_imported_long_transcript_keeps_speakers_and_explicit_nested_sources(tmp
     assert next(row for row in pack["evidence"] if row["id"] == "T1001")["speaker_role"] == "Professor"
     assert {Path(row["path"]).name for row in pack["sources"]} == {material.name, notebook.name, transcript.name}
     assert pack["transcription"]["imported"] is True
+
+
+@pytest.mark.parametrize("name, lessons", [
+    ("L5-6_Contracts_Online.pdf", {5, 6}),  # An underscore after the number used to take the deck away from lesson 6.
+    ("L1-2_Basics.pdf", {1, 2}), ("L13-L15 Auctions.pdf", {13, 14, 15}), ("L14_L15 Risk.pdf", {14, 15}), ("Lecture 5-6.pdf", {5, 6}),
+    ("L10_a.pdf", {10}), ("L5-2026.pdf", {5}), ("L5 - 12 October.pdf", {5}), ("L5 - 6 Contracts.pdf", {5, 6}), ("Slides 5-6.pdf", set()),
+])
+def test_a_deck_of_several_lessons_is_found_by_each_of_them(tmp_path, name, lessons) -> None:
+    (tmp_path / name).write_bytes(b"%PDF-1.4")
+    course = {"folders": {"materials": str(tmp_path)}}
+    assert {number for number in range(1, 21) if discover_materials(course, number)[0]} == lessons
 
 
 def test_excel_formulas_keep_cell_and_cached_value_provenance(tmp_path) -> None:
