@@ -6,6 +6,7 @@ import signal
 import sqlite3
 import struct
 import subprocess
+import sys
 import time
 import uuid
 
@@ -314,32 +315,30 @@ def test_a_full_disk_is_not_a_damaged_file(coda, monkeypatch):
     assert told(error.value)[0] == 'DISK_FULL'
 
 
-SLOW = "import time; time.sleep(.3)"
-
-
-@pytest.mark.parametrize('hours,works', [(4, True), (1, False)])
-def test_the_time_for_a_long_lesson_on_a_slow_computer(tmp_path, monkeypatch, hours, works):
-    """Four hours of audio may take more than two: only a voice that takes three times the lesson is a voice that hangs."""
-    import sys
-
+@pytest.mark.parametrize('lesson_hours,engine_hours,clock,works', [(4, 3, 1, True), (1, .2, 100, True), (1, 99, 1, False)],
+                         ids=['slow computer', 'computer that slept', 'engine that hangs'])
+def test_the_time_an_engine_may_take(tmp_path, monkeypatch, lesson_hours, engine_hours, clock, works):
+    """Four hours of audio may take more than two, and on Windows the clock goes on while the computer sleeps."""
     def update(*_, **__): pass
-    update.state = {'audio_duration_seconds': hours * 3600}
+    update.state = {'audio_duration_seconds': lesson_hours * 3600}
     waits, wait = [], subprocess.Popen.wait
 
     def slowly(process, timeout=None):
-        if timeout is None or sum(waits) > 3 * 3600:
+        if timeout is None or sum(waits) >= engine_hours * 3600:
             return wait(process, timeout)
         waits.append(timeout)
         raise subprocess.TimeoutExpired([], timeout)
     monkeypatch.setattr(subprocess.Popen, 'wait', slowly)
+    monkeypatch.setattr(asr.time, 'monotonic', lambda: sum(waits) * clock)
     token = asr._execution.set((tmp_path, update))
     try:
+        command = [sys.executable, '-c', f'import time; time.sleep({.2 if works else 60})', '--output-json-full']
         if works:
-            assert asr._run([sys.executable, '-c', SLOW, '--output-json-full']).returncode == 0
+            assert asr._run(command).returncode == 0
         else:
             with pytest.raises(asr.ASRError, match='TIMEOUT') as error:
-                asr._run([sys.executable, '-c', SLOW, '--output-json-full'])
-            assert explain(error.value)[0] == 'ENGINE_TIMEOUT'
+                asr._run(command)
+            assert explain(error.value)[0] == 'ENGINE_TIMEOUT' and 2 * 3600 <= sum(waits) < 4 * 3600
     finally:
         asr._execution.reset(token)
 
