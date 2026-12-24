@@ -579,7 +579,7 @@ of the calendar is never in it.
 
 | `suggestedAction` | `code` |
 | --- | --- |
-| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT` |
+| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT`, `APP_ONLY` |
 | `use_ical` | `GOOGLE_MULTIPLE_CALENDARS`, `GOOGLE_LINK_UNSUPPORTED`, `WEBPAGE_NOT_CALENDAR`, `ACCESS_DENIED`, `INVALID_CALENDAR` |
 | `use_private_ical` | `GOOGLE_FEED_UNAVAILABLE` |
 | `retry` | `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` (`retryable: true`) |
