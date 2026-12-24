@@ -218,6 +218,10 @@ export function createNotesMock(ctx: NotesMockContext) {
     return { lecture_id: lectureId, code: "NOT_READ_YET", reason: `Le fonti della lezione ${number} saranno lette quando scrivi gli appunti.` };
   };
 
+  /** The files a run would find are named before the lesson has a transcript too. */
+  const materialsOf = (pack: Json | undefined): JsonObject =>
+    isObject(pack) && isObject(pack.sources) ? { materials: Object.keys(pack.sources).filter((path) => !path.endsWith("transcript.json")) } : {};
+
   const plan = (params: unknown): Json => {
     const request = asParams(params);
     const course = str(request.course) ?? "";
@@ -242,10 +246,14 @@ export function createNotesMock(ctx: NotesMockContext) {
       requested_model: effective.notes ?? null,
     };
     // One lesson whose files are not gathered yet holds back what the engine says of the others.
-    const pending = left.filter((lectureId) => !gathered[lectureId]);
+    const untranscribed = (lectureId: string): boolean => {
+      const lesson = rowOf(lectureId);
+      return lesson !== undefined && !isTranscribed(lesson, recordingsOf(lesson, library));
+    };
+    const pending = left.filter((lectureId) => !gathered[lectureId] || untranscribed(lectureId));
     if (pending.length === 0) return { exitCode: 0, data: { ...common, sources: Object.fromEntries(left.flatMap((lectureId) => (gathered[lectureId] ? [[lectureId, gathered[lectureId]]] : []))) } };
     delete common.sources;
-    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => blockOf(lectureId, rowOf(lectureId), library)) } };
+    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => ({ ...blockOf(lectureId, rowOf(lectureId), library), ...materialsOf(gathered[lectureId]) })) } };
   };
 
   // The server reads the file it has on record for the lesson; the fixture's file stands in for it.

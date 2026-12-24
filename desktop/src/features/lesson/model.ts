@@ -78,7 +78,7 @@ export interface LessonDetail {
   notesBlock: NotesBlock | null;
   /** The queue job for this lesson's audio, if any. */
   transcription: QueueJob | null;
-  /** A `transcription.run` job this app started and that still runs. */
+  /** The job that is hearing it now: one that only transcribes, or one that writes the notes after. */
   transcriptionJob: Job | null;
   /** The attempt at recording it that failed, while it has no audio. */
   failed: CaptureSession | null;
@@ -156,8 +156,8 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const finishedAt = backendDate(latest?.finishedAt);
   const setBack = latest !== null && wasSetBack(latest, lesson, input.now);
   const undone = latest && (setBack || wasTakenOut(latest, lesson, input.now)) ? latest : null;
-  // The transcript a run was missing has come since, or the one to use was chosen: its answer is old.
-  const answered = (outcome?.kind === "needsTranscript" && isTranscribed(lesson, recordingsOf(lesson, input.library))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
+  // The transcript a run was missing has come since, or the one to use was chosen: its answer is old. A student who stopped the transcription knows.
+  const answered = (outcome?.kind === "needsTranscript" && (latest?.state === "cancelled" || isTranscribed(lesson, recordingsOf(lesson, input.library)))) || (outcome?.kind === "twoTexts" && !lesson.revision_required);
   const newerWord = outcome !== null && published?.updatedAt && finishedAt !== null && published.updatedAt > finishedAt;
   const job = undone || answered || newerWord || (latest && doneInRun(latest, lesson)) ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
@@ -311,7 +311,7 @@ export function lessonToOpen(error: unknown, library: Library | null, lectureIds
 
 /** The lectures whose audio is being transcribed now, by a job of this app or by the queue. */
 export function transcribingLectures(jobs: readonly Job[], queue: QueueStatus | null, library: Library | null): string[] {
-  const running = jobs.filter((job) => job.kind === "transcription" && job.state === "running").flatMap((job) => job.lectureIds ?? []);
+  const running = jobs.filter((job) => job.state === "running" && (job.kind === "transcription" || (job.kind === "lesson" && job.stage === "TRANSCRIBING"))).flatMap((job) => job.lectureIds ?? []);
   const recordings = new Set((queue?.jobs ?? []).filter((job) => TRANSCRIPTION_ACTIVE.has(job.status)).map((job) => job.recording_id));
   const queued = (library?.lessons ?? []).filter((lesson) => !lesson.hidden && lesson.recording_ids.some((id) => recordings.has(id))).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []);
   return [...new Set([...running, ...queued])];
@@ -364,7 +364,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const gone = lesson.audio_missing ? lesson.recording_ids.find((recordingId) => !recordings.some((recording) => recording.id === recordingId)) : recordings.length > 0 && !hasAudio ? recordings[0]?.id : undefined;
   const lostAudio = !hasAudio && !recordings.some(isInCloud) && gone ? gone : null;
   // Newest first; a lesson without a number is transcribed by its recording.
-  const lastTranscription = input.jobs.find((job) => job.kind === "transcription" && ((job.lectureIds ?? []).includes(id) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
+  const lastTranscription = input.jobs.find((job) => (job.kind === "transcription" || job.kind === "lesson") && ((job.lectureIds ?? []).includes(id) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
   const transcriptionJob = lastTranscription?.state === "running" ? lastTranscription : null;
   // Refused before it touched the audio: the recording has nothing to say about it.
   const refused = lastTranscription?.state === "failed" ? (lastTranscription.refusal ?? null) : null;
@@ -372,6 +372,8 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   let state: LessonState;
   if (lesson.hidden) state = "removed";
   else if (transcribed) state = "ready";
+  // Its audio may still be only where the student took it from.
+  else if (transcriptionJob?.kind === "lesson") state = "transcribing";
   else if (hasOnlyNotes(notes, lesson, recordings)) state = "onlyNotes";
   else if (!hasAudio) state = recordings.some(isInCloud) ? "inCloud" : lostAudio ? "lostAudio" : "noAudio";
   else if (transcriptionJob || (transcription && TRANSCRIPTION_ACTIVE.has(transcription.status))) state = "transcribing";
@@ -408,19 +410,26 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     transcription,
     transcriptionJob,
     state,
-    chips: transcriptionJob ? { ...chips, transcript: { kind: "transcription", status: "RUNNING" } } : chips,
+    chips: {
+      ...chips,
+      ...(transcriptionJob && !transcribed ? { transcript: { kind: "transcription" as const, status: "RUNNING" } } : {}),
+      // The transcript's own chip says that it is being heard.
+      ...(chips.notes.kind === "transcription" ? { notes: { kind: "notes" as const, status: notes.inWord ? "COMPLETED" : "NONE" } } : {}),
+    },
     notes,
   };
 }
 
 /** The highest lesson number the engine writes notes for. */
 const LAST_NUMBER = 99;
+/** Nothing was wrong with the audio or with this computer: the same attempt can go well. */
+const JUST_STOPPED = new Set(["INTERRUPTED", "JOB_INTERRUPTED", "ENGINE_TIMEOUT"]);
 
-/** `lesson.process` can take this lesson from its audio to the course Word: what it lacks is only the transcript. */
+/** `lesson.process` can take this lesson from its audio to the course Word: all it lacks is a transcript that nothing prevents. */
 export function canProcess(lesson: LessonDetail): boolean {
-  if (lesson.state !== "notTranscribed" && lesson.state !== "transcriptProblem") return false;
-  if (!lesson.lectureId || (lesson.number ?? 0) > LAST_NUMBER || lesson.sharedNumber || lesson.notesBlock || lesson.setAside || lesson.leftOut) return false;
-  // Its notes are in the Word: with them the engine has nothing to hear the audio for.
+  const open = lesson.state === "notTranscribed" ? lesson.trouble === null : lesson.state === "transcriptProblem" && JUST_STOPPED.has(lesson.trouble?.code ?? lesson.transcription?.status ?? "");
+  if (!open || !lesson.lectureId || (lesson.number ?? 0) > LAST_NUMBER || lesson.sharedNumber || lesson.notesBlock || lesson.setAside || lesson.leftOut) return false;
+  // With its notes in the Word the engine has nothing to hear the audio for.
   return !lesson.notes.inWord && lesson.notes.undone === null;
 }
 

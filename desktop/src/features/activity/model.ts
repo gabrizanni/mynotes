@@ -7,7 +7,7 @@
 import type { ChipKind } from "../../components/StatusChip";
 import type { Job, Library, LibraryRecording, QueueJob, QueueJobAction, QueueStatus } from "../../rpc";
 import { audioTrouble, parseLectureId, type AudioTrouble } from "../../rpc/lessons";
-import { isoTime } from "../../rpc/jobs";
+import { heardSince } from "../../rpc/jobs";
 import { notesChipOf } from "../lesson/model";
 import { lessonsOf } from "../lesson/generate/model";
 
@@ -164,16 +164,14 @@ export function deriveActivity({ queue, library, jobs, courses }: ActivityInput)
   for (const job of queue?.jobs ?? []) {
     const recording = recordings.get(job.recording_id);
     const pending = job.archive_status === "PENDING";
-    const elapsedSeconds = job.elapsed_seconds ?? null;
     const row: QueueRow = {
       id: `job:${job.id}`,
       jobId: job.id,
       recordingId: job.recording_id,
       lesson: lessonForRecording(recording, job),
       chip: { kind: "transcription", status: job.status },
-      elapsedSeconds,
-      // Before the worker reports its own start, the RUNNING transition is the queue timestamp.
-      startedAt: isoTime(job.started_at) ?? (job.status === "RUNNING" && elapsedSeconds === null ? isoTime(job.updated) : null),
+      elapsedSeconds: job.elapsed_seconds ?? null,
+      startedAt: heardSince(job),
       queuePosition: job.queue_position ?? null,
       reason: pending && !ACTIVE.has(job.status) ? "archive" : (PROBLEMS[job.status] ?? null),
       trouble: PROBLEMS[job.status] ? audioTrouble(recording, job) : null,

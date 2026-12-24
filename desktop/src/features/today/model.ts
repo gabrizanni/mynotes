@@ -358,7 +358,7 @@ export function deriveToday(input: TodayInput): TodayModel {
       if (age < 0 || age >= GENERATE_WINDOW_MS) return [];
       if (isTranscribed(lesson, recordingsOf(lesson, library))) return [{ id, when, title: lesson.title, kind: "generate" }];
       const detail = deriveLesson(id, input);
-      return detail?.state === "notTranscribed" && detail.trouble === null && canProcess(detail) ? [{ id, when, title: lesson.title, kind: "process" }] : [];
+      return detail?.state === "notTranscribed" && canProcess(detail) ? [{ id, when, title: lesson.title, kind: "process" }] : [];
     })
     .sort((a, b) => newestFirst(a.when, b.when))[0];
 

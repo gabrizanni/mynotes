@@ -42,11 +42,13 @@ export interface SetupViewProps {
   notes: readonly SetupNote[];
   /** Lessons asked for that cannot be written yet, while the others can. */
   notReady: readonly SourceBlock[];
+  /** The transcript comes from the audio, in the same job: it is not missing. */
+  fromAudio?: boolean;
   onFix: (block: SourceBlock) => void;
   fixOf: (block: SourceBlock) => "transcribe" | "transcribing" | "add" | "choose";
 }
 
-export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode, course, notes, notReady, onFix, fixOf }: SetupViewProps) {
+export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode, course, notes, notReady, fromAudio = false, onFix, fixOf }: SetupViewProps) {
   const { t } = useI18n();
   const g = t.lesson.generate;
   const o = t.lesson.outcome;
@@ -122,7 +124,7 @@ export function SetupView({ rows, planStatus, planError, onReloadPlan, options, 
               <div key={row.lectureId} className={styles.sourceBlock}>
                 {many && lesson && <p className={styles.sourceLesson}>{lesson}</p>}
                 <ul role="list" className={styles.sources}>
-                  <SourceItem ok={row.transcript} label={g.transcript} value={row.transcript ? null : g.missingTranscript} />
+                  <SourceItem ok={row.transcript} label={g.transcript} value={row.transcript ? null : fromAudio ? g.transcriptFromAudio : g.missingTranscript} optional={fromAudio} />
                   <SourceItem
                     ok={row.files !== null && row.files.length > 0}
                     label={g.files}

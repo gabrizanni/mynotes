@@ -1,14 +1,15 @@
 import { FilePen, FileText, FileSearch, Presentation } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
-import { Button, Card, Icon, StatusChip } from "../../components";
+import { Button, Card, Icon } from "../../components";
 import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { RestoreWordButton } from "../courses/RestoreWord";
-import { flowView, jobLessonNumbers, lessonsOf, stageTimeline } from "./generate/model";
+import { flowView, jobLessonNumbers, lessonsOf, runAnswer, warningsOf } from "./generate/model";
 import { halvesWords, outcomeWords } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
+import { LiveJob } from "../live";
 import type { LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
 
@@ -40,6 +41,7 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
   const recordingId = useId();
   const { notes } = lesson;
   const view = flowView(notes.job);
+  const heard = lesson.state === "transcribing"; // The page says it, where the transcript will be.
   // The engine refuses to write while the lesson's files wait for a confirmation (ReviewSources).
   const blocked = lesson.notesBlock !== null;
   const transcriptReady = lesson.state === "ready" && !blocked;
@@ -54,17 +56,27 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     </Button>
   );
 
+  // Where the notes are is what the page is for, once they are there; unless they are old.
+  const openWord = (
+    <Button variant={notes.outdated && transcriptReady ? "soft" : "primary"} fullWidth icon={FileText} onClick={onOpenWord}>
+      {r.openInWord}
+    </Button>
+  );
+
   // In the Word, but of before the files changed; or nobody knows yet.
   const stale = notes.outdated ? (lang === "it" && notes.outdated.words) || r.outdated(notes.outdated.files.join(", ")) : notes.toCheck && transcriptReady ? r.toCheck : null;
 
-  let notesBody: string;
+  /** What happened, and when: older engines and Words made elsewhere do not say when. */
+  const added = notes.updatedAt ? r.added(format.relative(notes.updatedAt, now)) : r.notesReady;
+
+  let notesBody: ReactNode;
   let action: ReactNode = null;
   if (view.view === "running") {
-    const timeline = stageTimeline(view.job, history, now);
-    const label = t.lesson.generate.stages[timeline.current as keyof typeof t.lesson.generate.stages] ?? t.lesson.generate.stages.CHECKING;
-    const { chain } = view.job;
+    const { chain, kind, stage, startedAt } = view.job;
     // Its turn comes after another lesson of the same request.
-    notesBody = chain && chain.lectureId !== lesson.lectureId ? r.waitsFor(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [chain.lectureId] }))) : r.running(label, format.clock(timeline.totalSeconds));
+    if (chain && chain.lectureId !== lesson.lectureId) notesBody = r.waitsFor(t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: [chain.lectureId] })));
+    else if (heard) notesBody = r.notesFollow;
+    else notesBody = <LiveJob stage={stage ?? null} assistant={assistant} startedAt={history.at(-1)?.startedAt ?? startedAt} showSteps={kind === "lesson"} />;
     action = (
       <Button variant="soft" fullWidth onClick={() => onShowJob(view.job)}>
         {r.showProgress}
@@ -72,32 +84,30 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     );
   } else if (view.view === "outcome" && !notes.kept) {
     const { kind } = view.outcome;
+    const points = kind === "warnings" ? warningsOf(runAnswer(view.job)).length : 0;
     const details = (
       <Button variant="ghost" fullWidth onClick={() => onShowJob(view.job)}>
-        {r.seeDetails}
+        {kind === "warnings" ? r.seePoints : r.seeDetails}
       </Button>
     );
     if (kind === "completed" || kind === "warnings" || kind === "unchanged" || kind === "incomplete" || kind === "partWritten") {
-      notesBody = lost ?? (notes.half ? halvesWords(t, lang, [notes.half], 1).headline : (stale ?? r.notesReady));
+      notesBody = lost ?? (notes.half ? halvesWords(t, lang, [notes.half], 1).headline : (stale ?? (points > 0 ? `${added} ${r.toLookAt(points)}` : added)));
       action = (
         <>
-          {!notes.word.missing && (
-            <Button variant="soft" fullWidth onClick={onOpenWord}>
-              {r.openInWord}
-            </Button>
-          )}
+          {!notes.word.missing && openWord}
           {details}
           {writeAgain}
         </>
       );
     } else if (blocked && kind !== "awaitingApproval") {
       notesBody = r.confirmFirst;
+    } else if (kind === "needsTranscript") {
+      notesBody = r.afterTranscript; // The page itself says why there is none, and what to do.
     } else {
       const numbers = jobLessonNumbers({ lectureIds: lessonsOf(view.job) });
       const words = outcomeWords(t, lang, view.outcome, { assistant, lessons: t.lesson.lessonsLabel(numbers), count: numbers.length });
       notesBody = kind === "partial" && words.detail ? words.detail : words.headline;
-      // Without a transcript the page itself has what to do: transcribing, or adding a file.
-      action = kind === "needsTranscript" ? null : (
+      action = (
         <Button variant={blocked ? "soft" : "primary"} fullWidth icon={kind === "awaitingApproval" ? FileSearch : undefined} onClick={() => onShowJob(view.job)}>
           {kind === "awaitingApproval" ? r.reviewNotes : r.seeDetails}
         </Button>
@@ -124,12 +134,10 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     notesBody = lost ?? t.courses.notes.wordMissing;
   } else if (notes.inWord) {
     const attempt = notes.kept ? notes.job : null;
-    notesBody = attempt ? `${stale ?? r.notesReady} ${r.lastTry}` : (stale ?? r.notesReady);
+    notesBody = attempt ? `${stale ?? added} ${r.lastTry}` : (stale ?? added);
     action = (
       <>
-        <Button variant={onlyNotes ? "primary" : "soft"} fullWidth onClick={onOpenWord}>
-          {r.openInWord}
-        </Button>
+        {openWord}
         {attempt && (
           <Button variant="ghost" fullWidth onClick={() => onShowJob(attempt)}>
             {r.seeDetails}
@@ -154,12 +162,9 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
   return (
     <aside className={styles.rail} aria-label={t.lesson.title}>
       <Card as="section" aria-labelledby={notesId} className={styles.railCard}>
-        <div className={styles.railHead}>
-          <h2 id={notesId} className={styles.cardTitle}>
-            {r.notesTitle}
-          </h2>
-          <StatusChip kind="notes" status={lesson.chips.notes.status} />
-        </div>
+        <h2 id={notesId} className={styles.cardTitle}>
+          {r.notesTitle}
+        </h2>
         <p className={styles.railBody}>{notesBody}</p>
         {action && <div className={styles.railActions}>{action}</div>}
         <RestoreWordButton code={lesson.courseCode} show={lesson.notes.inWord && notes.word.restorable} variant="primary" fullWidth />
