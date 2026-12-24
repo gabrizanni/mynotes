@@ -94,7 +94,7 @@ export const activity = {
   historyRemoved: "Removed from the queue. The audio is kept.",
   actions: {
     remove: "Remove",
-    cancel: "Interrupt",
+    cancel: "Stop",
     retry: "Retry",
     restart: "Retry from scratch",
     recover: "Recover",

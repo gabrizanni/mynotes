@@ -86,7 +86,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   useEffect(() => {
     const element = [...document.querySelectorAll<HTMLElement>("[data-event]")].find((block) => block.dataset.event === askedId);
     if (!askedId || !element) return undefined;
-    element.scrollIntoView({ block: "center" });
+    element.scrollIntoView({ block: "nearest" });
     // Scrolling closes the panel: it opens once this one is over.
     const frame = requestAnimationFrame(() => latest.current && setOpen({ lesson: latest.current, anchor: element }));
     return () => cancelAnimationFrame(frame);
