@@ -597,6 +597,7 @@ class Worker:
             self.retry_at.clear()
         valid = self._reload()
         self.finish_exports()
+        self._follow_timetable()
         if self.current is not None:
             if self.recorder is not None and self.recorder.completed:
                 lost = self.current["event"]
@@ -667,6 +668,23 @@ class Worker:
         except (OSError, ValueError) as error:
             self.announce("Le impostazioni della registrazione non si leggono", said(error))
             return False
+
+    def _follow_timetable(self) -> None:
+        """A lesson that now ends later in the calendar is recorded to its new end. An earlier end cuts nothing short."""
+        if self.current is None or self.current["isTest"]:
+            return
+        event = self.current["event"]
+        item = next((item for item in self._events() if item["id"] == event["id"] and item["id"] not in self.blocked), None)
+        if (item is None or item["eligibility"] != "SCHEDULED" or timestamp(item["startsAt"]) != timestamp(event["startsAt"])
+                or output_stem(item).casefold() != output_stem(event).casefold()
+                or timestamp(item["stopAt"]) <= timestamp(event["stopAt"])):
+            return
+        ends = max(item["endsAt"], event["endsAt"], key=timestamp)
+        self.current = {**self.current, "event": {**event, "endsAt": ends, "stopAt": item["stopAt"]}}
+        try:
+            self._save(self.current)
+        except OSError as error:
+            self.announce("Lo stato della registrazione non si salva", said(error))
 
     def _events(self, schedule: dict | None = None) -> list[Lesson]:
         events = []

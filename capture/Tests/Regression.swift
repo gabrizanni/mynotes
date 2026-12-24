@@ -293,6 +293,44 @@ struct Regression {
         lostEngine.shutdown()
         }
 
+        // The lecture goes on and the calendar says so: it is recorded to its new end. An earlier end cuts nothing short,
+        // and a lesson that would run over another one keeps the end it had.
+        for change in ["longer", "shorter", "moved", "over another"] {
+        let longRoot = root.appendingPathComponent("rescheduled \(change)")
+        var longConfig = config
+        longConfig.outputDirectory = longRoot.appendingPathComponent("recordings").path
+        longConfig.stageDirectory = longRoot.appendingPathComponent("staging").path
+        try CaptureJSON.save(longConfig, to: longRoot.appendingPathComponent("config/capture.json"))
+        let begun = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))  // The timetable keeps whole seconds.
+        var lecture = event
+        lecture.startsAt = begun; lecture.recordAt = begun
+        lecture.endsAt = begun.addingTimeInterval(3600); lecture.stopAt = begun.addingTimeInterval(3720)
+        let timetable = longRoot.appendingPathComponent("state/capture/schedule.json")
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: [lecture]), to: timetable)
+        ToneRecorder.made = []
+        let longEngine = try CaptureEngine(workspace: longRoot, authorization: { true },
+                                           makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
+        longEngine.evaluate(now: Date())
+        precondition(longEngine.isRecording)
+        var next = lecture
+        let shift: TimeInterval = change == "shorter" ? -1800 : change == "moved" ? 10_800 : 1800
+        next.endsAt += shift; next.stopAt += shift
+        if change == "moved" { next.startsAt += shift; next.recordAt += shift }
+        var other = lecture
+        other.id = "after"; other.lessonNumber = (lecture.lessonNumber ?? 1) + 1; other.title = "After"
+        other.startsAt = lecture.endsAt.addingTimeInterval(600); other.recordAt = other.startsAt
+        other.endsAt = other.startsAt.addingTimeInterval(3600); other.stopAt = other.endsAt
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 2, events: change == "over another" ? [next, other] : [next]), to: timetable)
+        longEngine.evaluate(now: begun.addingTimeInterval(60))
+        let end = change == "longer" ? next.stopAt : lecture.stopAt
+        precondition(longEngine.sessions[0].event.stopAt == end, "The end to record to: \(change)")
+        longEngine.evaluate(now: end.addingTimeInterval(-1))
+        precondition(longEngine.isRecording, "Still recording one second before the end: \(change)")
+        longEngine.evaluate(now: end)
+        precondition(!longEngine.isRecording && longEngine.sessions[0].reason == "Scheduled end", "Stopped at the end: \(change)")
+        longEngine.shutdown()
+        }
+
         // The student stops: nothing starts again by itself, whatever happens to the file or to the recorder.
         for scenario in ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts", "between two attempts it is closed"] {
         let between = scenario.hasPrefix("between"), byHand = scenario.hasSuffix("by hand")

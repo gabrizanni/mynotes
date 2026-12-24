@@ -163,6 +163,23 @@ using (var lab = new Lab())
     Check(lab.Session.Status == "PARTIAL" && lab.Audio == "before the crash|after|", "A restart costs a gap.");
 }
 
+// The lecture goes on and the calendar says so: it is recorded to its new end. An earlier end cuts nothing short,
+// and a lesson that would run over another one keeps the end it had.
+foreach (var (change, minutes) in new[] { ("longer", 92), ("shorter", 62), ("moved", 62), ("over another", 62) })
+{
+    using var lab = new Lab();
+    await lab.Tick();
+    lab.Reschedule(change);
+    await lab.Tick(60);
+    await lab.Tick(minutes * 60 - 61);
+    Check(MicrophoneRecording.Live is not null, "Still recording one second before the end: " + change);
+    MicrophoneRecording.Live!.Write("to the end");
+    await lab.Tick(1);
+    Check(MicrophoneRecording.Live is null, "Stopped at the end: " + change);
+    await lab.Settle();
+    Check(lab.Audio == "to the end|" && !lab.Session.Partial, "The whole lesson is there: " + change);
+}
+
 // A repeated weekly title takes the unique file name chosen by the engine.
 using (var lab = new Lab(uniqueName: true))
 {
@@ -362,6 +379,24 @@ internal sealed class Lab : IDisposable
     {
         now = lesson.StopAt;
         await Settle();
+    }
+
+    internal void Reschedule(string change)
+    {
+        var next = change switch
+        {
+            "shorter" => lesson with { EndsAt = lesson.EndsAt.AddMinutes(-30), StopAt = lesson.StopAt.AddMinutes(-30) },
+            "moved" => lesson with { StartsAt = lesson.StartsAt.AddHours(3), RecordAt = lesson.RecordAt.AddHours(3), EndsAt = lesson.EndsAt.AddHours(3), StopAt = lesson.StopAt.AddHours(3) },
+            _ => lesson with { EndsAt = lesson.EndsAt.AddMinutes(30), StopAt = lesson.StopAt.AddMinutes(30) }
+        };
+        var after = lesson with
+        {
+            Id = "after", Title = "CHIMICA 1", RecordingID = "fedcba9876543210fedcba9876543210",
+            StartsAt = lesson.EndsAt.AddMinutes(10), RecordAt = lesson.EndsAt.AddMinutes(10),
+            EndsAt = lesson.EndsAt.AddMinutes(70), StopAt = lesson.EndsAt.AddMinutes(70)
+        };
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"),
+            new Schedule(1, 2, change == "over another" ? [next, after] : [next]));
     }
 
     internal void Request(string action)

@@ -161,6 +161,7 @@ internal sealed class Worker : IDisposable
             return true;
         var valid = Reload();
         await FinishExports();
+        FollowTimetable();
         if (current is not null)
         {
             if (recorder?.Completed.IsCompleted == true)
@@ -220,6 +221,28 @@ internal sealed class Worker : IDisposable
         {
             Announce("Capture configuration unavailable", error.Message);
             return false;
+        }
+    }
+
+    /// <summary>A lesson that now ends later in the calendar is recorded to its new end. An earlier end cuts nothing short.</summary>
+    private void FollowTimetable()
+    {
+        if (current is not { IsTest: false } session)
+            return;
+        var recorded = session.Event;
+        var item = schedule.Events.FirstOrDefault(item => item.Id == recorded.Id && item.Eligibility == "SCHEDULED" && !blocked.ContainsKey(item.Id));
+        if (item is null || item.StartsAt != recorded.StartsAt || item.StopAt <= recorded.StopAt
+            || !item.OutputStem.Equals(recorded.OutputStem, StringComparison.OrdinalIgnoreCase))
+            return;
+        var ends = item.EndsAt > recorded.EndsAt ? item.EndsAt : recorded.EndsAt;
+        current = session with { Event = recorded with { EndsAt = ends, StopAt = item.StopAt } };
+        try
+        {
+            Save(current);
+        }
+        catch (Exception error) when (ResourceError(error))
+        {
+            Announce("Recording state could not be saved", error.Message);
         }
     }
 

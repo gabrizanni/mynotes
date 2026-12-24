@@ -363,6 +363,38 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
     worker.shutdown()
 
 
+@pytest.mark.parametrize("change, minutes", [("longer", 92), ("shorter", 62), ("moved", 62), ("over another", 62)])
+def test_a_lecture_that_goes_on_is_recorded_to_its_new_end(store, change, minutes):
+    clock = Clock()
+    begun = clock()
+
+    def reschedule(start, length, *others):
+        events = [capture.normalize_event({"id": f"calendar:{title}", "recordingID": digit * 32, "title": title, "startsAt": start_at,
+                                           "endsAt": start_at + timedelta(minutes=lasts)}, set(), "calendar")
+                  for title, digit, start_at, lasts in (("Ripasso", "a", start, length), *others)]
+        store.save_schedule(events, store.config())
+
+    reschedule(begun, 60)
+    worker = make_worker(store, clock)
+    worker.tick()
+    worker.tick()
+    assert worker.current is not None
+    if change == "over another":  # Two lessons at the same time: this one keeps the end it had.
+        reschedule(begun, 90, ("Chimica", "b", begun + timedelta(minutes=70), 60))
+    else:
+        reschedule(begun + timedelta(hours=3 * (change == "moved")), {"longer": 90, "shorter": 30}.get(change, 60))
+    clock.now = begun + timedelta(minutes=minutes, seconds=-1)
+    worker.tick()
+    assert worker.current is not None, "one second before the end it still records"
+    time.sleep(0.3)
+    clock.now = begun + timedelta(minutes=minutes)
+    settle(worker)
+    assert worker.current is None or worker.current["event"]["title"] == "Chimica"
+    first = next(item for item in worker.sessions.values() if item["event"]["title"] == "Ripasso" and item["segments"])
+    assert first["status"] == "COMPLETED" and not first["partial"]
+    worker.shutdown()
+
+
 @pytest.mark.parametrize("case", ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"])
 def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
     clock = Clock()

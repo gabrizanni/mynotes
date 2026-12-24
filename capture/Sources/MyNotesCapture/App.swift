@@ -151,7 +151,7 @@ final class CaptureEngine: NSObject {
         for event in checked.events where event.eligibility == "NEEDS_REVIEW" && scheduledIDs.contains(event.id) {
             blockedEvents[event.id] = event.reason
         }
-        // The current session retains its own immutable event snapshot.
+        // The current session keeps its own copy of the event: see followTimetable.
         lectures = checked.events
     }
 
@@ -164,6 +164,7 @@ final class CaptureEngine: NSObject {
             permissionBlocked.removeAll()
         }
         handleRequests(now: now)
+        followTimetable()
         if let session = current {
             if !isRecording { failRecording(CaptureFailure.message("Microphone recorder stopped")) }
             else if now >= session.event.stopAt { finish(interrupted: false, reason: "Scheduled end") }
@@ -224,6 +225,20 @@ final class CaptureEngine: NSObject {
         nextTimer.schedule(wallDeadline: .now() + delay, leeway: .milliseconds(100))
         nextTimer.setEventHandler { [weak self] in Task { @MainActor in self?.evaluate(now: Date()) } }
         nextTimer.resume(); timer = nextTimer
+    }
+
+    /// A lesson that now ends later in the calendar is recorded to its new end. An earlier end cuts nothing short.
+    private func followTimetable() {
+        guard var session = current, !session.isTest,
+              let event = lectures.first(where: { $0.id == session.event.id }), event.eligibility == "SCHEDULED",
+              event.startsAt == session.event.startsAt, event.filename == session.event.filename,
+              event.stopAt > session.event.stopAt else { return }
+        session.event.endsAt = max(event.endsAt, session.event.endsAt)
+        session.event.stopAt = event.stopAt
+        current = session
+        do { try saveSession(session) }
+        catch { announce("State write failed", error.localizedDescription, notice: true) }
+        announce("Recording \(event.lectureID)", "Stops at \(display(event.stopAt, timezone: event.timezone))")
     }
 
     /// The lessons to record now, also one that waits before its next attempt.
