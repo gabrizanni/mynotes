@@ -47,7 +47,8 @@ def test_the_app_and_the_engine_are_one_version_with_one_name() -> None:
     app = ROOT / "desktop"
     config = json.loads((app / "src-tauri/tauri.conf.json").read_text())
     assert config["productName"] == "MyNotes"
-    assert config["identifier"] == "io.github.gabrizanni.mynotes.desktop"  # Settings and permissions belong to it.
+    from mynotes.onboarding import APP_IDENTIFIER
+    assert config["identifier"] == APP_IDENTIFIER == "io.github.gabrizanni.mynotes.desktop"  # Settings and permissions belong to it.
     assert config["version"] == "../package.json"
     lock = json.loads((app / "package-lock.json").read_text())
     crates = tomllib.loads((app / "src-tauri/Cargo.lock").read_text())["package"]

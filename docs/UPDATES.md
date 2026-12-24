@@ -113,7 +113,9 @@ Recorder
 Apps
 - One app, **MyNotes** (`desktop/`), does everything with buttons and without a Terminal:
   courses, calendar, recordings, transcripts beside the audio, notes, and the history of the
-  course Word. English and Italian. It takes the place of the Mac app of 0.4.
+  course Word. English and Italian. It takes the place of the Mac app of 0.4,
+  also in **Applications**: the name is the same. If the old one is in another folder, MyNotes says
+  so and shows it: only you move it to the Trash.
 - The DMG carries the whole engine. On the first start the app installs what is missing; over a
   0.4 it names the two versions and updates with one button. Courses, recordings, Word files and
   the chosen agent stay as they are, and a recording is never stopped.

@@ -198,7 +198,7 @@ pub fn set_bundled_engine(version: String) {
 }
 
 /// `1.2.3` as numbers; a suffix (`rc1`, `+local`) is ignored.
-fn numbers(version: &str) -> Vec<u64> {
+pub(crate) fn numbers(version: &str) -> Vec<u64> {
     version
         .split('.')
         .map(|part| part.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0))

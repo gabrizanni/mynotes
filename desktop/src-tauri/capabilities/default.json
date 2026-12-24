@@ -19,6 +19,8 @@
     "allow-open-external",
     "allow-open-system-settings",
     "allow-ui-language",
+    "allow-old-apps",
+    "allow-reveal-old-apps",
     "log:allow-log"
   ]
 }

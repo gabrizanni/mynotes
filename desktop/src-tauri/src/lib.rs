@@ -10,6 +10,7 @@
 //! - `paths`: open/reveal/play validation: local-only prefixes, allowed roots, file types (tested);
 //! - `external`: install-guide links (https allowlist) and system settings panes (tested);
 //! - `installer`: first-run `setup_runtime.py` with progress;
+//! - `old_apps`: MyNotes apps of before on a Mac, named and shown, never removed (tested);
 //! - `tray`, `capsule`, `actions`: native surfaces; `selfcheck`: the headless proof.
 
 pub mod actions;
@@ -19,6 +20,7 @@ pub mod commands;
 pub mod events;
 pub mod external;
 pub mod installer;
+pub mod old_apps;
 pub mod paths;
 pub mod selfcheck;
 pub mod tray;
@@ -154,6 +156,8 @@ pub fn run() {
             commands::open_external,
             commands::open_system_settings,
             commands::ui_language,
+            commands::old_apps,
+            commands::reveal_old_apps,
         ])
         .build(tauri::generate_context!())
         .expect("error while building MyNotes");

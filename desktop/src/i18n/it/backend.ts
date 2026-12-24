@@ -53,6 +53,11 @@ export const backend: Messages["backend"] = {
     start: "Aggiorna ora",
     running: "Aggiornamento in corso. Lascia aperta questa finestra: MyNotes si apre da solo appena ha finito.",
   },
+  oldApps: {
+    body: (names: string) =>
+      `Su questo Mac c'è ancora un'app di prima: ${names}. Non serve più: spostala nel Cestino, così non la apri al posto di questa. Corsi, registrazioni e Word non sono lì dentro.`,
+    show: "Mostra nel Finder",
+  },
   failure: {
     title: "MyNotes si è fermato",
     crashLoop: (count: number) =>

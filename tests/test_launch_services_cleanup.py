@@ -66,3 +66,17 @@ def test_custom_installation_cli_does_not_touch_user_registry(tmp_path,monkeypat
     monkeypatch.setattr(module,'refresh',lambda: (_ for _ in ()).throw(AssertionError('Unexpected registry write')))
     module.main()
     assert 'custom app home' in capsys.readouterr().out
+
+
+def test_the_app_of_0_4_in_the_other_folder_is_not_the_one_kept(tmp_path,monkeypatch):
+    """Both are called MyNotes.app: the identifier says which one is this version."""
+    monkeypatch.setattr(module.Path,'home',lambda: tmp_path)
+    kept=[]
+    monkeypatch.setattr(module,'cleanup',lambda app_home,main: kept.append(main))
+    old=bundle(tmp_path/'Applications/MyNotes.app','com.gabrizanni.mynotes')
+    real,everyone=module.identifier_of,Path('/Applications/MyNotes.app')
+    monkeypatch.setattr(module,'identifier_of',lambda app: module.MAIN if app==everyone else real(app))
+    module.refresh()
+    monkeypatch.setattr(module,'identifier_of',lambda app: None if app==everyone else real(app))
+    module.refresh()
+    assert kept==[everyone,None] and old.is_dir()
