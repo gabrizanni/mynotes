@@ -98,7 +98,19 @@ def same_recording_day(recorded_at, starts_at, timezone):
         return False
 
 
-def snapshot(ws, audio=None, transcripts=None):
+def _new_row(key, course, number, title, date):
+    return {'id': 'lesson-' + uuid.uuid5(uuid.NAMESPACE_URL, key).hex, 'aliases': [key], 'course': course, 'number': number,
+            'title': title, 'date': date, 'recording_ids': [], 'transcript_ids': [], 'event_ids': [],
+            'not_recorded': False, 'hidden': False, 'revision_required': False}
+
+
+def _notes_row(lecture, date):
+    """A lesson known only from its notes: written from a text file, or adopted with an existing Word."""
+    code, number = lecture.rsplit('-L', 1)
+    return _new_row('lesson:' + lecture, code, int(number), f'Lezione {int(number)}', date)
+
+
+def snapshot(ws, audio=None, transcripts=None, published=None):
     from .capture import CaptureStore
     from .audio_sources import policy, project, shown_title
     from .recording_library import discover
@@ -119,7 +131,9 @@ def snapshot(ws, audio=None, transcripts=None):
     if transcripts is None:
         transcripts = scan(ws)
     value = deepcopy(load(ws))
-    rows = value['lessons']
+    # Worked out again below: a saved copy would hide the calendar's lesson with the same number.
+    value['lessons'] = rows = {key: row for key, row in value['lessons'].items()
+                               if not lecture_key(row) or row != _notes_row(lecture_key(row), row['date'])}
     by_alias = {alias: row for row in rows.values() for alias in row['aliases']}
     by_alias.update({'event:' + key: row for key, row in _event_rows(rows.values()).items()})
     by_audio = {key: row for row in rows.values() for key in row['recording_ids']}
@@ -127,12 +141,8 @@ def snapshot(ws, audio=None, transcripts=None):
     def ensure(key, course=None, number=None, title='', date=None):
         row = by_alias.get(key)
         if row is None:
-            identifier = 'lesson-' + uuid.uuid5(uuid.NAMESPACE_URL, key).hex
-            row = {'id': identifier, 'aliases': [key], 'course': course, 'number': number,
-                   'title': title, 'date': date, 'recording_ids': [], 'transcript_ids': [],
-                   'event_ids': [], 'not_recorded': False, 'hidden': False,
-                   'revision_required': False}
-            rows[identifier] = row; by_alias[key] = row
+            row = _new_row(key, course, number, title, date)
+            rows[row['id']] = row; by_alias[key] = row
         return row
     event_lectures = {}
     for event in events:
@@ -178,6 +188,14 @@ def snapshot(ws, audio=None, transcripts=None):
             row = ensure('text:' + item['id'], item.get('course_code'), None,
                          shown_title(item['title'], [item.get('recording_id')], imports), item.get('created_at'))
         if item['id'] not in row['transcript_ids']: row['transcript_ids'].append(item['id'])
+    if published is None:
+        from .published_lessons import published_lessons
+        published = published_lessons(ws)
+    alone = published.keys() - {lecture_key(row) for row in rows.values()} - {alias[7:] for alias in by_alias if alias.startswith('lesson:')}
+    courses = {course['code'] for course in ws.configuration_store().load()['courses']} if alone else ()
+    for row in (_notes_row(lecture, published[lecture][0]) for lecture in sorted(alone)):
+        if row['course'] in courses:
+            rows[row['id']] = row
     return value
 
 
@@ -246,9 +264,9 @@ def _notes_lectures(rows):
 def listing(ws, audio=None, transcripts=None):
     from .audio_sources import policy, shown_title
     from .published_lessons import published_lessons
-    rows = list(snapshot(ws, audio, transcripts)['lessons'].values())
-    imports = policy(ws)['imports']
-    published, lectures = published_lessons(ws), _notes_lectures(rows)
+    published = published_lessons(ws)
+    rows = list(snapshot(ws, audio, transcripts, published)['lessons'].values())
+    imports, lectures = policy(ws)['imports'], _notes_lectures(rows)
     for row in rows:  # Lessons saved by earlier versions carry the name of the copied file.
         if not row.get('title_override'):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)

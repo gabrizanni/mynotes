@@ -73,6 +73,8 @@ Apps
   Mac): the same records were opened again for every recording.
 - The check of an agent also says when it last answered, for notes or in the assistant
   panel. Antigravity cannot tell whether it is signed in: this is what MyNotes knows.
+- A lesson written from a text file is in the library like the others. It was only in the
+  course Word, so whoever started from a transcript could not find it again in the apps.
 - Undoing the first update of an existing Word keeps the lessons it already had, and an
   undo no longer gives today's date to the lessons it did not touch.
 - A course Word that was only opened and saved is no longer taken for one you edited.

@@ -260,8 +260,12 @@ An app reads it before it offers to write a lesson.
 the file is not where it was: say so, do not offer to write them again. After a
 renumber the notes stay with their lesson, under its old number, until its
 sources are reviewed (`revision_required`); two lessons never claim the same
-notes unless both have that number. A lesson without a number has none. Older
-engines do not send these fields.
+notes unless both have that number. A lesson without a number has none.
+
+A lesson written from a text file, or adopted with an existing Word, is listed too,
+as "Lezione N", with no recordings and no transcripts: show it as a lesson that has
+its notes, never as one that is missing its audio. Older engines do not send these
+fields and do not list these lessons.
 
 ## Editing a lesson and importing audio
 

@@ -108,10 +108,10 @@ def test_an_undo_reaches_a_word_known_by_two_paths(tmp_path):
         ws.configuration_store().update(lambda config: config['courses'][0]['folders'].update(handout=str(folder)) or config)
         if folder != target.parent:
             write(ws, 1)
-    first = lesson(ws, 1)
+    (first,) = (row['id'] for row in registry.listing(ws))
     assert shown(ws, first)[0]
     pub.undo_last_update(ws, 'OPS7')
-    assert not target.exists() and shown(ws, first) == ABSENT
+    assert not target.exists() and not registry.listing(ws)
 
 
 def test_lessons_adopted_from_an_existing_word_have_notes_without_a_date(tmp_path):
@@ -169,11 +169,43 @@ def test_notes_follow_a_renumbered_lesson_until_it_is_reviewed(tmp_path):
     assert shown(ws, second) == here and shown(ws, first) == ABSENT  # Never two lessons for the same notes.
 
 
-def test_notes_written_from_the_terminal_are_found_when_the_lesson_is_created_later(tmp_path):
+def test_a_lesson_written_from_a_text_file_is_in_the_library(tmp_path):
+    """No recording and no transcript of its own: only the course Word knows it, and the student must find it."""
     ws, target = prepared(tmp_path)
+    assert registry.listing(ws) == []
     write(ws, 1)
-    late = lesson(ws, 1, first=False)
-    assert shown(ws, late) == (True, written(ws, 'OPS7-L01'), str(target))
+    (row,) = registry.listing(ws)
+    assert (row['course'], row['number'], row['title'], row['hidden']) == ('OPS7', 1, 'Lezione 1', False)
+    assert (row['in_course_word'], row['notes_updated_at'], row['course_word']) == (True, written(ws, 'OPS7-L01'), str(target))
+    again = registry.update_lesson(ws, {'action': 'create', 'patch': {'course': 'OPS7', 'number': 1, 'title': 'Twice'}, 'preview': True})
+    assert again['status'] == 'CONFLICT'  # Shown as the lesson it is, not written over.
+    pub.undo_last_update(ws, 'OPS7')
+    assert registry.listing(ws) == []
+
+
+def test_a_lesson_known_only_from_its_notes_keeps_what_the_student_changes(tmp_path):
+    ws, _ = prepared(tmp_path)
+    write(ws, 1)
+    (row,) = registry.listing(ws)
+    edit = {'action': 'update', 'id': row['id'], 'patch': {'title': 'Queues'}}
+    registry.update_lesson(ws, {**edit, 'token': registry.update_lesson(ws, {**edit, 'preview': True})['token']})
+    (row,) = registry.listing(ws)
+    assert (row['title'], row['number'], row['in_course_word']) == ('Queues', 1, True)
+    pub.undo_last_update(ws, 'OPS7')
+    assert registry.listing(ws)[0]['title'] == 'Queues'
+
+
+def test_the_calendar_lesson_takes_the_place_of_one_known_only_from_its_notes(tmp_path, monkeypatch):
+    ws, _ = prepared(tmp_path)
+    write(ws, 1)
+    lesson(ws, 2)  # Any change saves the registry, with the lesson known only from its notes.
+    assert len(registry.load(ws)['lessons']) == 2
+    from mynotes import capture_associations
+    event = {'id': 'e1', 'title': 'Operations', 'courseCode': 'OPS7', 'lessonNumber': 1,
+             'startsAt': '2030-03-01T09:00:00Z', 'endsAt': '2030-03-01T10:00:00Z', 'timezone': 'UTC'}
+    monkeypatch.setattr(capture_associations, 'project_events', lambda store, events: [dict(event)])
+    rows = {row['number']: row for row in registry.listing(ws)}
+    assert len(rows) == 2 == len(registry.listing(ws)) and rows[1]['event_ids'] == ['e1'] and rows[1]['in_course_word']
 
 
 def test_a_new_lesson_does_not_take_the_notes_of_the_one_that_had_its_number(tmp_path):
