@@ -34,7 +34,7 @@ if mode == 'slow':
     time.sleep(4)
 wording = 'explains' if mode != 'reworded' else 'describes again'
 rows = []
-for index, lecture in enumerate(sorted(set(re.findall(r'DEMO-L\d\d', sys.argv[-1]))), 1):
+for index, lecture in enumerate(sorted(set(re.findall(r'DEMO-L\d\d', sys.stdin.read()))), 1):
     number, evidence = int(lecture[-2:]), [f'T{index:03d}']
     rows.append({'lecture_id': lecture, 'notes': {
         'title': f'Lesson {number}', 'summary': 'Synthetic', 'bullets': [], 'table': [], 'formula': None, 'formulas': [],
