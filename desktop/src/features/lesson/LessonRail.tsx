@@ -181,10 +181,12 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
           </h2>
           {recording ? (
             <dl className={styles.meta}>
-              <div>
-                <dt>{r.length}</dt>
-                <dd className={styles.tabular}>{format.minutes(recording.duration ?? 0)}</dd>
-              </div>
+              {recording.duration ? (
+                <div>
+                  <dt>{r.length}</dt>
+                  <dd className={styles.tabular}>{format.minutes(recording.duration)}</dd>
+                </div>
+              ) : null}
               {recorded && (
                 <div>
                   <dt>{r.recorded}</dt>

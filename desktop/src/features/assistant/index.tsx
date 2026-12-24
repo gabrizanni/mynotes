@@ -5,16 +5,17 @@ import { useT } from "../../i18n";
 import type { Messages } from "../../i18n";
 import { roleProvider } from "../../rpc/courses";
 import { lectureIdOfLesson } from "../../rpc/lessons";
-import { useActions, useAppState } from "../../state";
+import { shallowEqual, useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
-import { registryLesson } from "../lesson/model";
+import { courseNameOf, registryLesson, type LessonInput } from "../lesson/model";
 import { Conversation } from "./Conversation";
 import { isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
 import { useAssistantStore } from "./store";
 
 export { openAssistantWith, useOpenAssistant } from "./handoff";
 
-function contextLabel(route: Route, t: Messages): string {
+/** The page as the student calls it: a course by its name, never by its code. */
+function contextLabel(route: Route, t: Messages, names: Pick<LessonInput, "config" | "dashboard">): string {
   switch (route.name) {
     case "today":
       return t.nav.today;
@@ -23,13 +24,13 @@ function contextLabel(route: Route, t: Messages): string {
     case "courses":
       return t.nav.courses;
     case "course":
-      return route.code;
+      return courseNameOf(route.code, names);
     case "library":
       return t.nav.library;
     case "activity":
       return t.nav.activity;
     case "lesson":
-      return route.id;
+      return /^(.+)-L0*(\d+)$/.exec(route.id)?.slice(1).reduce((course, number) => t.common.courseLesson(courseNameOf(course, names), Number(number))) ?? route.id;
     case "settings":
       return t.settings.sections[route.section];
     case "welcome":
@@ -51,6 +52,7 @@ export function AssistantPanel() {
   const { ui, assistant } = useActions();
   const page = useAppState((state) => state.ui.route);
   const library = useAppState((state) => state.library.library);
+  const names = useAppState((state) => ({ config: state.config.config, dashboard: state.capture.dashboard }), shallowEqual);
   // A lesson's page may go by the registry's id: the agent knows lessons by course and number.
   const lesson = page.name === "lesson" ? registryLesson(page.id, library) : null;
   const lectureId = lesson && lectureIdOfLesson(lesson);
@@ -64,7 +66,7 @@ export function AssistantPanel() {
     void store.restore();
   }, [store]);
 
-  const label = lesson && !lectureId ? lesson.title : contextLabel(route, t);
+  const label = lesson && !lectureId ? lesson.title : contextLabel(route, t, names);
   const context = pageContext(route, label);
   const conversation = view.status === "ready" ? view.conversation : null;
   const provider = providerInfo(conversation?.provider ?? chosen);

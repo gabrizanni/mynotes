@@ -188,6 +188,15 @@ describe("files", () => {
     });
   });
 
+  it("reads the files of a lesson as the engine saves them, by number", () => {
+    const course = { code: "STAT", lesson_sources: { "12": { materials: ["/srv/Slides/b.pdf"], personal_notes: "/srv/mine.docx" }, "7": { materials: ["/srv/Slides/a.pdf"], personal_notes: "" } } };
+    expect(lessonAttachments(course).map((item) => [item.lectureId, item.name])).toEqual([
+      ["STAT-L07", "a.pdf"],
+      ["STAT-L12", "b.pdf"],
+      ["STAT-L12", "mine.docx"],
+    ]);
+  });
+
   it("lists per-lesson attachments by lesson", async () => {
     const { config } = await inputFor("default");
     expect(lessonAttachments(courseRecord(config, "STAT")).map((item) => [item.lessonNumber, item.name])).toEqual([

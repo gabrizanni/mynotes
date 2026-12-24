@@ -8,7 +8,7 @@
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
 import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
-import { backendDate, courseWord, keepsNotesRecord, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
+import { backendDate, courseWord, keepsNotesRecord, lectureIdOf, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
 import { isNotesJob, lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type LessonChips, type LessonState } from "../lesson/model";
 
@@ -486,8 +486,12 @@ export interface Attachment {
 export function lessonAttachments(course: CourseRecord | null): Attachment[] {
   const sources = record(course?.lesson_sources);
   return Object.entries(sources)
-    .flatMap(([lectureId, value]) => {
-      const list = Array.isArray(value) ? value : [];
+    .flatMap(([key, value]) => {
+      const number = /^l?(\d+)$/i.exec(key)?.[1];
+      const lectureId = (number && lectureIdOf(text(course?.code), Number(number))) || key;
+      // The engine saves {materials, personal_notes} under the lesson's number.
+      const saved = record(value);
+      const list = Array.isArray(value) ? value : [...(Array.isArray(saved.materials) ? (saved.materials as unknown[]) : []), saved.personal_notes];
       return list.flatMap((item) => {
         const path = typeof item === "string" ? item : text(record(item).path);
         return path ? [{ lectureId, lessonNumber: lessonNumberOf(lectureId), name: fileName(path) ?? path, path }] : [];

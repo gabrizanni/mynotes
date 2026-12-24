@@ -84,6 +84,7 @@ describe("formatters", () => {
     expect(format.clock(65)).toBe("01:05");
     expect(format.clock(3860)).toBe("1:04:20");
     expect(format.minutes(3900)).toBe("1 h 05 min");
+    expect([format.minutes(34.2), format.minutes(59.7), format.minutes(90)]).toEqual(["34 s", "1 min", "2 min"]);
   });
   it("formats relative times in minutes, hours and days", () => {
     const now = new Date("2026-11-26T09:42:00Z");
