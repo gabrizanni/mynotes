@@ -40,11 +40,15 @@ def _rows(workspace, code):
 
 
 def vanished(workspace, code, target):
-    """The published lessons of a course whose Word is nowhere: neither where the course says nor where it was last written."""
+    """The published lessons of a course whose Word is nowhere: neither where the course says nor where it was last written.
+
+    Those that are in another Word, from before the course went on in this one, have not vanished.
+    """
     if Path(target).is_file() and opens_as_word(target):
         return []
     rows = _rows(workspace, code)
-    return rows if rows and (rows[0][1] == str(target) or not Path(rows[0][1]).is_file()) else []
+    gone = [row for row in rows if row[1] == str(target) or not Path(row[1]).is_file()]
+    return gone if gone and (gone[0] == rows[0] or any(row[1] == str(target) for row in gone)) else []
 
 
 def _copies(workspace, code, target, rows):
@@ -54,7 +58,9 @@ def _copies(workspace, code, target, rows):
         for record in pub._transactions(workspace, Path(place)):
             if record.get('target_hash') == expected:
                 yield record.get('candidate', ''), expected, record.get('completed_at') or record.get('created_at'), None
-    saved = sorted(pub.publication_history(workspace, code), key=lambda row: str(row.get('created_at')), reverse=True)
+    # A Word of this course that is still there is another one: its copies are not of the Word that is missing.
+    saved = sorted((row for row in pub.publication_history(workspace, code) if row.get('source') == str(target) or not Path(row.get('source') or '.').is_file()),
+                   key=lambda row: str(row.get('created_at')), reverse=True)
     for same in (True, False):
         for row in saved:
             if (row.get('sha256') == expected) == same:
@@ -161,7 +167,7 @@ def restore_course_word(workspace, code):
             if copy:
                 _place(copy[0], copy[1], target)
                 try:
-                    _settle(workspace, code, target, copy[3])
+                    _settle(workspace, published, target, copy[3])
                 except BaseException:
                     target.resolve().unlink()  # Placed by this call a moment ago, and its copy is intact: as if it had not begun.
                     raise
@@ -200,12 +206,13 @@ def restore_course_word(workspace, code):
             'not_restored': sorted({*missing, *left}), 'message': message}
 
 
-def _settle(workspace, code, target, records):
+def _settle(workspace, lectures, target, records):
     """Make the records say what this copy holds, in the place the course has now."""
     with sqlite3.connect(workspace.database_path) as connection:
-        connection.executemany('UPDATE lesson_runs SET output_path=? WHERE lecture_id=?', [(str(target), row[0]) for row in _rows(workspace, code)])
+        connection.executemany('UPDATE lesson_runs SET output_path=? WHERE lecture_id=?', [(str(target), lecture) for lecture in lectures])
     if records is not None:
-        lessons = [{**row, 'output_path': str(target)} for row in records.get('lessons', [])]
+        lessons = [row if row['lecture_id'] not in lectures and Path(row['output_path']).is_file() else {**row, 'output_path': str(target)}
+                   for row in records.get('lessons', [])]
         pub._restore_publication_state(workspace, target, {**records, 'lessons': lessons})
 
 

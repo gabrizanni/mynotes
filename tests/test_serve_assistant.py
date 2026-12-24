@@ -22,7 +22,7 @@ import pytest
 
 from mynotes import serve_assistant
 from mynotes.providers import agy_denied
-from mynotes.serve_assistant import (AGY_DENIED, AGY_PANEL_AGENT, ANSWER_NOTE, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
+from mynotes.serve_assistant import (AGY_DENIED, AGY_PANEL_AGENT, ANSWER_NOTE, CLAUDE_ALLOWED, CLAUDE_DENIED, CLAUDE_TOOLS, CODEX_LIMITS, CONTEXT_NOTE, COURSE_NOTE, PANEL_NOTE, REPLAY_NOTE, SESSION_NOT_FOUND,
                                      TURN_RUNNING, Assistant, TurnOutput, parse_agy, parse_codex, provider_failure)
 from mynotes.providers import RequestedModel, provider_override_flags
 from mynotes.serve_methods import INVALID_PARAMS, RpcError
@@ -323,6 +323,29 @@ def test_claude_argv_prompt_tools_and_resume(fakes):
     assert record["providerSession"] == "sess-1" and record["resume"] == "native"
     assert [turn["state"] for turn in record["turns"]] == ["COMPLETED", "COMPLETED"]
     assert [tool["status"] for tool in record["turns"][0]["tools"]] == ["completed", "denied"]
+
+
+def test_the_agent_hears_once_what_the_student_said_about_the_course_of_the_page(fakes):
+    """It knew the exam of the course only if it chose to run a command, and in Antigravity's panel it cannot run any."""
+    workspace, plan, log = fakes
+    def told(settings):
+        settings["personal"]["background"] = "Economics, third year."
+        settings["courses"] = [{"code": "STAT", "name": "Statistics", "assessment": "Written exam with two exercises."}, {"code": "LAW", "name": "Private law"}]
+        return settings
+    workspace.configuration_store().update(told)
+    write_plan(plan, first=claude_stream("sess-1", ["One."]), second=claude_stream("sess-1", ["Two."]))
+    recorder = Recorder()
+    assistant = open_assistant(workspace, recorder)
+    started = start(assistant, provider="claude", message="What should I study?", context={"course": "STAT"})
+    recorder.end(started["turnId"])
+    for number, course in ((2, "STAT"), (3, "LAW"), (4, "GONE")):
+        send(assistant, sessionId=started["sessionId"], message="And then?", context={"course": course})
+        recorder.end(f"turn-{number}")
+    first, same, other, removed = (run["stdin"] for run in runs(log))
+    card = json.loads(first.split(COURSE_NOTE)[1].splitlines()[0].split("}")[0] + "}")
+    assert (card["name"], card["exam"], card["about_me"]) == ("Statistics", "Written exam with two exercises.", "Economics, third year.")
+    assert first.count("Written exam with two exercises.") == 1
+    assert COURSE_NOTE not in same and "Private law" in other.split(COURSE_NOTE)[1] and COURSE_NOTE not in removed
 
 
 def test_transcript_is_private_and_a_crash_reads_back_interrupted(fakes):

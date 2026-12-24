@@ -1,21 +1,24 @@
 import { FileAudio, FileText, FolderCheck, LibraryBig, Plus, Search, SearchX } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { useNow } from "../../app/useNow";
-import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
+import { Banner, Button, Card, EmptyState, FilterChip, Icon, List, ListRow, Menu, PageHeader, Select, Sheet, StatusChip, TextField } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
-import { AddCourseDialog } from "../courses/AddCourseDialog";
 import { courseList } from "../courses/model";
 import { pickFiles } from "../lesson/platform";
+import { askNewCourse, consumeWaiting } from "../onboarding/newCourse";
 import { ImportDialog, type ImportRequest } from "./ImportDialog";
 import { consumeImportRequest } from "./importRequest";
 import { itemLabel, LibraryDetail } from "./LibraryDetail";
-import { deriveLibrary, followItem, type LibraryItem } from "./model";
+import { looseFiles } from "./assignment";
+import { AssignDialog, type AssignDialogProps } from "./AssignDialog";
+import { buildItems, deriveLibrary, followItem, type LibraryItem } from "./model";
 import { TRANSCRIPT_EXTENSIONS } from "./transcripts";
 import { useAudioExtensions } from "./useAudioExtensions";
 import { usePathDrop } from "./usePathDrop";
@@ -30,19 +33,21 @@ const select = (state: AppState) => ({
   jobOrder: state.jobs.order,
 });
 
-/** The split view needs room for both columns (UX-SPEC §1: split at ≥ 1100 px). */
-const WIDE = "(min-width: 1100px)";
+/** The split view needs room for both columns (UX-SPEC §1): of the page, which the assistant narrows, not of the window. */
+const WIDE = 788;
 
-function useWide(): boolean {
-  const query = useMemo(() => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(WIDE) : null), []);
-  const [wide, setWide] = useState(query?.matches ?? true);
-  useEffect(() => {
-    if (!query) return undefined;
-    const onChange = (event: MediaQueryListEvent) => setWide(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, [query]);
-  return wide;
+function useWide(): [boolean, (element: HTMLElement | null) => void] {
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  const [wide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    if (!frame || typeof ResizeObserver === "undefined") return undefined;
+    const measure = () => setWide(frame.clientWidth >= WIDE);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [frame]);
+  return [wide, setFrame];
 }
 
 /** How far the lesson has come: its course, its recording, its transcript, then its notes. */
@@ -55,23 +60,26 @@ function rowChip(item: LibraryItem) {
 
 /** Library (UX-SPEC §3): search, filters, list and details, drag files anywhere to import. */
 export function LibraryPage({ route }: { route: Extract<Route, { name: "library" }> }) {
-  const { t, format } = useI18n();
+  const { t, lang, format } = useI18n();
   const actions = useActions();
   const why = useWhy();
   const { library, load, dashboard, config, jobsById, jobOrder } = useAppState(select, shallowEqual);
   const jobs = useMemo(() => jobOrder.flatMap((id) => jobsById[id] ?? []), [jobOrder, jobsById]);
   const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
-  const wide = useWide();
+  const [wide, frame] = useWide();
   const now = useNow();
 
   const [q, setQ] = useState(route.q);
   const [course, setCourse] = useState<string | null>(route.course);
   const [unassigned, setUnassigned] = useState(route.unassigned);
   const [hidden, setHidden] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [addingCourse, setAddingCourse] = useState(false);
+  // Back from adding a course: what was waiting for it is open again, as it was left.
+  const [waiting] = useState(() => consumeWaiting("recording", "sort"));
+  const recording = waiting?.kind === "recording" ? waiting : null;
+  const [selectedId, setSelectedId] = useState<string | null>(recording?.item ?? null);
   const [importing, setImporting] = useState<ImportRequest | null>(() => (consumeImportRequest() ? { kind: "choose" } : null));
   const [verifying, setVerifying] = useState(false);
+  const [sorting, setSorting] = useState<{ waiting: AssignDialogProps["waiting"] } | null>(waiting?.kind === "sort" ? { waiting } : null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // A link from another screen (Today's "Needs a course") changes the route while mounted.
@@ -90,6 +98,8 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const dragging = usePathDrop(startImport, importing === null);
 
   const model = useMemo(() => deriveLibrary(library, courses, { q, course, unassigned, hidden }, { dashboard, now, config, jobs }), [library, courses, q, course, unassigned, hidden, dashboard, now, config, jobs]);
+  // Whatever the search and the filters: all the ones to sort.
+  const loose = useMemo(() => looseFiles(buildItems(library, courses, { dashboard, now, config, jobs })), [library, courses, dashboard, now, config, jobs]);
   // On a wide window the first item opens by itself, and then stays: a recording that arrives later
   // must not slip under a form the student is filling in.
   const shown = useRef<LibraryItem | null>(null);
@@ -129,15 +139,14 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const header = (
     <PageHeader
       title={t.library.title}
-      subtitle={model.ready ? `${t.library.count(model.items.length, model.total)} · ${t.library.dropHint}` : undefined}
+      subtitle={verifying ? t.library.verifying : model.ready ? `${t.library.count(model.items.length, model.total)} · ${t.library.dropHint}` : undefined}
       actions={
         <>
-          <Button variant="ghost" icon={FolderCheck} loading={verifying} onClick={() => void verify()}>
-            {t.library.verifyFiles}
-          </Button>
-          <Button variant="primary" icon={FileAudio} onClick={() => void choose()}>
+          {/* The lesson shown has the page's one primary button: what to do next with it. */}
+          <Button variant={model.ready && wide && selected ? "outline" : "primary"} icon={FileAudio} onClick={() => void choose()}>
             {t.library.importAudio}
           </Button>
+          <Menu trigger="icon" label={t.library.more} items={[{ id: "verify", label: t.library.verifyFiles, description: t.library.verifyHint, icon: FolderCheck, disabled: verifying, onSelect: () => void verify() }]} />
           <input
             ref={fileInput}
             type="file"
@@ -159,7 +168,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   const dialog = (
     <>
       <ImportDialog request={importing} library={library} courses={courses} onClose={() => setImporting(null)} />
-      {addingCourse && <AddCourseDialog onClose={() => setAddingCourse(false)} />}
+      {sorting && <AssignDialog files={loose} library={library} courses={courses} waiting={sorting.waiting} onClose={() => setSorting(null)} />}
     </>
   );
 
@@ -190,7 +199,7 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
             title={t.library.empty}
             body={courses.length === 0 ? t.library.noCoursesBody : t.library.emptyBody}
             align="start"
-            action={courses.length === 0 ? <Button variant="soft" icon={Plus} onClick={() => setAddingCourse(true)}>{t.courses.addCourse}</Button> : undefined}
+            action={courses.length === 0 ? <Button variant="soft" icon={Plus} onClick={() => askNewCourse(actions.ui, route)}>{t.courses.addCourse}</Button> : undefined}
           />
         )}
       </div>
@@ -223,6 +232,11 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
   return (
     <>
       {header}
+      {library?.unavailable?.map(({ folder, message }) => (
+        <div key={folder} className={styles.away}>
+          <Banner tone="warning">{lang === "it" ? message : t.library.away(folder)}</Banner>
+        </div>
+      ))}
       <div className={styles.filters} role="search">
         <div className={styles.search}>
           <TextField label={t.library.search} hideLabel leadingIcon={Search} type="search" placeholder={t.library.searchPlaceholder} value={q} onChange={(event) => setQ(event.target.value)} />
@@ -240,30 +254,41 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
         <FilterChip label={t.library.filterHidden} pressed={hidden} count={model.counts.hidden} onChange={setHidden} />
       </div>
 
-      <div className={cx(styles.split, wide && styles.splitWide)}>
+      {/* One by one is enough for one: its details have the form. */}
+      {loose.length > 1 && (
+        <div className={styles.sort}>
+          <Banner tone="info" action={{ label: t.library.assign.open, onSelect: () => setSorting({ waiting: null }) }}>
+            {t.library.assign.banner(loose.length)}
+          </Banner>
+        </div>
+      )}
+
+      <div ref={frame} className={cx(styles.split, wide && styles.splitWide)}>
         {list}
         {wide && (
           <aside className={styles.detailPane} aria-label={selected ? itemLabel(t, selected) : t.library.detail.empty}>
-            {selected ? <LibraryDetail key={selected.id} item={selected} courses={courses} /> : <p className={styles.detailEmpty}>{t.library.detail.empty}</p>}
+            {selected ? <LibraryDetail key={selected.id} item={selected} courses={courses} waiting={recording} /> : <p className={styles.detailEmpty}>{t.library.detail.empty}</p>}
           </aside>
         )}
       </div>
 
       {!wide && (
         <Sheet open={selected !== null} onClose={() => setSelectedId(null)} title={selected ? itemLabel(t, selected) : ""}>
-          {selected && <LibraryDetail key={selected.id} item={selected} courses={courses} headingLevel={3} />}
+          {selected && <LibraryDetail key={selected.id} item={selected} courses={courses} waiting={recording} headingLevel={3} />}
         </Sheet>
       )}
 
-      {dragging && (
-        <div className={styles.dropOverlay} aria-hidden="true">
-          <div className={styles.dropCard}>
-            <Icon icon={FileAudio} size={24} />
-            <p className={styles.dropTitle}>{t.library.dropOverlay}</p>
-            <p className={styles.dropBody}>{t.library.dropOverlayBody}</p>
-          </div>
-        </div>
-      )}
+      {dragging &&
+        createPortal(
+          <div className={styles.dropOverlay} aria-hidden="true">
+            <div className={styles.dropCard}>
+              <Icon icon={FileAudio} size={24} />
+              <p className={styles.dropTitle}>{t.library.dropOverlay}</p>
+              <p className={styles.dropBody}>{t.library.dropOverlayBody}</p>
+            </div>
+          </div>,
+          document.body,
+        )}
       {dialog}
     </>
   );

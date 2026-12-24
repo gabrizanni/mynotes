@@ -6,6 +6,8 @@ import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, T
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useRecoverAudio } from "../useRecoverAudio";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
@@ -19,19 +21,26 @@ import styles from "./Settings.module.css";
 const PARALLEL = ["1", "2", "3", "4"] as const;
 const REFRESH_HOURS = [1, 3, 6, 12, 24];
 
+/** Saves a setting and says how it went: that it did not, under the settings it is about (`trouble`). */
 function useRun() {
   const { t } = useI18n();
   const actions = useActions();
   const why = useWhy();
   const [busy, setBusy] = useState<string | null>(null);
+  const [failed, place] = usePlacedError();
+  const [tried, setTried] = useState<string | null>(null);
   const run = async (key: string, task: () => Promise<ActionResult<unknown>>, success: string, failure = t.settings.saveFailed) => {
     setBusy(key);
+    setTried(key);
+    place(null);
     const result = await task();
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: success, tone: "success" } : { message: why(result, failure), tone: "danger" });
+    if (result.ok) actions.ui.toast({ message: success, tone: "success" });
+    else place(why(result, failure));
     return result.ok;
   };
-  return { busy, run };
+  const trouble = (...keys: string[]) => (failed && tried && keys.includes(tried) ? <PlacedError>{failed}</PlacedError> : null);
+  return { busy, run, trouble };
 }
 
 /**
@@ -68,7 +77,7 @@ export function TranscriptionSection() {
   const actions = useActions();
   const queue = useAppState((state) => state.queue.status);
   const doctor = useAppState((state) => state.settings.doctor.value);
-  const { busy, run } = useRun();
+  const { busy, run, trouble } = useRun();
 
   useEffect(() => {
     void actions.settings.loadDoctor();
@@ -81,7 +90,7 @@ export function TranscriptionSection() {
     <div className={styles.stack}>
       <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : "missing"} /> : undefined}>
         <div className={styles.cardStack}>
-          <p className={styles.muted}>{engine === undefined ? s.intro : engine === "ready" ? `${s.intro} ${s.engineReady}` : s.engineMissing}</p>
+          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : s.engineMissing}</p>
           {engine !== undefined && engine !== "ready" && (
             <div className={styles.buttonRow}>
               <Button variant="soft" onClick={() => actions.ui.navigate({ name: "welcome", step: "assistant" })}>
@@ -100,6 +109,7 @@ export function TranscriptionSection() {
             options={PARALLEL.map((value) => ({ value, label: value }))}
             onChange={(value) => void run("parallel", () => actions.queue.setParallel(Number(value)), t.activity.done.parallel(Number(value)))}
           />
+          {trouble("parallel")}
           <div className={styles.divider} />
           <Toggle
             label={s.background}
@@ -108,21 +118,27 @@ export function TranscriptionSection() {
             disabled={!queue || busy === "pause"}
             onChange={(on) => void run("pause", () => actions.queue.setPaused(!on), on ? t.activity.done.resumed : t.activity.done.paused)}
           />
+          {trouble("pause")}
         </div>
       </Card>
       {isWindows() && (
         <Card>
           <div className={styles.cardStack}>
-            <div className={styles.actionRow}>
-              <div>
-                <p className={styles.rowTitle}>{s.windowsModel}</p>
-                <p className={styles.muted}>{s.windowsModelBody}</p>
-              </div>
-              <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
-                {s.download}
-              </Button>
-            </div>
-            <div className={styles.divider} />
+            {engine !== "ready" && (
+              <>
+                <div className={styles.actionRow}>
+                  <div>
+                    <p className={styles.rowTitle}>{s.windowsModel}</p>
+                    <p className={styles.muted}>{s.windowsModelBody}</p>
+                  </div>
+                  <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
+                    {s.download}
+                  </Button>
+                </div>
+                {trouble("speech")}
+                <div className={styles.divider} />
+              </>
+            )}
             <div className={styles.actionRow}>
               <div>
                 <p className={styles.rowTitle}>{s.verify}</p>
@@ -132,6 +148,7 @@ export function TranscriptionSection() {
                 {s.verify}
               </Button>
             </div>
+            {trouble("verify")}
           </div>
         </Card>
       )}
@@ -150,7 +167,7 @@ function MicrophoneTest() {
   const m = t.onboarding.microphone;
   const actions = useActions();
   const now = useNow(1000);
-  const { busy, run } = useRun();
+  const { busy, run, trouble } = useRun();
   const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null);
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const [unheard, setUnheard] = useState(false);
@@ -203,17 +220,18 @@ function MicrophoneTest() {
           {r.testMic}
         </Button>
       </div>
+      {trouble("test", "confirm")}
     </>
   );
 }
 
 export function RecordingSection() {
   const { t } = useI18n();
-  const { recovering, recover } = useRecoverAudio();
+  const { recovering, failed, recover } = useRecoverAudio();
   const r = t.settings.recording;
   const actions = useActions();
   const dashboard = useAppState((state) => state.capture.dashboard);
-  const { busy, run } = useRun();
+  const { busy, run, trouble } = useRun();
   const before = useSavedNumber(Math.round((dashboard?.recordBeforeSeconds ?? 0) / 60), (value) => run("margins", () => actions.capture.configure({ recordBeforeSeconds: value * 60 }), t.settings.saved));
   const after = useSavedNumber(Math.round((dashboard?.recordAfterSeconds ?? 0) / 60), (value) => run("margins", () => actions.capture.configure({ recordAfterSeconds: value * 60 }), t.settings.saved));
   if (!dashboard) return <div className={styles.skeleton} aria-busy="true" aria-label={t.common.loading} />;
@@ -241,19 +259,23 @@ export function RecordingSection() {
             disabled={!dashboard.enabled || busy === "automatic"}
             onChange={(on) => void run("automatic", () => actions.capture.setAutomatic(on), t.settings.saved)}
           />
+          {trouble("enabled", "automatic")}
         </div>
       </Card>
 
       <Card title={r.margins} headingLevel={3}>
-        <div className={styles.fieldRow}>
-          <Stepper label={r.before} value={before.value} min={0} max={30} valueText={r.minutes} onChange={before.set} />
-          <Stepper label={r.after} value={after.value} min={0} max={30} valueText={r.minutes} onChange={after.set} />
-          <Select
-            label={r.refresh}
-            value={String(dashboard.refreshHours)}
-            options={[...new Set([...REFRESH_HOURS, dashboard.refreshHours])].sort((a, b) => a - b).map((hours) => ({ value: String(hours), label: r.hours(hours) }))}
-            onChange={(event) => void run("refresh", () => actions.capture.configure({ refreshHours: Number(event.target.value) }), t.settings.saved)}
-          />
+        <div className={styles.cardStack}>
+          <div className={styles.fieldRow}>
+            <Stepper label={r.before} value={before.value} min={0} max={30} valueText={r.minutes} onChange={before.set} />
+            <Stepper label={r.after} value={after.value} min={0} max={30} valueText={r.minutes} onChange={after.set} />
+            <Select
+              label={r.refresh}
+              value={String(dashboard.refreshHours)}
+              options={[...new Set([...REFRESH_HOURS, dashboard.refreshHours])].sort((a, b) => a - b).map((hours) => ({ value: String(hours), label: r.hours(hours) }))}
+              onChange={(event) => void run("refresh", () => actions.capture.configure({ refreshHours: Number(event.target.value) }), t.settings.saved)}
+            />
+          </div>
+          {trouble("margins", "refresh")}
         </div>
       </Card>
 
@@ -277,6 +299,7 @@ export function RecordingSection() {
               {r.recover}
             </Button>
           </div>
+          <PlacedError>{failed}</PlacedError>
         </div>
       </Card>
 
@@ -318,7 +341,7 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
   const c = t.settings.calendars;
   const actions = useActions();
   const now = useNow(60_000);
-  const { busy, run } = useRun();
+  const { busy, run, trouble } = useRun();
   const [confirm, setConfirm] = useState(false);
   const problem = source.code ?? (source.error ? "generic" : null);
   const courses = new Set(source.mappings.map((mapping) => mapping.courseCode)).size || (source.summary?.recognizedCourses ?? 0);
@@ -354,6 +377,7 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
           ]}
           onChange={(mode) => void run("mode", () => actions.capture.setImportMode(source.sourceID, mode), t.settings.saved)}
         />
+        {trouble("mode", "sync", "remove")}
       </div>
       <Dialog
         open={confirm}
@@ -391,7 +415,7 @@ export function CalendarsSection() {
   const c = t.settings.calendars;
   const actions = useActions();
   const { dashboard } = useAppState(selectCalendars, shallowEqual);
-  const { busy, run } = useRun();
+  const { busy, run, trouble } = useRun();
   const zone = systemZone();
   const [url, setUrl] = useState("");
   const [from, setFrom] = useState(() => today(zone));
@@ -445,6 +469,7 @@ export function CalendarsSection() {
               {c.connect}
             </Button>
           </div>
+          {trouble("connect")}
         </form>
       </Card>
     </div>

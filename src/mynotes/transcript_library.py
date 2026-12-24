@@ -19,7 +19,7 @@ def index(ws):
 
 
 def scan(ws, *, persist=False):
-    from .ingestion import parse_recording_name
+    from .course_names import read
     from .recording_library import options
     base = folder(ws)
     # Do not prune private metadata when a volume/cloud directory is unavailable.
@@ -74,8 +74,8 @@ def scan(ws, *, persist=False):
             item['lecture_id'] = recording.get('lecture_id') if recording.get('course_code') == code else None
             item['association_source'] = recording.get('association_source', 'filename')
         elif code and not item['recording_id'] and item.get('association_source') != 'explicit':
-            named = parse_recording_name(p, configuration) or parse_recording_name(p.with_name(f'{code} {p.name}'), configuration)
-            item.update(lecture_id=f'{code}-L{named[1]:02d}' if named and named[0] == code else None, association_source='filename')
+            named = read(p.stem, configuration, home=code)
+            item.update(lecture_id=f'{code}-L{named.lesson:02d}' if named.lesson and named.course == code else None, association_source='filename')
         link = links.get(item.get('recording_id'))
         if link:
             number = link.get('lessonNumber')
@@ -401,14 +401,13 @@ def _same_text(item, text):
 @locked
 def _import_text(ws, name, source, text, course, lesson, replace, prefer):
     from .audio_sources import _copy_stem
-    from .ingestion import parse_recording_name
+    from .course_names import read
     from .lesson_registry import _classify, _idle, _transfer, lecture_key, save as save_lessons, snapshot
     if course and not lesson:  # The number in the name is a hint, good only for a lesson that has nothing yet.
-        configuration = ws.configuration_store().load()
-        named = next(filter(None, (parse_recording_name(Path(value), configuration) for value in (name, f'{course} {name}'))), None)
-        if named and named[0] == course and (not occupied(ws, course, named[1], name)
-                                             or any(_same_text(item, text) for item in _of_lesson(ws, f'{course}-L{named[1]:02d}')[1])):
-            lesson = named[1]
+        named = read(Path(name).stem, ws.configuration_store().load(), home=course)
+        if named.lesson and named.course == course and (not occupied(ws, course, named.lesson, name)
+                                                        or any(_same_text(item, text) for item in _of_lesson(ws, f'{course}-L{named.lesson:02d}')[1])):
+            lesson = named.lesson
     lecture = f'{course}-L{lesson:02d}' if lesson else None
     target = next((row for row in snapshot(ws)['lessons'].values() if lecture and not row['hidden'] and lecture_key(row) == lecture), None)
     same = next((item for item in scan(ws, persist=True) if target and item['id'] in target['transcript_ids'] and _same_text(item, text)), None)

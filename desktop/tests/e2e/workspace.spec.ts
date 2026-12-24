@@ -4,16 +4,15 @@ test.use({ locale: "en-GB" });
 
 const NOW = new Date("2026-11-26T09:42:00Z");
 
-test("calendar: open a clash, then schedule a lesson from Add", async ({ page }) => {
+test("calendar: open a clash, then schedule a lesson", async ({ page }) => {
   await page.clock.setFixedTime(NOW);
   await page.goto("/?lang=en&scenario=workspace&simulate=0#/calendar");
   await page.getByRole("button", { name: /^Diritto commerciale, Lesson 3, .*Time clash/ }).click();
-  await expect(page.getByRole("dialog", { name: "Diritto commerciale, details" })).toContainText("Overlaps Corporate Finance");
+  await expect(page.getByRole("dialog", { name: "Diritto commerciale, details" })).toContainText("Corporate Finance, 09:30–11:00");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Diritto commerciale, details" })).toBeHidden();
 
-  await page.getByRole("button", { name: "Add" }).click();
-  await page.getByRole("menuitem", { name: /Schedule lesson/ }).click();
+  await page.getByRole("button", { name: "Schedule lesson" }).click();
   const dialog = page.getByRole("dialog", { name: "Schedule a lesson" });
   await dialog.getByLabel("Lesson number").fill("9");
   await dialog.getByRole("button", { name: "Schedule lesson" }).click();
@@ -21,6 +20,25 @@ test("calendar: open a clash, then schedule a lesson from Add", async ({ page })
 
   await page.getByRole("radio", { name: "Month" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "November 2026" })).toBeVisible();
+});
+
+test("calendar: a lesson without a course gets a new one, with all those of its name", async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await page.goto("/?lang=en&scenario=workspace&simulate=0#/calendar");
+  await page.getByRole("button", { name: /^Research methods seminar/ }).click();
+  const panel = page.getByRole("dialog", { name: "Research methods seminar, details" });
+  await panel.getByRole("button", { name: "Add course" }).click();
+  await expect(page.getByRole("textbox", { name: /^Course name/ })).toHaveValue("Research methods seminar");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Use this style" }).click();
+  await page.getByRole("button", { name: "Finish later" }).click();
+  // Back on the calendar, the details are open again beside their lesson, all of them on the screen.
+  await expect(panel.getByRole("combobox", { name: "Course" }).locator("option:checked")).toHaveText("Research methods seminar");
+  await expect(panel.getByRole("button", { name: "Edit time" })).toBeInViewport({ ratio: 1 });
+  await panel.getByRole("button", { name: "Set the course" }).click();
+  await expect(page.getByRole("status").getByText("2 lessons added to Research methods seminar.")).toBeVisible();
+  await expect(panel).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Research methods seminar, .*Records by itself$/ })).not.toHaveAccessibleName(/Needs a course/);
 });
 
 test("library: import dropped audio with a destination per file", async ({ page }) => {

@@ -24,6 +24,10 @@ from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_file, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
+# Another lesson was approved first, or the student wrote in the Word: trying again never works, resuming does.
+OUTDATED = ('PREVIEW_OUTDATED: Intanto il Word del corso o gli appunti sono cambiati. Premi «Riprendi» per preparare di nuovo le pagine: '
+            'gli appunti sono salvati e non costa nulla. Il Word è rimasto com’era.')
+
 
 def _section(document, lecture):
     from .publication import _boundaries
@@ -381,9 +385,9 @@ def course_word(workspace, code):
     if absent := missing_place(target):
         raise CourseWordMissing(absent)
     if target.is_file() and not opens_as_word(target):
-        raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}')
+        raise CourseWordUnreadable(f'Il Word del corso non si apre: «{target.name}»')
     if vanished(workspace, code, target):
-        raise CourseWordMissing(f'Non trovo più il Word del corso: {target}')
+        raise CourseWordMissing(f'Non trovo più il Word del corso: «{target.name}»')
     return target, expected
 
 
@@ -430,7 +434,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         try:
             return Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
         except (KeyError, ValueError, etree.LxmlError) as error:  # A template, a file with macros, «Strict Open XML»: Word itself may open it.
-            raise CourseWordUnreadable(f'Il Word del corso non si apre: {target}') from error
+            raise CourseWordUnreadable(f'Il Word del corso non si apre: «{target.name}»') from error
     current, generated = opened(), opened()
     # Existing handouts may predate the shared MyNotes style names. Configure
     # the private generated copy exactly as the ordinary Word builder does.
@@ -539,17 +543,17 @@ def publish_course_revision(workspace, candidate_path):
         if file_sha256(candidate_path) != validation['candidate_hash'] or file_sha256(Path(validation['generated_baseline'])) != validation['generated_baseline_sha256']:
             raise pub.PublicationError('Validated cumulative candidate or generated baseline changed')
         if (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
-            raise pub.PublicationError('Cumulative Word changed after validation; rebuild from the current file')
+            raise pub.PublicationError(OUTDATED)
         payloads = {}
         for lecture, digest in validation['source_candidate_hashes'].items():
             if file_sha256(workspace.runs_dir/lecture/'lecture_notes.candidate.json') != digest:
-                raise pub.PublicationError('Notes changed after cumulative validation')
+                raise pub.PublicationError(OUTDATED)
             payloads[lecture] = pub._load_candidate(workspace, lecture)
         transaction = {'transaction_id': uuid.uuid4().hex, 'lecture_id': lectures[0], 'lecture_ids': lectures,
             'target': str(target), 'candidate': str(candidate_path), 'candidate_hash': validation['candidate_hash'],
             'baseline_hash': validation['baseline_hash'], 'status': 'PREPARED', 'created_at': now_compact_utc(),
             'content_hashes': validation['content_hashes'], 'content_hash': validation['content_hashes'][lectures[0]],
-            'publication_state': pub._publication_state(workspace, target, code)}
+            'publication_state': pub._publication_state(workspace, target, code, lectures)}
         transaction['renderer_hash'] = validation.get('renderer_hash')
         originals_dir = candidate_path.parent / 'original-candidates'
         originals_dir.mkdir(exist_ok=True)
@@ -559,14 +563,14 @@ def publish_course_revision(workspace, candidate_path):
             saved = originals_dir/(lecture+'.json'); saved.write_bytes(original.read_bytes())
             transaction['original_candidates'][lecture] = {'path': str(saved), 'sha256': file_sha256(saved)}
         journal = pub._journal(workspace, transaction)
-        transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures))
+        transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures), updated=lectures)
         transaction['status'] = 'BACKED_UP'; pub._journal(workspace, transaction)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = temporary_beside(target)
         try:
             temporary.write_bytes(candidate_path.read_bytes())
             if file_sha256(temporary) != validation['candidate_hash'] or (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
-                raise pub.PublicationError('Cumulative Word changed during publication')
+                raise pub.PublicationError(OUTDATED)
             replace_file(temporary, target)
         finally: temporary.unlink(missing_ok=True)
         transaction['status'] = 'PUBLISHED'; transaction['target_hash'] = file_sha256(target); pub._journal(workspace, transaction)

@@ -157,19 +157,30 @@ def assert_reachable(base):
     try:
         list(base.iterdir())
     except OSError as error:
-        raise ValueError(f'Cartella audio non accessibile: {base}. Se è su un disco esterno, ricollegalo. '
+        raise ValueError(f'Cartella audio non accessibile: «{base.name}». Se è su un disco esterno, ricollegalo. '
                          'Se l’hai spostata o rinominata, scegli di nuovo la cartella nelle impostazioni: le lezioni restano come sono.') from error
 
 
-def away(ws):
+def away(ws, bases=None):
     """The folders of the recordings that cannot be read now: what was in them is not gone."""
     missing = []
-    for base in roots(ws):
+    for base in roots(ws) if bases is None else bases:
         try:
             next(base.iterdir(), None)
         except OSError:
             missing.append(base)
     return missing
+
+
+def unavailable(ws):
+    """The linked folders that cannot be read now, each with what to tell the student: their recordings are missing from the library."""
+    from .note_files import missing_disk
+    ours, bases = our_folders(ws), roots(ws)
+    return [{'folder': str(base), 'message': (missing_disk(base) or (
+        f'Non riesco ad aprire la cartella «{base.name}»: controlla i suoi permessi.' if os.path.isdir(base) else
+        f'Non trovo la cartella «{base.name}»: se è su un disco ricollegalo, se l’hai spostata sceglila di nuovo nei file del corso.'))
+        + ' Le registrazioni che contiene torneranno in Raccolta: non ho cancellato nulla.'}
+        for base in away(ws, bases) if bases[base] or base not in ours]
 
 
 def records(ws):
@@ -193,11 +204,25 @@ def save(ws, item):
 
 
 def roots(ws):
+    """The folders that are watched, and for each whether those just inside count too: so it is for the ones linked to a course."""
     from .capture import CaptureStore
-    if options(ws).get('folder'):
-        return [folder(ws).resolve()]
-    values = [folder(ws), *(Path(p).expanduser() for p in ws.configuration_store().load()['paths']['recording_dirs']), Path(CaptureStore(ws).config()['outputDirectory'])]
-    return list(dict.fromkeys(p.resolve() for p in values))
+    config = ws.configuration_store().load()
+    values = [folder(ws)]
+    if not options(ws).get('folder'):
+        values += [*config['paths']['recording_dirs'], CaptureStore(ws).config()['outputDirectory']]
+    linked = [course['folders']['recordings'] for course in config['courses'] if course['folders']['recordings']]
+    return {**{Path(p).expanduser().resolve(): False for p in values}, **{Path(p).expanduser().resolve(): True for p in linked}}
+
+
+def our_folders(ws):
+    """The collection, and where the recorder saves: here MyNotes puts files in order, in the student's folders it never does."""
+    from .capture import CaptureStore
+    return {folder(ws).resolve(), Path(CaptureStore(ws).config()['outputDirectory']).resolve()}
+
+
+def students_own(path, bases, ours):
+    """A recording in a folder linked to a course, and not in ours: it stays where the student keeps it, with its name."""
+    return any(inside and _within(path, base, True) for base, inside in bases.items()) and not any(_within(path, base) for base in ours)
 
 
 def collection(ws, path, bases=None):
@@ -209,9 +234,14 @@ def collection(ws, path, bases=None):
     return 'inbox'
 
 
+def _within(path, base, inside=False):
+    return (path.parent == base or path.is_relative_to(base / 'processate') or path.is_relative_to(base / 'processed')
+            or inside and path.parent.parent == base and not path.parent.name.startswith('.'))
+
+
 def allowed(ws, path, bases=None):
     p = path.resolve()
-    return any(p.parent == base or p.is_relative_to(base / 'processate') or p.is_relative_to(base / 'processed') for base in bases or roots(ws))
+    return any(_within(p, base, inside) for base, inside in (bases or roots(ws)).items())
 
 
 def local_audio(path):
@@ -224,13 +254,14 @@ def local_audio(path):
         return False
 
 
-def discover(ws):
-    """Project existing files only; sessions enrich metadata, never create rows."""
-    if options(ws).get('folder'):
+def discover(ws, *, preview=None, whole=None):
+    """Project existing files only; sessions enrich metadata, never create rows. `preview`: only what a folder would add, once linked,
+    and with `whole` once it is all of that course."""
+    if preview is None and options(ws).get('folder'):
         assert_reachable(folder(ws))
     from .capture import CaptureStore
     from .capture_associations import registry
-    from .ingestion import recording_name_association, is_stable
+    from .ingestion import declared_course, folder_courses, recording_files, recording_folders, recording_name_association, is_stable
     from .audio_sources import policy, project, untouched_copy
     imports = policy(ws)['imports']
     config = ws.configuration_store().load()
@@ -247,17 +278,23 @@ def discover(ws):
         if x.get('file_identity'):
             by_inode.setdefault(tuple(x['file_identity']), []).append(x)
     paths, sessions, sessions_by_id = set(), {}, {}
-    sidecars, bases = [], roots(ws)
-    for base in bases:
+    bases = roots(ws) if preview is None else {Path(preview).resolve(): True}
+    ours, homes = our_folders(ws), {}  # The folders that can say the course.
+    for base, inside in bases.items():
         if not base.is_dir():
             continue
-        paths.update(base.iterdir())
-        sidecars.extend(base.glob('*.capture.json'))
+        places = recording_folders(base, inside)
+        homes.update(folder_courses(places, config, declared_course(config, base) if preview is None else whole) if inside else {})
+        for place in places:
+            paths.update(recording_files(place))
         for name in ('processate', 'processed'):
             archive = base / name
-            if archive.is_dir():
+            if os.path.isdir(archive):  # False, and no error, in a folder that cannot be opened.
                 paths.update(archive.rglob('*'))
-                sidecars.extend(archive.rglob('*.capture.json'))
+    sidecars = [p for p in paths if p.name.endswith('.capture.json')]
+    # An original that was already copied in the collection is the same recording, not a second one of its lesson.
+    copied = {(str(Path(x['imported_from']).resolve()), x['copy'][1]) for key, x in imports.items()
+              if x.get('imported_from') and x.get('copy') and Path(known.get(key, {}).get('path', '/nonexistent')).is_file()}
     # A private session replaces the historical sidecar emitted next to audio.
     for p in [*sidecars, *sorted((store.directory / 'sessions').glob('*.json'))]:
         try:
@@ -279,6 +316,7 @@ def discover(ws):
     links = registry(store)['recordings']
     calendar = {e['id']: e for e in store.source_events() if e.get('id')}
     codes = {c['code'] for c in config['courses']}
+    declared = {c['code']: c['folders']['own_recordings'] for c in config['courses']}
     found = {}
     for p in sorted(paths):
         if p.name.startswith('.') or p.is_symlink() or p.suffix.casefold() not in config['ingestion']['audio_extensions'] or not allowed(ws, p, bases):
@@ -292,6 +330,9 @@ def discover(ws):
             stat = p.stat()
         except OSError:
             stat = None
+        own = students_own(p, bases, ours)
+        if own and stat and (str(p), stat.st_size) in copied:
+            continue
         old = by_path.get(str(p))
         if old is None and stat:
             matches = [v for v in by_inode.get((stat.st_dev, stat.st_ino), []) if not Path(v['path']).exists()]
@@ -311,10 +352,11 @@ def discover(ws):
             candidate = calendar[old['event_id']]
             if candidate.get('recordingID') in {None, identifier}: event = candidate
         link = links.get(identifier) or links.get(event.get('id'))
-        resolved_code, resolved_number = recording_name_association(p, config)
+        resolved_code, resolved_number = recording_name_association(p, config, home=homes.get(p.parent, (None, False)))
         resolved = (resolved_code, resolved_number) if resolved_code and resolved_number else None
         # Only durable links and capture/calendar events are authoritative. A
         # cached filename inference must never outrank the current filename.
+        said_by = None  # The folder that the student declared all of this course.
         if link:
             code, number = link.get('courseCode'), link.get('lessonNumber')
             association_source = 'explicit'
@@ -332,10 +374,16 @@ def discover(ws):
             association_source = old['association_source']
         else:
             code, number = resolved_code, resolved_number
+            said_by = declared[code] if code and homes.get(p.parent) == (code, True) else None
+            # A recording already in its course does not move because the rule for names is another now.
+            if (old and old['path'] == str(p) and old.get('association_source') == 'filename' and old.get('course_code') in codes
+                    and not old.get('association_conflict') and old.get('declared') in {None, declared[old['course_code']]}):
+                code, number = old['course_code'], int(old['lecture_id'].rsplit('-L', 1)[1]) if old.get('lecture_id') else None
+                said_by = old.get('declared')
             association_source = 'filename' if code else 'unassigned'
         lecture = f'{code}-L{number:02d}' if code and type(number) is int and 1 <= number <= 999 else None
         historical = bool(lecture and (ws.runs_dir / lecture / 'asr').exists())
-        storage = (old or {}).get('storage_recording_id') if old else (session.get('event') or {}).get('recordingID') or (None if historical or (session and lecture and not (session.get('event') or {}).get('recordingID')) or (resolved and not options(ws).get('folder')) else identifier)
+        storage = (old or {}).get('storage_recording_id') if old else (session.get('event') or {}).get('recordingID') or (None if historical or (session and lecture and not (session.get('event') or {}).get('recordingID')) or (resolved and not own and not options(ws).get('folder')) else identifier)
         if old and not old.get('storage_recording_id') and old.get('lecture_id') != lecture:
             previous_asr = ws.runs_dir / (old.get('lecture_id') or '_unknown') / 'asr' / 'transcript.json'
             if previous_asr.is_file() and not old.get('transcript_json'):
@@ -351,7 +399,7 @@ def discover(ws):
             'capture_status': session.get('status', (old or {}).get('capture_status')), 'capture_reason': session.get('reason', (old or {}).get('capture_reason', '')),
             'collection': collection(ws, p, bases), 'audio_available': bool(stat and local_audio(p)), 'stable': bool(stat and local_audio(p) and (not session or session.get('status') in {'COMPLETED', 'PARTIAL'}) and (session.get('_private_session') or untouched_copy(imports, identifier, stat) or is_stable(p, config['ingestion']['stable_seconds']))),
             'unknown_course': code is not None and code not in codes,
-            'association_source': association_source, 'association_filename': p.name,
+            'association_source': association_source, 'association_filename': p.name, 'declared': said_by,
             'association_state': (link or {}).get('associationState', 'resolved' if code in codes else 'unresolved'),
             'association_reason': (link or {}).get('reason'),
             'association_alternatives': (link or {}).get('alternatives', []),
@@ -363,6 +411,11 @@ def discover(ws):
             item['file_identity'] = [stat.st_dev, stat.st_ino]
         if identifier not in found or item['audio_available'] or not found[identifier]['audio_available']:
             found[identifier] = item
+    if preview is None:  # On a disk that is not connected: still in the library, and not there to be heard.
+        missing = away(ws, {base: inside for base, inside in bases.items() if inside})
+        for identifier, item in known.items():
+            if identifier not in found and any(_within(Path(item['path']), base, True) for base in missing):
+                found[identifier] = {**item, 'audio_available': False, 'stable': False}
     return project(ws, list(found.values()))
 
 
@@ -384,9 +437,9 @@ def sync(ws):
             legacy = Path(recording['original_path']).stem + '-' + recording['id'][:8] + '.txt'
             if Path(transcript['path']).name == legacy:
                 rename(ws, transcript['id'], Path(recording['original_path']).stem)
+    linked = records(ws)  # scan/rename may have just updated the TXT link. Read once: a folder can have thousands of files.
     for item in found:
-        # scan/rename may have just updated the TXT link.
-        latest = records(ws).get(item['id'], {})
+        latest = linked.get(item['id'], {})
         for key in ('export_text', 'transcript_name', 'transcript_id'):
             if key in latest: item[key] = latest[key]
         if item['audio_available'] and item.get('audio_sha256'):
@@ -526,7 +579,7 @@ def finish(ws, item, manifest_path):
         current.update(export_text=str(target), transcript_name=target.name, export_sha256=file_sha256(target), export_attempt_id=saved.get('attempt_id'))
         save(ws, current)
         # Historical processed folders are already archived; retain their structure.
-        if current.get('collection') != 'legacy' and not private:
+        if current.get('collection') != 'legacy' and not private and not students_own(source, roots(ws), our_folders(ws)):
             destination = Path(pending) if pending else folder(ws) / 'processate' / source.name
             if not pending and destination.exists() and destination != source:
                 destination = unique(destination)
@@ -579,7 +632,9 @@ def set_folder(ws, path):
         moving = []  # Renamed, or on a disk that is not connected: only the new folder can be read.
     else:
         sync(ws)
-        moving = [x for x in discover(ws) if x['audio_available'] and x.get('collection') == 'inbox' and Path(x['path']).parent != path]
+        bases, ours = roots(ws), our_folders(ws)
+        moving = [x for x in discover(ws) if x['audio_available'] and x.get('collection') == 'inbox'
+                  and Path(x['path']).parent != path and not students_own(Path(x['path']), bases, ours)]
     backup = None
     if moving or old_folder != path:
         import uuid
@@ -785,7 +840,9 @@ def relink(ws, identifier, path):
         raise ValueError('Scegli un file audio supportato')
     stat = path.stat()
     if not path.is_file() or not allowed(ws, path):
-        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{folder(ws)}». '
+        base = folder(ws)
+        # The whole path only for a file in another folder of the same name.
+        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{base if path.parent.name == base.name else base.name}». '
                                             'Spostalo lì e sceglilo di nuovo, oppure aggiungine una copia alla lezione.')
     # Put back in the folder, the file was already listed as a new recording: it is this one.
     twins = {x['id'] for x in known.values() if x['path'] == str(path)} - {identifier}

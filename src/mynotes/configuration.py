@@ -25,6 +25,8 @@ SCHEMA_VERSION = 2
 ONBOARDING_GROUPS = ("personal", "paths", "courses", "style", "providers")
 COURSE_CODE_RE = re.compile(r"^[A-Z0-9]+$")
 COURSE_KINDS = {"quantitative", "theoretical", "cases", "programming", "mixed"}
+# The one list of what MyNotes takes as a recording: `tests/test_audio_types.py` converts a file of each.
+AUDIO_TYPES = tuple(default_configuration()["ingestion"]["audio_extensions"])
 QUALITY_LEVELS = {"base", "standard", "approfondito", "revisione"}
 SUPPORTED_PROVIDERS = {"codex", "agy", "claude"}
 STYLE_PROFILE_DEFAULTS: dict[str, Any] = {
@@ -109,6 +111,7 @@ def course_template() -> dict[str, Any]:
             "handout": "",
             "syllabus": "",
             "recordings": "",
+            "own_recordings": "",  # The same folder, when the student said that all of them are of this course.
             "transcripts": "",
         },
         # Exact per-lesson sources take precedence over filename discovery.
@@ -404,20 +407,17 @@ def validate_configuration(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(paths, dict):
         raise ConfigurationError("Paths must be an object")
     paths["recording_dirs"] = [clean_path(path) for path in _string_list(paths.get("recording_dirs", []), "recording_dirs")]
-    ingestion = configuration.setdefault(
-        "ingestion", {"stable_seconds": 90, "audio_extensions": [".m4a", ".wav", ".mp3", ".caf"]}
-    )
+    ingestion = configuration.setdefault("ingestion", {"stable_seconds": 90})
     if not isinstance(ingestion, dict):
         raise ConfigurationError("Ingestion settings must be an object")
     stable_seconds = ingestion.get("stable_seconds", 90)
     if not isinstance(stable_seconds, int) or stable_seconds < 0:
         raise ConfigurationError("Ingestion stable_seconds must be a non-negative integer")
     ingestion["stable_seconds"] = stable_seconds
-    extensions = _string_list(
-        ingestion.get("audio_extensions", [".m4a", ".wav", ".mp3", ".caf"]),
-        "ingestion audio_extensions",
-    )
-    ingestion["audio_extensions"] = [value.casefold() if value.startswith(".") else f".{value.casefold()}" for value in extensions]
+    extensions = _string_list(ingestion.get("audio_extensions", []), "ingestion audio_extensions")
+    # A workspace keeps the list of the version that made it: the types MyNotes reads today are always there.
+    ingestion["audio_extensions"] = list(dict.fromkeys(
+        [*AUDIO_TYPES, *(value.casefold() if value.startswith(".") else f".{value.casefold()}" for value in extensions)]))
     style = configuration.get("style")
     if not isinstance(style, dict) or style.get("quality") not in QUALITY_LEVELS:
         raise ConfigurationError("Invalid default quality")

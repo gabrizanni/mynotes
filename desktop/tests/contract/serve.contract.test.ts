@@ -15,11 +15,8 @@
  *   describe the screens' scenarios (a recording lesson, a notes run, …) that an empty fixture
  *   workspace cannot produce.
  */
-import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -30,7 +27,8 @@ import { draftOf, editPatch, previewEdit, saveEdit } from "../../src/features/le
 import { gatheredFiles, outcomeOf as notesOutcomeOf, planBlocks } from "../../src/features/lesson/generate/model";
 import { deriveLesson, type LessonDetail } from "../../src/features/lesson/model";
 import { canDelete } from "../../src/features/lesson/RemoveLesson";
-import { audioRefusal, deriveLibrary, planImport } from "../../src/features/library/model";
+import { looseFiles, namesOf, proposeNumbers, suggestedCourse } from "../../src/features/library/assignment";
+import { audioRefusal, buildItems, deriveLibrary, planImport } from "../../src/features/library/model";
 import { createFormatters } from "../../src/i18n/format";
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
 import { courseRevision, saveCourse, selectionParams } from "../../src/rpc/courses";
@@ -40,11 +38,10 @@ import { refusalOf } from "../../src/rpc/outcome";
 import { backendDate, localDay } from "../../src/rpc/lessons";
 import { methods, notifications, type JobMethod, type MethodName, type NotificationName } from "../../src/rpc/schema";
 import { createAppStore, initialAppState, type AppStore } from "../../src/state";
+import { buildEnvironment, DESKTOP, serveCheckout, silentWav, startServer, writeRecording, type Fixture } from "./engine";
 import { plant } from "./seed";
-import { createStdioTransport, type StdioTransport } from "./stdioTransport";
+import type { StdioTransport } from "./stdioTransport";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const DESKTOP = resolve(HERE, "../..");
 const RECORD = process.env.MYNOTES_CONTRACT_RECORD === "1";
 const RECORD_DIR = join(DESKTOP, "tests/fixtures/rpc-real");
 /** Placeholder for the temporary root in recorded fixtures. */
@@ -65,7 +62,7 @@ const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.crea
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.relink", "library.excludeAudio", "library.restoreAudio", "library.finish"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "capture.assign", "library.download", "library.relink", "library.excludeAudio", "library.restoreAudio", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -92,77 +89,8 @@ const NOT_CALLED: Partial<Record<MethodName, string>> = {
 
 type Expectation = { parses: true } | { drift: string } | { error: number; why: string };
 
-function serveCheckout(): string {
-  const explicit = process.env.MYNOTES_SERVE_REPO;
-  if (explicit) return resolve(explicit);
-  const repo = resolve(DESKTOP, "..");
-  if (existsSync(join(repo, "src/mynotes/serve.py"))) return repo;
-  throw new Error("No serve checkout: set MYNOTES_SERVE_REPO to a checkout that has `mynotes serve`.");
-}
-
-/** A 1-second silent 16 kHz mono WAV. */
-function silentWav(seconds = 1): Buffer {
-  const rate = 16_000;
-  const data = Buffer.alloc(rate * 2 * seconds);
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write("WAVEfmt ", 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(rate, 24);
-  header.writeUInt32LE(rate * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write("data", 36);
-  header.writeUInt32LE(data.length, 40);
-  return Buffer.concat([header, data]);
-}
-
-/** An hour old: import checks refuse files that may still be copying. */
-function writeRecording(path: string, seconds = 1): string {
-  const settled = new Date(Date.now() - 3_600_000);
-  writeFileSync(path, silentWav(seconds));
-  utimesSync(path, settled, settled);
-  return path;
-}
-
 function scrub(value: unknown, root: string): unknown {
   return JSON.parse(JSON.stringify(value).split(root).join(SCRUBBED_ROOT)) as unknown;
-}
-
-interface Fixture {
-  root: string;
-  workspace: string;
-  env: NodeJS.ProcessEnv;
-  python: string;
-}
-
-function buildEnvironment(repo: string): Fixture {
-  // The serve checkout's interpreter, resolved (and synced) with the developer's own uv setup.
-  const python = execFileSync("uv", ["run", "--project", repo, "python", "-c", "import sys; print(sys.executable)"], {
-    encoding: "utf8",
-  }).trim();
-  // Python resolves paths when indexing files; macOS aliases /var to /private/var.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "mynotes-contract-")));
-  // Not `home`: `/home/<name>/` reads as a personal path to the public-tree audit.
-  const dirs = { home: join(root, "user-home"), bin: join(root, "bin"), workspace: join(root, "workspace"), recordings: join(root, "recordings") };
-  for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
-  const env: NodeJS.ProcessEnv = {
-    HOME: dirs.home,
-    USERPROFILE: dirs.home,
-    PATH: [dirs.bin, "/usr/bin", "/bin"].join(":"),
-    LANG: "C.UTF-8",
-    MYNOTES_HOME: join(root, "runtime"),
-    MYNOTES_CAPTURE_HOME: join(root, "capture-runtime"),
-    MYNOTES_USER_HOME: dirs.home,
-    MYNOTES_WORKSPACE: dirs.workspace,
-    TMPDIR: tmpdir(),
-  };
-  execFileSync(python, ["-I", "-X", "utf8", "-m", "mynotes", "init", "--workspace", dirs.workspace], { env, stdio: "ignore" });
-  for (const lesson of [1, 2]) writeRecording(join(dirs.recordings, `DEMO-L0${lesson}.wav`));
-  return { root, workspace: dirs.workspace, env, python };
 }
 
 const TRANSCRIPT_TEXT = "[00:00:01–00:00:09] professor: Today, sampling distributions.\n[00:00:10–00:00:15] UNKNOWN: A question.\n";
@@ -192,19 +120,9 @@ async function waitFor<T>(probe: () => T | undefined, limitMs: number): Promise<
   return probe();
 }
 
-/** One `mynotes serve` on the fixture workspace, like one window of the app. */
-function startServer({ python, workspace, env } = fixture): StdioTransport {
-  return createStdioTransport({
-    command: python,
-    args: ["-I", "-X", "utf8", "-m", "mynotes", "serve", "--stdio", "--workspace", workspace],
-    env,
-    callTimeoutMs: 90_000,
-  });
-}
-
 beforeAll(async () => {
   fixture = buildEnvironment(serveCheckout());
-  transport = startServer();
+  transport = startServer(fixture);
   transport.subscribe((method, params) => {
     const list = seen.get(method) ?? [];
     list.push(params);
@@ -281,12 +199,14 @@ function paramsFor(method: MethodName): unknown {
     "capture.resetLesson": { event },
     "queue.configure": { parallel: 1 },
     "library.list": {},
+    "library.readNames": { names: ["Lezione 3.m4a"] },
     "library.inspectAudio": { paths: [join(fixture.root, "recordings", "DEMO-L01.wav")] },
     "library.transcript": { lectureId: `${courseCode}-L01` },
     "notes.plan": { course: courseCode, lessons: "1", quality: "standard" },
     "notes.batchStatus": { batchId: "batch-missing" },
     "notes.history": { course: courseCode },
     "notes.undo": { course: courseCode },
+    "notes.decline": { lecture: `${courseCode}-L01` },
     "job.list": {},
     "job.get": { jobId },
     "job.wait": { jobId, timeoutSeconds: 5 },
@@ -321,6 +241,7 @@ const EXPECTED: Record<string, Expectation> = {
   "style.edit": { parses: true },
   "style.preview": { parses: true },
   "capture.dashboard": { parses: true },
+  "capture.pending": { parses: true },
   "capture.stop": { parses: true },
   "capture.pause": { parses: true },
   "capture.resume": { parses: true },
@@ -334,6 +255,7 @@ const EXPECTED: Record<string, Expectation> = {
   "queue.clear": { parses: true },
   "queue.configure": { parses: true },
   "library.list": { parses: true },
+  "library.readNames": { parses: true },
   "library.inspectAudio": { parses: true },
   "library.verify": { parses: true },
   "library.transcript": { parses: true },
@@ -341,6 +263,7 @@ const EXPECTED: Record<string, Expectation> = {
   "notes.batchStatus": { error: RpcCode.CliError, why: "unknown batch id" },
   "notes.history": { parses: true },
   "notes.undo": { error: RpcCode.CliError, why: "a fresh course has no update to undo" },
+  "notes.decline": { error: RpcCode.CliError, why: "no notes wait for approval" },
   "job.list": { parses: true },
   "job.get": { parses: true },
   "job.wait": { parses: true },
@@ -671,10 +594,38 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await rowWith(unsorted)).toMatchObject({ course: null, number: null });
     });
 
-    it("library.associate: an imported recording joins the course with its number", async () => {
-      const result = await app.actions.library.assignCourse(unsorted, courseCode, 31);
-      expect(result).toEqual({ ok: true, value: { kind: "assigned", number: 31 } });
+    it("capture.assign: several recordings and a text join the course together, and nothing is queued", async () => {
+      const { data } = await rpc.call("library.importAudio", { items: [{ path: writeRecording(incoming("Lezione 72.wav"), 17) }, { path: writeRecording(incoming("Synthetic Systems 70.wav"), 18) }] });
+      const [second, third] = (data.imported ?? []).map((item) => item.recording_id);
+      writeFileSync(incoming("loose.md"), "Un testo senza corso.");
+      await app.actions.library.importTranscript({ path: incoming("loose.md") });
+      const pending = await app.actions.library.pendingAssignments();
+      expect(pending?.items.find((item) => item.recordingID === third)?.candidateCourses[0]).toMatchObject({ courseCode });
+      const files = looseFiles(buildItems(app.store.getState().library.library, [], { dashboard: null, now: new Date() }));
+      const text = files.find((file) => file.kind === "transcript");
+      expect(files.map((file) => file.fileId)).toEqual(expect.arrayContaining([unsorted, second, third]));
+      const said = await app.actions.library.readNames(namesOf(files));
+      const systems = { code: courseCode, name: "Synthetic Systems" };
+      expect(suggestedCourse(files.find((file) => file.fileId === third) ?? files[0]!, [systems], null, null, said)).toBe(courseCode);
+      expect(proposeNumbers(files.filter((file) => file.fileId === second), systems, null, said).numbers.values().next().value).toBe("72");
+      const names = ["scorte 11.m4a", "2026-10-12.m4a", "Registrazione 3 (2).m4a", "14.30.m4a"];
+      expect([...(await app.actions.library.readNames(names)).values()].map((read) => read.lesson)).toEqual([11, null, null, null]);
+
+      const queued = (await rpc.call("queue.status")).data.jobs.length;
+      const rows = [{ recordingID: unsorted, courseCode, lessonNumber: 31 }, { recordingID: second, courseCode, lessonNumber: null }, { recordingID: third, courseCode, lessonNumber: 70 }, { transcriptID: text?.fileId, courseCode, lessonNumber: 71 }];
+      expect(await app.actions.library.assign(rows)).toEqual({ ok: true, value: { kind: "assigned" } });
       expect(await rowWith(unsorted)).toMatchObject({ course: courseCode, number: 31 });
+      // Without a number, whatever its name says.
+      expect(await rowWith(second ?? "")).toMatchObject({ course: courseCode, number: null });
+      expect((await rpc.call("queue.status")).data.jobs).toHaveLength(queued);
+    });
+
+    it("capture.assign: one number that is taken, and none of them changes", async () => {
+      const { data } = await rpc.call("library.importAudio", { items: [{ path: writeRecording(incoming("fifth.wav"), 19) }, { path: writeRecording(incoming("sixth.wav"), 20) }] });
+      const [fifth = "", sixth = ""] = (data.imported ?? []).map((item) => item.recording_id);
+      const rows = [{ recordingID: fifth, courseCode, lessonNumber: 73 }, { recordingID: sixth, courseCode, lessonNumber: 31 }];
+      expect(await app.actions.library.assign(rows)).toEqual({ ok: true, value: { kind: "taken", number: 31 } });
+      expect(await rowWith(fifth)).toMatchObject({ course: null });
     });
 
     it("library.download: ends OK, and the audio is here", async () => {
@@ -1098,7 +1049,7 @@ describe("mynotes serve contract (protocol 1)", () => {
     let second: RpcClient;
 
     beforeAll(async () => {
-      secondTransport = startServer();
+      secondTransport = startServer(fixture);
       second = createRpcClient(secondTransport);
       await second.call("system.hello", { protocol: 1 });
     }, 120_000);

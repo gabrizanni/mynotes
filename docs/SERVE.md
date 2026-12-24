@@ -97,6 +97,9 @@ nothing.
 A refusal is error `-32001` with that `data.code`. Keep what the user typed,
 read again, apply it again and save.
 
+In `preferences.saveModels`, `models.default` can be null until an agent is
+chosen: the language is saved alone.
+
 `course.edit` refuses a new `code` for a course that has lessons, and the name of
 another course.
 It merges: top-level fields of `course` replace the saved ones,
@@ -161,6 +164,8 @@ A command prints the same record as one line of JSON on stderr,
 | `AGENT_NOT_CHOSEN` | No agent was chosen: `notes.plan` says it before anything else | The settings of the agent |
 | `ENGINE_MISSING` | The program that transcribes, or its model, is not complete on this computer | Install or repair the components |
 | `WORD_CHANGED` | The course Word is not the one of the last update | Undo and restore are refused; nothing was written |
+| `PREVIEW_OUTDATED` | `notes.publish`: the course Word or the notes changed after this candidate was built | `notes.run` with `resume`: a new candidate from the saved notes, at no cost |
+| `NOT_WAITING` | `notes.decline`: the notes of this lesson are in the Word already, or are being written | Read the library again; nothing was changed |
 | `NOTHING_TO_UNDO`, `BACKUP_GONE` | There is no update to undo; the saved copy is missing or damaged | Read the history again |
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
@@ -386,6 +391,13 @@ context, not a source: writing lesson 2 again leaves lesson 3 as it is.
 - **Courses that ask for approval.** `status` is `AWAITING_APPROVAL` once, at the end,
   and `publication.candidate` has all the lessons of the request. If it stops
   halfway, `publication` is the candidate with those written so far.
+- **A no.** `notes.decline {lecture, candidate}` leaves one lesson out: the Word and
+  the saved answer stay as they are, and `notes_declined` is `true` in the lists. The
+  other lessons of that candidate go on waiting: `notes.publish` puts them in the Word
+  without it. The lessons written afterwards are not told about it, as if it had not
+  been written; those written before keep their notes. To change one's mind,
+  `notes.publish` with the same candidate when nothing else waits in it, or `notes.run`
+  for that lesson: both are free. `regenerate` writes it again, and costs a request.
 - **Undo** takes back the last update, so the last lesson written; again, the one before.
 - `notes.plan` has `requests`: how many times the run will call the agent. In a plan
   `EARLIER_ANSWER` only announces the question: `notes.run` asks it before it pays
@@ -510,6 +522,8 @@ transcripts linked to it. A normalized `.json` transcript is read through its
 - At most `maxBytes` bytes are read: 2 MiB by default, from 1 byte to 8 MiB.
   `truncated` says whether the file is longer, `size` is its length in bytes,
   and a truncated read never ends inside a character.
+- `other_language: {language, message}` is there when MyNotes heard another language than the one of the course and
+  transcribed in that ([a lecture in another language](#a-lecture-in-another-language)); `message` is also a line of `text`.
 - `encoding` is `utf-8`, `utf-8-sig`, `utf-16` or `utf-32` (the byte-order mark is
   removed), `utf-16-le` or `utf-16-be` when only the content tells, or `latin-1` for
   any other file.
@@ -524,6 +538,13 @@ the lesson has `audio_missing: true`, false when it never had an audio. Texts ma
 versions that kept them only beside the recording get their TXT the first time the
 library is read; one deleted afterwards is not made again.
 
+## A linked folder that is not there
+
+`unavailable` in `library.list` and in the `library` topic lists the folders linked to a course that cannot be read now,
+for example on a disk that is not connected: `[{folder, message}]`, normally empty. `message` is plain Italian, ready to
+show. Their recordings may be missing from `recordings`: show the message, never fewer recordings without a reason. They
+come back by themselves with the folder.
+
 ## Which lessons already have notes
 
 Every row of `lessons` in `library.list`, `library.lessons` and the `library`
@@ -537,6 +558,7 @@ An app reads it before it offers to write a lesson.
 | `course_word` | Absolute path of that Word if the file is there now, otherwise `null`. After the Word was moved and chosen again for the course, the new path |
 | `notes_outdated` | `null`, or `{reason, files}`: the notes in the Word were written before the files of the lesson changed, or from a text that belongs to another lesson now. The judgement of `notes.plan`, with the same `reason`, in plain Italian, and the same `files` as in `rewritten` |
 | `notes_to_check` | `true`: a slide file or the notebook changed, and nobody has compared it yet. The list never opens them; `notes.plan` does, and then the list knows. Do not call the lesson outdated |
+| `notes_declined` | `true` when the student said no to the notes this lesson has now (`notes.decline`): they are ready and paid for, and not in the Word, which may have an earlier version. Do not ask again, and do not count the lesson as one without notes |
 | `can_restore_word` | `true` when the notes are in the Word, that file is missing, and `course.restoreWord` has something to put back |
 
 **Missing lessons** are those not in the Word and those with `notes_outdated`: an app
@@ -586,6 +608,24 @@ chooses) or `TRANSCRIPT_INVALID` (the saved result is spoiled: transcribe again)
 A recording that cannot be used yet has a row in `blocking_reasons`. `AUDIO_NOT_FINAL`
 means wait; `AUDIO_EMPTY` means that the file has no content and waiting is useless.
 
+## A lecture in another language
+
+The recognizer writes the language it is told, and invents words when the lecture is in another one. Before it transcribes a
+recording of five minutes or more, unless the language is `auto`, the engine listens to five samples of 20 seconds, one in each fifth of
+the recording (6 to 13 seconds in all on a Mac with Apple silicon). Only if the samples agree, and their words confirm it, the lecture is transcribed in
+the language it is in. In doubt, in a lesson in two languages, or if the check fails, the language of the course stays.
+
+`language_check` is in `transcript.json` and in the result of `transcription.run`, when the check was made:
+
+| Field | Value |
+| --- | --- |
+| `configured` | The language of the course, or the one chosen for that recording |
+| `used` | The language of the transcription, the same as `language` in `transcript.json` |
+| `message` | Only when the two are different: plain Italian, ready to show. It proposes to correct the course, that nobody else changes. It is also one of the first lines of the transcript text |
+| `samples`, `seconds` | `[{at_seconds, language, words}]`, where it listened and what it heard, and how long it took |
+
+A lesson transcribed before is not transcribed again for this, nor is one whose course is then corrected as proposed.
+
 ## A calendar that cannot be read
 
 `capture.connect` that is refused ends `FAILED` with `result.data`: `{status: "FAILED", code, message,
@@ -617,10 +657,44 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 | `status` | Meaning |
 | --- | --- |
 | `RELINKED` | It was found (or named with `handoutFile`): the course, its records and undo now use it. `edited_since`: the student wrote in it after MyNotes did; that text stays |
+| `CONTINUES` | `handoutFile` names a Word the student already had: the lessons are added at its end, its text, pages and styles stay as they are, and a copy is saved before every update |
 | `IN_USE` | The Word is still where it was, and stays the one in use. `also_here`: copies in the chosen folder, not used |
 | `NEEDS_SELECTION` | Several files can be it: `ambiguities.handout_file` lists them, the answer goes in `handoutFile` |
 | `MISSING` | It is neither there nor here. `course.restoreWord` puts the last copy in the new folder |
 | `NOT_YET` | The course has no Word yet: `path` is where it will be |
+
+`recordings_found`, in the same answers, says whose the recordings of the linked folder are, because one folder may
+hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder and when it
+cannot be read now. They are the ones the library shows once the folder is linked, with the same types of file and the
+same rules; nothing is read from the audio. The ones of no course wait in the library, where the student says which
+lesson they are.
+
+- Audio files that MyNotes does not read are never a silent zero: `unsupported: {".dss": 12}` counts them by type, and
+  `message` says it in Italian. Both are there only when there are some.
+- The types it reads are one list, `ingestion.audio_extensions` in `config.get`: the library, imports, linked folders and
+  the apps all use it. `tests/test_audio_types.py` encodes a file of each and converts it. Of a video, only the sound is
+  used. A workspace made by an earlier version gets the types added later.
+- The folder and the ones just inside it count: `Audio/Storia/lez 1.m4a` is lesson 1 of the course named "Storia".
+- A name gives a course by itself only without a doubt (`course_names.py`, the only rule): the whole name, the code, an alias
+  or the initials of at least three letters, anywhere in it, with nothing around but numbers, days and words like "Lezione"
+  or "Registrazione", or a title after a dash or after the lesson ("NSD 11", "2026-10-05 Statistica", "Lezione 3 - Storia -
+  la rivoluzione"). A name that goes on is another course: "Storia dell'arte 4" is not of "Storia". With two possible
+  courses it is of none. What is only likely is in `library.readNames`.
+- `recordingsOf: "course"` is the student's own word that the folder is all of this course: `whole: true`, the files that
+  name no course are of this one, now and when others arrive, and those that clearly name another course stay of that one.
+  `"names"` takes it back; left out, the same folder stays as it was. `shared: true` says that another course takes its
+  recordings from the same folder: then the names decide, whatever is asked, and what was already of a course stays there.
+- A recording that is in its course already never moves because of a new declaration or a new rule for names.
+- An original that was already imported is not counted again: its copy is in the library.
+- Linking starts no transcription, and no file of a linked folder is moved or renamed, not even after its transcription or
+  when the library folder is chosen. A linked folder stays watched together with the library folder.
+- `recordings_detached` is the previous folder when no course uses it any more, otherwise `null`: its recordings leave the
+  library, its files and the texts already transcribed stay, and `action` says so. Linking it again brings them back.
+
+To change one thing, send `path` with the course folder already in use and only that thing (`recordings`, `notesFile` or
+`handoutFile`): the others stay as they were chosen, wherever they are, and never become a question. A course without a
+notebook stays without one, and a notebook named as `handoutFile` stops being the notebook. With another `path`, the
+recordings folder follows only when it was inside the old course folder.
 
 `message` is ready to show. Jobs that stopped for `course_word_missing` finish for
 free when they are resumed. The folder of another course is refused with an error
@@ -692,6 +766,21 @@ change. A lesson without a calendar event keeps its own `date` and `title`.
 app moves them to the Trash and then reports `trash-completed`.
 
 ### `library.associate` and `capture.assign`
+
+```json
+{"assignments": {"assignments": [
+  {"recordingID": "...", "courseCode": "STAT", "lessonNumber": 7},
+  {"recordingID": "...", "courseCode": "STAT", "lessonNumber": null,
+   "rule": {"match": "Statistics seminar"}}]}}
+```
+
+The list is inside the object that the command reads from its file, hence the
+name twice. One call takes recordings and calendar events (`recordingID`) or
+texts (`transcriptID`), not both, and saves all the rows or none. Without
+`lessonNumber` the engine reads the number in the title; `null` leaves it for
+later. `rule` gives the course to every later event of the same calendar whose
+title contains those words, before any other way of recognizing it: only for a
+calendar with `importMode: "all_timed"`.
 
 `status: "ASSIGNED"` means that the next `library.list` shows the course and the
 number that were asked for, on the recording and on its lesson. Audio given to a
@@ -818,6 +907,8 @@ does not let MyNotes open it), `old_format` or `other_format` (Keynote, OpenDocu
 Google Slides…). With them the app says it in its own language;
 `reason` is in Italian. `same_lecture` (with `same_as`, the other lesson) means that
 two lessons have the same lecture, transcribed twice: the notes can still be asked.
+`other_language` means that MyNotes transcribed the lesson in the language of the course, but
+most of its words are of another: change the language of the lectures and transcribe it again.
 Show every warning of the plan that has a `reason`, also with a code that is new.
 
 ## What `notes.plan` says about lessons not read yet
@@ -931,7 +1022,8 @@ same MyNotes skills. Each message is one non-interactive turn of the agent
 CLI, started in the workspace with `MYNOTES_WORKSPACE` and
 `MYNOTES_CHAT_ACTIVE=1` and `MYNOTES_ASSISTANT_PANEL=1` (with it `mynotes` refuses
 a new calendar address: `APP_ONLY`); the prompt goes to stdin. The first prompt adds the
-page the user is on (`context`, as data) and one paragraph about the panel:
+page the user is on (`context`, as data), the course of that page as the student described it (the first
+time in a conversation) and one paragraph about the panel:
 nobody can approve a permission request there, and HTML is not rendered.
 
 | Agent | First turn | Next turns |
@@ -1050,12 +1142,12 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `capture.sync` | job | `ifDue`?: boolean<br>`source`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes capture sync` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `capture.test` | slow | — | `{exitCode, data}` of `mynotes capture test --wait-seconds 0` | `capture.requestCompleted` | -32602, -32001 |
 | `capture.unsubscribe` | slow | `source`: string | `{exitCode, data}` of `mynotes capture unsubscribe` | — | -32602, -32001 |
-| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` | — | -32602, -32001 |
+| `config.get` | fast | — | `{exitCode, data}` of `mynotes config show`: the settings plus `courseRevisions: {<code>: revision}` and `courseWordExists: {<code>: boolean}` (the linked Word, only a name until the first notes) | — | -32602, -32001 |
 | `config.restore` | slow | — | `{exitCode, data}` of `mynotes config restore`: `{status, saved_at, courses, damaged_file, message}` (see What the student reads) | — | -32602, -32001 |
 | `course.add` | slow | `name`: string<br>`notesLanguage`?: string<br>`lessonLanguage`?: string<br>`materials`?: string<br>`recordings`?: string<br>`contextAnswer`?: string<br>`settings`?: json<br>`deferContext`?: boolean | `{exitCode, data}` of `mynotes course add` | — | -32602, -32001 |
 | `course.deferContext` | slow | `code`: string | `{exitCode, data}` of `mynotes course defer-context` | — | -32602, -32001 |
 | `course.edit` | slow | `code`: string<br>`course`: json<br>`expectedRevision`?: string | `{exitCode, data}` of `mynotes course edit`: `{status, code, revision}` with `expectedRevision`, else `data: null` and `text` (see Saving without losing another change) | — | -32602, -32001 |
-| `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
+| `course.link` | slow | `code`: string<br>`path`: string<br>`notes`?: string<br>`notesFile`?: string<br>`handoutFile`?: string<br>`publicationMode`?: string (automatic \| review)<br>`recordings`?: string<br>`recordingsOf`?: string (course \| names)<br>`dryRun`?: boolean | `{exitCode, data}` of `mynotes course link` | — | -32602, -32001 |
 | `course.restoreWord` | job | `code`: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes course restore-word` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `course.pending` | fast | — | `{exitCode, data}` of `mynotes course pending` | — | -32602, -32001 |
 | `doctor.get` | slow | `provider`?: string (codex \| agy \| claude)<br>`refresh`?: boolean | `{exitCode, data}` of `mynotes doctor`, plus `cached` | — | -32602, -32001 |
@@ -1063,7 +1155,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `job.get` | server | `jobId`: string | Job | — | -32602, -32004 |
 | `job.list` | server | `limit`?: integer (1-500) | `{jobs: [Job]}`, the running ones first, then the newest | — | -32602 |
 | `job.wait` | server | `jobId`: string<br>`timeoutSeconds`?: number (0-300) | Job, when it ends or at the timeout | — | -32602, -32004 |
-| `lesson.process` | job | `lectureId`: string<br>`audio`?: string<br>`transcript`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>at most one of `audio`, `transcript`, `resume`; at most one of `resume`, `regenerate` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes lesson process`; `transcript` skips transcription and imports the file as `prepare --transcript` does; `resume` (a batch id) and `regenerate` are those of `notes`: after a failed paid writing attempt, which a rerun refuses to repeat, `regenerate` starts a new generation and keeps the old attempts | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
+| `lesson.process` | job | `lectureId`: string<br>`audio`?: string<br>`transcript`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>at most one of `audio`, `transcript`, `resume`; at most one of `resume`, `regenerate` | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes lesson process`; `transcript` skips transcription and imports the file as `prepare --transcript` does; `resume` (a batch id) and `regenerate` are those of `notes`, as are the choices about the writing: after a failed paid writing attempt, which a rerun refuses to repeat, `regenerate` starts a new generation and keeps the old attempts | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001, -32002, -32003) |
 | `library.associate` | slow | `recordingId`: string<br>`course`: string<br>`lesson`?: integer | `{exitCode, data}` of `mynotes transcription-queue associate` | — | -32602, -32001 |
 | `library.associateAudio` | slow | `recordingId`: string<br>`eventId`?: json<br>`course`?: json<br>`lesson`?: json | `{exitCode, data}` of `mynotes transcription-queue associate-audio` | — | -32602, -32001 |
 | `library.courseProfile` | fast | `course`: string | `{exitCode, data}` of `mynotes transcription-queue course-profile` | — | -32602, -32001 |
@@ -1079,6 +1171,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
 | `library.preferAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prefer-audio` | — | -32602, -32001 |
 | `library.prepareTrash` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prepare-trash` | — | -32602, -32001 |
+| `library.readNames` | fast | `names`: string[] | `{exitCode: 0, data: {names: [{name, course, lesson, sure}]}}`, computed in-process: what the library reads in each file name. With `sure` false `course` is only a proposal, and `lesson` is always the number to propose; both can be `null` | — | -32602, -32001 |
 | `library.relink` | slow | `recordingId`: string<br>`path`: string | `{exitCode, data}` of `mynotes transcription-queue relink` | — | -32602, -32001 |
 | `library.rename` | slow | `recordingId`: string<br>`title`: string | `{exitCode, data}` of `mynotes transcription-queue rename` | — | -32602, -32001 |
 | `library.renameTranscript` | slow | `transcript`: string<br>`name`: string | `{exitCode, data}` of `mynotes transcription-queue rename-transcript` | — | -32602, -32001 |
@@ -1092,6 +1185,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `models.catalog` | fast | `provider`: string (codex \| agy \| claude)<br>`saved`?: string<br>`savedEffort`?: string | `{exitCode, data}` of `mynotes models` | — | -32602, -32001 |
 | `models.refresh` | job | `provider`: string (codex \| agy \| claude)<br>`saved`?: string<br>`savedEffort`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes models --refresh` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `notes.batchStatus` | fast | `batchId`: string | `{exitCode, data}` of `mynotes batch-status` | — | -32602, -32001 |
+| `notes.decline` | slow | `lecture`: string<br>`candidate`?: string | `{exitCode, data}` of `mynotes publish --decline` | — | -32602, -32001 |
 | `notes.history` | fast | `course`?: string | `{exitCode, data}` of `mynotes history` | — | -32602, -32001 |
 | `notes.plan` | slow | `course`: string<br>`lessons`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`selection`?: json<br>`budgets`?: json<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>`contiguousTranscripts`?: boolean | `{exitCode, data}` of `mynotes notes --plan-only` | — | -32602, -32001 |
 | `notes.publish` | job | `lecture`: string<br>`candidate`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes publish` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |

@@ -524,7 +524,7 @@ export function GalleryPage() {
             />
           </div>
           <div className={styles.dockFrame}>
-            <AssistantDock context="Statistics · 7" assistantName="Claude Code" company="Anthropic" draft="" onDraftChange={() => undefined} onClose={() => undefined} available={false} />
+            <AssistantDock prompts={t.assistant.prompts.lesson.study} context="Statistics · 7" assistantName="Claude Code" company="Anthropic" draft="" onDraftChange={() => undefined} onClose={() => undefined} available={false} />
           </div>
         </div>
       </Section>

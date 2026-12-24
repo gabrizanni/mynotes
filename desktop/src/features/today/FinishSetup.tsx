@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarPlus, Mic, UserRound, type LucideIcon } from "lucide-react";
+import { CalendarClock, CalendarPlus, FolderPlus, Mic, UserRound, type LucideIcon } from "lucide-react";
 
 import { Card, Icon, List, ListRow } from "../../components";
 import { useT } from "../../i18n";
@@ -6,7 +6,7 @@ import { routeToHash } from "../../state";
 import type { SetupItem, SetupItemId } from "./model";
 import styles from "./Today.module.css";
 
-const icons: Record<SetupItemId, LucideIcon> = { profile: UserRound, schedule: CalendarPlus, microphone: Mic, automatic: CalendarClock };
+const icons: Record<SetupItemId, LucideIcon> = { course: FolderPlus, profile: UserRound, schedule: CalendarPlus, microphone: Mic, automatic: CalendarClock };
 
 /** Optional onboarding steps the student skipped (UX-SPEC §2 "Finish setup"). Hidden when none. */
 export function FinishSetup({ items }: { items: readonly SetupItem[] }) {

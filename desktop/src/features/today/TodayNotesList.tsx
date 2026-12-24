@@ -10,7 +10,7 @@ import type { TodayNotes } from "./model";
 import { lessonLabel } from "./TodayHero";
 import styles from "./Today.module.css";
 
-/** Notes being written, then the newest ones in the course Word: where to see them at once. */
+/** The newest notes in the course Word: where to open them at once. */
 export function TodayNotesList({ items, now }: { items: readonly TodayNotes[]; now: Date }) {
   const { t, format } = useI18n();
   const n = t.today.notes;
@@ -18,11 +18,8 @@ export function TodayNotesList({ items, now }: { items: readonly TodayNotes[]; n
   const titleId = useId();
   if (items.length === 0) return null;
 
-  const describe = (item: TodayNotes): string => {
-    if (item.running && item.after) return n.waiting(lessonLabel(t, item.after));
-    if (item.running) return item.chip.kind === "transcription" ? n.transcribing : n.writing;
-    return item.updatedAt && !item.word.missing ? n.added(format.relative(item.updatedAt, now)) : item.word.restorable ? t.courses.notes.wordRestorable : t.courses.notes.wordMissing;
-  };
+  const describe = ({ updatedAt, word }: TodayNotes): string =>
+    updatedAt && !word.missing ? n.added(format.relative(updatedAt, now)) : word.restorable ? t.courses.notes.wordRestorable : t.courses.notes.wordMissing;
   return (
     <section className={styles.section} aria-labelledby={titleId}>
       <div className={styles.sectionHead}>
@@ -37,15 +34,16 @@ export function TodayNotesList({ items, now }: { items: readonly TodayNotes[]; n
               <ListRow
                 title={lessonLabel(t, item.lesson)}
                 description={describe(item)}
-                meta={<StatusChip kind={item.chip.kind} status={item.chip.status} />}
+                // Ready is what the line and the button say already.
+                meta={item.chip.status === "COMPLETED" ? undefined : <StatusChip kind={item.chip.kind} status={item.chip.status} />}
                 href={routeToHash({ name: "lesson", id: item.id })}
               />
-              {!item.running && item.word.path && (
+              {item.word.path && (
                 <Button variant="soft" size="sm" icon={FileText} onClick={() => openWord(item.word)}>
                   {t.courses.openInWord}
                 </Button>
               )}
-              <RestoreWordButton code={item.lesson.courseCode} show={!item.running && item.word.restorable} size="sm" />
+              <RestoreWordButton code={item.lesson.courseCode} show={item.word.restorable} size="sm" />
             </li>
           ))}
         </List>

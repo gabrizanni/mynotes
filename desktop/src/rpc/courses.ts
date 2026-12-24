@@ -42,7 +42,7 @@ const sameName = (name: string) => name.normalize("NFKC").toLowerCase().trim().s
  * The course that has this name already. An engine from before `EXISTS` writes the settings of
  * `course.add` over such a course instead of adding one, so every caller asks here first.
  */
-export function courseNamed(config: Pick<Config, "courses"> | null, name: string): { code: string; name: string } | null {
+export function courseNamed(config: { readonly courses?: ReadonlyArray<{ readonly code: string; readonly name: string }> | null } | null, name: string): { code: string; name: string } | null {
   return config?.courses?.find((course) => sameName(course.name) === sameName(name)) ?? null;
 }
 
@@ -60,4 +60,19 @@ export async function saveCourse(rpc: RpcClient, code: string, course: Record<st
 /** The agent chosen for one activity (models.resolve_role_selection): its own, else the default. */
 export function roleProvider(config: Config | null, role: "chat" | "notes"): string | null {
   return config?.providers?.roles?.[role]?.provider ?? config?.providers?.default ?? null;
+}
+
+/** How the student wants the notes, in their own words: one named rule among the note preferences of the course. */
+const OWN_STYLE = "style-in-my-words";
+
+const mapOf = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+
+export function ownStyle(course: Readonly<Record<string, unknown>> | null): string {
+  const text = mapOf(mapOf(course?.preferences).note_instructions)[OWN_STYLE];
+  return typeof text === "string" ? text : "";
+}
+
+/** `preferences` to send with `course.add` or `course.edit`. Empty words are sent too: that is how the engine forgets a rule. */
+export function ownStylePreferences(text: string): { note_instructions: Record<string, string> } {
+  return { note_instructions: { [OWN_STYLE]: text.trim() } };
 }

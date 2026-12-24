@@ -1,1 +1,1 @@
-export { AssistantDock, type AssistantDockProps } from "./AssistantDock";
+export { AssistantDock, type AgentNote, type AssistantDockProps } from "./AssistantDock";

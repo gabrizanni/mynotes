@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import config from "../../../tests/fixtures/rpc/config.get.json";
 import { dashboardWith, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { en } from "../../i18n/en";
 import { RpcCode, RpcError } from "../../rpc/errors";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
@@ -150,7 +151,24 @@ describe("course screens", () => {
   it("speaks Italian on the Notes tab", async () => {
     await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it");
     expect(await screen.findByRole("button", { name: "Apri in Word" })).toBeTruthy();
-    expect(screen.getByText("Il tuo quaderno")).toBeTruthy();
+    expect(screen.getByText("I tuoi appunti presi a lezione")).toBeTruthy();
+  });
+});
+
+describe("Profile tab", () => {
+  it("asks first how the course is, and for the exam last", async () => {
+    await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "profile" }} />, "course", "it");
+    const fields = [/^Nome del corso/, /^Lingua delle lezioni/, /^Tipo di corso/, /^Com'è il corso\?/, /^Argomenti difficili/, /^Tipo di esame/].map((label) => screen.getByLabelText(label));
+    fields.slice(1).forEach((field, index) => expect((fields[index] as HTMLElement).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+  });
+});
+
+describe("notes that wait for the student", () => {
+  it("are said on the Notes tab, with the way to them", async () => {
+    const { app, user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "approval", "it");
+    expect(await screen.findByText("1 lezione aspetta che tu la legga e la approvi. Il Word cambia solo dopo.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Vai a Oggi" }));
+    expect(app.store.getState().ui.route.name).toBe("today");
   });
 });
 
@@ -184,8 +202,8 @@ describe("a course with nothing to show yet", () => {
     const nothing = libraryWith("course", ({ lessons }) => lessons.forEach((lesson) => Object.assign(lesson, { in_course_word: false, notes_updated_at: null, course_word: null })));
     const { app, user } = await renderWith(page("notes"), "course", "en", { fixtures: { ...nothing, "config.get": own } });
     expect(screen.queryByRole("button", { name: "Undo last update" })).toBeNull();
-    expect(screen.getByText("This course has no notebook yet.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Choose a notebook" }));
+    expect(screen.getByText("No file chosen. If you take notes in class, say where you write them.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Choose the file" }));
     expect(app.store.getState().ui.route).toMatchObject({ name: "course", code: "STAT", tab: "files" });
   });
 });
@@ -285,6 +303,54 @@ describe("Lessons tab", () => {
   });
 });
 
+describe("the lessons without notes", () => {
+  const lessons = <CoursePage route={{ name: "course", code: "STAT", tab: "lessons" }} />;
+  const button = () => screen.queryByRole("button", { name: /^Crea gli appunti che mancano/ });
+  /** STAT 1 to 6 are transcribed, 7 is only recorded; the notes of 1, 2 and 3 are in the Word. */
+  const some = (edit: (lesson: (number: number) => Record<string, unknown>) => void = () => undefined) =>
+    libraryWith("course", ({ lessons: rows, lesson }) => {
+      for (const row of rows) if (row.course === "STAT") Object.assign(row, { in_course_word: (row.number ?? 0) <= 3, notes_updated_at: null, course_word: (row.number ?? 0) <= 3 ? "/srv/Words/Stat.docx" : null });
+      edit((number) => lesson("STAT", number));
+    });
+  const noJobs = { "job.list": { jobs: [] } };
+
+  it("opens the sheet with those lessons chosen, and starts nothing", async () => {
+    const { user, sent } = await renderWith(lessons, "course", "it", { fixtures: { ...some(), ...noJobs } });
+    await user.click(await screen.findByRole("button", { name: "Crea gli appunti che mancano (3)" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toMatch(/4.*6/);
+    await waitFor(() => expect(sent("notes.plan")).toEqual([{ course: "STAT", lessons: "4,5,6" }]));
+    expect(sent("notes.publish")).toEqual([]);
+    expect(sent("lesson.process")).toEqual([]);
+  });
+
+  it("leaves out what is hidden, has to be confirmed or has no transcript", async () => {
+    await renderWith(lessons, "course", "it", {
+      fixtures: {
+        ...some((lesson) => {
+          lesson(4).hidden = true;
+          lesson(5).revision_required = true;
+        }),
+        ...noJobs,
+      },
+    });
+    expect((await screen.findByRole("button", { name: /^Crea gli appunti che mancano/ })).textContent).toBe("Crea gli appunti che mancano (1)");
+  });
+
+  it("is not there when nothing is missing, and gives way to the lessons picked by hand", async () => {
+    const all = some((lesson) => [4, 5, 6].forEach((number) => Object.assign(lesson(number), { in_course_word: true, course_word: "/srv/Words/Stat.docx" })));
+    await renderWith(lessons, "course", "it", { fixtures: { ...all, ...noJobs } });
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(button()).toBeNull();
+    cleanup();
+
+    const { user } = await renderWith(lessons, "course", "it", { fixtures: { ...some(), ...noJobs } });
+    await user.click(await screen.findByRole("checkbox", { name: "Seleziona la lezione 5" }));
+    expect(button()).toBeNull();
+    expect(primaries()).toBe(1);
+  });
+});
+
 describe("Files tab", () => {
   const files = <CoursePage route={{ name: "course", code: "STAT", tab: "files" }} />;
   const PATH = "~/Documents/University/Statistics";
@@ -292,10 +358,10 @@ describe("Files tab", () => {
 
   it("sends the notebook the student chose, and only then says connected", async () => {
     const { user, sent, toasts } = await renderWith(files, "files-selection");
-    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Change the course folder" }));
     await user.click(await screen.findByRole("radio", { name: /Esercizi svolti/ }));
-    await user.click(screen.getByRole("button", { name: "Connect" }));
-    await waitFor(() => expect(toasts()).toEqual(["Folder connected."]));
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
+    await waitFor(() => expect(toasts()).toEqual(["Course folder connected."]));
     expect(sent("course.link")).toEqual([
       { code: "STAT", path: PATH, dryRun: true },
       { code: "STAT", path: PATH, notesFile: notebook("Esercizi svolti") },
@@ -313,13 +379,13 @@ describe("Files tab", () => {
       },
     };
     const { user, sent, toasts } = await renderWith(files, "course", "en", { answers });
-    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
-    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    await user.click(await screen.findByRole("button", { name: "Change the course folder" }));
+    await user.click(await screen.findByRole("button", { name: "Use this folder" }));
     expect(await screen.findByRole("radio", { name: /^b\.docx/ })).toBeTruthy();
     expect(toasts()).toEqual([]);
     await user.click(screen.getByRole("radio", { name: /^b\.docx/ }));
-    await user.click(screen.getByRole("button", { name: "Connect" }));
-    await waitFor(() => expect(toasts()).toEqual(["Folder connected."]));
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
+    await waitFor(() => expect(toasts()).toEqual(["Course folder connected."]));
     expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, notes: `${PATH}/Notes`, notesFile: notebook("Notes/b") });
   });
 
@@ -333,13 +399,13 @@ describe("Files tab", () => {
           : { exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: { handout_file: copies }, course_word: { status: "NEEDS_SELECTION", path: null, message: "In questa cartella ci sono più copie del Word del corso: scegli quale usare." } } },
     };
     const { user, sent, toasts } = await renderWith(files, "course", "it", { answers });
-    await user.click(await screen.findByRole("button", { name: "Scegli la cartella" }));
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella del corso" }));
     expect(await screen.findByText("In questa cartella ci sono più copie del Word del corso: scegli quale usare.")).toBeTruthy();
-    const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Collega" });
+    const connect = screen.getByRole<HTMLButtonElement>("button", { name: "Usa questa cartella" });
     expect(connect.disabled).toBe(true);
     await user.click(screen.getByRole("radio", { name: /Old/ }));
     await user.click(connect);
-    await waitFor(() => expect(toasts()).toEqual([`Cartella collegata. ${said}`]));
+    await waitFor(() => expect(toasts()).toEqual([`Cartella del corso collegata. ${said}`]));
     expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: PATH, handoutFile: copies[1] });
   });
 
@@ -348,19 +414,101 @@ describe("Files tab", () => {
     const answers = { "course.link": (params: unknown) => ({ exitCode: 0, data: { ...data, status: (params as { dryRun?: boolean }).dryRun ? "READY" : "LINKED" } }) };
     const fixtures = libraryWith("course", ({ lesson }) => Object.assign(lesson("STAT", 6), { in_course_word: true, notes_updated_at: "2026-11-24T10:00:00Z", course_word: null, can_restore_word: true }));
     const { user } = await renderWith(files, "course", "en", { answers, fixtures });
-    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Change the course folder" }));
     expect(await screen.findByText("The course Word isn't in this folder.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
     await user.click(await screen.findByRole("button", { name: "Put the Word back…" }));
     expect(await screen.findByRole("alertdialog")).toBeTruthy();
+  });
+
+  const MINE = { materials: "~/Documents/MyNotes/Statistics/Slides" };
+
+  it("changes the recordings alone, and says whose they are", async () => {
+    const { app, user, sent, toasts } = await renderWith(files, "course", "it");
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella delle registrazioni" }));
+    expect(await screen.findByText(/^12 registrazioni: 5 di questo corso, 6 di altri corsi, 1 da assegnare in Raccolta\. .*«Statistics 3\.m4a»/)).toBeTruthy();
+    expect(screen.getByText("Il resto non cambia.")).toBeTruthy();
+    // Only what changes is listed: the Word and the notes stay as they are.
+    expect(screen.queryByText(/^Word del corso: /)).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    const folder = "~/Documents/University/Recordings";
+    expect(sent("course.link")).toEqual([{ code: "STAT", path: MINE.materials, dryRun: true, recordings: folder }]);
+    await user.click(screen.getByRole("button", { name: "Usa questa cartella" }));
+    await waitFor(() => expect(toasts()).toEqual(["Cartella delle registrazioni collegata."]));
+    expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: MINE.materials, recordings: folder });
+    expect(await screen.findByText(folder)).toBeTruthy();
+    act(() => app.store.getState().ui.toasts[0]?.action?.run());
+    expect(app.store.getState().ui.route).toMatchObject({ name: "library", unassigned: true });
+  });
+
+  it("takes the student's word that a folder is all of this course", async () => {
+    const answers = {
+      "course.link": (params: unknown) => {
+        const { recordingsOf, dryRun } = params as { recordingsOf?: string; dryRun?: boolean };
+        const whole = recordingsOf === "course";
+        const recordings_found = { folder: "~/Audio", total: 4, by_course: { STAT: whole ? 4 : 1 }, unknown: whole ? 0 : 3, whole };
+        return { exitCode: 0, data: { status: dryRun ? "READY" : "LINKED", saved: !dryRun, recordings_found, connections: { materials: MINE.materials, recordings: "~/Audio" } } };
+      },
+    };
+    const { user, sent } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella delle registrazioni" }));
+    const all = () => screen.findByRole("switch", { name: "Sono tutte di Statistics" });
+    expect((await all()).getAttribute("aria-checked")).toBe("false");
+    await user.click(await all());
+    expect(await screen.findByText(/^4 registrazioni: 4 di questo corso/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Usa questa cartella" }));
+    await waitFor(() => expect(sent("course.link").at(-1)).toMatchObject({ code: "STAT", recordingsOf: "course" }));
+    expect(sent("course.link").at(-1)).not.toHaveProperty("dryRun");
+  });
+
+  it("never says that a folder of files it cannot read is empty", async () => {
+    const recordings_found = { folder: "~/Audio", total: 0, by_course: {}, unknown: 0, unsupported: { ".dss": 2, ".dvf": 1 } };
+    const answers = { "course.link": () => ({ exitCode: 0, data: { status: "READY", saved: false, recordings_found, connections: { materials: MINE.materials, recordings: "~/Audio" } } }) };
+    const { user } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella delle registrazioni" }));
+    expect(await screen.findByText("MyNotes non legge 3 file audio di questa cartella (.dss, .dvf): convertili in M4A o MP3.")).toBeTruthy();
+    expect(screen.queryByText(/non ci sono ancora registrazioni/)).toBeNull();
+  });
+
+  it("goes on in a Word the student has, and says where the lessons written so far stay", async () => {
+    const { user, sent, toasts } = await renderWith(files, "course", "it");
+    await user.click(await screen.findByRole("button", { name: "Cambia il Word del corso" }));
+    expect(await screen.findByText(/^Le nuove lezioni si aggiungono in fondo a «Dispensa di Statistica\.docx»/)).toBeTruthy();
+    expect(screen.getByText("Le lezioni già scritte restano nel Word di prima, «STAT_COURSE_NOTES.docx»: non vengono copiate in questo.")).toBeTruthy();
+    expect(sent("course.link").every((params) => (params as { dryRun?: boolean }).dryRun)).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Annulla" }));
+    expect(screen.queryByText("Controlla prima di salvare")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Cambia il Word del corso" }));
+    await user.click(await screen.findByRole("button", { name: "Continua in questo Word" }));
+    await waitFor(() => expect(toasts()).toEqual(["Fatto: le prossime lezioni vanno in questo Word."]));
+    expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: MINE.materials, handoutFile: "~/Documents/University/Dispensa di Statistica.docx" });
+  });
+
+  it("changes the file of the student's own notes alone", async () => {
+    const { user, sent, toasts } = await renderWith(files, "course", "en");
+    await user.click(await screen.findByRole("button", { name: "Change the file of your notes" }));
+    expect(await screen.findByText("Your own class notes: Appunti a mano.docx")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Use this file" }));
+    await waitFor(() => expect(toasts()).toEqual(["File of your notes connected."]));
+    expect(sent("course.link").at(-1)).toEqual({ code: "STAT", path: MINE.materials, notesFile: "~/Documents/University/Statistics/Appunti a mano.docx" });
+  });
+
+  it("asks for the course folder first when there is none", async () => {
+    const own = structuredClone(config) as unknown as { data: { courses: Array<{ code: string; folders?: unknown; files?: unknown }> } };
+    Object.assign(own.data.courses.find((course) => course.code === "STAT") ?? {}, { folders: {}, files: {} });
+    await renderWith(files, "course", "en", { fixtures: { "config.get": own } });
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: "Choose the course folder" })).disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Choose the recordings folder" }).disabled).toBe(true);
+    expect(screen.getAllByText("Choose the course folder first.")).toHaveLength(3);
   });
 
   it("offers no link when the engine has nothing to ask", async () => {
     const answers = { "course.link": () => ({ exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: {}, inventory: { warnings: ["too many files"] } } }) };
     const { user } = await renderWith(files, "course", "en", { answers });
-    await user.click(await screen.findByRole("button", { name: "Choose folder" }));
+    await user.click(await screen.findByRole("button", { name: "Change the course folder" }));
     expect(await screen.findByText(/^MyNotes can't link this folder/)).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Use this folder" }).disabled).toBe(true);
   });
 });
 
@@ -370,7 +518,7 @@ describe("lesson screen", () => {
     ["default", "STAT-L07", null],
     ["default", "STAT-L08", null],
     ["course", "MICRO-L03", "Open in Word"],
-    ["course", "CORPFIN-L02", "Transcribe this recording"],
+    ["course", "CORPFIN-L02", "Use this recording"],
   ])("%s %s shows its one primary action", async (scenario, id, primary) => {
     await renderWith(<LessonPage route={{ name: "lesson", id }} />, scenario);
     expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();
@@ -392,10 +540,47 @@ describe("the sample of the style", () => {
     });
     expect(await screen.findByRole("button", { name: "Open sample in Word" })).toBeTruthy();
     await user.click(screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "false") as HTMLElement);
-    expect(sent("style.edit")).toEqual([]);
+    expect(sent("course.edit")).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Save and open sample in Word" }));
-    await waitFor(() => expect(toasts()).toHaveLength(1));
-    expect(sent("style.edit")).toHaveLength(1);
+    // Beside the button, until the next try: a notice would go away by itself.
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.style.sampleError);
+    expect(toasts()).toEqual([]);
+    expect(sent("course.edit")).toHaveLength(1);
     expect(await screen.findByRole("button", { name: "Open sample in Word" })).toBeTruthy();
+  });
+});
+
+describe("a save that failed", () => {
+  const down = () => {
+    throw new Error("connection closed");
+  };
+
+  it("stays over the button of the profile, with what was written, until the next try", async () => {
+    let works = false;
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "profile" }} />, "course", "en", {
+      answers: { "course.edit": () => (works ? undefined : down()) },
+    });
+    const name = await screen.findByRole("textbox", { name: /Course name/ });
+    await user.clear(name);
+    await user.type(name, "Statistics II");
+    await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.profile.saveError);
+    expect((name as HTMLInputElement).value).toBe("Statistics II");
+    expect(toasts()).toEqual([]);
+    works = true;
+    await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
+    await waitFor(() => expect(toasts()).toEqual([en.courses.profile.saved]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is said with the proposal of the Files tab, which stays to be tried again", async () => {
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "files" }} />, "course", "en", {
+      answers: { "course.link": (params) => ((params as { dryRun?: boolean }).dryRun ? undefined : down()) },
+    });
+    await user.click(await screen.findByRole("button", { name: "Change the file of your notes" }));
+    await user.click(await screen.findByRole("button", { name: "Use this file" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.files.connectError);
+    expect(screen.getByRole("button", { name: "Use this file" })).toBeTruthy();
+    expect(toasts()).toEqual([]);
   });
 });

@@ -93,12 +93,13 @@ LESSON, RECORDING = P("lectureId"), P("recordingId", "--recording")
 PROVIDER = P("provider", "--provider", choices=("codex", "agy", "claude"))
 MEMORY = (P("scope", "--scope", required=True, choices=("global", "course")),
           P("area", "--area", required=True, choices=("notes", "dialogue")), P("course", "--course"))
+IMAGES, FOCUS = P("imageLimit", "--image-limit", "int"), P("speakerFocus", "--speaker-focus", choices=("lecture", "professor"))
+CONTEXT = P("contextLessons", "--context-lessons")
 NOTES = (P("course", required=True), P("lessons", "--lessons"), P("resume", "--resume"),
          P("regenerate", "--regenerate", "bool"), PROVIDER, P("quality", "--quality"),
-         P("instructions", "--instructions"), P("imageLimit", "--image-limit", "int"),
-         P("selection", "--selection", "file"), P("budgets", "--budgets", "file"),
-         P("speakerFocus", "--speaker-focus", choices=("lecture", "professor")),
-         P("contextLessons", "--context-lessons"), P("contiguousTranscripts", "--contiguous-transcripts", "bool"))
+         P("instructions", "--instructions"), IMAGES,
+         P("selection", "--selection", "file"), P("budgets", "--budgets", "file"), FOCUS, CONTEXT,
+         P("contiguousTranscripts", "--contiguous-transcripts", "bool"))
 QUEUE = ("transcription-queue",)
 
 
@@ -129,6 +130,15 @@ def _direct_library(workspace: str, params: dict) -> Any:
     from .transcription_queue import library_view
     return library_view(_queue_workspace(workspace), query=params.get("query"), date=params.get("date"),
                         course=params.get("course"))
+
+
+def _direct_names(workspace: str, params: dict) -> Any:
+    """What the library reads in these file names, and the number to propose where it uses none."""
+    from .course_names import read
+    from .workspace import Workspace
+    configuration = Workspace.from_value(workspace).configuration_store().load()
+    said = [(name, read(Path(name).stem, configuration)) for name in params["names"]]
+    return {"names": [{"name": name, "course": one.course, "lesson": one.maybe, "sure": one.sure} for name, one in said]}
 
 
 def _direct_transcript(workspace: str, params: dict) -> Any:
@@ -169,6 +179,7 @@ METHODS: tuple[Method, ...] = (
     Method("course.link", "slow", ("course", "link"), (P("code", required=True), P("path", required=True), P("notes", "--notes"),
            P("notesFile", "--notes-file"), P("handoutFile", "--handout-file"),
            P("publicationMode", "--publication-mode", choices=("automatic", "review")), P("recordings", "--recordings"),
+           P("recordingsOf", "--recordings-of", choices=("course", "names")),
            P("dryRun", "--dry-run", "bool")), json_flag=True, summary="Connect a course folder; exit 1 means NEEDS_SELECTION."),
     Method("course.restoreWord", "job", ("course", "restore-word"), (P("code", required=True),), json_flag=True,
            summary="Put back a deleted course Word from the kept copies, then add the lessons written meanwhile; never over a file."),
@@ -244,6 +255,8 @@ METHODS: tuple[Method, ...] = (
     Method("library.transcript", "fast", params=(P("recordingId", server=True), P("lectureId", server=True),
            P("maxBytes", kind="int", server=True)), one_of=("recordingId", "lectureId"), direct=_direct_transcript,
            summary="Text of one lesson's or recording's transcript; the path comes from the library."),
+    Method("library.readNames", "fast", params=(P("names", kind="list", required=True, server=True),), direct=_direct_names,
+           summary="The course and the lesson that file names say; `sure` false is only a proposal."),
     Method("library.lessons", "fast", (*QUEUE, "lessons"), summary="Lesson registry."),
     Method("library.courseProfile", "fast", (*QUEUE, "course-profile"), (P("course", "--course", required=True),),
            summary="One course's lesson profile."),
@@ -292,9 +305,11 @@ METHODS: tuple[Method, ...] = (
     Method("notes.restore", "slow", ("restore",), (P("backupId", required=True), P("copy", "--copy", "bool")), summary="Restore one backup; with `copy`, only a separate file to read."),
     Method("notes.publish", "job", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")),
            summary="Publish a validated Word candidate into the course handout (renders with LibreOffice)."),
+    Method("notes.decline", "slow", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")), fixed=("--decline",),
+           summary="The student's no to one lesson that waits for approval: nothing is deleted, and the Word stays as it is."),
     Method("lesson.process", "job", ("lesson", "process"), (P("lectureId", required=True), P("audio", "--audio"),
            P("transcript", "--transcript"), P("resume", "--resume"), P("regenerate", "--regenerate", "bool"), PROVIDER,
-           P("quality", "--quality"), P("instructions", "--instructions")),
+           P("quality", "--quality"), P("instructions", "--instructions"), IMAGES, FOCUS, CONTEXT),
            json_flag=True, exclusive=(("audio", "transcript", "resume"), ("resume", "regenerate")),
            summary="Check, transcribe only if needed (or import a transcript), prepare and write notes for one lesson."),
     Method("usage.get", "fast", ("usage",), (LESSON, P("batchId", "--batch")), json_flag=True,

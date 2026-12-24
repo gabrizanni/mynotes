@@ -303,6 +303,8 @@ export const libraryLessonSchema = z.looseObject({
   notes_outdated: z.looseObject({ reason: optStr, files: changedFiles }).nullable().optional(),
   /** A file changed and nobody has compared it yet (`notes.plan` does): not outdated, as far as anyone knows. */
   notes_to_check: optBool,
+  /** The student said no to the notes it has now: ready and paid for, and not in the Word, which may have an earlier version. */
+  notes_declined: optBool,
   /** Marked as cancelled, here or elsewhere: the engine neither records nor transcribes it. Absent when it never was. */
   cancelled: optBool,
   /** It had a recording whose file is gone: that one is in `recording_ids`, and no longer in `recordings`. */
@@ -315,6 +317,8 @@ export const librarySchema = z.looseObject({
   transcripts: z.array(libraryTranscriptSchema).optional(),
   folder: optStr,
   folder_configured: optBool,
+  /** Linked folders that cannot be read now (a disk that is not connected): their recordings may be missing here. `message` is in Italian. */
+  unavailable: z.array(z.looseObject({ folder: str, message: str })).optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -343,6 +347,8 @@ export const configSchema = z.looseObject({
     .optional(),
   /** By course code, computed on every read: what `course.edit` takes as `expectedRevision`. */
   courseRevisions: z.record(str, str).optional(),
+  /** By course code: false while the linked Word is only a name, before the first notes. */
+  courseWordExists: z.record(str, z.boolean()).optional(),
   ingestion: z.looseObject({ audio_extensions: z.array(str).optional() }).optional(),
 });
 
@@ -604,6 +610,22 @@ export const courseLinkSchema = z.looseObject({
   note_files: notePair.nullable().optional(),
   proposed_files: notePair.nullable().optional(),
   course_word: linkedWordSchema.nullable().optional(),
+  /** Whose the recordings of the linked folder are, by their names: one folder may hold those of several courses. */
+  recordings_found: z
+    .looseObject({
+      folder: str,
+      total: z.number(),
+      by_course: z.record(str, z.number()),
+      unknown: z.number(),
+      /** The student said that the folder is all of this course: those that name none are of it. */
+      whole: optBool,
+      /** Another course takes its recordings from this folder too: then only the names decide. */
+      shared: optBool,
+      /** Audio files MyNotes does not read, by type (`.dss`): absent when there are none. */
+      unsupported: z.record(str, z.number()).optional(),
+    })
+    .nullable()
+    .optional(),
   ambiguities: z.record(str, z.array(str)).nullable().optional(),
   inventory: z
     .looseObject({ resolved_folder: optStr, file_counts: z.record(str, z.number()).optional(), files: z.record(str, z.array(str)).optional() })
@@ -784,6 +806,8 @@ export const transcriptTextSchema = z.looseObject({
   truncated: z.boolean(),
   encoding: str,
   size: optNum,
+  /** Heard in another language than the one of the course, and transcribed in that. `message` is also a line of `text`. */
+  other_language: z.looseObject({ language: str, message: str }).optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -821,6 +845,8 @@ export const notesUndoSchema = z.looseObject({
 
 export const notesRestoreSchema = z.looseObject({ status: str, backup_id: optStr, output: optStr, pre_restore_backup: z.unknown().optional() });
 
+/** `publish --decline`: `DECLINED`. */
+export const notesDeclineSchema = z.looseObject({ status: str, lecture_id: optStr });
 export const notesPublishSchema = z.looseObject({ status: str, lecture_id: optStr, output: optStr });
 
 // ---------------------------------------------------------------------------------------------
@@ -962,6 +988,37 @@ const enqueueSchema = okSchema.extend({
 });
 const anyObject = z.looseObject({});
 
+const nameReadSchema = z.looseObject({ name: str, course: str.nullable(), lesson: z.number().nullable(), sure: z.boolean() });
+export type NameRead = z.infer<typeof nameReadSchema>;
+
+/** `capture.pending`: what has no course or no lesson yet, with the courses it looks like it is of, best first. */
+const pendingAssignmentsSchema = z.looseObject({
+  status: str.optional(),
+  items: z.array(
+    z.looseObject({
+      recordingID: optStr,
+      transcriptID: optStr,
+      title: optStr,
+      courseCode: optStr,
+      candidateCourses: z.array(z.looseObject({ courseCode: str, score: z.number() })),
+    }),
+  ),
+});
+export type PendingAssignments = z.infer<typeof pendingAssignmentsSchema>;
+
+/**
+ * One row of `capture.assign`. `lessonNumber: null` leaves it without a number; left out, the engine
+ * reads one from the title. `rule`: every event of that calendar with `match` in its title is of this
+ * course from now on (calendars whose every event is recorded only).
+ */
+const assignmentSchema = z.strictObject({
+  recordingID: str.optional(),
+  transcriptID: str.optional(),
+  courseCode: str,
+  lessonNumber: z.number().int().nullable().optional(),
+  rule: z.strictObject({ match: str }).optional(),
+});
+
 export const methods = {
   // system, session, watch
   "system.hello": { params: z.object({ protocol: z.literal(1) }), result: helloSchema },
@@ -1035,6 +1092,7 @@ export const methods = {
       handoutFile: str.optional(),
       publicationMode: z.enum(["automatic", "review"]).optional(),
       recordings: str.optional(),
+      recordingsOf: z.enum(["course", "names"]).optional(),
       dryRun: z.boolean().optional(),
     }),
     result: cli(courseLinkSchema),
@@ -1076,6 +1134,9 @@ export const methods = {
   "capture.resume": { params: none, result: cli(okSchema) },
   "capture.addLesson": { params: z.object({ lesson: lessonInputSchema }), result: cli(lessonChangeSchema) },
   "capture.editLesson": { params: z.object({ event: str, patch: lessonPatchSchema }), result: cli(lessonChangeSchema) },
+  "capture.pending": { params: none, result: cli(pendingAssignmentsSchema) },
+  /** `capture assign --file`: the document of the file, so the name is there twice. All rows or none; recordings and calendar events in one call, transcripts in another. */
+  "capture.assign": { params: z.object({ assignments: z.strictObject({ assignments: z.array(assignmentSchema).min(1) }) }), result: cli(okSchema) },
   "capture.resetLesson": { params: z.object({ event: str }), result: cli(lessonChangeSchema) },
 
   // transcription queue
@@ -1096,6 +1157,8 @@ export const methods = {
 
   // library
   "library.list": { params: libraryQuery, result: cli(librarySchema) },
+  /** What the engine reads in file names, by the rule the library follows. Not `sure`: only a proposal, as the number always is. */
+  "library.readNames": { params: z.object({ names: z.array(str) }), result: cli(z.looseObject({ names: z.array(nameReadSchema) })) },
   "library.inspectAudio": { params: z.object({ paths: z.array(str).min(1).max(100) }), result: cli(z.looseObject({ status: str, files: z.array(audioInspectionSchema) })) },
   "library.importAudio": { params: z.object({ items: z.array(audioImportItemSchema).min(1).max(100) }), result: cli(audioImportSchema) },
   /** Without a course the text waits in the library; `replace`: the student wants this one instead of what is there; `join`: it is the next part of the same lesson. */
@@ -1107,7 +1170,6 @@ export const methods = {
     result: cli(transcriptImportSchema),
   },
   "library.verify": { params: none, result: cli(okSchema) },
-  "library.associate": { params: z.object({ recordingId: str, course: str, lesson: z.number().int().optional() }), result: cli(okSchema) },
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** Job lane: brings a recording that is only in the cloud onto this computer. */
   "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },
@@ -1146,6 +1208,9 @@ export const methods = {
         provider: providerIdSchema.optional(),
         quality: str.optional(),
         instructions: str.optional(),
+        imageLimit: z.number().int().optional(),
+        speakerFocus: z.enum(["lecture", "professor"]).optional(),
+        contextLessons: str.optional(),
       })
       .refine((value) => !(value.audio && value.transcript), { message: "Give an audio file or a transcript, not both" })
       .refine((value) => !(value.resume && (value.regenerate || value.audio || value.transcript)), { message: "Resume continues a saved notes job alone" }),
@@ -1158,6 +1223,8 @@ export const methods = {
   /** `undo CODE`: restores the course notes before the last update; a safety copy is kept. */
   "notes.undo": { params: z.object({ course: str }), result: cli(notesUndoSchema) },
   "notes.restore": { params: z.object({ backupId: str, copy: z.boolean().optional() }), result: cli(notesRestoreSchema) },
+  /** The no to one lesson of a Word that waits for approval: nothing is deleted. */
+  "notes.decline": { params: z.object({ lecture: str, candidate: str.optional() }), result: cli(notesDeclineSchema) },
   /** `publish CODE-LNN [--candidate PATH]` (Approve & update Word): a job, it renders with LibreOffice. */
   "notes.publish": { params: z.object({ lecture: str, candidate: str.optional() }), result: jobRefSchema },
   "job.list": { params: z.object({ limit: z.number().int().optional() }).optional(), result: jobListSchema },

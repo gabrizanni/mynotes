@@ -9,11 +9,13 @@ import pytest
 from docx import Document
 from docx.enum.section import WD_SECTION_START
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml.ns import qn
 from docx.shared import Cm
+from docx.text.paragraph import Paragraph
 
 from mynotes.publication import (
     PublicationError, _append_inline, _append_rows, _append_text, _configure_document,
-    _docx_structure, _legacy_table_text, build_word_candidate,
+    _docx_structure, _legacy_table_text, _marker, build_word_candidate, is_students,
 )
 from mynotes.utils import atomic_json_write, file_sha256
 from test_publication import fake_render, prepared
@@ -125,7 +127,10 @@ def test_new_candidate_changes_all_section_margins_and_keeps_baseline(tmp_path, 
     baseline = Document()
     baseline.add_paragraph("Historical notes with a literal malformed table | :--- | :--- |")
     baseline.add_section(WD_SECTION_START.NEW_PAGE)
+    _marker(baseline, "MYNOTES START OPS7-L02")
     baseline.add_paragraph("Second historical section")
+    _marker(baseline, "MYNOTES END OPS7-L02")
+    assert not is_students(baseline)
     for section in baseline.sections:
         section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = Cm(2.5)
     baseline.save(target)
@@ -303,6 +308,27 @@ def test_native_visual_leaves_clearance_after_a_table(tmp_path):
     picture=next(p for p in document.paragraphs if p._p.xpath('.//w:drawing'))
     assert picture.paragraph_format.space_before.pt==6
     assert picture.paragraph_format.keep_with_next is True
+
+
+def test_the_text_after_a_table_does_not_touch_it():
+    from mynotes.publication import _append_block, _new_document
+    table = {'kind': 'table', 'rows': [['Model', 'Stock'], ['Shop', '0']], 'evidence_ids': []}
+    after = [{'kind': 'paragraph', 'text': 'What follows.'}, {'kind': 'bullets', 'items': ['One', 'Two']}, {'kind': 'formula', 'label': 'Cost', 'expression': 'c=1'},
+             {'kind': 'heading', 'text': 'Next topic', 'level': 4}, {'kind': 'qa', 'question': 'Why?', 'answer': 'Because.'}]
+    document = _new_document({}, {})
+    _append_block(document, {'lecture_id': 'OPS-L01', 'title': 'Stock', 'blocks': [row for block in after for row in (table, block)] + [table]}, {'visuals': []})
+    nodes = [node for node in document._body._element if node.tag != qn('w:sectPr')]
+    first = {}
+    for before, node in zip(nodes, nodes[1:]):
+        if before.tag == qn('w:tbl'):
+            paragraph = Paragraph(node, document._body)
+            first[paragraph.text] = paragraph.paragraph_format.space_before or paragraph.style.paragraph_format.space_before
+    assert len(first) == len(after) + 1
+    end = first.pop('MYNOTES END OPS-L01')  # The hidden mark of the lesson takes no room.
+    assert not end and all(space and space.pt >= 8 for space in first.values()), first
+    assert sum(node.tag == qn('w:tbl') for node in nodes) == 6
+    # Only what follows a table: the rest keeps the spacing of its style.
+    assert next(p for p in document.paragraphs if p.text == 'Two').paragraph_format.space_before is None
 
 
 def test_imported_numbering_is_schema_ordered_and_new_overviews_are_independent():

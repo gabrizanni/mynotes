@@ -307,6 +307,7 @@ def named(row):
 
 def listing(ws, audio=None, transcripts=None):
     from .audio_sources import policy, project, shown_title
+    from .notes_scope import declined
     from .notes_sources import outdated
     from .published_lessons import published_lessons
     from .recording_library import discover
@@ -331,6 +332,7 @@ def listing(ws, audio=None, transcripts=None):
         updated, word = notes or (None, None)
         row.update(judged.get(lectures.get(row['id']) if not row['revision_required'] else None, {'notes_outdated': None, 'notes_to_check': False}))
         row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word,
+                   notes_declined=declined(ws, lectures.get(row['id'])),
                    audio_missing=bool(row['recording_ids']) and not present.intersection(row['recording_ids']),
                    can_restore_word=notes is not None and word is None and restorable(lectures[row['id']].rsplit('-L', 1)[0]))
         # Two texts for one lesson: the apps ask which one is right, as after a new number.
@@ -1019,6 +1021,33 @@ def rebind(ws, source, course, number, event_id=None, *, deleted=None):
                   'not_recorded': False, 'hidden': False, 'revision_required': False}
         rows[target['id']] = target
     _transfer(ws, value, [current], target, {source} if is_audio else set(), texts)
+
+
+@locked
+def give_course(ws, course, base):
+    """The recordings of a folder that the student said is all of this course, already in the registry without one: a new file needs nothing saved."""
+    if not path(ws).exists(): return
+    from .ingestion import folder_courses, recording_folders, recording_name_association
+    from .recording_library import discover
+    settings = ws.configuration_store().load()
+    homes = folder_courses(recording_folders(base.resolve(), True), settings, course)
+    said = {}
+    for item in discover(ws):
+        home = homes.get(Path(item['path']).parent)
+        if home and not item.get('course_code'):
+            code, number = recording_name_association(Path(item['path']), settings, home=home)
+            if code == course:
+                said[item['id']] = number
+    value = snapshot(ws); rows = [row for row in value['lessons'].values() if not row['hidden']]
+    taken = {lecture_key(row) for row in rows}
+    for row in rows:
+        if row['course'] or row['event_ids'] or len(row['recording_ids']) != 1 or row['recording_ids'][0] not in said:
+            continue
+        number = said[row['recording_ids'][0]]
+        lecture = f'{course}-L{number:02d}' if number else None
+        _classify(ws, row, course, None if lecture in taken else number)
+        taken.add(lecture)
+    save(ws, value)
 
 
 def rebind_event(ws, event_id, course, number):

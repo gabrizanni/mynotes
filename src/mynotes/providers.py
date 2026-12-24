@@ -183,51 +183,59 @@ def _compact(value: Any) -> str:
 
 
 def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[str]:
-    """Portable writing rules; no private reference document is needed at runtime."""
-    writing_style = style.get("writing_style", "clear_study")
-    list_density = style.get("list_density", "balanced")
-    image_policy = style.get("image_policy", "essential")
-    question_count = style.get("question_count", 5)
-    recap = style.get("recap", True)
+    """Portable writing rules; no private reference document is needed at runtime.
+
+    One sentence for each style choice. What the student wrote in their own words is not here: see `memory.students_words`.
+    """
+    from .word_language import named
     recap_language = str(style.get("recap_language", "it"))
-    question_language = str(style.get("question_language") or notes_language)
     if recap_language == "same_as_notes":
         recap_language = notes_language
-    legacy_preferences = _compact(style.get("freeform_preferences", ""))
     writing = {
-        "clear_study": "Write clear study prose explaining the definitions, relationships and concrete examples actually present in the sources; explain source technical terms on first use without expanding the syllabus.",
-        "concise": "Write concise study prose while preserving the assumptions, examples and steps needed to understand the lecture.",
-        "detailed": "Write detailed, connected explanations of the supplied material and its worked examples, without adding external examples, theories or unsupported claims.",
-    }.get(writing_style, "Write clear study prose with definitions, causal links and concrete examples.")
+        "clear_study": "Write clear study prose: explain the definitions, the relationships and the concrete examples of the sources, and each technical term on first use.",
+        "concise": "Write concise study prose: fewer words for each fact, never fewer facts. Keep the assumptions, examples and steps needed to understand the lecture.",
+        "detailed": "Write detailed, connected explanations: every step of a reasoning or a calculation, and what each worked example shows.",
+    }.get(style.get("writing_style"), "Write clear study prose with definitions, causal links and concrete examples.")
     lists = {
         "balanced": "Prefer connected paragraphs for explanations; use real bullet lists for parallel points, steps or comparisons.",
         "prose_first": "Prefer connected paragraphs; use bullets only where a sequence or comparison is clearer as a list.",
         "list_first": "Use bullets generously for distinct facts and steps, but retain prose for mechanisms and reasoning.",
-    }.get(list_density, "Use paragraphs for explanations and bullets for parallel points or steps.")
-    images = {
-        "essential": "Include inspected source graphs and diagrams whose spatial relationships convey the concept; explain each next to its placement. Repeating their labels in prose does not preserve the diagram. Exclude decorative pictures and text-only slide screenshots; recreate simple tables and equations as editable Word elements.",
-        "none": "Do not include images.",
-        "explanatory": "Include inspected source images when they materially clarify a concept, process or comparison; explain each placement.",
-    }.get(image_policy, "Include only inspected source images that materially clarify a concept.")
-    count = question_count if isinstance(question_count, int) and not isinstance(question_count, bool) and 1 <= question_count <= 5 else 5
+    }.get(style.get("list_density"), "Use paragraphs for explanations and bullets for parallel points or steps.")
+    limit = style.get("image_limit")
+    images = "Do not include images." if style.get("image_policy") == "none" or limit == 0 else " ".join(filter(None, (
+        {"explanatory": "Place every source figure that helps to understand a concept, a process or a comparison, and explain each one next to it."}.get(
+            style.get("image_policy"), "Place the source graphs and diagrams whose shape carries the concept, and explain each one next to it: a list of their labels does not replace them."),
+        "No decorative pictures and no pictures of text: rewrite a simple table or equation as an editable table or formula.",
+        f"At most {limit} images per lesson: a maximum, never a quota, and the program leaves out any other." if limit is not None else "")))
+    count = style.get("question_count", 5)
+    count = count if isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= 5 else 5
+    questions = "one qa block" if count == 1 else f"{count} qa blocks, or fewer if the sources do not support so many"
     return [
-        f"Write the polished lesson in the configured notes language ({notes_language}); keep the lecturer's sequence and the source terminology accurate.",
+        f"Write the lesson in {named(notes_language)}, in the order of the lecture, with the technical terms the sources use.",
         writing, lists, images,
-        "Write for a student who was not in the room. One idea per sentence, normally under 25 words; one idea per paragraph, normally under 90 words; start a new paragraph instead of nesting parentheses and dashes. Shorter sentences, not fewer facts: keep every example with its numbers, every step, and every measure by name. Explain the subject itself: name the professor only for their own opinion, advice or anecdote.",
-        "Requests for clarity, detail or examples do not authorize outside theories, taxonomies, case details, product names or legal conclusions. When exam scope is slides, use transcript passages to explain those concepts. Explain each concept once in its main topic; later references add only a distinct source-supported contribution.",
-        f"Include at most {style['image_limit']} inspected source images per lesson; this is a maximum, never a quota. Source image inspection needed to verify tables is still required." if style.get("image_limit") is not None else "",
-        f"Explicit instructions for this requested lesson/run: {style['lesson_instructions']}" if style.get("lesson_instructions") else "",
+        "Write for a student who was not in the room. One idea per sentence, normally under 25 words; one idea per paragraph, normally under 90 words; start a new paragraph instead of nesting parentheses and dashes. Shorter sentences, not fewer facts: keep every example with its numbers and names, every step, and every measure by name. "
+        "Explain the subject itself, as a textbook does: name the professor only for their own opinion, estimate, advice or anecdote, and never write that a slide or the recording says something.",
+        "Clarity, detail or examples never justify theories, taxonomies, case details, product names or legal conclusions from outside the sources. Explain each concept once, in its main topic; a later reference adds only what is new.",
         "Start blocks with one overview block listing the main lecture topics in teaching order. Word adds the numbering: write overview items and headings as plain titles, without '1.', '2)' or '4.2'. Each overview topic has its level 3 heading, and level 4 headings for its subtopics when it is long.",
         "Every formula block must put the LaTeX in its expression field, never in text. Place examples, formulas and relevant visuals immediately after the concept they clarify.",
-        "Use a Word table only for source-backed tabular data or a comparison whose rows and columns genuinely help understanding; do not turn an ordinary set of concepts or bullet points into a table. If a source table lives in a slide image, inspect that image and copy its rows exactly. Never fill an unreadable cell from a plausible pattern, and never invent numbers for a rule the source states in words: explain it in prose.",
-        "Use **bold** for ordinary black emphasis, without a fixed density: the label that opens a bullet and, in most paragraphs, the few words that state the rule, condition or consequence to remember. Declare major source-supported technical terms at their first explanatory occurrence as [[term:technical term]]: Word renders them bold orange throughout the narrative. Include key measures, model names and mechanisms; never whole sentences, headings, generic words or nested markers.",
-        f"After the narrative, provide between one and {count} qa blocks, each with one specific question on one topic and a source-supported answer. Prefer application and decision questions grounded in the lecturer's examples over generic definition recall. Prioritize explicit user questions: retain their original wording and language, and answer in that language. Write any additional question and answer in {question_language}. Do not add a 'Question 1' prefix or invent an answer to reach the count.",
+        "Use a table for the tabular data of the sources and whenever the lecture compares three or more things on the same criteria, even if only by voice: one row for each thing, then the reasons in prose, without repeating the cells. Do not turn an ordinary set of concepts or bullet points into a table. "
+        "Copy a table that is in a slide image from the image, exactly. Never fill an unreadable cell from a plausible pattern, and never invent numbers for a rule the source states in words: explain it in prose.",
+        "Use **bold** for ordinary black emphasis, without a fixed density: the label that opens a bullet and, in most paragraphs, the few words that state the rule, condition or consequence to remember. Declare major source-supported technical terms at their first explanatory occurrence as [[term:technical term]]: Word renders them bold orange throughout the narrative. "
+        "Include key measures, model names and mechanisms; never whole sentences, headings, nested markers or everyday words such as price or speed, even when the lecture defines them.",
+        f"After the narrative, write {questions}, in {named(style.get('question_language') or notes_language)}: each has one specific question on one topic and a source-supported answer. Prefer application and decision questions grounded in the lecturer's examples over generic definition recall. "
+        "Explicit questions of the student come first and keep their original wording and language, also in the answer. Do not add a 'Question 1' prefix or invent an answer to reach the count.",
         "Put any explicit user question that cannot be answered from the evidence or does not fit the configured question count in review_questions; never silently discard it.",
-        f"End with exactly one concise recap block written entirely in {recap_language} after the qa blocks: the points to remember in about 100 words, not a list of everything the lesson did." if recap else "Do not add a recap block.",
-        f"Additional saved user writing preferences: {legacy_preferences}" if legacy_preferences else "",
-        "Use global_note_style.learner_background only to adapt explanation depth and terminology to the learner; it is user context, not evidence of lecture content. Never replace the lecture sources with that background." if style.get("learner_background") else "",
-        "Use saved course context, assessment, preparation, difficult_topics and note preferences to tailor explanations and practice. They are user context, not lecture evidence; a requested number of images is a maximum, not a quota to fill.",
+        f"End with exactly one concise recap block written entirely in {named(recap_language)} after the qa blocks: the points to remember in about 100 words, not a list of everything the lesson did." if style.get("recap", True) else "Do not add a recap block.",
     ]
+
+
+def _saved_words(style: dict[str, Any]) -> list[str]:
+    """Where the student's words are in the requests from before `writing_request`, which send the settings as they are saved."""
+    return [line for line in (
+        "global_note_style.lesson_instructions is what the student asks for this lesson: it comes before every other choice of style, but never adds what the sources do not say." if style.get("lesson_instructions") else "",
+        "global_note_style.freeform_preferences is how the student wants the notes, in their own words: follow it also where it differs from the choices above, but never to add what the sources do not say." if style.get("freeform_preferences") else "",
+        "Use global_note_style.learner_background only to adapt explanation depth and terminology to the learner; it is user context, not evidence of lecture content. Never replace the lecture sources with that background." if style.get("learner_background") else "",
+        "Use saved course context, assessment, preparation, difficult_topics and note preferences to tailor explanations and practice. They are user context, not lecture evidence.") if line]
 
 
 def joint_writing(request: ProviderRequest) -> bool:
@@ -243,7 +251,7 @@ def _context(request: ProviderRequest) -> str:
     derived_source_data = {}
     configuration = {
         "course": {key: request.course.get(key) for key in ("name", "kind", "languages", "instructors", "modules", "assessment", "preparation", "difficult_topics", "style", "preferences")},
-        "original_course_answer_provenance_not_current_preferences": request.course.get("context", ""),
+        "course_in_the_students_words": request.course.get("context", ""),
         "global_note_style": request.style,
     }
     if request.batch_context is not None:
@@ -319,6 +327,8 @@ def _context(request: ProviderRequest) -> str:
 
 
 def _prompt(request: ProviderRequest, *, context: str | None = None) -> str:
+    if joint_writing(request):  # One pass without checkpoints or tools: the reminder is for the longer jobs of before.
+        return _prompt_body(request, context=context)
     return SOFT_PROGRESS_MESSAGE + "\n" + _prompt_body(request, context=context)
 
 
@@ -391,7 +401,7 @@ def _prompt_body(request: ProviderRequest, *, context: str | None = None) -> str
          if (request.batch_context or {}).get('slide_scope')=='lecture' else "Coverage is semantic: before finish, check that each assigned teaching slide's actual concepts, mechanism, example and relevant stated data appear in the paragraph citing it. An evidence ID on an unrelated paragraph is not coverage. Explain distinct examples briefly in their proper topic instead of hiding their IDs in one broad paragraph. Perform this check inside this writing phase, not as another model call."),
         "When the user's exam scope is the slides, make the assigned slide content complete explanatory study prose. Use the transcript to determine progression and emphasis; label relevant unspoken slide material as supplementary. Do not import unsupported external facts, strengthen uncertain claims, or present all of a multi-person discovery as the work of one method or team.",
         "Represent tables as table blocks with rectangular rows of strings, all rows with the same number of cells. Never serialize Markdown pipe tables or escaped newline formatting in paragraphs. Missing or unreadable numeric cells must not be guessed. A visual block must cite its visual_id in evidence_ids.",
-        *_editorial_instructions(request.style, notes_language),
+        *_editorial_instructions(request.style, notes_language), *_saved_words(request.style),
         "Decide every available visual as exclude with a reason." if request.style.get("image_policy") == "none" else "",
         "Top-level summary, bullets, table, formulas and sections exist for compatibility: leave them empty. The blocks are the complete Word narrative.",
         ("Use grouped previews to select figures. Open the actual image only for figures to include or details that need verification; do not inspect every excluded or pending chart. Set inspected=true only after full-source access. Do not infer chart data from filenames or adjacent text."

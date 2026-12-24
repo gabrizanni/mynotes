@@ -8,13 +8,13 @@ renamed automatically.
 from __future__ import annotations
 
 import json
-
-import re
+import os
 import time
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Any
 
+from .course_names import named, read
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
 
@@ -39,53 +39,46 @@ class Recording:
         return {key: value for key, value in asdict(self).items() if value is not None}
 
 
-def _name_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", value.casefold())
+def recording_name_association(path: Path, configuration: dict[str, Any], *, home: tuple[str | None, bool] = (None, False)) -> tuple[str | None, int | None]:
+    """The course and the lesson that a file name says without a doubt. `home` is of its folder: see `folder_courses`."""
+    said = read(path.stem, configuration, home=home[0], declared=home[1])
+    return (said.course, said.lesson) if said.sure else (None, None)
 
 
-def _alias_index(configuration: dict[str, Any]) -> dict[str, set[str]]:
-    result: dict[str, set[str]] = {}
-    for course in configuration["courses"]:
-        for value in (course["code"], course["name"], *course["aliases"]):
-            key = _name_key(value)
-            if key:
-                result.setdefault(key, set()).add(course["code"])
-    return result
-
-
-def recording_name_association(path: Path, configuration: dict[str, Any]) -> tuple[str | None, int | None]:
-    """Infer course and optional lesson without merging separate numeric tokens."""
-    stem = path.stem.casefold().strip()
-    # Finder's explicit copy suffix is not another lesson number.
-    copy = re.search(r"\s+\(([0-9]+)\)$", stem)
-    if copy and int(copy[1]) >= 2:
-        stem = stem[:copy.start()]
-    positions = [i for i, char in enumerate(stem) if re.fullmatch('[a-z0-9]', char)]
-    compact = ''.join(stem[i] for i in positions)
-    matches = []
-    for alias, codes in _alias_index(configuration).items():
-        if not compact.startswith(alias):
-            continue
-        remainder = stem[positions[len(alias)-1]+1:]
-        # A numeric course code must not consume part of a lesson's digit token.
-        if alias[-1].isdigit() and remainder[:1].isdigit():
-            continue
-        if remainder and remainder[0].isalpha() and not re.match(r'(?:lecture|lesson|lezione|l)[\s_.-]*[0-9]', remainder):
-            continue
-        lesson = re.fullmatch(r'[\s_.-]*(?:(?:lecture|lesson|lezione|l)[\s_.-]*)?([0-9]{1,3})\s*', remainder)
-        number = int(lesson[1]) if lesson and 1 <= int(lesson[1]) <= 999 else None
-        matches.append((len(alias), codes, number))
-    if not matches:
-        return None, None
-    longest = max(length for length, _, _ in matches)
-    resolved = {(code, number) for length, codes, number in matches if length == longest for code in codes}
-    return next(iter(resolved)) if len(resolved) == 1 else (None, None)
-
-
-def parse_recording_name(path: Path, configuration: dict[str, Any]) -> tuple[str, int] | None:
+def parse_recording_name(path: Path, configuration: dict[str, Any], *, home: tuple[str | None, bool] = (None, False)) -> tuple[str, int] | None:
     """Compatibility API for operations that require an unambiguous lesson."""
-    code, number = recording_name_association(path, configuration)
+    code, number = recording_name_association(path, configuration, home=home)
     return (code, number) if code is not None and number is not None else None
+
+
+def declared_course(configuration: dict[str, Any], base: Path) -> str | None:
+    """The course that all the recordings of a linked folder are of, because the student said so and no other course uses it."""
+    base = base.resolve()
+    users = [course for course in configuration["courses"] if course["folders"]["recordings"] and Path(course["folders"]["recordings"]).expanduser().resolve() == base]
+    return users[0]["code"] if len(users) == 1 and users[0]["folders"]["own_recordings"] == users[0]["folders"]["recordings"] else None
+
+
+def folder_courses(places: list[Path], configuration: dict[str, Any], whole: str | None) -> dict[Path, tuple[str | None, bool]]:
+    """The course of the files that name none, for a linked folder and those in it: `Storia/lez 1.m4a`. True when the student declared it."""
+    names = {place: named(place.name, configuration) for place in places}
+    return {place: (code, False) if code else (whole, True) for place, code in names.items()}
+
+
+def recording_folders(base: Path, inside: bool) -> list[Path]:
+    """A folder of recordings and, with `inside`, the ones just in it: `Audio/Storia`, `Audio/Economia`."""
+    try:
+        with os.scandir(base) as entries:
+            return [base, *sorted(Path(entry.path) for entry in entries if inside and not entry.name.startswith('.') and entry.is_dir(follow_symlinks=False))]
+    except OSError:
+        return [base]
+
+
+def recording_files(folder: Path) -> list[Path]:
+    """What is in a folder; nothing when it cannot be opened, so that the others still can."""
+    try:
+        return sorted(folder.iterdir())
+    except OSError:
+        return []
 
 
 def is_stable(path: Path, stable_seconds: int, *, now: float | None = None) -> bool:
@@ -163,7 +156,10 @@ def discover_recordings(
 
     from .capture_associations import registry, apply
     from .capture import CaptureStore
+    from .recording_library import local_audio, our_folders, roots, students_own
     capture_store = CaptureStore(workspace)
+    bases, ours, seen = roots(workspace), our_folders(workspace), set()
+    linked = {base for base, inside in bases.items() if inside}
     links = registry(capture_store)["recordings"]
     directories = list(dict.fromkeys([*configuration["paths"]["recording_dirs"], capture_store.config()["outputDirectory"]]))
     for raw_directory in directories:
@@ -172,10 +168,14 @@ def discover_recordings(
             if raw_directory in configuration["paths"]["recording_dirs"]:
                 results.append(Recording(str(directory), "MISSING_DIRECTORY", reason="Non trovo la cartella delle registrazioni: ricollegala o scegline un’altra."))
             continue
-        for path in sorted(directory.iterdir()):
-            if not path.is_file() or path.name.startswith(".") or path.suffix.casefold() not in extensions:
+        students = directory.resolve() in linked
+        places = recording_folders(directory, students)
+        homes = folder_courses(places, configuration, declared_course(configuration, directory)) if students else {}
+        for path in [item for place in places for item in recording_files(place)]:
+            if path in seen or not path.is_file() or path.name.startswith(".") or path.suffix.casefold() not in extensions:
                 continue
-            resolved = parse_recording_name(path, configuration)
+            seen.add(path)
+            resolved = parse_recording_name(path, configuration, home=homes.get(path.parent, (None, False)))
             sidecar_path = Path(str(path) + ".capture.json")
             managed_recording = False
             if sidecar_path.is_file():
@@ -195,7 +195,7 @@ def discover_recordings(
                 continue
             course_code, lesson_number = resolved
             lecture_id = f"{course_code}-L{lesson_number:02d}"
-            target = path if managed_recording else path.with_name(f"{course_code}_L{lesson_number:02d}{path.suffix.casefold()}")
+            target = path if managed_recording or students or students_own(path.resolve(), bases, ours) else path.with_name(f"{course_code}_L{lesson_number:02d}{path.suffix.casefold()}")
             if lecture_id in claimed:
                 duplicates.add(lecture_id)
                 results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason=f"C’è un’altra registrazione della stessa lezione, «{claimed[lecture_id].name}»: scegli quale usare."))
@@ -207,6 +207,9 @@ def discover_recordings(
         lecture_id = f"{course_code}-L{lesson_number:02d}"
         if lecture_id in duplicates:
             results.append(Recording(str(path), "NEEDS_REVIEW", lecture_id, course_code, lesson_number, target.name, reason="Questa lezione ha più di una registrazione: scegli quale usare."))
+            continue
+        if selected_lecture is None and not local_audio(path):  # Asked for by its lesson, it is downloaded: see `hydrate`.
+            results.append(Recording(str(path), "WAITING_DOWNLOAD", lecture_id, course_code, lesson_number, target.name, reason="L’audio è ancora nel cloud: scaricalo sul computer, poi riprova."))
             continue
         if not is_stable(path, stable_seconds, now=now):
             results.append(Recording(str(path), "WAITING_DOWNLOAD", lecture_id, course_code, lesson_number, target.name, reason="Il file è ancora in copia: riprova tra qualche secondo."))

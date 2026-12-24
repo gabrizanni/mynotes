@@ -100,6 +100,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("library.list", Lane::Fast),
     ("library.preferAudio", Lane::Slow),
     ("library.prepareTrash", Lane::Slow),
+    ("library.readNames", Lane::Fast),
     ("library.relink", Lane::Slow),
     ("library.rename", Lane::Slow),
     ("library.renameTranscript", Lane::Slow),
@@ -114,6 +115,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("models.catalog", Lane::Fast),
     ("models.refresh", Lane::Job),
     ("notes.batchStatus", Lane::Fast),
+    ("notes.decline", Lane::Slow),
     ("notes.history", Lane::Fast),
     ("notes.plan", Lane::Slow),
     // `mynotes publish`: renders with LibreOffice, so a job.

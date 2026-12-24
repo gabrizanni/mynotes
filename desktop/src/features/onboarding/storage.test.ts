@@ -32,6 +32,20 @@ describe("onboarding.json", () => {
     expect(parseRecord(JSON.stringify(older))).toEqual(EMPTY_RECORD);
   });
 
+  it("reads a draft of before the Word page and the own words, and asks nothing again of who was past the files", () => {
+    const { ownWords: _own, ...style } = DEFAULT_STYLE;
+    const old = (marks: object, folder: object | null) => parseRecord(JSON.stringify({ ...EMPTY_RECORD, style, marks: { style: "done", ...marks }, folder }));
+    const folder = { path: "/srv/Stat", reviewFirst: true };
+    expect(old({}, folder)).toMatchObject({ style: DEFAULT_STYLE, folder, marks: { style: "done" } });
+    expect(old({}, folder).marks.word).toBeUndefined();
+    expect(old({ files: "done" }, folder).marks.word).toBe("done");
+    expect(old({ files: "done", schedule: "skipped" }, null).marks.word).toBe("done");
+    // Closed on the Word page: the files are chosen, and nothing is linked yet.
+    const between = old({ files: "done" }, { ...folder, recordings: "" });
+    expect(between.marks.word).toBeUndefined();
+    expect(between.folder).toEqual({ ...folder, recordings: "" });
+  });
+
   it("survives storage that throws", () => {
     const broken: RecordStorage = {
       getItem: () => {

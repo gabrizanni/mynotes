@@ -424,7 +424,9 @@ def test_a_file_that_cannot_be_the_lost_audio_is_refused_with_its_reason(setup, 
     where[lost].unlink()
     outside = audio(tmp_path / 'Desktop', 'Lesson five.wav')
     wrong = longer(folder / 'Another.wav')
-    for file, code, words in ((outside, 'OUTSIDE_COLLECTION', str(folder)), (wrong, 'OTHER_AUDIO', 'Another.wav'), (where[other], 'AUDIO_IN_USE', 'lezione 6')):
+    namesake = audio(tmp_path / 'elsewhere' / folder.name, 'Lesson five.wav')
+    # The folder is named, and shown whole only when the file comes from another one of the same name.
+    for file, code, words in ((outside, 'OUTSIDE_COLLECTION', f'«{folder.name}»'), (namesake, 'OUTSIDE_COLLECTION', f'«{folder}»'), (wrong, 'OTHER_AUDIO', 'Another.wav'), (where[other], 'AUDIO_IN_USE', 'lezione 6')):
         with pytest.raises(Refusal, match=words) as told: library.relink(ws, lost, file)
         assert told.value.code == code
     with pytest.raises(FileNotFoundError): library.relink(ws, lost, folder / 'nowhere.wav')

@@ -158,7 +158,7 @@ def test_concurrent_word_change_and_commit_failure_never_lose_original(tmp_path,
     pub.update_course_notes(ws,'OPS7-L01');revise(ws,'A corrected summary.')
     built=build_course_revision(ws,['OPS7-L01'])
     document=Document(target);document.add_paragraph('Concurrent addition');document.save(target);before=target.read_bytes()
-    with pytest.raises(pub.PublicationError,match='changed after validation'):
+    with pytest.raises(pub.PublicationError,match='PREVIEW_OUTDATED'):
         publish_course_revision(ws,Path(built['candidate']))
     assert target.read_bytes()==before
 

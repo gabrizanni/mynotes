@@ -8,7 +8,7 @@ import { useT } from "../../i18n";
 import type { Route } from "../../state/routes";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import { OnboardingProvider, backendProgress, useOnboarding } from "./controller";
-import { draftChecklist, megabytes, mustWait, redirectFor, resumeStep, SEGMENTS, segmentStates, shouldOpenOnboarding, NO_BACKEND, type StepId } from "./model";
+import { draftChecklist, megabytes, mustWait, redirectFor, resumeStep, SEGMENTS, segmentStates, shouldOpenOnboarding, NO_BACKEND, type SegmentState, type StepId } from "./model";
 import styles from "./Onboarding.module.css";
 import { SetupStatus, setupStopped } from "./SetupStatus";
 import { StepLayout } from "./StepLayout";
@@ -16,24 +16,24 @@ import { CourseStep, StudiesStep, StyleStep } from "./steps/CourseSteps";
 import { FilesStep } from "./steps/FilesStep";
 import { MicrophoneStep } from "./steps/MicrophoneStep";
 import { AutomaticStep, FirstNotesStep, ReadyStep } from "./steps/RecordingSteps";
+import { WordStep } from "./steps/WordStep";
 import { ScheduleStep } from "./steps/ScheduleStep";
 import { AssistantStep, LanguageStep, PrivacyStep, SignInStep } from "./steps/SetupSteps";
 import { browserStorage, loadRecord } from "./storage";
 
-function Segments({ step }: { step: StepId }) {
+/** Where the student is among named parts: the segments of the setup, or the pages of a new course. */
+export function Segments({ label, segments }: { label: string; segments: ReadonlyArray<{ id: string; label: string; state: SegmentState }> }) {
   const t = useT();
-  const states = segmentStates(step);
   return (
-    <nav aria-label={t.onboarding.window.progress}>
+    <nav aria-label={label}>
       <ol className={styles.segments} role="list">
-        {SEGMENTS.map((segment, index) => {
-          const state = states[segment];
+        {segments.map(({ id, label: name, state }, index) => {
           return (
-            <Fragment key={segment}>
+            <Fragment key={id}>
               {index > 0 && <li aria-hidden="true" className={styles.segmentLine} />}
               <li className={styles.segment} data-state={state} aria-current={state === "current" ? "step" : undefined}>
                 {state === "done" && <Icon icon={Check} size={14} className={styles.segmentCheck} />}
-                {t.onboarding.segments[segment]}
+                {name}
                 {state === "done" && <span className="visually-hidden">, {t.onboarding.window.segmentDone}</span>}
               </li>
             </Fragment>
@@ -109,7 +109,7 @@ function AlmostThere() {
   );
 }
 
-function StepView({ step }: { step: StepId }) {
+export function StepView({ step }: { step: StepId }) {
   switch (step) {
     case "language":
       return <LanguageStep />;
@@ -127,6 +127,8 @@ function StepView({ step }: { step: StepId }) {
       return <StyleStep />;
     case "files":
       return <FilesStep />;
+    case "word":
+      return <WordStep />;
     case "schedule":
       return <ScheduleStep />;
     case "microphone":
@@ -147,7 +149,7 @@ function Body() {
     if (redirect && redirect !== step) goTo(redirect);
   }, [redirect, step, goTo]);
   if (redirect && redirect !== step) return null;
-  if (mustWait(step, setup, pending.length) || (step === "files" && !courseCode)) return <AlmostThere />;
+  if (mustWait(step, setup, pending.length) || ((step === "files" || step === "word") && !courseCode)) return <AlmostThere />;
   return <StepView step={step} />;
 }
 
@@ -156,6 +158,7 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
   useHashRoute();
   const t = useT();
   const actions = useActions();
+  const states = segmentStates(route.step);
   const complete = useAppState((state) => state.config.config?.onboarding.status === "complete");
   // Opened again after it was finished, to check one thing: nobody has to go through every step.
   const [again] = useState(() => complete || loadRecord(browserStorage()).finished);
@@ -167,7 +170,7 @@ export function OnboardingWindow({ route }: { route: Extract<Route, { name: "wel
             <img src={logo} alt="" />
             {t.common.appName}
           </span>
-          <Segments step={route.step} />
+          <Segments label={t.onboarding.window.progress} segments={SEGMENTS.map((id) => ({ id, label: t.onboarding.segments[id], state: states[id] }))} />
           <div className={styles.status}>
             <SetupStatus />
             {again && (

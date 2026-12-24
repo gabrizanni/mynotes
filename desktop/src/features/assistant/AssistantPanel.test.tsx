@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Config } from "../../rpc";
 import { createRpcClient } from "../../rpc/client";
@@ -25,15 +25,29 @@ function renderPanel(options: { scenario?: string; simulate?: boolean; latencyMs
   return { app, rpc };
 }
 
+beforeEach(() => localStorage.clear());
+
 describe("AssistantPanel", () => {
   it("shows suggestions when there is no conversation, and a suggestion fills the composer", async () => {
     const user = userEvent.setup();
     renderPanel({ simulate: false });
-    const suggestion = await screen.findByRole("button", { name: "Quiz me on lessons 1–4" });
+    const suggestion = await screen.findByRole("button", { name: "What is left for me to do?" });
     expect(screen.getByText("Messages go to Claude Code (Anthropic).")).toBeTruthy();
     await user.click(suggestion);
-    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("Quiz me on lessons 1–4");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).value).toBe("What is left for me to do?");
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  });
+
+  it("suggests what makes sense on the page, and to an agent that only answers nothing that changes something", async () => {
+    const { app, rpc } = renderPanel({ simulate: false });
+    const offered = () => screen.getAllByRole("listitem").map((item) => item.textContent);
+    await screen.findByRole("button", { name: "What is left for me to do?" });
+    expect(offered()).toContain("Set up recordings from my calendar");
+    act(() => app.actions.ui.navigate({ name: "lesson", id: "STAT-L06" }));
+    expect(offered()).toEqual(["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?", "Make the notes of this lesson more concise", "Undo the last update"]);
+    const { data } = await rpc.call("config.get");
+    act(() => app.actions.config.apply({ ...data, providers: { default: "agy" } }));
+    await waitFor(() => expect(offered()).toEqual(["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?"]));
   });
 
   it("tells the agent the course and number of a lesson opened by its registry id", async () => {
@@ -69,6 +83,39 @@ describe("AssistantPanel", () => {
       const { input } = await configured({ default: provider }, lang);
       const notice = screen.getByText(text);
       expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.contains(notice)).toBe(true);
+    });
+
+    it("says it once: after \"Got it\" it is one click away, for that agent only", async () => {
+      const user = userEvent.setup();
+      const { app, rpc, input } = await configured({ default: "codex" }, "it");
+      const box = () => screen.queryByRole("status", { name: "" })?.textContent?.startsWith("Codex lavora") ?? false;
+      expect(box()).toBe(true);
+      expect(screen.queryByRole("button", { name: "Cosa può fare" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Ho capito" }));
+      expect(box()).toBe(false);
+      expect(document.activeElement).toBe(input);
+      expect(input.getAttribute("aria-describedby")).toBeNull();
+      const words = screen.getByText(/^Codex lavora nella tua cartella di MyNotes\./);
+      expect(words.hidden).toBe(true);
+      await user.click(screen.getByRole("button", { name: "Cosa può fare" }));
+      expect(words.hidden).toBe(false);
+      const { data } = await rpc.call("config.get");
+      act(() => app.actions.config.apply({ ...data, providers: { default: "agy" } }));
+      expect(screen.getByRole("button", { name: "Ho capito" })).toBeTruthy();
+    });
+
+    it("remembers it the next time, in both languages, until the words change", async () => {
+      const user = userEvent.setup();
+      await configured({ default: "codex" }, "it");
+      await user.click(screen.getByRole("button", { name: "Ho capito" }));
+      cleanup();
+      await configured({ default: "codex" }, "en");
+      expect(screen.queryByRole("button", { name: "Got it" })).toBeNull();
+      expect(screen.getByRole("button", { name: "What it can do" })).toBeTruthy();
+      cleanup();
+      for (const key of Object.keys(localStorage)) localStorage.setItem(key, `${localStorage.getItem(key)} (words of before)`);
+      await configured({ default: "codex" }, "en");
+      expect(screen.getByRole("button", { name: "Got it" })).toBeTruthy();
     });
 
     it("says nothing about Claude Code, which only runs MyNotes commands", async () => {
@@ -141,6 +188,25 @@ describe("AssistantPanel", () => {
     expect(await screen.findByText("You're signed out of Claude Code.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect(screen.queryByText(/Please run \/login/)).toBeNull(); // backend text stays out of the UI
+  });
+
+  it("shows the files of a reply by name, opens them, and says in words what was run", async () => {
+    const user = userEvent.setup();
+    const { app } = renderPanel({ scenario: "assistant-codex-it", simulate: false, lang: "it" });
+    const log = await screen.findByRole("log", { name: "Conversazione" });
+    const slides = within(log).getByRole("button", { name: "Slide L11 Campionamento" });
+    expect(slides.title).toBe("/srv/student/Library/CloudStorage/OneDrive-UniversitàDegliStudiDiProvincia/2Msc/Statistica applicata/Slide/L11 Campionamento_Online.pptx");
+    expect(log.textContent).not.toMatch(/\]\(|%20|\/bin\/zsh/);
+    await user.click(slides);
+    await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.message).toBe("Apertura di L11 Campionamento_Online.pptx…"));
+    expect(within(log).getByRole("button", { name: "La pagina del corso" }).title).toBe("https://example.org/statistica/lezione-11");
+    expect(within(log).getByText("(example.org)")).toBeTruthy();
+    expect(log.querySelector("a, img, script, iframe")).toBeNull();
+
+    const row = within(log).getByRole("button", { name: "Ho cercato nei materiali del corso" });
+    await user.click(row);
+    expect(within(log).getByText(/^\/bin\/zsh -lc "mynotes inventory /)).toBeTruthy();
+    expect(within(log).getByRole("button", { name: /^Eseguo un comando\s*Non riuscito$/ })).toBeTruthy();
   });
 
   it("restores a reply that is still streaming in Italian", async () => {

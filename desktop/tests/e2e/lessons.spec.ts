@@ -33,8 +33,22 @@ test("Generate notes walks the stages, then offers Word and Undo", async ({ page
   await expect(dialog.getByRole("button", { name: "Undo" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   // The sheet has said it: the page shows it too, and no notice repeats it.
-  await expect(page.getByText("This lesson is in the course Word.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Notes" }).getByText(/^Added to the course Word /)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Notes" }).getByRole("button", { name: "Open in Word" })).toBeVisible();
   await expect(page.getByText("Lesson 7 is in the course Word.")).toHaveCount(0);
+});
+
+test("a lesson that is only recorded is transcribed and written in one job", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=to-transcribe&stage=1#/lessons/STAT-L07");
+  await page.getByRole("button", { name: "Transcribe and create the notes" }).click();
+  const dialog = sheet(page);
+  await expect(dialog.getByText(/^The audio is transcribed first, and stays on this computer\. .* It uses one request of your subscription\.$/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Transcribe and create the notes" }).click();
+  const steps = dialog.getByRole("list", { name: "Notes progress" });
+  await expect(steps.locator('[aria-current="step"]')).toHaveText(/Transcribing the audio/, { timeout: 5_000 });
+  await dialog.getByRole("button", { name: "Keep working" }).click();
+  await expect(page.getByRole("region", { name: "Notes" }).getByText(/^Added to the course Word /)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Transcribe only" })).toHaveCount(0);
 });
 
 test("Approve & update Word publishes through a job, then confirms", async ({ page }) => {
@@ -48,6 +62,28 @@ test("Approve & update Word publishes through a job, then confirms", async ({ pa
   // The sheet says it, and no notice repeats it.
   await expect(page.getByText("Lesson 6 is in the course Word.")).toHaveCount(1);
   await expect(page.getByText("Word couldn't be updated. Close it in Word and try again.")).toHaveCount(0);
+});
+
+test("notes the student does not want leave Today, and can still be read, added or written again", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=approval&stage=1#/today");
+  await page.getByRole("button", { name: "Review notes" }).first().click();
+  await sheet(page).getByRole("button", { name: "Don't add them" }).click();
+  await expect(page.getByText("Not added to the Word. You'll find them on the lesson's page.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review notes" })).toHaveCount(0);
+  await page.evaluate(() => (window.location.hash = "#/lessons/STAT-L06"));
+  const notes = page.getByRole("region", { name: "Notes" });
+  await expect(notes.getByText("The notes are ready, but you didn't add them to the Word.")).toBeVisible();
+  // Another writing says first what it costs, and starts nothing by itself.
+  await notes.getByRole("button", { name: "Write them again…" }).click();
+  await expect(sheet(page).getByRole("textbox", { name: /instructions/i })).toBeVisible();
+  await sheet(page).getByRole("button", { name: "Write from scratch…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await sheet(page).getByRole("button", { name: "Cancel" }).click();
+  await notes.getByRole("button", { name: "Read them again" }).click();
+  await sheet(page).getByRole("button", { name: "Open preview" }).click();
+  await expect(sheet(page).getByRole("button", { name: "Don't add them" })).toHaveCount(0);
+  await sheet(page).getByRole("button", { name: "Approve & update Word" }).click();
+  await expect(page.getByText("Lesson 6 is in the course Word.").first()).toBeVisible();
 });
 
 test("Resume finishes, for free, a run that needs a closer look", async ({ page }) => {

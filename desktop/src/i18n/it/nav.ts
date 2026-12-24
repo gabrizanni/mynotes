@@ -17,6 +17,7 @@ export const nav: Messages["nav"] = {
   recorderWaiting: "Aspetto il microfono",
   recorderStopped: "Fermata. Quello che era già registrato viene salvato.",
   recorderOff: "Registratore spento",
+  recorderPaused: "Registrazione in pausa",
   recorderIdle: "Nessuna lezione in arrivo",
   recorderProblem: "Il registratore ti aspetta",
   startFailed: "La registrazione non è partita. Controlla il registratore nelle Impostazioni e riprova.",

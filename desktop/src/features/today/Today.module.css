@@ -296,6 +296,37 @@
   white-space: nowrap;
 }
 
+/* The whole row opens the lesson. */
+.slotOpens {
+  position: relative;
+  border-radius: var(--radius-input);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.slotOpens:hover {
+  background: var(--color-bg-hover);
+}
+
+.slotLink {
+  text-decoration: none;
+}
+
+.slotLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.slotLink:focus-visible {
+  outline: none;
+}
+
+.slotOpens:has(.slotLink:focus-visible) {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
 .past .slotCourse {
   color: var(--color-text-muted);
 }
@@ -400,4 +431,20 @@
 .notesRow > a {
   flex: 1;
   min-width: 0;
+}
+
+/* The Word goes under its lesson, aligned with the title. */
+@container (max-width: 480px) {
+  .notesRow {
+    flex-wrap: wrap;
+    padding: 0 0 var(--space-3);
+  }
+
+  .notesRow > a {
+    flex-basis: 100%;
+  }
+
+  .notesRow > a + * {
+    margin-left: var(--space-4);
+  }
 }

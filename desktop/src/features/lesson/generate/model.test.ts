@@ -61,7 +61,7 @@ const stoppedBy = (code: string, next: string, cost: string, message = "…"): J
 describe("outcome mapping", () => {
   it.each([
     ["COMPLETED", "completed", "openWord", "success"],
-    ["COMPLETED_WITH_WARNINGS", "warnings", "viewWarnings", "warning"],
+    ["COMPLETED_WITH_WARNINGS", "warnings", "openWord", "warning"],
     ["NEEDS_TRANSCRIPT", "needsTranscript", "transcribe", "warning"],
     ["AWAITING_APPROVAL", "awaitingApproval", "openPreview", "warning"],
     ["PARTIALLY_PUBLISHED", "partial", "askAssistant", "warning"],
@@ -285,7 +285,7 @@ describe("three lessons asked for together", () => {
 
   it("offers the ones already written for approval, although it stopped after them", () => {
     const job = stoppedAt(1, {}, { publication: { status: "AWAITING_APPROVAL", candidate: "/srv/c.docx" } });
-    expect(outcomeOf(job)).toMatchObject({ others: ["openPreview"], place: { written: [5], toApprove: true } });
+    expect(outcomeOf(job)).toMatchObject({ others: ["openPreview", "decline"], place: { written: [5], toApprove: true } });
     expect(latestNotesJob([job], "STAT-L05")?.jobId).toBe("j1");
   });
 

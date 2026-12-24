@@ -47,6 +47,18 @@ def test_a_lesson_transcript_is_read_from_the_library(served):
                     "truncated": False, "encoding": "utf-8", "size": len(TEXT.encode())}
 
 
+def test_a_lesson_heard_in_another_language_says_so_with_its_text(served):
+    from mynotes.spoken_language import in_another
+    client, _, tmp_path = served
+    said, text = in_another("en"), tmp_path / "managed/Trascrizioni" / f"{COURSE}-L01.txt"
+    text.write_text(f"{said}\n{TEXT}", encoding="utf-8")
+    try:
+        data = client.call("library.transcript", {"lectureId": f"{COURSE}-L01"})["data"]
+    finally:
+        text.write_text(TEXT, encoding="utf-8")
+    assert data["other_language"] == {"language": "en", "message": said} and data["text"] == f"{said}\n{TEXT}"
+
+
 def test_a_transcript_imported_into_the_source_pack_is_found(served):
     client, _, tmp_path = served
     data = client.call("library.transcript", {"lectureId": f"{COURSE}-L02"})["data"]

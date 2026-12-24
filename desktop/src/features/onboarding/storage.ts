@@ -14,6 +14,7 @@ import {
   IMAGE_POLICIES,
   LAYOUTS,
   LECTURE_LANGUAGES,
+  OWN_WORDS_MAX,
   PROVIDERS,
   RECAP_LANGUAGES,
   resumeRecord,
@@ -21,6 +22,8 @@ import {
 } from "./model";
 
 export const STORAGE_KEY = "mynotes.onboarding.v1";
+/** The draft of a course added later: the one of the first setup is not touched. */
+export const NEW_COURSE_KEY = "mynotes.newCourse.v1";
 
 const lang = z.enum(["en", "it"]);
 const mark = z.enum(["done", "skipped"]);
@@ -51,12 +54,16 @@ const recordSchema = z.object({
       recap: z.boolean(),
       recapLanguage: z.enum(RECAP_LANGUAGES),
       questions: z.number().int().min(1).max(5),
+      ownWords: z.string().max(OWN_WORDS_MAX).default(""),
     })
     .nullable(),
   marks: z.partialRecord(z.enum(WELCOME_STEPS), mark),
   saved: z.partialRecord(z.enum(["language", "profile", "course"]), z.string()),
   courseCode: z.string().nullable(),
-  folder: z.object({ path: z.string(), reviewFirst: z.boolean() }).nullable().default(null),
+  folder: z
+    .object({ path: z.string(), reviewFirst: z.boolean(), recordings: z.string().optional(), notes: z.string().optional(), word: z.string().optional() })
+    .nullable()
+    .default(null),
   calendar: z.object({ url: z.string(), sourceID: z.string() }).nullable().default(null),
   firstLecture: z.string().nullable().default(null),
   micTestAt: z.number().nullable().default(null),
@@ -68,29 +75,37 @@ export interface RecordStorage {
   setItem(key: string, value: string): void;
 }
 
+/**
+ * Before the page "word" existed, "files" was where the folder was linked: who was past it is past
+ * both. Since then, leaving "files" always writes down where the recordings are.
+ */
+function withWordStep(record: OnboardingRecord): OnboardingRecord {
+  return record.marks.files === "done" && !record.marks.word && record.folder?.recordings === undefined ? { ...record, marks: { ...record.marks, word: "done" } } : record;
+}
+
 export function parseRecord(raw: string | null): OnboardingRecord {
   if (!raw) return EMPTY_RECORD;
   try {
     const parsed = recordSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? resumeRecord(parsed.data) : EMPTY_RECORD;
+    return parsed.success ? resumeRecord(withWordStep(parsed.data)) : EMPTY_RECORD;
   } catch {
     return EMPTY_RECORD;
   }
 }
 
-export function loadRecord(storage: RecordStorage | null): OnboardingRecord {
+export function loadRecord(storage: RecordStorage | null, key = STORAGE_KEY): OnboardingRecord {
   if (!storage) return EMPTY_RECORD;
   try {
-    return parseRecord(storage.getItem(STORAGE_KEY));
+    return parseRecord(storage.getItem(key));
   } catch {
     return EMPTY_RECORD;
   }
 }
 
-export function saveRecord(storage: RecordStorage | null, record: OnboardingRecord): void {
+export function saveRecord(storage: RecordStorage | null, record: OnboardingRecord, key = STORAGE_KEY): void {
   if (!storage) return;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(record));
+    storage.setItem(key, JSON.stringify(record));
   } catch {
     // Storage full or blocked: the draft lasts for this session only.
   }

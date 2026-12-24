@@ -11,7 +11,7 @@ import { lessonLabel } from "./TodayHero";
 import styles from "./Today.module.css";
 
 /** `assistant`: the one that writes the notes, by name (UX-SPEC §5). */
-export function reasonText(t: Messages, lang: Lang, { reason, outcome, failure }: Pick<NeedsItem, "reason" | "outcome" | "failure">, assistant: string): string {
+export function reasonText(t: Messages, lang: Lang, { reason, outcome, failure, files }: Pick<NeedsItem, "reason" | "outcome" | "failure" | "files">, assistant: string): string {
   const n = t.today.needsYou;
   switch (reason) {
     case "transcriptionToCheck":
@@ -38,12 +38,16 @@ export function reasonText(t: Messages, lang: Lang, { reason, outcome, failure }
       return n.timeClash;
     case "needsCourse":
       return n.needsCourse;
+    case "filesWithoutCourse":
+      return n.filesWithoutCourse(files ?? 1);
   }
 }
 
-export function NeedsYou({ items, total, assistant }: { items: readonly NeedsItem[]; total: number; assistant: string }) {
+/** `pending`: the hero asks for something, so an empty list is no news and stays away. */
+export function NeedsYou({ items, total, assistant, pending }: { items: readonly NeedsItem[]; total: number; assistant: string; pending: boolean }) {
   const { t, lang } = useI18n();
   const titleId = useId();
+  if (items.length === 0 && pending) return null;
   return (
     <section className={styles.section} aria-labelledby={titleId}>
       <div className={styles.sectionHead}>
@@ -53,7 +57,7 @@ export function NeedsYou({ items, total, assistant }: { items: readonly NeedsIte
           </h2>
           {total > 0 && <span className={styles.count}>{t.today.needsYou.count(total)}</span>}
         </div>
-        {total > 0 && (
+        {total > items.length && (
           <a className={styles.seeAll} href={routeToHash({ name: "activity" })}>
             {t.common.seeAll}
             <Icon icon={ArrowRight} size={16} />
@@ -71,7 +75,7 @@ export function NeedsYou({ items, total, assistant }: { items: readonly NeedsIte
             {items.map((item) => (
               <li key={item.id}>
                 <ListRow
-                  title={lessonLabel(t, item.lesson)}
+                  title={item.files && item.files > 1 ? t.today.needsYou.files(item.files) : lessonLabel(t, item.lesson)}
                   description={reasonText(t, lang, item, assistant)}
                   meta={<StatusChip kind={item.chip.kind} status={item.chip.status} />}
                   href={routeToHash(item.target)}

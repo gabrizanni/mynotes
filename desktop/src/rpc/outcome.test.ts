@@ -57,9 +57,10 @@ const PARAMS: Partial<Record<CommandMethod, unknown>> = {
   "library.relink": { recordingId: "r1", path: "/srv/a.m4a" },
   "library.excludeAudio": { recordingId: "r1" },
   "library.restoreAudio": { recordingId: "r1" },
-  "library.associate": { recordingId: "r1", course: "STAT" },
+  "capture.assign": { assignments: { assignments: [{ recordingID: "r1", courseCode: "STAT" }] } },
   "library.editLesson": { edit: { action: "hide", id: "lesson-1" } },
   "notes.undo": { course: "STAT" },
+  "notes.decline": { lecture: "STAT-L06" },
   "notes.restore": { backupId: "b1" },
 };
 
@@ -73,7 +74,7 @@ describe("the table", () => {
   it("calls reads only the methods that change nothing", () => {
     const reads = Object.entries(outcomes).filter(([, outcome]) => outcome === "reads").map(([method]) => method);
     expect(reads.sort()).toEqual(
-      ["capture.dashboard", "config.get", "doctor.get", "library.inspectAudio", "library.list", "library.transcript", "models.catalog", "notes.batchStatus", "notes.history", "notes.plan", "preferences.get", "provider.status", "queue.status", "style.show"].sort(),
+      ["capture.dashboard", "capture.pending", "config.get", "doctor.get", "library.inspectAudio", "library.list", "library.readNames", "library.transcript", "models.catalog", "notes.batchStatus", "notes.history", "notes.plan", "preferences.get", "provider.status", "queue.status", "style.show"].sort(),
     );
   });
 });

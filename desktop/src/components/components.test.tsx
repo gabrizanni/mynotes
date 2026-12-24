@@ -1,8 +1,8 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n";
 import { IconButton } from "./Button";
@@ -17,7 +17,7 @@ import { StatusChip, knownStatuses } from "./StatusChip";
 import { Stepper } from "./Stepper";
 import { TagInput } from "./TagInput";
 import { TextField } from "./TextField";
-import { TOAST_MS, ToastRegion } from "./Toast";
+import { LONG_TOAST_MS, TOAST_AGAIN_MS, TOAST_MS, ToastRegion } from "./Toast";
 import { Toggle } from "./Toggle";
 
 describe("StatusChip", () => {
@@ -184,39 +184,86 @@ describe("RecordingCapsule", () => {
 });
 
 describe("Toast", () => {
-  it("keeps an error until the student closes it", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const onDismiss = vi.fn();
-      render(<ToastRegion toasts={[{ id: "a", message: "Couldn't save.", tone: "danger" }, { id: "b", message: "Saved.", tone: "success" }]} onDismiss={onDismiss} />);
-      act(() => void vi.advanceTimersByTime(TOAST_MS * 10));
-      expect(onDismiss.mock.calls).toEqual([["b"]]);
-      await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getAllByRole("button", { name: "Dismiss" })[0] as HTMLElement);
-      expect(onDismiss).toHaveBeenLastCalledWith("a");
-    } finally {
+  describe("time", () => {
+    const FADED = 400;
+    const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => {
+      vi.restoreAllMocks();
       vi.useRealTimers();
-    }
-  });
+    });
 
-  it("waits while the student is on it, then leaves", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
+    it("goes away by itself: an error, or a notice with a button, after a longer time", () => {
       const onDismiss = vi.fn();
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(
+        <ToastRegion
+          toasts={[
+            { id: "error", message: "The file didn't open.", tone: "danger" },
+            { id: "saved", message: "Saved.", tone: "success" },
+            { id: "undo", message: "Lesson removed.", tone: "neutral", action: { label: "Undo", run: () => {} } },
+          ]}
+          onDismiss={onDismiss}
+        />,
+      );
+      wait(TOAST_MS + FADED);
+      expect(onDismiss.mock.calls).toEqual([["saved"]]);
+      wait(LONG_TOAST_MS - TOAST_MS - 2 * FADED);
+      expect(onDismiss.mock.calls).toEqual([["saved"]]);
+      wait(2 * FADED);
+      expect(onDismiss.mock.calls.slice(1)).toEqual([["error"], ["undo"]]);
+    });
+
+    it("fades before it goes, and comes back whole under the pointer", () => {
+      const onDismiss = vi.fn();
+      render(<ToastRegion toasts={[{ id: "a", message: "Saved.", tone: "success" }]} onDismiss={onDismiss} />);
+      const toast = screen.getByText("Saved.").parentElement as HTMLElement;
+      const shown = toast.className;
+      wait(TOAST_MS + 10);
+      expect(toast.className).not.toBe(shown);
+      fireEvent.pointerEnter(toast);
+      expect(toast.className).toBe(shown);
+      wait(TOAST_MS * 5);
+      expect(onDismiss).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, (toast: HTMLElement) => void, (toast: HTMLElement) => void]>([
+      ["under the pointer", (toast) => fireEvent.pointerEnter(toast), (toast) => fireEvent.pointerLeave(toast)],
+      ["with the focus inside", () => act(() => screen.getByRole("button", { name: "Undo" }).focus()), () => act(() => screen.getByRole("button", { name: "Undo" }).blur())],
+      [
+        "in a window that is not seen",
+        () => {
+          vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+          fireEvent(document, new Event("visibilitychange"));
+        },
+        () => {
+          vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+          fireEvent(document, new Event("visibilitychange"));
+        },
+      ],
+    ])("waits %s, then leaves the student a moment more", (_where, hold, release) => {
+      const onDismiss = vi.fn();
       render(<ToastRegion toasts={[{ id: "a", message: "Lesson removed.", tone: "neutral", action: { label: "Undo", run: () => {} } }]} onDismiss={onDismiss} />);
-      await user.hover(screen.getByRole("button", { name: "Undo" }));
-      act(() => void vi.advanceTimersByTime(TOAST_MS * 2));
+      const toast = screen.getByText("Lesson removed.").parentElement as HTMLElement;
+      wait(LONG_TOAST_MS - 500);
+      hold(toast);
+      wait(LONG_TOAST_MS * 3);
       expect(onDismiss).not.toHaveBeenCalled();
-      await user.unhover(screen.getByText("Lesson removed."));
-      act(() => screen.getByRole("button", { name: "Undo" }).focus());
-      act(() => void vi.advanceTimersByTime(TOAST_MS * 2));
+      release(toast);
+      wait(TOAST_AGAIN_MS - 100);
       expect(onDismiss).not.toHaveBeenCalled();
-      act(() => screen.getByRole("button", { name: "Undo" }).blur());
-      act(() => void vi.advanceTimersByTime(TOAST_MS));
-      expect(onDismiss).toHaveBeenCalledWith("a");
-    } finally {
-      vi.useRealTimers();
-    }
+      wait(100 + FADED);
+      expect(onDismiss.mock.calls).toEqual([["a"]]);
+    });
+
+    it("goes at once when the student closes it, or uses its button", () => {
+      const onDismiss = vi.fn();
+      const run = vi.fn();
+      render(<ToastRegion toasts={[{ id: "a", message: "Lesson removed.", tone: "neutral", action: { label: "Undo", run } }]} onDismiss={onDismiss} />);
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(run).toHaveBeenCalledOnce();
+      expect(onDismiss.mock.calls).toEqual([["a"], ["a"]]);
+    });
   });
 
   /** A modal makes everything outside it inert: a notice there can be neither read nor clicked. */

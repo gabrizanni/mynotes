@@ -188,3 +188,12 @@ def test_a_mistake_has_its_own_sentence(student, method, params, says, code):
     reply = student.call(method, **params)
     assert reply.error and plain(reply.error) and says in reply.error and reply.error != UNEXPECTED, reply.error
     assert reply.detail.get('code') == code and not JARGON.search(reply.error.replace('a.txt', '')), reply.detail
+
+
+def test_a_folder_that_cannot_be_read_is_named_itself(tmp_path):
+    """Its permissions are the ones to change, not those of the folder that holds it. Without the rest of the path."""
+    folder = tmp_path / 'Statistica' / 'Registrazioni'
+    folder.mkdir(parents=True)
+    shown = Path('Statistica/Registrazioni')
+    assert f'«{shown}»' in said(PermissionError(13, 'Permission denied', str(folder)))
+    assert f'«{shown}»' in said(PermissionError(13, 'Permission denied', str(folder / 'lezione.wav')))

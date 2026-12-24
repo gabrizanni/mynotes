@@ -4,6 +4,7 @@ import { Fragment, useId } from "react";
 import { Button, EmptyState, StatusChip } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
+import { routeToHash } from "../../state";
 import type { TodayLesson } from "./model";
 import styles from "./Today.module.css";
 
@@ -62,7 +63,7 @@ export function TodayTimeline({ lessons, now, onImport }: TodayTimelineProps) {
           {lessons.map((lesson, index) => (
             <Fragment key={lesson.eventId}>
               {index === nowAt && nowMarker}
-              <li className={cx(styles.slot, styles[lesson.phase])} aria-current={lesson.phase === "live" ? "time" : undefined}>
+              <li className={cx(styles.slot, styles[lesson.phase], lesson.page !== null && styles.slotOpens)} aria-current={lesson.phase === "live" ? "time" : undefined}>
                 <span className={styles.slotTime}>
                   <time dateTime={lesson.start.toISOString()}>{format.time(lesson.start)}</time>
                   <time className={styles.slotEnd} dateTime={lesson.end.toISOString()}>
@@ -73,7 +74,13 @@ export function TodayTimeline({ lessons, now, onImport }: TodayTimelineProps) {
                   <span className={styles.node} />
                 </span>
                 <span className={styles.slotBody}>
-                  <span className={styles.slotCourse}>{lesson.courseName}</span>
+                  {lesson.page ? (
+                    <a className={cx(styles.slotCourse, styles.slotLink)} href={routeToHash({ name: "lesson", id: lesson.page })}>
+                      {lesson.courseName}
+                    </a>
+                  ) : (
+                    <span className={styles.slotCourse}>{lesson.courseName}</span>
+                  )}
                   <span className={styles.slotMeta}>{lesson.lessonNumber ? t.common.lesson(lesson.lessonNumber) : t.common.unassigned}</span>
                 </span>
                 <StatusChip kind={lesson.chip.kind} status={lesson.chip.status} />

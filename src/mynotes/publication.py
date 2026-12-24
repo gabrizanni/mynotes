@@ -32,6 +32,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.parts.numbering import NumberingPart
 from docx.shared import Cm, Inches, Pt, RGBColor
+from docx.text.paragraph import Paragraph
 from lxml import etree
 
 from .configuration import effective_style
@@ -114,6 +115,7 @@ _MATH_SPACES = {",": " ", ":": " ", ";": " ", " ": " ", "!": ""}
 _MATH_GRIDS = {"cases": ("{", ""), "matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("{", "}"), "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖")}
 LITERAL_FORMULA = 'Una formula contiene un simbolo che Word non ha saputo convertire: controllala.'
 LEFTOVER_MARKUP = 'Qui il testo conteneva segni di formattazione rimasti aperti: controlla che si legga bene.'
+AFTER_TABLE = 8  # Points, as before a heading.
 
 
 def _m(tag: str, text: str | None = None) -> OxmlElement:
@@ -422,6 +424,9 @@ def _marker(document: Document, value: str, *, page_break_before: bool = False) 
 
 
 _plain = etree.XPath("string()", smart_strings=False)
+_LEGACY_LESSON_MARK = re.compile(
+    r'\[([A-Z][A-Z0-9-]*)-(START|END) course=([A-Z0-9]+) lecture=([A-Z0-9]+-L\d+) revision=([^ ]+) created=([^\]]+)\]'
+)
 
 
 def _marker_text(plain: str, item: Any) -> str:
@@ -443,12 +448,11 @@ def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     # a writable lesson boundary. Never infer sections from headings alone.
     legacy = []
     code = lecture_id.rsplit('-L', 1)[0]
-    pattern = re.compile(r'\[([A-Z][A-Z0-9-]*)-(START|END) course=([A-Z0-9]+) lecture=([A-Z0-9]+-L\d+) revision=([^ ]+) created=([^\]]+)\]')
     for index, item in enumerate(children):
         if item.tag != qn('w:p') or '[' not in plain[index]:
             continue
         text = ''.join(item.xpath('.//w:t/text()'))
-        match = pattern.fullmatch(text)
+        match = _LEGACY_LESSON_MARK.fullmatch(text)
         if not match or match[3] != code or match[4] != lecture_id:
             continue
         runs = item.findall('.//' + qn('w:r'))
@@ -480,13 +484,21 @@ def _append_visual(document: Document, visual: dict[str, Any], decision: dict[st
     paragraph = document.add_paragraph(style="MyNotes Body"); paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     paragraph.paragraph_format.space_before = Pt(6)
     paragraph.paragraph_format.keep_with_next = True
-    paragraph.add_run().add_picture(str(image), width=Inches(5.4))
+    paragraph.add_run().add_picture(str(image), width=min(Inches(5.4), _usable_width(document)))
     caption = document.add_paragraph(style="MyNotes Caption")
     caption.paragraph_format.keep_with_next = False
     page = f", {label('page', language)} {visual['page']}" if visual.get("page") is not None else ""
     source_name = Path(str(visual.get("source_file") or image.name)).name
     reason = decision.get('reason') or label('course_figure', language)
     caption.add_run(f"{label('figure', language)} — {reason} ({source_name}{page})")
+
+
+def _usable_width(document: Document) -> int:
+    """What fits in every section: a lesson is written at the end and then moved to its place."""
+    gutter_at_top = document.settings.element.find(qn("w:gutterAtTop"))
+    vertical = gutter_at_top is not None and gutter_at_top.get(qn("w:val")) not in {"0", "false", "off"}
+    return min(section.page_width - section.left_margin - section.right_margin
+               - (0 if vertical else section.gutter or 0) for section in document.sections)
 
 
 def _append_rows(document: Document, rows: list[list[str]]) -> None:
@@ -504,19 +516,17 @@ def _append_rows(document: Document, rows: list[list[str]]) -> None:
     table = document.add_table(rows=len(rows), cols=width)
     table.style = "Table Grid"
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    # A cumulative candidate can have several sections. Fit the table within
-    # every section before its lesson block is moved into its final position.
-    available = min(int(section.page_width - section.left_margin - section.right_margin)
-                    for section in document.sections)
+    available = _usable_width(document)
     if available <= 0:
         raise PublicationError("Word section has no usable width for a table")
     table.autofit = False
-    column_width = available // width
+    available_twips = available // 635
+    column_width = (available_twips // width) * 635
     for column in table.columns:
         column.width = column_width
     table_width = table._tbl.tblPr.find(qn("w:tblW"))
     table_width.set(qn("w:type"), "dxa")
-    table_width.set(qn("w:w"), str(round(available / 635)))
+    table_width.set(qn("w:w"), str(available_twips))
     repeat_header = OxmlElement("w:tblHeader")
     table.rows[0]._tr.get_or_add_trPr().append(repeat_header)
     for row_index, row in enumerate(rows):
@@ -805,7 +815,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
             line = first.strip()
         if line.startswith(("- ", "* ")):
             paragraph = document.add_paragraph(style="MyNotes List Bullet")
-            paragraph._p.get_or_add_pPr().append(deepcopy(document.styles["List Bullet"]._element.pPr.numPr))
+            paragraph._p.get_or_add_pPr().append(deepcopy(_list_properties(document, "List Bullet")))
             line = line[2:]
         else:
             paragraph = document.add_paragraph(style="MyNotes Body")
@@ -827,10 +837,17 @@ def _heading(document: Document, text: str, level: int) -> None:
     _append_inline(document.add_paragraph(style=f"Heading {level - 1}"), text)
 
 
+def _list_properties(document: Document, name: str) -> Any:
+    generated = document.styles[f"MyNotes {name}"].element.pPr
+    if generated is not None and generated.numPr is not None:
+        return generated.numPr
+    return document.styles[name].element.pPr.numPr
+
+
 def _new_numbered_list(document: Document) -> int:
     """Give each lecture overview its own Word numbering sequence."""
     numbering = document.part.numbering_part.element
-    style_num = document.styles["List Number"]._element.pPr.numPr.numId.val
+    style_num = _list_properties(document, "List Number").numId.val
     existing = [item for item in numbering if item.tag == qn("w:num")]
     source = next((item for item in existing if int(item.get(qn("w:numId"))) == style_num), None)
     if source is None:
@@ -891,6 +908,16 @@ def _append_plain(document: Document, block: dict[str, Any]) -> None:
             document.add_paragraph(str(value), style="MyNotes Body")
 
 
+def _space_after_tables(document: Document, first: int) -> None:
+    """A table has no space of its own below it: the text after it touched its last line."""
+    nodes = list(document._body._element)[first:]
+    for table, node in zip(nodes, nodes[1:]):
+        if table.tag == qn("w:tbl") and node.tag == qn("w:p"):
+            paragraph = Paragraph(node, document._body)
+            if not paragraph.style.name.startswith(("Heading", "MyNotes Question")):  # These have theirs, or the one of the student's Word.
+                paragraph.paragraph_format.space_before = Pt(AFTER_TABLE)
+
+
 def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, language: str = "en", recap_language: str = "it") -> None:
     """Shared native Word narrative renderer for lectures and standalone study guides."""
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
@@ -899,6 +926,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
     if blocks:
         key_terms = _key_terms(blocks)
         qa_heading_added = False
+        first_node = len(document._body._element) - len(document._body._element.findall(qn("w:sectPr")))
         def render(block):
             nonlocal qa_heading_added
             kind = block["kind"]
@@ -990,6 +1018,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 anchor=paragraph.runs[0] if paragraph.runs else paragraph.add_run('')
                 for reason in comments:
                     document.add_comment(runs=[anchor],text=comment_in(language, str(reason)),author='MyNotes',initials='MN')
+        _space_after_tables(document, first_node)
 
 
 def _read_from_the_right(node: Any) -> None:
@@ -1068,7 +1097,7 @@ def _numbering(document: Document) -> Any:
     return document.part.numbering_part.element
 
 
-def _ensure_template_styles(document: Document) -> None:
+def _ensure_template_styles(document: Document, preserve: set[str]) -> None:
     """Import absent base styles/numbering into a candidate, never its original.
 
     Existing cumulative documents may come from older/localized Word exports
@@ -1117,18 +1146,51 @@ def _ensure_template_styles(document: Document) -> None:
         abstract = next((n.find(qn('w:abstractNumId')).get(qn('w:val')) for n in numbering if n.tag==qn('w:num') and n.get(qn('w:numId'))==num_id), None)
         return any(a.find(qn('w:lvl')+'/'+qn('w:lvlText')) is not None for a in numbering if a.tag==qn('w:abstractNum') and a.get(qn('w:abstractNumId'))==abstract)
     for name in ('List Number','List Bullet'):
-        style=document.styles[name];ppr=style.element.get_or_add_pPr();numpr=ppr.find(qn('w:numPr'))
+        style = document.styles[name]
+        ppr = style.element.pPr
+        numpr = ppr.numPr if ppr is not None else None
         identifier=numpr.find(qn('w:numId')) if numpr is not None else None
         if identifier is None or not drawn(identifier.get(qn('w:val'))):
+            if name in preserve:
+                # The student's list can inherit numbering, or intentionally
+                # have none. Give the generated list its own definition.
+                generated = f"MyNotes {name}"
+                if generated not in document.styles:
+                    document.styles.add_style(generated, WD_STYLE_TYPE.PARAGRAPH).base_style = style
+                style = document.styles[generated]
+                ppr = style.element.pPr
+                if ppr is not None and ppr.numPr is not None and ppr.numPr.numId is not None and drawn(str(ppr.numPr.numId.val)):
+                    continue
+                numpr = ppr.numPr if ppr is not None else None
+            ppr = style.element.get_or_add_pPr()
             source=deepcopy(template.styles[name].element.pPr.numPr)
             source.numId.val=int(number(str(source.numId.val)))
             if numpr is not None:ppr.remove(numpr)
             ppr.append(source)
 
 
+GUEST = "MyNotes Guest"
+_LESSON_MARK = re.compile(r"MYNOTES START [A-Z0-9]+-L\d|\[[A-Z][A-Z0-9-]*-START course=")
+
+
+def is_students(document: Document) -> bool:
+    """A Word the student had before MyNotes, which adds its lessons to it: the pages, titles and lists keep their look.
+
+    The answer stays in the file, as an unused hidden style: it is the same after an undo, a copy or a move.
+    """
+    names = {style.name for style in document.styles}
+    if GUEST in names or "MyNotes Body" in names:
+        return GUEST in names
+    body = document._body._element
+    written = next(body.iter(qn("w:drawing"), qn("w:pict"), qn("m:oMath")), None) is not None or bool(_plain(body).strip())
+    return written and not any(_LESSON_MARK.search(_marker_text(_plain(item), item) or _plain(item)) for item in body)
+
+
 def _configure_document(document: Document, profile: dict[str, Any], *, set_page_layout: bool = False) -> None:
     """Apply the selected study design and native Word heading hierarchy."""
-    _ensure_template_styles(document)
+    guest = not set_page_layout and is_students(document)
+    theirs = {style.name for style in document.styles} if guest else set()
+    _ensure_template_styles(document, theirs)
     def named_style(name: str, base: str) -> Any:
         if name in document.styles:
             return document.styles[name]
@@ -1142,6 +1204,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
         return document.styles.add_style(name, WD_STYLE_TYPE.CHARACTER)
 
     def set_font_family(style: Any, family: str) -> None:
+        if guest:
+            return  # The lessons are written in the font of the document they join.
         style.font.name = family
         fonts = style._element.get_or_add_rPr().rFonts
         if fonts is not None:
@@ -1152,22 +1216,29 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
 
     body_font = str(profile.get("body_font", "Aptos"))
     heading_font = str(profile.get("heading_font", "Aptos Display"))
+    if guest and GUEST not in theirs:
+        mark = document.styles.add_style(GUEST, WD_STYLE_TYPE.PARAGRAPH)
+        mark.hidden, mark.quick_style = True, False
     body = named_style("MyNotes Body", "Normal")
     set_font_family(body, body_font)
-    body.font.size = Pt(float(profile.get("body_pt", 11)))
+    if not guest:
+        body.font.size = Pt(float(profile.get("body_pt", 11)))
     body.paragraph_format.space_after = Pt(float(profile.get("body_after_pt", 3)))
     body.paragraph_format.line_spacing = float(profile.get("body_line_spacing", 1.15))
-    term = named_character_style("Termine tecnico")
-    set_font_family(term, body_font)
-    term.font.bold = True
-    term.quick_style = True
-    term.hidden = False
-    term.unhide_when_used = True
-    term.priority = 20
-    term.font.color.rgb = _profile_color(str(profile.get("accent_color", "ED7D31")), "ED7D31")
+    if "Termine tecnico" not in theirs:
+        term = named_character_style("Termine tecnico")
+        set_font_family(term, body_font)
+        term.font.bold = True
+        term.quick_style = True
+        term.hidden = False
+        term.unhide_when_used = True
+        term.priority = 20
+        term.font.color.rgb = _profile_color(str(profile.get("accent_color", "ED7D31")), "ED7D31")
     heading_color = _profile_color(str(profile.get("heading_color", "0F4761")), "0F4761")
     for level, point_size in ((2, "lesson_heading_pt"), (3, "section_heading_pt"), (4, "subsection_heading_pt")):
         style = document.styles[f"Heading {level - 1}"]
+        if style.name in theirs:
+            continue
         set_font_family(style, heading_font)
         style.font.size = Pt(float(profile.get(point_size, {2: 16, 3: 14, 4: 12}[level])))
         style.font.bold = True
@@ -1188,9 +1259,10 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     for name in ("List Number", "List Bullet"):
         style = named_style(f"MyNotes {name}", name)
         set_font_family(style, body_font)
-        style.font.size = Pt(float(profile.get("body_pt", 11)))
+        if not guest:
+            style.font.size = Pt(float(profile.get("body_pt", 11)))
         style.paragraph_format.space_after = Pt(3)
-        if name == "List Bullet":
+        if name == "List Bullet" and name not in theirs:
             # Unicode bullets avoid a private-use Symbol glyph disappearing in PDF.
             numbering = document.part.numbering_part.element
             num_id = document.styles[name]._element.pPr.numPr.numId.val
@@ -1216,7 +1288,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     question = named_style("MyNotes Question", "Intense Quote")
     question.base_style = document.styles["Intense Quote"]
     set_font_family(question, body_font)
-    question.font.size = Pt(float(profile.get("body_pt", 11)))
+    if not guest:
+        question.font.size = Pt(float(profile.get("body_pt", 11)))
     question.font.color.rgb = _profile_color(str(profile.get("question_color", "4F81BD")), "4F81BD")
     question.font.bold = True
     question.font.italic = True
@@ -1225,6 +1298,8 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     question.paragraph_format.space_before = Pt(10)
     question.paragraph_format.space_after = Pt(14)
     question.paragraph_format.keep_with_next = True
+    if guest:
+        return
     for section in document.sections:
         # New outputs use the product's fixed margins even when their baseline
         # comes from an older cumulative Word. This never edits that baseline.
@@ -1358,7 +1433,7 @@ def _replace_or_append(document: Document, notes: dict[str, Any], pack: dict[str
     body = document._body._element
     before = list(body)
     insertion = boundary[0] if boundary is not None else len(before) - (1 if len(before) and before[-1].tag == qn("w:sectPr") else 0)
-    if boundary is None:
+    if boundary is None and not is_students(document):
         code, number = lecture_id.rsplit('-L', 1)
         for index, item in enumerate(before):
             match = re.search(r'MYNOTES START ' + re.escape(code) + r'-L(\d+)', _marker_text(_plain(item), item))
@@ -1576,7 +1651,7 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
         pdf = output_dir / f"{docx.stem}.pdf"
         if pdf != Path(last["pdf"]):
             shutil.copyfile(last["pdf"], pdf)
-        return _layout_report(pdf, *deepcopy(last["measures"]), soffice)
+        return _layout_report(pdf, *deepcopy(last["measures"]), soffice, docx)
     try:
         if not soffice:
             raise OfficeUnavailable("LibreOffice/soffice is required to validate Word rendering before publication")
@@ -1629,11 +1704,13 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
         raise PublicationError("Rendered Word has no pages")
     _LAST_RENDER.clear()
     _LAST_RENDER.update(content=content, pdf=str(pdf), measures=deepcopy((pages, clipped, empty)))
-    return _layout_report(pdf, pages, clipped, empty, soffice)
+    return _layout_report(pdf, pages, clipped, empty, soffice, docx)
 
 
-def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str) -> dict[str, Any]:
+def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str, docx: Path) -> dict[str, Any]:
     def numbers(values): return ', '.join(map(str, sorted(set(values))))
+    if (clipped or empty) and is_students(Document(docx)):
+        clipped = empty = []  # Their margins and their blank pages.
     if clipped:
         degrade(PublicationError(f'Rendered Word has {clipped[0][0]} outside the printable area at page {clipped[0][1]}'), 'layout_margin',
                 f'Nel Word qualcosa esce dal margine di stampa (pagina {numbers(page for _, page in clipped)}).')
@@ -1701,7 +1778,7 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
             degrade(PublicationError("Candidate Word is missing an expected native table"))
             continue
         unmatched.pop(match)
-    for section in document.sections:
+    for section in () if is_students(document) else document.sections:
         if any(abs(margin.cm - 1.5) >= 0.01 for margin in
                (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin)):
             degrade(PublicationError("Candidate Word must use 1.5 cm margins in every section"))
@@ -1808,14 +1885,15 @@ def _content_fingerprint(payload):
         if k not in {"published_to_word", "published_path", "published_hash"}}, sort_keys=True).encode()).hexdigest()
 
 
-def _publication_state(workspace, target, code):
+def _publication_state(workspace, target, code, updated=()):
+    """What the records say of the lessons in this Word, and of those `updated` in it now: until now they can have been in another one."""
     from .workflow import WorkflowState
     bootstrap = WorkflowState(workspace.database_path)
     bootstrap.close()
     with sqlite3.connect(workspace.database_path) as connection:
         connection.row_factory = sqlite3.Row
         rows = [dict(row) for row in connection.execute("SELECT * FROM lesson_runs")
-                if Path(row["output_path"]).resolve() == target.resolve()]
+                if row["lecture_id"] in updated or Path(row["output_path"]).resolve() == target.resolve()]
     candidates = {}
     for row in rows:
         path = workspace.runs_dir / row['lecture_id'] / 'lecture_notes.candidate.json'
@@ -1841,7 +1919,7 @@ def _restore_publication_state(workspace, target, snapshot):
                                [(now_compact_utc(), lecture) for lecture in affected])
         for row in snapshot['lessons']:
             row = dict(row)
-            if row['status'] == 'PUBLISHED' and digest:  # A Word that was missing before is still missed.
+            if row['status'] == 'PUBLISHED' and digest and Path(row['output_path']).resolve() == target.resolve():  # A Word that was missing before is still missed.
                 row['output_hash'] = digest
             columns = ['lecture_id','input_hash','status','provider','model','effort','quality','output_path','output_hash','sources_json','updated_at']
             connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', [row[k] for k in columns])
@@ -1863,7 +1941,7 @@ def _restore_publication_state(workspace, target, snapshot):
             payload['published_to_word'] = False
             if matches:
                 payload.update(saved['publication'])
-                if payload.get('published_to_word'):
+                if payload.get('published_to_word') and Path(payload.get('published_path') or target).resolve() == target.resolve():
                     payload['published_hash'] = digest
             atomic_json_write(path, payload)
             connection.execute('UPDATE candidate_runs SET status=?,candidate_hash=?,updated_at=? WHERE lecture_id=?',
@@ -1881,7 +1959,7 @@ def _restore_publication_state(workspace, target, snapshot):
         state.close()
 
 
-def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: str) -> dict[str, Any] | None:
+def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: str, updated: Any = ()) -> dict[str, Any] | None:
     if not target.is_file():
         return None
     directory = workspace.archives_dir / "word" / course_code; directory.mkdir(parents=True, exist_ok=True)
@@ -1890,11 +1968,11 @@ def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: st
     path = directory / f"{backup_id}.docx"; shutil.copy2(target, path)
     if file_sha256(path) != original_hash or file_sha256(target) != original_hash:
         raise PublicationError("Word changed while saving its safety backup; no update was made")
-    metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target, course_code)}
+    metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target, course_code, updated)}
     atomic_json_write(directory / f"{backup_id}.json", metadata); return metadata
 
 
-def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path: Path | None = None, *, accept_current_word: bool = False) -> dict[str, Any]:
+def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path: Path | None = None, *, accept_current_word: bool = False, decline: bool = False) -> dict[str, Any]:
     lecture_id = lecture_id.upper(); code = lecture_id.split("-L", 1)[0]
     from .workflow import WorkflowState
     state_bootstrap = WorkflowState(workspace.database_path); state_bootstrap.close()
@@ -1919,11 +1997,25 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
         from .workflow import parse_lecture_id
         if parse_lecture_id(lecture_id)[0] != parse_lecture_id(validation['lecture_ids'][0])[0]:
             raise PublicationError('Validated Word candidate belongs to a different course')
-        from .course_update import publish_course_revision
-        from .notes_scope import approved
+        from . import notes_scope
+        from .course_update import OUTDATED, build_course_revision, publish_course_revision
+        if decline:
+            return notes_scope.decline(workspace, lecture_id, validation_path)
+        # Without the lessons the student said no to; if there are no others, it is a change of mind.
+        wanted = [lecture for lecture in validation['requested_lectures'] if lecture not in validation.get('declined', [])]
+        if wanted and wanted != validation['requested_lectures']:
+            built = build_course_revision(workspace, wanted)
+            if built['status'] == 'PERSONAL_CONTENT_CONFLICT':
+                return built
+            read = validation['source_candidate_hashes']
+            if built['baseline_hash'] != validation['baseline_hash'] or built['source_candidate_hashes'] != {lecture: read[lecture] for lecture in wanted}:
+                raise PublicationError(OUTDATED)  # Only pages that were read go in.
+            candidate_path = Path(built['candidate'])
         done = publish_course_revision(workspace, candidate_path)
-        approved(workspace, validation['lecture_ids'], done)
+        notes_scope.approved(workspace, done['lectures'], done)
         return done
+    if decline:
+        raise PublicationError('Only the notes that wait for approval can be declined')
     if validation.get("lecture_id") != lecture_id:
         raise PublicationError("Validated Word candidate belongs to a different lecture")
     if not isinstance(validation.get("target"), str) or Path(validation["target"]).resolve() != target.resolve():
@@ -1959,8 +2051,8 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
             transaction["status"] = "NEEDS_REVIEW"; transaction["reason"] = "target_changed"; _journal(workspace, transaction)
             raise PublicationError("Cumulative Word changed after candidate creation; rebuild on the current file or explicitly accept it")
         transaction["content_hash"] = _content_fingerprint(payload)
-        transaction["publication_state"] = _publication_state(workspace, target, code)
-        transaction["backup"] = _archive(workspace, target, code, reason=f"before {lecture_id} publication")
+        transaction["publication_state"] = _publication_state(workspace, target, code, [lecture_id])
+        transaction["backup"] = _archive(workspace, target, code, reason=f"before {lecture_id} publication", updated=[lecture_id])
         transaction["status"] = "BACKED_UP"; _journal(workspace, transaction)
         temporary = temporary_beside(target)
         try:

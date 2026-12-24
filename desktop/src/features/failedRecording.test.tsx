@@ -85,10 +85,13 @@ describe("the lesson whose recording failed", () => {
     const lesson = calendarLessons({ dashboard: capture.dashboard, library: library.library, now: new Date(NOW) }).find((row) => row.lectureId === "STAT-L07");
     if (!lesson) throw new Error("no STAT 7 in the calendar");
     const nothing = () => {};
+    const unchanged = () => Promise.resolve(null);
     const { container } = render(
-      <I18nProvider lang="en">
-        <LessonPopover lesson={lesson} overlaps={[]} fmt={calendarFormat("en", "Europe/Rome")} zone="Europe/Rome" locale="en" busy={false} now={new Date(NOW)} onClose={nothing} onRestore={nothing} onEdit={nothing} onToggleRecording={nothing} />
-      </I18nProvider>,
+      <StoreProvider value={app}>
+        <I18nProvider lang="en">
+          <LessonPopover lesson={lesson} rivals={[]} same={[lesson]} makesRule={false} courses={[]} fmt={calendarFormat("en", "Europe/Rome")} zone="Europe/Rome" locale="en" busy={false} now={new Date(NOW)} onClose={nothing} onRestore={unchanged} onEdit={nothing} onToggleRecording={unchanged} onPrefer={unchanged} />
+        </I18nProvider>
+      </StoreProvider>,
     );
     expect(within(container).getByText(LOST_EN)).toBeTruthy();
   });
@@ -145,7 +148,8 @@ describe("«Recupera l'audio salvato»", () => {
   it("says in the language of the app that it could not, and stays", async () => {
     const page = await press({ code: "AUDIO_NOT_RECOVERED", message: "L’audio non si è potuto recuperare." }, "en");
     page.answer("mine");
-    await waitFor(() => expect(page.toasts()).toEqual([{ message: "The audio couldn't be recovered. It is still on this computer: you can try again.", tone: "danger" }]));
+    expect((await screen.findByRole("alert")).textContent).toBe("The audio couldn't be recovered. It is still on this computer: you can try again.");
+    expect(page.toasts()).toEqual([]);
   });
 
   it("says only that it began, for an engine that does not tell how it ended", async () => {

@@ -8,6 +8,7 @@ import { lectureIdOfLesson } from "../../rpc/lessons";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { courseNameOf, registryLesson, type LessonInput } from "../lesson/model";
+import { useAgentNote } from "./agentNote";
 import { Conversation } from "./Conversation";
 import { answersOnly, isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
 import { useAssistantStore } from "./store";
@@ -23,6 +24,8 @@ function contextLabel(route: Route, t: Messages, names: Pick<LessonInput, "confi
       return t.nav.calendar;
     case "courses":
       return t.nav.courses;
+    case "new-course":
+      return t.courses.addCourse;
     case "course":
       return courseNameOf(route.code, names);
     case "library":
@@ -70,7 +73,9 @@ export function AssistantPanel() {
   const context = pageContext(route, label);
   const conversation = view.status === "ready" ? view.conversation : null;
   const provider = providerInfo(conversation?.provider ?? chosen);
+  const note = useAgentNote(provider.name, answersOnly(conversation, chosen) ? "answersOnly" : isRestricted(conversation, chosen) ? null : "unrestricted");
   const busy = isBusy(view);
+  const { study, act } = t.assistant.prompts[route.name === "lesson" || route.name === "course" ? route.name : "other"];
 
   const send = (text: string) => {
     assistant.setDraft("");
@@ -86,7 +91,7 @@ export function AssistantPanel() {
       context={label}
       assistantName={provider.name}
       company={provider.company}
-      notice={answersOnly(conversation, chosen) ? t.assistant.answersOnly(provider.name) : isRestricted(conversation, chosen) ? undefined : t.assistant.unrestricted(provider.name)}
+      note={note}
       draft={draft}
       onDraftChange={assistant.setDraft}
       onClose={() => ui.setAssistantOpen(false)}
@@ -94,6 +99,7 @@ export function AssistantPanel() {
       onStop={() => void store.stop().then((stopped) => !stopped && ui.toast({ message: t.assistant.stopFailed, tone: "danger" }))}
       onNewConversation={() => store.reset()}
       busy={busy}
+      prompts={answersOnly(conversation, chosen) ? study : [...study, ...act]}
       status={view.status === "restoring" ? t.assistant.restoring : undefined}
       conversation={conversation ? <Conversation turns={conversation.turns} provider={provider} onFix={fix} openTools={openTools} /> : null}
     />

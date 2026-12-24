@@ -48,6 +48,11 @@ export const backend: Messages["backend"] = {
   },
   update: {
     title: "Aggiorna MyNotes",
+    missingTitle: "Reinstalla MyNotes",
+    missingBody: "Su questo computer mancano i componenti con cui MyNotes trascrive e scrive gli appunti. Bastano pochi minuti, senza rifare le domande iniziali.",
+    missingKept: "Corsi, lezioni, registrazioni e Word restano dove sono.",
+    missingStart: "Reinstalla",
+    missingRunning: "Installazione in corso. Lascia aperta questa finestra: MyNotes si apre da solo appena ha finito.",
     body: (installed: string, needed: string) => `Su questo computer c'è MyNotes ${installed}, ma questa app ha bisogno di MyNotes ${needed}.`,
     kept: "Corsi, lezioni, registrazioni e Word restano dove sono. Anche l'assistente che hai scelto resta lo stesso.",
     start: "Aggiorna ora",

@@ -1,17 +1,19 @@
 /**
  * Onboarding view-model (UX-SPEC §2): pure functions only, no React, no RPC.
  *
- * - Step machine: 13 named steps in order, grouped in three header segments.
+ * - Step machine: 14 named steps in order, grouped in three header segments.
  * - Record: the app's own `onboarding.json` (answers kept as a draft, step marks, what was saved).
  * - Draft queue: answers are saved in order once the `mynotes` command exists.
  * - Resume: the first incomplete required step, else where the student left off.
- * - Validation and small mappers for setup progress, sign-in, folders, calendars and imports.
+ * - Validation and small mappers for setup progress, sign-in, calendars and imports.
+ * What the pages about the files decide is in files.ts.
  */
 import { isLang, type Lang } from "../../i18n/lang";
-import type { Job } from "../../rpc";
-import type { SelectionRole } from "../../rpc/courses";
-import { WELCOME_STEPS, type WelcomeStep } from "../../state/routes";
+import type { Config, Job } from "../../rpc";
+import { ownStyle, ownStylePreferences } from "../../rpc/courses";
+import { NEW_COURSE_STEPS, WELCOME_STEPS, type NewCourseStep, type WelcomeStep } from "../../state/routes";
 import { outcomeOf } from "../lesson/generate/model";
+import type { FilesDraft } from "./files";
 
 export type StepId = WelcomeStep;
 export type Segment = "setup" | "course" | "recording";
@@ -26,7 +28,7 @@ export function isProvider(value: unknown): value is Provider {
 export interface StepSpec {
   id: StepId;
   segment: Segment;
-  /** Resume opens the first required step that is not done (UX-SPEC §2: 1, 2, 4, 6, 7, 8). */
+  /** Resume opens the first required step that is not done. */
   required: boolean;
   /** Offers Skip / Do this later / Not now; skipped steps become "Finish later". */
   skippable: boolean;
@@ -43,6 +45,7 @@ export const STEPS: readonly StepSpec[] = [
   { id: "course", segment: "course", required: true, skippable: false, needsBackend: false },
   { id: "style", segment: "course", required: true, skippable: false, needsBackend: false },
   { id: "files", segment: "course", required: true, skippable: false, needsBackend: true },
+  { id: "word", segment: "course", required: true, skippable: false, needsBackend: true },
   { id: "schedule", segment: "recording", required: false, skippable: true, needsBackend: true },
   { id: "microphone", segment: "recording", required: false, skippable: true, needsBackend: true },
   { id: "automatic", segment: "recording", required: false, skippable: true, needsBackend: true },
@@ -118,8 +121,11 @@ export interface StyleDraft {
   recapLanguage: (typeof RECAP_LANGUAGES)[number];
   /** Review questions per lesson, 1–5. */
   questions: number;
+  /** How the student wants the notes, in their own words. */
+  ownWords: string;
 }
 
+export const OWN_WORDS_MAX = 2000;
 export const IMAGE_LIMIT = { min: 1, max: 8 } as const;
 export const QUESTIONS = { min: 1, max: 5 } as const;
 export const COURSE_NAME_MAX = 80;
@@ -146,6 +152,7 @@ export const DEFAULT_STYLE: StyleDraft = {
   recap: true,
   recapLanguage: "same",
   questions: 5,
+  ownWords: "",
 };
 
 export type StepMark = "done" | "skipped";
@@ -168,8 +175,8 @@ export interface OnboardingRecord {
   saved: Partial<Record<OpId, string>>;
   /** The course the next steps are about: the one just added, or one that was there already. */
   courseCode: string | null;
-  /** Folder chosen on "Where are your course files?", kept so the preview survives a restart. */
-  folder: { path: string; reviewFirst: boolean } | null;
+  /** What was chosen on "files" and "word", kept until it is linked so that it survives a restart. */
+  folder: FilesDraft | null;
   /** Calendar connected on "Add your class schedule" (`capture.connect` source id). */
   calendar: { url: string; sourceID: string } | null;
   /** The lesson whose notes were asked for on "First notes". */
@@ -219,11 +226,11 @@ export function resumeRecord(record: OnboardingRecord): OnboardingRecord {
     ...record,
     language: record.saved.language ? null : record.language,
     studies: record.saved.profile ? null : record.studies,
-    ...(record.courseCode || record.saved.course ? { course: null, style: null, folder: record.marks.files === "done" ? null : record.folder } : {}),
+    ...(record.courseCode || record.saved.course ? { course: null, style: null, folder: record.marks.word === "done" ? null : record.folder } : {}),
   };
 }
 
-const COURSE_STEPS: readonly StepId[] = ["course", "style", "files", "first-notes"];
+const COURSE_STEPS: readonly StepId[] = ["course", "style", "files", "word", "first-notes"];
 
 /** Another course: nothing chosen for the one before goes to it. */
 export function startCourse(record: OnboardingRecord, course: CourseDraft): OnboardingRecord {
@@ -235,6 +242,38 @@ export function startCourse(record: OnboardingRecord, course: CourseDraft): Onbo
 export function continueWith(record: OnboardingRecord, code: string): OnboardingRecord {
   const other = record.courseCode !== null && record.courseCode !== code;
   return { ...(other ? startCourse(record, defaultCourse("en")) : record), course: null, style: null, courseCode: code };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A course added later: the same pages, by themselves
+// ---------------------------------------------------------------------------------------------
+
+export function isNewCourseStep(step: StepId): step is NewCourseStep {
+  return (NEW_COURSE_STEPS as readonly StepId[]).includes(step);
+}
+
+/**
+ * Opened again on what was left half-written, to be confirmed page by page. Once added, a course has
+ * its own page; and a lesson that waits for its course (`name`) does not get the draft of another.
+ */
+export function resumeNewCourse(record: OnboardingRecord, step: StepId, name = ""): OnboardingRecord {
+  if (step !== "course") return record;
+  const other = name !== "" && record.course !== null && record.course.name !== name;
+  return other || record.courseCode || record.saved.course ? EMPTY_RECORD : COURSE_STEPS.reduce(reopenStep, record);
+}
+
+/** Null shows the page. The course is added after "style": the files need it. */
+export function newCourseRedirect(step: StepId, record: OnboardingRecord): StepId | null {
+  if (step === "course") return null;
+  if (record.courseCode) return step === "style" && !record.course ? "files" : null;
+  if (!record.course || record.marks.course !== "done") return "course";
+  return step !== "style" && record.marks.style !== "done" ? "style" : null;
+}
+
+/** Whether leaving now would lose something the student chose. */
+export function hasDraft({ course, style, courseCode, folder }: OnboardingRecord): boolean {
+  if (!courseCode) return course !== null || style !== null;
+  return Boolean(folder && (folder.path || folder.recordings || folder.notes || folder.word || folder.reviewFirst));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -258,6 +297,7 @@ const GROUP_FOR_STEP: Partial<Record<StepId, string>> = {
   course: "courses",
   style: "style",
   files: "paths",
+  word: "paths",
 };
 
 export type StepState = "done" | "skipped" | "todo";
@@ -294,7 +334,7 @@ export function shouldOpenOnboarding(record: OnboardingRecord, backend: BackendP
 /** A step that cannot be shown yet redirects here (deep links, stale URLs). `null` = show it. */
 export function redirectFor(step: StepId, record: OnboardingRecord, backend: BackendProgress, hasCourse: boolean): StepId | null {
   const needsProvider: readonly StepId[] = ["sign-in", "privacy"];
-  const needsCourse: readonly StepId[] = ["style", "files", "schedule", "first-notes"];
+  const needsCourse: readonly StepId[] = ["style", "files", "word", "schedule", "first-notes"];
   if (needsProvider.includes(step) && !record.provider && !backend.complete) return resumeStep(record, backend) ?? "assistant";
   if (needsCourse.includes(step) && !record.course && !hasCourse) return resumeStep(record, backend) ?? "course";
   if (step === "style" && !record.course) return "files";
@@ -336,12 +376,15 @@ export interface CourseSettings {
     recap: boolean;
     recap_language: "same_as_notes" | "en" | "it";
   };
+  /** Only when there are any words. */
+  preferences?: ReturnType<typeof ownStylePreferences>;
 }
 
 export interface CoursePayload {
   name: string;
   notesLanguage: Lang;
   settingsJson: CourseSettings;
+  /** Empty: it was there, and the student took it away. */
   contextAnswer?: string;
 }
 
@@ -374,8 +417,46 @@ export function coursePayload(course: CourseDraft, style: StyleDraft): CoursePay
         recap: style.recap,
         recap_language: RECAP[style.recapLanguage],
       },
+      ...(style.ownWords.trim() ? { preferences: ownStylePreferences(style.ownWords) } : {}),
     },
     ...(context ? { contextAnswer: context } : {}),
+  };
+}
+
+const keyOf = <K extends string>(map: Readonly<Record<K, string>>, value: unknown): K | undefined => (Object.keys(map) as K[]).find((key) => map[key] === value);
+const fieldsOf = (value: unknown): Readonly<Record<string, unknown>> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
+
+/** The course added last: a new one starts from its languages and its style. */
+export interface Starting {
+  course: CourseDraft;
+  style: StyleDraft;
+  /** Whose they are; null when there is no course yet, and they are the usual ones. */
+  from: string | null;
+}
+
+export function startingFrom(config: Config | null, lang: Lang, except: string | null = null): Starting {
+  const last = (config?.courses ?? []).findLast((course) => course.code !== except);
+  if (!last) return { course: defaultCourse(lang), style: DEFAULT_STYLE, from: null };
+  const languages = fieldsOf(last.languages);
+  const style = { ...fieldsOf(fieldsOf(config?.style).profile), ...fieldsOf(last.style) };
+  const count = (value: unknown, { min, max }: { min: number; max: number }, usual: number) => (typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : usual);
+  return {
+    course: {
+      ...defaultCourse(lang),
+      lectureLanguage: LECTURE_LANGUAGES.find((value) => value === languages.lesson) ?? lang,
+      notesLanguage: langOrNull(languages.notes) ?? lang,
+    },
+    style: {
+      detail: keyOf(WRITING, style.writing_style) ?? DEFAULT_STYLE.detail,
+      layout: keyOf(DENSITY, style.list_density) ?? DEFAULT_STYLE.layout,
+      images: keyOf(IMAGES, style.image_policy) ?? DEFAULT_STYLE.images,
+      imageLimit: count(style.image_limit, IMAGE_LIMIT, DEFAULT_STYLE.imageLimit),
+      recap: typeof style.recap === "boolean" ? style.recap : DEFAULT_STYLE.recap,
+      recapLanguage: keyOf(RECAP, style.recap_language) ?? DEFAULT_STYLE.recapLanguage,
+      questions: count(style.question_count, QUESTIONS, DEFAULT_STYLE.questions),
+      ownWords: ownStyle(last),
+    },
+    from: last.name,
   };
 }
 
@@ -390,6 +471,16 @@ export function backgroundText(studies: StudiesDraft, goalLabel: (goal: Goal) =>
 export interface QueueLabels {
   goalLabel: (goal: Goal) => string;
   goalsPrefix: string;
+}
+
+/** Words that were saved and are gone now are sent empty: that is how the engine forgets them. */
+function withoutOldWords(payload: CoursePayload, saved = ""): CoursePayload {
+  const forget = payload.settingsJson.preferences === undefined && saved.includes('"preferences"');
+  return {
+    ...payload,
+    settingsJson: { ...payload.settingsJson, ...(forget ? { preferences: ownStylePreferences("") } : {}) },
+    ...(payload.contextAnswer === undefined && saved.includes('"contextAnswer"') ? { contextAnswer: "" } : {}),
+  };
 }
 
 /** Operations whose answers are final and not yet saved, in the order they must run. */
@@ -407,7 +498,7 @@ export function pendingOps(record: OnboardingRecord, labels: QueueLabels): SaveO
     if (record.saved.profile !== fingerprint) ops.push({ id: "profile", fingerprint, background: background || null });
   }
   if (record.course && record.style && record.marks.course === "done" && record.marks.style === "done") {
-    const payload = coursePayload(record.course, record.style);
+    const payload = withoutOldWords(coursePayload(record.course, record.style), record.saved.course);
     const fingerprint = `course:${JSON.stringify(payload)}`;
     if (record.saved.course !== fingerprint) {
       ops.push({ id: "course", fingerprint, mode: record.courseCode ? "edit" : "add", code: record.courseCode, payload });
@@ -685,50 +776,6 @@ export function defaultPeriod(now: Date): { start: string; end: string } {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Course folder preview (course.link --dry-run)
-// ---------------------------------------------------------------------------------------------
-
-export interface FolderPreview {
-  status: "ready" | "selection" | "other";
-  materials: number;
-  recordings: number;
-  notebook: { name: string; isNew: boolean } | null;
-  courseNotes: string | null;
-  question: { role: SelectionRole; options: string[] } | null;
-}
-
-export interface LinkResultLike {
-  status: string;
-  proposed_files?: { personal_notes?: string | null; handout?: string | null } | null;
-  note_files?: { personal_notes?: string | null; handout?: string | null } | null;
-  ambiguities?: Partial<Record<string, string[]>> | null;
-  inventory?: { file_counts?: Partial<Record<string, number>> | null; files?: Partial<Record<string, string[]>> | null } | null;
-}
-
-export function baseName(path: string): string {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] ?? path;
-}
-
-export function folderPreview(result: LinkResultLike): FolderPreview {
-  const counts = result.inventory?.file_counts ?? {};
-  const files = result.inventory?.files ?? {};
-  const planned = result.note_files ?? result.proposed_files ?? {};
-  const notebookPath = planned.personal_notes ?? null;
-  const existingNotes = files.personal_notes ?? [];
-  const roles: SelectionRole[] = ["handout_file", "notes_file", "personal_notes", "recordings"];
-  const role = roles.find((candidate) => (result.ambiguities?.[candidate]?.length ?? 0) > 0) ?? null;
-  return {
-    status: result.status === "READY" || result.status === "LINKED" ? "ready" : result.status === "NEEDS_SELECTION" ? "selection" : "other",
-    materials: counts.materials ?? 0,
-    recordings: counts.recordings ?? 0,
-    notebook: notebookPath ? { name: baseName(notebookPath), isNew: !existingNotes.includes(notebookPath) } : null,
-    courseNotes: planned.handout ? baseName(planned.handout) : null,
-    question: role ? { role, options: result.ambiguities?.[role] ?? [] } : null,
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
 // Microphone test and first notes
 // ---------------------------------------------------------------------------------------------
 
@@ -781,7 +828,7 @@ export function isRecordShortcut(event: { altKey: boolean; shiftKey: boolean; ct
 // "You're ready" summary
 // ---------------------------------------------------------------------------------------------
 
-export const SUMMARY_STEPS: readonly StepId[] = ["sign-in", "studies", "course", "style", "files", "schedule", "microphone", "automatic", "first-notes"];
+export const SUMMARY_STEPS: readonly StepId[] = ["sign-in", "studies", "course", "style", "files", "word", "schedule", "microphone", "automatic", "first-notes"];
 
 export interface SummaryItem {
   step: StepId;

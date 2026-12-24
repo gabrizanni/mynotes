@@ -28,6 +28,10 @@ export interface TableProps<Row> {
   };
 }
 
+/**
+ * With little room each row goes on two lines instead of scrolling sideways. The roles are written out
+ * because a browser drops them from a table that is not laid out as one.
+ */
 export function Table<Row>({ caption, showCaption = false, columns, rows, rowKey, selection }: TableProps<Row>) {
   const allSelected = selection !== undefined && rows.length > 0 && rows.every((row) => selection.selected.has(rowKey(row)));
   const someSelected = selection !== undefined && rows.some((row) => selection.selected.has(rowKey(row)));
@@ -40,12 +44,12 @@ export function Table<Row>({ caption, showCaption = false, columns, rows, rowKey
   };
   return (
     <div className={styles.wrap}>
-      <table className={styles.table}>
+      <table role="table" className={cx(styles.table, selection && styles.selectable)}>
         <caption className={showCaption ? undefined : "visually-hidden"}>{caption}</caption>
-        <thead>
-          <tr>
+        <thead role="rowgroup">
+          <tr role="row">
             {selection && (
-              <th scope="col" className={styles.check}>
+              <th role="columnheader" scope="col" className={styles.check}>
                 <input
                   type="checkbox"
                   className={styles.checkbox}
@@ -59,20 +63,20 @@ export function Table<Row>({ caption, showCaption = false, columns, rows, rowKey
               </th>
             )}
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cx(column.align === "end" && styles.end)}>
+              <th key={column.key} role="columnheader" scope="col" className={cx(column.align === "end" && styles.end)}>
                 {column.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.map((row) => {
             const key = rowKey(row);
             const selected = selection?.selected.has(key) ?? false;
             return (
-              <tr key={key} className={cx(selected && styles.selected)} aria-selected={selection ? selected : undefined}>
+              <tr key={key} role="row" className={cx(selected && styles.selected)} aria-selected={selection ? selected : undefined}>
                 {selection && (
-                  <td className={styles.check}>
+                  <td role="cell" className={styles.check}>
                     <input
                       type="checkbox"
                       className={styles.checkbox}
@@ -84,11 +88,11 @@ export function Table<Row>({ caption, showCaption = false, columns, rows, rowKey
                 )}
                 {columns.map((column) =>
                   column.rowHeader ? (
-                    <th key={column.key} scope="row" className={cx(column.align === "end" && styles.end)}>
+                    <th key={column.key} role="rowheader" scope="row" className={cx(column.align === "end" && styles.end)}>
                       {column.cell(row)}
                     </th>
                   ) : (
-                    <td key={column.key} className={cx(column.align === "end" && styles.end)}>
+                    <td key={column.key} role="cell" className={cx(column.align === "end" && styles.end)}>
                       {column.cell(row)}
                     </td>
                   ),

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from docx import Document
 
 from mynotes.cli import main
 from mynotes.configuration import course_template
@@ -160,3 +161,80 @@ def test_same_directory_role_shortcuts_do_not_duplicate_inventory(tmp_path):
     report = inspect_course_folder(root)
     assert report['files']['recordings'] == [str(root / 'lecture.mp3')]
     assert report['file_counts']['recordings'] == 1
+
+
+def chosen_by_hand(tmp_path):
+    """A course already connected, with recordings and a course Word kept elsewhere."""
+    workspace = configured(tmp_path); root, notes, _ = make_sources(tmp_path)
+    shared = tmp_path / 'All my recordings'; shared.mkdir()
+    word = tmp_path / 'Dispensa.docx'; Document().save(word)
+    assert link_course_folder(workspace, 'HIST', root, recordings=shared, handout_file=word)['status'] == 'LINKED'
+    return workspace, root, notes, shared, word
+
+
+def saved(workspace):
+    course = workspace.configuration_store().load()['courses'][0]
+    return {'materials': course['folders']['materials'], 'recordings': course['folders']['recordings'], **course['files']}
+
+
+@pytest.mark.parametrize('thing', ['recordings', 'notes_file', 'handout_file'])
+def test_changing_one_thing_leaves_the_others_as_they_are_and_asks_nothing(tmp_path, thing):
+    workspace, root, notes, _, _ = chosen_by_hand(tmp_path)
+    # What the folder alone would ask about, or could not even list.
+    (root / 'Audio').mkdir(); (root / 'Audio' / 'lecture.mp3').write_bytes(b'audio')
+    for number in range(60):
+        (notes / f'page {number}.docx').write_bytes(b'not read')
+    before = saved(workspace)
+    new = tmp_path / 'New.docx'
+    Document().save(new)
+    if thing == 'recordings':
+        new = tmp_path / 'Other recordings'; new.mkdir()
+    said = link_course_folder(workspace, 'HIST', root, dry_run=True, **{thing: new})
+    assert said['status'] == 'READY' and saved(workspace) == before
+    done = link_course_folder(workspace, 'HIST', root, **{thing: new})
+    role = {'recordings': 'recordings', 'notes_file': 'personal_notes', 'handout_file': 'handout'}[thing]
+    assert done['status'] == 'LINKED' and saved(workspace) == {**before, role: str(new)}
+    assert {**done['connections'], 'handout': done['note_files']['handout']}['recordings'] == saved(workspace)['recordings']
+
+
+def test_a_notebook_not_there_right_now_is_kept_and_never_created_again(tmp_path):
+    workspace, root, notes, _, _ = chosen_by_hand(tmp_path)
+    before = saved(workspace)
+    (notes / 'notes.docx').unlink()
+    other = tmp_path / 'Other recordings'; other.mkdir()
+    assert link_course_folder(workspace, 'HIST', root, recordings=other)['status'] == 'LINKED'
+    assert saved(workspace) == {**before, 'recordings': str(other)} and not (notes / 'notes.docx').exists()
+    assert link_course_folder(workspace, 'HIST', root)['status'] == 'NEEDS_SELECTION'
+
+
+def test_a_course_without_a_notebook_gets_none_with_its_recordings(tmp_path):
+    workspace = configured(tmp_path); root, notes, _ = make_sources(tmp_path)
+    (notes / 'second.docx').write_bytes(b'which one is the notebook?')
+    workspace.configuration_store().update(lambda settings: settings['courses'][0]['folders'].update(materials=str(root)) or settings)
+    files = sorted(tmp_path.rglob('*.docx'))
+    other = tmp_path / 'Recordings'; other.mkdir()
+    done = link_course_folder(workspace, 'HIST', root, recordings=other)
+    assert done['status'] == 'LINKED' and done['note_files']['personal_notes'] == '' and not done['notebook_created']
+    assert saved(workspace)['recordings'] == str(other) and sorted(tmp_path.rglob('*.docx')) == files
+    assert link_course_folder(workspace, 'HIST', root)['ambiguities']['notes_file']
+
+
+def test_the_students_notes_can_become_the_course_word(tmp_path):
+    workspace, root, notes, shared, _ = chosen_by_hand(tmp_path)
+    mine = notes / 'notes.docx'; Document().save(mine)
+    said = link_course_folder(workspace, 'HIST', root, handout_file=mine, dry_run=True)
+    assert said['course_word']['status'] == 'CONTINUES' and said['note_files'] == {'personal_notes': '', 'handout': str(mine)}
+    link_course_folder(workspace, 'HIST', root, handout_file=mine)
+    assert saved(workspace) == {'materials': str(root), 'recordings': str(shared), 'personal_notes': '', 'handout': str(mine)}
+
+
+def test_another_course_folder_brings_its_recordings_only_when_they_were_inside(tmp_path):
+    workspace, root, _, shared, _ = chosen_by_hand(tmp_path)
+    moved = root.rename(tmp_path / 'Economic History 2'); (moved / 'Audio').mkdir()
+    link_course_folder(workspace, 'HIST', moved)
+    assert saved(workspace)['recordings'] == str(shared)
+    link_course_folder(workspace, 'HIST', moved, recordings=moved / 'Registrazioni')
+    (moved / 'Audio').rmdir()
+    again = moved.rename(tmp_path / 'Economic History 3')
+    link_course_folder(workspace, 'HIST', again)
+    assert saved(workspace)['recordings'] == str(again / 'Registrazioni')

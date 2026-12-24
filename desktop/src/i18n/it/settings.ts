@@ -156,7 +156,7 @@ export const settings: Messages["settings"] = {
   },
   general: {
     intro: "Lingua, tema e cartelle in cui MyNotes tiene i tuoi file.",
-    languageHint: "È anche la lingua che MyNotes usa nel Word.",
+    languageHint: "Vale per l'app. La lingua degli appunti si sceglie nel profilo di ogni corso.",
     folders: "Cartelle",
     recordings: "Registrazioni",
     library: "File della raccolta",

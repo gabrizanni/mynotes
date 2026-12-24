@@ -8,10 +8,10 @@
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
 import { refusalCode } from "../../rpc/errors";
-import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
+import { isSelectionRole, ownStyle, ownStylePreferences, type SelectionRole } from "../../rpc/courses";
 import { backendDate, courseWord, keepsNotesRecord, lectureIdOf, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
 import { isNotesJob, lessonNumberOf } from "../lesson/generate/model";
-import { deriveLesson, type LessonChips, type LessonState } from "../lesson/model";
+import { deriveLesson, type LessonChips, type LessonNotes, type LessonState } from "../lesson/model";
 import { linkedWord, type LinkedWord } from "./linkedWord";
 
 // ---------------------------------------------------------------------------------------------
@@ -181,6 +181,12 @@ const ATTENTION = new Set(["AWAITING_APPROVAL", "PAUSED_QUOTA", "PAUSED_AUTH", "
 
 /** In the browser preview there is no folder dialog; the mock answers for this sample path. */
 export const PREVIEW_FOLDER = "~/Documents/University/Statistics";
+export const PREVIEW_FILES: Readonly<Record<FileRow, string>> = {
+  materials: PREVIEW_FOLDER,
+  recordings: "~/Documents/University/Recordings",
+  notes_file: "~/Documents/University/Statistics/Appunti a mano.docx",
+  handout_file: "~/Documents/University/Dispensa di Statistica.docx",
+};
 
 export function courseList(input: Pick<CoursesInput, "config" | "dashboard">): Array<{ code: string; name: string }> {
   const seen = new Map<string, string>();
@@ -226,7 +232,14 @@ export interface LessonRow {
   chips: LessonChips;
   /** Why notes cannot be written yet; null when they can (or can be written again). `none`: they are written, and there is nothing to write them from again. */
   notesNeed: "none" | "transcript" | "number" | "confirm" | null;
+  /** Transcribed, with no notes anywhere yet: not in the Word, not being written, not waiting for a yes, not refused or taken out by the student. */
+  notesMissing: boolean;
 }
+
+/** Notes of these runs are written already: they wait for the student. */
+const NOTES_WAITING = new Set(["AWAITING_APPROVAL", "PARTIALLY_PUBLISHED", "PERSONAL_CONTENT_CONFLICT"]);
+
+const hasNoNotes = ({ inWord, undone, declined, job, chip }: LessonNotes) => !inWord && undone === null && declined === null && job?.state !== "running" && !NOTES_WAITING.has(chip.status);
 
 /** The course's lessons, newest first, hidden ones left out. */
 export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
@@ -235,6 +248,7 @@ export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
     .filter((lesson) => lesson.course === code && !lesson.hidden)
     .map((lesson): LessonRow => {
       const detail = deriveLesson(lesson.id, input, lesson.number !== null && lesson.number !== undefined && inNotes.has(lesson.number));
+      const notesNeed = detail?.state === "onlyNotes" ? "none" : detail?.state !== "ready" ? "transcript" : !detail.lectureId ? "number" : detail.notesBlock ? "confirm" : null;
       return {
         id: lesson.id,
         lectureId: detail?.lectureId ?? null,
@@ -247,7 +261,8 @@ export function courseLessons(code: string, input: CoursesInput): LessonRow[] {
           transcript: { kind: "transcription", status: "NOT_STARTED" },
           notes: { kind: "notes", status: "NONE" },
         },
-        notesNeed: detail?.state === "onlyNotes" ? "none" : detail?.state !== "ready" ? "transcript" : !detail.lectureId ? "number" : detail.notesBlock ? "confirm" : null,
+        notesNeed,
+        notesMissing: notesNeed === null && detail !== null && hasNoNotes(detail.notes),
       };
     })
     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0) || newestFirst(a.date, b.date));
@@ -313,9 +328,9 @@ const PROFILE_FIELDS = {
   lectureLanguage: ["lectureLanguage"],
   notesLanguage: ["notesLanguage"],
   kind: ["kind"],
-  exam: ["assessment", "examUnknown"],
-  topics: ["difficultTopics"],
   context: ["context"],
+  topics: ["difficultTopics"],
+  exam: ["assessment", "examUnknown"],
 } as const satisfies Record<string, readonly (keyof ProfileDraft)[]>;
 
 export type ProfileField = keyof typeof PROFILE_FIELDS;
@@ -408,13 +423,50 @@ export function styleDraft(profile: StyleProfile | null): StyleDraft {
   };
 }
 
-/** Only the fields that differ from what is saved (`style edit --file` takes a partial). */
-export function styleChanges(saved: StyleDraft, draft: StyleDraft): Partial<StyleDraft> {
-  const changes: Partial<StyleDraft> = {};
-  for (const key of Object.keys(draft) as Array<keyof StyleDraft>) {
-    if (saved[key] !== draft[key]) Object.assign(changes, { [key]: draft[key] });
-  }
-  return changes;
+/** The Style tab: its choices, and what the student asks for in their own words. */
+export interface StyleAnswers extends StyleDraft {
+  own: string;
+}
+
+export type StyleField = keyof StyleAnswers;
+
+export const OWN_STYLE_MAX = 2000;
+
+export function styleAnswers(profile: StyleProfile | null, course: CourseRecord | null): StyleAnswers {
+  return { ...styleDraft(profile), own: ownStyle(course) };
+}
+
+/** The form being filled in: the saved answers it started from, and what the student has now. */
+export interface StyleForm {
+  readonly base: StyleAnswers;
+  readonly draft: StyleAnswers;
+  /** Answered here and, differently, elsewhere: saving replaces the other answer. */
+  readonly clashes: readonly StyleField[];
+}
+
+/** The engine keeps the words without the spaces around them. */
+const sameAnswer = (a: StyleAnswers, b: StyleAnswers, field: StyleField) => (field === "own" ? a.own.trim() === b.own.trim() : a[field] === b[field]);
+
+export function styleFields(a: StyleAnswers, b: StyleAnswers): StyleField[] {
+  return (Object.keys(a) as StyleField[]).filter((field) => !sameAnswer(a, b, field));
+}
+
+export function takeStyle(draft: StyleAnswers, source: StyleAnswers, fields: readonly StyleField[]): StyleAnswers {
+  return { ...draft, ...Object.fromEntries(fields.map((field) => [field, source[field]])) };
+}
+
+/** The course was read again: take its new answers, but never over one the student is changing. */
+export function rebaseStyle({ base, draft, clashes }: StyleForm, saved: StyleAnswers): StyleForm {
+  const kept = styleFields(base, draft);
+  const moved = styleFields(base, saved);
+  const next = takeStyle(saved, draft, kept);
+  return { base: saved, draft: next, clashes: kept.filter((field) => (moved.includes(field) || clashes.includes(field)) && !sameAnswer(next, saved, field)) };
+}
+
+/** What `course.edit` changes: only the answers that differ, all in one save. */
+export function styleEdit(base: StyleAnswers, draft: StyleAnswers): Record<string, unknown> {
+  const { own, ...choices } = Object.fromEntries(styleFields(base, draft).map((field) => [field, draft[field]])) as Partial<StyleAnswers>;
+  return { ...(Object.keys(choices).length > 0 ? { style: choices } : {}), ...(own === undefined ? {} : { preferences: ownStylePreferences(own) }) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -427,10 +479,15 @@ export interface LinkPreview {
   pdfs: number;
   recordings: number;
   transcripts: number;
-  notebook: { name: string; isNew: boolean } | null;
+  notebook: { path: string; name: string; isNew: boolean } | null;
   handout: string | null;
   /** What becomes of the course Word; null with an engine that does not say. */
   word: LinkedWord | null;
+  /** The Word that keeps the lessons written so far, when the course goes on in another one. */
+  previousWord: string | null;
+  /** Where the course looks for its recordings, and how many the folder has. */
+  recordingsFolder: string | null;
+  heard: { total: number; byCourse: Readonly<Record<string, number>>; unknown: number; whole: boolean | null; unsupported?: Readonly<Record<string, number>> | undefined } | null;
   /** Roles with more than one candidate (one radio question each). */
   choices: Array<{ role: SelectionRole; options: string[] }>;
 }
@@ -448,32 +505,47 @@ export function linkPreview(result: CourseLink): LinkPreview {
   const files = result.note_files ?? result.proposed_files;
   const notebookPath = files?.personal_notes ?? null;
   const existingNotes = result.inventory?.files?.personal_notes ?? [];
+  const connections = result.connections ?? result.proposed_connections;
+  const heard = result.recordings_found;
   const status = result.status === "NEEDS_SELECTION" ? "needsSelection" : result.status === "LINKED" ? "linked" : "ready";
   return {
     status,
-    folder: result.inventory?.resolved_folder ?? (result.connections ?? result.proposed_connections)?.materials ?? null,
+    folder: result.inventory?.resolved_folder ?? connections?.materials ?? null,
     pdfs,
     recordings: counts.recordings ?? 0,
     transcripts: counts.transcripts ?? 0,
-    notebook: notebookPath ? { name: fileName(notebookPath) ?? notebookPath, isNew: !existingNotes.includes(notebookPath) } : null,
+    notebook: notebookPath ? { path: notebookPath, name: fileName(notebookPath) ?? notebookPath, isNew: !existingNotes.includes(notebookPath) } : null,
     handout: fileName(files?.handout),
     word: linkedWord(result),
+    previousWord: result.course_word?.status === "CONTINUES" ? fileName(result.course_word.previous) : null,
+    recordingsFolder: connections?.recordings ?? null,
+    heard: heard ? { total: heard.total, byCourse: heard.by_course, unknown: heard.unknown, whole: heard.whole === true || (heard.unknown > 0 && !heard.shared ? false : null), unsupported: heard.unsupported } : null,
     choices: Object.entries(result.ambiguities ?? {}).flatMap(([role, options]) => (isSelectionRole(role) && options.length > 0 ? [{ role, options }] : [])),
   };
 }
 
 export interface LinkedFolder {
-  role: "materials" | "personal_notes" | "recordings";
+  role: "materials" | "recordings";
   path: string;
 }
 
 export function linkedFolders(course: CourseRecord | null): LinkedFolder[] {
   const folders = record(course?.folders);
-  const roles: LinkedFolder["role"][] = ["materials", "personal_notes", "recordings"];
+  const roles: LinkedFolder["role"][] = ["materials", "recordings"];
   return roles.flatMap((role) => {
     const path = text(folders[role]);
     return path ? [{ role, path }] : [];
   });
+}
+
+/** What the student can point at, one at a time; the names are those of `course.link`, but for the folder itself. */
+export const FILE_ROWS = ["materials", "recordings", "notes_file", "handout_file"] as const;
+export type FileRow = (typeof FILE_ROWS)[number];
+
+/** Where each thing of the course is. The Word is the one the next lessons go in, not where the last ones went. */
+export function courseFiles(course: CourseRecord | null, word: CourseWord): Record<FileRow, string | null> {
+  const folder = (role: LinkedFolder["role"]) => linkedFolders(course).find((item) => item.role === role)?.path ?? null;
+  return { materials: folder("materials"), recordings: folder("recordings"), notes_file: notebookOf(course), handout_file: handoutOf(course) ?? word.path };
 }
 
 export interface Attachment {
@@ -504,4 +576,9 @@ export function lessonAttachments(course: CourseRecord | null): Attachment[] {
 /** The student's own notebook; the course Word is `courseWord` (rpc/lessons.ts). */
 export function notebookOf(course: CourseRecord | null): string | null {
   return text(record(course?.files).personal_notes) || null;
+}
+
+/** The Word the next lessons go in, when the course is linked to one. */
+export function handoutOf(course: CourseRecord | null): string | null {
+  return text(record(course?.files).handout) || null;
 }

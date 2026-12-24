@@ -13,12 +13,17 @@ import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "
 import { chosenModel, proposedModel } from "../../state/slices/settings";
 import {
   applySaved,
+  COURSE_NAME_MAX,
+  EMPTY_RECORD,
+  isNewCourseStep,
   markStep,
   nextStepId,
   pendingOps,
   PROVIDERS,
   prevStepId,
+  resumeNewCourse,
   setupView,
+  startingFrom,
   type BackendProgress,
   type OnboardingRecord,
   type OpId,
@@ -27,22 +32,32 @@ import {
   type SaveOp,
   type SetupDetail,
   type SetupView,
+  type Starting,
   type StepId,
 } from "./model";
-import { browserStorage, loadRecord, saveRecord } from "./storage";
+import { browserStorage, loadRecord, NEW_COURSE_KEY, saveRecord, STORAGE_KEY } from "./storage";
 import { prepareAssistant } from "./assistantSetup";
+import { closeNewCourse, suggestedName } from "./newCourse";
+
+/** The whole first setup, or only the pages of a course added later (NewCourseWindow.tsx). */
+export type Flow = "setup" | "course";
 
 export interface QueueState {
   running: OpId | null;
   error: string | null;
   /** The save was refused because the course changed elsewhere; trying again reads it first. */
   changed?: boolean;
+  /** What the engine said. */
+  cause?: unknown;
 }
 
 class CourseChanged extends Error {}
 
 export interface OnboardingController {
+  flow: Flow;
   step: StepId;
+  /** Where Back goes; null hides it. */
+  previous: StepId | null;
   record: OnboardingRecord;
   /** The assistant chosen in this window, else the saved one: Settings may have changed it since. */
   provider: Provider | null;
@@ -58,6 +73,8 @@ export interface OnboardingController {
   courseName: string;
   /** Every course there is, except the one this window added. */
   otherCourses: ReadonlyArray<{ code: string; name: string }>;
+  /** What the pages of a new course begin with. */
+  starting: Starting;
   providerName: string;
   pending: readonly SaveOp[];
   queue: QueueState;
@@ -69,6 +86,8 @@ export interface OnboardingController {
   complete: (step: StepId, change?: (record: OnboardingRecord) => OnboardingRecord) => void;
   skip: (step: StepId) => void;
   finish: () => void;
+  /** Leaves the window of a new course, for the page of `code` or for where it was asked from. */
+  close: (code: string | null) => void;
   now: Date;
 }
 
@@ -164,7 +183,9 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         assessment: settings.assessment,
         difficult_topics: settings.difficult_topics,
         style: settings.style,
-        ...(op.payload.contextAnswer ? { context: op.payload.contextAnswer } : {}),
+        // The engine merges them into the ones the course has.
+        ...(settings.preferences ? { preferences: settings.preferences } : {}),
+        ...(op.payload.contextAnswer !== undefined ? { context: op.payload.contextAnswer } : {}),
       };
       if ((await saveCourse(rpc, op.code, course, courseRevision(data, op.code))) === "changed") throw new CourseChanged();
       return { code: op.code };
@@ -172,19 +193,29 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
   }
 }
 
-function navigateTo(actions: AppActions, step: StepId) {
-  actions.ui.navigate({ name: "welcome", step });
+function navigateTo(actions: AppActions, step: StepId, flow: Flow) {
+  if (flow === "setup") actions.ui.navigate({ name: "welcome", step });
+  else if (isNewCourseStep(step)) actions.ui.navigate({ name: "new-course", step });
 }
 
-export function OnboardingProvider({ step, children }: { step: StepId; children: ReactNode }) {
+/** Whoever adds another course has MyNotes already. */
+const INSTALLED: SetupDetail = { state: "complete", stage: null, title: null, bytesDone: null, bytesTotal: null, lastDataAt: null, reason: null, overallDone: null, overallTotal: null, components: [] };
+
+export function OnboardingProvider({ step, flow = "setup", children }: { step: StepId; flow?: Flow; children: ReactNode }) {
   const t = useT();
   const rpc = useRpc();
   const actions = useActions();
   const now = useNow(1000);
   const { config, lang } = useAppState((state) => ({ config: state.config.config, lang: state.ui.lang }), shallowEqual);
-  const [record, setRecord] = useState<OnboardingRecord>(() => loadRecord(browserStorage()));
-  const [detail, setDetail] = useState<SetupDetail | null>(null);
-  const [setupKnown, setSetupKnown] = useState(false);
+  const later = flow === "course";
+  const storageKey = later ? NEW_COURSE_KEY : STORAGE_KEY;
+  const [suggested] = useState(() => (later ? suggestedName().slice(0, COURSE_NAME_MAX) : ""));
+  const [record, setRecord] = useState<OnboardingRecord>(() => {
+    const saved = loadRecord(browserStorage(), storageKey);
+    return later ? resumeNewCourse(saved, step, suggested) : saved;
+  });
+  const [detail, setDetail] = useState<SetupDetail | null>(later ? INSTALLED : null);
+  const [setupKnown, setSetupKnown] = useState(later);
   const [queue, setQueue] = useState<QueueState>({ running: null, error: null });
   const [pollKey, setPollKey] = useState(0);
   const recordRef = useRef(record);
@@ -195,8 +226,23 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     if (next === recordRef.current) return;
     // Written at once: a save that ends after the window closed is still on record.
     recordRef.current = next;
-    saveRecord(browserStorage(), next);
+    saveRecord(browserStorage(), next, storageKey);
     setRecord(next);
+  }, [storageKey]);
+
+  const close = useCallback(
+    (code: string | null) => {
+      update(() => EMPTY_RECORD);
+      closeNewCourse(actions, code);
+    },
+    [actions, update],
+  );
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
   }, []);
 
   // The chosen language drives the window right away; the backend gets it through the queue.
@@ -206,6 +252,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
 
   // Setup progress: poll the installer every second while it runs (it answers from its progress file).
   useEffect(() => {
+    if (later) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
@@ -227,7 +274,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [rpc, pollKey]);
+  }, [rpc, pollKey, later]);
 
   const setup = useMemo(() => setupView(detail, now), [detail, now]);
   const labels: QueueLabels = useMemo(() => ({ goalLabel: (goal) => t.onboarding.studies.goals[goal], goalsPrefix: t.onboarding.studies.goalsPrefix }), [t]);
@@ -251,23 +298,43 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
         inFlight.current = null;
         update((current) => applySaved(current, op, code, existed));
         setQueue({ running: null, error: null });
-        if (existed && op.id === "course") actions.ui.toast({ message: t.onboarding.course.kept(op.payload.name), tone: "neutral" });
-        if (op.id === "course") void actions.config.refresh();
+        if (op.id !== "course") return;
+        void actions.config.refresh();
+        if (!existed) return;
+        actions.ui.toast({ message: t.onboarding.course.kept(op.payload.name), tone: "neutral" });
+        // Added in the meantime by another window: its own page is where it is changed.
+        if (later && open.current) close(code);
       },
       (error: unknown) => {
         inFlight.current = null;
-        setQueue({ running: null, error: op.id, changed: error instanceof CourseChanged });
+        setQueue({ running: null, error: op.id, changed: error instanceof CourseChanged, cause: error });
       },
     );
-  }, [commandReady, pending, queue.error, rpc, update, actions, provider, t]);
+  }, [commandReady, pending, queue.error, rpc, update, actions, provider, t, later, close]);
+
+  // The sign-in passed over while MyNotes was installing: most students have done it already.
+  const unsigned = commandReady && !later && step !== "sign-in" && record.marks["sign-in"] === "skipped" ? provider : null;
+  useEffect(() => {
+    if (!unsigned) return;
+    rpc.call("provider.status", { provider: unsigned }).then(
+      ({ data }) => {
+        if (data.status === "ready") update((current) => markStep(current, "sign-in", "done"));
+      },
+      () => undefined, // The last page still offers it.
+    );
+  }, [unsigned, rpc, update]);
 
   const backend = useMemo(() => backendProgress(config), [config]);
   const configCourses = config?.courses ?? [];
   // By its code alone while the configuration is not read yet, or was read before this window added it.
   const known = record.courseCode !== null && (record.course !== null || config === null || configCourses.some((course) => course.code === record.courseCode));
-  const courseCode = known ? record.courseCode : record.course ? null : (configCourses[0]?.code ?? null);
+  const courseCode = later || known ? record.courseCode : record.course ? null : (configCourses[0]?.code ?? null);
   const courseName = record.course?.name.trim() || configCourses.find((course) => course.code === courseCode)?.name || "";
   const otherCourses = record.course ? configCourses.filter((course) => course.code !== record.courseCode) : configCourses;
+  const starting = useMemo(() => {
+    const usual = startingFrom(config, record.language ?? lang, record.course ? record.courseCode : null);
+    return suggested ? { ...usual, course: { ...usual.course, name: suggested } } : usual;
+  }, [config, lang, record.language, record.course, record.courseCode, suggested]);
   const providerName = t.onboarding.assistant.providers[provider ?? "claude"].name;
 
   const chooseProvider = useCallback(
@@ -278,26 +345,34 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     [update],
   );
 
-  const goTo = useCallback((target: StepId) => navigateTo(actions, target), [actions]);
+  const before = prevStepId(step, record);
+  // Going back to a course that is not here to be changed would ask for yet another one.
+  const previous = later && before && (!isNewCourseStep(before) || (record.courseCode !== null && record.course === null && before !== "files")) ? null : before;
+  const goTo = useCallback((target: StepId) => navigateTo(actions, target, flow), [actions, flow]);
   const back = useCallback(() => {
-    const previous = prevStepId(step, recordRef.current);
-    if (previous) navigateTo(actions, previous);
-  }, [actions, step]);
+    if (previous) navigateTo(actions, previous, flow);
+  }, [actions, previous, flow]);
   const complete = useCallback(
     (target: StepId, change?: (current: OnboardingRecord) => OnboardingRecord) => {
       update((current) => markStep(change ? change(current) : current, target, "done"));
-      const next = nextStepId(target, recordRef.current);
-      if (next) navigateTo(actions, next);
+      if (later && target === "word") {
+        actions.ui.toast({ message: t.onboarding.newCourse.done(courseName), tone: "success" });
+        close(courseCode);
+        return;
+      }
+      // Signing in from the last page leads back there, not through everything once more.
+      const next = target === "sign-in" && recordRef.current.marks["first-notes"] ? "ready" : nextStepId(target, recordRef.current);
+      if (next) navigateTo(actions, next, flow);
     },
-    [actions, update],
+    [actions, update, flow, later, close, courseCode, courseName, t],
   );
   const skip = useCallback(
     (target: StepId) => {
       update((current) => markStep(current, target, "skipped"));
       const next = nextStepId(target, recordRef.current);
-      if (next) navigateTo(actions, next);
+      if (next) navigateTo(actions, next, flow);
     },
-    [actions, update],
+    [actions, update, flow],
   );
   const finish = useCallback(() => {
     update((current) => ({ ...markStep(current, "ready", "done"), finished: true }));
@@ -320,7 +395,9 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const retryQueue = useCallback(() => setQueue({ running: null, error: null }), []);
 
   const value: OnboardingController = {
+    flow,
     step,
+    previous,
     record,
     provider,
     savedProvider,
@@ -332,6 +409,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     courseCode,
     courseName,
     otherCourses,
+    starting,
     providerName,
     pending,
     queue,
@@ -342,6 +420,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     complete,
     skip,
     finish,
+    close,
     now,
   };
   return <Context.Provider value={value}>{children}</Context.Provider>;

@@ -16,6 +16,14 @@ export function shownFailure(status: BackendStatus | null): FailedStatus | null 
   return status;
 }
 
+/**
+ * The engine is gone from a computer that had finished the first setup (its folder was deleted, or
+ * the app came back from a backup): the first questions are not asked again, it is only put back.
+ */
+export function engineMissing(status: BackendStatus | null, setup: { finished: boolean; open: boolean }): boolean {
+  return status?.state === "failed" && SETUP_CODES.has(status.code) && setup.finished && !setup.open;
+}
+
 export function detailLines(status: FailedStatus): string[] {
   return status.stderrTail.slice(-MAX_DETAIL_LINES);
 }

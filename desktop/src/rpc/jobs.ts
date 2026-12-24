@@ -7,7 +7,7 @@
 import type { RpcClient } from "./client";
 import { refusalCode, RpcCode, RpcError } from "./errors";
 import { requireDone } from "./outcome";
-import { jobResults, notesStopSchema, type Job, type JobMethod, type JobRecord, type JobResult, type MethodParams, type NotesStop, type NotificationParams } from "./schema";
+import { jobResults, notesStopSchema, type Job, type JobMethod, type JobRecord, type JobResult, type MethodParams, type NotesStop, type NotificationParams, type QueueJob } from "./schema";
 
 export type JobFinished = NotificationParams<"job.finished">;
 export type JobStarted = NotificationParams<"job.started">;
@@ -66,6 +66,11 @@ export function isoTime(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return new Date(value * 1000).toISOString();
   if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return new Date(Date.parse(value)).toISOString();
   return null;
+}
+
+/** Since when the queue has been hearing this one. Before the worker reports its own start, the RUNNING transition is the queue's timestamp. */
+export function heardSince(job: QueueJob): string | null {
+  return isoTime(job.started_at) ?? (job.status === "RUNNING" && (job.elapsed_seconds ?? null) === null ? isoTime(job.updated) : null);
 }
 
 const lectureList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);

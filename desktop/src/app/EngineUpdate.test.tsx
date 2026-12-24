@@ -9,7 +9,7 @@ import { EngineUpdate } from "./EngineUpdate";
 
 const old: SetupStatus = { state: "idle", reason: "ENGINE_OUTDATED", installed: "0.4.1", needed: "0.5.0", error: "MyNotes 0.4.1 is installed; this app needs 0.5.0" };
 
-function show(start: () => Promise<SetupStatus>, loaded: SetupStatus = old) {
+function show(start: () => Promise<SetupStatus>, loaded: SetupStatus = old, missing = false) {
   let tell: (status: SetupStatus) => void = () => undefined;
   const load = () => Promise.resolve(loaded);
   const listen = (listener: (status: SetupStatus) => void) => {
@@ -18,7 +18,7 @@ function show(start: () => Promise<SetupStatus>, loaded: SetupStatus = old) {
   };
   render(
     <I18nProvider lang="it">
-      <EngineUpdate load={load} start={start} listen={listen} />
+      <EngineUpdate missing={missing} load={load} start={start} listen={listen} />
     </I18nProvider>,
   );
   return { progress: (status: SetupStatus) => act(() => tell(status)) };
@@ -53,6 +53,17 @@ describe("the app over an older MyNotes", () => {
     show(() => Promise.reject(new RpcError("setup.run", -32602, "no payload", { reason: "PAYLOAD_MISSING" })));
     await userEvent.setup().click(await screen.findByRole("button", { name: "Aggiorna ora" }));
     expect(await screen.findByText(/non contiene i componenti di MyNotes/)).toBeTruthy();
+  });
+
+  it("puts back an engine that is gone, in words that fit", async () => {
+    const start = vi.fn(() => Promise.resolve<SetupStatus>({ state: "running", stage: "starting" }));
+    show(start, { state: "idle", reason: "RUNTIME_MISSING", error: "MyNotes is not installed yet" }, true);
+    expect(await screen.findByRole("heading", { name: "Reinstalla MyNotes" })).toBeTruthy();
+    expect(screen.getByText(/senza rifare le domande iniziali/)).toBeTruthy();
+    expect(screen.queryByText(/not installed/)).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Reinstalla" }));
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Installazione in corso/)).toBeTruthy();
   });
 
   it("goes on showing an update that was already running", async () => {

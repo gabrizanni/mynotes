@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n";
 import type { BackendStatus } from "../rpc/native";
 import { BackendFailure } from "./BackendFailure";
-import { failureDetails, MAX_DETAIL_LINES, shownFailure, type FailedStatus } from "./backendFailureModel";
+import { engineMissing, failureDetails, MAX_DETAIL_LINES, shownFailure, type FailedStatus } from "./backendFailureModel";
 
 const crashLoop: FailedStatus = {
   state: "failed",
@@ -23,6 +23,15 @@ describe("backend failure screen", () => {
     const ready: BackendStatus = { state: "ready", pid: 1, serverPid: 2, protocol: 1, version: "0.4", generation: 1 };
     expect(shownFailure(ready)).toBeNull();
     expect(shownFailure(null)).toBeNull();
+  });
+
+  it("puts back a missing engine only after a finished first setup, which asks its questions once", () => {
+    const missing = { ...crashLoop, code: "NOT_INSTALLED" };
+    expect(engineMissing(missing, { finished: true, open: false })).toBe(true);
+    expect(engineMissing(missing, { finished: false, open: false })).toBe(false); // First launch: the first questions.
+    expect(engineMissing(missing, { finished: true, open: true })).toBe(false);
+    expect(engineMissing(crashLoop, { finished: true, open: false })).toBe(false);
+    expect(engineMissing(null, { finished: true, open: false })).toBe(false);
   });
 
   it("copies the code, the message and the last stderr lines", () => {

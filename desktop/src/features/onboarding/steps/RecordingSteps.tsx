@@ -12,7 +12,7 @@ import { isMac } from "../../../app/platform";
 import { fileName } from "../../courses/model";
 import { validNumber } from "../../lesson/edit";
 import { PathDropZone } from "../../library/PathDropZone";
-import { lessonFileKind, lessonNumberInName, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
+import { lessonFileKind, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
 import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
 import { isRecordShortcut, readySummary, TODAY_SETUP, type StepId } from "../model";
@@ -143,7 +143,7 @@ export function FirstNotesStep() {
 
   const extensions = useAudioExtensions();
 
-  const onPaths = ([path]: string[]) => {
+  const onPaths = async ([path]: string[]) => {
     if (!path || !courseCode) return;
     const name = fileName(path) ?? path;
     const kind = lessonFileKind(path, extensions);
@@ -151,7 +151,7 @@ export function FirstNotesStep() {
       setProblem(f.unsupported);
       return;
     }
-    const said = lessonNumberInName(name, { code: courseCode, name: courseName });
+    const said = (await actions.library.readNames([name])).get(name)?.lesson ?? null;
     setProblem(null);
     setNumber(String(said ?? nextLessonNumber(library, courseCode)));
     setNumberError(false);
@@ -261,7 +261,7 @@ export function FirstNotesStep() {
 /** 13 · You're ready: what's done, what's left for later (Today's Finish setup card). */
 export function ReadyStep() {
   const t = useT();
-  const { record, backend, finish } = useOnboarding();
+  const { record, backend, finish, goTo, providerName } = useOnboarding();
   const r = t.onboarding.ready;
   const lectureId = record.firstLecture;
   const firstNotes = useAppState(
@@ -271,7 +271,7 @@ export function ReadyStep() {
   const itemName = (step: StepId) => r.items[step as keyof typeof r.items];
   const left = summary.filter((item) => item.state === "later" && item.step !== "first-notes").map((item) => item.step);
   const inToday = left.filter((step) => TODAY_SETUP.has(step));
-  const elsewhere = left.filter((step) => !TODAY_SETUP.has(step));
+  const elsewhere = left.filter((step) => !TODAY_SETUP.has(step) && step !== "sign-in");
   const notes = firstNotes ? summary.find((item) => item.step === "first-notes")?.state : undefined;
   const transcribing = firstNotes?.stage === "TRANSCRIBING";
   return (
@@ -280,6 +280,11 @@ export function ReadyStep() {
         <p className={styles.note} role="status">
           {notes === "running" ? (transcribing ? r.notesTranscribing : r.notesRunning) : notes === "done" ? r.notesReady : r.notesStopped}
         </p>
+      )}
+      {left.includes("sign-in") && (
+        <Banner tone="info" action={{ label: t.onboarding.signIn.action, onSelect: () => goTo("sign-in") }}>
+          {r.signInLeft(providerName)}
+        </Banner>
       )}
       <section aria-labelledby="ready-summary">
         <h2 id="ready-summary" className="visually-hidden">

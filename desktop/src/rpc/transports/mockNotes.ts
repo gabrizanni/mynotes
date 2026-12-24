@@ -8,6 +8,7 @@
  *   `resume` continues a paused batch and `regenerate` starts a new one; both always complete.
  * - `job.cancel` stops a running job (`cancelled`, progress kept); `stop` says what going on costs.
  * - `transcription.run` transcribes for a while, then adds the transcript to the library.
+ * - `lesson.process` of a lesson that has its audio does the two things one after the other, in one job.
  * - `notes.plan` and `library.transcript` answer for the lessons actually asked: the plan leaves out
  *   those that the library says are in the Word, and names the agent of the saved preferences.
  * - `course.restoreWord` is a job that puts back the Word of the lessons the library says it lost.
@@ -52,7 +53,8 @@ function stopOf(status: string, job: JsonObject): JsonObject | undefined {
     : again
       ? "Per avere gli appunti serve «Genera da capo», che costa una richiesta all’assistente AI."
       : "Riprendere costa una richiesta all’assistente AI: la risposta non era arrivata.";
-  const lectures = (str(params.lessons) ?? "").split(",").filter(Boolean).map((number) => lectureIdOf(str(params.course) ?? "", Number(number)));
+  const single = str(params.lectureId);
+  const lectures = single ? [single] : (str(params.lessons) ?? "").split(",").filter(Boolean).map((number) => lectureIdOf(str(params.course) ?? "", Number(number)));
   return { code, message: `${message} ${price}`, batch_id: str(progress.batch_id), lectures, answer_saved: saved, next: again ? "regenerate" : "resume", cost: saved ? "free" : "one_request" };
 }
 
@@ -73,6 +75,11 @@ const isLecture = (row: JsonObject, lectureId: string): boolean =>
   !row.hidden && typeof row.course === "string" && typeof row.number === "number" && lectureIdOf(row.course, row.number) === lectureId;
 
 const str = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
+
+const lecturesOf = (request: { lectureId?: unknown; course?: unknown; lessons?: unknown }): string[] => {
+  const one = str(request.lectureId);
+  return one ? [one] : (str(request.lessons) ?? "").split(",").filter(Boolean).map((n) => `${str(request.course) ?? ""}-L${n.padStart(2, "0")}`);
+};
 
 export function createNotesMock(ctx: NotesMockContext) {
   const timersByJob = new Map<string, Set<ReturnType<typeof setTimeout>>>();
@@ -113,6 +120,12 @@ export function createNotesMock(ctx: NotesMockContext) {
     // The first progress line is already in the record; the notification follows `job.started`.
     job.lastProgress = { jobId, stage: STAGES[0], at: iso(ctx.now()), batch_id: batch };
     later(jobId, ctx.latencyMs + 1, () => ctx.jobs.progress(job, STAGES[0], { batch_id: batch }));
+    write(job, jobId, batch, request);
+    return ref;
+  };
+
+  /** The stages of the writing, from now on. `nested`: they are the last part of `lesson.process`. */
+  const write = (job: JsonObject, jobId: string, batch: string, request: JsonObject, nested = false) => {
     const fixture = simulation();
     // A resume, or an explicit new generation (`regenerate`, "Try again"), runs to the end.
     const plan = str(request.resume) || request.regenerate === true ? { ...fixture, outcome: "COMPLETED", stopAt: null, warnings: [] } : fixture;
@@ -130,8 +143,29 @@ export function createNotesMock(ctx: NotesMockContext) {
       const succeeded = ["COMPLETED", "COMPLETED_WITH_WARNINGS", "AWAITING_APPROVAL"].includes(outcome);
       const data: JsonObject = { status: outcome, batch_id: batch, ...(plan.warnings.length ? { warnings: plan.warnings } : {}) };
       if (outcome === "AWAITING_APPROVAL") data.publication = { status: outcome, candidate: `~/Documents/MyNotes/workspace/runs/_course_updates/${batch}/course.candidate.docx` };
+      if (succeeded) declined(lecturesOf(request), false);
       // serve_jobs: exit 0 is COMPLETED; a paused or failed run exits non-zero and is FAILED.
-      ctx.jobs.finish(job, succeeded ? "COMPLETED" : "FAILED", succeeded ? 0 : 2, data, succeeded ? undefined : stopOf(outcome, job));
+      ctx.jobs.finish(job, succeeded ? "COMPLETED" : "FAILED", succeeded ? 0 : 2, nested ? { status: outcome, notes: data } : data, succeeded ? undefined : stopOf(outcome, job));
+    });
+  };
+
+  /** As lesson_pipeline.py: the audio first, then the notes. */
+  const process = (params: unknown): Json => {
+    const request = asParams(params) as JsonObject;
+    const lectureId = str(request.lectureId) ?? "";
+    counter += 1;
+    const jobId = `mock-process-${counter}`;
+    const ref = ctx.jobs.start(jobId, "lesson.process", structuredClone(request), (run) => later(jobId, ctx.latencyMs, run));
+    const job = ctx.jobs.find(jobId);
+    if (!job) return ref;
+    job.lastProgress = { jobId, stage: "CHECKING", at: iso(ctx.now()) };
+    later(jobId, ctx.latencyMs + 1, () => ctx.jobs.progress(job, "TRANSCRIBING", { phase: "primary_pass" }));
+    later(jobId, ctx.stageMs * 2, () => {
+      transcribed(lectureId);
+      const batch = `b-mock-${counter}`;
+      ctx.jobs.progress(job, "PREPARING");
+      ctx.jobs.progress(job, "GENERATING", { batch_id: batch });
+      write(job, jobId, batch, request, true);
     });
     return ref;
   };
@@ -143,11 +177,27 @@ export function createNotesMock(ctx: NotesMockContext) {
     if (job.state === "RUNNING") {
       stop(jobId);
       job.cancelRequested = true;
-      const reason = job.method === "notes.run" ? stopOf("CANCELLED", job) : undefined;
+      const batch = isObject(job.lastProgress) && str(job.lastProgress.batch_id);
+      const reason = job.method === "notes.run" || (job.method === "lesson.process" && batch) ? stopOf("CANCELLED", job) : undefined;
       if (ctx.simulate) setTimeout(() => ctx.jobs.finish(job, "CANCELLED", 130, null, reason), ctx.latencyMs);
       else ctx.jobs.finish(job, "CANCELLED", 130, null, reason);
     }
     return structuredClone(job);
+  };
+
+  /** The library has the transcript of this lesson from now on. */
+  const transcribed = (lectureId: string) => {
+    const library = ctx.state.get("library.list");
+    const data = isObject(library) && isObject(library.data) ? library.data : null;
+    const lessons = data && Array.isArray(data.lessons) ? data.lessons : [];
+    const lesson = lessons.find((item): item is JsonObject => isObject(item) && isLecture(item, lectureId));
+    if (!data || !lesson) return;
+    const transcriptId = `t-${lectureId.toLowerCase()}`;
+    lesson.transcript_ids = [transcriptId];
+    const transcripts = Array.isArray(data.transcripts) ? data.transcripts : [];
+    transcripts.push({ id: transcriptId, path: `~/Documents/MyNotes/workspace/transcripts/${lectureId}.txt`, title: `${lectureId}.txt`, status: "COMPLETED", course_code: lesson.course ?? null, recording_id: null, lecture_id: lectureId, created_at: iso(ctx.now()) });
+    data.transcripts = transcripts;
+    ctx.emit("library.changed", data);
   };
 
   const transcribe = (params: unknown): Json => {
@@ -160,18 +210,7 @@ export function createNotesMock(ctx: NotesMockContext) {
     job.lastProgress = { jobId, stage: "TRANSCRIBING", at: iso(ctx.now()) };
     later(jobId, ctx.stageMs * 2, () => {
       timersByJob.delete(jobId);
-      const library = ctx.state.get("library.list");
-      const data = isObject(library) && isObject(library.data) ? library.data : null;
-      const lessons = data && Array.isArray(data.lessons) ? data.lessons : [];
-      const lesson = lessons.find((item): item is JsonObject => isObject(item) && isLecture(item, lectureId));
-      if (data && lesson) {
-        const transcriptId = `t-${lectureId.toLowerCase()}`;
-        lesson.transcript_ids = [transcriptId];
-        const transcripts = Array.isArray(data.transcripts) ? data.transcripts : [];
-        transcripts.push({ id: transcriptId, path: `~/Documents/MyNotes/workspace/transcripts/${lectureId}.txt`, title: `${lectureId}.txt`, status: "COMPLETED", course_code: lesson.course ?? null, recording_id: null, lecture_id: lectureId, created_at: iso(ctx.now()) });
-        data.transcripts = transcripts;
-        ctx.emit("library.changed", data);
-      }
+      transcribed(lectureId);
       ctx.jobs.finish(job, "COMPLETED", 0, { status: "COMPLETED" });
     });
     return ref;
@@ -185,13 +224,17 @@ export function createNotesMock(ctx: NotesMockContext) {
     return { lecture_id: lectureId, code: "NOT_READ_YET", reason: `Le fonti della lezione ${number} saranno lette quando scrivi gli appunti.` };
   };
 
+  /** The files a run would find are named before the lesson has a transcript too. */
+  const materialsOf = (pack: Json | undefined): JsonObject =>
+    isObject(pack) && isObject(pack.sources) ? { materials: Object.keys(pack.sources).filter((path) => !path.endsWith("transcript.json")) } : {};
+
   const plan = (params: unknown): Json => {
     const request = asParams(params);
     const course = str(request.course) ?? "";
     const fixture = ctx.state.get("notes.plan");
     const data = isObject(fixture) && isObject(fixture.data) ? fixture.data : {};
     const gathered = isObject(data.sources) ? data.sources : {};
-    const lectures = (str(request.lessons) ?? "").split(",").filter(Boolean).map((n) => `${course}-L${n.padStart(2, "0")}`);
+    const lectures = lecturesOf(request);
     const listed = ctx.state.get("library.list");
     const library = isObject(listed) && isObject(listed.data) ? (listed.data as unknown as Library) : null;
     const rowOf = (lectureId: string): LibraryLesson | undefined => library?.lessons?.find((row) => !row.hidden && lectureIdOf(row.course ?? null, row.number ?? null) === lectureId);
@@ -209,10 +252,14 @@ export function createNotesMock(ctx: NotesMockContext) {
       requested_model: effective.notes ?? null,
     };
     // One lesson whose files are not gathered yet holds back what the engine says of the others.
-    const pending = left.filter((lectureId) => !gathered[lectureId]);
+    const untranscribed = (lectureId: string): boolean => {
+      const lesson = rowOf(lectureId);
+      return lesson !== undefined && !isTranscribed(lesson, recordingsOf(lesson, library));
+    };
+    const pending = left.filter((lectureId) => !gathered[lectureId] || untranscribed(lectureId));
     if (pending.length === 0) return { exitCode: 0, data: { ...common, sources: Object.fromEntries(left.flatMap((lectureId) => (gathered[lectureId] ? [[lectureId, gathered[lectureId]]] : []))) } };
     delete common.sources;
-    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => blockOf(lectureId, rowOf(lectureId), library)) } };
+    return { exitCode: 0, data: { ...common, status: "NEEDS_PREPARATION", lessons_needing_preparation: pending.map((lectureId) => ({ ...blockOf(lectureId, rowOf(lectureId), library), ...materialsOf(gathered[lectureId]) })) } };
   };
 
   // The server reads the file it has on record for the lesson; the fixture's file stands in for it.
@@ -242,8 +289,28 @@ export function createNotesMock(ctx: NotesMockContext) {
       if (jobs.some((job) => job.method === "notes.publish" && job.state === "COMPLETED" && isObject(job.params) && str(job.params.candidate) === candidate)) return refused("Cumulative Word changed after validation; rebuild from the current file");
       const answer = ctx.jobs.result("notes.publish", { status: "PUBLISHED", lecture_id: lecture, output: null });
       if (isObject(answer.data)) answer.data.lecture_id = lecture;
+      declined([lecture], false);
       return answer;
     });
+  };
+
+  /** The library after a no to the notes of these lessons, or after a yes or another writing. */
+  const declined = (lectures: readonly string[], value: boolean) => {
+    const listed = ctx.state.get("library.list");
+    const data = isObject(listed) && isObject(listed.data) ? listed.data : null;
+    const rows = (Array.isArray(data?.lessons) ? data.lessons : []).filter((row): row is JsonObject => isObject(row) && lectures.some((id) => isLecture(row, id)) && (row.notes_declined === true) !== value);
+    for (const row of rows) {
+      row.notes_declined = value;
+      // An engine that knows of a no also says what is in the Word; the fixtures leave the rest to the jobs.
+      if (value) row.in_course_word ??= false;
+      else if (row.in_course_word === false) delete row.in_course_word;
+    }
+    if (data && rows.length > 0) ctx.emit("library.changed", data);
+  };
+  const decline = (params: unknown): Json => {
+    const lecture = str(asParams(params).lecture)?.toUpperCase() ?? "";
+    declined([lecture], true);
+    return { exitCode: 0, data: { status: "DECLINED", lecture_id: lecture, published_to_word: false } };
   };
 
   const restoreWord = (params: unknown): Json => {
@@ -261,6 +328,8 @@ export function createNotesMock(ctx: NotesMockContext) {
   };
 
   return {
+    /** `lesson.process` without a file of its own: the setup's, with one, is in onboardingMock.ts. */
+    process,
     handlers: {
       "notes.run": runNotes,
       "course.restoreWord": restoreWord,
@@ -269,6 +338,7 @@ export function createNotesMock(ctx: NotesMockContext) {
       "transcription.run": transcribe,
       "library.transcript": transcript,
       "notes.publish": publish,
+      "notes.decline": decline,
     } satisfies Record<string, (params: unknown) => Json>,
     dispose: () => {
       for (const jobId of [...timersByJob.keys()]) stop(jobId);

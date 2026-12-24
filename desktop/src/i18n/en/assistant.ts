@@ -6,14 +6,21 @@ export const assistant = {
   newConversation: "New conversation",
   context: (page: string) => `Context: ${page}`,
   suggestions: "Try asking",
-  prompts: [
-    "Prepare notes for lesson 3",
-    "Make this course's notes more concise",
-    "From now on show every calculation step",
-    "Quiz me on lessons 1–4",
-    "Set up recordings from my calendar",
-    "Undo the last update",
-  ],
+  /** By page: `study` only reads, `act` also changes something. */
+  prompts: {
+    lesson: {
+      study: ["Quiz me on this lesson", "Explain this lesson in five lines", "What do I need from the earlier lessons to follow it?"],
+      act: ["Make the notes of this lesson more concise", "Undo the last update"],
+    },
+    course: {
+      study: ["Quiz me on this course", "Go over the last lessons with me"],
+      act: ["Prepare the notes of the last lesson", "From now on show every calculation step", "Undo the last update"],
+    },
+    other: {
+      study: ["What is left for me to do?", "Go over the last lessons with me"],
+      act: ["Prepare the notes of the last lesson", "Set up recordings from my calendar"],
+    },
+  },
   composerLabel: "Message",
   composerPlaceholder: "Ask about your courses…",
   send: "Send",
@@ -25,6 +32,7 @@ export const assistant = {
   stopped: "Stopped. What was written so far is kept.",
   restoring: "Opening your last conversation…",
   codeLabel: "Code",
+  linkFailed: "The page didn't open in the browser.",
   tool: {
     show: "Show command",
     hide: "Hide command",
@@ -36,6 +44,9 @@ export const assistant = {
     check: (running: boolean): string => (running ? "Checking MyNotes" : "Checked MyNotes"),
     undo: (running: boolean, course: string) => `${running ? "Undoing" : "Undid"} the last update of ${course}`,
     calendar: (running: boolean): string => (running ? "Syncing calendars" : "Synced calendars"),
+    materials: (running: boolean): string => (running ? "Searching the course materials" : "Searched the course materials"),
+    search: (running: boolean): string => (running ? "Searching the files" : "Searched the files"),
+    command: (running: boolean): string => (running ? "Running a command" : "Ran a command"),
     read: (running: boolean, file: string) => `${running ? "Reading" : "Read"} ${file}`,
   },
   duration: {
@@ -57,6 +68,9 @@ export const assistant = {
   answersOnly: (name: string) => `Here ${name} can only read and answer: it runs no commands and changes nothing.`,
   /** The agent's CLI does not keep it to MyNotes commands (`restrictedToMyNotes: false`). */
   unrestricted: (name: string) => `${name} works in your MyNotes folder. It can also run other commands there, such as changing or deleting files, without asking you first.`,
+  gotIt: "Got it",
+  /** Opens the same words again, once they have been read. */
+  whatItCanDo: "What it can do",
   footer: (assistantName: string, company: string) => `Messages go to ${assistantName} (${company}).`,
   /** Messages other screens prefill (the student reads them, then presses Send). `lessons`: "Lesson 3", "Lessons 3 and 4". */
   handoff: {

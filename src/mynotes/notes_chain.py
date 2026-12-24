@@ -104,7 +104,7 @@ def _ordered(workspace, lectures, options, scope):
     news = {row['lecture_id'] for row in scope['again'] if row['code'] == 'instructions_changed'}
     for lecture in lectures:
         jobs[lecture] = notes_run.current_job(workspace, [lecture])
-        work = notes_scope.saved_work(workspace, [lecture], *(options[key] for key in ('provider', 'quality', 'instructions', 'image_limit')), changed=scope['changed'])
+        work = notes_scope.saved_work(workspace, [lecture], *(options[key] for key in ('provider', 'quality', 'instructions', 'image_limit', 'speaker_focus', 'context_lessons')), changed=scope['changed'])
         if work and not (work.get('other_request') and lecture in news):
             jobs[lecture] = work['batch_id']
             if work.pop('other_request', False):
@@ -312,7 +312,8 @@ def _for_approval(workspace, record):
     """One Word to approve, with every lesson of the request that waits for it: each was prepared without the others."""
     from .course_update import update_course
     lectures = [lecture for lecture, row in record['done'].items() if row['status'] == 'AWAITING_APPROVAL'
-                and notes_scope.writer(workspace, lecture) == row['batch_id'] and not _load_candidate(workspace, lecture)[0].get('published_to_word')]
+                and notes_scope.writer(workspace, lecture) == row['batch_id'] and not notes_scope.declined(workspace, lecture)
+                and not _load_candidate(workspace, lecture)[0].get('published_to_word')]
     if len(lectures) > 1:
         return notes_run._local_word(lambda: update_course(workspace, sorted(lectures, key=_number), timeout_seconds=900), lambda *_: None)
     return next((record['done'][lecture]['publication'] for lecture in lectures), None)

@@ -28,7 +28,7 @@ describe("Activity view-model", () => {
     expect(model.inProgress[0]).toMatchObject({ elapsedSeconds: 412, primary: "cancel", more: [], lesson: { courseName: "Statistics", lessonNumber: 7 } });
     expect(model.toCheck.map((row) => [row.lesson.lectureId, row.reason])).toEqual([["DIRCOM-L02", "review"]]);
     expect(model.readyToTranscribe).toEqual([]);
-    expect(model.notes.map((row) => row.status)).toEqual(["PAUSED_QUOTA", "COMPLETED", "COMPLETED"]);
+    expect(model.notes.map((row) => row.chip.status)).toEqual(["PAUSED_QUOTA", "COMPLETED", "COMPLETED"]);
     expect(model.notesNeedingYou).toBe(1);
     expect(model).toMatchObject({ paused: false, parallel: 1, waiting: 0, finishing: 1 });
   });
@@ -108,11 +108,42 @@ describe("Activity view-model", () => {
     expect([...model.inProgress, ...model.toCheck, ...model.history].some((row) => row.jobId === "c")).toBe(false);
   });
 
+  it.each([
+    ["TRANSCRIBING", "transcription", "RUNNING", 2, 0, 0],
+    ["GENERATING", "notes", "GENERATING", 1, 1, 0],
+    ["PREPARING", "notes", "CHECKING", 1, 0, 1],
+  ])("keeps the %s stage and counts it alongside a running queue job", (stage, kind, status, transcribing, writing, otherActive) => {
+    const model = deriveActivity({
+      queue: { parallel: 1, paused: false, ui_open: true, jobs: [{ id: "q", recording_id: "r", title: "STAT-L01", status: "RUNNING" }] },
+      library: null,
+      courses: [],
+      jobs: [toJob({ id: "j", method: "lesson.process", state: "RUNNING", startedAt: 1, lastProgress: { stage } })],
+    });
+    expect(model.notes[0]).toMatchObject({ stage, chip: { kind, status }, isLessonProcess: true });
+    expect(model).toMatchObject({ transcribing, writing, otherActive });
+  });
+
   it("lists a run of several lessons that stopped by what it still has to write", () => {
     const stop = { code: "offline", next: "resume", cost: "several_requests", requests: 2, batch_id: "b7", lecture_id: "STAT-L07", lectures: ["STAT-L07", "STAT-L08"], written: ["STAT-L06"] };
     const notes = (record: Record<string, unknown>) =>
       deriveActivity({ queue: null, library: null, courses: [], jobs: [toJob({ id: "j1", method: "notes.run", params: { course: "STAT", lessons: "6,7,8" }, state: "RUNNING", startedAt: 1, ...record })] }).notes.map((row) => [row.lessons.map((lesson) => lesson.lessonNumber), row.stoppedAt, row.chain?.position ?? null]);
     expect(notes({ state: "FAILED", finishedAt: 2, stop, result: null })).toEqual([[[7, 8], "STAT-L07", null]]);
     expect(notes({ state: "RUNNING", lastProgress: { stage: "GENERATING", lecture_id: "STAT-L07", position: 2, total: 3 } })).toEqual([[[6, 7, 8], null, 2]]);
+  });
+
+  it("lists the last run of each lesson, and an earlier one only while it still speaks for a lesson", () => {
+    const run = (id: string, lessons: string, record: { state: string } & Record<string, unknown>) =>
+      toJob({ id, method: "notes.run", params: { course: "STAT", lessons }, startedAt: Number(id), ...(record.state === "RUNNING" ? {} : { finishedAt: Number(id) + 1 }), ...record });
+    const failed = { state: "FAILED", result: null, stop: { code: "offline", next: "resume", cost: "one_request", batch_id: "b7" } };
+    const done = { state: "COMPLETED", result: { status: "COMPLETED", published_to_word: true } };
+    const listed = (...jobs: Job[]) => {
+      const { notes, notesNeedingYou } = deriveActivity({ queue: null, library: null, courses: [], jobs });
+      return [notes.map((row) => row.jobId), notesNeedingYou];
+    };
+    expect(listed(run("1", "6", failed))).toEqual([["1"], 1]);
+    // Written since: the old failure no longer asks for anything.
+    expect(listed(run("2", "6", done), run("1", "6", failed))).toEqual([["2"], 0]);
+    expect(listed(run("3", "6", { state: "RUNNING" }), run("2", "6", done), run("1", "6", failed))).toEqual([["3"], 0]);
+    expect(listed(run("2", "6", done), run("1", "6,7", failed))).toEqual([["2", "1"], 1]);
   });
 });

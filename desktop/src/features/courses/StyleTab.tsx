@@ -1,30 +1,55 @@
 import { FileText, Image as ImageIcon, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { UnsavedChanges } from "../../app/UnsavedChanges";
-import { Banner, Button, Card, Dialog, Icon, Segmented, Select, Stepper, Toggle } from "../../components";
+import { Banner, Button, Card, Dialog, Icon, Segmented, Select, Stepper, TextArea, Toggle } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
+import { saveCourse } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { openPath } from "../lesson/platform";
 import { useRpcData } from "../lesson/useRpcData";
-import { fileName, styleChanges, styleDraft, type StyleDraft } from "./model";
+import { fileName, OWN_STYLE_MAX, rebaseStyle, styleAnswers, styleEdit, styleFields, takeStyle, type StyleAnswers, type StyleDraft, type StyleField, type StyleForm } from "./model";
 import styles from "./Courses.module.css";
 
-/** Style tab: the onboarding style controls, a live approximation, sample in Word, reset. */
-export function StyleTab({ code }: { code: string }) {
+interface StyleTabProps {
+  code: string;
+  record: Record<string, unknown> | null;
+  /** Of `record`: the engine refuses the save if the course changed after it. */
+  revision: string | undefined;
+}
+
+/** Under this many characters left, the student is told. */
+const FEW_LEFT = 200;
+
+/** Style tab: the choices, the student's own words, a live approximation, sample in Word, reset. */
+export function StyleTab({ code, record, revision }: StyleTabProps) {
   const { t } = useI18n();
   const s = t.courses.style;
+  const p = t.courses.profile;
   const actions = useActions();
   const why = useWhy();
   const rpc = useRpc();
-  const shown = useRpcData("style.show", { course: code }, code);
-  const saved = useMemo(() => (shown.status === "ready" ? styleDraft(shown.data.data.effective) : null), [shown]);
-  const [draft, setDraft] = useState<StyleDraft | null>(null);
+  // The course can change while it is edited here: another window, the CLI, the assistant.
+  const shown = useRpcData("style.show", { course: code }, code, revision);
+  const read = shown.status === "ready" ? shown.data.data.effective : null;
+  const [form, setForm] = useState<(StyleForm & { readonly revision: string | undefined }) | null>(null);
+  const [refused, setRefused] = useState(false);
   const [busy, setBusy] = useState<"save" | "sample" | "reset" | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
-  useEffect(() => setDraft(saved), [saved]);
+  const [failed, place] = usePlacedError();
+  const course = useRef({ record, revision });
+  course.current = { record, revision };
+  const known = record !== null;
+  useEffect(() => {
+    if (!read || !known) return;
+    const now = course.current;
+    const saved = styleAnswers(read, now.record);
+    setForm((current) => ({ ...rebaseStyle(current ?? { base: saved, draft: saved, clashes: [] }, saved), revision: now.revision }));
+  }, [read, known]);
 
   if (shown.status === "error") {
     return (
@@ -33,21 +58,42 @@ export function StyleTab({ code }: { code: string }) {
       </Banner>
     );
   }
-  if (!draft || !saved) return <div className={styles.skeletonPanel} aria-busy="true" aria-label={t.common.loading} />;
+  if (!form) return <div className={styles.skeletonPanel} aria-busy="true" aria-label={t.common.loading} />;
 
-  const changes = styleChanges(saved, draft);
-  const dirty = Object.keys(changes).length > 0;
-  const set = <K extends keyof StyleDraft>(key: K, value: StyleDraft[K]) => setDraft({ ...draft, [key]: value });
+  const { base, draft, clashes } = form;
+  const dirty = styleFields(base, draft).length > 0;
+  const set = <K extends keyof StyleAnswers>(key: K, value: StyleAnswers[K]) => setForm((current) => current && { ...current, draft: { ...current.draft, [key]: value } });
+  const labels: Record<StyleField, string> = {
+    writing_style: s.detail,
+    list_density: s.layout,
+    own: s.own,
+    image_policy: s.images,
+    image_limit: s.maxImages,
+    question_count: s.questions,
+    recap: s.recap,
+    recap_language: s.recapLanguage,
+  };
+  const left = OWN_STYLE_MAX - draft.own.length;
+
+  /** Choices and words in one save, against the course as it was read: false when it changed meanwhile, and nothing was saved. */
+  const write = async (): Promise<boolean> => {
+    const result = await saveCourse(rpc, code, styleEdit(base, draft), form.revision);
+    setRefused(result === "changed");
+    // Anything typed while it was saving is still to save.
+    if (result === "saved") setForm((current) => current && { ...current, base: draft, clashes: [] });
+    await actions.config.refresh();
+    return result === "saved";
+  };
 
   const save = async () => {
     setBusy("save");
+    place(null);
     try {
-      await rpc.call("style.edit", { course: code, style: changes });
-      shown.reload();
-      actions.ui.toast({ message: s.saved, tone: "success" });
-      return true;
+      const saved = await write();
+      if (saved) actions.ui.toast({ message: s.saved, tone: "success" });
+      return saved;
     } catch (error) {
-      actions.ui.toast({ message: why(error, s.saveError), tone: "danger" });
+      place(why(error, s.saveError));
       return false;
     } finally {
       setBusy(null);
@@ -56,36 +102,39 @@ export function StyleTab({ code }: { code: string }) {
 
   const sample = async () => {
     setBusy("sample");
-    let kept = false;
+    place(null);
     try {
-      if (dirty) {
-        await rpc.call("style.edit", { course: code, style: changes });
-        kept = true;
-      }
+      if (dirty && !(await write())) return;
       const { data } = await rpc.call("style.preview", { course: code });
       const result = await openPath(data.preview);
       if (result === "preview") actions.ui.toast({ message: t.lesson.outcome.opening(fileName(data.preview) ?? data.preview), tone: "neutral" });
     } catch (error) {
-      actions.ui.toast({ message: why(error, s.sampleError), tone: "danger" });
+      place(why(error, s.sampleError));
     } finally {
-      // Saved, also when the sample itself did not come out.
-      if (kept) shown.reload();
       setBusy(null);
     }
   };
 
   const reset = async () => {
     setBusy("reset");
+    place(null);
     try {
       await rpc.call("style.edit", { course: code, reset: true });
-      shown.reload();
+      // The choices not saved yet go too; the words stay, saved or not.
+      setForm((current) => current && { ...current, draft: { ...current.base, own: current.draft.own }, clashes: [] });
+      await actions.config.refresh();
       setResetOpen(false);
       actions.ui.toast({ message: s.resetDone, tone: "neutral" });
     } catch (error) {
-      actions.ui.toast({ message: why(error, s.saveError), tone: "danger" });
+      place(why(error, s.saveError));
     } finally {
       setBusy(null);
     }
+  };
+
+  const useOther = () => {
+    setForm((current) => current && { ...current, draft: takeStyle(current.draft, current.base, current.clashes), clashes: [] });
+    setRefused(false);
   };
 
   return (
@@ -112,6 +161,16 @@ export function StyleTab({ code }: { code: string }) {
             { value: "balanced", label: s.balanced },
             { value: "list_first", label: s.lists },
           ]}
+        />
+        <TextArea
+          label={s.own}
+          hint={left <= FEW_LEFT ? s.ownLeft(Math.max(0, left)) : s.ownHint}
+          placeholder={s.ownPlaceholder}
+          optional
+          rows={5}
+          maxLength={OWN_STYLE_MAX}
+          value={draft.own}
+          onChange={(event) => set("own", event.target.value)}
         />
         <Segmented
           label={s.images}
@@ -147,6 +206,12 @@ export function StyleTab({ code }: { code: string }) {
           />
         )}
         <Stepper label={s.questions} value={draft.question_count} min={1} max={5} onChange={(value) => set("question_count", value)} valueText={s.questionsText} />
+        {(refused || clashes.length > 0) && (
+          <Banner tone="warning" action={clashes.length > 0 ? { label: p.useOther, onSelect: useOther } : undefined}>
+            {[p.changedElsewhere, clashes.length > 0 ? p.clashes(clashes.map((field) => labels[field]).join(", ")) : null].filter(Boolean).join(" ")}
+          </Banner>
+        )}
+        {!resetOpen && <PlacedError>{failed}</PlacedError>}
         <div className={styles.formActions}>
           <Button variant="primary" loading={busy === "save"} disabled={!dirty} onClick={() => void save()}>
             {s.save}
@@ -154,19 +219,26 @@ export function StyleTab({ code }: { code: string }) {
           <Button variant="soft" icon={FileText} loading={busy === "sample"} onClick={() => void sample()}>
             {dirty ? s.saveAndSample : s.sample}
           </Button>
-          <Button variant="ghost" icon={RotateCcw} onClick={() => setResetOpen(true)}>
+          <Button
+            variant="ghost"
+            icon={RotateCcw}
+            onClick={() => {
+              place(null);
+              setResetOpen(true);
+            }}
+          >
             {s.reset}
           </Button>
         </div>
       </div>
-      <StylePreview draft={draft} />
+      <StylePreview draft={draft} own={draft.own.trim() !== ""} />
       <Dialog
         open={resetOpen}
         onClose={() => setResetOpen(false)}
         role="alertdialog"
         dismissible={busy !== "reset"}
         title={s.resetTitle}
-        description={s.resetBody}
+        description={base.own.trim() || draft.own.trim() ? `${s.resetBody} ${s.resetKeeps}` : s.resetBody}
         footer={
           <>
             <Button variant="ghost" disabled={busy === "reset"} onClick={() => setResetOpen(false)}>
@@ -177,20 +249,22 @@ export function StyleTab({ code }: { code: string }) {
             </Button>
           </>
         }
-      />
+      >
+        <PlacedError>{failed}</PlacedError>
+      </Dialog>
     </div>
   );
 }
 
 /** A client-side approximation of one handout page (UX-SPEC §7 gap 13: only `style preview` is real). */
-function StylePreview({ draft }: { draft: StyleDraft }) {
+function StylePreview({ draft, own }: { draft: StyleDraft; own: boolean }) {
   const { t } = useI18n();
   const s = t.courses.style;
   const prose = draft.list_density !== "list_first";
   const points = draft.list_density !== "prose_first";
   const figures = draft.image_policy === "none" ? 0 : Math.min(draft.image_limit ?? 1, 1);
   return (
-    <Card as="section" title={s.previewTitle} description={s.previewNote} headingLevel={2} className={styles.previewCard}>
+    <Card as="section" title={s.previewTitle} description={own ? `${s.previewNote} ${s.previewOwn}` : s.previewNote} headingLevel={2} className={styles.previewCard}>
       <div className={styles.page} aria-hidden="true">
         <p className={styles.pageHeading}>{s.previewHeading}</p>
         <p className={styles.pageSection}>{s.previewSection}</p>

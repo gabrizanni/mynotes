@@ -1,5 +1,5 @@
 import { Activity, CalendarDays, FolderOpen, LibraryBig, MessagesSquare, NotebookPen, Settings } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import logo from "../assets/brand/mynotes-logo-256.png";
 import { Sidebar, ToastRegion, type SidebarItem } from "../components";
@@ -7,6 +7,7 @@ import { AssistantPanel } from "../features/assistant";
 import { useCourseList } from "../features/courses/useCourseList";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
+import { cx } from "../design/cx";
 import { routeForSection, routeToHash, sectionOf, shallowEqual, useActions, useAppState } from "../state";
 import { OldApps } from "./OldApps";
 import { RecorderStatus } from "./RecorderStatus";
@@ -17,7 +18,10 @@ import { useHashRoute } from "./useHashRoute";
 import { usePagePlace } from "./usePagePlace";
 import { useShortcuts } from "./useShortcuts";
 
-/** Window layout: sidebar (232 px) · page · assistant dock (right, ⌘J). */
+/** Under this width the assistant takes the place of the page (Shell.module.css). */
+const SIDE_BY_SIDE = "(min-width: 824px)";
+
+/** Window layout: sidebar (232 px, icons only when the assistant needs the room) · page · assistant dock (right, ⌘J). */
 export function Shell() {
   useHashRoute();
   useShortcuts();
@@ -29,6 +33,13 @@ export function Shell() {
     shallowEqual,
   );
   const place = usePagePlace(route);
+  // The student goes to another page: they must see it, not the assistant over it.
+  const page = useRef(route);
+  useEffect(() => {
+    if (page.current === route) return;
+    page.current = route;
+    if (window.matchMedia?.(SIDE_BY_SIDE).matches === false) ui.setAssistantOpen(false);
+  }, [route, ui]);
   const courses = useCourseList();
   const attention = useAppState((state) => (state.queue.status?.jobs ?? []).filter((job) => ["FAILED", "NEEDS_REVIEW", "INTERRUPTED"].includes(job.status)).length);
 
@@ -61,29 +72,34 @@ export function Shell() {
   ];
 
   return (
-    <div className={styles.shell}>
+    <div className={cx(styles.shell, assistantOpen && styles.withDock)}>
       <a className={styles.skip} href={`#${mainId}`} onClick={(event) => {
         event.preventDefault();
         document.getElementById(mainId)?.focus();
       }}>
         {t.nav.skipToContent}
       </a>
-      <Sidebar
-        logoSrc={logo}
-        items={items}
-        activeId={active}
-        status={<RecorderStatus />}
-        actions={[
-          { label: t.nav.assistant, icon: MessagesSquare, shortcut: shortcutLabel("J"), pressed: assistantOpen, onSelect: () => ui.toggleAssistant() },
-          { label: t.nav.settings, icon: Settings, shortcut: shortcutLabel(","), pressed: route.name === "settings", onSelect: () => ui.navigate({ name: "settings", section: "assistant" }) },
-        ]}
-      />
+      <div className={styles.sidebar}>
+        <Sidebar
+          logoSrc={logo}
+          items={items}
+          activeId={active}
+          status={<RecorderStatus />}
+          actions={[
+            { label: t.nav.assistant, icon: MessagesSquare, shortcut: shortcutLabel("J"), pressed: assistantOpen, onSelect: () => ui.toggleAssistant() },
+            { label: t.nav.settings, icon: Settings, shortcut: shortcutLabel(","), pressed: route.name === "settings", onSelect: () => ui.navigate({ name: "settings", section: "assistant" }) },
+          ]}
+        />
+      </div>
       <main id={mainId} className={styles.main} tabIndex={-1} {...place}>
         <div className={styles.content}>
           <OldApps />
           <AppRoutes route={route} />
         </div>
       </main>
+      <div className={styles.toasts}>
+        <ToastRegion toasts={toasts} onDismiss={ui.dismissToast} />
+      </div>
       {assistantOpen && (
         <div className={styles.dock}>
           <AssistantPanel />
@@ -91,7 +107,6 @@ export function Shell() {
       )}
       {/* command palette, mounted once for the whole window */}
       <CommandPalette />
-      <ToastRegion toasts={toasts} onDismiss={ui.dismissToast} />
     </div>
   );
 }

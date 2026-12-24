@@ -15,6 +15,7 @@ export const nav = {
   recorderWaiting: "Waiting for the microphone",
   recorderStopped: "Stopped. What was recorded so far is being saved.",
   recorderOff: "Recorder off",
+  recorderPaused: "Recording paused",
   recorderIdle: "No lessons coming up",
   recorderProblem: "Recorder needs you",
   startFailed: "Recording didn't start. Check the recorder in Settings, then try again.",

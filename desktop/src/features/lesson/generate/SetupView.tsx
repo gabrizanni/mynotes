@@ -6,6 +6,7 @@ import { cx } from "../../../design/cx";
 import { useI18n } from "../../../i18n";
 import { useActions } from "../../../state";
 import { fileName, linkedFolders } from "../../courses/model";
+import { PublicationMode } from "../../courses/PublicationMode";
 import { revealPath } from "../platform";
 import type { GenerateOptions, SourceBlock, SourceRow } from "./model";
 import { lessonNumberOf } from "./model";
@@ -34,19 +35,20 @@ export interface SetupViewProps {
   options: GenerateOptions;
   setOptions: (options: GenerateOptions) => void;
   contextError: boolean;
-  review: boolean;
-  onReviewChange: (review: boolean) => void;
-  reviewDisabled: boolean;
   courseCode: string;
   course: Record<string, unknown> | null;
   notes: readonly SetupNote[];
   /** Lessons asked for that cannot be written yet, while the others can. */
   notReady: readonly SourceBlock[];
+  /** The transcript comes from the audio, in the same job: it is not missing. */
+  fromAudio?: boolean;
+  /** The student wants other notes: where to say how is open. */
+  rewrite?: boolean;
   onFix: (block: SourceBlock) => void;
   fixOf: (block: SourceBlock) => "transcribe" | "transcribing" | "add" | "choose";
 }
 
-export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode, course, notes, notReady, onFix, fixOf }: SetupViewProps) {
+export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, courseCode, course, notes, notReady, fromAudio = false, rewrite = false, onFix, fixOf }: SetupViewProps) {
   const { t } = useI18n();
   const g = t.lesson.generate;
   const o = t.lesson.outcome;
@@ -122,7 +124,7 @@ export function SetupView({ rows, planStatus, planError, onReloadPlan, options, 
               <div key={row.lectureId} className={styles.sourceBlock}>
                 {many && lesson && <p className={styles.sourceLesson}>{lesson}</p>}
                 <ul role="list" className={styles.sources}>
-                  <SourceItem ok={row.transcript} label={g.transcript} value={row.transcript ? null : g.missingTranscript} />
+                  <SourceItem ok={row.transcript} label={g.transcript} value={row.transcript ? null : fromAudio ? g.transcriptFromAudio : g.missingTranscript} optional={fromAudio} />
                   <SourceItem
                     ok={row.files !== null && row.files.length > 0}
                     label={g.files}
@@ -148,9 +150,9 @@ export function SetupView({ rows, planStatus, planError, onReloadPlan, options, 
         ]}
       />
 
-      <Toggle label={g.reviewFirst} description={g.reviewFirstHint} checked={review} disabled={reviewDisabled} onChange={onReviewChange} />
+      <PublicationMode code={courseCode} everyLesson />
 
-      <Disclosure label={g.more} summary={g.moreSummary}>
+      <Disclosure key={String(rewrite)} label={g.more} summary={g.moreSummary} defaultOpen={rewrite}>
         <TextArea label={g.instructions} hint={g.instructionsHint} optional rows={3} value={options.instructions} onChange={(event) => setOptions({ ...options, instructions: event.target.value })} />
         <Stepper
           label={g.imageLimit}

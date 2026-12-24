@@ -5,6 +5,7 @@ import pytest
 
 from mynotes.cli import main
 from mynotes.configuration import ConfigurationStore, course_template
+from mynotes.memory import config_view
 from mynotes.workspace import Workspace
 from serve_helpers import COURSE, Client, build_workspace, environment
 
@@ -146,3 +147,13 @@ def test_creating_folders_leaves_the_answer_readable(workspace, tmp_path, capsys
     printed = capsys.readouterr()
     assert json.loads(printed.out) == {"status": "SAVED", "code": "QNT9", "revision": revisions(workspace, capsys)["QNT9"]}
     assert folder.is_dir() and str(folder) in printed.err
+
+
+def test_a_linked_word_is_only_a_name_until_it_is_written(tmp_path):
+    word = tmp_path / "Università" / "STATS_COURSE_NOTES.docx"
+    linked = {**course_template(), "code": "STATS", "files": {"handout": str(word), "personal_notes": ""}}
+    saved = {"courses": [linked, {**course_template(), "code": "NONE"}]}
+    assert config_view(saved)["courseWordExists"] == {"STATS": False, "NONE": False}
+    word.parent.mkdir()
+    word.write_bytes(b"docx")
+    assert config_view(saved)["courseWordExists"] == {"STATS": True, "NONE": False}

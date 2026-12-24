@@ -9,14 +9,21 @@ export const assistant: Messages["assistant"] = {
   newConversation: "Nuova conversazione",
   context: (page: string) => `Contesto: ${page}`,
   suggestions: "Prova a chiedere",
-  prompts: [
-    "Prepara gli appunti della lezione 3",
-    "Rendi più concisi gli appunti di questo corso",
-    "D'ora in poi mostra ogni passaggio dei calcoli",
-    "Interrogami sulle lezioni 1–4",
-    "Imposta le registrazioni dal mio calendario",
-    "Annulla l'ultimo aggiornamento",
-  ],
+  /** By page: `study` only reads, `act` also changes something. */
+  prompts: {
+    lesson: {
+      study: ["Interrogami su questa lezione", "Spiegami questa lezione in cinque righe", "Cosa devo sapere delle lezioni di prima per capirla?"],
+      act: ["Rendi più concisi gli appunti di questa lezione", "Annulla l'ultimo aggiornamento"],
+    },
+    course: {
+      study: ["Interrogami su questo corso", "Fammi un ripasso delle ultime lezioni"],
+      act: ["Prepara gli appunti dell'ultima lezione", "D'ora in poi mostra ogni passaggio dei calcoli", "Annulla l'ultimo aggiornamento"],
+    },
+    other: {
+      study: ["Cosa mi resta da fare?", "Fammi un ripasso delle ultime lezioni"],
+      act: ["Prepara gli appunti dell'ultima lezione", "Imposta le registrazioni dal mio calendario"],
+    },
+  },
   composerLabel: "Messaggio",
   composerPlaceholder: "Chiedi qualcosa sui tuoi corsi…",
   send: "Invia",
@@ -28,6 +35,7 @@ export const assistant: Messages["assistant"] = {
   stopped: "Fermato. Quello che era già scritto resta.",
   restoring: "Apro l'ultima conversazione…",
   codeLabel: "Codice",
+  linkFailed: "La pagina non si è aperta nel browser.",
   tool: {
     show: "Mostra il comando",
     hide: "Nascondi il comando",
@@ -39,6 +47,9 @@ export const assistant: Messages["assistant"] = {
     check: (running: boolean) => (running ? "Controllo MyNotes" : "MyNotes controllato"),
     undo: (running: boolean, course: string) => `${running ? "Annullo" : "Annullato"} l'ultimo aggiornamento di ${course}`,
     calendar: (running: boolean) => (running ? "Sincronizzo i calendari" : "Calendari sincronizzati"),
+    materials: (running: boolean) => (running ? "Cerco nei materiali del corso" : "Ho cercato nei materiali del corso"),
+    search: (running: boolean) => (running ? "Cerco tra i file" : "Ho cercato tra i file"),
+    command: (running: boolean) => (running ? "Eseguo un comando" : "Ho eseguito un comando"),
     read: (running: boolean, file: string) => `${running ? "Leggo" : "Letto"} ${file}`,
   },
   duration: {
@@ -58,6 +69,8 @@ export const assistant: Messages["assistant"] = {
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
   answersOnly: (name: string) => `Qui ${name} può solo leggere e rispondere: non esegue comandi e non modifica nulla.`,
   unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
+  gotIt: "Ho capito",
+  whatItCanDo: "Cosa può fare",
   footer: (assistantName: string, company: string) => `I messaggi vanno ${to(assistantName)} (${company}).`,
   handoff: {
     personalContentConflict: (course: string, lessons: string) =>

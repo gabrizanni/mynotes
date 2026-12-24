@@ -27,6 +27,8 @@ export const SCENES: Scene[] = [
   { name: "today-error", path: "/", hash: "#/today", scenario: "error", time: "2026-11-26T07:51:00Z" },
   { name: "today-approval", path: "/", hash: "#/today", scenario: "approval", time: "2026-11-26T09:42:00Z" },
   { name: "today-generate", path: "/", hash: "#/today", scenario: "generate", time: "2026-11-26T09:42:00Z" },
+  { name: "today-paused", path: "/", hash: "#/today", scenario: "paused", time: "2026-11-26T09:42:00Z" },
+  { name: "today-to-transcribe", path: "/", hash: "#/today", scenario: "to-transcribe", time: "2026-11-26T09:42:00Z" },
   { name: "today-empty", path: "/", hash: "#/today", scenario: "empty", time: "2026-11-26T09:42:00Z" },
 ];
 
@@ -55,6 +57,45 @@ export const WORKSPACE_SCENES: Scene[] = [
       await page.getByRole("dialog").first().waitFor();
     },
   },
+  {
+    // The details as they come back from the pages of a new course, with it chosen.
+    name: "calendar-course",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Research methods seminar/ }).click();
+      await page.getByRole("button", { name: /^(Add course|Aggiungi corso)$/ }).click();
+      await page.getByRole("button", { name: /^(Continue|Continua)$/ }).click();
+      await page.getByRole("button", { name: /^(Use this style|Usa questo stile)$/ }).click();
+      await page.getByRole("button", { name: /^(Finish later|Finisci dopo)$/ }).click();
+      await page.getByRole("dialog").getByRole("combobox").waitFor();
+    },
+  },
+  {
+    name: "calendar-clash",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Diritto commerciale, .* 3, / }).click();
+      await page.getByRole("dialog").first().waitFor();
+    },
+  },
+  {
+    name: "calendar-narrow",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.setViewportSize({ width: 900, height: 800 });
+    },
+  },
+  { name: "calendar-paused", path: "/", hash: "#/calendar", scenario: "paused", time: "2026-11-26T09:42:00Z" },
+  { name: "calendar-empty", path: "/", hash: "#/calendar", scenario: "no-calendar", time: "2026-11-26T09:42:00Z" },
   { name: "calendar-month", path: "/", hash: "#/calendar?view=month", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
   { name: "library", path: "/", hash: "#/library", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
   {
@@ -65,6 +106,53 @@ export const WORKSPACE_SCENES: Scene[] = [
     time: "2026-11-26T09:42:00Z",
     act: async (page) => {
       await page.getByRole("button", { name: /Recording 19 Nov 14:02/ }).first().click();
+    },
+  },
+  {
+    name: "library-next",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /(Lesson|Lezione) 5/ }).first().click();
+    },
+  },
+  {
+    name: "library-process",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Microeconomics · (Lesson|Lezione) 3/ }).click();
+    },
+  },
+  {
+    name: "library-taken",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Recording 19 Nov/ }).click();
+      const form = page.getByRole("region", { name: /^(Choose a course|Scegli un corso)$/ });
+      await form.getByRole("combobox").selectOption("STAT");
+      await form.getByRole("textbox").fill("7");
+      await form.getByRole("button", { name: /^(Add to course|Aggiungi al corso)$/ }).click();
+      await form.getByRole("alert").waitFor();
+    },
+  },
+  { name: "library-unsorted", path: "/", hash: "#/library", scenario: "unsorted", time: "2026-11-26T09:42:00Z" },
+  {
+    name: "library-sort",
+    path: "/",
+    hash: "#/library",
+    scenario: "unsorted",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^(Sort into courses|Assegna ai corsi)$/ }).click();
+      await page.getByRole("checkbox", { checked: true }).first().waitFor();
     },
   },
   {
@@ -82,6 +170,7 @@ export const WORKSPACE_SCENES: Scene[] = [
     },
   },
   { name: "activity", path: "/", hash: "#/activity", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
+  { name: "activity-transcribing", path: "/", hash: "#/activity", scenario: "transcribing", time: "2026-11-26T09:42:00Z" },
   { name: "activity-paused", path: "/", hash: "#/activity", scenario: "paused", time: "2026-11-26T09:42:00Z" },
   ...SETTINGS_SECTIONS.map((section) => ({
     name: `settings-${section}`,
@@ -97,7 +186,7 @@ export const WORKSPACE_SCENES: Scene[] = [
     scenario: "default",
     time: "2026-11-26T09:42:00Z",
     act: async (page) => {
-      await page.keyboard.press("Control+k");
+      await page.keyboard.press("ControlOrMeta+k");
       await page.getByRole("dialog").waitFor();
       await page.keyboard.type("stat");
     },
@@ -115,6 +204,8 @@ export type SceneStep =
   | { press: string }
   /** Advance the fake clock (flow scenes only): timers, job stages and elapsed times move. */
   | { advance: number }
+  /** Another page of the app, while the job goes on. */
+  | { go: string }
   | { shot: string };
 
 export interface FlowScene {
@@ -129,18 +220,19 @@ export interface FlowScene {
 }
 
 const T0 = "2026-11-26T09:42:00Z";
-const details: SceneStep = { click: (t) => t.lesson.rail.seeDetails };
-const outcome = (name: string, scenario: string, lesson = "STAT-L06", extra: SceneStep[] = []): FlowScene => ({
+const outcome = (name: string, scenario: string, steps: SceneStep[] = [{ click: (t) => t.lesson.rail.seeDetails }]): FlowScene => ({
   name,
-  hash: `#/lessons/${lesson}`,
+  hash: "#/lessons/STAT-L06",
   scenario,
   time: T0,
-  steps: [details, ...extra, { shot: name }],
+  // The page as the student finds it, then the sheet.
+  steps: [{ shot: `${name}-page` }, ...steps, { shot: name }],
 });
 
 export const LESSON_SCENES: FlowScene[] = [
   { name: "courses", hash: "#/courses", scenario: "course", time: T0 },
   { name: "courses-lessons", hash: "#/courses/STAT/lessons", scenario: "course", time: T0 },
+  { name: "courses-lessons-missing", hash: "#/courses/STAT/lessons", scenario: "generate", time: T0, steps: [{ shot: "courses-lessons-missing" }, { click: (t) => t.courses.lessons.missing(1) }, { shot: "courses-lessons-missing-sheet" }] },
   {
     name: "courses-lessons-selected",
     hash: "#/courses/STAT/lessons",
@@ -161,7 +253,9 @@ export const LESSON_SCENES: FlowScene[] = [
   { name: "courses-style", hash: "#/courses/STAT/style", scenario: "course", time: T0 },
   { name: "courses-profile", hash: "#/courses/STAT/profile", scenario: "course", time: T0 },
   { name: "courses-files", hash: "#/courses/STAT/files", scenario: "course", time: T0 },
-  { name: "courses-files-preview", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.chooseFolder }, { shot: "courses-files-preview" }] },
+  { name: "courses-files-preview", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.materials }, { shot: "courses-files-preview" }] },
+  { name: "courses-files-recordings", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.recordings }, { shot: "courses-files-recordings" }] },
+  { name: "courses-files-word", hash: "#/courses/STAT/files", scenario: "course", time: T0, steps: [{ click: (t) => t.courses.files.changeLabel.handout_file }, { shot: "courses-files-word" }] },
 
   { name: "lesson", hash: "#/lessons/STAT-L07", scenario: "generate", time: T0 },
   { name: "lesson-transcribing", hash: "#/lessons/STAT-L07", scenario: "default", time: T0 },
@@ -196,16 +290,44 @@ export const LESSON_SCENES: FlowScene[] = [
       { shot: "lesson-stage-checking" },
       { advance: 218_000 },
       { shot: "lesson-stage-writing" },
-      { advance: 234_000 },
+      { click: (t) => t.lesson.generate.minimize, inDialog: true },
+      { advance: 5_000 },
+      { shot: "lesson-writing" },
+      { click: (t) => t.lesson.rail.showProgress },
+      { advance: 229_000 },
       { shot: "lesson-stage-formatting" },
       { advance: 66_000 },
       { shot: "lesson-stage-updating" },
       { advance: 22_000 },
       { shot: "lesson-outcome-completed" },
+      { press: "Escape" },
+      { advance: 10_000 },
+      { shot: "lesson-ready" },
     ],
   },
-  outcome("lesson-outcome-warnings", "notes-warnings", "STAT-L06", [{ click: (t) => t.lesson.outcome.viewList, inDialog: true }]),
-  outcome("lesson-outcome-transcript", "notes-transcript", "DIRCOM-L02"),
+  {
+    name: "lesson-process",
+    hash: "#/lessons/STAT-L07",
+    scenario: "to-transcribe",
+    time: T0,
+    live: true,
+    steps: [
+      { shot: "lesson-to-transcribe" },
+      { click: (t) => t.lesson.transcribeAndNotes },
+      { advance: 1_000 },
+      { shot: "lesson-process-sheet" },
+      { click: (t) => t.lesson.transcribeAndNotes, inDialog: true },
+      { advance: 60_000 },
+      { shot: "lesson-process-running" },
+      { click: (t) => t.lesson.generate.minimize, inDialog: true },
+      { advance: 8_000 },
+      { shot: "lesson-process-transcribing" },
+      { go: "#/today" },
+      { shot: "today-process-transcribing" },
+    ],
+  },
+  outcome("lesson-outcome-warnings", "notes-warnings", [{ click: (t) => t.lesson.rail.seePoints }]),
+  { name: "lesson-outcome-transcript", hash: "#/lessons/DIRCOM-L02", scenario: "notes-transcript", time: T0 },
   outcome("lesson-outcome-quota", "notes-quota"),
   outcome("lesson-outcome-auth", "notes-auth"),
   outcome("lesson-outcome-network", "notes-network"),
@@ -219,5 +341,18 @@ export const LESSON_SCENES: FlowScene[] = [
     scenario: "approval",
     time: T0,
     steps: [{ click: (t) => t.lesson.rail.reviewNotes }, { shot: "lesson-outcome-approval" }, { click: (t) => t.lesson.outcome.openPreview, inDialog: true }, { shot: "lesson-outcome-approve" }],
+  },
+  {
+    name: "lesson-declined",
+    hash: "#/lessons/STAT-L06",
+    scenario: "approval",
+    time: T0,
+    steps: [
+      { click: (t) => t.lesson.rail.reviewNotes },
+      { click: (t) => t.lesson.outcome.decline, inDialog: true },
+      { shot: "lesson-declined" },
+      { click: (t) => t.lesson.rail.writeAgain },
+      { shot: "lesson-declined-again" },
+    ],
   },
 ];

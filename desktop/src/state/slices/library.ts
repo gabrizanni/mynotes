@@ -1,5 +1,5 @@
 /** Lessons, recordings and transcripts (`library.list`, pushed by `library.changed`). */
-import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson, type MethodParams } from "../../rpc";
+import { refusalOf, RpcCode, RpcError, type AudioImportItem, type AudioInspection, type Library, type LibraryLesson, type MethodParams, type NameRead, type PendingAssignments } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
@@ -32,10 +32,12 @@ export interface AudioMove {
 export type RestoreOutcome = { readonly kind: "restored" } | { readonly kind: "taken"; readonly lesson: LibraryLesson };
 
 /**
- * `number`: the lesson's, null without one. `taken`: another lesson has the number asked for, and
- * `later`: the engine is still busy with the recording; neither put it in the course.
+ * `taken`: another lesson has the number asked for, and `later`: the engine is still busy with one of
+ * them; neither put them in the course.
  */
-export type AssignOutcome = { readonly kind: "assigned"; readonly number: number | null } | { readonly kind: "taken" | "later" };
+export type AssignOutcome = { readonly kind: "assigned" } | { readonly kind: "later" } | { readonly kind: "taken"; readonly number: number };
+
+export type AssignmentRow = MethodParams<"capture.assign">["assignments"]["assignments"][number];
 
 /**
  * `taken`: the lesson has another text, or its notes (`written`), and nothing was added; asking again
@@ -228,23 +230,51 @@ export function libraryActions(ctx: SliceContext<"library">) {
         }
       }),
     verifyFiles: () => attempt(async () => (await ctx.rpc.call("library.verify")).data),
-    /** `assigned` is what the library then shows, whatever the engine said. */
-    assignCourse: (recordingId: string, course: string, lesson?: number) =>
+    /** What these file names say, by the engine's rule: only a help, so nothing when it can't say. */
+    readNames: async (names: readonly string[]): Promise<ReadonlyMap<string, NameRead>> => {
+      try {
+        const { data } = names.length > 0 ? await ctx.rpc.call("library.readNames", { names: [...names] }) : { data: { names: [] } };
+        return new Map(data.names.map((read) => [read.name, read]));
+      } catch {
+        return new Map();
+      }
+    },
+    /** What the engine knows about the recordings and texts without a course: only a help, so nothing when it can't say. */
+    pendingAssignments: async (): Promise<PendingAssignments | null> => {
+      try {
+        return (await ctx.rpc.call("capture.pending")).data;
+      } catch {
+        return null;
+      }
+    },
+    /**
+     * Put recordings and texts in a course. `assigned` is what the library then shows, whatever the
+     * engine said. No transcription starts.
+     */
+    assign: (rows: readonly AssignmentRow[]) =>
       attempt(async (): Promise<AssignOutcome> => {
         let refused: Error | null = null;
-        try {
-          await ctx.rpc.call("library.associate", { recordingId, course, ...(lesson ? { lesson } : {}) });
-        } catch (error) {
-          if (refusalOf(error)?.status === "DEFERRED") return { kind: "later" };
-          refused = error instanceof Error ? error : new Error(String(error));
+        let busy = false;
+        for (const part of [rows.filter((row) => !row.transcriptID), rows.filter((row) => row.transcriptID)]) {
+          if (part.length === 0) continue;
+          try {
+            await ctx.rpc.call("capture.assign", { assignments: { assignments: part } });
+          } catch (error) {
+            busy = refusalOf(error)?.status === "DEFERRED";
+            refused = error instanceof Error ? error : new Error(String(error));
+            break;
+          }
         }
         await refresh();
         const { library } = ctx.get();
         const lessons = (library?.lessons ?? []).filter((candidate) => !candidate.hidden);
-        const row = lessons.find((candidate) => candidate.recording_ids.includes(recordingId));
-        const shown = row ? row.course : library?.recordings.find((candidate) => candidate.id === recordingId)?.course_code;
-        if (refused === null && shown === course) return { kind: "assigned", number: row?.number ?? null };
-        if (lesson && lessons.some((candidate) => candidate !== row && candidate.course === course && candidate.number === lesson)) return { kind: "taken" };
+        const lessonOf = (row: AssignmentRow) => lessons.find((lesson) => (row.transcriptID ? lesson.transcript_ids.includes(row.transcriptID) : lesson.recording_ids.includes(row.recordingID ?? "")));
+        const fileOf = (row: AssignmentRow) => (row.transcriptID ? library?.transcripts?.find((text) => text.id === row.transcriptID) : library?.recordings.find((recording) => recording.id === row.recordingID));
+        const left = rows.filter((row) => (lessonOf(row)?.course ?? fileOf(row)?.course_code) !== row.courseCode);
+        if (left.length === 0 && refused === null) return { kind: "assigned" };
+        if (busy) return { kind: "later" };
+        const taken = left.find((row) => row.lessonNumber && lessons.some((lesson) => lesson !== lessonOf(row) && lesson.course === row.courseCode && lesson.number === row.lessonNumber));
+        if (taken?.lessonNumber) return { kind: "taken", number: taken.lessonNumber };
         throw refused ?? new Error("the library does not show the recording in the course");
       }),
   };

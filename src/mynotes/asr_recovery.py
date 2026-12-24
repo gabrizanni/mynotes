@@ -15,6 +15,8 @@ POLICY_VERSION = 3
 PARSER_VERSION = 3
 # Completion policy changed; the bounded audio/decoder request did not.
 CLIP_POLICY_VERSION = 2
+# The words may be wrong, but each has its place in the audio: a passage to listen to again, not a text to stop.
+DOUBTS = {'REPETITIVE_TEXT', 'REPETITIVE_SEGMENTS', 'ENGINE_QUALITY_WARNING'}
 
 
 def _finite(value):
@@ -142,6 +144,16 @@ def repair(primary, *, audio, duration, engine, settings, directory, update):
     plan['audio_fraction'] = fraction
     if fraction > .30:
         reject('REPAIR_TOO_EXTENSIVE', f'Local verification would cover {fraction:.0%} of the audio (limit 30%); no complete secondary pass was started')
+    if engine is None and all(issue.get('code') in DOUBTS and issue.get('segment') for issue in issues):
+        # Setup installs one engine: without a second one the doubts are marked where they are, and the text is ready.
+        rows = deepcopy(primary.segments)
+        for issue in issues:
+            codes = rows[issue['segment']-1].setdefault('uncertainty_codes', [])
+            if issue['code'] not in codes:
+                codes.append(issue['code'])
+        plan['warnings'] = [{'code': 'PASSAGE_TO_CHECK', 'start': group['start'], 'end': group['end']} for group in groups]
+        atomic_json_write(report, plan)
+        return EngineResult(primary.engine, primary.model, primary.version, rows, primary.timestamp_mode, language=primary.language), plan
     if engine is None:
         reject('REPAIR_ENGINE_UNAVAILABLE', 'Configure the local FluidAudio engine to repair these passages; original audio and reports are preserved')
     replacements = []
@@ -260,6 +272,20 @@ def repair(primary, *, audio, duration, engine, settings, directory, update):
             row.setdefault('uncertainty_codes', []).append(issue.get('code', 'QUALITY_WARNING'))
     atomic_json_write(report, plan)
     return repaired, plan
+
+
+def doubts_summary(plan):
+    """What the student reads about the doubts of a text that is ready; None when there are none."""
+    from .asr import timestamp
+    warnings = (plan or {}).get('warnings', [])
+    if not warnings:
+        return None
+    if (plan or {}).get('attempted_clips'):
+        return 'Pronta per gli appunti. I passaggi dubbi sono stati confrontati con un secondo motore; alcune incertezze restano segnalate.'
+    places = [timestamp(warning['start']) for warning in warnings]
+    more = f' e altri {len(places)-3}' if len(places) > 4 else ''
+    shown = places[:3] if more else places
+    return f"Pronta per gli appunti. {'Un passaggio' if len(places) == 1 else 'Alcuni passaggi'} da riascoltare: {', '.join(shown)}{more}."
 
 
 def recovery_candidate(directory):

@@ -7,6 +7,7 @@ import dashboard from "../../../tests/fixtures/rpc/capture.dashboard.json";
 import config from "../../../tests/fixtures/rpc/config.get.json";
 import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { RpcCode, RpcError } from "../../rpc";
 import { StoreProvider } from "../../state";
 import { LibraryPage } from "./index";
 
@@ -51,47 +52,108 @@ describe("without courses", () => {
 
   it("asks for the first one, where the student needs it", async () => {
     const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
-    const { user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
+    const { app, user } = await open({ fixtures: { ...noCourses, "capture.dashboard": capture, "capture.dashboard@workspace": capture } });
     const form = screen.getByRole("region", { name: "Choose a course" });
     expect(within(form).queryByRole("combobox")).toBeNull();
     await user.click(within(form).getByRole("button", { name: "Add course" }));
-    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 
   it("invites to add one when there is nothing at all", async () => {
     const empty = { exitCode: 0, data: { lessons: [], recordings: [], transcripts: [], folder: "/srv" } };
     const capture = { exitCode: 0, data: { ...dashboard.data, courses: [], events: [] } };
-    const { user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
+    const { app, user } = await open({ fixtures: { ...noCourses, "library.list": empty, "library.list@workspace": empty, "capture.dashboard": capture, "capture.dashboard@workspace": capture } }, false);
     expect(screen.getByText(/^Add your first course/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Add course" }));
-    expect(screen.getByRole("dialog", { name: "Add course" })).toBeTruthy();
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 });
 
 describe("Add to course", () => {
-  it("says so once the recording is in the course", async () => {
+  const courseField = () => within(screen.getByRole("region", { name: "Choose a course" })).getByRole<HTMLSelectElement>("combobox", { name: "Course" });
+  const form = () => within(screen.getByRole("region", { name: "Choose a course" }));
+  const choose = (user: ReturnType<typeof userEvent.setup>, name = "Statistics") => user.selectOptions(courseField(), name);
+
+  it("never picks a course by itself when nothing says which", async () => {
+    const { user, sent } = await open();
+    expect(courseField().value).toBe("");
+    await user.click(add());
+    expect(screen.getByText("Choose a course.")).toBeTruthy();
+    expect(sent("capture.assign")).toEqual([]);
+  });
+
+  it("proposes the course and the lesson that the name of the file says", async () => {
+    const fixtures = libraryWith("workspace", ({ recording }) => (recording(IMPORTED).path = "/srv/Statistics 9.m4a"));
+    const { user, sent, toasts } = await open({ fixtures });
+    await waitFor(() => expect([courseField().value, numberField().value]).toEqual(["STAT", "9"]));
+    expect(sent("library.readNames")[0]).toEqual({ names: ["Statistics 9.m4a", expect.any(String)] });
+    await user.click(add());
+    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 9 }] } }]);
+  });
+
+  it("says so once the recording is in the course, and starts no transcription", async () => {
     const { user, sent, toasts, rowOf } = await open();
+    await choose(user);
     await user.type(numberField(), "9");
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
-    expect(sent("library.associate")).toEqual([{ recordingId: IMPORTED, course: "STAT", lesson: 9 }]);
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 9 }] } }]);
+    expect(sent("queue.enqueue")).toEqual([]);
     expect(rowOf(IMPORTED)).toMatchObject({ course: "STAT", number: 9 });
+  });
+
+  it("leaves it without a number when the student does", async () => {
+    const { user, sent, rowOf } = await open();
+    await choose(user);
+    await user.click(add());
+    await waitFor(() => expect(rowOf(IMPORTED)).toMatchObject({ course: "STAT", number: null }));
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: null }] } }]);
+  });
+
+  it("adds no course by itself: a new one has its own pages", async () => {
+    const { app, user, sent } = await open();
+    await user.click(within(screen.getByRole("region", { name: "Choose a course" })).getByRole("button", { name: "Add course" }));
+    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
+    expect([sent("course.add"), sent("capture.assign")]).toEqual([[], []]);
   });
 
   it.each([
     ["is still busy with the recording", { status: "DEFERRED", message: "Termina e salva la registrazione" }, "Not added yet: MyNotes is still recording or transcribing it. Wait for that to finish, then try again."],
-    // Today's engine, for imported audio: ASSIGNED, and the lesson stays without a course.
     ["says yes and changes nothing", { status: "ASSIGNED", recordingIDs: [IMPORTED] }, "It wasn't added to Statistics. The recording is safe in Library. Try again later."],
   ])("never says it when the engine %s", async (_name, data, message) => {
-    const { user, toasts, rowOf } = await open({ answers: { "library.associate": () => ({ exitCode: 0, data }) } });
+    const { user, toasts, rowOf } = await open({ answers: { "capture.assign": () => ({ exitCode: 0, data }) } });
+    await choose(user);
     await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual([message]));
+    // Beside the button, where it stays: a notice would leave by itself.
+    expect((await form().findByRole("alert")).textContent).toBe(message);
+    expect(toasts()).toEqual([]);
     expect(rowOf(IMPORTED)?.course).toBeNull();
+  });
+
+  it("takes the reason away at the next try", async () => {
+    let first = true;
+    const { user, toasts } = await open({
+      answers: {
+        "capture.assign": () => {
+          if (!first) return undefined;
+          first = false;
+          throw new RpcError("capture.assign", RpcCode.CliError, "");
+        },
+      },
+    });
+    await choose(user);
+    await user.click(add());
+    expect((await form().findByRole("alert")).textContent).toBe("It wasn't added to Statistics. The recording is safe in Library. Try again later.");
+    await user.click(add());
+    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("joins the lesson with that number when it has no audio yet", async () => {
     const { app, user, toasts, rowOf } = await open();
     const lesson5 = app.store.getState().library.library?.lessons?.find((row) => row.course === "STAT" && row.number === 5)?.id;
+    await choose(user);
     await user.type(numberField(), "5");
     await user.click(add());
     await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
@@ -100,32 +162,34 @@ describe("Add to course", () => {
 
   it("says what to do when another lesson has the number", async () => {
     const { user, toasts, rowOf } = await open();
+    await choose(user);
     await user.type(numberField(), "7");
     await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual(["Not added: Statistics already has a Lesson 7. Choose another number, or open that lesson and link this recording there."]));
+    expect((await form().findByRole("alert")).textContent).toBe("Not added: Statistics already has a Lesson 7. Choose another number, or open that lesson and link this recording there.");
+    expect(toasts()).toEqual([]);
     expect(rowOf(IMPORTED)?.course).toBeNull();
   });
 
-  it("says when the course was kept and the number left out", async () => {
-    const [name, after] = Object.entries(libraryWith("workspace", ({ lessons }) => lessons.forEach((row) => row.recording_ids.includes(IMPORTED) && (row.course = "STAT"))))[0] ?? [];
-    expect(name).toBe("library.list@workspace");
-    let kept = false;
-    const answers = {
-      "library.associate": () => {
-        kept = true;
-        return { exitCode: 0, data: { status: "ASSIGNED" } };
-      },
-      "library.list": () => (kept ? { exitCode: 0, ...(after as object) } : undefined),
-    };
-    const { user, toasts } = await open({ answers });
-    await user.type(numberField(), "7");
+  it("gives a course to a text that has no audio", async () => {
+    const fixtures = libraryWith("workspace", ({ lessons, recordings, transcripts }) => {
+      recordings.splice(recordings.findIndex((row) => row.id === IMPORTED), 1);
+      const row = lessons.find((lesson) => lesson.recording_ids.includes(IMPORTED));
+      const [text] = transcripts;
+      if (!row || !text) throw new Error("fixture changed");
+      transcripts.push({ ...text, id: "tloose", title: "Statistics 8", path: "/srv/Statistics 8.txt", course_code: null, lecture_id: null, recording_id: null });
+      Object.assign(row, { title: "Statistics 8", recording_ids: [], transcript_ids: ["tloose"] });
+    });
+    const { app, user, sent, toasts } = await open({ fixtures });
     await user.click(add());
-    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics without a number: Lesson 7 already exists there."]));
+    await waitFor(() => expect(toasts()).toEqual(["Added to Statistics."]));
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ transcriptID: "tloose", courseCode: "STAT", lessonNumber: 8 }] } }]);
+    expect(app.store.getState().library.library?.lessons?.find((lesson) => lesson.transcript_ids.includes("tloose"))).toMatchObject({ course: "STAT", number: 8 });
   });
 
   it("stays on the recording shown while newer ones arrive", async () => {
     const { app, user, sent, title } = await open();
     expect(title()).toBe("Recording 19 Nov 14:02");
+    await choose(user);
     await user.type(numberField(), "12");
     act(() => {
       const library = structuredClone(app.store.getState().library.library);
@@ -139,7 +203,102 @@ describe("Add to course", () => {
     expect(screen.getAllByText("Just finished")).toHaveLength(1); // In the list, not in the details.
     expect([title(), numberField().value]).toEqual(["Recording 19 Nov 14:02", "12"]);
     await user.click(add());
-    await waitFor(() => expect(sent("library.associate")).toEqual([{ recordingId: IMPORTED, course: "STAT", lesson: 12 }]));
+    await waitFor(() => expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: IMPORTED, courseCode: "STAT", lessonNumber: 12 }] } }]));
+  });
+});
+
+/** Four recordings of a phone, all in one folder, and one more of nobody knows what. */
+const mixed = () =>
+  libraryWith("workspace", ({ lessons, recordings, recording }) => {
+    const base = recording(IMPORTED);
+    const row = lessons.find((lesson) => lesson.recording_ids.includes(IMPORTED));
+    if (!row) throw new Error("fixture changed");
+    const add = (id: string, name: string, at: string) => {
+      recordings.push({ ...base, id, title: name, path: `/srv/${name}.m4a`, recorded_at: at, created_at: at });
+      lessons.push({ ...row, id: `lesson-${id}`, title: name, date: at, recording_ids: [id] });
+    };
+    add("rs8", "Statistics 8", "2026-11-30T08:02:00Z");
+    add("rs9", "Statistics extra", "2026-12-01T08:01:00Z");
+    add("rm5", "Microeconomics lecture 5", "2026-12-02T10:00:00Z");
+  });
+
+describe("Sort into courses", () => {
+  const dialog = () => within(screen.getByRole("dialog", { name: "Sort into courses" }));
+  const start = async (options: MockAppOptions = {}) => {
+    const opened = await open({ fixtures: mixed(), ...options }, false);
+    await opened.user.click(screen.getByRole("button", { name: "Sort into courses" }));
+    await dialog().findByRole("checkbox", { name: /Statistics 8/, checked: true });
+    return opened;
+  };
+  const tickedNames = () => dialog().getAllByRole("checkbox", { checked: true }).map((box) => box.closest("label")?.textContent);
+  const lessonNumber = (name: string) => dialog().getByRole<HTMLInputElement>("textbox", { name: `Lesson number of ${name}` });
+
+  it("is offered only when there is more than one to sort", async () => {
+    await open({}, false);
+    expect(screen.queryByRole("button", { name: "Sort into courses" })).toBeNull();
+  });
+
+  it("ticks what is evidently of the course, proposes the numbers and adds them together", async () => {
+    const { user, sent, rowOf } = await start();
+    expect(tickedNames()).toHaveLength(2);
+    expect([lessonNumber("Statistics 8").value, lessonNumber("Statistics extra").value]).toEqual(["8", "9"]);
+    expect(dialog().getByText(/looks like Microeconomics/)).toBeTruthy();
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    expect(await dialog().findByText("2 added to Statistics. 2 left.")).toBeTruthy();
+    expect(sent("capture.assign")).toEqual([{ assignments: { assignments: [{ recordingID: "rs8", courseCode: "STAT", lessonNumber: 8 }, { recordingID: "rs9", courseCode: "STAT", lessonNumber: 9 }] } }]);
+    expect(sent("queue.enqueue")).toEqual([]);
+    expect(rowOf("rs9")).toMatchObject({ course: "STAT", number: 9 });
+    // On to the next course, by itself.
+    expect(dialog().getByRole<HTMLSelectElement>("combobox", { name: "Course" }).value).toBe("MICRO");
+    expect(lessonNumber("Microeconomics lecture 5").value).toBe("5");
+  });
+
+  it("keeps the student's number, and moves the ones that follow it", async () => {
+    const { user } = await start();
+    await user.clear(lessonNumber("Statistics 8"));
+    await user.type(lessonNumber("Statistics 8"), "10");
+    expect(lessonNumber("Statistics extra").value).toBe("11");
+  });
+
+  it("does not send a number that another lesson has", async () => {
+    const { user, sent } = await start();
+    await user.clear(lessonNumber("Statistics 8"));
+    await user.type(lessonNumber("Statistics 8"), "7");
+    expect(dialog().getByText("Already exists.")).toBeTruthy();
+    await user.click(dialog().getByRole("button", { name: /^Add 2/ }));
+    expect(sent("capture.assign")).toEqual([]);
+  });
+
+  it("transcribes them only when asked, after saying how much audio it is", async () => {
+    const { user, sent } = await start();
+    expect(dialog().getByText(/^Off: no transcription starts/)).toBeTruthy();
+    await user.click(dialog().getByRole("switch", { name: "Transcribe now" }));
+    expect(dialog().getByText(/^2 recordings join the queue, 1 h 44 min of audio/)).toBeTruthy();
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    await dialog().findByText(/2 left\.$/);
+    expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["rs8", "rs9"] }]);
+  });
+
+  it("says in the engine's words why nothing was added, and keeps the choices", async () => {
+    const { user } = await start({ answers: { "capture.assign": () => ({ exitCode: 0, data: { status: "DEFERRED", message: "Termina e salva" } }) } });
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    expect((await dialog().findByRole("alert")).textContent).toMatch(/^Not added yet: MyNotes is still recording/);
+    expect(tickedNames()).toHaveLength(2);
+  });
+
+  it("says apart that they were added and that their transcription did not start", async () => {
+    const { user, toasts } = await start({
+      answers: {
+        "queue.enqueue": () => {
+          throw new RpcError("queue.enqueue", RpcCode.CliError, "");
+        },
+      },
+    });
+    await user.click(dialog().getByRole("switch", { name: "Transcribe now" }));
+    await user.click(dialog().getByRole("button", { name: "Add 2 to Statistics" }));
+    expect((await dialog().findByRole("alert")).textContent).toBe("Couldn't start the transcription. Try again.");
+    expect(dialog().getByText("2 added to Statistics. 2 left.")).toBeTruthy();
+    expect(toasts()).toEqual([]);
   });
 });
 
@@ -194,4 +353,13 @@ describe("what a row says and what its details say", () => {
     await user.click(details().getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Statistics.docx")]));
   });
+});
+
+it("says that a linked folder is on a disk that is not there", async () => {
+  const { app } = await open();
+  const library = app.store.getState().library.library!;
+  act(() => app.actions.library.apply({ ...library, unavailable: [{ folder: "/Volumes/Registratore/Audio", message: "Il disco «Registratore» non è collegato." }] }));
+  expect(screen.getByText(/Couldn't open “\/Volumes\/Registratore\/Audio”/)).toBeTruthy();
+  act(() => app.actions.library.apply({ ...library, unavailable: [] }));
+  expect(screen.queryByText(/Couldn't open/)).toBeNull();
 });

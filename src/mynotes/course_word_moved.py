@@ -6,20 +6,46 @@ that can be the right one is opened.
 from __future__ import annotations
 
 from pathlib import Path
+import re
+from zipfile import BadZipFile
+
+from docx import Document
+from docx.oxml.ns import qn
+from lxml.etree import LxmlError
 
 from . import publication as pub
+from .configuration import ConfigurationError
 from .course_restore import _copies, _rows, can_restore
-from .note_files import handout_path, missing_place, opens_as_word
+from .note_files import handout_path, missing_place
+from .published_lessons import lessons_in
 from .utils import atomic_json_write, file_sha256, read_state
+
+
+def _courses_in(path, *, chosen=False):
+    """The codes of the courses with lessons in this Word."""
+    try:
+        root = Document(path).element
+        body = root.find(qn('w:body'))
+        if root.tag != qn('w:document') or body is None:
+            raise ValueError('Missing Word document body')
+    except (OSError, ValueError, KeyError, BadZipFile, LxmlError, RuntimeError) as error:
+        if chosen:
+            raise ConfigurationError(
+                f'«{path.name}» non si apre come Word: forse è protetto da una password o non è completo. Scegline un altro.'
+            ) from error
+        return set()
+    courses = set()
+    for node in body:
+        text = pub._plain(node)
+        courses.update(re.findall(r'MYNOTES START ([A-Z0-9]+)-L\d', text))
+        if (legacy := pub._LEGACY_LESSON_MARK.fullmatch(text)) and legacy[2] == 'START':
+            courses.add(legacy[3])
+    return courses
 
 
 def _belongs_to(path, code):
     """True for a Word that holds lessons of this course."""
-    from docx import Document
-    try:
-        return opens_as_word(path) and any(f'MYNOTES START {code}-L' in ''.join(node.itertext()) for node in Document(path)._body._element)
-    except (OSError, ValueError, KeyError):
-        return False
+    return code in _courses_in(path)
 
 
 def _here(workspace, code, words, old):
@@ -50,6 +76,14 @@ def owner(workspace, courses, code, root, words):
     return None
 
 
+def word_of_another(workspace, courses, code, chosen):
+    """The other course whose lessons go in this file. Two courses in one Word could not be undone one at a time."""
+    # Lessons of a course that is not in MyNotes are no obstacle: the same course can have had another code.
+    inside = _courses_in(chosen, chosen=True) if chosen.is_file() else ()  # One that is not there yet can already be of another course.
+    return next((other['name'] for other in courses if other['code'] != code and (
+        other['code'] in inside or handout_path(other, workspace).resolve() == chosen)), None)
+
+
 def look(workspace, course, root, words, chosen=None):
     """(the Word to use, several to choose from, what to tell the student) for the folder just chosen. Changes nothing."""
     code, old = course['code'], handout_path(course, workspace).resolve()
@@ -68,6 +102,9 @@ def look(workspace, course, root, words, chosen=None):
         if word == old:
             return word, [], {**answer, 'status': 'IN_USE', 'edited_since': _edited(word, rows), 'message': f'Il Word del corso resta quello in uso: {word}.'}
         edited = _edited(word, rows)
+        if not _belongs_to(word, code):
+            return word, [], {**answer, 'path': str(word), 'status': 'CONTINUES', 'previous': str(old) if rows else None, 'message':
+                              f'Le nuove lezioni si aggiungono in fondo a «{word.name}». Quello che c’è già resta com’è, e prima di ogni aggiornamento ne salvo una copia.'}
         return word, [], {**answer, 'path': str(word), 'status': 'RELINKED', 'previous': str(old), 'edited_since': edited, 'message':
                           f'Il Word del corso è in questa posizione: {word}. MyNotes usa questo.' + (' Le modifiche che ci hai fatto restano.' if edited else '')}
     if not rows or chosen and old.is_file():
@@ -83,19 +120,28 @@ def look(workspace, course, root, words, chosen=None):
 
 
 def _edited(word, rows):
-    return file_sha256(word) != rows[0][2] if rows else None
+    """Since the last update of this Word: the last one of the course can be in another. Of a Word that was moved, the course's."""
+    return file_sha256(word) != next((row for row in rows if row[1] == str(word)), rows[0])[2] if rows else None
 
 
 def follow(workspace, code, word):
-    """Make the records of the lessons and of the updates point to the file the course has now, so that undo works there."""
-    from .course_restore import _settle
-    places = {Path(path) for _, path, _ in _rows(workspace, code)} - {word}
-    if not places or not word.is_file() or not _belongs_to(word, code):
+    """Make the records of the lessons and of the updates point to the file the course has now, so that undo works there.
+
+    Only for the lessons that are inside it: when the course went on in another Word, the earlier ones stay in theirs.
+    """
+    import sqlite3
+    if not word.is_file() or not _belongs_to(word, code):
         return
-    lectures = [row[0] for row in _rows(workspace, code)]
-    with pub._restore_locks(workspace, word, lectures):
-        _settle(workspace, code, word, None)
+    inside = lessons_in(word)
+    away = [(lecture, path) for lecture, path, _ in _rows(workspace, code) if lecture in inside and Path(path) != word]
+    if not away:
+        return
+    places = {Path(path) for _, path in away}
+    with pub._restore_locks(workspace, word, [lecture for lecture, _ in away]):
+        with sqlite3.connect(workspace.database_path) as connection:
+            connection.executemany('UPDATE lesson_runs SET output_path=? WHERE lecture_id=?', [(str(word), lecture) for lecture, _ in away])
         for path in (workspace.state_dir / 'publication-transactions').glob('*.json'):
             record = read_state(path)
-            if record and Path(record.get('target', '')) in places:
+            if record and Path(record.get('target', '')) in places and (
+                    not Path(record['target']).is_file() or inside & {record['lecture_id'], *record.get('lecture_ids', [])}):
                 atomic_json_write(path, {**record, 'target': str(word), 'moved_from': record['target']})

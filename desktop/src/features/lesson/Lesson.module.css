@@ -345,22 +345,6 @@
   color: var(--color-text-primary);
 }
 
-.stateTimer {
-  display: grid;
-  justify-items: end;
-}
-
-.timerValue {
-  font: var(--text-title);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-
-.timerLabel {
-  font: var(--text-caption);
-  color: var(--color-text-muted);
-}
-
 .chooseCard {
   display: grid;
   gap: var(--space-4);
@@ -388,13 +372,6 @@
 
 .railCard {
   display: grid;
-  gap: var(--space-3);
-}
-
-.railHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
 }
 
@@ -488,14 +465,23 @@
 }
 
 /* Narrow windows: the rail moves under the main column. */
-@media (max-width: 1080px) {
+@container page (max-width: 848px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .rail {
     position: static;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  }
+
+  /* Its button is what the page is for: not under an hour of transcript. */
+  .rail[data-first] {
+    display: contents;
+  }
+
+  .rail[data-first] > :first-child {
+    order: -1;
   }
 }
 

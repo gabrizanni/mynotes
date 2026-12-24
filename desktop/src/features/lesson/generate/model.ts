@@ -19,7 +19,11 @@ const optionalText = z.string().nullish().catch(null);
 const CODE = /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+$/;
 
 export const NOTES_STAGES = ["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"] as const;
-export type NotesStage = (typeof NOTES_STAGES)[number];
+/** A lesson taken from its audio: the same, after the transcription. */
+export const LESSON_STAGES = ["CHECKING", "TRANSCRIBING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"] as const;
+export type NotesStage = (typeof LESSON_STAGES)[number];
+/** The steps this job goes through: one that was given a text has nothing to transcribe. */
+export const stagesOf = (job: Pick<Job, "kind" | "request"> | null): readonly NotesStage[] => (job?.kind === "lesson" && !job.request?.transcript ? LESSON_STAGES : NOTES_STAGES);
 /** The stepper's last row; it has no timing of its own. */
 export const DONE_STAGE = "DONE";
 
@@ -75,7 +79,7 @@ export type StopKind =
   | "needsReview";
 
 /** `resume` finishes the same writing. `rewrite` is a new one: it is paid again, so it always asks first. */
-export type OutcomeAction = "openWord" | "viewWarnings" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
+export type OutcomeAction = "openWord" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "decline" | "askAssistant" | "copyDetails";
 
 export interface Outcome {
   kind: OutcomeKind;
@@ -132,9 +136,9 @@ type OutcomeSpec = Pick<Outcome, "kind" | "tone" | "fix"> & { others?: readonly 
 /** The runs that ended with an answer, by its status. */
 const ANSWERS: Record<string, OutcomeSpec> = {
   COMPLETED: { kind: "completed", tone: "success", fix: "openWord", others: ["undo"] },
-  COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "viewWarnings", others: ["openWord", "undo"] },
+  COMPLETED_WITH_WARNINGS: { kind: "warnings", tone: "warning", fix: "openWord", others: ["undo"] },
   NEEDS_TRANSCRIPT: { kind: "needsTranscript", tone: "warning", fix: "transcribe" },
-  AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview" },
+  AWAITING_APPROVAL: { kind: "awaitingApproval", tone: "warning", fix: "openPreview", others: ["decline"] },
   // Some lessons met the student's own edits, which stay: their new notes are in a Word of their own (`lessonWords`).
   PARTIALLY_PUBLISHED: { kind: "partial", tone: "warning", fix: "askAssistant", others: ["openWord"] },
   PERSONAL_CONTENT_CONFLICT: { kind: "conflict", tone: "warning", fix: "askAssistant" },
@@ -220,7 +224,7 @@ function stopped(stop: NotesStop, toApprove = false): Outcome {
     tone,
     fix: first ?? next,
     others: [
-      ...(toApprove ? (["openPreview"] as const) : []),
+      ...(toApprove ? (["openPreview", "decline"] as const) : []),
       ...(first && next ? [next] : []),
       // Kept as it is, the lesson that came out short lets the others go on.
       ...(kind === "partOnly" && place && (stop.lectures ?? []).length > 1 ? (["resume"] as const) : []),
@@ -321,6 +325,24 @@ export function writtenBy(job: Pick<Job, "result" | "lectureIds" | "stop">): str
   return attempted(job).filter((id) => !skipped.includes(id));
 }
 
+/** The lessons of a run that still wait for a yes: the student may have said no to some, or asked for them again since. */
+export function waitingIn(job: Job, library: Library | null, jobs: readonly Job[]): string[] {
+  const declined = declinedIn(library);
+  return writtenBy(job).filter((id) => !declined.has(id) && latestNotesJob(jobs, id)?.jobId === job.jobId);
+}
+
+/** The outcome of a run after a no to some of its lessons: only the others are left to approve, and to say no to. */
+export function stillWaiting(outcome: Outcome, waiting: readonly string[]): Outcome {
+  const { place } = outcome;
+  const others = waiting.length > 0 ? outcome.others : outcome.others.filter((action) => action !== "decline" && !(place && action === "openPreview"));
+  return { ...outcome, others, ...(place?.toApprove ? { place: { ...place, written: numbersOf(waiting), toApprove: waiting.length > 0 } } : {}) };
+}
+
+/** The lessons whose notes the student did not want in the Word. */
+export function declinedIn(library: Library | null): ReadonlySet<string> {
+  return new Set((library?.lessons ?? []).filter((lesson) => lesson.notes_declined && !lesson.hidden).flatMap((lesson) => lectureIdOfLesson(lesson) ?? []));
+}
+
 /** The lessons a run left as they were, because the Word has them already. */
 export function leftOut(job: Pick<Job, "result">): string[] {
   const scope = scopeOf(job);
@@ -403,6 +425,8 @@ export function outcomeOf(job: Job): Outcome | null {
   if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" ? { stays: whyItStays(runAnswer(job)) } : {}) };
   const earlier = EARLIER[status];
   if (earlier && job.batchId) return { ...stopped({ code: earlier, next: "resume", message: null }), ...cancelled };
+  // Stopped while the audio was heard: nothing was asked of the agent, and no saved work is there to go on with.
+  if (job.kind === "lesson" && !job.batchId && !job.result && job.state !== "succeeded" && job.state !== "failed") return { kind: "needsTranscript", status: "NEEDS_TRANSCRIPT", tone: "warning", fix: "transcribe", others: [], cost: null, message: job.refusal?.message ?? null };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   const message = job.refusal?.message ?? sentence(job.result?.message);
   const refused = job.refusal ? { refused: job.refusal.code } : {};
@@ -458,9 +482,9 @@ export function wasSetBack(job: Job, lesson: LibraryLesson, now: Date): boolean 
 
 const courseOf = (job: Job): string | null => job.courseCode ?? job.lectureIds?.[0]?.replace(/-L\d+$/, "") ?? null;
 
-/** What the student chose for a run: `notes.run` takes it again as it was. */
+/** What the student chose for a run, `lesson.process` too: `notes.run` takes it again as it was. */
 function choicesOf(job: Job): Partial<MethodParams<"notes.run">> {
-  const asked = runChoicesSchema.safeParse(job.kind === "notes" ? job.request : {});
+  const asked = runChoicesSchema.safeParse(isNotesJob(job) ? job.request : {});
   return asked.success ? asked.data : {};
 }
 
@@ -526,7 +550,8 @@ export function flowView(job: Job | null | undefined, library: Library | null = 
   if (!job) return { view: "setup" };
   const mine = lessonsOf(job);
   const listed = (library?.lessons ?? []).filter((lesson) => !lesson.hidden);
-  const lessons = listed.filter((lesson) => mine.includes(lectureIdOfLesson(lesson) ?? ""));
+  // One that the student said no to is out of the Word because of that, not of an undo.
+  const lessons = listed.filter((lesson) => !lesson.notes_declined && mine.includes(lectureIdOfLesson(lesson) ?? ""));
   const told = outcomeOf(job);
   const every = (test: (lesson: LibraryLesson) => boolean) => lessons.length > 0 && lessons.every(test);
   // The Word was put back after the run missed it, with the notes in it: there is nothing to go on with.
@@ -555,26 +580,24 @@ export interface StageTimeline {
   totalSeconds: number;
 }
 
-function isNotesStage(stage: string | null | undefined): stage is NotesStage {
-  return NOTES_STAGES.some((candidate) => candidate === stage);
-}
-
 /**
  * StageStepper input. Timings come from the job's progress notifications; a stage the app did
  * not see start (the app opened mid-job) shows as done without a time rather than an invented one.
  */
 export function stageTimeline(job: Job, history: readonly StageTiming[], now: Date): StageTimeline {
+  const stages = stagesOf(job);
+  const isStage = (stage: string | null | undefined): stage is NotesStage => stages.some((candidate) => candidate === stage);
   const timings: StageTimeline["timings"] = {};
   for (const timing of history) {
-    if (isNotesStage(timing.stage)) timings[timing.stage] = { startedAt: timing.startedAt, finishedAt: timing.finishedAt };
+    if (isStage(timing.stage)) timings[timing.stage] = { startedAt: timing.startedAt, finishedAt: timing.finishedAt };
   }
   const end = job.finishedAt ? Date.parse(job.finishedAt) : now.getTime();
   const totalSeconds = Math.max(0, (end - Date.parse(job.startedAt)) / 1000);
   if (job.state === "succeeded" && (job.result?.status === "COMPLETED" || job.result?.status === "COMPLETED_WITH_WARNINGS" || !job.result)) {
     return { current: "done", timings, totalSeconds };
   }
-  const current = isNotesStage(job.stage) ? job.stage : (history.filter((timing) => isNotesStage(timing.stage)).at(-1)?.stage ?? NOTES_STAGES[0]);
-  if (!timings[current] && isNotesStage(current) && job.stageStartedAt) {
+  const current = isStage(job.stage) ? job.stage : (history.filter((timing) => isStage(timing.stage)).at(-1)?.stage ?? stages[0] ?? "CHECKING");
+  if (!timings[current] && isStage(current) && job.stageStartedAt) {
     timings[current] = { startedAt: job.stageStartedAt, finishedAt: null };
   }
   return { current, timings, totalSeconds };
@@ -872,6 +895,12 @@ export function normalizeLessonList(text: string): string | null {
 export function replaceTextParams(job: Job): MethodParams<"lesson.process"> | null {
   const asked = z.object({ lectureId: z.string(), audio: z.string().optional(), transcript: z.string().optional() }).safeParse(job.request);
   return asked.success ? { ...asked.data, regenerate: true } : null;
+}
+
+/** The same choices for a lesson taken from its audio. */
+export function processParams(lectureId: string, options: GenerateOptions): MethodParams<"lesson.process"> {
+  const { course: _course, lessons: _lessons, ...choices } = runParams("", [], options);
+  return { lectureId, ...choices };
 }
 
 export function runParams(course: string, lessonNumbers: readonly number[], options: GenerateOptions) {

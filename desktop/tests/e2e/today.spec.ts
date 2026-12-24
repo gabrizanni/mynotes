@@ -20,3 +20,14 @@ test("keyboard shortcuts move between sections and open the assistant", async ({
   await page.keyboard.press("ControlOrMeta+j");
   await expect(page.getByRole("complementary", { name: "AI assistant" })).toBeVisible();
 });
+
+test("Today's way to one lesson opens its panel in the calendar, in view", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-11-26T09:42:00Z"));
+  await page.goto("/?lang=en&scenario=workspace&simulate=0#/calendar?event=uni-timetable%3AMICRO-L05");
+  const panel = page.getByRole("dialog", { name: /Microeconomics/ });
+  await expect(panel).toBeVisible();
+  await expect(panel).toBeInViewport();
+  // Closed, it stays closed.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});

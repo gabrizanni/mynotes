@@ -207,7 +207,7 @@ def _picked(ws, source):
     if path.is_symlink(): raise ValueError('Scegli un file audio locale, non un collegamento')
     if path.is_dir(): raise ValueError('Scegli un file audio, non una cartella')
     if not path.is_file():
-        raise ValueError(f'File audio non trovato: {source}. ' + (
+        raise ValueError(f'File audio non trovato: {path.name}. ' + (
             'Controlla che non sia stato spostato o eliminato.' if path.is_absolute() else 'Indica il percorso completo del file.'))
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
         raise ValueError(f'Formato audio non supportato: «{path.name}». Convertilo in M4A, MP3 o WAV, poi aggiungi quello.')
@@ -222,7 +222,7 @@ def settled(ws, sources):
     try:
         return settle(paths, ws.configuration_store().load()['ingestion']['stable_seconds'])
     except FileNotFoundError as error:
-        raise ValueError(f'File audio non trovato: {error.filename}. Controlla che non sia stato spostato o eliminato.') from error
+        raise ValueError(f'File audio non trovato: {Path(error.filename).name}. Controlla che non sia stato spostato o eliminato.') from error
 
 
 def _cut_short(container, stream, av):
