@@ -121,6 +121,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("notes.restore", Lane::Slow),
     ("notes.run", Lane::Job),
     ("notes.undo", Lane::Slow),
+    ("notes.decline", Lane::Slow),
     ("preferences.get", Lane::Fast),
     ("preferences.saveModels", Lane::Slow),
     ("profile.save", Lane::Slow),

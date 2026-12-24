@@ -40,6 +40,7 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   LESSON_REMOVED: (_name, lesson) => `${numbered(lesson)} was removed from the course. Restore it from the removed lessons to write its notes. The Word wasn't touched.`,
   WORD_CHANGED: "The course Word isn't the one of the last update, so nothing was changed: going back would remove your edits too. If it's open, close it.",
   PREVIEW_OUTDATED: "The course Word or the notes changed in the meantime. Resume to build the pages again: your notes are saved and it costs nothing. The Word is as it was.",
+  NOT_WAITING: "The notes of this lesson aren't waiting for an answer any more: they may be in the Word already, or being written again. Nothing was changed.",
   NOTHING_TO_UNDO: "There is no update to undo in this course's Word.",
   BACKUP_GONE: "That saved copy isn't there any more, or it's damaged. The Word is as it was.",
 

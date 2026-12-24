@@ -293,6 +293,8 @@ METHODS: tuple[Method, ...] = (
     Method("notes.restore", "slow", ("restore",), (P("backupId", required=True), P("copy", "--copy", "bool")), summary="Restore one backup; with `copy`, only a separate file to read."),
     Method("notes.publish", "job", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")),
            summary="Publish a validated Word candidate into the course handout (renders with LibreOffice)."),
+    Method("notes.decline", "slow", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")), fixed=("--decline",),
+           summary="The student's no to one lesson that waits for approval: nothing is deleted, and the Word stays as it is."),
     Method("lesson.process", "job", ("lesson", "process"), (P("lectureId", required=True), P("audio", "--audio"),
            P("transcript", "--transcript"), P("resume", "--resume"), P("regenerate", "--regenerate", "bool"), PROVIDER,
            P("quality", "--quality"), P("instructions", "--instructions"), IMAGES, FOCUS, CONTEXT),

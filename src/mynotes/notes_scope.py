@@ -15,7 +15,8 @@ from .file_lock import held
 from .note_files import opens_as_word
 from .notes_outcome import WHOLE, answer_saved, stop
 from .published_lessons import published_lessons, recorded_lessons
-from .utils import file_sha256, file_stamp, read_state, set_aside
+from .refusals import Refusal
+from .utils import atomic_json_write, file_sha256, file_stamp, read_state, set_aside
 from .whole_lesson import CODE, said
 from .workflow import WorkflowError
 
@@ -326,8 +327,42 @@ def approved(workspace, lectures, publication):
     for name in {writer(workspace, lecture) for lecture in lectures} - {None}:
         path = workspace.runs_dir / '_batches' / name / 'notes-run.json'
         state = job_state(path)
-        if state.get('status') == 'AWAITING_APPROVAL' and all(finished(workspace, lecture) for lecture in state.get('lectures', [])):
+        if state.get('status') in {'AWAITING_APPROVAL', 'DECLINED'} and all(finished(workspace, lecture) for lecture in state.get('lectures', [])):
             batch._save(path, {**state, 'status': 'COMPLETED_WITH_WARNINGS' if state.get('warnings') else 'COMPLETED', 'publication': publication})
+
+
+def decline(workspace, lecture, validation_path):
+    """The student read these notes and said no. The Word is not touched and nothing is deleted: the answer is paid for,
+    and publishing the same pages, or asking for the lesson again, is a change of mind.
+
+    One Word can wait with several lessons: it remembers which are left out, and the others go on waiting.
+    """
+    path = workspace.runs_dir / '_batches' / str(writer(workspace, lecture)) / 'notes-run.json'
+    state, validation = job_state(path), json.loads(validation_path.read_text())
+    if state.get('status') not in {'AWAITING_APPROVAL', 'DECLINED'} or lecture not in validation['requested_lectures']:
+        raise Refusal('NOT_WAITING', 'Gli appunti di questa lezione non aspettano più una risposta: forse sono già nel Word, o li stai riscrivendo. Non ho cambiato nulla.')
+    atomic_json_write(validation_path, {**validation, 'declined': sorted({*validation.get('declined', []), lecture})})
+    batch._save(path, {**state, 'status': 'DECLINED'})
+    return {'status': 'DECLINED', 'lecture_id': lecture, 'published_to_word': False}
+
+
+def declined(workspace, lecture):
+    """True when the student said no to the notes this lesson has now. The list of lessons asks for every one of them."""
+    name = lecture and _saved(workspace.runs_dir / lecture / 'lecture_notes.candidate.json', 'batch_id')
+    return bool(name) and _saved(workspace.runs_dir / '_batches' / name / 'notes-run.json', 'status') == 'DECLINED'
+
+
+def _saved(path, key):
+    try:
+        return _field(path, file_stamp(path.stat()), key)
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+@lru_cache(4096)
+def _field(path, _stamp, key):
+    saved = json.loads(path.read_text())
+    return saved.get('payload', saved).get(key)
 
 
 def finished(workspace, lecture):

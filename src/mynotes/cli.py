@@ -484,6 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("lecture_id", help="COURSE-LNN")
     publish.add_argument("--workspace", help="private workspace path")
     publish.add_argument("--candidate", help="specific validated candidate DOCX")
+    publish.add_argument("--decline", action="store_true", help="the student does not want these notes in the Word: they stay saved, and the lesson no longer waits")
     publish.add_argument("--accept-current-word", action="store_true", help="accept an explicitly reviewed external Word change")
     update = subparsers.add_parser("update", help="build validated notes and update the stable handout, with a safety backup")
     update.add_argument("lecture_id", nargs="+", help="one or more COURSE-LNN from the same course")
@@ -1298,7 +1299,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if arguments.command == "publish":
             from .publication import publish_word_candidate
             candidate = Path(arguments.candidate).expanduser() if arguments.candidate else None
-            print(json.dumps(publish_word_candidate(_workspace(arguments), arguments.lecture_id, candidate, accept_current_word=arguments.accept_current_word), ensure_ascii=False, sort_keys=True))
+            print(json.dumps(publish_word_candidate(_workspace(arguments), arguments.lecture_id, candidate, accept_current_word=arguments.accept_current_word, decline=arguments.decline), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "update":
             from .publication import update_course_notes

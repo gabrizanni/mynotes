@@ -312,7 +312,8 @@ def _for_approval(workspace, record):
     """One Word to approve, with every lesson of the request that waits for it: each was prepared without the others."""
     from .course_update import update_course
     lectures = [lecture for lecture, row in record['done'].items() if row['status'] == 'AWAITING_APPROVAL'
-                and notes_scope.writer(workspace, lecture) == row['batch_id'] and not _load_candidate(workspace, lecture)[0].get('published_to_word')]
+                and notes_scope.writer(workspace, lecture) == row['batch_id'] and not notes_scope.declined(workspace, lecture)
+                and not _load_candidate(workspace, lecture)[0].get('published_to_word')]
     if len(lectures) > 1:
         return notes_run._local_word(lambda: update_course(workspace, sorted(lectures, key=_number), timeout_seconds=900), lambda *_: None)
     return next((record['done'][lecture]['publication'] for lecture in lectures), None)

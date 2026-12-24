@@ -1972,7 +1972,7 @@ def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: st
     atomic_json_write(directory / f"{backup_id}.json", metadata); return metadata
 
 
-def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path: Path | None = None, *, accept_current_word: bool = False) -> dict[str, Any]:
+def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path: Path | None = None, *, accept_current_word: bool = False, decline: bool = False) -> dict[str, Any]:
     lecture_id = lecture_id.upper(); code = lecture_id.split("-L", 1)[0]
     from .workflow import WorkflowState
     state_bootstrap = WorkflowState(workspace.database_path); state_bootstrap.close()
@@ -1997,11 +1997,25 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
         from .workflow import parse_lecture_id
         if parse_lecture_id(lecture_id)[0] != parse_lecture_id(validation['lecture_ids'][0])[0]:
             raise PublicationError('Validated Word candidate belongs to a different course')
-        from .course_update import publish_course_revision
-        from .notes_scope import approved
+        from . import notes_scope
+        from .course_update import OUTDATED, build_course_revision, publish_course_revision
+        if decline:
+            return notes_scope.decline(workspace, lecture_id, validation_path)
+        # Without the lessons the student said no to; if there are no others, it is a change of mind.
+        wanted = [lecture for lecture in validation['requested_lectures'] if lecture not in validation.get('declined', [])]
+        if wanted and wanted != validation['requested_lectures']:
+            built = build_course_revision(workspace, wanted)
+            if built['status'] == 'PERSONAL_CONTENT_CONFLICT':
+                return built
+            read = validation['source_candidate_hashes']
+            if built['baseline_hash'] != validation['baseline_hash'] or built['source_candidate_hashes'] != {lecture: read[lecture] for lecture in wanted}:
+                raise PublicationError(OUTDATED)  # Only pages that were read go in.
+            candidate_path = Path(built['candidate'])
         done = publish_course_revision(workspace, candidate_path)
-        approved(workspace, validation['lecture_ids'], done)
+        notes_scope.approved(workspace, done['lectures'], done)
         return done
+    if decline:
+        raise PublicationError('Only the notes that wait for approval can be declined')
     if validation.get("lecture_id") != lecture_id:
         raise PublicationError("Validated Word candidate belongs to a different lecture")
     if not isinstance(validation.get("target"), str) or Path(validation["target"]).resolve() != target.resolve():
