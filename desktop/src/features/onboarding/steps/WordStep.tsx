@@ -5,6 +5,7 @@ import { Banner, ChoiceList, Icon } from "../../../components";
 import { useI18n } from "../../../i18n";
 import { useActions, useRpc } from "../../../state";
 import { linkedWord, linkedWordWords } from "../../courses/linkedWord";
+import { PublicationChoice } from "../../courses/PublicationMode";
 import { useWhy } from "../../useWhy";
 import { useOnboarding } from "../controller";
 import { baseName, folderOf, hasChanges, linkParams, shortFolder, wordChoices } from "../files";
@@ -127,15 +128,7 @@ export function WordStep() {
         )}
       </section>
 
-      <ChoiceList
-        label={w.when}
-        choices={[
-          { value: "now", label: w.now.title, description: w.now.body },
-          { value: "ask", label: w.ask.title, description: w.ask.body },
-        ]}
-        value={draft.reviewFirst ? "ask" : "now"}
-        onChange={(value) => set({ reviewFirst: value === "ask" })}
-      />
+      <PublicationChoice value={draft.reviewFirst ? "first" : "now"} onChange={(mode) => set({ reviewFirst: mode === "first" })} />
 
       <div ref={problems}>{problem && <Banner tone="danger">{problem}</Banner>}</div>
     </StepLayout>

@@ -78,7 +78,7 @@ test("first launch walks all 14 steps, drafts answers and saves them once setup 
   await expect(page.getByText("14 slides and PDFs")).toBeVisible();
   // The recordings in the folder are proposed, and it says whose they are.
   await expect(page.getByRole("radio", { name: /I already have them in a folder/ })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("list", { name: "Whose the recordings are" })).toContainText("3 of Statistics");
+  await expect(page.getByRole("list", { name: "Whose the recordings are" })).toContainText("5 of Statistics");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   await expect(heading(page, "Where do the notes go?")).toBeVisible();
@@ -178,7 +178,7 @@ test("the student's own notes and the Word to go on with are chosen by keyboard,
   // The file that is already the notes cannot be the Word too: the other one is the only one left.
   await expect(words.getByRole("radio")).toHaveCount(1);
   await expect(words.getByRole("radio", { name: "Appunti personali.docx" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("status")).toContainText("New lessons are added at the end of Appunti personali.docx.");
+  await expect(page.getByRole("status")).toContainText("New lessons are added at the end of “Appunti personali.docx”.");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(heading(page, "Add your class schedule")).toBeVisible();
 });

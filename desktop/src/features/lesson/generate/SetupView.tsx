@@ -6,6 +6,7 @@ import { cx } from "../../../design/cx";
 import { useI18n } from "../../../i18n";
 import { useActions } from "../../../state";
 import { fileName, linkedFolders } from "../../courses/model";
+import { PublicationMode } from "../../courses/PublicationMode";
 import { revealPath } from "../platform";
 import type { GenerateOptions, SourceBlock, SourceRow } from "./model";
 import { lessonNumberOf } from "./model";
@@ -34,9 +35,6 @@ export interface SetupViewProps {
   options: GenerateOptions;
   setOptions: (options: GenerateOptions) => void;
   contextError: boolean;
-  review: boolean;
-  onReviewChange: (review: boolean) => void;
-  reviewDisabled: boolean;
   courseCode: string;
   course: Record<string, unknown> | null;
   notes: readonly SetupNote[];
@@ -46,7 +44,7 @@ export interface SetupViewProps {
   fixOf: (block: SourceBlock) => "transcribe" | "transcribing" | "add" | "choose";
 }
 
-export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, review, onReviewChange, reviewDisabled, courseCode, course, notes, notReady, onFix, fixOf }: SetupViewProps) {
+export function SetupView({ rows, planStatus, planError, onReloadPlan, options, setOptions, contextError, courseCode, course, notes, notReady, onFix, fixOf }: SetupViewProps) {
   const { t } = useI18n();
   const g = t.lesson.generate;
   const o = t.lesson.outcome;
@@ -148,7 +146,7 @@ export function SetupView({ rows, planStatus, planError, onReloadPlan, options, 
         ]}
       />
 
-      <Toggle label={g.reviewFirst} description={g.reviewFirstHint} checked={review} disabled={reviewDisabled} onChange={onReviewChange} />
+      <PublicationMode code={courseCode} everyLesson />
 
       <Disclosure label={g.more} summary={g.moreSummary}>
         <TextArea label={g.instructions} hint={g.instructionsHint} optional rows={3} value={options.instructions} onChange={(event) => setOptions({ ...options, instructions: event.target.value })} />

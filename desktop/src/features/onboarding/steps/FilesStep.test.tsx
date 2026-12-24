@@ -93,14 +93,14 @@ describe("a new course", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Choose the recordings folder");
     await page.user.click(screen.getByRole("button", { name: "Choose the recordings folder" }));
     const owners = await screen.findByRole("list", { name: "Whose the recordings are" });
-    expect(within(owners).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["3 of Econometrics", "4 of other courses", "1 to assign"]);
+    expect(within(owners).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["5 of Econometrics", "6 of other courses", "1 to assign"]);
     await page.next();
 
     await page.pick(/^A Word I already have/);
     await page.next();
     expect((await screen.findByRole("alert")).textContent).toContain("Choose the Word to go on with");
     await page.user.click(screen.getByRole("button", { name: "Choose the Word" }));
-    expect(await screen.findByText(/^New lessons are added at the end of My notes\.docx/)).toBeTruthy();
+    expect(await screen.findByText(/^New lessons are added at the end of “My notes\.docx”/)).toBeTruthy();
     await page.pick(/^Let me read them first/);
     expect(page.linked()).toEqual([]);
     await page.next();

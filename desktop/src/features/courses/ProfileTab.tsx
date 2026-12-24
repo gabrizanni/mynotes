@@ -47,9 +47,9 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
     lectureLanguage: p.lectureLanguage,
     notesLanguage: p.notesLanguage,
     kind: p.kind,
-    exam: p.exam,
-    topics: p.topics,
     context: p.context,
+    topics: p.topics,
+    exam: p.exam,
   };
 
   const save = async (): Promise<boolean> => {
@@ -93,12 +93,12 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
         <Select label={p.notesLanguage} value={draft.notesLanguage} options={languages} onChange={(event) => set("notesLanguage", event.target.value)} />
       </div>
       <Select label={p.kind} value={draft.kind} options={COURSE_KINDS.map((value) => ({ value, label: p.kinds[value] }))} onChange={(event) => set("kind", event.target.value as ProfileDraft["kind"])} />
+      <TextArea label={p.context} hint={p.contextHint} placeholder={p.contextPlaceholder} optional rows={7} value={draft.context} onChange={(event) => set("context", event.target.value)} />
+      <TagInput label={p.topics} hint={p.topicsHint} placeholder={p.topicsPlaceholder} optional value={draft.difficultTopics} onChange={(value) => set("difficultTopics", value)} />
       <div className={styles.examGroup}>
         <TextField label={p.exam} hint={p.examHint} optional disabled={draft.examUnknown} value={draft.examUnknown ? "" : draft.assessment} onChange={(event) => set("assessment", event.target.value)} />
         <Toggle label={p.examUnknown} checked={draft.examUnknown} onChange={(value) => set("examUnknown", value)} />
       </div>
-      <TagInput label={p.topics} hint={p.topicsHint} placeholder={p.topicsPlaceholder} optional value={draft.difficultTopics} onChange={(value) => set("difficultTopics", value)} />
-      <TextArea label={p.context} hint={p.contextHint} optional rows={4} value={draft.context} onChange={(event) => set("context", event.target.value)} />
       {(refused || clashes.length > 0) && (
         <Banner tone="warning" action={clashes.length > 0 ? { label: p.useOther, onSelect: useOther } : undefined}>
           {[p.changedElsewhere, clashes.length > 0 ? p.clashes(clashes.map((field) => labels[field]).join(", ")) : null].filter(Boolean).join(" ")}
