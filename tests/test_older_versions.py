@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +15,9 @@ from mynotes import batch, batch_documents, lesson_registry
 from mynotes.batch_recovery import batch_status
 from mynotes.publication import PublicationError
 from mynotes.recording_library import folder
+from mynotes.serve import Server
 from student_helpers import Student
+from test_scattered_pieces import deck
 from test_stops_and_resumes import DONE, desk  # noqa: F401 - the fixture
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the stand-in agent is a POSIX script')
@@ -105,3 +108,25 @@ def test_a_lesson_transcribed_by_its_number_in_041_keeps_its_text_without_the_au
         assert len(lesson['transcript_ids']) == 1
         texts = student.call('library.transcripts').data['transcripts']
         assert [Path(row['path']).name for row in texts] == [f'{course} L01.txt'] and 'VOICE30' in Path(texts[0]['path']).read_text()
+
+
+def test_after_an_update_only_the_lessons_whose_files_changed_ask_for_something(tmp_path, monkeypatch):
+    """The notes of 0.4.1 say little of the files that were there: the app compares them once, and nobody is asked to."""
+    student = Student(tmp_path, monkeypatch)
+    course = student.course()
+    for number in (1, 2, 3):
+        student.call('library.importTranscript', path=str(student.text(f'Testo {number}.txt', f'TEXT{number}')), course=course, lesson=number)
+        deck('La scorta copre il ritardo', name=f'Lezione {number}.pptx')(student.folder(course, 'materials'))
+        student.notes(course, number)
+    store = student.workspace.configuration_store()
+    configuration = store.load()
+    configuration['courses'][0]['folders']['syllabus'] = str(student.text('Programma.txt', 'PROGRAMMA'))
+    store.save(configuration)
+    assert not any(student.lesson(course, number)['notes_to_check'] for number in (1, 2, 3))  # The programme changes no notes.
+    deck('La scorta copre il ritardo', name='Lezione 1.pptx', marked=True)(student.folder(course, 'materials'))
+    deck('Il lotto economico', name='Lezione 2.pptx')(student.folder(course, 'materials'))
+    assert [student.lesson(course, number)['notes_to_check'] for number in (1, 2, 3)] == [True, True, False]
+    Server._tidy(SimpleNamespace(workspace=str(student.workspace.root)))
+    rows = [student.lesson(course, number) for number in (1, 2, 3)]
+    assert not any(row['notes_to_check'] for row in rows) and [bool(row['notes_outdated']) for row in rows] == [False, True, False]
+    assert len(student.writer.requests) == 3
