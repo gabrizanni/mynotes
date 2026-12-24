@@ -1462,7 +1462,7 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
             raise OfficeUnavailable("LibreOffice/soffice is required to validate Word rendering before publication")
         pdf = convert_to_pdf(soffice, docx, output_dir, timeout=timeout_seconds)
     except OfficeUnavailable as error:
-        degrade(PublicationError(str(error)), 'layout_not_checked', 'L’impaginazione del Word non è stata controllata: LibreOffice non era disponibile.')
+        degrade(PublicationError(str(error)), 'layout_not_checked', 'L’impaginazione del Word non è stata controllata: LibreOffice non era disponibile o si è bloccato.')
         return {"pdf": None, "pages": [], "renderer": None}
     except OfficeError as error:
         raise PublicationError(str(error)) from error
