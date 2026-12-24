@@ -11,7 +11,7 @@ import subprocess
 from docx import Document
 import pytest
 
-from mynotes import batch, batch_documents, course_update, generation_budget, notes_chain, notes_sources, providers, publication
+from mynotes import batch, batch_documents, course_update, generation_budget, lesson_registry, notes_chain, notes_sources, providers, publication
 from mynotes.batch_recovery import batch_status
 from mynotes.course_restore import restore_course_word
 from mynotes.note_files import handout_path
@@ -624,3 +624,28 @@ def test_the_text_of_another_lesson_is_not_paid_for_when_a_lesson_goes_on(librar
     library.edit_lesson(library.lesson(library.code, 2)['id'], number=7)
     again = library.call('notes.run', course=library.code, lessons='2', resume=stop['batch_id'])
     assert again.status == 'NEEDS_TRANSCRIPT' and 'lezione 2' in again.message and len(library.writer.requests) == 2
+
+
+def test_a_lesson_whose_text_goes_away_while_it_is_written_does_not_hold_the_others(library, monkeypatch):
+    """Its notes are paid for: they are kept, and go in the Word for free once the text is back."""
+    code, ws, write = library.code, library.workspace, providers._run_structured_worker
+    library.writer.requests.append(None); library.writer.requests.append(None)  # No quota ends here.
+    second, fourth = library.lesson(code, 2), library.lesson(code, 4)
+    move = lambda source, target: lesson_registry.action(ws, {'action': 'move-transcript', 'id': source['id'],
+                                                              'transcript': second['transcript_ids'][0], 'target': target['id']})
+    monkeypatch.setattr(lesson_registry, '_idle', lambda *_, **__: None)
+
+    def meanwhile(*args, **options):
+        answer = write(*args, **options)
+        if len(library.writer.requests) == 4:
+            move(second, fourth)
+        return answer
+    with monkeypatch.context() as patch:
+        patch.setattr(providers, '_run_structured_worker', meanwhile)
+        done = library.notes(code, 1, 2, 3)
+    row, = done.data['lessons_needing_preparation']
+    assert (row['lecture_id'], row['reason']) == (f'{code}-L02', 'TEXT_ELSEWHERE') and f'della lezione 4 di {code}' in row['message']
+    assert 'stop' not in done.data and 'TEXT3' in section(done.word, f'{code}-L03') and len(library.writer.requests) == 5
+    move(fourth, second)
+    assert library.call('notes.plan', course=code, lessons='1,2,3').data['requests'] == 0
+    assert 'TEXT2' in section(library.notes(code, 1, 2, 3).word, f'{code}-L02') and len(library.writer.requests) == 5

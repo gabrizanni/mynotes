@@ -239,7 +239,7 @@ def _go_on(workspace, path, record, progress, way, *, resume=None, scope=None, f
                 workspace, job, reason, lectures=[lecture], said=said(error) if reason in {'stopped', 'text_elsewhere'} else None)}
         fresh = False
         if several and (last.get('stop') or {}).get('code') == 'text_elsewhere':
-            last = _not_ready([_away(lecture, 'text_elsewhere', (last.get('problem') or last['stop'])['message'])], {})
+            last = _not_ready([_away(lecture, 'TEXT_ELSEWHERE', (last.get('problem') or last['stop'])['message'])], {})
         if several and last['status'] == 'ALREADY_RUNNING':  # The window that writes it has a request of its own: this is about ours.
             last = {**last, 'stop': notes_outcome.stop(workspace, job, 'already_running', lectures=[lecture], record=record)}
         if last['status'] == 'NEEDS_TRANSCRIPT' and several:  # Its text has gone away since: the others do not wait for it.
