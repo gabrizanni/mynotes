@@ -70,6 +70,9 @@ describe("course screens", () => {
     });
     const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", written("/srv/Words/Stat.docx", "2026-11-26T07:42:00Z"));
     expect(await screen.findByText(/^Updated .* · Lesson 2$/)).toBeTruthy();
+    // The course is linked to no Word: the engine knows the one it made.
+    expect(screen.queryByText(/has no notes file yet/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Show in folder" }).disabled).toBe(false);
     await user.click(screen.getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Stat.docx")]));
     cleanup();

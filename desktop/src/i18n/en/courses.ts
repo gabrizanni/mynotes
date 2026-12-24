@@ -53,7 +53,7 @@ export const courses = {
     reviewMode: "You review new pages before they join.",
     automaticMode: "New lessons join automatically.",
     wordMissing: "The course notes Word file is not where MyNotes saved it. Your notes are in it: put the file back in its place.",
-    noFile: "This course has no notes file yet. Link its folder in Files.",
+    noFile: "This course has no notes file yet. Your first notes create it.",
     notebook: "Your notebook",
     notebookBody: "Your own notes. MyNotes reads them and never changes them.",
     openNotebook: "Open notebook",

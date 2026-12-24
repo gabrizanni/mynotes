@@ -274,9 +274,14 @@ export function jobLessonNumbers(job: Pick<Job, "lectureIds">): number[] {
     .sort((a, b) => a - b);
 }
 
+/** It writes notes: `notes.run`, or `lesson.process` once it has heard the audio. */
+export function isNotesJob(job: Pick<Job, "kind">): boolean {
+  return job.kind === "notes" || job.kind === "lesson";
+}
+
 /** Latest notes job that covers one lesson (jobs are newest first). */
 export function latestNotesJob(jobs: readonly Job[], lectureId: string): Job | null {
-  return jobs.find((job) => (job.kind === "notes" || job.kind === "lesson") && (job.lectureIds ?? []).includes(lectureId)) ?? null;
+  return jobs.find((job) => isNotesJob(job) && (job.lectureIds ?? []).includes(lectureId)) ?? null;
 }
 
 /** The parameters `notes.run` gets from the sheet's options. */

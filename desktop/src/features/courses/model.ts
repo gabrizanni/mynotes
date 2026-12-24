@@ -8,8 +8,8 @@
  */
 import type { CaptureDashboard, Config, CourseLink, Job, Library, NotesBackup, QueueStatus, StyleProfile } from "../../rpc";
 import { isSelectionRole, type SelectionRole } from "../../rpc/courses";
-import { backendDate, courseWord, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
-import { lessonNumberOf } from "../lesson/generate/model";
+import { backendDate, courseWord, keepsNotesRecord, newestFirst, publishedNotes, type CourseWord } from "../../rpc/lessons";
+import { isNotesJob, lessonNumberOf } from "../lesson/generate/model";
 import { deriveLesson, type LessonChips, type LessonState } from "../lesson/model";
 
 // ---------------------------------------------------------------------------------------------
@@ -81,21 +81,22 @@ type NotesSources = Pick<CoursesInput, "library" | "config" | "backups" | "jobs"
 const PUBLISHED = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS", "PARTIALLY_PUBLISHED"]);
 
 /**
- * Course notes status: the engine's record of what is in the Word, whoever put it there. Without
- * that record, what the saved copies and this app's jobs can tell.
+ * Course notes status: the engine's record of what is in the Word, whoever put it there. Only an
+ * engine without that record leaves it to what the saved copies and this app's jobs can tell.
  */
 export function notesSummary(code: string, sources: NotesSources): NotesSummary {
   const word = courseWord(code, sources);
-  const guessed = summaryWithoutRecord(code, sources.backups, sources.jobs);
-  const recorded = (sources.library?.lessons ?? []).flatMap((lesson) => {
-    const notes = lesson.course === code ? publishedNotes(lesson) : null;
-    return notes ? [{ ...notes, number: lesson.number ?? null }] : [];
-  });
-  if (recorded.length === 0) return { ...guessed, word };
-  const written = recorded.filter((notes) => notes.inWord).sort((a, b) => newestFirst(a.updatedAt, b.updatedAt) || (b.number ?? 0) - (a.number ?? 0));
+  if (!keepsNotesRecord(sources.library)) return { ...summaryWithoutRecord(code, sources.backups, sources.jobs), word };
+  const written = (sources.library?.lessons ?? [])
+    .flatMap((lesson) => {
+      const notes = lesson.course === code ? publishedNotes(lesson) : null;
+      return notes?.inWord ? [{ ...notes, number: lesson.number ?? null }] : [];
+    })
+    .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt) || (b.number ?? 0) - (a.number ?? 0));
   const newest = written.find((notes) => notes.updatedAt !== null);
   const lessons = [...new Set(written.flatMap((notes) => notes.number ?? []))].sort((a, b) => a - b);
-  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lessons, word, canUndo: guessed.canUndo && written.length > 0 };
+  // Notes without a date came with the student's own Word: MyNotes never added them, so it cannot take them back.
+  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lessons, word, canUndo: newest !== undefined && !word.missing };
 }
 
 /**
@@ -127,7 +128,8 @@ function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], job
     }
   }
   for (const job of jobs) {
-    if (job.courseCode !== code || job.state !== "succeeded" || !PUBLISHED.has(job.result?.status ?? "COMPLETED")) continue;
+    // Only writing notes puts them in the Word: a transcription that succeeded does not.
+    if (job.courseCode !== code || !isNotesJob(job) || job.state !== "succeeded" || !PUBLISHED.has(job.result?.status ?? "")) continue;
     const numbers = (job.lectureIds ?? []).map(lessonNumberOf).filter((n): n is number => n !== null);
     undoable = true;
     consider(parseStamp(job.finishedAt), numbers);

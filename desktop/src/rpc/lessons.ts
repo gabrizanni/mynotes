@@ -48,6 +48,14 @@ export function publishedNotes(lesson: Pick<LibraryLesson, "in_course_word" | "n
   return { inWord, updatedAt: inWord ? backendDate(lesson.notes_updated_at) : null, word: inWord ? (lesson.course_word ?? null) : null };
 }
 
+/**
+ * The engine says which lessons are in a course Word, in every lesson it lists. Then nothing else is
+ * asked: not this app's jobs, which miss what other apps did and what was undone since.
+ */
+export function keepsNotesRecord(library: Library | null): boolean {
+  return (library?.lessons ?? []).some((lesson) => typeof lesson.in_course_word === "boolean");
+}
+
 /** What "Open in Word" opens. `missing`: notes were put in a Word that is not where it was. */
 export interface CourseWord {
   readonly path: string | null;
@@ -55,8 +63,8 @@ export interface CourseWord {
 }
 
 /**
- * The course Word, the same for every screen: where the engine finds its newest notes, else where a
- * job of this app put them, else the file the course is linked to.
+ * The course Word, the same for every screen: where the engine finds its newest notes, else the file
+ * the course is linked to. An older engine leaves only the word of this app's jobs.
  */
 export function courseWord(code: string | null, source: { readonly library: Library | null; readonly config: Config | null; readonly jobs: readonly Job[] }): CourseWord {
   const written = (source.library?.lessons ?? [])
@@ -68,9 +76,9 @@ export function courseWord(code: string | null, source: { readonly library: Libr
     const path = written.find((notes) => notes.word !== null)?.word ?? null;
     return { path, missing: path === null };
   }
-  const own = source.jobs
-    .filter((job) => job.courseCode === code && job.word)
-    .sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
+  const own = keepsNotesRecord(source.library)
+    ? undefined
+    : source.jobs.filter((job) => job.courseCode === code && job.word).sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
   const files = source.config?.courses?.find((course) => course.code === code)?.files;
   return { path: own?.word ?? (files?.handout || null), missing: false };
 }

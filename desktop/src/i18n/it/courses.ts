@@ -58,7 +58,7 @@ export const courses: Messages["courses"] = {
     reviewMode: "Rivedi le nuove pagine prima che entrino.",
     automaticMode: "Le nuove lezioni entrano da sole.",
     wordMissing: "Il Word della dispensa non è dove MyNotes l'ha salvato. Gli appunti sono lì dentro: rimetti il file al suo posto.",
-    noFile: "Questo corso non ha ancora una dispensa. Collega la cartella in File.",
+    noFile: "Questo corso non ha ancora una dispensa: nasce con i primi appunti.",
     notebook: "Il tuo quaderno",
     notebookBody: "I tuoi appunti personali. MyNotes li legge e non li cambia mai.",
     openNotebook: "Apri il quaderno",
