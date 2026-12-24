@@ -501,6 +501,13 @@ and moves with `library.folder`.
 {"path": "/path/to/Lecture 4.docx", "course": "STAT", "lesson": 4}
 ```
 
+
+`course` and `lesson` are the student's choice and win over a number in the name of the
+file: only this file enters that lesson, and no other lesson changes. With `course`
+alone the number in the name is used if that lesson has no text yet; else the file waits
+without a number. `library.associateAudio` moves the audio and its own transcription,
+never another text of the lesson it leaves.
+
 - `{status: "OK", transcript, lecture_id, duplicate, message}`: `transcript` is a
   row of `library.list`, `duplicate` means that this lesson already had this text.
 - `{status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", existing, in_course_word,

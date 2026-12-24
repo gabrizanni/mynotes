@@ -130,6 +130,9 @@ Any pieces, in any order
   writing from scratch, and the lesson was called ready although nothing had changed.
 - A finished lesson is not written, and paid for, again because a slide file was renamed
   or deleted, or because the course notebook has a new page about another lesson.
+- Adding a transcript called “Lezione 1” to lesson 3 no longer moves everything lesson 1
+  had into lesson 3. The lesson you choose wins over the number in the name of the file,
+  and no other lesson changes, for audio files too.
 - Renaming or moving a transcript, saving it with another program or confirming it again
   never writes the lesson, and spends a request, a second time: only its words count.
 - Underlining the slides, or a cloud folder saving them again, does not write the lesson

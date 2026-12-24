@@ -312,15 +312,28 @@ def import_transcript(ws, path, *, course=None, lesson=None, replace=False, pref
     return _import_text(ws, name or source.name, source, text, course.upper() if course else None, lesson, replace, prefer)
 
 
+def _same_text(item, text):
+    from .transcript_text import read_transcript
+    try:
+        return read_transcript(Path(item['path'])) == text
+    except ValueError:  # An empty or damaged file of the lesson is not this text, and is no reason to refuse it.
+        return False
+
+
 @locked
 def _import_text(ws, name, source, text, course, lesson, replace, prefer):
     from .audio_sources import _copy_stem
+    from .ingestion import parse_recording_name
     from .lesson_registry import _classify, _idle, _transfer, lecture_key, save as save_lessons, snapshot
-    from .transcript_text import read_transcript
+    if course and not lesson:  # The number in the name is a hint, good only for a lesson that has nothing yet.
+        configuration = ws.configuration_store().load()
+        named = next(filter(None, (parse_recording_name(Path(value), configuration) for value in (name, f'{course} {name}'))), None)
+        if named and named[0] == course and (not occupied(ws, course, named[1], name)
+                                             or any(_same_text(item, text) for item in _of_lesson(ws, f'{course}-L{named[1]:02d}')[1])):
+            lesson = named[1]
     lecture = f'{course}-L{lesson:02d}' if lesson else None
     target = next((row for row in snapshot(ws)['lessons'].values() if lecture and not row['hidden'] and lecture_key(row) == lecture), None)
-    same = next((item for item in scan(ws, persist=True) if target and item['id'] in target['transcript_ids']
-                 and read_transcript(Path(item['path'])) == text), None)
+    same = next((item for item in scan(ws, persist=True) if target and item['id'] in target['transcript_ids'] and _same_text(item, text)), None)
     taken = occupied(ws, course, lesson, name) if lecture and same is None else None
     if taken and not replace:
         return taken
@@ -333,6 +346,10 @@ def _import_text(ws, name, source, text, course, lesson, replace, prefer):
         with copy.open('xb') as handle:
             handle.write(content if source.suffix.casefold() == '.txt' and _is_utf8(content) else (text + '\n').encode())
         identifier = next(item['id'] for item in scan(ws, persist=True) if item['path'] == str(copy))
+        # Said before any lesson is looked for: by its name alone the file would enter another one.
+        known = index(ws)
+        known[identifier].update(lecture_id=lecture, association_source='explicit')
+        atomic_json_write(directory(ws) / 'transcripts.json', known)
     else:
         identifier = same['id']
     value = snapshot(ws)

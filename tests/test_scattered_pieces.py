@@ -395,6 +395,101 @@ def test_the_plan_names_the_slides_it_would_read(student, transcript):
         assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
 
 
+# --- The number in the name of a file is a hint, the lesson the student chose is not ------------------
+
+def collection(student):
+    """{lesson: (title, texts, audios)} of everything the student sees."""
+    view = student.library()
+    names = {row['id']: Path(row['path']).name for row in view['transcripts']}
+    audio = {row['id']: row.get('original_name') or Path(row['path']).name for row in view['recordings']}
+    return {(row['course'], row['number'], row['title']): (sorted(names[key] for key in row['transcript_ids']), sorted(audio[key] for key in row['recording_ids']))
+            for row in view['lessons'] if not row['hidden']}
+
+
+def furnish(student, course, number, state, kind):
+    title = f'Lezione numero {number}'
+    if state != 'missing':
+        new = {'action': 'create', 'patch': {'course': course, 'number': number, 'title': title}}
+        seen = student.call('library.editLesson', edit={**new, 'preview': True}).data
+        assert student.call('library.editLesson', edit={**new, 'new_id': seen['new_id'], 'token': seen['token']}).status == 'OK'
+    if state in ('a text', 'text and audio'):
+        assert student.call('library.importTranscript', path=str(student.text(f'primo {number}.txt', 'TEXTONE')), course=course, lesson=number).status == 'OK'
+    if state == 'text and audio':
+        student.import_audio(student.audio(f'aula {number}.wav', number + 10), course, number)
+
+
+@pytest.mark.parametrize('kind', ['text', 'text, replace', 'audio', 'audio already in the collection'])
+@pytest.mark.parametrize('chosen', ['missing', 'empty', 'text and audio'], ids=lambda value: f'chosen lesson {value}')
+@pytest.mark.parametrize('name,named', [*(('Lezione 1', state) for state in ('missing', 'empty', 'a text', 'text and audio')),
+                                        ('Lezione 3', 'text and audio'), ('Appunti', 'text and audio')])
+def test_only_the_file_that_was_given_moves(student, name, named, chosen, kind):
+    course = student.course()
+    furnish(student, course, 1, named, kind)
+    furnish(student, course, 3, chosen, kind)
+    furnish(student, course, 8, 'text and audio', kind)
+    before = collection(student)
+    if 'text' in kind:
+        path, options = student.text(f'{name}.txt', 'TEXTTWO'), {'replace': True} if 'replace' in kind else {}
+        reply = student.call('library.importTranscript', path=str(path), course=course, lesson=3, **options)
+    elif kind == 'audio':
+        path = student.audio(f'{name}.wav', 5)
+        reply = student.call('library.importAudio', items=[{'path': str(path), 'course': course, 'lesson': 3}])
+    else:
+        path = student.audio(f'{name}.wav', 5)
+        identifier = student.import_audio(path)
+        reply = student.call('library.associateAudio', recordingId=identifier, course=course, lesson=3)
+    assert not reply.error, reply.error
+    expected = dict(before)
+    if kind == 'text' and 'text' in chosen:
+        assert reply.status == 'CONFLICT'
+    else:
+        key = (course, 3, name if chosen == 'missing' else 'Lezione numero 3')
+        texts, audios = expected.get(key, ([], []))
+        expected[key] = (sorted([*texts, path.name]), audios) if 'text' in kind else (texts, sorted([*audios, path.name]))
+    assert collection(student) == expected
+    assert student.call('library.verify').code == 0 and collection(student) == expected
+
+
+@pytest.mark.parametrize('named', ['missing', 'empty', 'a text'])
+def test_a_text_without_a_chosen_number_never_enters_a_lesson_that_has_one(student, named):
+    course = student.course()
+    furnish(student, course, 1, named, 'text')
+    before = collection(student)
+    reply = student.call('library.importTranscript', path=str(student.text('Lezione 1.txt', 'TEXTTWO')), course=course)
+    assert reply.status == 'OK' and plain(reply.message)
+    after = collection(student)
+    if named == 'a text':
+        assert after == {**before, (course, None, 'Lezione 1'): (['Lezione 1.txt'], [])} and 'da associare' in reply.message
+    else:
+        assert after == {(course, 1, 'Lezione 1' if named == 'missing' else 'Lezione numero 1'): (['Lezione 1.txt'], [])}
+        assert 'nella lezione 1' in reply.message and reply.data['lecture_id'] == f'{course}-L01'
+        again = student.call('library.importTranscript', path=str(student.downloads / 'Lezione 1.txt'), course=course)
+        assert again.data['duplicate'] and collection(student) == after
+
+
+@pytest.mark.parametrize('chosen', ['missing', 'empty', 'text and audio'])
+def test_an_audio_given_to_another_lesson_leaves_the_text_of_its_own(student, chosen):
+    course = student.course()
+    furnish(student, course, 1, 'text and audio', 'audio')
+    furnish(student, course, 3, chosen, 'audio')
+    before = collection(student)
+    audio = next(row['id'] for row in student.library()['recordings'] if row['original_name'] == 'aula 1.wav')
+    assert not student.call('library.associateAudio', recordingId=audio, course=course, lesson=3).error
+    title = 'Lezione numero 3' if chosen != 'missing' else 'Lezione numero 1'
+    texts, audios = before.get((course, 3, title), ([], []))
+    assert collection(student) == {**before, (course, 1, 'Lezione numero 1'): (['primo 1.txt'], []), (course, 3, title): (texts, sorted([*audios, 'aula 1.wav']))}
+
+
+def test_an_empty_text_in_a_lesson_does_not_refuse_the_good_one(student):
+    course = student.course()
+    furnish(student, course, 3, 'a text', 'text')
+    Path(student.library()['transcripts'][0]['path']).write_text('')
+    path = str(student.text('Giusto.txt', 'TEXTTWO'))
+    assert student.call('library.importTranscript', path=path, course=course, lesson=3).status == 'CONFLICT'
+    assert student.call('library.importTranscript', path=path, course=course, lesson=3, replace=True).status == 'OK'
+    assert 'TEXTTWO' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
 # --- The audio goes away after its transcription ------------------------------------------------------
 
 def left_by_an_older_version(student):

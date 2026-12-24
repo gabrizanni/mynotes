@@ -913,7 +913,9 @@ def rebind(ws, source, course, number, event_id=None, *, deleted=None):
               or next((r for r in visible if course and number and (r['course'], r['number']) == (course, number)), None))
     if target is current: return save(ws, value)
     is_audio = source in current['recording_ids']
-    alone = not set(current['recording_ids']) - {source, deleted} and (is_audio or current['transcript_ids'] == [source])
+    from .transcript_library import scan
+    texts = {t['id'] for t in scan(ws) if source in {t['id'], t.get('recording_id')}}
+    alone = not set(current['recording_ids']) - {source, deleted} and not set(current['transcript_ids']) - texts
     if not target and alone and not current['event_ids']:
         _classify(ws, current, course, number)
         save(ws, value); return
@@ -923,8 +925,6 @@ def rebind(ws, source, course, number, event_id=None, *, deleted=None):
                   'recording_ids': [], 'transcript_ids': [], 'event_ids': [event_id] if event_id else [],
                   'not_recorded': False, 'hidden': False, 'revision_required': False}
         rows[target['id']] = target
-    from .transcript_library import scan
-    texts = {t['id'] for t in scan(ws) if source in {t['id'], t.get('recording_id')}}
     _transfer(ws, value, [current], target, {source} if is_audio else set(), texts)
 
 
