@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timedelta, UTC
+from functools import lru_cache
 from pathlib import Path
 import json
 import hashlib
@@ -267,12 +268,17 @@ def listing(ws, audio=None, transcripts=None):
     published = published_lessons(ws)
     rows = list(snapshot(ws, audio, transcripts, published)['lessons'].values())
     imports, lectures = policy(ws)['imports'], _notes_lectures(rows)
+    @lru_cache(None)
+    def restorable(code):
+        from .course_restore import can_restore  # The Word libraries, only for a Word that is missing.
+        return can_restore(ws, code)
     for row in rows:  # Lessons saved by earlier versions carry the name of the copied file.
         if not row.get('title_override'):
             row['title'] = shown_title(row['title'], row['recording_ids'], imports)
         notes = published.get(lectures.get(row['id']))
         updated, word = notes or (None, None)
-        row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word)
+        row.update(in_course_word=notes is not None, notes_updated_at=updated, course_word=word,
+                   can_restore_word=notes is not None and word is None and restorable(lectures[row['id']].rsplit('-L', 1)[0]))
     return rows
 
 

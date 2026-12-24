@@ -399,7 +399,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 # Never replaced by an empty one. The lesson has its own Word; resuming adds it once the file is back.
                 result = {'status': 'COURSE_WORD_MISSING', 'lectures': written(), 'reason': str(error), 'published_to_word': False,
                           'review_points': [{'code': 'course_word_missing', 'reason': 'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '
-                                             'rimetti il file dov’era e premi Riprendi per aggiungerli.'}]}
+                                             'rimetti il file dov’era e premi Riprendi, oppure ripristina il Word del corso.'}]}
             state['publication'] = result
             from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
