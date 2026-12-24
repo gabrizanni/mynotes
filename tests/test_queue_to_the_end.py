@@ -12,10 +12,12 @@ import uuid
 
 import pytest
 
-from mynotes import asr, asr_progress, recording_library as library, transcription_queue as queue
+from mynotes import asr, asr_progress, onboarding, recording_library as library, transcription_queue as queue
 from mynotes.asr_outcome import explain
 from mynotes.capture import CaptureStore, configure
+from mynotes.configuration import course_template
 from mynotes.refusals import told
+from mynotes.workspace import Workspace
 from test_recording_library import audio, setup, transcribe  # noqa: F401  (setup is a fixture)
 from test_transcription_stops import POINTS, die
 
@@ -257,6 +259,33 @@ def test_half_a_model_is_no_model(tmp_path, monkeypatch, ready_argmax):
     part = next(engine.model_dir.rglob('TextDecoder.mlmodelc'))
     part.rename(part.with_name('partial'))
     assert not asr.engine_ready(None, argmax)
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='the engine of the Mac')
+@pytest.mark.parametrize('gone', ['part of the model', 'the folder of another computer'])
+def test_the_settings_and_the_queue_agree_on_the_engine(tmp_path, monkeypatch, ready_argmax, gone):
+    """The queue sends the student to the settings: they must not answer that everything is ready."""
+    ws = Workspace(tmp_path / 'private'); ws.initialize()
+    program, cache = tmp_path / 'tools/argmax-cli', tmp_path / 'cache'
+    program.parent.mkdir(); program.write_text('#!/bin/sh\n'); program.chmod(0o755)
+    settings = course_template()['transcription']
+    engine = asr.ArgmaxEngine(str(program), cache / 'whisperkit', cache / 'tokenizers')
+    model = ready_argmax(engine, settings['primary_model'])
+    proof = {'transcription': True, 'model_cache': str(cache), 'argmax_sha256': asr.file_sha256(program)}
+    monkeypatch.setenv('MYNOTES_HOME', str(tmp_path / 'home')); (tmp_path / 'home').mkdir()
+    (tmp_path / 'home/tools.json').write_text(json.dumps({'argmax': str(program), 'model_cache': str(cache), 'execution_proof': proof}))
+
+    def agreed():
+        ready = onboarding.doctor(ws)['checks']['transcription']['status'] == 'ready'
+        assert asr.engine_ready(ws, settings) is ready
+        return ready
+    assert agreed()
+    if gone == 'part of the model':
+        (model / 'TextDecoder.mlmodelc').rename(model / 'partial')
+        assert not agreed()
+    else:  # Restored from a backup: the course still names the folders of the computer it came from.
+        settings['tools'] = {'argmax': str(tmp_path / 'other/argmax-cli'), 'model_cache': str(tmp_path / 'other/cache')}
+        assert agreed()
 
 
 def test_an_engine_updated_while_they_wait(coda):

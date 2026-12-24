@@ -340,7 +340,9 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
     else:
         asr_executable = managed_tool("argmax") or shutil.which("argmax-cli")
         model_cache = Path(tools.get("model_cache", workspace.root / "local-models"))
-        model_ready = any(model_cache.glob("whisperkit/**/AudioEncoder.mlmodelc"))
+        from .asr import _ready_model
+        from .configuration import course_template
+        model_ready = _ready_model(model_cache / "whisperkit", model_cache / "tokenizers", course_template()["transcription"]["primary_model"]) is not None
         asr_verified = bool(asr_executable and proof.get("transcription") is True
                             and proof.get("model_cache") == str(model_cache)
                             and proof.get("argmax_sha256") == file_sha256(Path(asr_executable)))
