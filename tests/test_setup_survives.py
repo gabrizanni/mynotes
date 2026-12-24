@@ -61,7 +61,8 @@ class Mac:
             (self.root / directory).mkdir(parents=True)
         for name in ("start_setup.sh", "setup_runtime.py", "capture_install_guard.py", "install-mynotes.sh"):
             shutil.copy2(SCRIPTS / name, self.root / "scripts" / name)
-        (self.root / "scripts/cleanup_launch_services.py").write_text("")  # The real one edits this Mac's list of apps.
+        # The real one edits this Mac's list of apps.
+        (self.root / "scripts/cleanup_launch_services.py").write_text('import os, sys\nsys.path.insert(0, os.environ["ENGINE"])\nfrom mynotes.onboarding import step\nstep("cleanup")\n')
         self.write("bin/uv", UV)
         self.write("bin/argmax-cli", "#!/bin/sh\nexit 0\n")
         self.write("capture/output/MyNotes Capture.app/Contents/MacOS/MyNotesCapture", "#!/bin/sh\nexit 0\n")
@@ -177,3 +178,144 @@ def test_the_update_goes_on_after_a_stop_at_any_step(mac, step, how):
     assert mac.current == VERSION
     assert mac.saved() == {"schema_version": 1, "workspace": str(lessons), "provider": "agy", "version": VERSION}
     assert [path.name for path in lessons.iterdir()] == ["notes.docx"] and (lessons / "notes.docx").read_text() == "my notes"
+
+
+def test_an_engine_that_is_selected_always_has_its_tools(mac):
+    """The app opens whatever is selected: with the power off before the last checks it must work all the same."""
+    mac.stop_at("cleanup", "computer off", "--provider", "claude")
+    assert mac.current == VERSION and Path(mac.saved("tools.json")["argmax"]).is_file()
+
+
+def test_no_network_in_the_middle_is_said(mac):
+    offline = "error: Request failed after 3 retries in 10.3s\n  Caused by: Failed to fetch: `https://pypi.org/simple/idna/`"
+    assert mac.run("--provider", "claude", FAIL_AT="packages", FAIL_TEXT=offline)["code"] == "OFFLINE"
+    assert "Failed to fetch" in mac.errors  # For the log.
+    assert mac.run("--provider", "claude")["stage"] == "ready"
+
+
+def test_no_space_in_the_middle_is_said(mac):
+    assert mac.run("--provider", "claude", FAIL_AT="wheel", FAIL_TEXT="error: No space left on device (os error 28)")["code"] == "DISK_FULL"
+    shutil.rmtree(mac.home / "app/python")
+    assert mac.run("--provider", "claude", FAIL_AT="python", FAIL_TEXT="error: No space left on device (os error 28)")["code"] == "DISK_FULL"
+
+
+def test_a_folder_that_cannot_be_written_is_said(mac):
+    mac.home.mkdir(parents=True)
+    mac.home.chmod(0o500)
+    try:
+        assert mac.run("--provider", "claude")["code"] == "NO_PERMISSION"
+    finally:
+        mac.home.chmod(0o700)
+    (mac.home / "app").mkdir()
+    (mac.home / "app").chmod(0o500)
+    try:
+        assert mac.run("--provider", "claude")["code"] == "NO_PERMISSION"
+    finally:
+        (mac.home / "app").chmod(0o700)
+    assert mac.run("--provider", "claude")["stage"] == "ready"
+
+
+@pytest.mark.parametrize("content", [b"", b"{\"workspace\": ", b"[]", b'{"workspace": 7, "provider": 7}'])
+def test_a_spoiled_record_does_not_lose_the_folder_and_the_agent(mac, content):
+    lessons = mac.older()
+    assert mac.run()["stage"] == "ready"
+    mac.write("pyproject.toml", '[project]\nversion = "0.5.1"\n')
+    mac.seal()
+    (mac.home / "setup.json").write_bytes(content)
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert (mac.saved()["workspace"], mac.saved()["provider"]) == (str(lessons), "agy")
+    assert not (mac.home / "workspace").exists()
+
+
+@pytest.mark.parametrize("name", ["tools.json", "Capture/active.json", "setup-progress.json"])
+def test_a_spoiled_file_of_mynotes_does_not_stop_the_update(mac, name):
+    lessons = mac.older()
+    (mac.home / name).parent.mkdir(exist_ok=True)
+    (mac.home / name).write_text("{")
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert mac.current == VERSION and mac.saved()["workspace"] == str(lessons)
+
+
+def test_a_shell_file_of_the_student_does_not_stop_the_setup(mac):
+    """The app never needs it: the block only adds the `mynotes` command to the Terminal."""
+    shell = mac.user / ".zshrc"
+    shell.write_bytes("alias perch\u00e9=ls\n".encode("latin-1"))
+    assert mac.run("--provider", "claude")["stage"] == "ready", mac.errors
+    assert shell.read_bytes().startswith("alias perch\u00e9=ls\n".encode("latin-1"))
+    shell.write_text("# >>> MyNotes managed PATH >>>\n")
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert shell.read_text() == "# >>> MyNotes managed PATH >>>\n"
+    shell.unlink()
+    shell.mkdir()
+    assert mac.run()["stage"] == "ready", mac.errors
+
+
+def test_another_program_called_mynotes_is_kept_and_said_before_the_downloads(mac):
+    other = mac.user / ".local/bin/mynotes"
+    other.parent.mkdir(parents=True)
+    other.write_text("#!/bin/sh\n# mine\n")
+    assert mac.run("--provider", "claude")["code"] == "COMMAND_TAKEN"
+    assert other.read_text() == "#!/bin/sh\n# mine\n" and "export" not in mac.steps.read_text()
+    other.unlink()
+    other.parent.chmod(0o500)
+    try:
+        assert mac.run("--provider", "claude")["code"] == "COMMAND_TAKEN"
+    finally:
+        other.parent.chmod(0o700)
+    assert mac.run("--provider", "claude")["stage"] == "ready"
+
+
+def test_two_setups_together_do_not_disturb_each_other(mac):
+    first = mac.begin("--provider", "claude", HOLD_AT="packages")
+    while not mac.steps.with_name("steps.held").exists():
+        assert first.poll() is None
+        time.sleep(0.02)
+    second = mac.run("--provider", "codex")
+    assert second["code"] == "ALREADY_RUNNING"
+    os.killpg(first.pid, signal.SIGTERM)
+    first.communicate(timeout=30)
+    assert mac.run("--provider", "claude")["stage"] == "ready"
+
+
+def test_what_is_already_downloaded_counts_for_the_space(mac):
+    """A first setup stopped after 3 of its 5 GB needs 2 more, not 5."""
+    fake = mac.folder / "tools"
+    fake.mkdir()
+    (fake / "df").write_text("#!/bin/sh\necho header; echo disk 9 9 3000000 9 /\n")
+    (fake / "du").write_text("#!/bin/sh\necho \"${GOT:-0} total\"\n")
+    for tool in fake.iterdir():
+        tool.chmod(0o755)
+    path = f"{fake}:/usr/bin:/bin:/usr/sbin:/sbin"
+    assert mac.run("--provider", "claude", PATH=path)["code"] == "DISK_FULL"
+    (mac.home / "downloads").mkdir(parents=True, exist_ok=True)
+    assert mac.run("--provider", "claude", PATH=path, GOT="3000000")["stage"] == "ready"
+
+
+@pytest.mark.parametrize("name", ["Anna Maria", "Nicolò Università", "D'Angelo", "studente 🎓"])
+def test_the_home_folder_can_have_any_name(tmp_path, name):
+    mac = Mac(tmp_path / name)
+    lessons = mac.older()
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert mac.current == VERSION and mac.saved()["workspace"] == str(lessons)
+    launcher = subprocess.run([str(mac.user / ".local/bin/mynotes"), "status"], env={"PATH": "/usr/bin:/bin", "STEPS": str(mac.steps), "HOME": str(mac.user)}, capture_output=True, text=True)
+    assert launcher.returncode == 0 and mac.steps.read_text().endswith("status\n"), launcher.stderr
+
+
+def test_going_back_and_forward_keeps_everything(mac):
+    lessons = mac.older()
+    assert mac.run()["stage"] == "ready"
+    back = subprocess.run(["/bin/zsh", str(mac.root / "scripts/install-mynotes.sh"), "--rollback", "0.4.1"], capture_output=True, text=True,
+                          env={"PATH": "/usr/bin:/bin", "HOME": str(mac.user), "MYNOTES_PYTHON": sys.executable, "ENGINE": str(mac.engine), "STEPS": str(mac.steps)})
+    assert back.returncode == 0 and mac.current == "0.4.1", back.stderr
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert mac.current == VERSION and mac.saved()["workspace"] == str(lessons) and mac.saved()["provider"] == "agy"
+
+
+@pytest.mark.parametrize("gone", ["app", "app/versions/0.4.1", "app/python", "tools", "app/current"])
+def test_what_was_deleted_by_hand_comes_back(mac, gone):
+    lessons = mac.older()
+    assert mac.run()["stage"] == "ready"
+    target = mac.home / gone
+    target.unlink() if target.is_symlink() else shutil.rmtree(target)
+    assert mac.run()["stage"] == "ready", mac.errors
+    assert mac.current == VERSION and mac.saved()["workspace"] == str(lessons) and Path(mac.saved("tools.json")["argmax"]).is_file()
