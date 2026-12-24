@@ -117,8 +117,9 @@ def test_external_addition_is_preserved_by_automatic_update(setup):
     workspace, target = setup
     pub.update_course_notes(workspace, 'OPS7-L01')
     document = Document(target); document.add_paragraph('User edit.'); document.save(target)
-    with pytest.raises(pub.PublicationError, match='changed'):
+    with pytest.raises(pub.PublicationError, match='perderesti quelle modifiche') as refused:
         pub.undo_last_update(workspace, 'OPS7')
+    assert refused.value.code == 'word_edited'
     result = pub.update_course_notes(workspace, 'OPS7-L01')
     assert result['status'] == 'PUBLISHED'
     assert 'User edit.' in '\n'.join(p.text for p in Document(target).paragraphs)
@@ -138,7 +139,7 @@ def test_corrupt_backup_stops_undo(setup):
     revise(workspace, 'New explanation.')
     result = pub.update_course_notes(workspace, 'OPS7-L01'); original = target.read_bytes()
     Path(result['backup']['path']).write_bytes(b'corrupt')
-    with pytest.raises(pub.PublicationError, match='corrupted'):
+    with pytest.raises(pub.PublicationError, match='rovinata'):
         pub.undo_last_update(workspace, 'OPS7')
     assert target.read_bytes() == original
 

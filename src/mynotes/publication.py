@@ -41,6 +41,12 @@ class PublicationError(RuntimeError):
     """Publication stopped before damaging a cumulative handout."""
 
 
+class UndoRefused(PublicationError):
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
+
+
 class CourseWordMissing(PublicationError):
     """The course Word is not where it was: the lesson still has its own Word."""
     code = 'course_word_missing'
@@ -1916,6 +1922,10 @@ def _restore_locks(workspace, target, extra=()):
         yield
 
 
+EDITED = ('Il Word del corso è stato modificato dopo l’ultimo aggiornamento. Annullandolo perderesti quelle modifiche, '
+          'perciò non ho cambiato nulla.')
+
+
 def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     """Undo one completed publication, including a document's first creation."""
     course = _course(workspace.configuration_store().load(), course_code.upper())
@@ -1932,25 +1942,25 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
                     'output_exists': target.is_file(), 'pre_restore_backup': record.get('undo', {}).get('backup')}
     records = [r for r in _transactions(workspace, target) if r.get('status') == 'COMPLETED']
     if not records:
-        raise PublicationError('No completed update is available to undo for this course')
+        raise UndoRefused('Non c’è un aggiornamento da annullare in questo corso.', 'nothing_to_undo')
     digest = file_sha256(target) if target.is_file() else None
     record = next((r for r in records if r.get('target_hash') == digest), None)
     if record is None and digest is None:
         raise CourseWordMissing('Non trovo più il Word del corso, quindi non posso annullare l’ultimo aggiornamento. '
                                 'Rimettilo dov’era, oppure ripristinalo: non ho cambiato nulla.')
     if record is None:
-        raise PublicationError('Final Word changed since the last update; review it before undoing. No file was overwritten.')
+        raise UndoRefused(EDITED, 'word_edited')
     with _restore_locks(workspace, target, record.get('lecture_ids', [record['lecture_id']])):
         current = file_sha256(target) if target.is_file() else None
         if current != record.get('target_hash'):
-            raise PublicationError('Final Word changed since the last update; review it before undoing. No file was overwritten.')
+            raise UndoRefused(EDITED, 'word_edited')
         backup = record.get('backup')
         source = Path(backup['path']) if backup else None
         if source is not None and (not source.is_file() or file_sha256(source) != backup['sha256']):
-            raise PublicationError('Backup is missing or corrupted; the final Word was preserved')
+            raise PublicationError('La copia di prima dell’ultimo aggiornamento non c’è più, oppure è rovinata: non posso annullarlo. Il Word non è stato toccato.')
         safety = _archive(workspace, target, course['code'], reason=f"before undo {record['transaction_id']}")
         if safety is None:
-            raise PublicationError('Could not save the current Word before undo')
+            raise PublicationError('Non riesco a conservare una copia del Word di adesso, perciò non ho annullato nulla.')
         record['undo'] = {'status': 'PREPARED', 'backup': safety,
                           'restored_hash': backup['sha256'] if backup else None}
         _journal(workspace, record)
@@ -1959,13 +1969,13 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
             try:
                 shutil.copy2(source, temporary)
                 if file_sha256(temporary) != backup['sha256'] or file_sha256(target) != current:
-                    raise PublicationError('Word or backup changed during undo')
+                    raise PublicationError('Il Word è cambiato mentre annullavo l’aggiornamento: non l’ho toccato. Riprova.')
                 os.replace(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
         else:
             if file_sha256(target) != current:
-                raise PublicationError('Word changed during undo')
+                raise PublicationError('Il Word è cambiato mentre annullavo l’aggiornamento: non l’ho toccato. Riprova.')
             target.unlink()  # The removed first creation remains in the verified safety backup.
         _restore_publication_state(workspace, target, record.get('publication_state'))
         record['status'] = 'UNDONE'

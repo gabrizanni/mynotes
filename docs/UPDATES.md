@@ -53,10 +53,15 @@ Notes
   the complete notes. You read how far it goes and what is missing; the Word keeps the
   version it had, and the part is in the lesson's own Word. If there was nothing yet
   you get the part, marked as such. MyNotes never asks again without you.
-
 - A LibreOffice that crashes no longer holds the Word back: you get it, with the note
   that its layout was not checked.
 - With two windows open, each shows the jobs of the other and can stop them.
+- A job stopped at any point, by you, a crash, a full disk or a restart, says why it stopped,
+  whether the answer is saved and what going on costs. If the answer had arrived, resuming is
+  free: tried by stopping it at each of its two hundred or so writes to disk.
+- "Interrompi" also stops the agent, and so does a crash of the job: it could go on spending
+  by itself. Closing the app does not stop a job: it goes on, and the app finds it again.
+- An update that cannot be undone says why: there is none, or you edited the Word since.
 
 Recordings
 - An import that was interrupted no longer leaves a hidden copy of the recording, up to
