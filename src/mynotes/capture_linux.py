@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 
 from . import file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
-                      runtime_home, timestamp)
+                      runtime_home, stable_python, timestamp)
 from .execution import may_sleep, stay_awake
 from .platform_paths import linux_config_home
 from .refusals import said
@@ -1157,28 +1157,6 @@ def _systemd_quote(value: str) -> str:
         raise CaptureError("Capture paths cannot contain line breaks")
     escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
     return f'"{escaped}"'
-
-
-def stable_python(python: Path) -> Path:
-    """`<app>/current/…/python` for an installed `<app>/versions/<v>/…/python` that `current` selects.
-
-    setup_runtime.py installs each version under `versions/<v>` and switches
-    the `current` symlink atomically, so a unit that names `current` runs the
-    new version after an update without being rewritten. A source checkout or
-    a version that `current` does not select keeps its own path.
-    """
-    for version in python.parents:
-        if version.parent.name != "versions":
-            continue
-        current = version.parent.parent / "current"
-        candidate = current / python.relative_to(version)
-        try:
-            if current.is_symlink() and current.resolve() == version.resolve() and candidate.is_file():
-                return candidate
-        except OSError:
-            pass
-        break
-    return python
 
 
 def recorder_environment(environment: dict[str, str] | None = None) -> dict[str, str]:

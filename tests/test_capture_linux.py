@@ -549,6 +549,17 @@ def test_the_service_names_the_current_version_of_an_installed_runtime(tmp_path)
     assert capture_linux.stable_python(checkout) == checkout
 
 
+def test_after_an_update_the_recorder_exports_with_the_new_version(store, monkeypatch, tmp_path):
+    app = installed_versions(tmp_path / "app", "0.4.1", "0.4.2")
+    monkeypatch.setattr(sys, "executable", str(app / "versions/0.4.1/venv/bin/python"))
+    store.save_config(store.config())
+    worker = make_worker(store, Clock())
+    (app / "current").unlink()
+    (app / "current").symlink_to(app / "versions/0.4.2")
+    assert Path(worker._python()[0]).resolve().is_relative_to(app / "versions/0.4.2")
+    worker.shutdown()
+
+
 def test_enable_rewrites_and_restarts_a_running_service_whose_unit_is_outdated(store, monkeypatch, tmp_path):
     """After an update the old unit named versions/<old>/…/python; `capture enable` must not answer alreadyRunning."""
     app = installed_versions(tmp_path / "app", "0.4.2")
