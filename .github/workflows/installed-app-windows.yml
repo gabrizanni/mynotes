@@ -1,9 +1,10 @@
 name: Installed app on Windows
 
-# The packages that the other workflows built are installed as a student would, on a computer that
-# never had MyNotes, and the real app is walked through: first launch, every page, one recording
-# transcribed by the real engine. The pictures of every step are kept. No agent is signed in there,
-# so no notes are written, and there is no microphone.
+# MyNotes is installed from its installer, as a student would, on a computer that never had it, and
+# the real app is walked through (desktop/tests/installed): first launch, every page, a recording
+# that the real engine transcribes, a lesson written in a Word, in English and in Italian, the
+# window that closes to its icon, Documents kept in OneDrive, small screens. Every step keeps a
+# picture. The agent is a script: nothing is asked of a real one. There is no microphone here.
 
 on:
   push:
@@ -19,8 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TAURI_DRIVER_VERSION: "2.1.0"
-  # The commit whose packages are tried.
+  # The commit whose installer is tried.
   PACKAGES_OF: "13ffb6a"
   PACKAGES_BRANCH: feat/one-mynotes
   GH_TOKEN: ${{ github.token }}
@@ -28,33 +28,23 @@ env:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Playwright, without its browsers
+        working-directory: desktop
+        run: npm ci --ignore-scripts
       - name: Download the installer
         shell: bash
         run: |
           run=$(gh run list --workflow "Windows internal candidate" --branch "$PACKAGES_BRANCH" --limit 20 --json databaseId,headSha -q "[.[]|select(.headSha|startswith(\"$PACKAGES_OF\"))][0].databaseId")
           gh run download "$run" -n mynotes-windows-x64-internal -D packages
           ls -la packages
-      - name: Install tauri-driver and the driver of WebView2
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          cargo install tauri-driver --locked --version $env:TAURI_DRIVER_VERSION
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $webview = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
-          $driver = Join-Path $env:EDGEWEBDRIVER 'msedgedriver.exe'
-          Write-Host "WebView2 $webview, driver $(& $driver --version)"
-          if (!((& $driver --version) -match [regex]::Escape($webview.Split('.')[0] + '.'))) {
-              Invoke-WebRequest "https://msedgedriver.microsoft.com/$webview/edgedriver_win64.zip" -OutFile "$env:RUNNER_TEMP\driver.zip"
-              Expand-Archive "$env:RUNNER_TEMP\driver.zip" "$env:RUNNER_TEMP\driver"
-              $driver = "$env:RUNNER_TEMP\driver\msedgedriver.exe"
-          }
-          "WEBVIEW_DRIVER=$driver" >> $env:GITHUB_ENV
       - name: Install MyNotes from its installer
         shell: pwsh
         run: |
@@ -63,24 +53,54 @@ jobs:
           $setup = (Get-ChildItem packages -Filter *.exe).FullName
           $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
           if ($result.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Installation failed: $($result.ExitCode)" }
-          "INSTALLED=$(Join-Path $env:LOCALAPPDATA 'Programs\MyNotes')" >> $env:GITHUB_ENV
-      - name: Walk through the first launch
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: node desktop/tests/wdio/tour.ts --app "$env:INSTALLED\desktop\mynotes-desktop.exe" --out "$env:RUNNER_TEMP\tour\first" --native-driver $env:WEBVIEW_DRIVER
-      - name: Transcribe a recording from the app
-        if: ${{ !cancelled() }}
+          "MYNOTES_INSTALLED=$(Join-Path $env:LOCALAPPDATA 'Programs\MyNotes')" >> $env:GITHUB_ENV
+      - name: Open the page of the app to its driver
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav' --output "$env:RUNNER_TEMP\jfk.wav"
-          & "$env:INSTALLED\runtime\python.exe" -I -X utf8 -m mynotes install-speech-model --json | Select-Object -Last 5
-          $lesson = & "$env:INSTALLED\runtime\python.exe" -I -X utf8 desktop/tests/wdio/plant_lesson.py "$env:RUNNER_TEMP\jfk.wav" "$env:USERPROFILE\Lectures"
+          $program = "$env:MYNOTES_INSTALLED\desktop\mynotes-desktop.exe"
+          function Test-Attach([string]$How) {
+              $window = Start-Process $program -PassThru
+              $open = $false
+              for ($second = 0; $second -lt 25 -and !$open; $second++) {
+                  Start-Sleep 1
+                  $open = Test-NetConnection 127.0.0.1 -Port 9222 -InformationLevel Quiet -WarningAction SilentlyContinue
+              }
+              $browser = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' }
+              Write-Host "== $How -> port open: $open"
+              $browser | ForEach-Object { Write-Host $_.CommandLine }
+              Stop-Process -Id $window.Id
+              Start-Sleep 4
+          }
+          whoami /groups | Select-String 'Mandatory Label', 'S-1-5-32-544'
+          Write-Host "WebView2 $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv)"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Test-Attach 'the variable msedgedriver uses'
+          Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'mynotes-desktop.exe' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
+          Test-Attach 'the policy of Windows'
+      - name: Walk through MyNotes
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav' --output "$env:RUNNER_TEMP\speech.wav"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node desktop/tests/wdio/tour.ts --app "$env:INSTALLED\desktop\mynotes-desktop.exe" --out "$env:RUNNER_TEMP\tour\lesson" --native-driver $env:WEBVIEW_DRIVER --lesson $lesson
+          $env:MYNOTES_SPEECH = "$env:RUNNER_TEMP\speech.wav"
+          $env:MYNOTES_WALK = "$env:RUNNER_TEMP\walk"
+          npx playwright test -c tests/installed/playwright.config.ts
+          exit $LASTEXITCODE
+      - name: Keep what the app wrote in its log
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\walk" | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\io.github.gabrizanni.mynotes.desktop\logs" "$env:RUNNER_TEMP\walk\app-log" -Recurse -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: tour-windows
-          path: ${{ runner.temp }}/tour
+          name: walk-windows
+          path: ${{ runner.temp }}/walk
           retention-days: 7
