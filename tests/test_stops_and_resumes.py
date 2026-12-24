@@ -104,6 +104,8 @@ AGENT = [
     ('cut', 'FAILED', 'no_lesson_in_answer', 'regenerate', 'one_request', 2),
     ('empty lessons', 'FAILED', 'no_lesson_in_answer', 'regenerate', 'one_request', 2),
     ('refusal', 'FAILED', 'no_lesson_in_answer', 'regenerate', 'one_request', 2),
+    ('endless', 'FAILED', 'answer_endless', 'regenerate', 'one_request', 2, 'agy'),
+    ('loops', 'FAILED', 'answer_endless', 'regenerate', 'one_request', 2, 'agy'),
     ('suicide', 'FAILED', 'agent_error', 'regenerate', 'one_request', 2),
     ('huge', 'COMPLETED', None, None, None, 1),
     ('other lesson', 'COMPLETED', None, None, None, 1),

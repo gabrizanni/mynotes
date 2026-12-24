@@ -42,7 +42,7 @@ def answer(prompt, mode):
     with (HOME / 'asked').open('a') as log:
         log.write(json.dumps({'lessons': settings['lessons'], 'earlier': {row['lesson']: ' '.join(row.get('passages', [])) for row in earlier},
                               'explained': explained, 'rule': 'what the student has just read' in prompt}) + '\n')
-    files = re.findall(r'"path":"([^"]+\.jsonl)"', prompt)
+    files = [f'{folder}/{name}' for folder, names in (json.loads(lines[-1]).items() if lines[-1].startswith('{') else ()) for name in names]
     rows = [json.loads(line) for line in ([row for file in files for row in Path(file).read_text().splitlines()] or lines) if line.startswith('["')]
     turns, slides = (list(dict.fromkeys(row[0] for row in rows if row[0][0] == kind)) for kind in 'TS')
     slides, left = [s for s in slides if s not in explained], []
@@ -102,6 +102,22 @@ def main():
         else:
             event({'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'result': said})
         return 0 if (HOME / 'exit zero').exists() else 1
+    if mode == 'endless' and NAME == 'agy':  # As Agy 1.6.4 does: the event has no words, its own record has them.
+        import sqlite3
+        one = '00000000-0000-4000-8000-000000000001'
+        folder = Path.home() / '.gemini/antigravity-cli/conversations'
+        folder.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(folder / f'{one}.db') as db:
+            db.execute('CREATE TABLE IF NOT EXISTS steps (idx INTEGER, step_type INTEGER, step_payload BLOB)')
+            db.execute('INSERT INTO steps VALUES (2, 17, ?)', (b'A response attempt was discarded because its combined reasoning and output exceeded the output token limit\n'
+                                                              b'Please keep your reasoning and response shorter\nRetries remaining: 3',))
+        event({'event': 'step_update', 'step_update': {'conversation_id': one, 'step_index': 1, 'state': 'ERROR', 'step_type': 'agent_response', 'usage': {'output_tokens': 262144}}})
+        event({'event': 'step_update', 'step_update': {'conversation_id': one, 'step_index': 2, 'state': 'DONE', 'step_type': 'error_message', 'duration_seconds': 0}})
+        time.sleep(600)  # It would write another one.
+    if mode == 'loops' and NAME == 'agy':
+        for _ in range(60):
+            event({'event': 'step_update', 'step_update': {'conversation_id': 'one', 'step_index': 1, 'state': 'ACTIVE', 'step_type': 'agent_response', 'text_delta': 'The orders are settled step by step. '}})
+        time.sleep(600)
     if mode == 'hang':
         linger()
     if mode == 'suicide':
