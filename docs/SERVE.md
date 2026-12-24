@@ -627,6 +627,11 @@ inside. Every answer, `dryRun` included, says which Word the course uses:
 folder may hold those of several courses: `{folder, total, by_course: {"OPS": 3}, unknown}`, or `null` without a folder.
 The ones of no course wait in the library, where the student says which lesson they are.
 
+To change one thing, send `path` with the course folder already in use and only that thing (`recordings`, `notesFile` or
+`handoutFile`): the others stay as they were chosen, wherever they are, and never become a question. A course without a
+notebook stays without one, and a notebook named as `handoutFile` stops being the notebook. With another `path`, the
+recordings folder follows only when it was inside the old course folder.
+
 `message` is ready to show. Jobs that stopped for `course_word_missing` finish for
 free when they are resumed. The folder of another course is refused with an error
 that names it. The folder of the course Word, and the Words MyNotes wrote, are never

@@ -14,8 +14,9 @@ import {
   parseStamp,
   profileDraft,
   rebaseProfile,
-  styleChanges,
-  styleDraft,
+  rebaseStyle,
+  styleAnswers,
+  styleEdit,
   validateProfile,
   withPublicationMode,
   type CoursesInput,
@@ -30,6 +31,8 @@ async function inputFor(scenario: string): Promise<CoursesInput> {
   const jobs = state.jobs.order.map((id) => state.jobs.byId[id]).filter((job): job is Job => job !== undefined);
   return { config: state.config.config, dashboard: state.capture.dashboard, library: state.library.library, queue: state.queue.status, jobs, backups, now };
 }
+
+const lectures = (job: Job) => job.lectureIds ?? [];
 
 describe("course list", () => {
   it("shows next lesson and when the notes last grew", async () => {
@@ -55,6 +58,22 @@ describe("lessons table", () => {
     // What the notes commands take, next to the row's own registry id.
     expect(rows.map((row) => row.lectureId)).toEqual(["STAT-L07", "STAT-L06", "STAT-L05", "STAT-L04", "STAT-L03", "STAT-L02", "STAT-L01"]);
     expect(rows.every((row) => row.id.startsWith("lesson-") && row.date instanceof Date)).toBe(true);
+  });
+});
+
+describe("the lessons without notes", () => {
+  it("counts a run that wrote nothing, not one under way or waiting for the student", async () => {
+    const input = await inputFor("approval");
+    const waiting = input.jobs.find((job) => lectures(job).includes("STAT-L06"));
+    if (!waiting) throw new Error("no run of STAT 6 in the fixture");
+    const missing = (change: Partial<Job> | null) =>
+      courseLessons("STAT", { ...input, jobs: change === null ? [] : [{ ...waiting, ...change }], library: input.library && { ...input.library, lessons: input.library.lessons?.map((lesson) => (lesson.course === "STAT" ? { ...lesson, in_course_word: false, notes_updated_at: null, course_word: null } : lesson)) } })
+        .filter((row) => row.number === 6)
+        .map((row) => row.notesMissing);
+    expect(missing(null)).toEqual([true]);
+    expect(missing({})).toEqual([false]); // Written, waiting for a yes in Today.
+    expect(missing({ state: "running", result: null, finishedAt: null })).toEqual([false]);
+    expect(missing({ state: "cancelled", result: null })).toEqual([true]);
   });
 });
 
@@ -166,9 +185,18 @@ describe("profile and style forms", () => {
   it("sends only the style fields that changed", async () => {
     const { rpc } = mockApp("default");
     const { data } = await rpc.call("style.show", { course: "STAT" });
-    const saved = styleDraft(data.effective);
-    expect(saved).toMatchObject({ writing_style: "clear_study", image_limit: 4, question_count: 4 });
-    expect(styleChanges(saved, { ...saved, writing_style: "concise", recap: false })).toEqual({ writing_style: "concise", recap: false });
+    const saved = styleAnswers(data.effective, null);
+    expect(saved).toMatchObject({ writing_style: "clear_study", image_limit: 4, question_count: 4, own: "" });
+    expect(styleEdit(saved, { ...saved, writing_style: "concise", recap: false })).toEqual({ style: { writing_style: "concise", recap: false } });
+    expect(Object.keys(styleEdit(saved, { ...saved, own: "Few lists." }))).toEqual(["preferences"]);
+    // Spaces around the words are not a change: the engine does not keep them.
+    expect(styleEdit(saved, { ...saved, own: "  " })).toEqual({});
+  });
+
+  it("reads the style again without touching what the student is changing", () => {
+    const base = { ...styleAnswers(null, null), own: "Few lists." };
+    const form = rebaseStyle({ base, draft: { ...base, own: "No lists." }, clashes: [] }, { ...base, own: "Many lists.", recap: !base.recap });
+    expect(form).toMatchObject({ draft: { own: "No lists.", recap: !base.recap }, clashes: ["own"] });
   });
 });
 
@@ -182,9 +210,12 @@ describe("files", () => {
       pdfs: 14,
       recordings: 2,
       transcripts: 0,
-      notebook: { name: "Appunti personali.docx", isNew: true },
+      notebook: { path: expect.any(String) as string, name: "Appunti personali.docx", isNew: true },
       handout: "STAT_COURSE_NOTES.docx",
       word: null,
+      previousWord: null,
+      recordingsFolder: expect.any(String) as string,
+      heard: null,
       choices: [],
     });
   });
