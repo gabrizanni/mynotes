@@ -57,6 +57,8 @@ Apps
   through `mynotes serve --stdio`. It is new: installers are not published yet.
 - Two open apps cannot overwrite each other's course settings: the second save is
   refused and asks to reload.
+- A single-lesson Word you changed stays yours and stays the one the app opens. If a
+  new version is made, MyNotes says where yours is.
 - No assistant panel can use the user's own MCP servers. Codex keeps them only when
   no model is chosen in MyNotes.
 

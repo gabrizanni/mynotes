@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import json
 from pathlib import Path
+from zipfile import is_zipfile
 
 from .utils import atomic_json_write,file_sha256
 from .publication import (PublicationError,_load_candidate,_new_document,_replace_or_append,
@@ -11,9 +12,34 @@ from .review_points import collecting,drain,summary
 from .workflow import _course,_generation_lock
 
 
+def changed_by_user(row):
+    """A Word that still opens but is no longer the one MyNotes wrote."""
+    path=Path(row['path'])
+    return path.is_file() and file_sha256(path)!=row['sha256'] and is_zipfile(path)
+
+
+def usable(row):
+    """A changed Word is the user's and stays delivered; only a missing or broken one is built again."""
+    path=Path(row['path'])
+    return path.is_file() and (file_sha256(path)==row['sha256'] or is_zipfile(path))
+
+
+def edited_elsewhere(workspace,lectures,files):
+    """Say where the user's changed Word is when this delivery has another one."""
+    delivered={row['path'] for row in files};notices=[]
+    for lecture in lectures:
+        for receipt in sorted((workspace.runs_dir/lecture/'word').glob('*.validation.json')):
+            try:saved=json.loads(receipt.read_text());row={'path':saved['candidate'],'sha256':saved['candidate_hash']}
+            except (OSError,ValueError,KeyError,TypeError):continue
+            if row['path'] not in delivered and changed_by_user(row):
+                notices.append({'lecture_id':lecture,'code':'edited_word_kept','reason':
+                    f"Avevi modificato il Word di questa lezione: la tua versione è rimasta in {row['path']}. Quello nuovo è un altro file."})
+    return notices
+
+
 @collecting()
 def build_batch_documents(workspace,batch_id,*,mode='both'):
-    from .batch import load_batch_manifest
+    from .batch import load_batch_manifest,_candidate_digest
     if mode not in {'standalone','cumulative','both'}:raise PublicationError('Unknown batch document mode')
     manifest=load_batch_manifest(workspace,batch_id);lessons=[l for l in manifest['lectures'] if l not in manifest.get('unwritten',{})]
     root=workspace.runs_dir/'_batches'/batch_id
@@ -34,22 +60,25 @@ def build_batch_documents(workspace,batch_id,*,mode='both'):
         from .memory import candidate_style
         profile=candidate_style(configuration,manifest['course_code'],{'effective_style':manifest.get('style')})
         course['languages'] = manifest.get('course', {}).get('languages', course['languages'])
-        key=__import__('hashlib').sha256(json.dumps({'sources':sources,'renderer':word_renderer_hash(),'mode':mode,
+        # Publishing marks the candidate file: only its content decides whether a delivery is still right.
+        content={l:_candidate_digest(workspace.runs_dir/l/'lecture_notes.candidate.json') for l in sources}
+        key=__import__('hashlib').sha256(json.dumps({'sources':content,'renderer':word_renderer_hash(),'mode':mode,
             'course':course,'style':profile,'builder':file_sha256(Path(__file__))},sort_keys=True).encode()).hexdigest()
         output=root/'documents'/key;index=output/'index.json'
-        if index.exists():
-            cached=json.loads(index.read_text())
-            if all(Path(r['path']).is_file() and file_sha256(Path(r['path']))==r['sha256'] for r in cached['files']):
-                return {**cached,'reused':True}
-            raise PublicationError('A completed delivery was changed; preserve it and inspect before rebuilding')
-        output.mkdir(parents=True,exist_ok=True);files=[];points=[]
+        cached=json.loads(index.read_text()) if index.exists() else {'files':[]}
+        kept={(r['kind'],r.get('lecture_id')):r for r in cached['files'] if usable(r)}
+        if kept and len(kept)==len(cached['files']):
+            return {**cached,'reused':True}
+        output.mkdir(parents=True,exist_ok=True);files=[];points=list(cached.get('review_points',[]))
         if mode in {'standalone','both'}:
             for lesson,_,_ in rows:
+                if ('standalone',lesson) in kept:files.append(kept['standalone',lesson]);continue
                 built=build_word_candidate(workspace,lesson,mode='standalone',timeout_seconds=300)
                 points+=built.get('review_points',[])
                 files.append({'kind':'standalone','lecture_id':lesson,'path':built['candidate'],'sha256':built['candidate_hash'],
                               'validation':str(Path(built['candidate']).with_suffix('.validation.json'))})
-        if mode in {'cumulative','both'}:
+        if ('cumulative',None) in kept:files.append(kept['cumulative',None])
+        elif mode in {'cumulative','both'}:
             document=_new_document(course,profile)
             for lesson,candidate,pack in rows:
                 _replace_or_append(document,candidate['notes'],pack,language=course.get('languages',{}).get('notes','en'),

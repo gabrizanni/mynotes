@@ -47,7 +47,8 @@ def _candidate_hash(path):
 
 
 def _valid_files(files):
-    return bool(files) and all(Path(row['path']).is_file() and file_sha256(Path(row['path'])) == row['sha256'] for row in files)
+    from .batch_documents import usable
+    return bool(files) and all(usable(row) for row in files)
 
 
 def _transcript_boundary(workspace, lectures):
@@ -299,7 +300,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 state['unwritten'] = generated.get('unwritten', {})
                 state['pending_course_slides'] = generated.get('pending_course_slides', [])
                 state.pop('observed_defects_unresolved',None)
-                state['candidate_hashes'] = {l: _candidate_hash(workspace.runs_dir / l / 'lecture_notes.candidate.json') for l in written()}
+                hashes = {l: _candidate_hash(workspace.runs_dir / l / 'lecture_notes.candidate.json') for l in written()}
+                if hashes != state.get('candidate_hashes'):
+                    state.pop('delivery', None)  # Written from other notes.
+                state['candidate_hashes'] = hashes
                 # Validation has just looked at the whole answer: older rows are stale.
                 state['warnings'] = boundary_warnings + generated.get('warnings', [])
             emit('BUILDING_WORD')
@@ -321,11 +325,13 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             result = _local_word(lambda: update_course(workspace, written(), timeout_seconds=900,
                 **({'before_publish':before_publish} if before_publish else {})), emit)
             state['publication'] = result
+            from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
             state['warnings'] = summary([row for row in state['warnings'] if not row.get('word') and row.get('code') != 'UNVERIFIED_MODEL_LIMITS']
                 + state['delivery'].get('review_points', []) + result.get('review_points', [])
                 + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason': 'Nel Word del corso questa lezione contiene modifiche tue '
-                    'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}])
+                    'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}]
+                + edited_elsewhere(workspace, written(), state['delivery']['files']))
             if result['status'] in {'PUBLISHED', 'SKIPPED'}:
                 if state.get('problem'):
                     state.setdefault('resolved_problems', []).append({
