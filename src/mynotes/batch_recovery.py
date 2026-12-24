@@ -643,14 +643,14 @@ def _candidate_completion_digest(path):
 
 def _notes_request_status(root):
     from .batch import _read
-    from .process_status import probe_process
+    from .file_lock import held
+    from .notes_outcome import ACTIVE
     path=root/'notes-run.json'
     if not path.is_file():return None
     value=_read(path)
-    if value.get('status') in {'GENERATING','BUILDING_WORD','UPDATING_WORD','LOCAL_WORD_RETRY','RECOVERING_LOCALLY'}:
-        try:probe_process(value['pid'])
-        except (ProcessLookupError,KeyError):value={**value,'reported_status':value.get('status'),'status':'INTERRUPTED'}
-        except PermissionError:value={**value,'reported_status':value.get('status'),'status':'STATUS_UNAVAILABLE','liveness':'permission_denied'}
+    # The run holds this lock until it ends. Its process ID may belong to another program after a restart.
+    if value.get('status') in ACTIVE and not held(root/'.notes.lock'):
+        value={**value,'reported_status':value.get('status'),'status':'INTERRUPTED'}
     def intact(row):
         path=Path(row.get('path',''))
         return path.is_file() and file_sha256(path)==row.get('sha256')
@@ -737,8 +737,13 @@ def batch_status(workspace,batch_id):
                     for phase,limit in [('writing',MODEL_PHASE_SECONDS),('coverage_repair',MODEL_PHASE_SECONDS),('local_checks',LOCAL_CHECK_SECONDS)]}}
         row['active_seconds']=max([v for v in [*budgets,row.get('active_seconds')] if v is not None],default=None)
     notes_request=_notes_request_status(root)
-    return {'batch_id':batch_id,'status':notes_request['status'] if notes_request else status,'lessons':lessons,'activity':activity,
-            'notes_request':notes_request,
+    stopped=(notes_request or {}).get('stop') or ({'code':'interrupted'} if (notes_request or {}).get('status')=='INTERRUPTED' else None)
+    if stopped:
+        # Said again from what is on disk now: files may have come back, or another window may have finished.
+        from .notes_outcome import stop
+        stopped=stop(workspace,batch_id,stopped['code'],lectures=manifest['lectures'])
+    return {'batch_id':batch_id,'status':notes_request['status'] if notes_request else status,'lectures':manifest['lectures'],'lessons':lessons,'activity':activity,
+            'notes_request':notes_request,'stop':stopped,'answer_saved':stopped['answer_saved'] if stopped else None,
             'problem':manifest.get('problem',manifest.get('error')),'network_retries':retries,
             'local_recovery':recovery,'warnings':manifest.get('warnings',[]),
             'organization_pending':manifest.get('organization_pending',[]),

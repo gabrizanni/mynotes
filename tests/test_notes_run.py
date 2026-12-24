@@ -135,7 +135,7 @@ def test_plan_only_does_not_write_or_invoke_provider(tmp_path):
 
 def test_request_lock_prevents_duplicate_work(tmp_path):
     with nr._request_lock(tmp_path):
-        with pytest.raises(nr.WorkflowError, match='already running'):
+        with pytest.raises(nr.WorkflowError, match='già in lavorazione'):
             with nr._request_lock(tmp_path):
                 pytest.fail('Concurrent writer admitted')
 

@@ -178,13 +178,13 @@ the app exits.
   print). For `transcription.run` the server also reads the persisted ASR
   status every 2 s: `stage: TRANSCRIBING`, `phase`, `status`, `elapsedSeconds`.
 - `job.output {jobId, stream: "stderr", text}` for other stderr lines.
-- `job.finished {jobId, state, exitCode, result?, error?, resumeHint?}`.
+- `job.finished {jobId, state, exitCode, result?, error?, resumeHint?, stop?}`.
   `result` and `error` are what the command's output maps to, as above.
 
 Job (from `job.get`, `job.list`, `job.wait`, `job.cancel`): `id`, `method`,
 `params`, `state` (`RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`,
 `INTERRUPTED`), `pid`, `startedAt`, `finishedAt`, `exitCode`, `result`,
-`error`, `lastProgress`, `cancelRequested`, `resumeHint`.
+`error`, `lastProgress`, `cancelRequested`, `resumeHint`, `stop`.
 
 **Cancellation.** `job.cancel {jobId}` interrupts the job, waits 10 s,
 terminates it, waits 10 s, then kills its process group. On Unix the
@@ -220,7 +220,54 @@ is held, finalizes one that ended meanwhile from its exit file, and marks one
 that died without an exit file `INTERRUPTED`. `INTERRUPTED` and `CANCELLED`
 jobs carry `resumeHint {method, params}`: `notes.run` with `resume` set to
 the saved batch for notes and lesson jobs, otherwise the same call again.
-Records are kept; nothing is deleted.
+Records are kept; nothing is deleted. A job killed while the server watched it
+is `INTERRUPTED` too, never `FAILED`: it left no exit file.
+
+## Why a notes job stopped
+
+Every notes job that did not finish says why in `stop`, always with the same
+fields: on the job (`job.finished`, `job.get`, `job.list`), in the result of
+`notes.run`, in `notes.batchStatus`, and in the last `job.progress`
+(`stage: INTERRUPTED`) of a cancelled one. Show `message` and offer `next`; do
+not work either out from `status`, `problem` or the text of an error. When
+`stop` is present, `error.message` of the job is the same sentence.
+
+| Field | Meaning |
+| --- | --- |
+| `code` | Why, from the table below |
+| `message` | What happened, what it costs to go on: plain Italian, ready to show |
+| `batch_id`, `lectures` | The saved work, and the lessons it covers |
+| `answer_saved` | `true`: the notes were already returned and paid for |
+| `next` | `resume`: `notes.run {course, resume: batch_id}`. `regenerate`: `notes.run {course, lessons, regenerate: true}`. `wait`: nothing to do |
+| `cost` | `free`: the agent is not called. `one_request`: it is called once |
+
+| `code` | When |
+| --- | --- |
+| `quota_exhausted` | The agent's allowance is finished |
+| `sign_in_needed` | The agent is not signed in, or the sign-in expired |
+| `offline` | The agent's service could not be reached, or the line dropped |
+| `computer_slept` | The computer slept while the agent was writing |
+| `agent_timeout` | The agent did not finish within the time the caller set |
+| `agent_unavailable` | Not installed, or the chosen model is no longer offered |
+| `agent_error` | The agent stopped with any other error |
+| `interrupted` | Cancelled, killed, or the computer restarted |
+| `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
+| `no_lesson_in_answer` | The agent answered, but without a usable lesson |
+| `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
+| `word_failed` | The notes are written; the Word could not be built or updated |
+| `course_word_missing` | The course's Word is not where it was |
+| `disk_full` | No space left, at any step |
+| `already_running` | The same notes are being written by another window; result `status` is `ALREADY_RUNNING` |
+| `stopped` | Anything else |
+
+The cost depends on what was saved, not on the code: `interrupted` after the
+answer is `resume`/`free`; when the agent certainly had not written a word it is
+`resume`/`one_request`; otherwise it is `regenerate`/`one_request`, because that
+attempt may have been charged and is never repeated as if it had not.
+
+Every `job.progress` of a notes job carries `batch_id` and `lectures`.
+`notes.batchStatus` adds `lectures`, `stop` and `answer_saved` (`null` when the
+job did not stop).
 
 ## Transcript text
 

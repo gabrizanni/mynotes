@@ -6,7 +6,7 @@ It never starts ASR, changes a model, or retries a successful model response.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from dataclasses import asdict
 from . import file_lock
@@ -16,7 +16,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from . import batch
+from . import batch, notes_outcome
 from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .review_points import summary
@@ -31,7 +31,7 @@ def _request_lock(root):
         try:
             file_lock.flock(lock.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise WorkflowError('This notes request is already running; attach with batch-status. No second job was started.') from error
+            raise WorkflowError('Questi appunti sono già in lavorazione: non ne ho avviati altri.') from error
         try:
             yield
         finally:
@@ -212,7 +212,15 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     root = workspace.runs_dir / '_batches' / (resume or plan['batch_id'])
     state_path = root / 'notes-run.json'
     observer = progress or (lambda *_: None)
-    with _request_lock(root):
+    identity = {'batch_id': root.name, 'lectures': plan['lectures']}
+    with ExitStack() as held:
+        try:
+            held.enter_context(_request_lock(root))
+        except WorkflowError as error:
+            if notes_outcome.cause(error) != 'already_running':
+                raise
+            return {**identity, 'status': 'ALREADY_RUNNING', 'provider_invoked': False, 'published_to_word': False,
+                    'stop': notes_outcome.stop(workspace, root.name, 'already_running', lectures=plan['lectures'])}
         previous = batch._read(state_path) if state_path.exists() else {}
         if reference_review is not None and previous.get('generation_complete'):
             raise WorkflowError('Reference rectification is only for stopped jobs before delivery')
@@ -223,6 +231,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                      'sources': plan['sources'], 'requested': plan['requested_model'], 'style': plan['style'],
                      'course': plan['course'], 'context_sources': plan.get('context_sources', {}),
                      'selection': kwargs['selection'], 'autonomy': autonomy})}
+        state.pop('stop', None)
         if previous and previous.get('scope_fingerprint') != state['scope_fingerprint']:
             # A newly reviewed selection is legitimate, but the old completion
             # cannot certify it; batch resume must revalidate retained writing.
@@ -249,7 +258,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             stage_started, stage_wall, current_stage = now, time.time(), stage
             state.update(status=stage, updated_at=time.time(), activity=detail or {})
             batch._save(state_path, state)
-            observer(stage, detail or {})
+            observer(stage, {**identity, **(detail or {})})
 
         try:
             observed=root/'observed-review'
@@ -364,12 +373,15 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             else:
                 # Review preference and personal conflicts are genuine external
                 # choices, never silently override them to display completion.
+                if result['status'] == 'COURSE_WORD_MISSING':
+                    state['stop'] = notes_outcome.stop(workspace, root.name, 'course_word_missing')
                 emit(result['status'], {'published_to_word': result.get('published_to_word', False)})
             return deepcopy(state)
         except Exception as error:  # A saved job never stays on GENERATING because of an error nobody foresaw.
             if 'NEEDS_REVIEW' in str(error) and (current_stage=='REVIEWING_OBSERVED_DEFECTS' or state.get('observed_defects_unresolved')):
                 state['observed_defects_unresolved']=True
-            state['problem'] = {'kind': type(error).__name__, 'message': str(error),
+            reason = notes_outcome.cause(error)
+            state['problem'] = {'kind': type(error).__name__, 'code': reason, 'message': str(error),
                                 'saved_content_preserved': True, 'failed_phase': state.get('status'),
                                 # Resuming a spent writing only repeats this error.
                                 'next_action': f'mynotes notes {code} ' + (
@@ -381,10 +393,12 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 current = batch.load_batch_manifest(workspace, state['batch_id'])
                 status = current.get('status', 'STOPPED')
                 state['problem']['batch_problem'] = current.get('problem')
+                state['stop'] = notes_outcome.stop(workspace, root.name, reason)
             except (WorkflowError, OSError):
                 status = 'STOPPED'
             emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
             return deepcopy(state)
-        except KeyboardInterrupt:
-            emit('INTERRUPTED', {'saved_content_preserved': True})
+        except KeyboardInterrupt as error:
+            state['stop'] = error.notes_stop = notes_outcome.stop(workspace, root.name, 'interrupted')
+            emit('INTERRUPTED', {'saved_content_preserved': True, 'answer_saved': state['stop']['answer_saved'], 'stop': state['stop']})
             raise
