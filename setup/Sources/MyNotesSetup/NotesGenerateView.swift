@@ -246,7 +246,8 @@ private struct NotesProminence: PrimitiveButtonStyle {
 private struct NotesProgressRow: View {
     let text: String
     var body: some View {
-        HStack(spacing: 10) { ProgressView().controlSize(.small); Text(text).foregroundStyle(.secondary) }.accessibilityElement(children: .combine)
+        // Merged with the spinner, the words would be read as an unnamed busy indicator.
+        HStack(spacing: 10) { ProgressView().controlSize(.small).accessibilityHidden(true); Text(text).foregroundStyle(.secondary) }
     }
 }
 
@@ -256,11 +257,11 @@ private struct NotesRunView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(NotesLecture.label(run.lectures)).font(.headline)
             HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
+                ProgressView().controlSize(.small).accessibilityHidden(true)
                 Text(run.stageLabel).font(.title3)
                 Spacer()
                 NotesElapsed(since: run.startedAt)
-            }.accessibilityElement(children: .combine)
+            }
             if run.disconnected {
                 Label("Non riesco a leggere l’avanzamento. Il lavoro continua e riprovo da solo.", systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(.orange)
             }
@@ -273,8 +274,10 @@ private struct NotesElapsed: View {
     let since: Date
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text(Duration.seconds(max(0, context.date.timeIntervalSince(since))).formatted(.time(pattern: .hourMinuteSecond)))
-                .monospacedDigit().font(.callout).foregroundStyle(.secondary).accessibilityLabel("Tempo trascorso")
+            let elapsed = Duration.seconds(max(0, context.date.timeIntervalSince(since)).rounded(.down))
+            Text(elapsed.formatted(.time(pattern: .hourMinuteSecond))).monospacedDigit().font(.callout).foregroundStyle(.secondary)
+                .accessibilityLabel("Tempo trascorso: " + elapsed.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(Locale(identifier: "it_IT"))))
+                .accessibilityAddTraits(.updatesFrequently)
         }
     }
 }
@@ -360,7 +363,7 @@ struct NotesActivityBar: View {
     var body: some View {
         if let run = notes.run {
             HStack(spacing: 12) {
-                ProgressView().controlSize(.small)
+                ProgressView().controlSize(.small).accessibilityHidden(true)
                 Text("Appunti · " + NotesLecture.label(run.lectures)).font(.callout.weight(.medium))
                 Text(run.stageLabel).font(.callout).foregroundStyle(.secondary)
                 NotesElapsed(since: run.startedAt)
