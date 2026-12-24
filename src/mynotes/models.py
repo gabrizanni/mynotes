@@ -22,6 +22,7 @@ AGY_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _PRESET_DATA = json.loads((Path(__file__).parent / "resources" / "model-presets.json").read_text())
 PRESETS = tuple(_PRESET_DATA["presets"])
 DEFAULT_PRESET = _PRESET_DATA["defaults"]
+FALLBACK_PRESET = _PRESET_DATA["fallbacks"]
 NO_EFFORT = "Il modello scelto non offre questo livello di ragionamento: scegline un altro, oppure aggiorna l’elenco dei modelli."
 
 
@@ -36,6 +37,32 @@ def preset_choice(provider: str, preset: str) -> dict[str, Any]:
     raise ConfigurationError("Choose a preset belonging to the selected agent")
 
 
+def default_choice(provider: str) -> dict[str, Any]:
+    """The preset MyNotes proposes; the one below it when the account's last list has that one alone."""
+    proposed = preset_choice(provider, DEFAULT_PRESET[provider])
+    known = _snapshot(provider) if provider in FALLBACK_PRESET else None
+    if known:
+        below, offered = preset_choice(provider, FALLBACK_PRESET[provider]), {row["model"] for row in known["entries"]}
+        if proposed["model"] not in offered and below["model"] in offered:
+            return below
+    return proposed
+
+
+def learn_default(configuration: dict[str, Any], provider: str | None = None) -> None:
+    """Before the first writing with a model nobody chose, ask the agent once which ones the account has. It costs nothing."""
+    from .model_discovery import DiscoveryCancelled
+    selection = resolve_role_selection(configuration, "notes", provider)
+    agent = selection["provider"]
+    options = configuration.get("providers", {}).get("configured", {}).get(agent) or {}
+    if agent not in FALLBACK_PRESET or selection["origin"] == "custom" or "model" in options or _snapshot(agent):
+        return
+    try:
+        catalog(agent, refresh=True, timeout=10)
+    except DiscoveryCancelled as error:
+        from .providers import ProviderCancelledError
+        raise ProviderCancelledError("Note generation interrupted by user") from error
+
+
 def resolve_provider_options(configuration: dict[str, Any], provider: str) -> tuple[str, str]:
     """Apply product defaults only where there is no saved model choice.
 
@@ -45,9 +72,8 @@ def resolve_provider_options(configuration: dict[str, Any], provider: str) -> tu
     options = configuration.get("providers", {}).get("configured", {}).get(provider, {})
     if "model" in options:
         return str(options["model"]).strip(), str(options.get("effort", "")).strip()
-    default = DEFAULT_PRESET.get(provider)
-    if default:
-        item = preset_choice(provider, default)
+    if DEFAULT_PRESET.get(provider):
+        item = default_choice(provider)
         return item["model"], str(options.get("effort", item["default_effort"])).strip()
     return "", str(options.get("effort", "")).strip()
 
@@ -194,7 +220,7 @@ def catalog(provider: str, *, saved: str = "", saved_effort: str = "", refresh: 
                      "supported_efforts": [saved_effort] if saved_effort else [],
                      "source": "saved_preference", "effort_scope": "model"})
     return {"schema_version": 2, "provider": provider, "choices": rows, "presets": presets,
-            "default_preset": DEFAULT_PRESET.get(provider, ""), "status": status, "message": message, "cache_warning": cache_warning,
+            "default_preset": default_choice(provider)["id"] if provider in DEFAULT_PRESET else "", "status": status, "message": message, "cache_warning": cache_warning,
             "account": result.get("account", {}), "source": result["source"], "source_freshness": result.get("freshness", "cache"),
             "fetched_at": result.get("fetched_at", ""), "provider_updated_at": result.get("provider_updated_at", ""),
             "cli_version": result.get("cli_version", ""), "quota": result.get("quota", []), "access_verified": False}
