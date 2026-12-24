@@ -421,6 +421,11 @@ def _codex_schema(schema: dict[str, Any]) -> dict[str, Any]:
     return visit(schema)
 
 
+def _writable(value: Any) -> Any:
+    """Half an emoji, as an answer cut in the wrong place can have, fits in no file: without it, the rest can be saved."""
+    return json.loads(json.dumps(value, ensure_ascii=False).encode(errors="ignore"))
+
+
 def _transport_normalization(notes: dict[str, Any], schema: dict[str, Any], *, provider: str | None = None):
     """Deterministic transport-only transform; unknown fields remain errors.
 
@@ -428,6 +433,7 @@ def _transport_normalization(notes: dict[str, Any], schema: dict[str, Any], *, p
     academic content or patch operations. Never strip nested or non-text fields.
     """
     transformations = []
+    notes = _writable(notes)
     def visit(value, contract, path=()):
         if isinstance(value, dict):
             properties = contract.get("properties", {})
@@ -693,7 +699,7 @@ def _save_attempt(request: ProviderRequest, *, command: list[str], completed: su
         "start_time_source": "captured" if hasattr(started, "wall") else "estimated_legacy_caller",
         "returncode": completed.returncode if completed else None,
         "stdout": completed.stdout if completed else "", "stderr": completed.stderr if completed else "",
-        "envelope": envelope or {}, "error": error,
+        "envelope": _writable(envelope or {}), "error": error,
         "source_read_audit": source_read_audit(completed.stdout if completed else ''),
         "timing_scope": "Local invocation wall time. Provider reasoning/network/internal retries are not separately attributable unless exposed in raw events.",
     })

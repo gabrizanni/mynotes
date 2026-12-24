@@ -26,7 +26,8 @@ LESSON_FIELDS = {'title', 'summary', 'blocks', 'sections', 'bullets', 'table', '
 _TERM = re.compile(r'\[\[term:([^\[\]\n]*)\]\]')
 _LINKED_TERM = re.compile(r'\[\[term:[^\[\]\n|()$]+\|([^\[\]\n|()$]+)\]\]')  # Link syntax: the shown form comes last.
 _ESCAPED = re.compile(r'(?:\\u[0-9a-fA-F]{4})+')
-_CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]')  # Not allowed inside a Word file.
+# Not allowed inside a Word file; and the hidden marks around each lesson, which only MyNotes writes.
+_CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]|MYNOTES (?:START|END) [A-Z0-9]+-L\d+')
 
 
 def _decoded(match):
@@ -301,7 +302,9 @@ def has_text(lessons):
 
 
 def _requested(name, lectures):
-    """The requested lesson this name means: `OPS-L2` and `Lecture 2` are `OPS-L02`."""
+    """The requested lesson this name means: `OPS-L2` and `Lecture 2` are `OPS-L02`, and so is `OPS-L02 part 1`."""
+    if part := next((lecture for lecture in lectures if re.match(re.escape(lecture) + r'(?!\d)', name)), None):
+        return part
     number = re.search(r'(\d+)$', name)
     same = [lecture for lecture in lectures if number and int(re.search(r'(\d+)$', lecture)[1]) == int(number[1])]
     return same[0] if name not in lectures and same else name
@@ -318,9 +321,9 @@ def _returned(source, lectures):
     result = {lecture: ([part for name, part in parts if name == lecture], None) for lecture in lectures}
     others = [(name, part) for name, part in parts if name not in result]
     for lecture in lectures:
-        if not result[lecture][0] and others:
+        if not has_text(result[lecture][0]) and others:
             name, part = others.pop(0)
-            result[lecture] = ([part], name and f'La risposta chiamava questa lezione «{name}»: controlla che il testo sia quello giusto.')
+            result[lecture] = ([*result[lecture][0], part], name and f'La risposta chiamava questa lezione «{name}»: controlla che il testo sia quello giusto.')
     if others:
         names = ', '.join(f"«{name or _text(part.get('title')) or '?'}»" for name, part in others)
         rows, reason = result[lectures[-1]]
