@@ -108,12 +108,22 @@ def prompt_matches(directory,old,plan,lectures,continuity):
     return False
 
 
+def _descriptions(root, plan):
+    """What each version of this job asked for. One that a broken copy spoiled says nothing: the others and the saved answer remain."""
+    from .batch import _read
+    for manifest in sorted(root.glob('*/manifest.json')):
+        try:old=_read(manifest)
+        except WorkflowError:
+            if plan.get('progressive_protocol')!=3:raise
+            continue
+        yield manifest,old
+
+
 def compatible_response(root, plan, lectures, continuity):
-    from .batch import _hash, _read
+    from .batch import _hash
     expected=intent(plan,lectures,continuity)
     filename='returned-writing-'+_hash(continuity)[:12]+'.json'
-    for manifest in sorted(root.glob('*/manifest.json')):
-        old=_read(manifest)
+    for manifest,old in _descriptions(root,plan):
         # Inventories are reconstructed from unchanged current packs, not guesses.
         old={**old,'inventory':plan['inventory']}
         try: same = equivalent_intent(old,plan,lectures,continuity)
@@ -191,11 +201,10 @@ def revised_response(root, plan, lectures, continuity, *, preserve_manifest=True
     """
     if not plan.get('organization_revision'):
         return None, None
-    from .batch import _read, _request
+    from .batch import _request
     from .providers import RequestedModel
     current, current_maps = _request(plan, lectures, root, continuity)
-    for manifest in sorted(root.glob('*/manifest.json')):
-        old = _read(manifest)
+    for manifest, old in _descriptions(root, plan):
         if lectures not in old.get('groups', []):
             continue
         if any(old.get(key) != plan.get(key) for key in ('requested_model', 'style', 'course')):
@@ -264,15 +273,21 @@ def saved_answer(record, request):
     return None
 
 
+def attempt_record(path):
+    """One saved attempt, or nothing when its file is gone or spoiled."""
+    try:
+        record=json.loads(Path(path).read_text())
+    except (OSError,ValueError):
+        return {}
+    return record if isinstance(record,dict) else {}
+
+
 def recovered_attempt(group_dir, request):
     """A complete answer whose job stopped before it was accepted, or None."""
     attempts=sorted((group_dir/'provider-attempts').glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)
     for path in attempts:
-        try:
-            record=json.loads(path.read_text())
-        except (OSError,ValueError):
-            continue
-        notes=saved_answer(record,request) if isinstance(record,dict) and record.get('requested') else None
+        record=attempt_record(path)
+        notes=saved_answer(record,request) if record.get('requested') else None
         if notes is not None:
             usage=(record.get('envelope') or {}).get('usage')
             return ProviderResponse(notes,request.requested.provider,'','',usage if isinstance(usage,dict) else {},str(path))
@@ -281,8 +296,10 @@ def recovered_attempt(group_dir, request):
 
 def certify_response(response,request,root):
     if not response.attempt_path or not Path(response.attempt_path).is_absolute():return response
-    record=json.loads(Path(response.attempt_path).read_text())
-    if request.batch_context.get('progressive_protocol')==3:
+    joint=request.batch_context.get('progressive_protocol')==3
+    record=attempt_record(response.attempt_path) if joint else json.loads(Path(response.attempt_path).read_text())
+    if joint and not record:return response  # The attempt is gone or spoiled; this copy of its answer was checked when it was read.
+    if joint:
         # Checkpoints hold locally projected notes: start again from the answer.
         raw=saved_answer(record,request)
         if raw is not None:return replace(response,notes=raw)
@@ -679,7 +696,9 @@ def batch_status(workspace,batch_id):
             group=next(i for i,g in enumerate(manifest['groups']) if lecture in g)
             complete=root/manifest['fingerprint']/f'group-{group:03d}'/'complete.json'
             if candidate.is_file() and complete.is_file():
-                saved=_read(complete);valid=any(c['lecture_id']==lecture and c['sha256'] in {file_sha256(candidate),_candidate_completion_digest(candidate)} for c in saved['candidates'])
+                try:saved=_read(complete)
+                except WorkflowError:saved={'candidates':[]}  # Spoiled: the lesson is made again from the saved answer.
+                valid=any(c['lecture_id']==lecture and c['sha256'] in {file_sha256(candidate),_candidate_completion_digest(candidate)} for c in saved['candidates'])
             word_entry=manifest.get('word_candidates',{}).get(lecture)
             if valid and word_entry and Path(word_entry['path']).is_file() and file_sha256(Path(word_entry['path']))==word_entry['sha256']:word=word_entry['path']
         lessons.append({'lecture_id':lecture,'content_validated':valid,'word_candidate':word,
@@ -724,7 +743,7 @@ def batch_status(workspace,batch_id):
     for row in lessons:
         budgets=[]; phases={}; blocked=[]; has_phases=False
         for file in (root/'active-budgets').glob('*.json'):
-            value=json.loads(file.read_text())
+            value=attempt_record(file)  # Only a clock.
             if row['lecture_id'] in value.get('lessons',[]):
                 budgets.append(sum(value['phases'].values()) if 'phases' in value else value.get('used_seconds',0))
                 if 'phases' in value:
