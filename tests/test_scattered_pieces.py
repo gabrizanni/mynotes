@@ -1560,6 +1560,7 @@ def test_without_any_language_the_defaults_stay_as_they_were(student):
 # --- Files that this computer does not let anybody open ----------------------------------------------
 
 def locked_file(monkeypatch, path):
+    if os.name == 'nt': pytest.skip('Windows has no such permission')
     path.chmod(0)
     return lambda: path.chmod(0o600)
 
@@ -1602,6 +1603,8 @@ def test_slides_that_cannot_be_seen_are_said(student, kind):
     if 'iCloud' in kind:
         (folder / '.Lezione 3.pdf.icloud').write_bytes(b'bplist00')
         (folder / '.Lezione 8.pdf.icloud').write_bytes(b'bplist00')
+    elif os.name == 'nt':
+        pytest.skip('Windows has no such permission')
     else:
         folder.chmod(0)
     try:

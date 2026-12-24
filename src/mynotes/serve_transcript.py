@@ -3,7 +3,8 @@
 The caller names a recording or a lesson, never a file. The path always comes
 from MyNotes' own records, in this order:
 
-- lesson: the transcripts the lesson registry links to it, the text of its
+- lesson: the transcript its notes use when the student chose or joined one, the
+  others the lesson registry links to it, the text of its
   recordings, transcripts the library assigns to it or that carry its name
   (the rule `notes` uses to find a transcript), the transcript imported into
   its source pack (`prepare --transcript`, `lesson process --transcript`), then

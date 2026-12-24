@@ -468,7 +468,8 @@ repeated: the reason is in `error.message`.
 `{exitCode: 0, data: {path, text, truncated, encoding, size}}`, computed in the
 server (fast lane, read-only). The caller names a lesson or a recording, never
 a file: the path comes from MyNotes' records. For a lesson, in order: the
-transcripts the lesson registry links to it, the text of its recordings, the
+transcript its notes use when the student chose or joined one, the others the
+lesson registry links to it, the text of its recordings, the
 library transcripts assigned to it or named after it (the rule `notes` uses),
 the transcript imported into its source pack (`prepare --transcript`,
 `lesson process --transcript`), then `runs/<lesson>/asr/transcript.txt`. For a
