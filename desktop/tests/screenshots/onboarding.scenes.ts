@@ -42,6 +42,7 @@ function course(lang: ShotLang) {
     kind: "quantitative" as const,
     examFormat: lang === "it" ? "Scritto con esercizi" : "Written exam with exercises",
     hardTopics: lang === "it" ? ["Test d'ipotesi", "Regressione"] : ["Hypothesis tests", "Regression"],
+    anythingElse: lang === "it" ? "Il professore parte sempre da un caso reale. All'esame contano gli esercizi, le dimostrazioni no." : "The lecturer always starts from a real case. The exam is about exercises, not proofs.",
   };
 }
 
@@ -92,11 +93,11 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
       studies: { background: lang === "it" ? "Economia, secondo anno. Lavoro part-time." : "Economics, second year. I work part-time.", goals: ["exam", "understanding"] },
     }),
   },
-  { name: "course-default", step: "course", scenario: "setup-running", time: TIME, seed: early("course") },
+  { name: "course-default", step: "course", scenario: "first-run", time: TIME, seed: early("course") },
   {
     name: "course-error",
     step: "course",
-    scenario: "setup-running",
+    scenario: "first-run",
     time: TIME,
     seed: early("course"),
     act: async (page, lang) => {
@@ -104,7 +105,7 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
       await page.getByRole("alert").waitFor();
     },
   },
-  { name: "course-filled", step: "course", scenario: "setup-running", time: TIME, seed: (lang) => through("course", lang, { style: null }, false) },
+  { name: "course-filled", step: "course", scenario: "first-run", time: TIME, seed: (lang) => through("course", lang, { style: null }, false) },
   { name: "style-default", step: "style", scenario: "setup-running", time: TIME, seed: (lang) => through("style", lang, {}, false) },
   {
     name: "style-lists",
@@ -116,23 +117,34 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
   { name: "files-wait", step: "files", scenario: "setup-running", time: TIME, seed: (lang) => through("files", lang, {}, false) },
   { name: "files-empty", step: "files", scenario: "default", time: TIME, seed: (lang) => through("files", lang) },
   {
-    name: "files-preview",
+    name: "files-found",
     step: "files",
     scenario: "default",
     time: TIME,
-    seed: (lang) => through("files", lang, { folder: { path: "~/Documents/University/Statistics", reviewFirst: true } }),
-    act: async (page) => {
-      await page.getByRole("region").filter({ has: page.getByRole("heading", { level: 2 }) }).first().waitFor();
+    seed: (lang) => through("files", lang, { folder: { path: "~/Documents/University/Statistics", reviewFirst: false } }),
+    act: async (page, lang) => {
+      await page.getByRole("list", { name: strings[lang].onboarding.files.ownersLabel }).waitFor();
     },
   },
   {
-    name: "files-selection",
+    name: "files-notes",
     step: "files",
     scenario: "files-selection",
     time: TIME,
     seed: (lang) => through("files", lang, { folder: { path: "~/Documents/University/Statistics", reviewFirst: false } }),
     act: async (page) => {
-      await page.getByRole("radiogroup").waitFor();
+      await page.getByRole("radio", { name: "Esercizi svolti.docx" }).click();
+    },
+  },
+  { name: "word-new", step: "word", scenario: "default", time: TIME, seed: (lang) => through("word", lang, { folder: { path: "", reviewFirst: false, recordings: "" } }) },
+  {
+    name: "word-existing",
+    step: "word",
+    scenario: "files-selection",
+    time: TIME,
+    seed: (lang) => through("word", lang, { folder: { path: "~/Documents/University/Statistics", reviewFirst: true, recordings: "", word: "~/Documents/University/Statistics/Esercizi svolti.docx" } }),
+    act: async (page) => {
+      await page.getByRole("status").waitFor();
     },
   },
   { name: "schedule-default", step: "schedule", scenario: "default", time: TIME, seed: (lang) => through("schedule", lang) },

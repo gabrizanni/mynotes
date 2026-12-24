@@ -1,5 +1,5 @@
 /**
- * Onboarding (UX-SPEC §2): a full window with three labeled segments and 13 named steps.
+ * Onboarding (UX-SPEC §2): a full window with three labeled segments and 14 named steps.
  * `App` renders `OnboardingWindow` for `/welcome/:step` (no sidebar) and calls
  * `useOnboardingLaunch()` so a first launch opens the first incomplete step.
  * Logic: model.ts (tested); wiring: controller.tsx; strings: i18n/{en,it}/onboarding.ts.

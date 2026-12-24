@@ -19,6 +19,7 @@ import {
   PROVIDERS,
   prevStepId,
   setupView,
+  startingFrom,
   type BackendProgress,
   type OnboardingRecord,
   type OpId,
@@ -27,6 +28,7 @@ import {
   type SaveOp,
   type SetupDetail,
   type SetupView,
+  type Starting,
   type StepId,
 } from "./model";
 import { browserStorage, loadRecord, saveRecord } from "./storage";
@@ -58,6 +60,8 @@ export interface OnboardingController {
   courseName: string;
   /** Every course there is, except the one this window added. */
   otherCourses: ReadonlyArray<{ code: string; name: string }>;
+  /** What the pages of a new course begin with. */
+  starting: Starting;
   providerName: string;
   pending: readonly SaveOp[];
   queue: QueueState;
@@ -164,7 +168,9 @@ async function runOp(rpc: RpcClient, op: SaveOp, provider: Provider | null): Pro
         assessment: settings.assessment,
         difficult_topics: settings.difficult_topics,
         style: settings.style,
-        ...(op.payload.contextAnswer ? { context: op.payload.contextAnswer } : {}),
+        // The engine merges them into the ones the course has.
+        ...(settings.preferences ? { preferences: settings.preferences } : {}),
+        ...(op.payload.contextAnswer !== undefined ? { context: op.payload.contextAnswer } : {}),
       };
       if ((await saveCourse(rpc, op.code, course, courseRevision(data, op.code))) === "changed") throw new CourseChanged();
       return { code: op.code };
@@ -268,6 +274,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
   const courseCode = known ? record.courseCode : record.course ? null : (configCourses[0]?.code ?? null);
   const courseName = record.course?.name.trim() || configCourses.find((course) => course.code === courseCode)?.name || "";
   const otherCourses = record.course ? configCourses.filter((course) => course.code !== record.courseCode) : configCourses;
+  const starting = useMemo(() => startingFrom(config, record.language ?? lang, record.course ? record.courseCode : null), [config, lang, record.language, record.course, record.courseCode]);
   const providerName = t.onboarding.assistant.providers[provider ?? "claude"].name;
 
   const chooseProvider = useCallback(
@@ -332,6 +339,7 @@ export function OnboardingProvider({ step, children }: { step: StepId; children:
     courseCode,
     courseName,
     otherCourses,
+    starting,
     providerName,
     pending,
     queue,

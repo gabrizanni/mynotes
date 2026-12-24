@@ -173,7 +173,8 @@ describe("onboarding answers", () => {
     const { rerender } = render(page("files"));
     await waitFor(async () => expect(await stored()).toBeTruthy());
     rerender(page("course"));
-    await user.type(await screen.findByRole("textbox", { name: /^Exam format/ }), "Oral exam");
+    await user.click(await screen.findByRole("button", { name: "Add hard topics and exam" }));
+    await user.type(screen.getByRole("textbox", { name: /^Exam format/ }), "Oral exam");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     rerender(page("files"));
     const notice = await screen.findByRole("alert");

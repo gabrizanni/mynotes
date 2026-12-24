@@ -6,6 +6,7 @@
  * `audio_source`, which allows one checked recording in the asset protocol for test playback.
  */
 import { isTauriRuntime } from "../../rpc/transports/tauri";
+import { pickFiles } from "../lesson/platform";
 
 export type SettingsPane = "microphone" | "privacy" | "sound";
 
@@ -16,6 +17,16 @@ export async function pickFolder(title: string, fallbackName: string): Promise<s
     const { open } = await import("@tauri-apps/plugin-dialog");
     const chosen = await open({ directory: true, multiple: false, title });
     return typeof chosen === "string" ? chosen : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One file, with the native dialog in the app and a sample path in the mock. */
+export async function pickDocument(title: string, extensions: readonly string[]): Promise<string | null> {
+  if (!isTauriRuntime()) return "~/Documents/University/My notes.docx";
+  try {
+    return (await pickFiles({ title, multiple: false, extensions }))[0] ?? null;
   } catch {
     return null;
   }

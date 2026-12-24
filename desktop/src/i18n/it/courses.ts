@@ -221,6 +221,7 @@ export const courses: Messages["courses"] = {
     choose: (role: string) => `Scegli ${role.toLocaleLowerCase("it")}`,
     /** Italian has the engine's own words. */
     courseWord: {
+      CONTINUES: (name: string) => `Le nuove lezioni si aggiungono in fondo a «${name}». Quello che c'è già resta com'è, e prima di ogni aggiornamento MyNotes ne salva una copia.`,
       RELINKED: (name: string, edited: boolean) => `Il Word del corso è qui: ${name}. MyNotes usa questo.${edited ? " Le modifiche che ci hai fatto restano." : ""}`,
       IN_USE: (name: string, copies: number) => `Il Word del corso resta quello in uso: ${name}.${copies > 0 ? " Le copie in questa cartella non vengono usate." : ""}`,
       NEEDS_SELECTION: "In questa cartella ci sono più copie del Word del corso: scegli quale usare.",

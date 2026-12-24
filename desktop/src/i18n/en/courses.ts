@@ -217,6 +217,7 @@ export const courses = {
     choose: (role: string) => `Choose the ${role}`,
     /** Italian has the engine's own words. */
     courseWord: {
+      CONTINUES: (name: string) => `New lessons are added at the end of ${name}. What is already there stays as it is, and MyNotes saves a copy before every update.`,
       RELINKED: (name: string, edited: boolean) => `The course Word is here: ${name}. MyNotes uses this one.${edited ? " What you changed in it stays." : ""}`,
       IN_USE: (name: string, copies: number) => `The course Word stays the one in use: ${name}.${copies > 0 ? " The copies in this folder aren't used." : ""}`,
       NEEDS_SELECTION: "This folder has more than one copy of the course Word: choose which one to use.",

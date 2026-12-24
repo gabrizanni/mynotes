@@ -16,6 +16,7 @@ import { CourseStep, StudiesStep, StyleStep } from "./steps/CourseSteps";
 import { FilesStep } from "./steps/FilesStep";
 import { MicrophoneStep } from "./steps/MicrophoneStep";
 import { AutomaticStep, FirstNotesStep, ReadyStep } from "./steps/RecordingSteps";
+import { WordStep } from "./steps/WordStep";
 import { ScheduleStep } from "./steps/ScheduleStep";
 import { AssistantStep, LanguageStep, PrivacyStep, SignInStep } from "./steps/SetupSteps";
 import { browserStorage, loadRecord } from "./storage";
@@ -127,6 +128,8 @@ function StepView({ step }: { step: StepId }) {
       return <StyleStep />;
     case "files":
       return <FilesStep />;
+    case "word":
+      return <WordStep />;
     case "schedule":
       return <ScheduleStep />;
     case "microphone":
@@ -147,7 +150,7 @@ function Body() {
     if (redirect && redirect !== step) goTo(redirect);
   }, [redirect, step, goTo]);
   if (redirect && redirect !== step) return null;
-  if (mustWait(step, setup, pending.length) || (step === "files" && !courseCode)) return <AlmostThere />;
+  if (mustWait(step, setup, pending.length) || ((step === "files" || step === "word") && !courseCode)) return <AlmostThere />;
   return <StepView step={step} />;
 }
 

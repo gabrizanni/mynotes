@@ -22,6 +22,7 @@ export const WELCOME_STEPS = [
   "course",
   "style",
   "files",
+  "word",
   "schedule",
   "microphone",
   "automatic",

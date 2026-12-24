@@ -1,88 +1,228 @@
-/** The course folder in the first setup: every answer reaches the engine, which remembers none. */
-import { render, screen, waitFor } from "@testing-library/react";
+/** The two pages about files in the first setup: every answer reaches the engine, which remembers none, in one call. */
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { loadAll, mockApp } from "../../../../tests/unit/helpers";
-import { I18nProvider } from "../../../i18n";
+import { loadAll, mockApp, type Answers } from "../../../../tests/unit/helpers";
+import { I18nProvider, type Lang } from "../../../i18n";
 import { RpcCode, RpcError } from "../../../rpc/errors";
-import { StoreProvider } from "../../../state";
-import { OnboardingProvider } from "../controller";
-import { EMPTY_RECORD } from "../model";
-import { saveRecord } from "../storage";
-import { FilesStep } from "./FilesStep";
+import { StoreProvider, useAppState } from "../../../state";
+import type { FilesDraft } from "../files";
+import { DEFAULT_STYLE, defaultCourse, EMPTY_RECORD, type OnboardingRecord } from "../model";
+import { OnboardingWindow } from "../OnboardingWindow";
+import { browserStorage, loadRecord, saveRecord } from "../storage";
 
 const PATH = "/srv/courses/Statistics";
+const OWN = "~/Documents/MyNotes/ECONO";
+/** Answered up to the files: the window adds the course as soon as it opens. */
+const NEW: OnboardingRecord = { ...EMPTY_RECORD, language: null, provider: "claude", course: { ...defaultCourse("en"), name: "Econometrics" }, style: DEFAULT_STYLE, marks: { course: "done", style: "done" } };
+/** A course of before: its notes and its Word are the ones in its settings. */
+const THERE: OnboardingRecord = { ...EMPTY_RECORD, provider: "claude", courseCode: "STAT", marks: { course: "done", style: "done" } };
 
 afterEach(() => {
   vi.restoreAllMocks();
   window.localStorage.clear();
 });
 
-it("keeps the first answer when the folder needs a second one", async () => {
-  const asks = (ambiguities: Record<string, string[]>) => ({ exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities } });
-  const answers = {
-    "course.link": (params: unknown) => {
-      const { notes, notesFile, dryRun } = params as { notes?: string; notesFile?: string; dryRun?: boolean };
-      if (!notes) return asks({ personal_notes: [`${PATH}/Notes`, `${PATH}/Old notes`] });
-      if (!notesFile) return asks({ notes_file: [`${PATH}/Notes/a.docx`, `${PATH}/Notes/b.docx`] });
-      return { exitCode: 0, data: { status: dryRun ? "READY" : "LINKED" } };
-    },
-  };
-  saveRecord(window.localStorage, { ...EMPTY_RECORD, courseCode: "STAT", folder: { path: PATH, reviewFirst: false } });
+function Window() {
+  const route = useAppState((state) => state.ui.route);
+  return route.name === "welcome" ? <OnboardingWindow route={route} /> : null;
+}
+
+async function open(record: OnboardingRecord, { lang = "en", answers = {}, folder = null }: { lang?: Lang; answers?: Answers; folder?: FilesDraft | null } = {}) {
+  saveRecord(window.localStorage, { ...record, folder });
   const { app, rpc } = mockApp("generate", { answers });
+  app.actions.ui.setLang(lang);
+  app.actions.ui.navigate({ name: "welcome", step: "files" });
   await loadAll(app);
   const call = vi.spyOn(rpc, "call");
   render(
     <StoreProvider value={app}>
-      <I18nProvider lang="en">
-        <OnboardingProvider step="files">
-          <FilesStep />
-        </OnboardingProvider>
+      <I18nProvider lang={lang}>
+        <Window />
       </I18nProvider>
     </StoreProvider>,
   );
+  await screen.findByRole("heading", { level: 1, name: lang === "it" ? "Dove sono i file del corso?" : "Where are your course files?" });
+  const links = () => call.mock.calls.filter(([method]) => method === "course.link").map(([, params]) => params as { dryRun?: boolean });
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("radio", { name: /^Notes/ }));
-  await user.click(await screen.findByRole("radio", { name: /^b\.docx/ }));
-  await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
-  await user.click(screen.getByRole("button", { name: "Connect" }));
-  await waitFor(() =>
-    expect(call.mock.calls.filter(([method]) => method === "course.link").at(-1)?.[1]).toEqual({ code: "STAT", path: PATH, notes: `${PATH}/Notes`, notesFile: `${PATH}/Notes/b.docx`, publicationMode: "automatic" }),
-  );
+  const next = async () => {
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: lang === "it" ? "Continua" : "Continue" });
+    await waitFor(() => expect(button().disabled).toBe(false));
+    await user.click(button());
+  };
+  return {
+    user,
+    next,
+    asked: () => links().at(-1),
+    linked: () => links().filter((params) => !params.dryRun),
+    pick: async (name: string | RegExp) => user.click(await screen.findByRole("radio", { name })),
+    step: () => {
+      const route = app.store.getState().ui.route;
+      return route.name === "welcome" ? route.step : null;
+    },
+  };
+}
+
+const checked = (name: string | RegExp) => screen.getByRole("radio", { name }).getAttribute("aria-checked");
+
+/** What the engine answers about a folder, with `files` in it. */
+const folderWith = (files: Record<string, string[]>, more: object = {}) => (params: unknown) => ({
+  exitCode: 0,
+  data: { status: (params as { dryRun?: boolean }).dryRun ? "READY" : "LINKED", inventory: { file_counts: { materials: 2 }, files }, ...more },
 });
 
-it("asks which copy of the course Word is the right one, and says whose folder this is when it is another course's", async () => {
-  const copies = [`${PATH}/Handouts/STAT.docx`, `${PATH}/Old/STAT.docx`];
-  const theirs = "Questa è la cartella del corso «Algebra» (ALG). Scegli quella di «Statistica»: non ho cambiato nulla.";
-  const answers = {
-    "course.link": (params: unknown) => {
-      const { handoutFile, dryRun } = params as { handoutFile?: string; dryRun?: boolean };
-      if (!handoutFile) return { exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: { handout_file: copies } } };
-      if (!dryRun) throw new RpcError("course.link", RpcCode.CliError, theirs, { exitCode: 2, code: "FOLDER_OF_ANOTHER_COURSE" });
-      return { exitCode: 0, data: { status: "READY" } };
-    },
-  };
-  saveRecord(window.localStorage, { ...EMPTY_RECORD, courseCode: "STAT", folder: { path: PATH, reviewFirst: false } });
-  const { app, rpc } = mockApp("generate", { answers });
-  await loadAll(app);
-  const call = vi.spyOn(rpc, "call");
-  render(
-    <StoreProvider value={app}>
-      <I18nProvider lang="it">
-        <OnboardingProvider step="files">
-          <FilesStep />
-        </OnboardingProvider>
-      </I18nProvider>
-    </StoreProvider>,
-  );
-  const user = userEvent.setup();
-  expect(await screen.findByText("Quale Word del corso usa MyNotes?")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Collega" }));
-  expect(await screen.findByText("Scegli il Word del corso per continuare.")).toBeTruthy();
-  await user.click(screen.getByRole("radio", { name: /Old/ }));
-  await waitFor(() => expect(screen.queryByRole("radio")).toBeNull());
-  await user.click(screen.getByRole("button", { name: "Collega" }));
-  expect(await screen.findByText(theirs)).toBeTruthy();
-  expect(call.mock.calls.filter(([method]) => method === "course.link").at(-1)?.[1]).toMatchObject({ handoutFile: copies[1] });
+describe("a new course", () => {
+  it("goes on with nothing chosen, and links nothing", async () => {
+    const page = await open(NEW);
+    expect(checked(/^MyNotes records them/)).toBe("true");
+    expect(checked(/^None for now/)).toBe("true");
+    await page.next();
+    expect(await screen.findByRole("heading", { name: "Where do the notes go?" })).toBeTruthy();
+    expect(checked(/^A new Word.*ECONO_COURSE_NOTES\.docx/)).toBe("true");
+    expect(checked(/^Add them to the Word right away/)).toBe("true");
+    await page.next();
+    expect([page.step(), page.asked()]).toEqual(["schedule", undefined]);
+    expect(loadRecord(browserStorage()).marks).toMatchObject({ files: "done", word: "done" });
+  });
+
+  it("without a folder, still takes the recordings from another one and goes on in a Word of before", async () => {
+    const page = await open(NEW);
+    await page.pick(/^I already have them/);
+    await page.next();
+    expect((await screen.findByRole("alert")).textContent).toContain("Choose the recordings folder");
+    await page.user.click(screen.getByRole("button", { name: "Choose the recordings folder" }));
+    const owners = await screen.findByRole("list", { name: "Whose the recordings are" });
+    expect(within(owners).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["3 of Econometrics", "4 of other courses", "1 to assign"]);
+    await page.next();
+
+    await page.pick(/^A Word I already have/);
+    await page.next();
+    expect((await screen.findByRole("alert")).textContent).toContain("Choose the Word to go on with");
+    await page.user.click(screen.getByRole("button", { name: "Choose the Word" }));
+    expect(await screen.findByText(/^New lessons are added at the end of My notes\.docx/)).toBeTruthy();
+    await page.pick(/^Let me read them first/);
+    expect(page.linked()).toEqual([]);
+    await page.next();
+    await waitFor(() => expect(page.step()).toBe("schedule"));
+    expect(page.linked()).toEqual([
+      { code: "ECONO", path: `${OWN}/Materials`, recordings: "~/Documents/University/Recordings", notesFile: `${OWN}/Personal Notes/Appunti personali.docx`, handoutFile: "~/Documents/University/My notes.docx", publicationMode: "review" },
+    ]);
+  });
+
+  it("uses what is in the folder: recordings, own notes and the Word each have their place", async () => {
+    const files = { recordings: [`${PATH}/Audio/1.m4a`], personal_notes: ["a", "b", "c", "d", "e", "f"].map((name) => `${PATH}/${name}.docx`) };
+    const page = await open(NEW, { folder: { path: PATH, reviewFirst: false }, answers: { "course.link": folderWith(files) } });
+    expect(await screen.findByText("2 slides and PDFs found.")).toBeTruthy();
+    expect(checked(/^I already have them/)).toBe("true");
+    // A long list does not fill the page, and the file is one key away.
+    expect(screen.queryByRole("radio", { name: "f.docx" })).toBeNull();
+    await page.user.click(screen.getByRole("button", { name: "Show 2 more files" }));
+    await page.pick("f.docx");
+    await page.next();
+    await page.pick(/^A Word I already have/);
+    expect(screen.queryByRole("radio", { name: "f.docx" })).toBeNull();
+    await page.pick("b.docx");
+    await page.next();
+    await waitFor(() => expect(page.linked()).toEqual([{ code: "ECONO", path: PATH, recordings: `${PATH}/Audio`, notesFile: `${PATH}/f.docx`, handoutFile: `${PATH}/b.docx`, publicationMode: "automatic" }]));
+  });
+
+  it("proposes the only Word there is, and can go back to a new one", async () => {
+    const page = await open(NEW, { folder: { path: PATH, reviewFirst: false }, answers: { "course.link": folderWith({ personal_notes: [`${PATH}/Old.docx`] }) } });
+    await page.next();
+    await page.pick(/^A Word I already have/);
+    await waitFor(() => expect(checked("Old.docx")).toBe("true"));
+    await page.pick(/^A new Word/);
+    expect(screen.queryByRole("radio", { name: "Old.docx" })).toBeNull();
+    await page.next();
+    await waitFor(() => expect(page.linked()).toEqual([{ code: "ECONO", path: PATH, notesFile: `${PATH}/Appunti personali.docx`, publicationMode: "automatic" }]));
+  });
+
+  it("says why a folder or a Word cannot be used, and leaves a way on", async () => {
+    const theirs = "Questa è la cartella del corso «Algebra». Scegli quella di «Econometrics»: non ho cambiato nulla.";
+    const locked = "«My notes.docx» non si apre come Word: forse è protetto da una password o non è completo. Scegline un altro.";
+    const page = await open(NEW, {
+      lang: "it",
+      folder: { path: PATH, reviewFirst: false },
+      answers: {
+        "course.link": (params) => {
+          const { path, handoutFile } = params as { path: string; handoutFile?: string };
+          if (path === PATH) throw new RpcError("course.link", RpcCode.CliError, theirs, { exitCode: 2, code: "COURSE_FOLDER_TAKEN" });
+          if (handoutFile) throw new RpcError("course.link", RpcCode.CliError, locked, { exitCode: 2, code: "REFUSED" });
+          return undefined;
+        },
+      },
+    });
+    expect(await screen.findByText(theirs)).toBeTruthy();
+    await page.next();
+    expect(page.step()).toBe("files");
+    await page.user.click(screen.getByRole("button", { name: "Togli" }));
+    expect(screen.queryByText(theirs)).toBeNull();
+    await page.next();
+    await page.pick(/^Un Word che ho già/);
+    await page.user.click(screen.getByRole("button", { name: "Scegli il Word" }));
+    expect(await screen.findByText(locked)).toBeTruthy();
+    await page.next();
+    expect(page.step()).toBe("word");
+    await page.pick(/^Un Word nuovo/);
+    expect(screen.queryByText(locked)).toBeNull();
+    await page.next();
+    expect(page.step()).toBe("schedule");
+  });
+
+  it("does not go on with a folder the engine will not link", async () => {
+    const page = await open(NEW, { folder: { path: PATH, reviewFirst: false }, answers: { "course.link": () => ({ exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: {}, inventory: { warnings: ["too many files"] } } }) } });
+    expect(await screen.findByText(/^MyNotes can't link this folder/)).toBeTruthy();
+    await page.next();
+    expect(page.step()).toBe("files");
+  });
+});
+
+describe("a course that was there", () => {
+  it("keeps its notes and its Word, and is not linked again when nothing changes", async () => {
+    const page = await open(THERE);
+    expect(checked(/^Appunti personali\.docx/)).toBe("true");
+    await page.next();
+    await screen.findByRole("heading", { name: "Where do the notes go?" });
+    await page.next();
+    await waitFor(() => expect(page.step()).toBe("schedule"));
+    expect(page.linked()).toEqual([]);
+  });
+
+  it("asks which copy of its Word is the right one", async () => {
+    const copies = [`${PATH}/Handouts/STAT.docx`, `${PATH}/Old/STAT.docx`];
+    const page = await open(THERE, {
+      lang: "it",
+      folder: { path: PATH, reviewFirst: false },
+      answers: {
+        "course.link": (params) =>
+          (params as { handoutFile?: string }).handoutFile ? folderWith({}, { course_word: { status: "RELINKED", path: copies[1], message: "Il Word del corso è in questa posizione." } })(params) : { exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: { handout_file: copies } } },
+      },
+    });
+    await page.next();
+    expect(await screen.findByText("Qui ci sono più copie del Word del corso. Quale usiamo?")).toBeTruthy();
+    await page.next();
+    expect(await screen.findByText("Scegli quale copia usare.")).toBeTruthy();
+    await page.pick(/Old/);
+    expect(await screen.findByText("Il Word del corso è in questa posizione.")).toBeTruthy();
+    await page.next();
+    await waitFor(() => expect(page.linked()).toEqual([{ code: "STAT", path: PATH, handoutFile: copies[1], publicationMode: "automatic" }]));
+  });
+
+  it("asks for other notes when the ones it used are gone", async () => {
+    const page = await open(THERE, {
+      folder: { path: PATH, reviewFirst: false },
+      answers: {
+        "course.link": (params) =>
+          (params as { notesFile?: string }).notesFile ? folderWith({})(params) : { exitCode: 1, data: { status: "NEEDS_SELECTION", saved: false, ambiguities: { notes_file: ["~/Documents/MyNotes/Statistics/Appunti personali.docx"] } } },
+      },
+    });
+    await page.next();
+    expect((await screen.findByRole("alert")).textContent).toContain("“Appunti personali.docx” is no longer there");
+    await page.pick(/^None for now/);
+    await page.next();
+    await screen.findByRole("heading", { name: "Where do the notes go?" });
+    await page.next();
+    await waitFor(() => expect(page.linked()).toEqual([expect.objectContaining({ path: PATH, notesFile: `${PATH}/Appunti personali.docx` })]));
+  });
 });

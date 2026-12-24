@@ -288,7 +288,18 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       const courses = current && Array.isArray(current.courses) ? current.courses : [];
       const taken = courses.filter(isObject).map((course) => (typeof course.code === "string" ? course.code : ""));
       const code = mockCourseCode(name, taken);
-      const course: JsonObject = { code, name, notes_language: text(request.notesLanguage) ?? "en" };
+      const settings = isObject(request.settings as Json) ? (request.settings as JsonObject) : {};
+      const home = `~/Documents/MyNotes/${code}`;
+      const course: JsonObject = {
+        code,
+        name,
+        notes_language: text(request.notesLanguage) ?? "en",
+        ...structuredClone(settings),
+        context: text(request.contextAnswer) ?? "",
+        folders: { materials: text(request.materials) ?? `${home}/Materials`, personal_notes: `${home}/Personal Notes`, handout: `${home}/Handouts`, recordings: "" },
+        files: { personal_notes: "", handout: "" },
+        publication: { mode: "automatic" },
+      };
       if (current) current.courses = [...courses, course];
       const board = dashboard();
       if (board && Array.isArray(board.courses)) board.courses = [...board.courses, { code, name, contextPending: false }];
@@ -324,6 +335,9 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
       const result = fixture("course.link", { exitCode: 0, data: { status: "READY" } });
       if (!isObject(result) || !isObject(result.data)) return result;
       const answer = result.data;
+      const code = text(request.code) ?? "";
+      const rows = config()?.courses;
+      const course = Array.isArray(rows) ? rows.filter(isObject).find((row) => row.code === code) : undefined;
       const chosen = text(request.notesFile);
       if (answer.status === "NEEDS_SELECTION" && (chosen || request.notes || request.recordings)) {
         const proposed = isObject(answer.proposed_files) ? answer.proposed_files : {};
@@ -332,7 +346,27 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
         answer.ambiguities = null;
         result.exitCode = 0;
       }
+      // Whose the recordings are, and which Word goes on, as course_links answers them.
+      const recordings = text(request.recordings);
+      if (recordings) {
+        const own = recordings.endsWith("/MyNotes/Recordings");
+        answer.recordings_found = own ? { folder: recordings, total: 0, by_course: {}, unknown: 0 } : { folder: recordings, total: 8, by_course: { [code]: 3, ANOTHER: 4 }, unknown: 1 };
+      }
+      const word = text(request.handoutFile);
+      if (word) {
+        const name = word.split("/").pop() ?? word;
+        answer.course_word = name.endsWith("_COURSE_NOTES.docx")
+          ? { status: "NOT_YET", path: word, message: `Il Word del corso nascerà con i prossimi appunti: ${word}.` }
+          : { status: "CONTINUES", path: word, message: `Le nuove lezioni si aggiungono in fondo a «${name}». Quello che c’è già resta com’è, e prima di ogni aggiornamento ne salvo una copia.` };
+      }
       if (request.dryRun !== true && answer.status === "READY") {
+        if (course) {
+          const folders = isObject(course.folders) ? course.folders : {};
+          const files = isObject(course.files) ? course.files : {};
+          course.folders = { ...folders, materials: text(request.path) ?? "", ...(recordings ? { recordings } : {}) };
+          course.files = { personal_notes: chosen ?? files.personal_notes ?? "", handout: word ?? (files.handout || `${text(folders.handout) ?? ""}/${code}_COURSE_NOTES.docx`) };
+          course.publication = { mode: text(request.publicationMode) ?? "automatic" };
+        }
         answer.status = "LINKED";
         answer.saved = true;
         answer.publication_mode = text(request.publicationMode) ?? "automatic";
