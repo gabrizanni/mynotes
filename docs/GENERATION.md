@@ -102,6 +102,8 @@ mynotes transcription-queue status --json
 
 Exit code 3 with `BUSY` means that another transcription has the place; 4 with `NEEDS_REVIEW` that
 the result is kept but has to be checked. Transcription is local and never starts the notes.
+A lecture in another language than the one of its course is recognized before it is transcribed, and
+written in its own: `language_check` in the result says so. See [the details](SERVE.md#a-lecture-in-another-language).
 
 ## Candidates without publishing
 
