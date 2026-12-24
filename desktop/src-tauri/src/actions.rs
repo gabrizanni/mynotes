@@ -37,6 +37,11 @@ pub fn after_main_closed(tray_available: bool) -> AfterMainClosed {
     }
 }
 
+/// The shell ends an app with its last window, unless told not to. `code` is there when somebody asked to quit.
+pub fn outlives_its_windows(code: Option<i32>, tray_available: bool) -> bool {
+    code.is_none() && after_main_closed(tray_available) == AfterMainClosed::KeepRunning
+}
+
 /// Exit once; the tray's "Quit MyNotes" and a closed main window without a tray both end here.
 pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     if !EXITING.swap(true, Ordering::SeqCst) {
@@ -185,6 +190,10 @@ mod tests {
     fn closing_the_main_window_quits_only_when_no_tray_can_reopen_it() {
         assert_eq!(after_main_closed(true), AfterMainClosed::KeepRunning);
         assert_eq!(after_main_closed(false), AfterMainClosed::Quit);
+        // With nothing being recorded the main window is the last one.
+        assert!(outlives_its_windows(None, true));
+        assert!(!outlives_its_windows(None, false));
+        assert!(!outlives_its_windows(Some(0), true), "Quit MyNotes");
     }
 
     #[test]

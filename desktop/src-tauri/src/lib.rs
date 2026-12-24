@@ -164,8 +164,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building MyNotes");
 
-    app.run(|app, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app, event| match event {
+        RunEvent::ExitRequested { code, api, .. } => {
+            if actions::outlives_its_windows(code, app.tray_by_id(tray::TRAY_ID).is_some()) {
+                api.prevent_exit();
+            }
+        }
+        RunEvent::Exit => {
             // Leave no backend or setup process behind.
             if let Some(state) = app.try_state::<AppState>() {
                 let supervisor = state.supervisor.clone();
@@ -173,5 +178,6 @@ pub fn run() {
                 state.installer.shutdown();
             }
         }
+        _ => {}
     });
 }
