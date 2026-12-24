@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 from decimal import Decimal
 import json
-import os
 import re
 import sqlite3
 import uuid
@@ -30,7 +29,7 @@ from .providers import (
     invoke_provider,
 )
 from .refusals import NO_AGENT, no_course
-from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, set_aside, temporary_beside
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, replace_file, set_aside, temporary_beside
 from .workspace import Workspace
 
 LECTURE_ID_RE = re.compile(r"^(?P<course>[A-Z0-9]+)-L(?P<number>[0-9]{2,3})$")
@@ -528,7 +527,7 @@ def process(
                 current_hash = file_sha256(target) if target.is_file() else None
                 if current_hash != baseline_hash:
                     raise WorkflowError("Cumulative Word changed during publication; no file was overwritten")
-                os.replace(temporary, target)
+                replace_file(temporary, target)
             finally:
                 if temporary.exists():
                     temporary.unlink()

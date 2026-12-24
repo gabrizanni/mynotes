@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
 from .context import CORE, instruction_module
-from .utils import give_name
+from .utils import give_name, replace_file
 
 
 class IntegrationError(RuntimeError):
@@ -113,7 +112,7 @@ def install_shared_chat_rules(workspace: Path) -> bool:
             current = path.read_bytes()
             if current != previous.encode("utf-8"):
                 return current == content.encode("utf-8")
-            os.replace(temporary, path)
+            replace_file(temporary, path)
         else:
             try:
                 # Make simultaneous first launches safe without clobbering a new file.

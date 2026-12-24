@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from .provider_process import run_leashed, run_windows_job
+from .utils import replace_file
 
 
 class OfficeError(RuntimeError):
@@ -104,7 +105,7 @@ def convert_to_pdf(executable: str, source: Path, output_dir: Path, *, timeout: 
         os.close(descriptor)
         try:
             shutil.copyfile(fresh_pdf, name)
-            os.replace(name, target)
+            replace_file(name, target)
         finally:
             Path(name).unlink(missing_ok=True)
         return target

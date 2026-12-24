@@ -22,6 +22,8 @@ import threading
 import time
 from pathlib import Path
 
+from .utils import replace_file
+
 
 def _interrupt(signum, frame):
     # A second signal terminates the job if the interrupt path hangs.
@@ -32,7 +34,7 @@ def _interrupt(signum, frame):
 def _write_atomically(path: Path, text: str) -> None:
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    replace_file(temporary, path)
 
 
 def _watch_cancel_file(path: Path) -> None:
