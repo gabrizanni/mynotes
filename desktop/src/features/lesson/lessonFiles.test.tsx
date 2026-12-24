@@ -127,14 +127,6 @@ describe("Lesson audio", () => {
     }
   });
 
-  it("transcribes the one left when the others are out: the engine still waits for a choice", async () => {
-    const { user, call } = await open("STAT-L07", twoRecordings([{ source_excluded: true, source_selected: false }, { source_selected: false }]));
-    await user.click(screen.getByRole("button", { name: "Transcribe now" }));
-    const sent = () => call.mock.calls.filter(([method]) => method === "library.preferAudio" || method === "transcription.run").map(([method, params]) => [method, params]);
-    await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()).toEqual([["library.preferAudio", { recordingId: "rsecond" }], ["transcription.run", { lectureId: "STAT-L07" }]]);
-  });
-
   it("leaves a recording out and takes it back, from the panel or from the page", async () => {
     const { user, call, menu, toast } = await open("STAT-L07", ({ lesson, recording }) => {
       lesson("STAT", 7).transcript_ids = [];

@@ -65,7 +65,7 @@ const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.crea
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.relink", "library.finish"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.relink", "library.excludeAudio", "library.restoreAudio", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -761,9 +761,7 @@ describe("mynotes serve contract (protocol 1)", () => {
 
       expect(await app.actions.library.leaveOut(second, true)).toMatchObject({ ok: true });
       expect(recordingOf(second)?.source_excluded).toBe(true);
-      // The other one is not chosen by itself: the lesson page chooses it when it is the only one left.
-      await rpc.call("library.preferAudio", { recordingId: unsorted });
-      await app.actions.library.refresh();
+      // The only one left is the choice.
       expect([recordingOf(second)?.source_excluded, recordingOf(unsorted)?.source_selected]).toEqual([true, true]);
       expect(await app.actions.library.leaveOut(second, false)).toMatchObject({ ok: true });
       expect([recordingOf(second)?.source_excluded, recordingOf(unsorted)?.source_selected]).toEqual([false, false]);
@@ -773,7 +771,7 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(seen.value).toMatchObject({ target: null, transcripts: [] });
       expect((await rowWith(second))?.id).toBe(row.id);
       expect(await app.actions.library.moveAudio(seen.value)).toMatchObject({ ok: true });
-      expect(await rowWith(second)).toMatchObject({ course: null, number: null });
+      expect(await rowWith(second)).toMatchObject({ course: null, number: null, title: "part two" });
       const stale = await app.actions.library.moveAudio({ ...seen.value, target: row.id });
       expect(stale.ok ? null : refusalCode(stale.cause)).toBe("REFUSED");
     }, 60_000);

@@ -486,8 +486,6 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, s
           </Card>
         );
       }
-      // The engine asks for a choice among several even when the others are left out: this one is it.
-      const onlyOneLeft = recording && lesson.recordings.length > 1 && !recording.source_selected;
       const problem = lesson.state === "transcriptProblem";
       const why = troubleWords(t, lang, lesson.trouble);
       // Trying again with the same file is useless: another one is.
@@ -508,7 +506,7 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, s
               {t.lesson.outcome.settings}
             </Button>
           )}
-          <Button variant={waiting ? "soft" : "primary"} loading={starting} onClick={() => (waiting ? onRecheck() : onTranscribe(onlyOneLeft ? recording : undefined))}>
+          <Button variant={waiting ? "soft" : "primary"} loading={starting} onClick={() => (waiting ? onRecheck() : onTranscribe())}>
             {waiting ? t.lesson.generate.checkFiles : problem ? s.transcribeAgain : s.transcribeNow}
           </Button>
         </Card>
