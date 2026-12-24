@@ -10,7 +10,7 @@ import re
 import pytest
 
 import mynotes
-from mynotes import asr_outcome, capture_links, notes_outcome, whole_lesson
+from mynotes import asr_outcome, capture_links, capture_outcome, notes_outcome, whole_lesson
 from mynotes.refusals import CODE, details, record, told
 
 ENGINE = Path(mynotes.__file__).parent
@@ -68,6 +68,12 @@ def refusals():
     return found - {'None', None}
 
 
+def recordings():
+    """Why a recording failed, and how the recovery of its audio ended."""
+    told = [value for value in vars(capture_outcome).values() if isinstance(value, tuple) and len(value) == 2 and value[0].isupper()]
+    return {row[0] for row in (*capture_outcome.FAILURES, *told)}
+
+
 def points():
     """The codes of the remarks and warnings: `degrade(error, 'code', …)`, `code='…'`, `{'code': '…', 'reason': …}`."""
     found, loud = {whole_lesson.CODE}, set()
@@ -115,7 +121,7 @@ def table(path, name):
 
 
 @pytest.mark.parametrize('codes, words, elsewhere', [
-    (lambda: refusals() | set(notes_outcome.CAUSES) | {cause for cause, _, _ in asr_outcome.CAUSES}, ('i18n/engine.en.ts', 'refusalsInEnglish'), SCREEN_SAYS),
+    (lambda: refusals() | recordings() | set(notes_outcome.CAUSES) | {cause for cause, _, _ in asr_outcome.CAUSES}, ('i18n/engine.en.ts', 'refusalsInEnglish'), SCREEN_SAYS),
     (points, ('i18n/en/lesson.ts', 'points'), NOT_POINTS),
     (blocks, ('i18n/en/activity.ts', 'causes'), {}),
     (lambda: set(capture_links.ERRORS), ('i18n/en/settings.ts', 'problems'), {'INTERNAL_ERROR': 'said by `generic`'}),

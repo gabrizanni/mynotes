@@ -37,6 +37,15 @@ def test_a_paused_recorder_waits_only_for_what_was_started_by_hand(store,source,
     assert bool(dashboard.dashboard(store)['runtime'].get('waitingSession')) is waits
 
 
+def test_a_failed_recording_says_why_and_the_others_do_not(store):
+    sessions=[{'id':'one','event':{'id':'a'},'status':'FAILED','reason':'Microphone recorder stopped','segments':['one.caf']},
+              {'id':'two','event':{'id':'b'},'status':'COMPLETED','reason':'Scheduled end','segments':['two.caf']}]
+    atomic_json_write(store.directory/'runtime.json',{'recording':False,'sessions':sessions})
+    failed,done=dashboard.dashboard(store)['runtime']['sessions']
+    assert (failed['failure']['code'],failed['failure']['audioSaved'])==('RECORDING_MICROPHONE_LOST',True)
+    assert done=={**sessions[1],'failure':None}
+
+
 def test_special_lesson_survives_static_reimport_and_course_defaults(store):
     added=dashboard.add_lesson(store,future())
     capture.import_schedule(store,[event()])

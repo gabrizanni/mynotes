@@ -281,7 +281,7 @@ class Server:
         if method in CAPTURE_REQUESTS and isinstance(result.get("data"), dict):
             data = result["data"]
             if data.get("status") == "PENDING" and isinstance(data.get("requestID"), str):
-                self.watcher.track_request(data["requestID"])
+                self.watcher.track_request(data["requestID"], recovery=method == "capture.recover")
         return result
 
     def _require_workspace(self) -> None:

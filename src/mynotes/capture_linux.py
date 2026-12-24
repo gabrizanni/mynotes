@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, NotRequired, TypedDict
 from zoneinfo import ZoneInfo
 
-from . import file_lock
+from . import capture_outcome, file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
                       runtime_home, timestamp)
 from .execution import may_sleep, stay_awake
@@ -55,6 +55,7 @@ STOP_TIMEOUT_SECONDS = 10
 # instead of being relaunched on every tick for the rest of the lesson.
 STARTUP_CHECK_SECONDS = 0.5
 STDERR_TAIL_BYTES = 2048
+MICROPHONE_STOPPED = "Il microfono ha smesso di registrare: controlla che sia collegato."
 EXPORT_TIMEOUT_SECONDS = 30 * 60
 SUSPEND_GAP_SECONDS = 2.0
 # A microphone lost or busy for a moment must not cost the rest of the lesson.
@@ -364,7 +365,8 @@ class MicrophoneRecording:
                     self.error = self.error or error
         code = self._process.wait()
         if code and not self._stopping and self.error is None:
-            self.error = OSError(f"Recorder exited with status {code}")
+            _log(f"The recorder exited with status {code}")
+            self.error = OSError(MICROPHONE_STOPPED)
 
     def _close_segment(self) -> None:
         segment, self._writer = self._writer, None
@@ -392,7 +394,7 @@ class MicrophoneRecording:
         if self._reader.is_alive():
             self._terminate()
             self._reader.join(timeout)
-            self.error = self.error or TimeoutError("The recorder did not stop in time")
+            self.error = self.error or TimeoutError(MICROPHONE_STOPPED)
         return self.error
 
     def dispose(self) -> None:
@@ -1056,12 +1058,12 @@ class Worker:
 
     def recover_requested(self, requested: str | None, request_id: str) -> None:
         if self.current is not None:
-            raise RuntimeError("Stop the recording before recovering staged audio")
+            raise RuntimeError(capture_outcome.RECORDING_NOW[1])
         eligible = [s for s in self.recovery_candidates() if requested is None or s["id"] == requested]
         if not eligible:
-            raise RuntimeError("No eligible staged session")
+            raise RuntimeError(capture_outcome.NOTHING_THERE[1])
         if requested is None and any(len(group) != 1 for group in self._by_stem(eligible).values()):
-            raise RuntimeError("Multiple attempts exist; specify --session")
+            raise RuntimeError(capture_outcome.SEVERAL_THERE[1])
         state = {"remaining": len(eligible), "successes": 0}
 
         def finished(session_id: str) -> Callable[[bool], None]:

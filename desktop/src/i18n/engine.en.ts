@@ -66,6 +66,25 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   ENGINE_TIMEOUT: "The transcription engine didn't answer in time: try again. The audio is safe.",
   ENGINE_FAILED: "The transcription engine stopped with an error. Try again; if it happens again, check Transcription in Settings.",
 
+  // Why a recording failed, and how the recovery of its audio ended (capture_outcome.py).
+  RECORDING_NOT_ALLOWED: "MyNotes wasn't allowed to use the microphone: allow it in the computer's Privacy settings.",
+  RECORDING_MICROPHONE_LOST: "The microphone came off or stopped working: reconnect it, then test it from Settings.",
+  RECORDING_NO_SOUND: "No sound came from the microphone: check that it's connected, then test it from Settings.",
+  RECORDING_DISK_FULL: "The disk filled up while MyNotes was recording: free some space before the next lesson.",
+  RECORDING_COMPUTER_SLEPT: "The computer went to sleep, or was turned off, while MyNotes was recording: keep it open and awake during a lesson.",
+  RECORDING_STOPPED: "The recorder closed while it was recording.",
+  RECORDING_FILE_THERE: "The recordings folder already has an audio of this lesson, and MyNotes doesn't replace it by itself.",
+  RECORDING_NOT_SAVED: "The lesson was recorded, but MyNotes couldn't make an audio file of it.",
+  RECORDING_UNEXPLAINED: "The recording stopped because of an error MyNotes doesn't recognise: test the microphone from Settings.",
+  AUDIO_RECOVERED: "The audio is back: you find it in the Library.",
+  AUDIO_RECOVERED_SOME: "Part of the audio is back, in the Library. The rest is still on this computer: try again.",
+  AUDIO_NOT_RECOVERED: "The audio couldn't be recovered. It is still on this computer: you can try again.",
+  AUDIO_NOTHING_THERE: "There is no other audio to recover.",
+  AUDIO_RECORDING_NOW: "A recording is under way: recover the audio when it ends.",
+  AUDIO_SEVERAL_THERE: "A lesson has more than one interrupted recording: open it and recover the audio from there.",
+  AUDIO_STILL_AT_IT: "The recovery is still going: when it ends, the audio appears in the Library.",
+  AUDIO_NO_ANSWER: "The recorder didn't answer: check in Settings that it is on, then try again.",
+
   // The agent that writes the notes (notes_outcome.py).
   quota_exhausted: "The agent's usage limit is reached. Try again when it comes back.",
   sign_in_needed: "The agent isn't connected to your account: sign in from Settings.",

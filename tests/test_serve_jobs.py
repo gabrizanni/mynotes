@@ -342,6 +342,21 @@ def test_capture_request_completion_is_notified(setup):
         client.close()
 
 
+def test_a_recovery_ends_with_how_it_went(setup):
+    workspace, env = setup
+    client = Client(workspace.root, env)
+    try:
+        client.call("watch.subscribe", {"topics": ["capture"]})
+        pending = client.call("capture.recover")["data"]
+        response = workspace.state_dir / "capture" / "responses" / f"{pending['requestID']}.json"
+        response.parent.mkdir(parents=True, exist_ok=True)
+        response.write_text(json.dumps({"requestID": pending["requestID"], "status": "REJECTED", "message": "No eligible staged session"}))
+        completed = client.notification("capture.requestCompleted", timeout=10)
+        assert completed["recovery"] == {"code": "AUDIO_NOTHING_THERE", "message": "Non c’è altro audio da recuperare."}
+    finally:
+        client.close()
+
+
 def test_queue_topic_follows_commits_and_settings_not_lease_renewals(setup):
     import sqlite3
     workspace, env = setup

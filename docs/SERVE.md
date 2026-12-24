@@ -224,7 +224,10 @@ already skip non-main threads, and those paths are job methods anyway.
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted {requestId, response, expired}` when the
 recorder answers: `response` is its answer, `{requestID, status, message?}`. Without
-one in 70 s `response` is `null` and `expired` is `true`.
+one in 70 s `response` is `null` and `expired` is `true`. After `capture.recover` it also
+has `recovery {code, message}`: how it ended, in the student's words (`capture_outcome.py`).
+In `capture.dashboard` every session that failed has `failure {code, message, audioSaved}`:
+why, as far as its recorder said, and whether some of its audio is still on the computer.
 `doctor.get` is cached for 60 s per provider; `refresh: true` probes again. Its
 `last_success_at` (see Signing in to an agent) is read again each time.
 
