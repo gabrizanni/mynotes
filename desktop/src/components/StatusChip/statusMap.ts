@@ -47,6 +47,7 @@ const notes: Record<string, ChipSpec> = {
   COMPLETED: { tone: "success", icon: FileCheck, label: (t) => t.notes.ready },
   AWAITING_APPROVAL: { tone: "warning", icon: FilePen, label: (t) => t.notes.toReview },
   COMPLETED_WITH_WARNINGS: { tone: "warning", icon: AlertTriangle, label: (t) => t.notes.readyCheck },
+  INCOMPLETE: { tone: "warning", icon: AlertTriangle, label: (t) => t.notes.incomplete },
   PARTIALLY_PUBLISHED: { tone: "warning", icon: AlertTriangle, label: (t) => t.notes.readyCheck },
   COURSE_WORD_MISSING: { tone: "warning", icon: AlertTriangle, label: (t) => t.notes.readyCheck },
   PAUSED_QUOTA: { tone: "warning", icon: CirclePause, label: (t) => t.notes.paused },

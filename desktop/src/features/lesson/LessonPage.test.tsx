@@ -1,5 +1,5 @@
 /** The lesson page and its menu, against the ids, dates and requests of the real engine. */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -511,6 +511,22 @@ describe("what a run that ended leaves on the page", () => {
     expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Write from scratch…" }));
     expect(await screen.findByRole("dialog", { name: /Lesson 7/ })).toBeTruthy();
+  });
+
+  it("never calls ready the notes that stop before the end, and says it of that lesson alone", async () => {
+    const half = (lecture: string, change = {}) => ({ status: "COMPLETED_WITH_WARNINGS", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], incomplete: [{ lecture_id: lecture, code: "lesson_incomplete", reason: "…", ...change }] });
+    const written = ({ lesson }: LibraryEdit) => Object.assign(lesson("STAT", 7), inWord);
+    await openAfter(half("STAT-L07"), written, "6,7");
+    expect(states()).toContain("Notes incomplete");
+    expect(screen.getByText("The notes of Lesson 7 are incomplete: the model stopped before the end.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
+    cleanup();
+    await openAfter(half("STAT-L06"), written, "6,7");
+    expect(states()).toContain("Notes ready");
+    cleanup();
+    // The Word kept the fuller notes of before: those are ready.
+    await openAfter(half("STAT-L07", { kept: true }), written, "6,7");
+    expect(states()).toContain("Notes ready");
   });
 
   it("offers the notes of a lesson the answer never got to", async () => {

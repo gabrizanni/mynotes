@@ -150,7 +150,7 @@ const NOTES_RUNNING_STAGES = new Set(["CHECKING", "GENERATING", "BUILDING_WORD",
 
 /** What a finished notes job asks of the student; null when there is nothing to do, or only to wait. */
 function notesNeed(outcome: Outcome): { reason: NeedsReason; severity: 0 | 1; outcome?: Outcome } | null {
-  if (outcome.short) return { reason: "notesStopped", severity: 1, outcome };
+  if (outcome.short || outcome.kind === "partWritten") return { reason: "notesStopped", severity: 1, outcome };
   const answered = NOTES_REASONS[outcome.status];
   if (answered) return answered;
   if (outcome.cost === null && outcome.fix === null) return null;

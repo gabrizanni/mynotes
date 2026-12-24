@@ -504,6 +504,59 @@ describe("an answer that ended before the last lessons", () => {
   });
 });
 
+describe("notes that stop before the end of the lesson", () => {
+  const WHY = "Questi appunti sono incompleti: si fermano al minuto 9 di 80 e mancano le domande di ripasso. Per averne una versione completa serve «Genera da capo», che costa una richiesta all’agente.";
+  const row = (kept = false) => ({ lecture_id: "STAT-L07", code: "lesson_incomplete", reason: WHY, next: "regenerate", cost: "one_request", ...(kept ? { kept } : {}) });
+  const half = (data: Record<string, unknown>) => ({ ...doneJob(), result: { exitCode: 0, data: { batch_id: "b7", warnings: [{ lecture_id: "STAT-L07", code: "lesson_incomplete", reason: WHY }], ...data } } });
+
+  it("say so once, and are written again only after a yes", async () => {
+    const { run, user } = await openSheet({ lang: "it", jobs: [half({ status: "COMPLETED_WITH_WARNINGS", incomplete: [row()] })], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findAllByText(WHY)).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(/pronti|è nella dispensa/i);
+    expect(await button("Apri in Word")).toBeTruthy();
+    await user.click(await button("Genera da capo…"));
+    expect(run).not.toHaveBeenCalled();
+    await user.click(await within(await question()).findByRole("button", { name: "Genera da capo" }));
+    await waitFor(() => expect(started(run)).toEqual([{ ...asked, regenerate: true }]));
+  });
+
+  it("leave the fuller notes of before in the Word, and the part in one of its own", async () => {
+    const data = { status: "INCOMPLETE_ANSWER", delivery: { files: [{ kind: "standalone", lecture_id: "STAT-L07", path: "/srv/STAT_L07.docx" }] }, publication: { conflicts: { "STAT-L07": [{ code: "lesson_incomplete" }] } } };
+    const why = stop("lesson_incomplete", "regenerate", "one_request");
+    await openSheet({ jobs: [{ ...stoppedJob(why), result: { exitCode: 2, data: { ...data, stop: why } } }], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await screen.findByText(/wrote only a part of the lesson\. The course Word keeps the earlier, fuller version\./)).toBeTruthy();
+    expect(await button(/^Open the new notes: Lesson 7/)).toBeTruthy();
+    expect(await button("Write from scratch…")).toBeTruthy();
+  });
+
+  it("are told apart also when the run that wrote them is long gone", async () => {
+    await openSheet({ edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)), answers: { "notes.plan": planOf({ already_in_word: ["STAT-L07"], lectures: [], incomplete: [row()] }) } });
+    expect(await screen.findByText(/^The notes of Lesson 7 are incomplete: the model stopped before the end\. The part that was written is in the Word\. A complete version takes a new request/)).toBeTruthy();
+    expect(screen.queryByText(/already has its notes/)).toBeNull();
+  });
+});
+
+describe("a course Word in the way", () => {
+  it("that was moved is found from the course's files", async () => {
+    const { app, user } = await openSheet({ lang: "it", jobs: [stoppedJob({ ...stop("course_word_missing", "resume", "free"), ...{ can_restore: true } })] });
+    expect(await button("Ripristina il Word…")).toBeTruthy();
+    await user.click(await button("L'ho spostato…"));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "course", code: "STAT", tab: "files" });
+  });
+
+  it("that does not open can be put back from its copy, once the student has moved it", async () => {
+    await openSheet({ jobs: [stoppedJob({ ...stop("course_word_unreadable", "resume", "free"), ...{ can_restore: true } })] });
+    expect(await screen.findByText(/^If you can't repair it, move it away/)).toBeTruthy();
+    expect(await button("Put the Word back…")).toBeTruthy();
+    expect(await button("Resume")).toBeTruthy();
+  });
+
+  it("says when the allowance is back", async () => {
+    await openSheet({ jobs: [stoppedJob({ ...stop("quota_exhausted", "resume", "one_request"), ...{ retry_at: "2026-11-26T15:30:00Z" } })] });
+    expect(await screen.findByText(/usage limit is reached\. It comes back on .*26.*, \d\d:30\./)).toBeTruthy();
+  });
+});
+
 describe("slides", () => {
   it("that changed, or that cannot be compared, are told apart: only the first are written again", async () => {
     const words = "«scansione.pdf»: il file è diverso, ma ha pagine senza testo.";

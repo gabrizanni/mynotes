@@ -146,6 +146,8 @@
 | COMPLETED | "Lesson 3 is in your course notes." | Open in Word (Undo appears in the toast) |
 | COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list |
 | the same, with `lesson_not_written` | "5 of 13 lessons written." and which are missing | Write the other 8… (asks first) |
+| `incomplete` (notes that stop before the end) | the engine's reason; never "ready": the lesson's chip says "Notes incomplete" | Write from scratch… (those lessons only, asks first) · Open in Word |
+| `stop: lesson_incomplete` | the course Word keeps the fuller notes of before, the part is in the lesson's own Word | Write from scratch… · Open the new notes |
 | `reused`, nothing written | "Lesson 3 was already in the Word: nothing changed." | Open in Word · Write from scratch… |
 | NEEDS_TRANSCRIPT | "Lesson 3 has no transcript yet." | Transcribe now (`transcribe STAT-L03`), or Add audio or text |
 | `LESSON_HAS_TRANSCRIPT` | the engine's words: nothing was changed | Use the new file… (asks first) · Use the text it has |
@@ -154,7 +156,8 @@
 | PAUSED_AUTH | "You're signed out of Codex." | Sign in (resumes after) |
 | PAUSED_NETWORK / PAUSED_SLEEP | "Connection lost / computer slept. Progress is saved." | Resume |
 | AWAITING_APPROVAL | "Review the new pages before they join your course notes." | Open preview → **Approve & update Word** (`publish CODE-L03 --candidate PATH`, once for all the lessons of the run: PATH is `publication.candidate`, one Word with every new page). The run's record keeps this status; a finished `notes.publish` of the same candidate in `job.list` ends it |
-| COURSE_WORD_MISSING | "The course notes file is no longer where it was." The new notes are in a separate Word file | Open the new notes · Resume (after putting the file back) |
+| COURSE_WORD_MISSING | "The course notes file is no longer where it was." The new notes are in a separate Word file | Put the Word back… · Resume (after putting the file back) · I moved it… (the course's Files tab, which finds it) · Open the new notes |
+| `stop: course_word_unreadable` / `course_word_not_writable` | the Word does not open / is open in Word or read-only | Put the Word back… · Resume |
 | PERSONAL_CONTENT_CONFLICT | "Your edits overlap the new Lesson 3. Nothing was changed." | Ask the assistant to merge (opens the Assistant with this prefilled) |
 | NEEDS_REVIEW / STOPPED | "This needs a closer look. Your work is saved." | Ask the assistant · Copy details |
 

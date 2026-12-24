@@ -9,7 +9,7 @@
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, LibraryRecording, LibraryTranscript, QueueJob, QueueStatus } from "../../rpc";
 import type { ChipKind } from "../../components/StatusChip";
 import { backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, publishedNotes, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { broughtNotes, latestNotesJob, outcomeOf, wasTakenOut } from "./generate/model";
+import { broughtNotes, latestNotesJob, outcomeOf, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
   kind: ChipKind;
@@ -110,8 +110,10 @@ export interface LessonNotes {
   readonly chip: Chip;
   /** The last notes job, while it says something the course Word does not; null otherwise. */
   readonly job: Job | null;
-  /** `job` ended without new notes: the ones in the Word are those of before, and the chip speaks of them. */
+  /** `job` left the notes of before in the Word: the chip speaks of them. */
   readonly kept: boolean;
+  /** `job` wrote only the beginning of this lesson. */
+  readonly half: Half | null;
   /** The run whose update was undone: its notes are saved, and can go back in the Word for nothing. */
   readonly undone: Job | null;
   /** They are in the course Word: nothing to write, whoever wrote them. */
@@ -120,7 +122,7 @@ export interface LessonNotes {
   readonly word: CourseWord;
 }
 
-const ADDED = new Set(["completed", "warnings", "incomplete", "unchanged"]);
+const ADDED = new Set(["completed", "warnings", "incomplete", "partWritten", "unchanged"]);
 
 /**
  * One lesson's notes, from the engine's own record of the course Word and this app's jobs. The
@@ -141,11 +143,15 @@ export function lessonNotes(lesson: LibraryLesson, input: Pick<LessonInput, "lib
   const job = undone || answered || newerWord ? null : latest;
   const inWord = published?.inWord || (published ? added && job !== null : added || inCourseNotes);
   const word = published?.inWord ? { path: published.word, missing: published.word === null, restorable: published.word === null && lesson.can_restore_word === true } : added && job?.word ? { path: job.word, missing: false } : courseWord(lesson.course ?? null, input);
-  const kept = inWord && job !== null && outcome !== null && !broughtNotes(outcome);
+  // One run, several lessons: how far the notes go is said of each.
+  const half = (job && outcome?.kind === "partWritten" && outcome.halves?.find(({ lectureId }) => lectureId === (lectureIdOfLesson(lesson) ?? lesson.id))) || null;
+  const whole = outcome?.kind === "partWritten" && !half;
+  const kept = inWord && job !== null && outcome !== null && (!broughtNotes(outcome) || half?.kept === true);
   return {
-    chip: job && !kept ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
+    chip: job && !kept && !whole ? notesChipOf(job) : { kind: "notes", status: !inWord ? "NONE" : word.missing ? "COURSE_WORD_MISSING" : "COMPLETED" },
     job,
     kept,
+    half,
     undone,
     inWord,
     updatedAt: published?.updatedAt ?? (added && job ? finishedAt : null),

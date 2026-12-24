@@ -9,6 +9,7 @@ export const status = {
     toReview: "To review",
     paused: "Paused",
     readyCheck: "Ready, check",
+    incomplete: "Notes incomplete",
     needsYou: "Needs you",
     needsTranscript: "Needs a transcript",
     none: "No notes yet",

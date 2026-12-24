@@ -7,7 +7,7 @@ import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { flowView, jobLessonNumbers, stageTimeline } from "./generate/model";
-import { outcomeWords } from "./generate/texts";
+import { halvesWords, outcomeWords } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
 import type { LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
@@ -72,8 +72,8 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
         {r.seeDetails}
       </Button>
     );
-    if (kind === "completed" || kind === "warnings" || kind === "unchanged" || kind === "incomplete") {
-      notesBody = lost ?? r.notesReady;
+    if (kind === "completed" || kind === "warnings" || kind === "unchanged" || kind === "incomplete" || kind === "partWritten") {
+      notesBody = lost ?? (notes.half ? halvesWords(t, lang, [notes.half], 1).headline : r.notesReady);
       action = (
         <>
           {!notes.word.missing && (

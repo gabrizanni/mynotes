@@ -10,6 +10,7 @@ export const status: Messages["status"] = {
     toReview: "Da rivedere",
     paused: "In pausa",
     readyCheck: "Pronti, da controllare",
+    incomplete: "Appunti incompleti",
     needsYou: "Tocca a te",
     needsTranscript: "Manca la trascrizione",
     none: "Ancora senza appunti",

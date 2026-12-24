@@ -55,7 +55,7 @@ import {
 } from "./model";
 import { SetupView, type SetupNote } from "./SetupView";
 import { StopNotes } from "./StopNotes";
-import { notComparedWords, outcomeWords } from "./texts";
+import { halvesWords, notComparedWords, outcomeWords, type OutcomeWords } from "./texts";
 import { useRunModel } from "./useRunModel";
 import { useTranscribe, type Transcribe } from "./useTranscribe";
 import { completedToast, watchNotesJob } from "./watch";
@@ -203,10 +203,11 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
     // The Italian words have the names in them.
     return named(lectureId, (lang === "it" && words) || (files.length > 0 ? `${why} (${files.map((file) => file.name).join(", ")})` : why));
   });
-  const doubts = scope.notCompared.map((row): SetupNote => ({
-    text: named(row.lectureId, notComparedWords(t, lang, row)),
-    action: again && lectureIds.length === 1 ? undefined : { label: t.lesson.outcome.rewrite, onSelect: () => setAsking({ kind: "rewrite", params: { ...runParams(courseCode, numbersOf([row.lectureId]), options), regenerate: true } }) },
-  }));
+  const rewriteOnly = (lectureId: string): SetupNote["action"] =>
+    again && lectureIds.length === 1 ? undefined : { label: t.lesson.outcome.rewrite, onSelect: () => setAsking({ kind: "rewrite", params: { ...runParams(courseCode, numbersOf([lectureId]), options), regenerate: true } }) };
+  const doubts = scope.notCompared.map((row): SetupNote => ({ text: named(row.lectureId, notComparedWords(t, lang, row)), action: rewriteOnly(row.lectureId) }));
+  // Written, but not to the end: said here too when the run that wrote them is long gone.
+  const halves = again && scope.halves.length === numbers.length ? [] : scope.halves.map((half): SetupNote => ({ text: sentencesOf(halvesWords(t, lang, [half], lectureIds.length)), action: rewriteOnly(half.lectureId) }));
   const readiness = (): SetupNote[] => {
     if (blocks.length === 0) return [];
     const list = (two: boolean) => numbersOf(blocks.filter((block) => (block.code === "AMBIGUOUS_TRANSCRIPT") === two).map((block) => block.lectureId));
@@ -217,12 +218,13 @@ export function GenerateSheet({ open, onClose, courseCode, lectureIds, initialJo
   const setupNotes: SetupNote[] = [
     ...readiness(),
     ...(again
-      ? [{ text: g.writtenAll(lessons, numbers.length) }]
+      ? [{ text: scope.halves.length > 0 && scope.halves.length === numbers.length ? sentencesOf(halvesWords(t, lang, scope.halves, numbers.length)) : g.writtenAll(lessons, numbers.length) }]
       : [
           ...(scope.done.length > 0 ? [{ text: g.written(t.lesson.lessonsLabel(numbersOf(scope.done)), scope.done.length, lessons) }] : []),
           ...rewriteReasons.map((text) => ({ text })),
           ...(scope.ready.length > 0 ? [{ text: g.ready(t.lesson.lessonsLabel(numbersOf(scope.ready))) }] : []),
         ]),
+    ...halves,
     ...doubts,
   ];
 
@@ -463,6 +465,8 @@ function canUndo(summary: ReturnType<typeof notesSummary>, numbers: readonly num
 
 const toneIcon: Record<Outcome["tone"], LucideIcon> = { success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
 
+const sentencesOf = ({ headline, detail }: OutcomeWords): string => [headline, detail].filter(Boolean).join(" ");
+
 /** Body and footer of the outcome face; a hook so the Sheet stays mounted across faces. */
 function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: ReactNode } | null {
   const { t, format, lang } = useI18n();
@@ -490,11 +494,13 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
   const courseLabel = courseName === courseCode ? courseCode : `${courseName} (${courseCode})`;
   const answer = job ? runAnswer(job) : null;
   // Which lesson a point is about matters only when there are more.
-  const warnings = warningsOf(answer).map((point) => {
+  const saidAlready = outcome.halves?.map((half) => half.words) ?? [];
+  const warnings = warningsOf(answer).filter((point) => !saidAlready.includes(point.text)).map((point) => {
     const line = point.text ?? o.lookCloser;
     return count > 1 && point.lessonNumber !== null ? `${t.lesson.lessonsLabel([point.lessonNumber])}: ${line}` : line;
   });
-  const separate = outcome.kind === "partial" || outcome.kind === "conflict" || outcome.kind === "wordMissing" ? lessonWords(answer) : [];
+  const apart = ["partial", "conflict", "wordMissing", "wordUnreadable", "wordLocked", "partOnly"].includes(outcome.kind) || outcome.halves?.some((half) => half.kept);
+  const separate = apart ? lessonWords(answer) : [];
 
   const inTheWay = blockedLectures ?? blocksOf(job?.result).map((block) => block.lectureId);
   const waiting = inTheWay.length > 0 ? inTheWay : (job?.lectureIds ?? []);
@@ -553,6 +559,11 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
       }
       case "restoreWord":
         onRestore();
+        return;
+      case "findWord":
+        // Choosing the folder again finds the Word that was moved.
+        actions.ui.navigate({ name: "course", code: courseCode, tab: "files" });
+        onClose();
         return;
       case "setup":
         onSetup();
@@ -651,6 +662,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
     setup: outcome.kind === "occupied" ? o.keepText : t.lesson.generate.startReady(readyNow.length),
     writeOthers: o.writeOthers(outcome.short?.missing.length ?? 0),
     restoreWord: o.restoreWord,
+    findWord: o.findWord,
     signIn: o.signIn,
     settings: o.settings,
     openPreview: previewed ? o.openPreviewAgain : o.openPreview,
@@ -711,7 +723,7 @@ function useOutcomeParts(args: OutcomeArgs | null): { body: ReactNode; footer: R
           ))}
         </div>
       )}
-      {((outcome.kind === "warnings" && listOpen) || ((outcome.kind === "partial" || outcome.kind === "incomplete") && warnings.length > 0)) && (
+      {((outcome.kind === "warnings" && listOpen) || (["partial", "incomplete", "partWritten"].includes(outcome.kind) && warnings.length > 0)) && (
         <ul className={styles.warnings}>
           {(warnings.length ? warnings : [o.lookCloser]).map((warning) => (
             <li key={warning}>{warning}</li>

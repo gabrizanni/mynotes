@@ -31,6 +31,8 @@ export type OutcomeKind =
   | "unchanged"
   // The agent stopped before the last lessons: the others are in the Word.
   | "incomplete"
+  // It wrote only the beginning of a lesson and ended as if it had finished: never "ready".
+  | "partWritten"
   | "undone"
   | "needsTranscript"
   // Two texts for one lesson, or another text for one that has its own: the student chooses.
@@ -58,13 +60,17 @@ export type StopKind =
   | "filesChanged"
   | "wordFailed"
   | "wordMissing"
+  | "wordUnreadable"
+  | "wordLocked"
+  // Like `partWritten`, but the Word kept the fuller notes of before.
+  | "partOnly"
   | "diskFull"
   | "running"
   | "notStarted"
   | "needsReview";
 
 /** `resume` finishes the same writing. `rewrite` is a new one: it is paid again, so it always asks first. */
-export type OutcomeAction = "openWord" | "viewWarnings" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
+export type OutcomeAction = "openWord" | "viewWarnings" | "undo" | "transcribe" | "openLesson" | "replaceText" | "setup" | "writeOthers" | "restoreWord" | "findWord" | "resume" | "rewrite" | "signIn" | "settings" | "openPreview" | "approve" | "askAssistant" | "copyDetails";
 
 export interface Outcome {
   kind: OutcomeKind;
@@ -81,6 +87,18 @@ export interface Outcome {
   message: string | null;
   /** For `incomplete`: how many lessons got their notes, of how many, and which did not. */
   short?: { written: number; asked: number; missing: readonly number[] };
+  /** For `partWritten`, and for notes waiting for approval: the lessons whose notes stop before the end. */
+  halves?: readonly Half[];
+  /** For `quota`: when the allowance is back, if the agent said it. */
+  retryAt?: string;
+}
+
+export interface Half {
+  lectureId: string;
+  /** How far the notes go and what a whole version costs, in Italian. */
+  words: string | null;
+  /** The course Word still has the fuller version of before. */
+  kept: boolean;
 }
 
 type OutcomeSpec = Pick<Outcome, "kind" | "tone" | "fix"> & { others?: readonly OutcomeAction[] };
@@ -120,7 +138,10 @@ const STOPS: Record<string, StopSpec> = {
   no_lesson_in_answer: { kind: "noLesson", status: "STOPPED" },
   files_changed: { kind: "filesChanged", status: "STOPPED" },
   word_failed: { kind: "wordFailed", status: "STOPPED" },
-  course_word_missing: { kind: "wordMissing", status: "COURSE_WORD_MISSING" },
+  course_word_missing: { kind: "wordMissing", status: "COURSE_WORD_MISSING", others: ["findWord"] },
+  course_word_unreadable: { kind: "wordUnreadable", status: "STOPPED" },
+  course_word_not_writable: { kind: "wordLocked", status: "STOPPED" },
+  lesson_incomplete: { kind: "partOnly", status: "INCOMPLETE" },
   disk_full: { kind: "diskFull", status: "STOPPED" },
   already_running: { kind: "running", status: "GENERATING" },
 };
@@ -136,7 +157,7 @@ export const STOP_CODES = Object.keys(STOPS);
 function stopped(stop: NotesStop): Outcome {
   const spec = STOPS[stop.code] ?? UNFORESEEN;
   const { kind, status, tone = "warning", others = [] } = spec;
-  const first = kind === "wordMissing" && stop.can_restore ? "restoreWord" : spec.fix;
+  const first = (kind === "wordMissing" || kind === "wordUnreadable") && stop.can_restore ? "restoreWord" : spec.fix;
   const next: OutcomeAction | null = stop.next === "wait" ? null : stop.next === "regenerate" ? "rewrite" : "resume";
   const cost = next === null ? null : next === "rewrite" ? "rewrite" : stop.cost === "free" ? "free" : stop.cost === "one_request" ? "request" : "unsaid";
   return {
@@ -147,6 +168,7 @@ function stopped(stop: NotesStop): Outcome {
     others: [...(first && next ? [next] : []), ...others.filter((action) => action !== next)],
     cost,
     message: stop.message ?? null,
+    ...(stop.retry_at ? { retryAt: stop.retry_at } : {}),
   };
 }
 
@@ -246,6 +268,15 @@ function notComparedIn(scope: Pick<Scope, "not_compared"> | null): NotCompared[]
 
 export const notComparedBy = (job: Pick<Job, "result">): NotCompared[] => notComparedIn(scopeOf(job));
 
+function halvesIn(scope: Pick<Scope, "incomplete"> | null): Half[] {
+  return (scope?.incomplete ?? []).map((row) => ({ lectureId: row.lecture_id, words: sentence(row.reason), kept: row.kept === true }));
+}
+
+/** The lessons of a run whose notes stop before the end: only these are worth writing again. */
+export function halfWritten(job: Pick<Job, "result" | "stop">): string[] {
+  return job.stop?.code === "lesson_incomplete" ? (job.stop.lectures ?? []) : halvesIn(scopeOf(job)).map((half) => half.lectureId);
+}
+
 /** What the engine says of a lesson the agent never got to (batch.py). */
 const NOT_WRITTEN = "lesson_not_written";
 
@@ -272,10 +303,15 @@ export function outcomeOf(job: Job): Outcome | null {
   // `lesson.process` ended before the notes: it is the audio that needs the student.
   const status = job.result?.stage === "TRANSCRIBING" ? "NEEDS_TRANSCRIPT" : (job.result?.status ?? (job.state === "succeeded" ? "COMPLETED" : ""));
   const spec = ANSWERS[status];
+  const halves = halvesIn(scopeOf(job));
   if (spec && (spec.kind === "completed" || spec.kind === "warnings")) {
     const short = incomplete(job);
     if (short) return short;
   }
+  // The student's own edits, met by another lesson of the run, come first: the list says of the halves too.
+  const met = Object.keys(publicationOf(runAnswer(job))).filter((id) => !halves.some((half) => half.kept && half.lectureId === id));
+  if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord"], cost: "rewrite", message: null, halves };
+  if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
   if (spec) return { others: [], ...spec, status, cost: null, message: null };
   // No reason given. Resuming never pays twice: the engine refuses, and then says why.
   return job.state === "failed" && !job.batchId ? NOT_STARTED : { ...stopped({ code: "", next: "resume", message: sentence(job.result?.message) }), ...cancelled };
@@ -289,7 +325,7 @@ const UNDONE: Outcome = { kind: "undone", status: "NONE", tone: "warning", fix: 
 
 /** The run left something to look at. Any other end left the course Word, and the notes in it, as they were. */
 export function broughtNotes(outcome: Outcome): boolean {
-  return ["completed", "warnings", "incomplete", "awaitingApproval", "partial", "conflict"].includes(outcome.kind);
+  return ["completed", "warnings", "incomplete", "partWritten", "awaitingApproval", "partial", "conflict"].includes(outcome.kind);
 }
 
 /** The library is read again within seconds of a new Word; until then a job that just ended knows better. */
@@ -298,7 +334,7 @@ const LIBRARY_LAG_MS = 15_000;
 /** This run put the lesson in the course Word, and the engine says it is not there any more. */
 export function wasTakenOut(job: Job, lesson: LibraryLesson, now: Date): boolean {
   const kind = outcomeOf(job)?.kind;
-  if (!kind || !["completed", "warnings", "incomplete", "unchanged"].includes(kind) || publishedNotes(lesson)?.inWord !== false) return false;
+  if (!kind || !["completed", "warnings", "incomplete", "partWritten", "unchanged"].includes(kind) || publishedNotes(lesson)?.inWord !== false) return false;
   const finishedAt = backendDate(job.finishedAt);
   return job.settled === true || finishedAt === null || now.getTime() - finishedAt.getTime() > LIBRARY_LAG_MS;
 }
@@ -328,7 +364,8 @@ export function resumeParams(job: Job): MethodParams<"notes.run"> | null {
 /** A new writing of the same lessons, with the choices of the run that first asked for it. The student has agreed. */
 export function rewriteParams(job: Job, jobs: readonly Job[]): MethodParams<"notes.run"> | null {
   const course = courseOf(job);
-  const lessons = numbersIn(unfinished(job));
+  const halves = halfWritten(job);
+  const lessons = numbersIn(halves.length > 0 ? halves : unfinished(job));
   if (!course || !lessons) return null;
   const first = [job, ...jobs.filter((other) => job.batchId && other.batchId === job.batchId)].map(choicesOf).find((choices) => choices.quality !== undefined);
   return { ...first, course, lessons, regenerate: true };
@@ -475,6 +512,8 @@ export interface RunScope {
   rewritten: Array<{ lectureId: string; code: string | null; words: string | null; files: ReadonlyArray<{ name: string; change: string }> }>;
   /** Among `done`: the engine could not tell whether a file of theirs changed. */
   notCompared: NotCompared[];
+  /** Among `done`: their notes stop before the end of the lesson. */
+  halves: Half[];
   /** Their notes are written and paid for: they only have to go in the Word. */
   ready: string[];
   /** What the agent is asked to write. None: the run is free. */
@@ -492,6 +531,7 @@ export function runScope(plan: Plan | null, library: Library | null, lectureIds:
     done,
     rewritten: (plan?.rewritten ?? []).map((row) => ({ lectureId: row.lecture_id, code: row.code ?? null, words: row.reason ?? null, files: row.files ?? [] })),
     notCompared: notComparedIn(plan),
+    halves: halvesIn(plan).filter((half) => done.includes(half.lectureId)),
     ready,
     paid: todo.filter((id) => !ready.includes(id)),
   };
@@ -545,8 +585,13 @@ export function warningsOf(source: unknown): ReviewPoint[] {
 
 const deliverySchema = z.looseObject({
   delivery: z.looseObject({ files: z.array(z.looseObject({ kind: z.string(), lecture_id: optionalText, path: z.string() })) }),
-  publication: z.looseObject({ conflicts: z.record(z.string(), z.unknown()).nullish().catch(null) }).nullish().catch(null),
 });
+
+/** The lessons the course Word kept as they were, with the reasons. */
+function publicationOf(result: unknown): Record<string, unknown> {
+  const parsed = z.looseObject({ publication: z.looseObject({ conflicts: z.record(z.string(), z.unknown()).nullish() }) }).safeParse(result ?? {});
+  return (parsed.success && parsed.data.publication.conflicts) || {};
+}
 
 export interface LessonWord {
   lessonNumber: number;
@@ -557,7 +602,7 @@ export interface LessonWord {
 export function lessonWords(result: unknown): LessonWord[] {
   const parsed = deliverySchema.safeParse(result ?? {});
   if (!parsed.success) return [];
-  const kept = Object.keys(parsed.data.publication?.conflicts ?? {});
+  const kept = Object.keys(publicationOf(result));
   return parsed.data.delivery.files.flatMap((file) => {
     const lessonNumber = lessonNumberOf(file.lecture_id ?? "");
     if (file.kind !== "standalone" || lessonNumber === null) return [];

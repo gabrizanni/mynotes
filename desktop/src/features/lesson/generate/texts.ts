@@ -1,6 +1,7 @@
 /** What each end of a notes run says: the same words in the sheet, on the lesson's page and in the toast. */
-import type { Lang, Messages } from "../../../i18n";
-import type { NotCompared, Outcome, OutcomeKind, StopKind } from "./model";
+import { localeFor, type Lang, type Messages } from "../../../i18n";
+import { createFormatters } from "../../../i18n/format";
+import { jobLessonNumbers, type Half, type NotCompared, type Outcome, type OutcomeKind, type StopKind } from "./model";
 
 export interface OutcomeWords {
   headline: string;
@@ -26,6 +27,15 @@ export function notComparedWords(t: Messages, lang: Lang, { words, files }: NotC
   return (lang === "it" && words) || t.lesson.generate.notCompared(files.map((file) => file.name).join(", "));
 }
 
+/** How far the notes of these lessons go, and what a whole version costs. */
+export function halvesWords(t: Messages, lang: Lang, halves: readonly Half[], count: number): OutcomeWords {
+  const o = t.lesson.outcome;
+  const named = (list: readonly Half[]) => t.lesson.lessonsLabel(jobLessonNumbers({ lectureIds: list.map((half) => half.lectureId) }));
+  // The engine's sentence has the cost, and where the parts are.
+  if (lang === "it" && halves.every((half) => half.words)) return { headline: halves.map((half) => (count > 1 ? `${named([half])}: ${half.words ?? ""}` : half.words)).join(" "), detail: null };
+  return { headline: o.partWritten(named(halves)), detail: `${halves.every((half) => half.kept) ? o.partKept : o.partInWord} ${o.wholeCosts}` };
+}
+
 const isStop = (t: Messages, kind: OutcomeKind): kind is StopKind => kind in t.lesson.outcome.stops;
 
 export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assistant, lessons, count, points = 0, separate = false, leftOut = null }: OutcomeSubject): OutcomeWords {
@@ -38,6 +48,12 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     if (told) return { headline: told, detail: separate ? o.separateWord : null };
     if (kind === "wordMissing") return { headline: o.stops.wordMissing(), detail: outcome.fix === "restoreWord" ? o.wordMissingRestore : separate ? o.wordMissingBody : o.wordMissingResume };
     if (kind === "earlierAnswer") return { headline: o.stops.earlierAnswer(), detail: o.earlierBody };
+    if (kind === "wordUnreadable" && outcome.fix === "restoreWord") return { headline: o.stops.wordUnreadable(), detail: o.unreadableRestore };
+    if (kind === "quota" && outcome.retryAt) {
+      const format = createFormatters(localeFor(lang, navigator.languages));
+      const back = new Date(outcome.retryAt);
+      return { headline: `${o.stops.quota(assistant)} ${o.quotaBack(`${format.dayShort(back)}, ${format.time(back)}`)}`, detail: cost && o.cost[cost] };
+    }
     const say: (assistant: string) => string = o.stops[kind];
     return { headline: (kind === "needsReview" && message) || say(assistant), detail: cost && o.cost[cost] };
   }
@@ -52,6 +68,10 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
       const { written, asked, missing } = outcome.short ?? { written: count, asked: count, missing: [] };
       return { headline: o.incomplete(written, asked), detail: [missing.length > 0 && o.incompleteBody(t.lesson.lessonsLabel(missing), missing.length), left].filter(Boolean).join(" ") || null };
     }
+    case "partWritten": {
+      const { headline, detail } = halvesWords(t, lang, outcome.halves ?? [], count);
+      return { headline, detail: [detail, left].filter(Boolean).join(" ") || null };
+    }
     case "undone":
       return { headline: o.undone(lessons, count), detail: o.undoneBody };
     case "needsTranscript":
@@ -61,6 +81,11 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "occupied":
       return { headline: told ?? o.occupied(lessons), detail: null };
     case "awaitingApproval":
+      if (outcome.halves) {
+        // Known before the student says yes.
+        const { headline, detail } = halvesWords(t, lang, outcome.halves, count);
+        return { headline: o.awaitingApproval, detail: [headline, detail, o.awaitingApprovalBody].filter(Boolean).join(" ") };
+      }
       return { headline: o.awaitingApproval, detail: o.awaitingApprovalBody };
     case "partial":
       return { headline: o.partial, detail: o.separateWord };

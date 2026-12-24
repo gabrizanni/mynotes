@@ -87,9 +87,25 @@ describe("outcome mapping", () => {
     ["course_word_missing", "resume", "free", { kind: "wordMissing", fix: "resume", cost: "free", status: "COURSE_WORD_MISSING" }],
     ["disk_full", "resume", "free", { kind: "diskFull", fix: "resume", cost: "free" }],
     ["already_running", "wait", "free", { kind: "running", fix: null, others: [], cost: null }],
+    ["course_word_unreadable", "resume", "free", { kind: "wordUnreadable", fix: "resume", cost: "free" }],
+    ["course_word_not_writable", "resume", "free", { kind: "wordLocked", fix: "resume", cost: "free" }],
+    ["lesson_incomplete", "regenerate", "one_request", { kind: "partOnly", fix: "rewrite", cost: "rewrite" }],
   ])("%s, then %s (%s)", (code, next, cost, outcome) => {
     expect(outcomeOf(stoppedBy(code, next, cost))).toMatchObject({ ...outcome, message: "…" });
     expect(STOP_CODES).toContain(code);
+  });
+
+  it("never calls ready the notes that stop before the end, and writes only those again", () => {
+    const row = (lecture: string, change = {}) => ({ lecture_id: lecture, code: "lesson_incomplete", reason: "Si fermano al minuto 9 di 80.", next: "regenerate", cost: "one_request", ...change });
+    const run = (data: Record<string, unknown>) => ended("COMPLETED", { requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L06", "STAT-L07"], batch_id: "b1", ...data });
+    const half = run({ status: "COMPLETED_WITH_WARNINGS", incomplete: [row("STAT-L07")] });
+    expect(outcomeOf(half)).toMatchObject({ kind: "partWritten", status: "INCOMPLETE", fix: "rewrite", halves: [{ lectureId: "STAT-L07", kept: false }] });
+    expect(rewriteParams(half, [])).toMatchObject({ lessons: "7", regenerate: true });
+    // The Word kept the fuller notes of before for that lesson alone: no edit of the student is in the way.
+    const kept = { status: "PARTIALLY_PUBLISHED", incomplete: [row("STAT-L07", { kept: true })] };
+    expect(outcomeOf(run({ ...kept, publication: { conflicts: { "STAT-L07": [{ code: "lesson_incomplete" }] } } }))?.kind).toBe("partWritten");
+    expect(outcomeOf(run({ ...kept, publication: { conflicts: { "STAT-L07": [{ code: "lesson_incomplete" }], "STAT-L06": [{ code: "edited" }] } } }))?.kind).toBe("partial");
+    expect(outcomeOf(run({ status: "AWAITING_APPROVAL", incomplete: [row("STAT-L07")] }))).toMatchObject({ kind: "awaitingApproval", fix: "openPreview", halves: [{ lectureId: "STAT-L07" }] });
   });
 
   it("always leaves a way out of a cause it does not know", () => {

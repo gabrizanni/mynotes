@@ -368,6 +368,8 @@ const notesScope = {
   /** Left out too, though a file of theirs may say something else. `change`: unsure (no text to compare) · unreadable. */
   not_compared: z.array(z.looseObject({ lecture_id: str, reason: optStr, files: changedFiles })).nullable().optional(),
   saved_work: z.array(z.looseObject({ batch_id: optStr, lectures: z.array(str), answer_saved: optBool })).nullable().optional(),
+  /** Lessons whose notes stop before the end of the lesson. `kept`: the course Word still has the fuller version of before. */
+  incomplete: z.array(z.looseObject({ lecture_id: str, code: optStr, reason: optStr, next: optStr, cost: optStr, kept: optBool })).nullable().optional(),
 };
 /** The part of a run's answer that says what it did with each lesson. `reused`: nothing was written. */
 export const notesRunScopeSchema = z.looseObject({
@@ -430,7 +432,7 @@ export const jobListSchema = z.looseObject({ jobs: z.array(jobRecordSchema) });
  * Why a notes run stopped and what going on takes, in the engine's words (notes_outcome.py): `next` is
  * resume · regenerate · wait, `cost` is free · one_request. A code nobody knows keeps its `message`.
  */
-export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional(), can_restore: optBool });
+export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional(), can_restore: optBool, retry_at: optStr });
 
 /**
  * The app's view of a job, built from a record or the notifications by `toJob` (rpc/jobs.ts):
