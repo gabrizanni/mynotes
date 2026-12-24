@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, refusals
 from .configuration import (
     ONBOARDING_GROUPS,
     ConfigurationError,
@@ -1370,8 +1370,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"status": "BUSY", "message": str(error), "current": error.state}, ensure_ascii=False))
         return 3
     except (ConfigurationError, WorkflowError, ProviderError, *_deferred_errors("PublicationError"), ChatError, MigrationError, IntegrationError, IngestionError, ASRError, *_deferred_errors("ExtractionError", "SourcePackError"), OSError, ValueError) as error:
-        from .refusals import show
-        show(error)
+        refusals.show(error)
         return 2
     parser.error(f"unsupported command: {arguments.command}")
     return 2
