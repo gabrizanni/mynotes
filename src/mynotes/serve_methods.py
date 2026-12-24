@@ -102,9 +102,10 @@ def _direct_dashboard(workspace: str, _params: dict) -> Any:
     return capture_dashboard.dashboard(CaptureStore(Workspace.from_value(workspace)))
 
 
-def _provider_status(provider: str) -> Any:
-    from .onboarding import provider_check
-    return provider_check(provider)
+def _provider_status(workspace: str, params: dict) -> Any:
+    from .onboarding import agent_check
+    from .workspace import Workspace
+    return agent_check(Workspace.from_value(workspace), params["provider"])
 
 
 def _queue_workspace(workspace: str):
@@ -174,7 +175,7 @@ METHODS: tuple[Method, ...] = (
            summary="Readiness report, cached 60 s per provider; exit 1 means not ready."),
     Method("provider.status", "slow", summary="Agent CLI presence, compatibility and sign-in state.",
            params=(P("provider", required=True, server=True, choices=("codex", "agy", "claude")),),
-           direct=lambda _workspace, params: _provider_status(params["provider"])),
+           direct=_provider_status),
     Method("provider.login", "job", ("provider-login",), (P("provider", "--provider", required=True, choices=("codex", "agy", "claude")),),
            workspace=False, json_flag=True,
            summary="Agent sign-in, then its real state; the server polls provider.status every 3 s meanwhile."),

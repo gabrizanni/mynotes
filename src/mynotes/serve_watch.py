@@ -4,8 +4,8 @@ Watcher: every second while the window is visible (five when hidden) it
 compares the modification time, size and inode of each topic's files and
 directories. MyNotes writes JSON atomically (temporary file, then rename), so
 a directory's own signature also changes on every write inside it. The queue
-database is compared by SQLite's `data_version`, which changes only when
-another connection commits data, and the window lease by its session: the
+and notes databases are compared by SQLite's `data_version`, which changes only
+when another connection commits data, and the window lease by its session: the
 lease renewal every 5 s rewrites both without changing any answer. A topic is
 recomputed only when its signature changes, when its time-dependent fields may
 have aged (`refresh` seconds), or every 2 s while queue jobs run. A
@@ -88,7 +88,7 @@ def queue_paths(root: Path, _extra: list[Path]) -> list[Path]:
 
 def library_paths(root: Path, extra: list[Path]) -> list[Path]:
     return [root / "config" / "settings.json", root / "config" / "capture.json", root / "state" / "capture",
-            root / "state" / "recording-library", *_queue_files(root), *extra]
+            root / "state" / "recording-library", root / "state" / "published-baselines", *_queue_files(root), *extra]
 
 
 def config_paths(root: Path, _extra: list[Path]) -> list[Path]:
@@ -136,6 +136,45 @@ def digest(data: Any) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
+class Commits:
+    """A value that changes only when another connection commits data to a database.
+
+    The file's own time would change before the commit, when the new data cannot be read yet.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.connection: sqlite3.Connection | None = None
+        self.inode: int | None = None
+        self.lock = threading.Lock()
+
+    def version(self) -> tuple | None:
+        with self.lock:
+            try:
+                inode = os.stat(self.path).st_ino
+                if self.connection is None or self.inode != inode:
+                    self._close()
+                    self.connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True,
+                                                      timeout=1, check_same_thread=False)
+                    self.inode = inode
+                return inode, self.connection.execute("PRAGMA data_version").fetchone()[0]
+            except FileNotFoundError:
+                self._close()
+                return None
+            except (OSError, sqlite3.Error):
+                self._close()
+                return ("unavailable", time.monotonic())  # Unknown: recompute.
+
+    def close(self) -> None:
+        with self.lock:
+            self._close()
+
+    def _close(self) -> None:
+        if self.connection is not None:
+            self.connection.close()
+        self.connection = self.inode = None
+
+
 class Watcher:
     def __init__(self, workspace: str, notify: Callable[[str, dict], None]) -> None:
         self.workspace = workspace
@@ -153,9 +192,8 @@ class Watcher:
         self._library_config = [str(self.root / "config" / "settings.json"), str(self.root / "config" / "capture.json"),
                                 str(self.root / "state" / "recording-library")]
         self.quiet_since = time.monotonic()
-        self._database: sqlite3.Connection | None = None
-        self._database_inode: int | None = None
-        self._database_lock = threading.Lock()
+        self._queue_commits = Commits(self.root / "state" / "transcription-queue" / "queue.sqlite3")
+        self._notes_commits = Commits(self.root / "state" / "mynotes.sqlite3")  # Which lessons are in the course Word.
 
     # Snapshots -------------------------------------------------------------
     def _extra_paths(self, topic: Topic) -> list[Path]:
@@ -181,27 +219,6 @@ class Watcher:
         except Exception:
             return []
 
-    def _queue_version(self) -> tuple | None:
-        """Changes only when another connection commits data to the queue database."""
-        path = self.root / "state" / "transcription-queue" / "queue.sqlite3"
-        with self._database_lock:
-            try:
-                inode = os.stat(path).st_ino
-                if self._database is None or self._database_inode != inode:
-                    self._close_database()
-                    self._database = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True,
-                                                     timeout=1, check_same_thread=False)
-                    self._database_inode = inode
-                return inode, self._database.execute("PRAGMA data_version").fetchone()[0]
-            except (OSError, sqlite3.Error):
-                self._close_database()
-                return ("unavailable", time.monotonic())  # Unknown: recompute.
-
-    def _close_database(self) -> None:
-        if self._database is not None:
-            self._database.close()
-        self._database = self._database_inode = None
-
     def _lease_identity(self) -> tuple | None:
         try:
             lease = json.loads((self.root / "state" / "transcription-queue" / "ui.json").read_text(encoding="utf-8"))
@@ -216,7 +233,9 @@ class Watcher:
             topic.path_key = tuple(extra)
         parts: tuple = (signature(topic.path_strings),)
         if topic.name in {"queue", "library"}:
-            parts += (self._queue_version(),)
+            parts += (self._queue_commits.version(),)
+        if topic.name == "library":
+            parts += (self._notes_commits.version(),)
         if topic.name == "queue":
             parts += (self._lease_identity(),)  # Expiry is time-dependent: covered by `refresh`.
         return parts
@@ -297,8 +316,8 @@ class Watcher:
         self.wake.set()
         if self.thread is not None:
             self.thread.join(timeout=5)
-        with self._database_lock:
-            self._close_database()
+        self._queue_commits.close()
+        self._notes_commits.close()
 
     def _run(self) -> None:
         while not self.stopping.is_set():

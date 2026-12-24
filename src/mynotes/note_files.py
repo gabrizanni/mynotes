@@ -5,8 +5,6 @@ import os
 import tempfile
 from pathlib import Path
 
-from docx import Document
-
 from .configuration import ConfigurationError, clean_path
 
 NOTE_FORMATS = {'.docx', '.txt', '.md'}
@@ -35,6 +33,7 @@ def create_notebook(path, course):
     if path.suffix.casefold() != '.docx':
         raise ConfigurationError('A new personal notebook must be a .docx file; select an existing text file instead.')
     path.parent.mkdir(parents=True, exist_ok=True)
+    from docx import Document
     document = Document()
     document.add_heading(course['name'], level=1)
     document.add_heading('Lezione 1', level=2)

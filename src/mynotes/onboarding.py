@@ -293,6 +293,12 @@ def provider_check(provider: str | None) -> dict:
     return result
 
 
+def agent_check(workspace: Workspace, provider: str | None) -> dict:
+    """The agent's state, with its last usable answer: agy cannot say whether it is signed in."""
+    from .usage import last_success
+    return {**provider_check(provider), "last_success_at": last_success(workspace, provider)}
+
+
 def _check(ready: bool, action: str, **extra: Any) -> dict:
     return {"status": "ready" if ready else "missing", "action": action, **extra}
 
@@ -354,7 +360,7 @@ def doctor(workspace: Workspace, provider: str | None = None) -> dict:
     from .models import resolve_role_selection
     checks = {
         "installation": _check(workspace.is_initialized() and config_error is None, "Open MyNotes setup.", workspace=str(workspace.root), configuration_error=config_error),
-        "agent": provider_check(resolve_role_selection(settings, 'chat', provider)['provider']),
+        "agent": agent_check(workspace, resolve_role_selection(settings, 'chat', provider)['provider']),
         "transcription": _check(bool(asr_executable and model_ready and asr_verified), asr_action, executable=asr_executable, model_present=model_ready, execution_verified=asr_verified),
         "word": _check(bool(soffice and word_verified), word_action, executable=soffice, execution_verified=word_verified),
         "capture": {"status": "optional", "action": "Configure Capture, record a microphone test, listen to it and confirm audibility."},

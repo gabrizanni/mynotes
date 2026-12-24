@@ -101,14 +101,12 @@ def test_prepare_trash_excludes_without_deleting_audio_or_transcript(setup):
     assert queue.library(ws)[0]['can_transcribe']
 
 
-def test_import_rejects_invalid_symlink_or_still_copying_inputs(setup, tmp_path):
+def test_import_rejects_invalid_or_symlink_inputs(setup, tmp_path):
     ws, folder, _ = setup
     broken=tmp_path/'bad.wav';broken.write_bytes(b'incomplete')
     with pytest.raises(ValueError,match='leggibile'):sources.import_audio(ws,[str(broken)])
     source=audio(tmp_path/'External');link=tmp_path/'alias.wav';link.symlink_to(source)
     with pytest.raises(ValueError,match='collegamento'):sources.import_audio(ws,[str(link)])
-    cfg=ws.configuration_store().load();cfg['ingestion']['stable_seconds']=60;ws.configuration_store().save(cfg)
-    with pytest.raises(ValueError,match='copia'):sources.import_audio(ws,[str(source)])
     assert source.exists() and not list(folder.glob('.import-*'))
 
 
@@ -215,3 +213,24 @@ def test_readonly_poll_does_not_hash_audio_with_changed_metadata(setup, monkeypa
     observed = queue.library(ws)[0]
     assert observed['transcription_status'] == 'OUTDATED'
     assert Path(observed['export_text']).is_file() and path.is_file()
+
+
+def test_a_larger_library_does_not_read_the_same_records_again(setup, monkeypatch):
+    """The apps ask every few seconds: one read per recording, in a cloud folder, was most of the wait."""
+    from mynotes import lesson_registry
+    ws, folder, _ = setup
+    counts = {'lessons': 0, 'folders': 0}
+    def counted(name, function):
+        def run(*args):
+            counts[name] += 1
+            return function(*args)
+        return run
+    monkeypatch.setattr(lesson_registry, 'load', counted('lessons', lesson_registry.load))
+    monkeypatch.setattr(library, 'roots', counted('folders', library.roots))
+    seen = []
+    for amount in (2, 6):
+        for number in range(amount): audio(folder, f'Audio {number}.wav')
+        counts.update(lessons=0, folders=0)
+        assert len(queue.library_view(ws)['recordings']) == amount
+        seen.append(dict(counts))
+    assert seen[0] == seen[1]

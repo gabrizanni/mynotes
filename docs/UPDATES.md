@@ -53,6 +53,9 @@ Recorder
   installation neither stops nor replaces it, and a workspace that was moved or
   deleted no longer blocks it, on Windows too.
 - The installer names what it left alone; the setup app shows it.
+- An audio file you choose right after downloading it is imported and can be
+  transcribed at once: MyNotes waits a few seconds itself, and refuses only a file
+  that is still being written. It used to ask you to wait and try again for 90 seconds.
 
 Apps
 - The Mac app writes notes without a Terminal, shows the history of the course
@@ -61,6 +64,19 @@ Apps
   through `mynotes serve --stdio`. It is new: installers are not published yet.
 - Two open apps cannot overwrite each other's course settings: the second save is
   refused and asks to reload.
+- Every app sees which lessons are already in the course Word, with the date and the
+  file, even when the notes were written, undone or restored by the other app or from
+  the terminal. "No notes yet" no longer invites you to write the same lesson twice.
+- The notes find the transcript of an imported recording even if no collection folder was
+  ever chosen. They used to ask for a transcript that MyNotes had just written.
+- A library of 75 recorded lessons is read in a quarter of the time (153 to 36 ms on one
+  Mac): the same records were opened again for every recording.
+- The check of an agent also says when it last answered, for notes or in the assistant
+  panel. Antigravity cannot tell whether it is signed in: this is what MyNotes knows.
+- A lesson written from a text file is in the library like the others. It was only in the
+  course Word, so whoever started from a transcript could not find it again in the apps.
+- Undoing the first update of an existing Word keeps the lessons it already had, and an
+  undo no longer gives today's date to the lessons it did not touch.
 - A course Word that was only opened and saved is no longer taken for one you edited.
   Word rewrites the file at every save, so new versions of a lesson stopped entering
   the course Word. Text, formatting, pictures, formulas and comments still count.

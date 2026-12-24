@@ -996,6 +996,23 @@ def _generate_batch(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _recording_transcript(workspace, lecture):
+    """Without a chosen collection no TXT is exported: the text of an imported recording stays beside it.
+
+    `build_source_pack` reads it from there; here it only has to exist and belong to that audio.
+    """
+    from .capture import CaptureError
+    from .capture_associations import linked_recording, validated_transcript
+    from .recording_library import options
+    if options(workspace).get('folder'):
+        return False
+    try:
+        recording = linked_recording(workspace, lecture)
+        return bool(recording and recording.get('storage_recording_id') and validated_transcript(workspace, recording))
+    except (CaptureError, OSError):
+        return False
+
+
 def _notes_preparation(workspace, lectures, *, contiguous=False):
     """Prepare from existing text only. A notes request never implicitly starts ASR."""
     from .utils import file_sha256
@@ -1054,7 +1071,7 @@ def _notes_preparation(workspace, lectures, *, contiguous=False):
                                     'provider_invoked': False, 'asr_started': False})
                     if contiguous: break
                     continue
-        if transcript is None:
+        if transcript is None and not _recording_transcript(workspace, lecture):
             pending.append({'lecture_id': lecture, 'reason': 'MISSING_TRANSCRIPT', 'provider_invoked': False, 'asr_started': False})
             if contiguous: break
             continue

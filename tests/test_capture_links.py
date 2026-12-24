@@ -72,7 +72,8 @@ def test_initial_failure_does_not_publish_source_or_schedule(store, monkeypatch)
     assert not (store.directory / 'sync.json').exists()
     assert 'private-token' not in json.dumps(result)
     monkeypatch.setattr(capture, 'download', lambda *_: (feed(component()), {'etag': 'one'}))
-    assert capture.connect(store, source())['status'] == 'CONNECTED'
+    result = capture.connect(store, source())
+    assert result['status'] == 'CONNECTED' and result['message'] == 'Calendario collegato: 1 evento nel periodo selezionato.'
     assert len(store.config()['sources']) == len(store.schedule()['events']) == 1
 
 
