@@ -139,10 +139,10 @@ def _import_transcript(workspace: Workspace, lecture_id: str, transcript: Path, 
 
 def _given_audio(workspace: Workspace, course: str, number: int, audio: Path, replace: bool) -> tuple[Path | None, dict | None]:
     """The audio to hear, None when its text is already there; and what else the lesson has: the student decides, before anything is heard."""
-    import json
+    from .notes_sources import files_read
     from .recording_library import discover
     from .transcript_library import from_audio, occupied
-    from .utils import file_sha256
+    from .utils import file_sha256, read_state
     if not audio.is_file():
         return audio, None
     lecture, digest = f"{course}-L{number:02d}", file_sha256(audio)
@@ -153,7 +153,7 @@ def _given_audio(workspace: Workspace, course: str, number: int, audio: Path, re
             _use_for_notes(workspace, mine)
         return None, None if replace or mine["chosen"] else other
     pack = workspace.runs_dir / lecture / "source_pack.json"
-    if pack.is_file() and digest in {source["sha256"] for source in json.loads(pack.read_text(encoding="utf-8"))["sources"]}:
+    if digest in {source["sha256"] for source in files_read(read_state(pack)) or []}:
         return audio, None
     size = audio.stat().st_size
     copy = next((Path(row["path"]) for row in discover(workspace) if row.get("lecture_id") == lecture and row["audio_available"]

@@ -4,6 +4,7 @@ One row, one fault, between lesson 1 (in the Word, with a remark of the student)
 """
 import json
 import os
+from pathlib import Path
 import shutil
 import sqlite3
 import time
@@ -15,6 +16,7 @@ from mynotes import publication, refusals
 from mynotes.batch_recovery import batch_status
 from mynotes.cli import main
 from mynotes.course_restore import restore_course_word
+from student_helpers import Student, words
 from test_restore_course_word import word
 from test_stops_and_resumes import DONE, desk, pytestmark  # noqa: F401  (a fixture)
 
@@ -106,6 +108,40 @@ def test_a_word_that_cannot_be_updated_is_never_replaced(written, spoil, code, s
         assert stop['can_restore'] and 'non si apre' in restore_course_word(written.ws, 'OPS')['message'] and word(written).read_bytes() == spoiled
         word(written).write_bytes(kept)  # The student had a copy.
     assert written.notes(resume=stopped['batch_id'])['status'] in DONE and inside(written) == ALL and written.calls() == 2
+
+
+def without_list(**put):
+    def spoil(path):
+        pack = json.loads(path.read_text()); del pack['sources']
+        path.write_text(json.dumps({**pack, **put}))
+    return spoil
+
+
+UNLISTED = {'half a file': cut, 'no file': lambda path: path.unlink(), 'something else': lambda path: path.write_text('[]'),
+            'no list': without_list(), 'nothing in the list': without_list(sources=None), 'files without a name': without_list(sources=[{}, 'x'])}
+
+
+@pytest.mark.parametrize('text,calls', [('as it was', 0), ('corrected', 1), ('deleted', 0)])
+@pytest.mark.parametrize('spoil', UNLISTED)
+def test_what_a_finished_lesson_was_read_from_is_not_known_any_more(tmp_path, monkeypatch, spoil, text, calls):
+    """Not knowing is not a change: only a text that says something else is written again, and the next lesson never waits."""
+    student = Student(tmp_path, monkeypatch); course = student.course()
+    student.call('library.importTranscript', path=str(student.text('One.txt', 'TEXTONE')), course=course, lesson=1)
+    first = student.notes(course, 1)
+    student.call('library.importTranscript', path=str(student.text('Two.txt', 'TEXTTWO')), course=course, lesson=2)
+    copy, = (Path(row['path']) for row in student.library()['transcripts'] if Path(row['path']).stem == 'One')
+    if text == 'corrected':
+        copy.write_text(copy.read_text().replace('TEXTONE', 'TEXTNEW'))
+    elif text == 'deleted':
+        copy.unlink()
+    UNLISTED[spoil](student.workspace.runs_dir / f'{course}-L01/source_pack.json')
+    assert student.library()['lessons'] and not student.call('notes.plan', course=course, lessons='1,2').error
+    asked = len(student.writer.requests)
+    done = student.notes(course, 1, 2)
+    assert done.status in DONE, done.error
+    assert sum(f'{course}-L01' in request.batch_context['lessons'] for request in student.writer.requests[asked:]) == calls
+    inside = words(Path(first.data['publication']['output']))
+    assert ('TEXTNEW' if calls else 'TEXTONE') in inside and 'TEXTTWO' in inside
 
 
 def test_a_lost_database_and_a_lost_word_do_not_start_a_new_word(written):
