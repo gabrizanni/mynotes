@@ -146,6 +146,31 @@ describe("what is not recorded, and why", () => {
     expect(screen.getByText("Le lezioni in programma si registrano da sole, tranne quelle con «Sovrapposizione».")).toBeTruthy();
   });
 
+  it("leads to the lesson, to change a number used twice", async () => {
+    const page = await open(
+      "default",
+      change(({ events }) => {
+        for (const event of events) if (event.id === "uni-timetable:MICRO-L05" || event.id === "uni-timetable:MICRO-L06") Object.assign(event, { eligibility: "CONFLICT", reasonCode: "SCHEDULE_CONFLICT", lessonNumber: 5 });
+      }),
+    );
+    await page.user.click(screen.getByRole("button", { name: /^Microeconomics, Lezione 5, Giovedì/ }));
+    expect(within(panel()).getByText("Per ora non si registra: un'altra lezione del corso ha lo stesso numero.")).toBeTruthy();
+    expect(within(panel()).getByText("Microeconomics, Lunedì 30 novembre")).toBeTruthy();
+    expect(within(panel()).getByRole("link", { name: "Cambia il numero" }).getAttribute("href")).toMatch(/^#\/lessons\//);
+  });
+
+  it("says why a lesson in a clash was missed", async () => {
+    const page = await open(
+      "default",
+      change(({ events }) => {
+        for (const event of events) if (event.id === "uni-timetable:MICRO-L05") Object.assign(event, { eligibility: "CONFLICT", reasonCode: "SCHEDULE_CONFLICT", startsAt: "2026-11-26T07:00:00Z", endsAt: "2026-11-26T08:00:00Z" });
+      }),
+    );
+    await page.user.click(screen.getByRole("button", { name: /^Microeconomics, Lezione 5, / }));
+    expect(within(panel()).getByText(/^Non è stata registrata perché un'altra lezione era alla stessa ora/)).toBeTruthy();
+    expect(within(panel()).queryByRole("button", { name: "Registra questa" })).toBeNull();
+  });
+
   it("offers no switch for a lesson its calendar cancelled", async () => {
     const page = await open(
       "default",
