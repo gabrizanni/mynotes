@@ -31,6 +31,13 @@ def equivalent_intent(old,plan,lectures,continuity):
     return left==right
 
 
+def canonical_configuration(value):
+    value=deepcopy(value)
+    batch=value.get('coordinated_batch',{})
+    if 'ownership' in batch:batch['ownership']=sorted(batch['ownership'],key=lambda r:r['canonical_slide_id'])
+    return value
+
+
 def prompt_matches(directory,old,plan,lectures,continuity):
     """A module-only update is compatible only if its ACTUAL writing prompt matches.
 
@@ -50,11 +57,6 @@ def prompt_matches(directory,old,plan,lectures,continuity):
     if semantic_state.is_file() and json.loads(semantic_state.read_text()).get('fingerprint') == semantic_identity:
         return True
     context=_context(request);lines=context.splitlines();current=json.loads(lines[1])
-    def canonical_configuration(value):
-        value=deepcopy(value)
-        batch=value.get('coordinated_batch',{})
-        if 'ownership' in batch:batch['ownership']=sorted(batch['ownership'],key=lambda r:r['canonical_slide_id'])
-        return value
     # The old manifest sorts dictionary keys; the original staged configuration
     # preserves request ordering. Prove semantic equality, then reproduce its
     # exact serialization rather than weakening the saved prompt fingerprint.
@@ -630,18 +632,6 @@ def apply_correction(original,patch,task):
     return notes
 
 
-def _candidate_completion_digest(path):
-    """Publication markers are mutable; the certified academic payload is not."""
-    try:
-        value=json.loads(Path(path).read_text())
-    except ValueError:  # Half a file is not the one that was completed: it is made again from the saved answer.
-        return None
-    value['published_to_word']=False
-    value.pop('published_path',None);value.pop('published_hash',None)
-    encoded=(json.dumps(value,ensure_ascii=False,indent=2,sort_keys=True)+'\n').encode()
-    return __import__('hashlib').sha256(encoded).hexdigest()
-
-
 def _notes_request_status(root):
     from .batch import _read
     from .file_lock import held
@@ -666,7 +656,7 @@ def _notes_request_status(root):
 
 
 def batch_status(workspace,batch_id):
-    from .batch import load_batch_manifest,_read
+    from .batch import _candidate_digest,load_batch_manifest,_read
     manifest=load_batch_manifest(workspace,batch_id);root=workspace.runs_dir/'_batches'/batch_id
     lessons=[]
     for lecture in manifest['lectures']:
@@ -677,7 +667,7 @@ def batch_status(workspace,batch_id):
             group=next(i for i,g in enumerate(manifest['groups']) if lecture in g)
             complete=root/manifest['fingerprint']/f'group-{group:03d}'/'complete.json'
             if candidate.is_file() and complete.is_file():
-                saved=_read(complete);valid=any(c['lecture_id']==lecture and c['sha256'] in {file_sha256(candidate),_candidate_completion_digest(candidate)} for c in saved['candidates'])
+                saved=_read(complete);valid=any(c['lecture_id']==lecture and c['sha256'] in {file_sha256(candidate),_candidate_digest(candidate)} for c in saved['candidates'])
             word_entry=manifest.get('word_candidates',{}).get(lecture)
             if valid and word_entry and Path(word_entry['path']).is_file() and file_sha256(Path(word_entry['path']))==word_entry['sha256']:word=word_entry['path']
         lessons.append({'lecture_id':lecture,'content_validated':valid,'word_candidate':word,

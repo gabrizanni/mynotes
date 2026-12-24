@@ -59,15 +59,10 @@ def recover_parts(request, directory, *, apply=False):
         raise ProviderError('Only a complete SUCCESS stream rejected locally can be recovered')
     # Reconstruct and compare all evidence and metadata against this request.
     # A mutable manifest alone cannot certify that the model read the right data.
+    from .batch_recovery import canonical_configuration
     from .providers import _context
     context=_context(request).splitlines()
     config=json.loads(context[1]);data=json.loads(context[-1]);expected=data.pop('evidence')
-    def comparable(value):
-        from copy import deepcopy
-        value=deepcopy(value)
-        batch=value.get('coordinated_batch',{})
-        if 'ownership' in batch:batch['ownership']=sorted(batch['ownership'],key=lambda r:r['canonical_slide_id'])
-        return value
     candidates=[]
     for folder in (directory/'request-inputs').glob('*'):
         if not folder.is_dir():continue
@@ -75,7 +70,7 @@ def recover_parts(request, directory, *, apply=False):
             loaded=[]
             for file in sorted(folder.glob('evidence-*.jsonl')):
                 loaded.extend(json.loads(line) for line in file.read_text().splitlines() if line.strip())
-            if (loaded==expected and comparable(json.loads((folder/'configuration.json').read_text()))==comparable(config)
+            if (loaded==expected and canonical_configuration(json.loads((folder/'configuration.json').read_text()))==canonical_configuration(config)
                     and json.loads((folder/'source-metadata.json').read_text())==data):candidates.append(folder)
         except (OSError,ValueError):continue
     if len(candidates)!=1:

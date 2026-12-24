@@ -253,7 +253,7 @@ def _candidate_digest(path):
     """Publication markers are mutable; the validated academic candidate is not."""
     try:
         payload = json.loads(Path(path).read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError):  # Half a file is not the one that was completed: it is made again from the saved answer.
         return None
     payload['published_to_word'] = False
     payload.pop('published_path', None); payload.pop('published_hash', None)
