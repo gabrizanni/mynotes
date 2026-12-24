@@ -13,10 +13,12 @@ import pytest
 
 from mynotes import batch, batch_documents, lesson_registry
 from mynotes.batch_recovery import batch_status
+from mynotes.notes_run import run_notes
 from mynotes.publication import PublicationError
 from mynotes.recording_library import folder
 from mynotes.serve import Server
 from student_helpers import Student
+from test_notes_run import NoProvider, finished_batch
 from test_scattered_pieces import deck
 from test_stops_and_resumes import DONE, desk  # noqa: F401 - the fixture
 
@@ -130,3 +132,17 @@ def test_after_an_update_only_the_lessons_whose_files_changed_ask_for_something(
     rows = [student.lesson(course, number) for number in (1, 2, 3)]
     assert not any(row['notes_to_check'] for row in rows) and [bool(row['notes_outdated']) for row in rows] == [False, True, False]
     assert len(student.writer.requests) == 3
+
+
+def test_a_job_of_before_03_that_cannot_go_on_says_so_and_what_to_do(tmp_path, monkeypatch):
+    """Its slide choices, or its files, are not those of today: resuming said to try again, for free, every time."""
+    ws, job = finished_batch(tmp_path, monkeypatch)
+    path = ws.runs_dir / '_batches' / job / 'manifest.json'
+    manifest = batch._read(path)
+    batch._save(path, {**manifest, 'status': 'FAILED', 'selection': {'slide-of-then': {'owner': 'OPS-L01'}}})
+    for _ in range(2):
+        stopped = run_notes(ws, 'OPS', resume=job, provider_adapter=NoProvider())
+        stop = batch_status(ws, job)['stop']
+        assert stopped['status'] == 'STOPPED' and not stopped['published_to_word'] and stopped['stop'] == stop
+        assert (stop['code'], stop['next'], stop['requests'], stop['cost']) == ('older_version', 'regenerate', 2, 'several_requests')
+        assert '2 richieste' in stop['message']

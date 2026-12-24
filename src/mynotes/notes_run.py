@@ -259,7 +259,21 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         # Preserve completed paid portions of pre-joint jobs. This compatibility
         # path is never selected for a fresh request.
         kwargs['writing_snapshot']['organization_mode'] = saved.get('organization_mode', 'progressive_legacy')
-    plan = batch.plan_batch(workspace, code, numbers, autonomous_organization=autonomy, **kwargs)
+    older = bool(resume) and saved.get('progressive_protocol') != 3
+    try:
+        plan = batch.plan_batch(workspace, code, numbers, autonomous_organization=autonomy, **kwargs)
+    except WorkflowError:
+        if not older:
+            raise
+        plan = {'status': 'STOPPED'}
+    if older and plan['status'] != 'PLANNED':
+        # A job of before 0.3 whose files, slides or choices are not those of then: it said to try again, every time.
+        ended = {'batch_id': resume, 'lectures': original_lectures, 'status': 'STOPPED', 'warnings': boundary_warnings,
+                 'stop': notes_outcome.stop(workspace, resume, 'older_version', lectures=original_lectures)}
+        if not plan_only:
+            path = workspace.runs_dir / '_batches' / resume / 'notes-run.json'
+            batch._save(path, {**notes_scope.job_state(path), **ended})
+        return {**ended, 'requests': 1, 'provider_invoked': False, 'published_to_word': False}
     if plan_only:
         return {**plan, 'requested_lectures': original_lectures, 'warnings': boundary_warnings,
                 'provider_invoked': False, 'published_to_word': False, 'delivery': 'standalone_and_course_update', **known}
@@ -490,6 +504,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             if 'NEEDS_REVIEW' in str(error) and (current_stage=='REVIEWING_OBSERVED_DEFECTS' or state.get('observed_defects_unresolved')):
                 state['observed_defects_unresolved']=True
             reason = notes_outcome.cause(error)
+            if older and reason in {'stopped', 'no_answer'}:
+                reason = 'older_version'
             state['problem'] = {'kind': type(error).__name__, 'code': reason, 'message': said(error), 'detail': str(error),
                                 'saved_content_preserved': True, 'failed_phase': state.get('status'),
                                 # Resuming a spent writing only repeats this error.

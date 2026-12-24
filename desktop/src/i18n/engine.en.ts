@@ -75,6 +75,7 @@ export const refusalsInEnglish: Readonly<Record<string, Words>> = {
   no_lesson_in_answer: "The agent answered, but without a lesson to put in the Word.",
   lesson_incomplete: "The agent wrote only a part of the lesson.",
   earlier_answer: "An answer for this lesson is ready already, written with other instructions or another model.",
+  older_version: "This work was started by a much older version of MyNotes, and this one can't finish it. What was saved is kept.",
   files_changed: "The lesson's files changed after the writing, so the saved answer no longer matches them.",
   changed_meanwhile: "The lesson's files changed while the notes were being made.",
   text_elsewhere: "The text these notes were written from belongs to another lesson now, so the Word wasn't touched.",
