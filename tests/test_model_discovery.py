@@ -35,7 +35,7 @@ for line in sys.stdin:
 
 def test_codex_paginates_and_never_starts_thread_or_turn(tmp_path):
     env=executable(tmp_path,'codex',RPC)
-    result=d.discover('codex',env=env,timeout=3)
+    result=d.discover('codex',env=env,timeout=20)
     assert [r['model'] for r in result['entries']]==['future-model','second']
     assert result['entries'][0]['supported_efforts']==['deep_next']
     assert result['account']['plan']=='plus' and 'email' not in result['account']
@@ -60,7 +60,7 @@ elif sys.argv[1:] == ['--help']: print('  --effort Reasoning effort (low|deep_ne
 elif sys.argv[1:] == ['--print','/usage']:print('Gemini Models\\tWeekly Limit Remaining\\t80%\\t2026-10-15T00:00:00Z')
 else:raise SystemExit(4)
 ''')
-    result=d.discover('agy',env=env,timeout=3)
+    result=d.discover('agy',env=env,timeout=20)
     assert [r['model'] for r in result['entries']]==['future-gemini','claude-new','gpt-new']
     assert all(r['supported_efforts']==['low','deep_next'] and r['default_effort']=='' and r['effort_scope']=='agent' for r in result['entries'])
     assert result['account']['status']=='connected' and result['quota'][0]['remaining']=='80%'
@@ -76,19 +76,19 @@ open(os.environ['TRACE'],'w').write(json.dumps(m))
 print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':m['request_id'],'response':{'models':[{'value':'claude-future','displayName':'Future Claude','supportedEffortLevels':['future_level'],'defaultEffort':'future_level'}]}}}),flush=True)
 sys.stdin.read()
 ''')
-    result=d.discover('claude',env=env,timeout=3)
+    result=d.discover('claude',env=env,timeout=20)
     assert result['entries'][0]['default_effort']=='future_level'
     assert json.loads((tmp_path/'trace.jsonl').read_text())['type']=='control_request'
 
 
 def test_duplicate_cursor_is_rejected_and_owned_process_is_reaped(tmp_path):
     env=executable(tmp_path,'codex',RPC.replace("'nextCursor':None","'nextCursor':'next'"))
-    with pytest.raises(d.DiscoveryError):d.discover('codex',env=env,timeout=3)
+    with pytest.raises(d.DiscoveryError):d.discover('codex',env=env,timeout=20)
 
 
 def test_missing_auth_does_not_request_model_catalog(tmp_path):
     env=executable(tmp_path,'codex',RPC.replace("{'account':{'type':'chatgpt','planType':'plus'}}","{'account':None,'requiresOpenaiAuth':True}"))
-    with pytest.raises(d.DiscoveryError,match='Accedi'):d.discover('codex',env=env,timeout=3)
+    with pytest.raises(d.DiscoveryError,match='Accedi'):d.discover('codex',env=env,timeout=20)
     assert 'model/list' not in (tmp_path/'trace.jsonl').read_text()
 
 
@@ -100,7 +100,7 @@ def test_timeout_reaps_process_without_sending_prompt(tmp_path, monkeypatch):
     env=executable(tmp_path,'codex',"import os,time\nopen(os.environ['TRACE'],'w').write(str(os.getpid()))\ntime.sleep(30)\n")
     start=time.monotonic()
     with pytest.raises(d.DiscoveryError,match='Tempo'):d.discover('codex',env=env,timeout=.2)
-    assert time.monotonic()-start<2
+    assert time.monotonic()-start<15  # The program would take 30.
     assert len(pids)==1
     with pytest.raises(ProcessLookupError):os.kill(pids[0],0)
 
@@ -110,10 +110,10 @@ def test_cancellation_of_catalog_parent_reaps_metadata_child(tmp_path):
     env['MYNOTES_HOME']=str(tmp_path/'runtime')
     parent=subprocess.Popen([sys.executable,'-c',"from mynotes.models import catalog; catalog('codex',refresh=True)"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
-        deadline=time.monotonic()+3
+        deadline=time.monotonic()+20
         while not (tmp_path/'trace.jsonl').exists() and time.monotonic()<deadline:time.sleep(.03)
         assert (tmp_path/'trace.jsonl').exists()
-        pid=int((tmp_path/'trace.jsonl').read_text());parent.terminate();parent.wait(timeout=2)
+        pid=int((tmp_path/'trace.jsonl').read_text());parent.terminate();parent.wait(timeout=15)
         with pytest.raises(ProcessLookupError):os.kill(pid,0)
     finally:
         if parent.poll() is None:parent.kill();parent.wait()

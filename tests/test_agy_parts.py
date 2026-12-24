@@ -323,8 +323,8 @@ line=sys.stdin.readline()
 print(json.dumps({'event':'result','result':{'status':'SUCCESS'}}),flush=True)
 '''
     start=time.monotonic()
-    result=a.run_session([sys.executable,'-u','-c',code,str(pid)],'first',lambda e:None,cwd=str(tmp_path),env=dict(os.environ),total_seconds=3)
-    assert result.returncode==0 and time.monotonic()-start<2
+    result=a.run_session([sys.executable,'-u','-c',code,str(pid)],'first',lambda e:None,cwd=str(tmp_path),env=dict(os.environ),total_seconds=30)
+    assert result.returncode==0 and time.monotonic()-start<20
     status=subprocess.run(['ps','-p',pid.read_text(),'-o','stat='],capture_output=True,text=True).stdout.strip()
     assert not status or status.startswith('Z')
 

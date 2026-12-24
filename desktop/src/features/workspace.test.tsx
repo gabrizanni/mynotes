@@ -76,7 +76,7 @@ describe("Calendar", () => {
     expect(lesson()).not.toBeNull();
     await user.click(within(question).getByRole("button", { name: "Delete lesson" }));
     await waitFor(() => expect(lesson()).toBeNull());
-    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["Lesson deleted."]));
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual(["Lesson deleted. You can restore it from Library, under Hidden."]));
     act(() => app.store.getState().ui.toasts[0]?.action?.run());
     await waitFor(() => expect(lesson()).not.toBeNull());
   });

@@ -5,7 +5,8 @@
 //! StatusNotifierItem host (waybar's tray module on Hyprland); without one the app runs without.
 //!
 //! While a lesson records, the icon gets a red dot, the tooltip and the first menu line name the
-//! lesson, and "Stop recording" is enabled. Labels follow the language of the window.
+//! lesson, and "Stop recording" is enabled: also while it waits for a lost microphone. Labels
+//! follow the language of the window.
 
 use std::sync::Mutex;
 
@@ -123,12 +124,17 @@ pub fn set_recording<R: Runtime>(app: &AppHandle<R>, recording: &Recording) {
     let line = match (recording.active, recording.exporting, &recording.title) {
         (true, _, Some(title)) => format!("{}: {title}", words().recording),
         (true, _, None) => words().recording.to_owned(),
+        _ if recording.waiting => words().waiting.to_owned(),
         (false, true, _) => words().saving.to_owned(),
         (false, false, _) => words().idle.to_owned(),
     };
     let _ = handles.status.set_text(&line);
-    let _ = handles.stop.set_enabled(recording.active);
-    let _ = tray.set_tooltip(Some(if recording.active { format!("MyNotes · {line}") } else { "MyNotes".to_owned() }));
+    let _ = handles.stop.set_enabled(recording.active || recording.waiting);
+    let _ = tray.set_tooltip(Some(if recording.active || recording.waiting {
+        format!("MyNotes · {line}")
+    } else {
+        "MyNotes".to_owned()
+    }));
     let icon = if recording.active { handles.recording_icon.clone() } else { handles.idle_icon.clone() };
     if icon.is_some() {
         let _ = tray.set_icon(icon);

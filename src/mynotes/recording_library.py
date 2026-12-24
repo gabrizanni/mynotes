@@ -756,18 +756,43 @@ def _keep_texts(ws, waiting, done, kept):
 
 @locked
 def relink(ws, identifier, path):
-    from .transcription_queue import status
-    if any(j['recording_id'] == identifier and j['status'] in {'RUNNING', 'QUEUED'} for j in status(ws)['jobs']):
-        raise ValueError('Questa registrazione è in coda per la trascrizione: toglila dalla coda, poi scegli il file.')
-    item = records(ws).get(identifier)
-    path = Path(path).expanduser().resolve()
+    """Give a recording back the file that the student moved or renamed: the same audio, in the folder of the recordings."""
+    from .audio_sources import policy
+    from .lesson_registry import load as load_lessons, named, save as save_lessons
+    from .refusals import Refusal
+    from .transcription_queue import database, status
+    path, known, registry = Path(path).expanduser().resolve(), records(ws), load_lessons(ws)
+    rows = registry['lessons']
+    # Without its file a recording leaves the catalogue at the next tidy up; its lesson still has it.
+    item = known.get(identifier) or {'id': identifier, 'storage_recording_id': identifier, 'original_path': str(path)}
+    if identifier not in known and not any(identifier in row['recording_ids'] for row in rows.values()):
+        raise ValueError('Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.')
+    if item.get('path') and Path(item['path']).exists():
+        raise ValueError('L’audio di questa registrazione è al suo posto: aggiorna la pagina.')
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
         raise ValueError('Scegli un file audio supportato')
-    if not item or Path(item['path']).exists() or not path.is_file() or not allowed(ws, path):
-        raise ValueError('Scegli un audio dalla cartella delle registrazioni.')
+    stat = path.stat()
+    if not path.is_file() or not allowed(ws, path):
+        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{folder(ws)}». '
+                                            'Spostalo lì e sceglilo di nuovo, oppure aggiungine una copia alla lezione.')
+    # Put back in the folder, the file was already listed as a new recording: it is this one.
+    twins = {x['id'] for x in known.values() if x['path'] == str(path)} - {identifier}
+    if any(j['recording_id'] in {identifier, *twins} and j['status'] in {'RUNNING', 'QUEUED'} for j in status(ws)['jobs']):
+        raise Refusal('RECORDING_IN_QUEUE', 'Questa registrazione è in coda per la trascrizione: toglila dalla coda, poi scegli il file.')
+    listed = {key: row for key, row in rows.items() if twins & set(row['recording_ids'])}
+    if used := next((row for row in listed.values() if row['number'] or row['transcript_ids'] or set(row['recording_ids']) - twins), None):
+        raise Refusal('AUDIO_IN_USE', f'«{path.name}» è già {named(used)}: spostalo da quella lezione, poi riprova.')
     manifest = Path(item.get('transcript_json') or ws.runs_dir / '_recordings' / identifier / 'asr/transcript.json')
-    if manifest.is_file() and json.loads(manifest.read_text()).get('audio_sha256') != file_sha256(path):
-        raise ValueError('Questo non è l’audio da cui è nata la trascrizione: scegli il file giusto. Non ho cambiato nulla.')
-    item.update(path=str(path), file_identity=[path.stat().st_dev, path.stat().st_ino])
+    expected = json.loads(manifest.read_text()).get('audio_sha256') if manifest.is_file() else item.get('audio_sha256')
+    copied = policy(ws)['imports'].get(identifier, {}).get('copy')
+    if expected and file_sha256(path) != expected or copied and copied[1] != stat.st_size:
+        raise Refusal('OTHER_AUDIO', f'«{path.name}» non è l’audio di questa lezione: scegli il file giusto. Non ho cambiato nulla.')
+    if expected:  # Just compared with its transcript: nothing to do again.
+        item.update(audio_sha256=expected, verified_audio=[stat.st_mtime_ns, stat.st_size])
+    item.update(path=str(path), file_identity=[stat.st_dev, stat.st_ino])
+    if listed:
+        save_lessons(ws, {**registry, 'lessons': {key: row for key, row in rows.items() if key not in listed}})
+    with database(ws) as conn:
+        conn.executemany('DELETE FROM recordings WHERE id=?', [(key,) for key in twins])
     save(ws, item)
     return {'status': 'OK'}

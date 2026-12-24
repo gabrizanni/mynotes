@@ -41,9 +41,9 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     Ok(window)
 }
 
-/// Show the capsule while recording or saving, hide it otherwise.
+/// Show the capsule while recording, waiting for the microphone or saving, hide it otherwise.
 pub fn sync<R: Runtime>(app: &AppHandle<R>, recording: &Recording) {
-    let wanted = recording.active || recording.exporting;
+    let wanted = recording.active || recording.waiting || recording.exporting;
     let existing = app.get_webview_window(CAPSULE_LABEL);
     if !wanted {
         if let Some(window) = existing {

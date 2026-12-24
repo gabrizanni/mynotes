@@ -166,7 +166,7 @@ def test_existing_result_corruption_never_silently_runs_asr_again(ws, monkeypatc
         path.write_bytes(path.read_bytes() + b'changed')
     else:
         Path(saved['normalized_audio_path']).write_bytes(b'changed')
-    with pytest.raises((ValueError, ASRError), match='integrità|non corrisponde'):
+    with pytest.raises((ValueError, ASRError), match='integrità|non corrisponde|è rovinata'):
         run_transcription(ws, recording_id=identifier, engines={'argmax': engine})
     assert engine.calls == 1
 

@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { assistantName } from "../lesson/platform";
 import { FinishSetup } from "./FinishSetup";
@@ -33,6 +34,7 @@ export function TodayPage() {
   const { t, format } = useI18n();
   const actions = useActions();
   const why = useWhy();
+  const stopRecording = useStopRecording();
   const now = useNow(1000);
   const input = useAppState(selectInput, shallowEqual);
 
@@ -49,7 +51,7 @@ export function TodayPage() {
     (action: HeroAction) => {
       switch (action.kind) {
         case "stop":
-          void actions.capture.stop().then((result) => actions.ui.toast(result.ok ? { message: t.nav.recorderSaving, tone: "neutral" } : { message: why(result, t.nav.stopFailed), tone: "danger" }));
+          void stopRecording();
           return;
         case "fix":
           // TODO(settings agent): call the OS privacy pane / capture restart from Settings › Recording.

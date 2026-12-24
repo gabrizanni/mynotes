@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import batch
 from .note_files import missing_course_place
-from .providers import (ProviderAnswerError, ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderRequest,
+from .providers import (ProviderAnswerError, ProviderAuthenticationError, ProviderCancelledError, ProviderEndlessError, ProviderError, ProviderQuotaError, ProviderRequest,
                         ProviderSuspendedError, ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel)
 from .publication import PublicationError
 from .published_lessons import published_lessons
@@ -27,6 +27,7 @@ CAUSES = {
     'computer_slept': 'Il computer è andato in stop mentre l’agente scriveva.',
     'agent_unavailable': 'L’agente non è installato, va aggiornato, oppure non offre più il modello scelto: controlla le Impostazioni.',
     'agent_timeout': 'L’agente non ha risposto in tempo.',
+    'answer_endless': 'L’agente continuava a scrivere senza arrivare alla fine, e l’ho fermato. Gli altri appunti sono salvi. Puoi riprovare; se ricapita, conviene scegliere un altro modello.',
     'agent_error': 'L’agente si è fermato con un errore.',
     'interrupted': 'Il lavoro è stato interrotto.',
     'no_answer': 'L’agente aveva iniziato a scrivere, ma non ha consegnato gli appunti.',
@@ -46,7 +47,7 @@ CAUSES = {
     'stopped': 'Il lavoro si è fermato per un errore imprevisto.',
 }
 KINDS = ((ProviderAnswerError, 'no_lesson_in_answer'), (ProviderQuotaError, 'quota_exhausted'), (ProviderAuthenticationError, 'sign_in_needed'), (ProviderSuspendedError, 'computer_slept'),
-         (ProviderTransportError, 'offline'), (ProviderUnavailableError, 'agent_unavailable'), (ProviderTimeoutError, 'agent_timeout'),
+         (ProviderTransportError, 'offline'), (ProviderUnavailableError, 'agent_unavailable'), (ProviderTimeoutError, 'agent_timeout'), (ProviderEndlessError, 'answer_endless'),
          ((ProviderCancelledError, KeyboardInterrupt), 'interrupted'), (ProviderError, 'agent_error'),
          (NewGenerationNeeded, 'no_answer'), (PublicationError, 'word_failed'))
 

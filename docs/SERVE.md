@@ -165,6 +165,9 @@ A command prints the same record as one line of JSON on stderr,
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
 | `LESSON_REMOVED` | The lesson was removed from the list | `library.editLesson` with `restore` |
+| `OUTSIDE_COLLECTION`, `OTHER_AUDIO` | `library.relink`: the file is not in the folder of the recordings, which `message` names; it is not the audio this recording had | Choose another file, or `library.importAudio` for a copy |
+| `AUDIO_IN_USE` | `library.relink`: the file is the recording of another lesson, which `message` names | `library.editLesson` with `move-audio` on that one |
+| `RECORDING_IN_QUEUE` | `library.relink`: the recording waits for its transcription, or is being transcribed | `queue.job` with `remove`, then again |
 | `DISK_FULL`, `NO_PERMISSION`, `FILE_GONE` | No space left; a file or folder that cannot be read or written; a file of the student that was moved | `message` says which: try again |
 | `SAVING_ELSEWHERE` | Another window is saving | Try again |
 | `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |
@@ -319,6 +322,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `computer_slept` | The computer slept while the agent was writing |
 | `agent_timeout` | The agent did not finish the lesson in 20 minutes. The time the computer sleeps does not count, and what had arrived is kept |
 | `agent_unavailable` | Not installed, too old, or the chosen model is no longer offered |
+| `answer_endless` | One answer went on for more than ten minutes, or reached the longest length the agent allows and began again. MyNotes stops it and asks nothing again by itself. If it happens again, another model is the way out |
 | `agent_error` | The agent stopped with any other error |
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
@@ -805,7 +809,8 @@ Two more codes are about the files of the lesson, and the notes are written with
 a disk that is away) and `file_unreadable` (damaged, empty, locked by a password, or an
 old `.ppt` without LibreOffice). These two and `part_left_out` have `names`, the files or
 recordings they are about, and `file_unreadable` has `why`: `damaged`, `closed` (the computer
-does not let MyNotes open it) or `old_format`. With them the app says it in its own language;
+does not let MyNotes open it), `old_format` or `other_format` (Keynote, OpenDocument, a link to
+Google Slides…). With them the app says it in its own language;
 `reason` is in Italian. `same_lecture` (with `same_as`, the other lesson) means that
 two lessons have the same lecture, transcribed twice: the notes can still be asked.
 Show every warning of the plan that has a `reason`, also with a code that is new.
@@ -1084,7 +1089,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `notes.history` | fast | `course`?: string | `{exitCode, data}` of `mynotes history` | — | -32602, -32001 |
 | `notes.plan` | slow | `course`: string<br>`lessons`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`selection`?: json<br>`budgets`?: json<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>`contiguousTranscripts`?: boolean | `{exitCode, data}` of `mynotes notes --plan-only` | — | -32602, -32001 |
 | `notes.publish` | job | `lecture`: string<br>`candidate`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes publish` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
-| `notes.restore` | slow | `backupId`: string | `{exitCode, data}` of `mynotes restore` | — | -32602, -32001 |
+| `notes.restore` | slow | `backupId`: string<br>`copy`?: boolean | `{exitCode, data}` of `mynotes restore` | — | -32602, -32001 |
 | `notes.run` | job | `course`: string<br>`lessons`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`selection`?: json<br>`budgets`?: json<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>`contiguousTranscripts`?: boolean | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes notes` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `notes.undo` | slow | `course`: string | `{exitCode, data}` of `mynotes undo` | — | -32602, -32001 |
 | `preferences.get` | fast | — | `{exitCode, data}` of `mynotes preferences --show` | — | -32602, -32001 |

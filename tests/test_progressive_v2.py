@@ -332,6 +332,54 @@ def test_native_error_message_without_stream_text(tmp_path,monkeypatch,diagnosti
         run_session([sys.executable,'-u','-c',code],'test',lambda _:None,cwd=str(tmp_path),env=dict(os.environ),abort_errors=True,total_seconds=3)
 
 
+@pytest.mark.parametrize('said,stops',[
+    ('The stream was interrupted. Please continue the task you were working on.',False),
+    ('A response attempt was discarded because its combined reasoning and output exceeded the output token limit\nRetries remaining: 3',True),
+    ('Your previous response was cut off because it exceeded the output token limit',True),
+])
+def test_a_lesson_goes_on_after_a_broken_stream_but_not_after_an_answer_without_end(tmp_path,monkeypatch,said,stops):
+    import sys,os,sqlite3
+    from uuid import uuid4
+    from mynotes.agy_parts import run_session
+    from mynotes.providers import ProviderEndlessError
+    monkeypatch.setattr(Path,'home',lambda:tmp_path)
+    identifier=str(uuid4());directory=tmp_path/'.gemini/antigravity-cli/conversations';directory.mkdir(parents=True)
+    with sqlite3.connect(directory/f'{identifier}.db') as db:
+        db.execute('CREATE TABLE steps (idx INTEGER, step_type INTEGER, step_payload BLOB)')
+        db.execute('INSERT INTO steps VALUES (0,17,?)',(said.encode(),))
+    event={'event':'step_update','step_update':{'conversation_id':identifier,'step_index':0,'step_type':'error_message','state':'DONE'}}
+    code='import sys,json,time\nsys.stdin.readline()\nprint('+repr(json.dumps(event))+',flush=True)\ntime.sleep(.5)\n'
+    code+='print(json.dumps({"event":"result","result":{"status":"SUCCESS"}}),flush=True)\n'
+    answers=[]
+    def session():
+        return run_session([sys.executable,'-u','-c',code],'test',answers.append,cwd=str(tmp_path),env=dict(os.environ),abort_errors=False,total_seconds=5)
+    if stops:
+        with pytest.raises(ProviderEndlessError):session()
+    else:session()
+    assert bool(answers)!=stops
+
+
+@pytest.mark.parametrize('pause,stops',[(.2,False),(30,True)])
+def test_one_answer_that_goes_on_too_long_is_stopped_but_a_long_lesson_is_not(tmp_path,pause,stops):
+    import sys,os,time
+    from mynotes.agy_parts import run_session
+    from mynotes.providers import ProviderEndlessError
+    code=f'''import sys,json,time
+sys.stdin.readline()
+say=lambda v:print(json.dumps(v),flush=True)
+for n in range(8):
+    time.sleep({pause})
+    say({{"event":"step_update","step_update":{{"step_index":n,"step_type":"agent_response","state":"DONE"}}}})
+say({{"event":"result","result":{{"status":"SUCCESS"}}}})'''
+    began=time.monotonic();answers=[]
+    def session():
+        return run_session([sys.executable,'-u','-c',code],'test',answers.append,cwd=str(tmp_path),env=dict(os.environ),answer_seconds=1.2)
+    if stops:
+        with pytest.raises(ProviderEndlessError):session()
+    else:session()
+    assert bool(answers)!=stops and time.monotonic()-began<15
+
+
 def install_fake_transport(monkeypatch, calls, invalid=False, transform=None):
     from mynotes import agy_parts
     from mynotes import providers

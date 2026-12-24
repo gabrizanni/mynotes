@@ -70,6 +70,8 @@ export const captureRuntimeSchema = z.looseObject({
   title: optStr,
   detail: optStr,
   currentSession: captureSessionSchema.nullable().optional(),
+  /** The attempt that lost its microphone and is tried again by itself; older recorders do not say it. */
+  waitingSession: captureSessionSchema.nullable().optional(),
   sessions: z.array(captureSessionSchema).optional(),
   scheduleIssues: z.array(str).optional(),
   blockedEvents: z.record(str, str).optional(),
@@ -724,8 +726,8 @@ export const lessonEditPatchSchema = z.strictObject({ title: str.optional(), dat
  */
 export const lessonEditSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("update"), id: str, patch: lessonEditPatchSchema, preview: z.literal(true).optional(), token: str.optional(), conflict: z.literal("swap").optional(), rename_paths: z.array(str).optional() }),
-  /** `uncancelled`, `recorded`: the lesson takes place, or has an audio, after all. */
-  z.strictObject({ action: z.enum(["hide", "restore", "inventory", "uncancelled", "recorded"]), id: str }),
+  /** `cancelled`: it does not take place. `not-recorded`: a past one without audio. `uncancelled` and `recorded` take the mark back. */
+  z.strictObject({ action: z.enum(["hide", "restore", "inventory", "cancelled", "uncancelled", "not-recorded", "recorded"]), id: str }),
   /** `files`: exactly what `inventory` lists. The app only deletes a lesson that has none. */
   z.strictObject({ action: z.literal("delete"), id: str, files: z.array(str) }),
   /** `target: null` takes it out of its lesson. The preview says which transcripts follow it. */
@@ -1145,7 +1147,7 @@ export const methods = {
   "notes.history": { params: z.object({ course: str.optional() }), result: cli(z.array(notesBackupSchema)) },
   /** `undo CODE`: restores the course notes before the last update; a safety copy is kept. */
   "notes.undo": { params: z.object({ course: str }), result: cli(notesUndoSchema) },
-  "notes.restore": { params: z.object({ backupId: str }), result: cli(notesRestoreSchema) },
+  "notes.restore": { params: z.object({ backupId: str, copy: z.boolean().optional() }), result: cli(notesRestoreSchema) },
   /** `publish CODE-LNN [--candidate PATH]` (Approve & update Word): a job, it renders with LibreOffice. */
   "notes.publish": { params: z.object({ lecture: str, candidate: str.optional() }), result: jobRefSchema },
   "job.list": { params: z.object({ limit: z.number().int().optional() }).optional(), result: jobListSchema },

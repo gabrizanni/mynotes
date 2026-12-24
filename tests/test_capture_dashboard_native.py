@@ -9,6 +9,7 @@ import pytest
 
 from mynotes import capture, capture_dashboard
 from test_capture import store, event
+from swift_modules import module_cache
 
 pytestmark=pytest.mark.skipif(sys.platform!='darwin' or not shutil.which('swiftc'),reason='macOS Swift compiler required')
 
@@ -25,7 +26,7 @@ do {
 } catch { fputs("INVALID\\n", stderr); exit(2) }
 ''')
     binary=root/'decoder';helper=Path(__file__).parents[1]/'setup/Sources/MyNotesSetup/CaptureDashboard.swift'
-    built=subprocess.run(['swiftc','-module-cache-path',str(root/'module-cache'),str(helper),str(main),'-o',str(binary)],text=True,capture_output=True)
+    built=subprocess.run(['swiftc','-module-cache-path',module_cache(),str(helper),str(main),'-o',str(binary)],text=True,capture_output=True)
     assert built.returncode==0,built.stderr
     def run(payload):
         fixture=root/'snapshot.json';fixture.write_text(json.dumps(payload))

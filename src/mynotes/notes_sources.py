@@ -429,15 +429,18 @@ def file_warnings(workspace, lectures):
 
     Notes that were written with a file keep it, wherever it is now: nothing is said about those.
     """
-    from .sourcepack import SourcePackError
-    warnings = []
+    from .lesson_registry import source_number
+    from .sourcepack import SourcePackError, course_for, unread_materials
+    from .workflow import parse_lecture_id
+    warnings, settings = [], workspace.configuration_store().load()
     for lecture in lectures:
         absent, prior = [], _prior(workspace, lecture, keep=False)
         try:
-            discovered(workspace, lecture, absent=absent)
+            discovered(workspace, lecture, settings, absent=absent)
+            code, number = parse_lecture_id(lecture)
+            other = [path.name for path in unread_materials(course_for(settings, code), source_number(workspace, code, number))]
         except (SourcePackError, OSError):
             continue
-        number = int(lecture.rsplit('-L', 1)[1])
         read = [Path(source['path']) for source in (prior or {}).get('sources', [])]
         gone = [path for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read)]
         missing = ', '.join(f'«{path.name}» ({path.parent})' for path in gone)
@@ -461,6 +464,10 @@ def file_warnings(workspace, lectures):
             warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': old, 'why': 'old_format', 'reason': (
                 f'{listed(old)}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
                 'Salva la presentazione come .pptx o PDF nella stessa cartella, poi puoi chiederli di nuovo.')})
+        if other:
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'names': other, 'why': 'other_format', 'reason': (
+                f'{listed(other)}: MyNotes non apre questo formato. Gli appunti della lezione {number} ne fanno a meno. '
+                'Esporta il file in PDF nella stessa cartella, poi puoi chiederli di nuovo.')})
     return warnings
 
 

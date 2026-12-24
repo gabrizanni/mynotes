@@ -69,6 +69,16 @@ describe("going on after a stop", () => {
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
   });
 
+  it("says why a run of an earlier version stopped, and asks first: what it costs is not known", async () => {
+    const { stop: _none, ...old } = stoppedJob(stop("quota_exhausted", "resume", "one_request"));
+    const { run, user } = await openSheet({ jobs: [{ ...old, result: { exitCode: 2, data: { status: "PAUSED_QUOTA", batch_id: "b7" } } }] });
+    expect(await screen.findByText(/usage limit is reached/)).toBeTruthy();
+    await user.click(await button("Resume"));
+    expect(run).not.toHaveBeenCalled();
+    await user.click(within(await question()).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
+  });
+
   it("asks first when resuming uses a request", async () => {
     const { run, user } = await openSheet({ jobs: [stoppedJob(stop("offline", "resume", "one_request"))] });
     await user.click(await button("Resume"));
@@ -156,6 +166,20 @@ describe("undoing the update", () => {
     expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringMatching(/no longer in the folder: a copy is in History/)]);
     await user.click(await button("Put back in the Word"));
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
+  });
+
+  const short = { lecture_id: "STAT-L07", code: "lesson_incomplete", reason: "Si fermano al minuto 9 di 80.", next: "regenerate", cost: "one_request" };
+  it.each([
+    ["with things to look at", { status: "COMPLETED_WITH_WARNINGS", batch_id: "b7", warnings: ["Una formula è da controllare."] }, true],
+    ["in part", { status: "COMPLETED_WITH_WARNINGS", batch_id: "b7", incomplete: [short] }, true],
+    // The Word kept the fuller notes of before: the last update is not of this run.
+    ["in part, and not used", { status: "PARTIALLY_PUBLISHED", batch_id: "b7", incomplete: [{ ...short, kept: true }], publication: { conflicts: { "STAT-L07": [{ code: "lesson_incomplete" }] } } }, false],
+  ])("is offered for notes that came out %s", async (_name, data, offered) => {
+    const { user } = await openSheet({ jobs: [{ ...doneJob(), result: { exitCode: 0, data } }], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
+    expect(await button("Open in Word")).toBeTruthy();
+    if (!offered) return expect(screen.queryByRole("button", { name: "Undo this update…" })).toBeNull();
+    await user.click(await button("Undo this update…"));
+    expect(within(await question()).getByText(/before the last update \(Lesson 7\)/)).toBeTruthy();
   });
 
   describe("of several lessons, each its own update", () => {
@@ -715,13 +739,14 @@ describe("what the plan warns of", () => {
 
   it("names the files in English too, and what is wrong with them", async () => {
     const row = (code: string, names: string[], why?: string) => ({ lecture_id: "STAT-L07", code, names, ...(why ? { why } : {}), reason: `In italiano: ${names.join(", ")}.` });
-    const files = [row("file_missing", ["slides.pdf"]), row("file_unreadable", ["a.pdf", "b.pdf"], "damaged"), row("file_unreadable", ["c.pdf"], "closed"), row("file_unreadable", ["d.ppt"], "old_format"), row("part_left_out", ["Second half"])];
+    const files = [row("file_missing", ["slides.pdf"]), row("file_unreadable", ["a.pdf", "b.pdf"], "damaged"), row("file_unreadable", ["c.pdf"], "closed"), row("file_unreadable", ["d.ppt"], "old_format"), row("file_unreadable", ["e.key"], "other_format"), row("part_left_out", ["Second half"])];
     const { user } = await openSheet({ jobs: [stoppedJob(stop("no_answer", "regenerate", "one_request"))], answers: { "notes.plan": planOf({ warnings: files }) } });
     await user.click(await button("Write from scratch…"));
     const said = (await within(await question()).findByText(/can't find or open “slides\.pdf”/)).textContent;
     expect(said).toContain("“a.pdf”, “b.pdf” can't be opened: damaged");
     expect(said).toContain("doesn't let MyNotes open “c.pdf”");
     expect(said).toContain("“d.ppt”: this is the old PowerPoint format");
+    expect(said).toContain("“e.key”: MyNotes doesn't open this format");
     expect(said).toContain("“Second half” stays out of the notes");
     expect(said).not.toContain("italiano");
   });

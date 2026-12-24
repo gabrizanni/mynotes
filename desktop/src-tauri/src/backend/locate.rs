@@ -299,7 +299,9 @@ pub fn login_shell_path(timeout: Duration) -> Option<String> {
 
     let shell = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| OsString::from("/bin/sh"));
     let script = format!("printf '\\n{PATH_MARKER}%s\\n' \"$PATH\"");
-    let mut child = Command::new(&shell)
+    let mut command = Command::new(&shell);
+    outside_bundle(&mut command);
+    let mut child = command
         .args(["-l", "-i", "-c", &script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -333,6 +335,32 @@ pub fn backend_path() -> Option<OsString> {
     let inherited = std::env::var_os("PATH");
     let login = login_shell_path(LOGIN_SHELL_TIMEOUT).map(OsString::from);
     merge_path(login.as_deref(), inherited.as_deref())
+}
+
+/// Take out of `command` what an AppImage adds for its own window (`LD_LIBRARY_PATH`, `PYTHONPATH`,
+/// `GIO_MODULE_DIR`…): with those, Python, the student's agent and LibreOffice may not start.
+pub fn outside_bundle(command: &mut std::process::Command) {
+    let Some(bundle) = non_empty_env("APPDIR") else { return };
+    let vars =
+        std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+    for (name, value) in without_bundle(&bundle, vars) {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
+
+/// The variables that name the bundle, without it; `None` when nothing else is left in them.
+fn without_bundle(bundle: &Path, vars: impl Iterator<Item = (String, String)>) -> Vec<(String, Option<String>)> {
+    let own = |part: &&str| !part.is_empty() && !Path::new(part).starts_with(bundle);
+    vars.filter(|(name, value)| name == "ARGV0" || value.split(':').any(|part| Path::new(part).starts_with(bundle)))
+        .map(|(name, value)| {
+            let rest = value.split(':').filter(own).collect::<Vec<_>>().join(":");
+            let kept = (name != "ARGV0" && !rest.is_empty()).then_some(rest);
+            (name, kept)
+        })
+        .collect()
 }
 
 fn non_empty_env(name: &str) -> Option<PathBuf> {
@@ -389,6 +417,34 @@ pub fn launch_from_environment() -> Result<Launch, LaunchError> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn what_an_appimage_adds_for_itself_does_not_reach_the_other_programs() {
+        let vars = [
+            ("APPDIR", "/tmp/.mount_MyNoteX1"),
+            ("APPIMAGE", "/srv/student/MyNotes.AppImage"),
+            ("ARGV0", "./MyNotes.AppImage"),
+            ("LD_LIBRARY_PATH", "/tmp/.mount_MyNoteX1/usr/lib/:/tmp/.mount_MyNoteX1/lib/:"),
+            ("PYTHONHOME", "/tmp/.mount_MyNoteX1/usr/"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_MyNoteX1/usr/share:/usr/local/share:/usr/share"),
+            ("PATH", "/tmp/.mount_MyNoteX1/usr/bin:/usr/bin"),
+            ("HOME", "/srv/student"),
+        ];
+        let vars = vars.iter().map(|(name, value)| (name.to_string(), value.to_string()));
+        let changed = without_bundle(Path::new("/tmp/.mount_MyNoteX1"), vars);
+        let changed: Vec<_> = changed.iter().map(|(name, value)| (name.as_str(), value.as_deref())).collect();
+        assert_eq!(
+            changed,
+            [
+                ("APPDIR", None),
+                ("ARGV0", None),
+                ("LD_LIBRARY_PATH", None),
+                ("PYTHONHOME", None),
+                ("XDG_DATA_DIRS", Some("/usr/local/share:/usr/share")),
+                ("PATH", Some("/usr/bin")),
+            ]
+        );
+    }
 
     fn input<'a>(platform: Platform, exists: &'a dyn Fn(&Path) -> bool) -> LocateInput<'a> {
         LocateInput {

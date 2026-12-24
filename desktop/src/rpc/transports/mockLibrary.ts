@@ -171,8 +171,8 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       return { exitCode: 0, data: { status: "OK", parts } };
     }
     const row = lessons().find((lesson) => lesson.id === edit.id);
-    if (row && (edit.action === "uncancelled" || edit.action === "recorded")) {
-      row[edit.action === "recorded" ? "not_recorded" : "cancelled"] = false;
+    if (row && ["cancelled", "uncancelled", "not-recorded", "recorded"].includes(text(edit.action))) {
+      row[text(edit.action).endsWith("recorded") ? "not_recorded" : "cancelled"] = edit.action === "cancelled" || edit.action === "not-recorded";
       changed();
       return { exitCode: 0, data: { status: "OK", files: [], message: "Stato della lezione aggiornato." } };
     }

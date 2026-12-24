@@ -496,6 +496,7 @@ def build_parser() -> argparse.ArgumentParser:
     word_history.add_argument("--workspace", help="private workspace path")
     restore_word = subparsers.add_parser("restore", help="restore one exact cumulative-Word backup")
     restore_word.add_argument("backup_id", help="backup id shown by mynotes history")
+    restore_word.add_argument("--copy", action="store_true", help="only make a separate copy to read, and leave the course Word alone")
     restore_word.add_argument("--workspace", help="private workspace path")
     recover = subparsers.add_parser("recover", help="classify interrupted Word publication transactions safely")
     recover.add_argument("--workspace", help="private workspace path")
@@ -1309,8 +1310,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(publication_history(_workspace(arguments), arguments.course), ensure_ascii=False, indent=2))
             return 0
         if arguments.command == "restore":
-            from .publication import restore_backup
-            print(json.dumps(restore_backup(_workspace(arguments), arguments.backup_id), ensure_ascii=False, sort_keys=True))
+            from .publication import copy_backup, restore_backup
+            print(json.dumps((copy_backup if arguments.copy else restore_backup)(_workspace(arguments), arguments.backup_id), ensure_ascii=False, sort_keys=True))
             return 0
         if arguments.command == "recover":
             from .publication import recover_publications

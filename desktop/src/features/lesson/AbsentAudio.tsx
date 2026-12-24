@@ -65,7 +65,8 @@ export function LostAudio({ lesson, recordingId }: { lesson: LessonDetail; recor
   const extensions = useAudioExtensions();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ path: string; words: string } | null>(null);
+  const notThisOne: Partial<Record<string, (name: string) => string>> = { OUTSIDE_COLLECTION: a.outside, OTHER_AUDIO: a.another, REFUSED: a.notTheFile };
   const waiting = lesson.state === "lostAudio";
 
   const find = async () => {
@@ -76,8 +77,12 @@ export function LostAudio({ lesson, recordingId }: { lesson: LessonDetail; recor
       const [path] = await pickFiles({ title: a.find, multiple: false, extensions });
       if (!path) return;
       const result = await actions.library.relinkAudio(recordingId, path);
-      if (result.ok) actions.ui.toast({ message: a.found, tone: "success" });
-      else if (refusalCode(result.cause) === "REFUSED") setRefused(path);
+      if (result.ok) {
+        actions.ui.toast({ message: a.found, tone: "success" });
+        return;
+      }
+      const words = notThisOne[refusalCode(result.cause) ?? ""];
+      if (words) setRefused({ path, words: words(fileName(path) ?? path) });
       else setFailed(why(result, a.findError));
     } catch {
       setFailed(t.common.chooseError);
@@ -103,13 +108,13 @@ export function LostAudio({ lesson, recordingId }: { lesson: LessonDetail; recor
       {failed && <Banner tone="danger">{failed}</Banner>}
       {refused && (
         <>
-          <Banner tone="warning">{a.notTheFile(fileName(refused) ?? refused)}</Banner>
+          <Banner tone="warning">{refused.words}</Banner>
           <LinkRecording
-            key={refused}
+            key={refused.path}
             lesson={lesson}
             title={t.lesson.states.lostAudioTitle}
             body={t.lesson.states.noAudioBody}
-            offer={{ path: refused, onCancel: () => setRefused(null) }}
+            offer={{ path: refused.path, onCancel: () => setRefused(null) }}
             onLinked={() => setRefused(null)}
           />
         </>

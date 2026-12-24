@@ -19,6 +19,7 @@ import pytest
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux Capture worker")
 
 from mynotes import capture, capture_linux, onboarding  # noqa: E402
+from mynotes.capture_dashboard import dashboard  # noqa: E402
 from mynotes.utils import atomic_json_write  # noqa: E402
 from mynotes.workspace import Workspace  # noqa: E402
 
@@ -112,6 +113,31 @@ def test_output_names_match_the_native_workers():
                                  "recordingID": "a" * 32})
     assert capture_linux.output_stem(free) == f"1772442000-Citt----note-{'a' * 32}"
     assert capture_linux.valid_window(course, ["ECON"]) and not capture_linux.valid_window(course, ["OTHER"])
+
+
+@pytest.mark.parametrize("end", ["stop", "lost", "shutdown"])
+def test_the_computer_stays_awake_only_while_it_records(store, monkeypatch, end):
+    asked = []
+    monkeypatch.setattr(capture_linux, "stay_awake", lambda why: asked.append("awake") or object())
+    monkeypatch.setattr(capture_linux, "may_sleep", lambda process: asked.append("sleep"))
+    clock = Clock()
+    worker = make_worker(store, clock, recorder=fake_recorder("200") if end == "lost" else None)
+    worker.tick()
+    assert asked == []
+    worker.begin(standalone_event(clock()), clock())
+    worker._keep_awake()
+    worker._keep_awake()
+    assert asked == ["awake"]
+    if end == "stop":
+        worker.stop(clock(), "Scheduled end")
+        settle(worker)
+    elif end == "lost":
+        deadline = time.monotonic() + 20
+        while worker.current is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+            worker.tick()
+    worker.shutdown()
+    assert asked == ["awake", "sleep"]
 
 
 def test_segment_header_is_valid_while_recording(tmp_path):
@@ -285,12 +311,18 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
             return capture_linux.MicrophoneRecording(folder, [sys.executable, "-c", "import sys; sys.exit(1)"])
         return fake_recorder()(folder)
 
+    def waiting():
+        """What the app reads, to say that the recorder waits and to offer Stop."""
+        runtime = dashboard(store)["runtime"]
+        return runtime["waitingSession"] and (runtime["recording"], runtime["waitingSession"]["event"]["id"])
+
     worker = make_worker(store, clock, recorder=recorder)
     worker.tick()
+    assert waiting() is None
     lose_the_microphone(worker)
     clock.advance(seconds=4)
     worker.tick()
-    assert len(launches) == 1  # Not relaunched on every tick.
+    assert len(launches) == 1 and waiting() == (False, event["id"])  # Not relaunched on every tick.
     clock.advance(seconds=1)
     worker.tick()
     assert len(launches) == 2 and worker.current is None
@@ -299,7 +331,7 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
     assert len(launches) == 2
     clock.advance(seconds=1)
     worker.tick()
-    assert len(launches) == 3 and worker.current is not None
+    assert len(launches) == 3 and worker.current is not None and waiting() is None
     time.sleep(0.4)
     clock.advance(hours=1)
     settle(worker)
@@ -352,7 +384,7 @@ def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
     for _ in range(3):
         clock.advance(seconds=40)
         worker.tick()
-    assert len(launches) == 1 and worker.current is None
+    assert len(launches) == 1 and worker.current is None and dashboard(store)["runtime"]["waitingSession"] is None
     clock.advance(hours=1)
     settle(worker)
     [record] = [json.loads(path.read_text()) for path in (store.directory / "sessions").glob("*.json")]

@@ -116,6 +116,8 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         return { ok: false, error: typeof said === "string" ? said : "", cause: error };
       }
     },
+    /** A saved copy of the Word as a file of its own, to read before choosing: the saved copy itself is never opened. */
+    copyWord: (backupId: string) => attempt(async () => (await ctx.rpc.call("notes.restore", { backupId, copy: true })).data),
     restoreWord: (course: string, backupId: string) =>
       attempt(async () => {
         const { data } = await ctx.rpc.call("notes.restore", { backupId });

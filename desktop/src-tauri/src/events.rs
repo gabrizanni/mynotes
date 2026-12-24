@@ -54,6 +54,8 @@ pub fn snapshot_data(params: &Value) -> Option<&Value> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Recording {
     pub active: bool,
+    /// The microphone went away: the recorder tries again until the lesson ends, and Stop ends it.
+    pub waiting: bool,
     pub exporting: bool,
     pub title: Option<String>,
 }
@@ -61,16 +63,15 @@ pub struct Recording {
 /// Read `runtime.recording`, `runtime.exporting` and the current lesson title of a dashboard.
 pub fn recording_state(dashboard: &Value) -> Recording {
     let runtime = &dashboard["runtime"];
-    let title = runtime["currentSession"]["event"]["title"]
+    let active = runtime["recording"].as_bool().unwrap_or(false);
+    // What a recorder that is gone left written is not under way.
+    let waiting = !active && dashboard["running"] == true && runtime["waitingSession"].is_object();
+    let title = runtime[if waiting { "waitingSession" } else { "currentSession" }]["event"]["title"]
         .as_str()
         .or_else(|| runtime["title"].as_str())
         .map(str::to_owned)
         .filter(|title| !title.is_empty());
-    Recording {
-        active: runtime["recording"].as_bool().unwrap_or(false),
-        exporting: runtime["exporting"].as_bool().unwrap_or(false),
-        title,
-    }
+    Recording { active, waiting, exporting: runtime["exporting"].as_bool().unwrap_or(false), title }
 }
 
 /// Every local folder the configuration names: course folders and the configured paths.
@@ -304,8 +305,16 @@ mod tests {
             "currentSession": {"event": {"title": "Lesson 5"}}}});
         assert_eq!(
             recording_state(&dashboard),
-            Recording { active: true, exporting: false, title: Some("Lesson 5".into()) }
+            Recording { active: true, title: Some("Lesson 5".into()), ..Recording::default() }
         );
+        let lost = json!({"event": {"title": "Lesson 6"}});
+        let waiting = json!({"running": true, "runtime": {"recording": false, "title": "Recording failed", "waitingSession": lost}});
+        assert_eq!(
+            recording_state(&waiting),
+            Recording { waiting: true, title: Some("Lesson 6".into()), ..Recording::default() }
+        );
+        let gone = json!({"running": false, "runtime": {"recording": false, "waitingSession": lost}});
+        assert!(!recording_state(&gone).waiting);
         assert_eq!(recording_state(&json!({})), Recording::default());
     }
 
