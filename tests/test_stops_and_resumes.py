@@ -200,6 +200,22 @@ def test_a_killed_job_does_not_leave_its_agent_spending(desk, app, provider):
     assert (stop['code'], stop['next'], stop['cost']) == ('interrupted', 'regenerate', 'one_request')
 
 
+def test_a_stand_in_forgotten_by_the_tests_ends_by_itself(desk):
+    """A test run that is killed leaves its job alive, as an app that closes does: nobody would ever stop the stand-in."""
+    desk.does('hang')
+    agent = subprocess.Popen([sys.executable, str(desk.agent / 'codex')], stdin=subprocess.PIPE)
+    agent.stdin.close()
+    deadline = time.monotonic() + 20
+    while not desk.calls():
+        assert time.monotonic() < deadline
+        time.sleep(.02)
+    desk.agent.rename(desk.agent.with_name('gone'))
+    try:
+        agent.wait(timeout=20)
+    finally:
+        agent.kill()
+
+
 def stop_after_the_answer(desk, lessons, *, where='build_batch_documents', **options):
     """`Interrompi` once the notes are written and paid for, before they reach the Word."""
     module = batch if where == '_validate_group' else batch_documents

@@ -65,6 +65,13 @@ def answer(prompt, mode):
     return value
 
 
+def linger(until=None, seconds=120):
+    """Stay alive until told, but never longer than the tests: a job outlives a test run that is killed, and this would outlive it for hours."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline and HOME.is_dir() and not (until and until.exists()):
+        time.sleep(.02)
+
+
 def event(value):
     print(json.dumps(value), flush=True)
 
@@ -96,7 +103,7 @@ def main():
             event({'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'result': said})
         return 0 if (HOME / 'exit zero').exists() else 1
     if mode == 'hang':
-        time.sleep(600)
+        linger()
     if mode == 'suicide':
         os.kill(os.getpid(), signal.SIGKILL)
     if mode == 'half':  # The model has begun, then the line drops.
@@ -110,8 +117,9 @@ def main():
         return 1
     if mode == 'slow':
         (HOME / 'writing').touch()
-        while not (HOME / 'finish').exists():
-            time.sleep(.02)
+        linger(HOME / 'finish')
+        if not (HOME / 'finish').exists():
+            return 1
     text = '' if mode == 'nothing' else 'Ecco gli appunti della lezione.' if mode == 'prose' else json.dumps(answer(prompt, mode))
     if mode == 'cut':
         text = text[:len(text) // 2]
@@ -130,7 +138,7 @@ def main():
         print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': text, **({'structured_output': value} if value else {})}))
     if mode == 'lingers':
         (HOME / 'answered').touch()
-        time.sleep(600)
+        linger()
     return 0
 
 

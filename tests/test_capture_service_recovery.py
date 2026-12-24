@@ -10,6 +10,7 @@ import pytest
 
 from mynotes import capture, capture_dashboard
 from test_capture import store
+from swift_modules import module_cache
 
 
 @pytest.mark.parametrize('enabled', [False, True])
@@ -121,7 +122,7 @@ print(json.dumps(out))
 ''')
     source = Path(__file__).parents[1] / 'setup/Sources/MyNotesSetup'
     binary = tmp_path / 'recovery-test'
-    build = subprocess.run(['swiftc', '-parse-as-library', '-swift-version', '5', '-module-cache-path', str(tmp_path / 'cache'),
+    build = subprocess.run(['swiftc', '-parse-as-library', '-swift-version', '5', '-module-cache-path', module_cache(),
                             str(source / 'CaptureDashboard.swift'), str(source / 'WorkspaceModels.swift'), str(source / 'CaptureModel.swift'), str(driver), '-o', str(binary)], capture_output=True, text=True)
     assert build.returncode == 0, build.stderr
     env = {**os.environ, 'MYNOTES_PREFIX': str(prefix), 'MYNOTES_WORKSPACE': str(store.workspace.root),

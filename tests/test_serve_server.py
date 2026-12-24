@@ -17,7 +17,7 @@ from mynotes import cli_invoke, serve
 from mynotes.serve import Server
 
 HOLD_SECONDS = 30
-ANSWER_SECONDS = 2
+ANSWER_SECONDS = 10  # Well under HOLD_SECONDS, enough for a busy computer.
 
 
 class Output:

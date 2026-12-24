@@ -17,7 +17,9 @@ def main():
         os.abort()
     if mode == 'hang':
         (HOME / 'checking').touch()
-        time.sleep(600)
+        deadline = time.monotonic() + 120  # A test run that is killed must not leave this behind for hours.
+        while time.monotonic() < deadline and HOME.is_dir():
+            time.sleep(.05)
     content = b'BT /F1 12 Tf 50 750 Td (Ordinary text) Tj ET'
     objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
                b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
