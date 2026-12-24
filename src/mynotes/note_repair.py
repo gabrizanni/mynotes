@@ -223,6 +223,21 @@ def _outside(note, index, formulas):
     return [block for row in rows for block in _blocks(row, index, formulas)]
 
 
+def _once(blocks):
+    """A model that loops repeats itself: an identical passage stays once, with all its references."""
+    first, result = {}, []
+    for block in blocks:
+        said = tuple(_words({key: value for key, value in block.items() if key not in {'evidence_ids', 'coverage_role', 'review_comments'}}))
+        same = first.setdefault((block['kind'], said), block) if len(_tokens(' '.join(said))) >= 8 else block
+        if same is block or block['kind'] not in {'paragraph', 'bullets', 'qa'}:
+            result.append(block)
+            continue
+        same['evidence_ids'] = list(dict.fromkeys([*same.get('evidence_ids', []), *block.get('evidence_ids', [])]))
+        for reason in block.get('review_comments', []):
+            comment(same, reason)
+    return result
+
+
 def _missing(blocks, outside):
     """What the other fields say with words the lesson does not have.
 
@@ -334,7 +349,7 @@ def tidy(notes, sources, *, interrupted=False):
             note = {**(parts[0] if parts else {})}
             formulas = {_text(row.get('label')): _text(row.get('expression')) for part in parts
                         for row in _list(part.get('formulas')) if isinstance(row, dict)}
-            blocks = [block for part in parts for raw in _many(part.get('blocks')) for block in _blocks(raw, index, formulas)]
+            blocks = _once([block for part in parts for raw in _many(part.get('blocks')) for block in _blocks(raw, index, formulas)])
             outside = [block for part in parts for block in _outside(part, index, formulas)]
             unknown = [text for part in parts for key, value in part.items() if key not in LESSON_FIELDS for text in _words(value)]
             joined = lambda key: [value for part in parts for value in _many(part.get(key))]

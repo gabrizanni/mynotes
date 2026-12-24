@@ -57,6 +57,13 @@ Apps
   through `mynotes serve --stdio`. It is new: installers are not published yet.
 - Two open apps cannot overwrite each other's course settings: the second save is
   refused and asks to reload.
+- A course Word that was moved or deleted is reported before the model is called.
+- An update that stopped halfway is put right by the next run, and its text is no
+  longer taken for your edits.
+- Asking again for lessons that already have a newer version opens that version
+  instead of failing.
+- A slide image that changes while the notes are written becomes a point to check.
+- A passage the model repeats word for word appears once.
 - A single-lesson Word you changed stays yours and stays the one the app opens. If a
   new version is made, MyNotes says where yours is.
 - No assistant panel can use the user's own MCP servers. Codex keeps them only when

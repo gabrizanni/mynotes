@@ -53,7 +53,7 @@ FIRST = {'lessons': [lesson('OPS-L01', passage('Queues form when demand varies.'
          'slides_not_explained': ['S003-S004']}
 
 
-def deliver(workspace, monkeypatch, provider, answer, lessons, *, opens=()):
+def deliver(workspace, monkeypatch, provider, answer, lessons, *, opens=(), again=True):
     """One real job through the provider's own adapter, with a synthetic process."""
     requests, prompts, real = [], [], subprocess.run
     monkeypatch.setattr(providers, 'provider_executable', lambda name, **_: '/synthetic/' + name)
@@ -89,7 +89,8 @@ def deliver(workspace, monkeypatch, provider, answer, lessons, *, opens=()):
     monkeypatch.setattr(agy_parts, 'run_session', session)
     result = notes_run.run_notes(workspace, 'OPS', lessons, provider=provider)
     assert result['status'].startswith('COMPLETED'), result.get('problem')
-    assert notes_run.run_notes(workspace, 'OPS', resume=result['batch_id'])['reused'] and len(prompts) == 1
+    assert not again or notes_run.run_notes(workspace, 'OPS', resume=result['batch_id'])['reused']
+    assert len(prompts) == 1
     monkeypatch.undo()
     return result, prompts[0]
 
@@ -312,3 +313,17 @@ def test_a_slide_only_announced_stays_open_in_whichever_lesson(workspace):
         lessons[number - 1]['notes']['blocks'].insert(3, passage('Next time: the third slide.', 'S003', f'T00{number}'))
         write(workspace, {'lessons': lessons, 'slides_not_explained': ['S003-S004']}, (1, 2))
         assert pages(candidate(workspace, 'OPS-L02')['slide_ownership']) + pages(candidate(workspace, 'OPS-L01')['slide_ownership']) == [2, 1]
+
+
+@pytest.mark.parametrize('change', [Path.unlink, lambda path: Image.new('RGB', (300, 90), 'black').save(path)])
+def test_a_slide_image_that_changes_while_writing_never_wastes_the_answer(workspace, monkeypatch, change):
+    write = providers.CodexAdapter.generate
+    def generate(self, request):
+        response = write(self, request)
+        change(workspace.runs_dir / 'OPS-L01/visuals/page.png')
+        return response
+    monkeypatch.setattr(providers.CodexAdapter, 'generate', generate)
+    result, _ = deliver(workspace, monkeypatch, 'codex', FIRST, [1], opens=['S002'], again=False)
+    word = next(row['path'] for row in result['delivery']['files'] if row['kind'] == 'standalone')
+    assert 'Queues form when demand varies.' in '\n'.join(p.text for p in Document(word).paragraphs)
+    assert 'source_changed' in {row['code'] for row in result['warnings']}

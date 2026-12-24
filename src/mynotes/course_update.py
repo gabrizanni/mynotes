@@ -218,6 +218,28 @@ def _baseline(workspace, code, lecture, expected):
 
 
 @collecting()
+def course_word(workspace, code):
+    """Where the course Word is and its last known content. A Word that disappeared is never replaced by an empty one."""
+    from . import publication as pub
+    target = pub._target(pub._course(workspace.configuration_store().load(), code), workspace)
+    state = WorkflowState(workspace.database_path)
+    try: expected = state.expected_output_hash(target)
+    finally: state.close()
+    if expected and not target.is_file():
+        raise pub.PublicationError(f'Saved final handout is missing; locate or restore it before updating: {target}')
+    return target, expected
+
+
+def recover_interrupted(workspace, code):
+    """Undo an update that stopped halfway, so its text is not taken for the user's edits."""
+    from . import publication as pub
+    target = pub._target(pub._course(workspace.configuration_store().load(), code), workspace)
+    for transaction in pub._transactions(workspace, target):
+        if transaction.get('status') in {'PREPARED', 'BACKED_UP', 'PUBLISHED'} and transaction.get('original_candidates'):
+            try: recover_course_revision(workspace, transaction)
+            except (OSError, ValueError, RuntimeError): pass  # Still running, or changed since: leave every file as it is.
+
+
 def build_course_revision(workspace, lectures, *, timeout_seconds=None):
     from . import publication as pub
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])
@@ -229,12 +251,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None):
         assert_generation_allowed(workspace, course_code, number)
     code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code)
-    target = pub._target(course, workspace)
-    state = WorkflowState(workspace.database_path)
-    try: expected = state.expected_output_hash(target)
-    finally: state.close()
-    if expected and not target.is_file():
-        raise pub.PublicationError('Saved final handout is missing; locate or restore it before updating')
+    target, expected = course_word(workspace, code)
     baseline_hash = file_sha256(target) if target.is_file() else None
     current = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
     generated = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))

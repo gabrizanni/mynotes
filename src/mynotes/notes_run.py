@@ -46,6 +46,16 @@ def _candidate_hash(path):
     return batch._hash(payload)
 
 
+def _current_batch(workspace, lectures):
+    """The request that wrote the notes these lessons have now: a new version has its own."""
+    try:
+        names = {json.loads((workspace.runs_dir / lecture / 'lecture_notes.candidate.json').read_text())['batch_id'] for lecture in lectures}
+        name, = names
+        return name if batch.load_batch_manifest(workspace, name)['lectures'] == lectures else None
+    except (OSError, ValueError, KeyError, TypeError, WorkflowError):
+        return None
+
+
 def _valid_files(files):
     from .batch_documents import usable
     return bool(files) and all(usable(row) for row in files)
@@ -157,13 +167,13 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         if not numbers:
             return {'status': 'SOURCE_BOUNDARY', 'lectures': [], 'warnings': boundary_warnings,
                     'provider_invoked': False, 'published_to_word': False}
+    if not saved and not regenerate:
+        existing = _current_batch(workspace, original_lectures) or code + '-' + batch._hash(original_lectures)[:12]
+        if (workspace.runs_dir/'_batches'/existing/'manifest.json').is_file():
+            saved = batch.load_batch_manifest(workspace, existing)
     # Explicit regeneration creates a distinct root; old candidates and guards stay intact.
     import uuid
     generation_id = uuid.uuid4().hex if regenerate else saved.get('generation_id')
-    if not saved and not regenerate:
-        existing = code + '-' + batch._hash(original_lectures)[:12]
-        if (workspace.runs_dir/'_batches'/existing/'manifest.json').is_file():
-            saved = batch.load_batch_manifest(workspace, existing)
     options = saved.get('request_options', {})
     from .workflow import resolve_model
     selected_model = resolve_model(workspace.configuration_store().load(), provider or saved.get('requested_model',{}).get('provider'),
@@ -256,6 +266,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     for lecture in written():_load_candidate(workspace,lecture)
                     if review_defects is not None:review_defects=None
             from .publication import word_renderer_hash
+            from .course_update import course_word, recover_interrupted, update_course
+            recover_interrupted(workspace, code)
             if (state.get('delivery') and state['delivery'].get('renderer_hash') != word_renderer_hash()):
                 # Rebuild Word locally; preserve certified notes and model work.
                 state.pop('delivery', None)
@@ -284,6 +296,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 if reusable:
                     _load_candidate(workspace, lecture)
             if not reusable:
+                course_word(workspace, code)  # A missing course Word is found before paying.
                 if review_defects is not None and plan.get('progressive_protocol')==2:
                     emit('REVIEWING_OBSERVED_DEFECTS', {'whole_writing_restarted':False})
                     from .reviewed_revision import review_saved
@@ -317,7 +330,6 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     for row in state['delivery']['files'] if row['kind']=='standalone'}
                 batch._save(root/'manifest.json',manifest)
             emit('UPDATING_WORD')
-            from .course_update import update_course
             before_publish = None
             if plan.get('progressive_protocol') == 2 and plan['requested_model']['quality'] == 'revisione':
                 from .agy_progressive import audit_document
@@ -327,7 +339,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             state['publication'] = result
             from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
-            state['warnings'] = summary([row for row in state['warnings'] if not row.get('word') and row.get('code') != 'UNVERIFIED_MODEL_LIMITS']
+            state['warnings'] = summary([row for row in state['warnings'] if not row.get('word')
+                    and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept'}]
                 + state['delivery'].get('review_points', []) + result.get('review_points', [])
                 + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason': 'Nel Word del corso questa lezione contiene modifiche tue '
                     'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}]
