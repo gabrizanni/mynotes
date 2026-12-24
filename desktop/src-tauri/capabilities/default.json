@@ -18,6 +18,7 @@
     "allow-take-pending-action",
     "allow-audio-source",
     "allow-open-external",
+    "allow-open-web-link",
     "allow-open-system-settings",
     "allow-ui-language",
     "allow-old-apps",

@@ -21,33 +21,38 @@ export function RecorderStatus() {
   const live = underWay && !underWay.waiting ? underWay.session : null;
   const blocked = runtime.microphonePermission === "DENIED" || runtime.microphonePermission === "RESTRICTED" || (dashboard.enabled && dashboard.running === false);
   let content;
+  let words: string;
   if (live?.actualStart) {
     const elapsed = format.clock((now.getTime() - Date.parse(live.actualStart)) / 1000);
+    words = t.nav.recorderLive(elapsed);
     content = (
       <>
         <span className={styles.liveDot} aria-hidden="true" />
-        <span className={cx(styles.statusText, styles.statusLive)}>{t.nav.recorderLive(elapsed)}</span>
+        <span className={cx(styles.statusText, styles.statusLive)}>{words}</span>
       </>
     );
   } else if (blocked) {
+    words = t.nav.recorderProblem;
     content = (
       <>
         <Icon icon={MicOff} size={20} className={styles.statusProblem} />
-        <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderProblem}</span>
+        <span className={cx(styles.statusText, styles.statusProblem)}>{words}</span>
       </>
     );
   } else if (underWay) {
+    words = t.nav.recorderWaiting;
     content = (
       <>
         <Icon icon={MicOff} size={20} className={styles.statusProblem} />
-        <span className={cx(styles.statusText, styles.statusProblem)}>{t.nav.recorderWaiting}</span>
+        <span className={cx(styles.statusText, styles.statusProblem)}>{words}</span>
       </>
     );
   } else if (runtime.exporting) {
+    words = t.nav.recorderSaving;
     content = (
       <>
         <Icon icon={Mic} size={20} />
-        <span className={styles.statusText}>{t.nav.recorderSaving}</span>
+        <span className={styles.statusText}>{words}</span>
       </>
     );
   } else {
@@ -55,7 +60,7 @@ export function RecorderStatus() {
     const name = next?.courseCode ? (dashboard.courses.find((course) => course.code === next.courseCode)?.name ?? next.title) : next?.title;
     const start = next ? new Date(next.startsAt) : null;
     const sameDay = start ? start.toDateString() === now.toDateString() : false;
-    const label = !dashboard.enabled
+    words = !dashboard.enabled
       ? t.nav.recorderOff
       : dashboard.paused
         ? t.nav.recorderPaused
@@ -65,12 +70,12 @@ export function RecorderStatus() {
     content = (
       <>
         <Icon icon={dashboard.enabled && !dashboard.paused ? Mic : MicOff} size={20} />
-        <span className={styles.statusText}>{label}</span>
+        <span className={styles.statusText}>{words}</span>
       </>
     );
   }
   return (
-    <a className={styles.statusRow} href={href}>
+    <a className={styles.statusRow} href={href} title={words}>
       <span className="visually-hidden">{t.nav.recorderLabel}: </span>
       {content}
     </a>

@@ -11,9 +11,11 @@ export interface CaptureState {
   readonly dashboard: CaptureDashboard | null;
   /** A start/stop request is waiting for the recorder's acknowledgement. */
   readonly pendingAction: "start" | "stop" | null;
+  /** The last recording asked for did not start: kept until the next try, because a lesson is being lost. */
+  readonly startFailure: { readonly cause: unknown } | null;
 }
 
-export const captureInitial: CaptureState = { load: idle, dashboard: null, pendingAction: null };
+export const captureInitial: CaptureState = { load: idle, dashboard: null, pendingAction: null, startFailure: null };
 
 export function captureActions(ctx: SliceContext<"capture">) {
   const refresh = async () => {
@@ -31,9 +33,9 @@ export function captureActions(ctx: SliceContext<"capture">) {
     },
     refresh,
     start: async (params: MethodParams<"capture.start">) => {
-      ctx.set({ pendingAction: "start" });
+      ctx.set({ pendingAction: "start", startFailure: null });
       const result = await attempt(() => startRecording(ctx.rpc, params));
-      ctx.set({ pendingAction: null });
+      ctx.set({ pendingAction: null, startFailure: result.ok ? null : { cause: result.cause } });
       return result;
     },
     stop: async () => {

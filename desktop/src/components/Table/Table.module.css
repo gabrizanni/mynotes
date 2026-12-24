@@ -1,4 +1,5 @@
 .wrap {
+  container: table / inline-size;
   overflow-x: auto;
   border-radius: var(--radius-card);
   background: var(--color-bg-card);
@@ -71,4 +72,74 @@
   font: var(--text-body-strong);
   text-align: left;
   color: var(--color-text-primary);
+}
+
+/* Little room: the row's name and its first fact, then the others under them. Nothing scrolls sideways. */
+@container table (max-width: 720px) {
+  .table,
+  .table thead,
+  .table tbody {
+    display: block;
+  }
+
+  .table tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--color-border-hairline);
+  }
+
+  .table.selectable tr {
+    padding-left: var(--space-12);
+  }
+
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table td,
+  .table tbody th,
+  .table thead th {
+    height: auto;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The name takes the line up to the first fact, so the rest starts on the next one. */
+  .table tbody th {
+    flex: 1 1 calc(100% - 120px);
+    min-width: 0;
+  }
+
+  .table .check {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--space-4);
+    display: grid;
+    align-items: center;
+    width: auto;
+  }
+
+  /* The heads name columns that are no longer there; the one that selects all the rows stays. */
+  .table thead tr {
+    min-height: 40px;
+  }
+
+  .table thead th:not(.check) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table:not(.selectable) thead tr {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
 }

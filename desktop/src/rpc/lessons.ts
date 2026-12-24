@@ -129,8 +129,9 @@ export function courseWord(code: string | null, source: { readonly library: Libr
   const own = keepsNotesRecord(source.library)
     ? undefined
     : source.jobs.filter((job) => job.courseCode === code && job.word).sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
-  const files = source.config?.courses?.find((course) => course.code === code)?.files;
-  return { path: own?.word ?? (files?.handout || null), missing: false };
+  // The engine names the Word when the course is linked and writes it with the first notes: until then there is nothing to open.
+  const linked = source.config?.courseWordExists?.[code ?? ""] === false ? null : source.config?.courses?.find((course) => course.code === code)?.files?.handout;
+  return { path: own?.word ?? (linked || null), missing: false };
 }
 
 /** The library's lesson for a calendar event, removed ones left out. */

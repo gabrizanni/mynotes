@@ -63,7 +63,7 @@
 
 **Shell**
 - Sidebar is 232 px wide on `bg.sunken`. The window opens at 1200×800, minimum 960×640.
-- The Assistant panel docks on the right, resizable from 360 to 560 px. Below 1100 px it overlays the page instead.
+- The Assistant panel docks on the right, 360 to 400 px wide with the window, and never covers part of a page: pages lay themselves out in the width they have left (`@container page`), not in the window's. Under 1240 px the sidebar keeps only its icons while the panel is open. Under 824 px (small window with enlarged text) the panel takes the place of the page, until it is closed or the student goes to another page.
 - Closing the window leaves the app in the tray. Quitting during a job asks: "A notes job is running. Quit anyway? Progress is saved."
 
 **Today**
@@ -272,7 +272,7 @@ Full palette, measured contrast and token notes: [`DESIGN-TOKENS.md`](DESIGN-TOK
 - **Buttons:** primary, soft, ghost, destructive, icon (40 px target).
 - **Inputs:** text field, textarea, select, segmented control, stepper, tag input, toggle, drop zone.
 - **Containers:** card (with a deep-cream variant), list row (48 px), table, popover, dialog, sheet.
-- **Feedback:** toast (bottom-left, 6 s, with an action, `aria-live=polite`; an error stays until the student closes it, and the same words are there once), banner, empty state (icon, one line, one action), progress (determinate only with real bytes; a stage stepper otherwise).
+- **Feedback:** toast (in its own row under the page, `aria-live=polite`; 6 s, or 12 s for an error or when it has an action, then it fades; the time stops under the pointer, with the focus inside and while the window is not seen; the same words are there once; an error that matters, such as a save that failed or a recording that did not start, is said next to its control instead, until the next try: `usePlacedError`), banner, empty state (icon, one line, one action), progress (determinate only with real bytes; a stage stepper otherwise).
 - **Chips** (icon + label, never color alone):
 
 | Area | Status → label | Tone |

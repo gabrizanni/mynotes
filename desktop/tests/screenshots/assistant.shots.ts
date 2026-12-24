@@ -1,6 +1,6 @@
 /**
  * Assistant panel scenes, saved as tests/shots/assistant-<state>-<lang>-<theme>.png.
- * The panel opens with Ctrl+J over Today; the saved conversation comes from the
+ * The panel opens with ⌘/Ctrl J over Today; the saved conversation comes from the
  * `assistant.get@assistant-<state>[-it].json` fixtures (frozen mock, no timers).
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -40,6 +40,13 @@ const SCENES: AssistantScene[] = [
     openTools: ["toolu_fixture_1"],
     ready: async (page) => {
       await expect(panel(page).getByText("mynotes notes STAT --lessons 3 --json")).toBeVisible();
+    },
+  },
+  {
+    name: "files",
+    scenario: "assistant-codex",
+    ready: async (page, lang) => {
+      await expect(panel(page).getByRole("button", { name: lang === "it" ? "Slide L11 Campionamento" : "Slides L11 Sampling" })).toBeVisible();
     },
   },
   {

@@ -153,3 +153,45 @@
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border-hairline);
 }
+
+/* No room for the names (Shell.module.css): the icons stay, with the names as tooltips. */
+@container sidebar (max-width: 100px) {
+  .sidebar {
+    padding-inline: var(--space-3);
+  }
+
+  .brand {
+    padding: 0;
+    justify-content: center;
+  }
+
+  .item {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+
+  .wordmark,
+  .itemLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .kbd,
+  .courses {
+    display: none;
+  }
+
+  .badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+  }
+}

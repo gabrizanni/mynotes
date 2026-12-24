@@ -1,10 +1,18 @@
 import { ArrowUp, SquarePen, Square, X } from "lucide-react";
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useT } from "../../i18n";
 import { Banner } from "../Banner";
 import { Button, IconButton } from "../Button";
 import styles from "./AssistantDock.module.css";
+
+/** What this agent can do here (its own words, ready to show). */
+export interface AgentNote {
+  text: string;
+  /** Read once: from a box above the composer it becomes a line under it. */
+  told: boolean;
+  onTold: () => void;
+}
 
 export interface AssistantDockProps {
   /** Current page, shown as the context chip ("Lesson 3 · Statistics"). */
@@ -26,8 +34,8 @@ export interface AssistantDockProps {
   available?: boolean;
   /** Shown instead of the suggestions while the last conversation loads. */
   status?: string;
-  /** Something to know before sending, always in view above the composer. */
-  notice?: string;
+  /** Something to know before the first message to this agent. */
+  note?: AgentNote;
 }
 
 /** The right-hand assistant panel (⌘J): context chip, conversation or suggestions, composer, footer. */
@@ -44,13 +52,15 @@ export function AssistantDock({
   busy = false,
   conversation = null,
   status,
-  notice,
+  note,
   available = true,
 }: AssistantDockProps) {
   const t = useT();
   const titleId = useId();
   const inputId = useId();
-  const noticeId = useId();
+  const noteId = useId();
+  const [reading, setReading] = useState(false);
+  const boxed = note !== undefined && !note.told;
   const input = useRef<HTMLTextAreaElement>(null);
   const canSend = available && !busy && draft.trim().length > 0;
 
@@ -67,6 +77,10 @@ export function AssistantDock({
       event.preventDefault();
       send();
     }
+  };
+  const gotIt = () => {
+    note?.onTold();
+    input.current?.focus(); // The button goes away with its box.
   };
   const pick = (prompt: string) => {
     onDraftChange(prompt);
@@ -114,9 +128,11 @@ export function AssistantDock({
         )}
       </div>
       <div className={styles.composer}>
-        {notice && (
-          <div id={noticeId}>
-            <Banner tone="info">{notice}</Banner>
+        {boxed && (
+          <div id={noteId}>
+            <Banner tone="info" action={{ label: t.assistant.gotIt, onSelect: gotIt }}>
+              {note.text}
+            </Banner>
           </div>
         )}
         <label htmlFor={inputId} className="visually-hidden">
@@ -126,7 +142,7 @@ export function AssistantDock({
           <textarea
             ref={input}
             id={inputId}
-            aria-describedby={notice ? noticeId : undefined}
+            aria-describedby={boxed ? noteId : undefined}
             className={styles.input}
             rows={2}
             value={draft}
@@ -146,7 +162,22 @@ export function AssistantDock({
             </Button>
           )}
         </div>
-        <p className={styles.footer}>{t.assistant.footer(assistantName, company)}</p>
+        <p className={styles.footer}>
+          {t.assistant.footer(assistantName, company)}
+          {note?.told && (
+            <>
+              {" "}
+              <button type="button" className={styles.more} aria-expanded={reading} aria-controls={noteId} onClick={() => setReading((open) => !open)}>
+                {t.assistant.whatItCanDo}
+              </button>
+            </>
+          )}
+        </p>
+        {note?.told && (
+          <p id={noteId} className={styles.footer} hidden={!reading}>
+            {note.text}
+          </p>
+        )}
       </div>
     </aside>
   );

@@ -29,7 +29,7 @@ export const uiInitial: UiState = { route: DEFAULT_ROUTE, unsaved: false, leaveT
 
 let toastCounter = 0;
 
-/** At most this many at once; an error does not count, because only the student takes it away. */
+/** At most this many at once; an error does not count, because it has its own time to be read. */
 const TOASTS = 3;
 
 /** The same words are there once, as the last ones. When there are too many, the oldest leave: never an error. */
@@ -74,7 +74,7 @@ export function uiActions(ctx: SliceContext<"ui">) {
     toggleAssistant: () => {
       ctx.set((state) => ({ assistantOpen: !state.assistantOpen }));
     },
-    /** Toasts stay 6 s, errors until they are closed (UX-SPEC §4); returns the id so callers can dismiss early. */
+    /** A toast stays 6 s, an error or one with a button 12 s (UX-SPEC §4); returns the id so callers can dismiss early. */
     toast: (toast: Omit<Toast, "id">): string => {
       toastCounter += 1;
       const id = `toast-${toastCounter}`;
