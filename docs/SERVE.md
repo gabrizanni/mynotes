@@ -308,8 +308,14 @@ of its lessons was written again leaves that lesson as it is.
 notes), as codes such as `it` and `en`. Without `lessonLanguage` the lessons are
 taken to be in the language of the notes, and the speech engine detects the
 language by itself; with it, the engine is told that language. Without either,
-both are `en`. A course that already exists (`status: "EXISTS"`, or the same name
-again) keeps its languages.
+both are `en`.
+
+Every `course.add` answers `{status, created, code, name, course, message?}`. With
+`status: "EXISTS"` (exit code 0) a course with that name is already there: nothing was
+written, whatever else the request said, and `message` tells the student. Capitals,
+double spaces and the way accents are written do not make another name. To change
+that course, use `course.edit` with its revision. A new lecture language given to
+`course.edit` also reaches the speech engine, if it was following the old one.
 
 ## Transcript text
 

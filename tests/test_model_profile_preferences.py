@@ -47,7 +47,7 @@ def test_saved_model_reaches_both_chat_and_notes_and_default_clears_override(wor
 def test_provider_switch_keeps_each_choice_and_unrelated_user_data(workspace):
     prepare_conversation(workspace, "codex")
     save_background(workspace, "Original wording")
-    course = add_first_course(workspace, "Quantitative Finance", "it")
+    course = add_first_course(workspace, "Quantitative Finance", "it")["course"]
     save_preferences(workspace, "codex", "first-model", "it")
     save_preferences(workspace, "claude", "sonnet", "en")
     settings = prepare_conversation(workspace, "codex")

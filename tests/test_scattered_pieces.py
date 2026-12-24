@@ -380,6 +380,32 @@ def test_the_plan_names_the_slides_it_would_read(student, transcript):
         assert done.code == 2 and plain(done.message) and 'non ha ancora una trascrizione' in done.message
 
 
+# --- Courses with the same or almost the same name ---------------------------------------------------
+
+@pytest.mark.parametrize('settings', [{}, {'settings': {'languages': {'lesson': 'en'}, 'style': {'writing_style': 'detailed'}}, 'notesLanguage': 'en',
+                                           'contextAnswer': 'Altro', 'materials': '.', 'recordings': '.'}, {'deferContext': True}], ids=['plain', 'other settings', 'name only'])
+@pytest.mark.parametrize('name', ['Economia dell’Università', 'economia  dell’università ', 'Economia dell’Universita\u0300', 'ECONOMIA DELL’UNIVERSITÀ'])
+def test_a_course_with_the_same_name_is_the_one_that_exists_and_stays_as_it_is(student, name, settings):
+    first = student.course('Economia dell’Università', notesLanguage='it')
+    path = student.workspace.configuration_path
+    before = path.read_bytes()
+    settings = {key: str(student.downloads) if value == '.' else value for key, value in settings.items()}
+    reply = student.call('course.add', name=name, **settings)
+    assert (reply.code, reply.status, reply.data['code'], reply.data['name']) == (0, 'EXISTS', first, 'Economia dell’Università')
+    assert plain(reply.message) and path.read_bytes() == before
+
+
+def test_courses_with_almost_the_same_name_keep_apart(student):
+    names = ['Economia', 'Economia 2', 'Economia aziendale A', 'Economia aziendale B', 'Economía', '経済学', 'Matematica 🎓']
+    codes = [student.course(name) for name in names[:3]] + [student.call('course.add', name=name).data['code'] for name in names[3:]]
+    assert len(set(codes)) == len(names) and all(code.isascii() and code.isalnum() for code in codes)
+    for number, code in enumerate(codes[:4]):
+        student.process(code, 1, transcript=student.text(f'{number}.txt', f'TEXT{"ABCD"[number]}'))
+    for number, code in enumerate(codes[:4]):
+        word = Path(student.lesson(code, 1)['course_word'])
+        assert set(words(word).split()) & {'TEXTA', 'TEXTB', 'TEXTC', 'TEXTD'} == {f'TEXT{"ABCD"[number]}'}
+
+
 # --- What changed since the notes: the plan says what the run does ------------------------------------
 
 def slides(name='Lezione 3.pptx', word='SLIDEONE'):
@@ -547,7 +573,7 @@ LANGUAGES = {
 @pytest.mark.parametrize('sent,lesson,notes,engine', LANGUAGES.values(), ids=LANGUAGES)
 def test_a_new_course_has_the_languages_the_student_chose(student, sent, lesson, notes, engine, by_name_only):
     reply = student.call('course.add', name='Gestione operativa', deferContext=by_name_only, **sent)
-    course = reply.data['course'] if by_name_only else reply.data
+    course = reply.data['course']
     assert course['languages'] == {'lesson': lesson, 'notes': notes}
     recording = student.import_audio(student.audio('Lezione.wav', 4), course['code'], 1)
     student.transcribe(recording)
@@ -559,6 +585,6 @@ def test_a_new_course_has_the_languages_the_student_chose(student, sent, lesson,
 
 def test_without_any_language_the_defaults_stay_as_they_were(student):
     by_name = student.call('course.add', name='First', deferContext=True).data['course']
-    first_setup = student.call('course.add', name='Second').data
+    first_setup = student.call('course.add', name='Second').data['course']
     assert by_name['languages'] == first_setup['languages'] == {'lesson': 'en', 'notes': 'en'}
     assert (by_name['transcription']['language'], first_setup['transcription']['language']) == ('auto', 'en')

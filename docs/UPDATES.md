@@ -128,6 +128,9 @@ Any pieces, in any order
 - A finished lesson is not written, and paid for, again because a slide file was renamed
   or deleted, or because the course notebook has a new page about another lesson.
 - The list of sources before writing names the slides even if the transcript is missing.
+- Adding a course with a name you already have changes nothing and says so. From the first
+  setup and the terminal it used to overwrite the language, style and folders of the
+  real course.
 - A new course can be told which language is spoken in class (`course add
   --lesson-language`), for the transcription and the notes. If only the language of the
   notes is given, the lessons are taken to be in it. Every course created by the apps

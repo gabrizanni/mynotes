@@ -8,7 +8,30 @@ from .configuration import ConfigurationError, normalize_course
 
 
 def _name_key(name: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+    return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold()).split())
+
+
+def named(settings: dict, name: str) -> dict | None:
+    """The course with this name, whatever its capitals, spaces and way of writing accents."""
+    return next((course for course in settings["courses"] if _name_key(course["name"]) == _name_key(name)), None)
+
+
+def new_code(settings: dict, name: str) -> str:
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    base = re.sub(r"[^A-Z0-9]", "", ascii_name.upper())[:12] or "COURSE"
+    used = {value.upper() for course in settings["courses"] for value in [course["code"], *course["aliases"]]}
+    code, suffix = base, 2
+    while code in used:
+        code, suffix = f"{base}{suffix}", suffix + 1
+    return code
+
+
+def added(course: dict, created: bool) -> dict:
+    """The one answer to a request for a new course. A name that is already there changes nothing."""
+    answer = {"status": "ADDED" if created else "EXISTS", "created": created, "code": course["code"], "name": course["name"], "course": course}
+    if not created:
+        answer["message"] = f"Hai già il corso «{course['name']}» ({course['code']}). Non è cambiato nulla: per modificarlo apri quel corso, oppure scegli un altro nome."
+    return answer
 
 
 def pending_courses(workspace) -> list[dict]:
@@ -34,16 +57,11 @@ def add_course(workspace, name: str, *, notes_language: str | None = None, lesso
     selected = {}
 
     def edit(settings):
-        existing = next((c for c in settings["courses"] if _name_key(c["name"]) == _name_key(name)), None)
+        existing = named(settings, name)
         if existing:
             selected.update(course=existing, created=False)
             return settings
-        ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-        base = re.sub(r"[^A-Z0-9]", "", ascii_name.upper())[:12] or "COURSE"
-        used = {v.upper() for c in settings["courses"] for v in [c["code"], *c["aliases"]]}
-        code, suffix = base, 2
-        while code in used:
-            code, suffix = f"{base}{suffix}", suffix + 1
+        code = new_code(settings, name)
         root = documents_root() / code
         folders = {"materials": "Materials", "personal_notes": "Personal Notes", "handout": "Handouts"}
         course = normalize_course({"code": code, "name": name, "context_setup": "pending",
@@ -60,7 +78,7 @@ def add_course(workspace, name: str, *, notes_language: str | None = None, lesso
         return settings
 
     workspace.configuration_store().update(edit)
-    return {"status": "ADDED" if selected["created"] else "EXISTS", **selected}
+    return added(**selected)
 
 
 def defer_context(workspace, code: str) -> dict:
