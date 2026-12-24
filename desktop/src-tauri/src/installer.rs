@@ -11,9 +11,9 @@
 //!   from the Linux payload"), extracted. `MYNOTES_DESKTOP_PAYLOAD` points to it; a bundle that
 //!   ships it puts it under `<resources>/payload`. The script runs with a system Python 3.11+
 //!   (`python3.12`, `python3.13`, `python3`, or `MYNOTES_DESKTOP_SETUP_PYTHON`).
-//! - **macOS:** the same flow with the macOS release root under `<resources>/payload`, as the
-//!   native setup app does. Not bundled by this crate yet: without it `setup_run` answers
-//!   `PAYLOAD_MISSING`.
+//! - **macOS:** the same flow with the macOS release root under `<resources>/payload`, put there by
+//!   `scripts/build_dmg.py`; without it `setup_run` answers `PAYLOAD_MISSING`. A Mac has no Python to
+//!   count on: `scripts/start_setup.sh` gets a private one with the bundled `uv`, then runs the script.
 //! - **Windows:** the runtime comes from the Inno Setup installer; `setup_run` answers
 //!   `EXTERNAL_INSTALLER` and the UI points the student there.
 //!
@@ -21,6 +21,9 @@
 //! `phase`, `downloaded_bytes`, …) and ends with stage `ready` or `failed`; [`apply_progress`]
 //! maps each line onto [`SetupStatus`]. It is resumable and rolls back on SIGTERM, so app exit
 //! terminates it ([`Installer::shutdown`]) instead of leaving it running.
+//!
+//! An installed MyNotes older than this app needs is an update: `idle` with reason `ENGINE_OUTDATED`
+//! and the two versions, and `setup_run` without a provider, which keeps every saved choice.
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
@@ -39,6 +42,7 @@ pub const PAYLOAD_ENV: &str = "MYNOTES_DESKTOP_PAYLOAD";
 pub const SETUP_PYTHON_ENV: &str = "MYNOTES_DESKTOP_SETUP_PYTHON";
 pub const PROGRESS_EVENT: &str = "setup://progress";
 const SCRIPT: &str = "scripts/setup_runtime.py";
+const MAC_SCRIPT: &str = "scripts/start_setup.sh";
 const STDERR_TAIL_LINES: usize = 20;
 /// Time `setup_runtime.py` gets to roll back after SIGTERM when the app quits.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
@@ -75,6 +79,11 @@ pub struct SetupStatus {
     pub completed: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total: Option<u64>,
+    /// An update: the version of MyNotes on this computer and the one this app needs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installed: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needed: Option<String>,
     pub platform: &'static str,
 }
 
@@ -93,6 +102,8 @@ impl SetupStatus {
             component: None,
             completed: None,
             total: None,
+            installed: None,
+            needed: None,
             platform: platform_name(),
         }
     }
@@ -134,8 +145,10 @@ impl Provider {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetupRunRequest {
-    pub provider: Provider,
-    /// Absolute local folder for the private workspace; the script's default otherwise.
+    /// Absent for an update, which keeps the saved agent.
+    #[serde(default)]
+    pub provider: Option<Provider>,
+    /// Absolute local folder for the private workspace; the saved one, or the default, otherwise.
     #[serde(default)]
     pub workspace: Option<String>,
 }
@@ -225,7 +238,7 @@ pub fn apply_progress(status: &mut SetupStatus, line: &str, now: SystemTime) -> 
         "failed" => {
             status.state = SetupState::Failed;
             status.error = text("error").or_else(|| text("message"));
-            status.reason = Some("SETUP_FAILED".into());
+            status.reason = Some(text("code").unwrap_or_else(|| "SETUP_FAILED".into()));
         }
         _ => {
             status.state = SetupState::Running;
@@ -280,7 +293,17 @@ impl Installer {
         match locate::locate_from_environment(path.as_deref()) {
             Ok(_) => SetupStatus::new(SetupState::Complete),
             Err(error) => {
-                if let Some(previous) = last.filter(|s| s.state == SetupState::Failed) {
+                let last = last.filter(|s| s.state == SetupState::Failed);
+                if let locate::LocateError::Outdated { installed, needed } = &error {
+                    // Not the saved progress file: it tells of the setup of the older version.
+                    let mut status = last.unwrap_or_else(|| {
+                        SetupStatus::new(SetupState::Idle).with_reason(error.code(), Some(error.to_string()))
+                    });
+                    status.installed = Some(installed.clone());
+                    status.needed = Some(needed.clone());
+                    return status;
+                }
+                if let Some(previous) = last {
                     return previous;
                 }
                 if let Some(previous) = read_progress_file().filter(|s| s.state == SetupState::Failed) {
@@ -456,6 +479,17 @@ pub fn release_root(env_payload: Option<PathBuf>, resources: Option<&Path>) -> R
     Ok(root)
 }
 
+/// The version of MyNotes in the payload, for [`locate::set_bundled_engine`].
+pub fn bundled_engine(resources: Option<&Path>) -> Option<String> {
+    let root = release_root(payload_from_environment(), resources).ok()?;
+    let manifest: Value = serde_json::from_slice(&std::fs::read(root.join("release-manifest.json")).ok()?).ok()?;
+    manifest.get("version")?.as_str().map(str::to_owned)
+}
+
+fn payload_from_environment() -> Option<PathBuf> {
+    std::env::var_os(PAYLOAD_ENV).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// A Python 3.11+ for the script (it needs `tomllib`).
 fn setup_python(path: Option<&std::ffi::OsStr>) -> Result<PathBuf, SetupError> {
     if let Some(explicit) = std::env::var_os(SETUP_PYTHON_ENV).filter(|v| !v.is_empty()) {
@@ -486,11 +520,22 @@ fn checked_workspace(workspace: Option<&str>) -> Result<Option<PathBuf>, SetupEr
 /// Build the `setup_runtime.py` command line for `request`.
 pub fn resolve_command(request: &SetupRunRequest, resources: Option<&Path>) -> Result<SetupCommand, SetupError> {
     let workspace = checked_workspace(request.workspace.as_deref())?;
-    let root = release_root(std::env::var_os(PAYLOAD_ENV).filter(|v| !v.is_empty()).map(PathBuf::from), resources)?;
+    let root = release_root(payload_from_environment(), resources)?;
     let path = locate::backend_path();
-    let program = setup_python(path.as_deref())?;
-    let mut args: Vec<OsString> = vec!["-I".into(), root.join(SCRIPT).into(), "--release-root".into(), root.into()];
-    args.extend(["--provider".into(), request.provider.as_str().into()]);
+    let bootstrap = root.join(MAC_SCRIPT);
+    let (program, mut args): (PathBuf, Vec<OsString>) =
+        if Platform::current() == Platform::MacOs && std::env::var_os(SETUP_PYTHON_ENV).is_none() {
+            if !bootstrap.is_file() {
+                return Err(SetupError::PayloadInvalid(root));
+            }
+            ("/bin/sh".into(), vec![bootstrap.into()])
+        } else {
+            let script = vec!["-I".into(), root.join(SCRIPT).into(), "--release-root".into(), root.into()];
+            (setup_python(path.as_deref())?, script)
+        };
+    if let Some(provider) = request.provider {
+        args.extend(["--provider".into(), provider.as_str().into()]);
+    }
     if let Some(workspace) = workspace {
         args.extend(["--workspace".into(), workspace.into()]);
     }
@@ -565,7 +610,9 @@ mod tests {
     #[test]
     fn requests_are_strict_and_workspaces_must_be_absolute() {
         let ok: SetupRunRequest = serde_json::from_value(serde_json::json!({"provider": "claude"})).unwrap();
-        assert_eq!(ok.provider, Provider::Claude);
+        assert_eq!(ok.provider, Some(Provider::Claude));
+        let update: SetupRunRequest = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(update.provider, None); // Every saved choice stays.
         assert!(serde_json::from_value::<SetupRunRequest>(serde_json::json!({"provider": "gpt"})).is_err());
         assert!(serde_json::from_value::<SetupRunRequest>(serde_json::json!({"provider": "agy", "x": 1})).is_err());
         assert_eq!(checked_workspace(Some("relative/ws")), Err(SetupError::InvalidWorkspace));

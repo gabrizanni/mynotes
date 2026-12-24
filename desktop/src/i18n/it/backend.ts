@@ -46,6 +46,13 @@ export const backend: Messages["backend"] = {
     create: "Crea la cartella nuova",
     created: "La cartella nuova è pronta. Scegli l'assistente e aggiungi i corsi.",
   },
+  update: {
+    title: "Aggiorna MyNotes",
+    body: (installed: string, needed: string) => `Su questo computer c'è MyNotes ${installed}, ma questa app ha bisogno di MyNotes ${needed}.`,
+    kept: "Corsi, lezioni, registrazioni e Word restano dove sono. Anche l'assistente che hai scelto resta lo stesso.",
+    start: "Aggiorna ora",
+    running: "Aggiornamento in corso. Lascia aperta questa finestra: MyNotes si apre da solo appena ha finito.",
+  },
   failure: {
     title: "MyNotes si è fermato",
     crashLoop: (count: number) =>

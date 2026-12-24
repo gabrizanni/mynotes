@@ -457,7 +457,8 @@ export interface SetupDetail {
   bytesDone: number | null;
   bytesTotal: number | null;
   lastDataAt: string | null;
-  error: string | null;
+  /** Code of what stopped it; the words are in `onboarding.setup.reasons`. */
+  reason: string | null;
   overallDone: number | null;
   overallTotal: number | null;
   components: SetupComponent[];
@@ -477,7 +478,7 @@ export interface SetupView {
   overallDone: number | null;
   overallTotal: number | null;
   secondsSinceData: number | null;
-  error: string | null;
+  reason: string | null;
   components: SetupComponent[];
 }
 
@@ -495,7 +496,7 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
     overallDone: null,
     overallTotal: null,
     secondsSinceData: null,
-    error: null,
+    reason: null,
     components: [],
   };
   if (!status) return base;
@@ -511,7 +512,7 @@ export function setupView(status: SetupDetail | null, now: Date): SetupView {
     overallDone: status.overallDone,
     overallTotal: status.overallTotal,
     secondsSinceData,
-    error: status.error,
+    reason: status.reason,
     components: status.components,
   };
   switch (status.state) {

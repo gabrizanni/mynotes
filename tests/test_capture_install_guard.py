@@ -110,7 +110,7 @@ def test_busy_lease_never_stops_capture(active_guard, monkeypatch):
     home, calls = active_guard
     with (home / "update.lock").open("a+") as lease:
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert guard.main() == 2
+        assert guard.main() == guard.BUSY
     assert calls == []
 
 
@@ -126,7 +126,7 @@ def test_a_separate_home_waits_only_for_the_recorder_it_would_stop(active_guard,
     monkeypatch.setattr(guard.subprocess, "Popen", fake_child())
     with (home / "update.lock").open("a+") as lease:
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert guard.main() == (2 if owner == "workspace" else 0)
+        assert guard.main() == (guard.BUSY if owner == "workspace" else 0)
     assert calls == []
     assert guard.main() == 0
     assert [command[1] for command in calls] == (["bootout", "bootstrap"] if owner == "workspace" else [])
@@ -195,7 +195,7 @@ def test_uncheckable_recording_process_defers_update(active_guard, monkeypatch):
     runtime.write_text(json.dumps({"pid": 9999, "recording": True}))
     monkeypatch.setattr(guard.os, "kill", lambda *args: (_ for _ in ()).throw(PermissionError("probe denied")))
     monkeypatch.setattr(guard.subprocess, "Popen", lambda *args,**kwargs: pytest.fail("Must not launch installer"))
-    assert guard.main() == 2
+    assert guard.main() == guard.BUSY
     assert calls == []
 
 
@@ -231,7 +231,7 @@ def test_a_recording_in_progress_defers_the_update_of_its_own_recorder(active_gu
     alias.symlink_to(tmp_path / "workspace", target_is_directory=True)
     install(tmp_path / "Library/LaunchAgents/com.gabrizanni.mynotes-capture.plist", alias)
     monkeypatch.setattr(guard.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Must not launch installer"))
-    assert guard.main() == 2
+    assert guard.main() == guard.BUSY
     assert calls == [] and "Capture is busy" in capsys.readouterr().err
     (tmp_path / "workspace/state/capture/runtime.json").unlink()
     monkeypatch.setattr(guard.subprocess, "Popen", fake_child())

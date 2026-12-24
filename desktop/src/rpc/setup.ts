@@ -5,9 +5,10 @@
  * Contract:
  * - `getSetupStatus()` → `invoke("setup_status")` → {@link SetupStatus} (`setupStatusSchema` in
  *   schema.ts; also reachable as `rpc.call("setup.status")`, which the Tauri transport routes
- *   here). `state` is `idle` (runtime missing, `reason: "RUNTIME_MISSING"`), `running`, `failed`
+ *   here). `state` is `idle` (`reason`: `RUNTIME_MISSING`, or `ENGINE_OUTDATED` with `installed` and
+ *   `needed`), `running`, `failed`
  *   (`reason`, `error`) or `complete` (runtime found). `paused` is reserved for a cancelled run.
- * - `runSetup({ provider, workspace? })` → `invoke("setup_run", { request })` → the first
+ * - `runSetup({ provider?, workspace? })` → `invoke("setup_run", { request })` → the first
  *   status, or an `RpcError` whose `data.reason` is one of {@link SetupRefusal}.
  * - `onSetupProgress(listener)` → the `setup://progress` event: one status per progress line
  *   of `setup_runtime.py`. `bytesDone`/`bytesTotal` are set only while a component downloads
@@ -21,7 +22,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { z } from "zod";
 
-import { toRpcError } from "./errors";
+import { RpcError, toRpcError } from "./errors";
 import { setupStatusSchema, type SetupStatus } from "./schema";
 
 export const SETUP_PROGRESS_EVENT = "setup://progress";
@@ -31,7 +32,8 @@ export const providerSchema = z.enum(["codex", "agy", "claude"]);
 
 /** `setup_run` input; Rust rejects unknown fields (`deny_unknown_fields`). */
 export const setupRunRequestSchema = z.strictObject({
-  provider: providerSchema,
+  /** Left out to update: the saved agent and folder stay as they are. */
+  provider: providerSchema.optional(),
   /** Absolute local folder for the private workspace; the setup default otherwise. */
   workspace: z.string().min(1).optional(),
 });
@@ -80,4 +82,11 @@ export function onSetupProgress(listener: (status: SetupStatus) => void): () => 
     active = false;
     pending.then((unlisten) => unlisten()).catch(() => undefined);
   };
+}
+
+/** `data.reason` of a refused `setup_run`, or an empty string when it says none. */
+export function refusalReason(error: unknown): string {
+  const data = error instanceof RpcError ? error.data : null;
+  const reason = data && typeof data === "object" ? (data as Record<string, unknown>).reason : null;
+  return typeof reason === "string" ? reason : "";
 }

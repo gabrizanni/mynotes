@@ -74,6 +74,7 @@ PUBLIC_FILES = (
     "scripts/build_linux_payload.py",
     "scripts/build_desktop_notices.py",
     "scripts/setup_runtime.py",
+    "scripts/start_setup.sh",
     "setup/Package.swift",
     "setup/components.lock.json",
     "setup/components.linux.lock.json",
@@ -314,7 +315,7 @@ def validate_desktop_source(root: Path = ROOT) -> list[str]:
             if hashlib.sha256(path.read_bytes()).hexdigest() != DESKTOP_BINARY_SHA256[name]:
                 errors.append(f"changed desktop public asset: {name}")
             continue
-        if path.is_symlink() or (path.suffix.lower() not in DESKTOP_SUFFIXES and path.name != ".gitignore"):
+        if path.is_symlink() or (path.suffix.lower() not in DESKTOP_SUFFIXES and path.name != ".gitignore" and name != "desktop/src-tauri/Info.plist"):
             errors.append(f"unexpected desktop public artifact: {name}")
             continue
         try:

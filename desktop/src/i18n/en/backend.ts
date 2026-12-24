@@ -46,6 +46,13 @@ export const backend = {
     create: "Create the new folder",
     created: "The new folder is ready. Choose your assistant and add your courses.",
   },
+  update: {
+    title: "Update MyNotes",
+    body: (installed: string, needed: string) => `This computer has MyNotes ${installed}, but this app needs MyNotes ${needed}.`,
+    kept: "Courses, lessons, recordings and Word files stay where they are. The assistant you chose stays the same too.",
+    start: "Update now",
+    running: "Updating. Keep this window open: MyNotes opens by itself as soon as it is done.",
+  },
   failure: {
     title: "MyNotes stopped working",
     crashLoop: (count: number) =>
