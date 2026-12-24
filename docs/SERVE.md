@@ -253,6 +253,7 @@ not work either out from `status`, `problem` or the text of an error. When
 | `interrupted` | Cancelled, killed, or the computer restarted |
 | `no_answer` | An earlier attempt had begun and left no answer: it is never repeated unasked |
 | `no_lesson_in_answer` | The agent answered, but without a usable lesson |
+| `lesson_incomplete` | The agent wrote only a part of the lesson, and the course Word already has a more complete version, which stays; result `status` is `INCOMPLETE_ANSWER`. `message` says what is missing and that the part is in the lesson's own Word. See `incomplete` below |
 | `earlier_answer` | An answer is ready, but it was written with other instructions, images or model than the ones asked now; result `status` is `EARLIER_ANSWER`. Nothing was started: `resume` delivers that answer for free, `regenerate` applies the new choices for one request. The student chooses |
 | `files_changed` | The lesson's files changed after the writing; the saved answer no longer fits |
 | `word_failed` | The notes are written; the Word could not be built or updated |
@@ -293,6 +294,17 @@ for a lesson (a new computer, a Word that was there already), `reason` in
 goes in the lesson's own Word. This row is there with `regenerate` too. The
 result then has the warning `personal_edits_kept`. To have the new version in the
 course Word, the student deletes the old lesson from it and asks again, for free.
+
+An agent can end as if it had finished after the first topic. MyNotes sees it from
+the structure of the notes (where the citations stop, topics listed and not
+written, no questions and no recap: two of these, never the length alone) and
+never asks again by itself. The result of `notes.run`, and a plan for a lesson
+whose current notes are like that, have `incomplete`: `[{lecture_id, code:
+"lesson_incomplete", reason, next: "regenerate", cost: "one_request", kept?}]`.
+`reason` is plain Italian, ready to show, with how far the notes go and the cost;
+the same sentence is in `warnings`. With `kept: true` the course Word still has
+the earlier version, and those are again the notes of the lesson; without it there
+was nothing better and the part was delivered, with a comment in the Word.
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
 without the lessons of `saved_work`: none left means that running it is free.

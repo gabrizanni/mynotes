@@ -31,6 +31,7 @@ CAUSES = {
     'interrupted': 'Il lavoro è stato interrotto.',
     'no_answer': 'L’agente aveva iniziato a scrivere, ma non ha consegnato gli appunti.',
     'no_lesson_in_answer': 'L’agente ha risposto, ma senza una lezione da mettere nel Word.',
+    'lesson_incomplete': 'L’agente ha scritto solo una parte della lezione.',
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
@@ -47,12 +48,13 @@ KINDS = ((ProviderAnswerError, 'no_lesson_in_answer'), (ProviderQuotaError, 'quo
          (NewGenerationNeeded, 'no_answer'), (PublicationError, 'word_failed'))
 
 
+WHOLE = 'Per averne una versione completa serve «Genera da capo», che costa una richiesta all’agente.'
 GONE = {'course_word_missing': 'Se non c’è più,',
         'course_word_unreadable': 'Se riesci ad aggiustarlo, premi poi Riprendi. Altrimenti spostalo o cambiagli nome:'}
 ACTIVE = {'GENERATING', 'BUILDING_WORD', 'UPDATING_WORD', 'LOCAL_WORD_RETRY', 'RECOVERING_LOCALLY'}
 # The saved answer gives no lesson, whatever is done with it again.
 DENIED = {errno.EACCES, errno.EPERM, errno.EROFS, errno.EBUSY}
-UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed'}
+UNUSABLE = {'no_answer', 'no_lesson_in_answer', 'files_changed', 'lesson_incomplete'}
 
 
 def cause(error: BaseException) -> str:
@@ -103,7 +105,7 @@ def _quota_returns(root, style):
     return quota_returns(f"{last['error']}\n{last.get('stderr') or ''}", datetime.fromisoformat(when)) if when else None
 
 
-def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None) -> dict:
+def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, detail: str = '') -> dict:
     """What an app needs to say about a stopped job and to offer the right button."""
     root = workspace.runs_dir / '_batches' / batch_id
     try:
@@ -116,12 +118,13 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
     price = ('' if code == 'already_running' else
              ' Riprendere con quella non costa nulla. Per applicare le scelte nuove serve «Genera da capo», che costa una richiesta all’agente.'
              if code == 'earlier_answer' else
+             ' ' + WHOLE if code == 'lesson_incomplete' else
              ' Riprendere non costa nulla: la risposta è già salvata.' if saved else
              ' Per avere gli appunti serve «Genera da capo», che costa una richiesta all’agente.' if again else
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
-    if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
+    if not saved and price and code != 'lesson_incomplete' and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
         price += ' Nel Word restano gli appunti di prima.'
-    more, what = {}, CAUSES[code]
+    more, what = {}, CAUSES[code] + detail
     if code == 'quota_exhausted' and known:
         returns = _quota_returns(root, job['style'])
         more['retry_at'] = returns and f'{returns:%Y-%m-%dT%H:%M:%SZ}'

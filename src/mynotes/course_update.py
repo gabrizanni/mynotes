@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import unicodedata
 import uuid
@@ -16,6 +17,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
+from . import whole_lesson
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
@@ -27,6 +29,10 @@ def _section(document, lecture):
     from .publication import _boundaries
     bounds = _boundaries(document, lecture)
     return list(document._body._element)[bounds[0]:bounds[1]+1] if bounds else []
+
+
+def _length(nodes):
+    return sum(len(re.findall(r'\w+', ''.join(node.itertext()))) for node in nodes)
 
 
 def _own_comments(document):
@@ -381,7 +387,10 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             applied.append(lecture); continue
         proof = own_text(workspace, code, lecture)
         base_doc = proof and Document(proof)
-        if base_doc is None or not _section(base_doc, lecture):
+        if whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
+            conflicts[lecture] = [{'code': whole_lesson.CODE, 'reason': whole_lesson.said(payloads[lecture][0]['notes'])}]
+            merged = old
+        elif base_doc is None or not _section(base_doc, lecture):
             conflicts[lecture] = [{'code': 'not_ours', 'reason': 'Existing lesson has no verified generated baseline; its current text was preserved.'}]
             merged = old
         else:
