@@ -164,6 +164,8 @@ METHODS: tuple[Method, ...] = (
            P("notesFile", "--notes-file"), P("handoutFile", "--handout-file"),
            P("publicationMode", "--publication-mode", choices=("automatic", "review")), P("recordings", "--recordings"),
            P("dryRun", "--dry-run", "bool")), json_flag=True, summary="Connect a course folder; exit 1 means NEEDS_SELECTION."),
+    Method("course.restoreWord", "job", ("course", "restore-word"), (P("code", required=True),), json_flag=True,
+           summary="Put back a deleted course Word from the kept copies, then add the lessons written meanwhile; never over a file."),
     Method("course.deferContext", "slow", ("course", "defer-context"), (P("code", required=True),), json_flag=True,
            summary="Mark a course's context questions as deferred."),
     Method("models.catalog", "fast", ("models",), (P("provider", "--provider", required=True, choices=("codex", "agy", "claude")),

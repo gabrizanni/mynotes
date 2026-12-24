@@ -13,6 +13,14 @@ Notes
   the current contract. Jobs of earlier contracts keep their original rules.
 - Personal edits in the course Word stay. The new notes of those lessons are in
   the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
+- A course folder that was moved, renamed or taken to another disk: choose it again
+  and the course finds its Word there, with your edits, undo and the lessons that
+  were waiting for it. A copy never takes the place of the Word in use, and the
+  folder of another course is refused by name.
+- A remark written by hand in the course Word is no longer lost after a new
+  computer, a workspace made again or a damaged record. MyNotes replaces only text
+  it can prove it wrote; a lesson it finds already in the Word stays as it is. The
+  list shows it as present, and the plan says what will happen before you pay.
 - Notes in Italian have Italian labels.
 - The model returns only the lesson; MyNotes works out page owners, coverage and
   figure registers from its citations. On one real 18,000-word lecture Gemini 4
@@ -41,6 +49,19 @@ Notes
 - A new lesson is converted to PDF once for its layout checks, not up to three times.
 - More math symbols become native Word equations, and a figure caption never
   shows the model's internal notes.
+
+Recordings
+- An import that was interrupted no longer leaves a hidden copy of the recording, up to
+  hundreds of MB: it goes away at the next import, or when the app opens. The same for
+  a stopped transcription, a stopped reading of the slides and a Word being saved.
+- A recording that is incomplete or damaged is recognised when you choose it, and an
+  empty one says that waiting is useless. When a transcription fails you read one
+  sentence that says what to do, no longer the message of the engine.
+- After a power cut a transcription is shown as interrupted and tries again from
+  what the engine had written. It no longer stays "in progress" because another
+  program has taken its process number, and "Interrompi" never touches that program.
+- When MyNotes stops, the speech engine stops too.
+- A recordings folder on a disk without hard links, such as a USB stick, works.
 
 Lessons and calendar
 - A first number, a course chosen for an imported recording and a date edited

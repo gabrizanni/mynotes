@@ -11,7 +11,7 @@ import re
 import tempfile
 import unicodedata
 
-from .utils import atomic_json_write, file_sha256
+from .utils import atomic_json_write, file_sha256, read_state
 
 STOPS = {
     'MISSING_TRANSCRIPT': 'La lezione {number} non ha ancora una trascrizione. Trascrivi il suo audio, oppure aggiungi il testo che hai già.',
@@ -118,7 +118,8 @@ def _prior(workspace, lecture):
     now = _stat(path)
     header = _known(workspace, lecture).get('pack', {})
     if header.get('of') != now:
-        pack = json.loads(path.read_text(encoding='utf-8'))
+        if (pack := read_state(path)) is None:
+            return None  # A damaged one is prepared again: it costs nothing.
         header = {'of': now, **{key: pack.get(key) for key in ('sources', 'availability', 'lesson_sources_revision')}}
         _known(workspace, lecture, pack=header)
     return _Pack(path, {key: value for key, value in header.items() if key != 'of'})
@@ -459,7 +460,7 @@ def outdated(workspace, lectures, transcripts=None):
         pack, found = workspace.runs_dir / lecture / 'source_pack.json', None
         if pack.is_file():
             if changed.get(lecture):
-                found = notes_scope.rewrite(lecture, 'sources_changed', changed[lecture])
+                found = notes_scope.rewrite(workspace, lecture, 'sources_changed', changed[lecture])
             elif lecture not in have and (other := now_of(workspace, lecture, _prior(workspace, lecture))):
                 found = {'reason': f'Gli appunti nel Word sono scritti da un testo che ora è {named(other)}. Aggiungi la trascrizione giusta e chiedili di nuovo.'}
             elif _stat(pack)[0] > _written(workspace, lecture):  # Read again, and then not written.
@@ -484,6 +485,11 @@ def request(workspace, course, numbers, *, instructions=None, regenerate=False, 
     """
     from . import notes_scope
     lectures = [f'{course.upper()}-L{number:02d}' for number in numbers]
+    if not plan_only:
+        from .course_update import recover_interrupted
+        from .workflow import settle_database
+        settle_database(workspace.database_path)
+        recover_interrupted(workspace, course.upper())  # The records say what is in the Word: settle them first.
     scope, stops, changed, unsure = None, [], {}, {}
     if plan_only or not (resume or regenerate):
         stops, changed = prepare(workspace, lectures, contiguous=contiguous, inspect=True, resuming=bool(resume), unsure=unsure)

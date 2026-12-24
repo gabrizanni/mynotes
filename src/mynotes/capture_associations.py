@@ -155,8 +155,8 @@ def assign_recordings(ws, rows):
                 active_events.add(current.get('event',{}).get('id'))
             if state['running'] is False:
                 active_events.clear()
-            running_ids = {r['recording_id'] for r in conn.execute("SELECT recording_id,pid FROM jobs WHERE status='RUNNING'") if queue._alive(r['pid'])}
-            running_ids.update(r['recording_id'] for r in conn.execute("SELECT a.recording_id,j.pid FROM recording_aliases a JOIN jobs j ON j.id=a.job_id WHERE j.status='RUNNING'") if queue._alive(r['pid']))
+            running_ids = {r['recording_id'] for r in conn.execute("SELECT recording_id,pid FROM jobs WHERE status='RUNNING'") if queue._alive(r['pid'], ws)}
+            running_ids.update(r['recording_id'] for r in conn.execute("SELECT a.recording_id,j.pid FROM recording_aliases a JOIN jobs j ON j.id=a.job_id WHERE j.status='RUNNING'") if queue._alive(r['pid'], ws))
             for row in rows:
                 if not isinstance(row,dict) or set(row)-{'recordingID','eventID','courseCode','lessonNumber','rule','associationState','reason','alternatives'}:
                     raise capture.CaptureError('Invalid assignment fields')
@@ -170,7 +170,7 @@ def assign_recordings(ws, rows):
                     raise capture.CaptureError('Recording or event not found')
                 key = event.get('recordingID') or event['id']
                 asr_state = capture.read_json(queue.asr_directory(ws, {'id':key, 'storage_recording_id':event.get('recordingID'), 'lecture_id':None})/'status.json', {})
-                direct_running = asr_state.get('status') == 'RUNNING' and queue._alive(asr_state.get('pid'))
+                direct_running = asr_state.get('status') == 'RUNNING' and queue._alive(asr_state.get('pid'), ws)
                 if event.get('id') in active_events or key in running_ids or direct_running:
                     return {'status':'DEFERRED','message':'Termina e salva la registrazione o trascrizione attiva prima di associarla.'}
                 code = row.get('courseCode')

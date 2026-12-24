@@ -17,11 +17,12 @@ import subprocess
 import time
 
 from . import batch, notes_outcome, notes_scope
+from .note_files import missing_course_place
 from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .review_points import summary
 from .utils import file_sha256
-from .workflow import NewGenerationNeeded, WorkflowError, parse_lecture_id
+from .workflow import NewGenerationNeeded, WorkflowError, parse_lecture_id, settle_database
 
 
 @contextmanager
@@ -148,6 +149,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if isinstance(budgets, batch.BatchBudget):
         budgets = asdict(budgets)
     saved = batch.load_batch_manifest(workspace, resume) if resume else {}
+    settle_database(workspace.database_path)
     if saved and saved['course_code'] != code:
         raise WorkflowError('Resume batch belongs to a different course')
     numbers = sorted(set(lesson_numbers or [int(l.rsplit('-L', 1)[1]) for l in saved.get('lectures', [])]))
@@ -180,9 +182,14 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if (resume and saved.get('progressive_protocol') == 3 and notes_scope.other_request(saved, None, None, instructions, image_limit)
             and notes_outcome.answer_saved(workspace.runs_dir / '_batches' / resume, saved['style'])):
         return ask_first(resume)
+    if regenerate and (kept := notes_scope.kept_as_it_is(workspace, [f'{code}-L{n:02d}' for n in numbers])):
+        known = {'rewritten': kept}
     if not saved and not regenerate and selection is None:
         # Pay only for what is missing: see notes_scope. A reviewed slide selection names its lessons on purpose.
         lectures = [f'{code}-L{n:02d}' for n in numbers]
+        if not plan_only and scope is None:
+            from .course_update import recover_interrupted
+            recover_interrupted(workspace, code)  # The records say what is in the Word: settle them first.
         changed = scope['changed'] if scope else {}
         done, again = (scope['done'], scope['again']) if scope else notes_scope.scope(workspace, lectures, instructions)
         done, again = [l for l in done if l in lectures], [row for row in again if row['lecture_id'] in lectures]
@@ -268,7 +275,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 raise
             return {**identity, **known, 'status': 'ALREADY_RUNNING', 'provider_invoked': False, 'published_to_word': False,
                     'stop': notes_outcome.stop(workspace, root.name, 'already_running', lectures=plan['lectures'])}
-        previous = batch._read(state_path) if state_path.exists() else {}
+        previous = notes_scope.job_state(state_path)
         if reference_review is not None and previous.get('generation_complete'):
             raise WorkflowError('Reference rectification is only for stopped jobs before delivery')
         state = {**previous, 'batch_id': resume or plan['batch_id'], 'lectures': plan['lectures'],
@@ -330,7 +337,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     for lecture in written():_load_candidate(workspace,lecture)
                     if review_defects is not None:review_defects=None
             from .publication import word_renderer_hash
-            from .course_update import CourseWordMissing, recover_interrupted, update_course
+            from .course_update import CourseWordMissing, CourseWordNotWritable, recover_interrupted, update_course
             recover_interrupted(workspace, code)
             if not written():
                 emit('COMPLETED')  # Nothing of this job is still wanted: every lesson has later notes.
@@ -410,17 +417,27 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                     **({'before_publish':before_publish} if before_publish else {})), emit)
             except CourseWordMissing as error:
                 # Never replaced by an empty one. The lesson has its own Word; resuming adds it once the file is back.
-                result = {'status': 'COURSE_WORD_MISSING', 'lectures': written(), 'reason': str(error), 'published_to_word': False,
-                          'review_points': [{'code': 'course_word_missing', 'reason': 'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '
-                                             'rimetti il file dov’era e premi Riprendi per aggiungerli.'}]}
+                result = {'status': 'COURSE_WORD_MISSING', 'lectures': written(), 'reason': str(error), 'published_to_word': False, 'code': error.code,
+                          'review_points': [{'code': 'course_word_missing', 'reason': 'Il Word del corso non si apre. Gli appunti sono nel Word della lezione: '
+                                             'aggiusta il file e premi Riprendi, oppure spostalo e ripristina il Word del corso.'
+                                             if error.code == 'course_word_unreadable' else f'{absent} Gli appunti sono nel Word della lezione: quando torna, premi Riprendi.'
+                                             if (absent := missing_course_place(workspace, code)) else
+                                             'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '
+                                             'rimetti il file dov’era e premi Riprendi, oppure ripristina il Word del corso.'}]}
+            except OSError as error:
+                if error.errno not in notes_outcome.DENIED:
+                    raise
+                raise CourseWordNotWritable(str(error)) from error
             state['publication'] = result
             from .batch_documents import edited_elsewhere
             # The document exists: only what concerns its content is still worth reading.
             state['warnings'] = summary([row for row in state['warnings'] if not row.get('word')
                     and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept', 'course_word_missing'}]
                 + state['delivery'].get('review_points', []) + result.get('review_points', [])
-                + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason': 'Nel Word del corso questa lezione contiene modifiche tue '
-                    'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}]
+                + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason':
+                    ('Questa lezione era già nel Word del corso e MyNotes non può distinguere il suo testo dal tuo: l’ha lasciata com’era.'
+                     if why[0].get('code') == 'not_ours' else 'Nel Word del corso questa lezione contiene modifiche tue e non è stata toccata.')
+                    + ' La versione nuova è nel Word della singola lezione.'} for lecture, why in (result.get('conflicts') or {}).items()]
                 + edited_elsewhere(workspace, written(), state['delivery']['files']))
             if state.get('problem'):
                 state.setdefault('resolved_problems', []).append({
@@ -434,7 +451,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 # Review preference and personal conflicts are genuine external
                 # choices, never silently override them to display completion.
                 if result['status'] == 'COURSE_WORD_MISSING':
-                    state['stop'] = notes_outcome.stop(workspace, root.name, 'course_word_missing')
+                    state['stop'] = notes_outcome.stop(workspace, root.name, result['code'])
                 emit(result['status'], {'published_to_word': result.get('published_to_word', False)})
             return deepcopy(state)
         except Exception as error:  # A saved job never stays on GENERATING because of an error nobody foresaw.
@@ -453,9 +470,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 current = batch.load_batch_manifest(workspace, state['batch_id'])
                 status = current.get('status', 'STOPPED')
                 state['problem']['batch_problem'] = current.get('problem')
-                state['stop'] = notes_outcome.stop(workspace, root.name, reason, said=str(error) if reason == 'text_elsewhere' else None)
             except (WorkflowError, OSError):
                 status = 'STOPPED'
+            state['stop'] = notes_outcome.stop(workspace, root.name, reason, lectures=state['lectures'],
+                                               said=str(error) if reason == 'text_elsewhere' else None)
             emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
             return deepcopy(state)
         except KeyboardInterrupt as error:

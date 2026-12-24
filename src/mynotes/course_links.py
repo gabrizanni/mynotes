@@ -107,7 +107,7 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
                        notes_file: Path | None = None, handout_file: Path | None = None,
                        publication_mode: str | None = None) -> dict[str, Any]:
     """Pin one notebook and handout; inspect existing source files by metadata only."""
-    from .note_files import create_notebook, file_path, files_guidance, handout_path, NOTE_FORMATS
+    from .note_files import create_notebook, file_path, files_guidance, NOTE_FORMATS
     code = code.upper()
     if not workspace.is_initialized():
         raise ConfigurationError('Create the first course before linking its folder.')
@@ -125,8 +125,28 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
             selected['transcripts'] = inventory['role_candidates']['transcripts'][0]
         ambiguity = {}
         pinned = course['files']['personal_notes']
+        from . import course_word_moved
+        root = Path(inventory['resolved_folder'])
+        words = [Path(value) for value in inspect_course_folder(path, max_files_per_role=1000)['files']['personal_notes'] if value.casefold().endswith('.docx')]
+        if other := course_word_moved.owner(workspace, settings['courses'], code, root, words):
+            raise ConfigurationError(f"Questa è la cartella del corso «{other['name']}» ({other['code']}). Scegli quella di «{course['name']}»: non ho cambiato nulla.")
+        final, several, course_word = course_word_moved.look(workspace, course, root, words, file_path(handout_file, handout=True) if handout_file is not None else None)
+        if several:
+            ambiguity['handout_file'] = [str(item) for item in several]
+
+        def written_by_mynotes(item):
+            """The course Word, its copies, the Words of single lessons and all that is in their folder: never the student's notebook."""
+            name = item.stem.casefold().replace('-', '_').replace(' ', '_')
+            return (item.resolve() == final or item in several or item.name == final.name or f'{code.casefold()}_l' in name
+                    or any(tag in name for tag in ('course_notes', 'generated_notes'))
+                    or item.parent == final.parent != root and _role(item.parent.name) != 'personal_notes')
+        by_folder = {}
+        for item in map(Path, inventory['files']['personal_notes']):
+            by_folder.setdefault(str(item.parent), []).append(written_by_mynotes(item))
         for role, explicit in [('personal_notes', notes), ('recordings', recordings)]:
             candidates = inventory['role_candidates'][role]
+            if role == 'personal_notes':
+                candidates = [folder for folder in candidates if not all(by_folder.get(folder, [False]))]
             if explicit is not None:
                 selected[role] = str(resolve_course_directory(explicit))
             elif role == 'personal_notes' and (notes_file is not None or pinned):
@@ -135,19 +155,21 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
                 selected[role] = candidates[0]
             elif len(candidates) > 1:
                 ambiguity[role] = candidates
-        final = file_path(handout_file, handout=True) if handout_file is not None else handout_path(course, workspace).resolve()
         incomplete = inventory['inventory_truncated'] or 'personal_notes' in inventory['file_list_truncated']
         if notes_file is not None or pinned:
             notebook = file_path(notes_file or pinned)
+            if notes_file is None and not notebook.is_file():  # The folder was moved with the notebook in it.
+                moved = [Path(value) for value in inventory['files']['personal_notes'] if Path(value).name == notebook.name and Path(value) != final]
+                if len(moved) == 1:
+                    notebook = moved[0]
+                    selected['personal_notes'] = str(notebook.parent)
             if pinned and notes_file is None and not notebook.is_file():
                 ambiguity['notes_file'] = [str(notebook)]
         else:
             note_inventory = inspect_course_folder(Path(selected['personal_notes'])) if notes is not None else inventory
             incomplete = incomplete or note_inventory['inventory_truncated'] or 'personal_notes' in note_inventory['file_list_truncated']
             choices = [Path(value) for value in note_inventory['files']['personal_notes']
-                       if Path(value).suffix.casefold() in NOTE_FORMATS and Path(value).resolve() != final
-                       and not any(tag in Path(value).stem.casefold().replace('-', '_').replace(' ', '_')
-                                   for tag in ('course_notes', 'generated_notes'))]
+                       if Path(value).suffix.casefold() in NOTE_FORMATS and not written_by_mynotes(Path(value))]
             if len(choices) > 1:
                 ambiguity['notes_file'] = [str(item) for item in choices]
             notebook = choices[0] if len(choices) == 1 else Path(selected.get('personal_notes', inventory['resolved_folder'])) / 'Appunti personali.docx'
@@ -161,11 +183,11 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
     planned_files = {'personal_notes': str(notebook), 'handout': str(final)}
     if ambiguity or incomplete or inventory['warnings']:
         return {'status': 'NEEDS_SELECTION', 'course': code, 'saved': False, 'proposed_connections': selected,
-                'proposed_files': planned_files, 'ambiguities': ambiguity, 'inventory': inventory,
-                'action': 'Select --notes-file or the accessible notes/recordings folder. A missing saved notebook is never recreated automatically.'}
+                'proposed_files': planned_files, 'course_word': course_word, 'ambiguities': ambiguity, 'inventory': inventory,
+                'action': 'Select --notes-file, --handout-file or the accessible notes/recordings folder. A missing saved notebook is never recreated automatically.'}
     if dry_run:
         return {'status': 'READY', 'course': code, 'saved': False, 'connections': selected,
-                'note_files': planned_files, 'inventory': inventory}
+                'note_files': planned_files, 'course_word': course_word, 'inventory': inventory}
 
     explanation = []
     created = []
@@ -191,7 +213,11 @@ def link_course_folder(workspace: Workspace, code: str, path: Path, *, dry_run: 
         return settings
     saved = store.update(edit)
     course = next(item for item in saved['courses'] if item['code'] == code)
+    try:
+        course_word_moved.follow(workspace, code, final)
+    except (OSError, ValueError, RuntimeError):
+        pass  # Something is being written: the next request settles the records.
     return {'status': 'LINKED', 'course': code, 'saved': True, 'connections': selected,
-            'course_folders': course['folders'], 'note_files': course['files'], 'notebook_created': created[0],
+            'course_folders': course['folders'], 'note_files': course['files'], 'course_word': course_word, 'notebook_created': created[0],
             'publication_mode': course['publication']['mode'], 'guidance': explanation[0] if explanation else None,
             'inventory': inventory, 'action': 'Reuse these saved files. Review lesson-to-slide matching before preparing sources.'}

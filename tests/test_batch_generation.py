@@ -385,7 +385,7 @@ def test_overlapping_concurrent_generation_is_rejected_without_second_call(tmp_p
     workspace, _, selection = workspace_and_deck(tmp_path)
     adapter = Adapter()
     with _generation_lock(workspace, "OPS-L01"):
-        with pytest.raises(WorkflowError, match="already running"):
+        with pytest.raises(WorkflowError, match="già un lavoro in corso"):
             generate_batch(workspace, "OPS", [1, 2], selection=selection, provider_adapter=adapter)
     assert adapter.calls == []
 
