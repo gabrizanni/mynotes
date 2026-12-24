@@ -345,22 +345,6 @@
   color: var(--color-text-primary);
 }
 
-.stateTimer {
-  display: grid;
-  justify-items: end;
-}
-
-.timerValue {
-  font: var(--text-title);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-}
-
-.timerLabel {
-  font: var(--text-caption);
-  color: var(--color-text-muted);
-}
-
 .chooseCard {
   display: grid;
   gap: var(--space-4);
