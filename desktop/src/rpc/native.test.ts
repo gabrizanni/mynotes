@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import rustTable from "../../src-tauri/src/backend/methods.rs?raw";
+import { methods } from "./schema";
+
 const invoke = vi.fn<(command: string, args?: unknown) => Promise<unknown>>();
 const convertFileSrc = vi.fn((path: string) => `asset://localhost/${encodeURIComponent(path)}`);
 
@@ -38,4 +41,12 @@ describe("native commands", () => {
     await native.openSystemSettings("microphone");
     expect(invoke).toHaveBeenLastCalledWith("open_system_settings", { pane: "microphone" });
   });
+});
+
+it("calls only methods the shell lets through: a missing one is refused in the real window, and nowhere else", () => {
+  const allowed = new Set([...rustTable.matchAll(/^ {4}\("([a-z]+\.[a-zA-Z]+)", Lane::/gm)].map(([, name]) => name));
+  // Answered by the shell itself (installer.rs).
+  const own = ["setup.status", "setup.run"];
+  expect(allowed.size).toBeGreaterThan(50);
+  expect(Object.keys(methods).filter((name) => !allowed.has(name) && !own.includes(name))).toEqual([]);
 });
