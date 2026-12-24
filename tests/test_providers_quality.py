@@ -315,11 +315,11 @@ def test_editorial_prompt_is_self_contained_and_reflects_course_style() -> None:
         style={"writing_style": "detailed", "list_density": "prose_first", "image_policy": "none", "question_count": 2, "recap": False},
     )
     prompt = _prompt(request)
-    assert "configured notes language (it)" in prompt
+    assert "Write the lesson in Italian" in prompt
     assert "detailed, connected explanations" in prompt
     assert "Prefer connected paragraphs" in prompt
     assert "Do not include images" in prompt
-    assert "between one and 2 qa blocks" in prompt
+    assert "write 2 qa blocks, or fewer" in prompt
     assert "Word adds the numbering" in prompt
     assert "Do not add a recap block" in prompt
     assert "review_questions" in notes_schema()["required"]
@@ -327,16 +327,16 @@ def test_editorial_prompt_is_self_contained_and_reflects_course_style() -> None:
     assert "source-supported technical terms" in prompt
     assert "ordinary black emphasis" in prompt and "fixed density" in prompt
     assert "bold orange throughout the narrative" in prompt
-    assert "do not turn an ordinary set of concepts or bullet points into a table" in prompt
+    assert "Do not turn an ordinary set of concepts or bullet points into a table" in prompt
     assert {"overview", "qa"} <= set(notes_schema()["properties"]["blocks"]["items"]["properties"]["kind"]["enum"])
     same_language = _prompt(ProviderRequest(
         "OPS7-L01", {"name": "Operations", "languages": {"notes": "en"}}, {},
         RequestedModel("agy", "gemini-test", "high", "standard"),
         style={"recap": True, "recap_language": "same_as_notes", "question_language": "it", "freeform_preferences": "Use simple terms."},
     ))
-    assert "one concise recap block written entirely in en" in same_language
-    assert "retain their original wording and language" in same_language
-    assert "additional question and answer in it" in same_language
+    assert "one concise recap block written entirely in English" in same_language
+    assert "keep their original wording and language" in same_language
+    assert "if the sources do not support so many, in Italian:" in same_language
     assert "Do not add a 'Question 1' prefix" in same_language
     assert "Use simple terms." in same_language
 

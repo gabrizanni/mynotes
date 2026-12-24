@@ -423,6 +423,7 @@ export const lesson = {
       file_missing: "A file or folder the course remembers can't be found: it may be on a disk that isn't connected. The notes do without it.",
       file_unreadable: "A file of the lesson can't be read: it may be damaged, empty or protected by a password. The notes do without it.",
       slide_not_seen: "Some slides are only pictures and MyNotes couldn't see them: what they show is missing from the notes. Save them as PDF, then ask for the notes again.",
+      other_language: "The lesson was transcribed in another language than the one spoken: some passages may be missing or wrong. Correct the language of the lectures in the course, then transcribe the audio again.",
       edited_word_kept: "You had edited this lesson's own Word: your version stayed where it was, and the new one is another file.",
       slides_not_explained: "Some slides have no explanation linked to them in the notes.",
       slides_not_mentioned: "The model said nothing about some slides. If they were explained in class, they are missing from the notes.",
