@@ -97,6 +97,7 @@
 - **Cancelled or not recorded:** the page says that MyNotes does not transcribe the lesson meanwhile, and one button takes the mark back ("It took place", "It was recorded"). A lesson without audio gets either mark from the ⋯ menu, with Undo in the notice. "Missed" is only for a past lesson with neither audio nor text.
 - **Lesson transcripts (⋯ menu):** which text the notes are written from, "Use this one", "Move…" to another lesson, and "Join them into one text" in the order they were said. The parts are kept.
 - **Lesson audio (⋯ menu):** leave a recording out or use it again, move it to another lesson or back to the files to sort (the page shows first what goes with it: `move-audio` with a preview), or add one MyNotes already has. No file is moved or deleted. Two recordings that are parts of one lesson: "They are parts: transcribe all".
+- **A recording that failed:** the page (over the ways to add an audio), the calendar popover and Today say why, in the engine's words (`failure` of the session); a cause the engine does not know is said to be unknown. "Recover saved audio" is offered only when something was saved, and says how it ended, not only that it began.
 - **Files to confirm:** after a new number over existing files the engine writes no notes (`revision_required`). The page says which number it had and asks for the right transcript, or recording when there is no transcript (`review-sources`); Generate comes back after that. A lesson whose number another one had, still to confirm, links to that one.
 
 **Calendar**

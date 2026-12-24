@@ -12,7 +12,7 @@ import { troubleWords } from "../audioTrouble";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
 import { courseRecord, lessonAttachments, notesSummary } from "../courses/model";
-import { AbsentAudio, LostAudio } from "./AbsentAudio";
+import { AbsentAudio, FailedRecording, LostAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { gatheredFiles } from "./generate/model";
@@ -407,7 +407,12 @@ function MainState({ lesson, now, transcriptRef, transcript, position, onSeek, s
       return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
     case "noAudio":
       if (lesson.setAside === "cancelled") return null;
-      return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />;
+      return (
+        <>
+          {lesson.failed && <FailedRecording key={lesson.failed.id} attempt={lesson.failed} />}
+          <LinkRecording lesson={lesson} title={s.noAudioTitle} body={s.noAudioBody} />
+        </>
+      );
     case "transcribing": {
       const queued = lesson.transcription && (lesson.transcription.status === "QUEUED" || lesson.transcription.status === "WAITING") && !lesson.transcriptionJob;
       const key = lesson.transcription?.id ?? lesson.transcriptionJob?.jobId ?? lesson.id;

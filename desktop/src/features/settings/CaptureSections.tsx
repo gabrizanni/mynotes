@@ -6,6 +6,7 @@ import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, T
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useRecoverAudio } from "../useRecoverAudio";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
@@ -208,6 +209,7 @@ function MicrophoneTest() {
 
 export function RecordingSection() {
   const { t } = useI18n();
+  const { recovering, recover } = useRecoverAudio();
   const r = t.settings.recording;
   const actions = useActions();
   const dashboard = useAppState((state) => state.capture.dashboard);
@@ -271,7 +273,7 @@ export function RecordingSection() {
               <p className={styles.rowTitle}>{r.recover}</p>
               <p className={styles.muted}>{r.recoverBody}</p>
             </div>
-            <Button variant="ghost" icon={LifeBuoy} loading={busy === "recover"} onClick={() => void run("recover", () => actions.capture.recoverAudio(), r.recoverStarted)}>
+            <Button variant="ghost" icon={LifeBuoy} loading={recovering} onClick={() => void recover()}>
               {r.recover}
             </Button>
           </div>

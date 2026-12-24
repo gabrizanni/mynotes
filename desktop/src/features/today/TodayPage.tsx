@@ -7,15 +7,16 @@ import { useI18n } from "../../i18n";
 import type { Job } from "../../rpc";
 import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { useRecoverAudio } from "../useRecoverAudio";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
 import { openSystemSettings } from "../onboarding/platform";
 import { FinishSetup } from "./FinishSetup";
-import { deriveToday, type FixProblem, type HeroAction } from "./model";
+import { deriveToday, type HeroAction } from "./model";
 import { NeedsYou } from "./NeedsYou";
-import { TodayHero } from "./TodayHero";
+import { nothingSaved, TodayHero } from "./TodayHero";
 import { TodayNotesList } from "./TodayNotesList";
 import { TodayTimeline } from "./TodayTimeline";
 import styles from "./Today.module.css";
@@ -49,23 +50,24 @@ export function TodayPage() {
     [input.dashboard, input.queue, input.library, input.config, jobs, now],
   );
 
-  const [fixing, setFixing] = useState(false);
+  const { recovering, recover } = useRecoverAudio();
+  const [restarting, setRestarting] = useState(false);
   /** Does what the button says, here: nobody is sent to look for it in the settings. */
   const fix = useCallback(
-    async (problem: FixProblem) => {
-      if (problem === "microphone") {
+    async (action: Extract<HeroAction, { kind: "fix" }>) => {
+      if (action.problem === "microphone") {
         if (!(await openSystemSettings("microphone"))) actions.ui.toast({ message: t.onboarding.microphone.settingsOutsideApp, tone: "neutral" });
         return;
       }
-      const restart = problem === "recorderStopped";
-      setFixing(true);
-      const result = restart ? await actions.capture.setEnabled(true) : await actions.capture.recoverAudio();
+      if (nothingSaved(action)) return actions.ui.navigate({ name: "settings", section: "recording" });
+      if (action.problem === "recordingFailed") return recover();
+      setRestarting(true);
+      const result = await actions.capture.setEnabled(true);
       await actions.capture.refresh();
-      setFixing(false);
-      if (result.ok) actions.ui.toast({ message: restart ? t.today.action.restarted : t.settings.recording.recoverStarted, tone: "neutral" });
-      else actions.ui.toast({ message: why(result, restart ? t.today.action.restartFailed : t.today.action.recoverFailed), tone: "danger" });
+      setRestarting(false);
+      actions.ui.toast(result.ok ? { message: t.today.action.restarted, tone: "neutral" } : { message: why(result, t.today.action.restartFailed), tone: "danger" });
     },
-    [actions, t, why],
+    [actions, t, why, recover],
   );
 
   const onAction = useCallback(
@@ -75,7 +77,7 @@ export function TodayPage() {
           void stopRecording();
           return;
         case "fix":
-          void fix(action.problem);
+          void fix(action);
           return;
         case "review":
         case "generate":
@@ -119,7 +121,7 @@ export function TodayPage() {
     <>
       {header}
       <div className={styles.page}>
-        <TodayHero hero={model.hero} now={now} busy={fixing || input.pending !== null} onAction={onAction} />
+        <TodayHero hero={model.hero} now={now} busy={restarting || recovering || input.pending !== null} onAction={onAction} />
         <div className={cx(styles.grid, !hasAside && styles.single)}>
           <div className={styles.column}>
             <TodayNotesList items={model.notes} now={now} />

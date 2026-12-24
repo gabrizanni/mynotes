@@ -13,9 +13,9 @@
  * Every function takes the IANA zone explicitly; the page passes the computer's own zone.
  */
 import type { ChipKind } from "../../components/StatusChip";
-import type { CaptureDashboard, Library } from "../../rpc";
+import type { CaptureDashboard, CaptureSession, Library } from "../../rpc";
 import { lectureIdOf, isTranscribed, lessonOfEvent, needsAudio, pastRecording, recordingsOf } from "../../rpc/lessons";
-import { liveRecording, liveStatus } from "../../rpc/recorder";
+import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -376,6 +376,8 @@ export interface CalendarLesson extends Timed {
   /** 1–6, stable per course; unassigned lessons use the stone tint. */
   tint: number;
   recording: CalendarChip;
+  /** The attempt at recording it that failed, while it has no audio. */
+  failed: CaptureSession | null;
   transcription: CalendarChip | null;
 }
 
@@ -461,6 +463,7 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
       sourceLabel: sources.get(event.sourceID) ?? null,
       tint: tintFor(event.courseCode, courseOrder),
       recording,
+      failed: recording.status === "FAILED" || recording.status === "INTERRUPTED" ? failedAttempt([event.id], dashboard) : null,
       transcription: transcribed ? { kind: "transcription", status: transcribed } : null,
     };
   });

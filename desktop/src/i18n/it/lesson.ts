@@ -109,6 +109,7 @@ export const lesson: Messages["lesson"] = {
     openOther: "Apri quella lezione",
   },
   absentAudio: {
+    recovering: "Recupero dell'audio in corso. Puoi continuare a lavorare: può richiedere qualche minuto.",
     cloudTitle: "L'audio è nel cloud",
     cloudBody: (name: string) => `${name} non è ancora su questo computer. Scaricalo per ascoltarlo o trascriverlo.`,
     download: "Scarica",

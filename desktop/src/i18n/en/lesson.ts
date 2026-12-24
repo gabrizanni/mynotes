@@ -107,6 +107,7 @@ export const lesson = {
     openOther: "Open that lesson",
   },
   absentAudio: {
+    recovering: "Recovering the audio. You can keep working; it can take a few minutes.",
     cloudTitle: "The audio is in the cloud",
     cloudBody: (name: string) => `${name} isn't on this computer yet. Download it to listen to it or transcribe it.`,
     download: "Download",
