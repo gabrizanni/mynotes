@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 from . import file_lock
 from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
                       runtime_home, timestamp)
+from .execution import may_sleep, stay_awake
 from .platform_paths import linux_config_home
 from .refusals import said
 from .utils import atomic_json_write
@@ -533,6 +534,7 @@ class Worker:
         self.recorder: MicrophoneRecording | None = None
         self.update_lease = None
         self.calendar_sync: BackgroundCommand | None = None
+        self.awake: subprocess.Popen | None = None  # A laptop left alone in class would fall asleep, and lose the lesson.
         self.next_sync = datetime.min.replace(tzinfo=UTC)
         self.next_status = datetime.min.replace(tzinfo=UTC)
         self.title = "Capture"
@@ -612,12 +614,22 @@ class Worker:
                 self.start_scheduled(now)
             self.recover_automatically(now)
             self.sync_calendar(now)
+        self._keep_awake()
         if now >= self.next_status:
             self.persist_runtime(now)
         return True
 
+    def _keep_awake(self) -> None:
+        """While it records, and only then."""
+        if self.current is not None and self.awake is None:
+            self.awake = stay_awake("Registrazione in corso")
+        elif self.current is None and self.awake is not None:
+            may_sleep(self.awake)
+            self.awake = None
+
     def shutdown(self) -> None:
         self.stop(self.clock(), "Capture shut down", interrupt=True)
+        self._keep_awake()
         for _session, job, _done in list(self.exports.values()):
             job.wait()
         self.finish_exports()

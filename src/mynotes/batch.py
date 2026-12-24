@@ -1548,9 +1548,11 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                 if completed_path.exists():
                     notes = [(workspace.runs_dir / saved["lecture_id"] / "lecture_notes.candidate.json", saved["sha256"])
                              for saved in completed["candidates"] if saved["lecture_id"] not in (leave_out or {})]
-                    if any(path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
+                    # The notes of another job, there since this one was not better, are not these ones edited.
+                    notes = [(path, digest) if attempt_record(path).get("batch_id") in (None, root.name) else (None, None) for path, digest in notes]
+                    if any(path and path.is_file() and _candidate_digest(path) != digest for path, digest in notes):
                         raise WorkflowError("Saved batch candidate was edited or removed; inspect it before retrying. No automatic paid regeneration.")
-                    if all(path.is_file() and receipt_intact(path) for path, _ in notes):
+                    if all(path and path.is_file() and receipt_intact(path) for path, _ in notes):
                         repair_lineage = completed.get("repair_lineage")
                     else:  # A lost file is made again from the saved answer.
                         set_aside(completed_path)
