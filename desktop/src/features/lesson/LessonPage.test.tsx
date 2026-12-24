@@ -94,6 +94,20 @@ describe("lesson identity", () => {
   });
 });
 
+it("starts one transcription, however many times the button is pressed", async () => {
+  const { answered, answer } = pending();
+  const { user, sent } = await openEdited("STAT-L07", ({ lesson, recording }) => {
+    Object.assign(lesson("STAT", 7), { transcript_ids: [] });
+    Object.assign(recording("rstat07aa71c2"), { transcription_status: "NOT_STARTED", can_transcribe: true });
+  }, { answers: { "transcription.run": () => answered } });
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Transcribe now" });
+  await user.dblClick(button);
+  expect(sent("transcription.run")).toHaveLength(1);
+  expect(button.disabled).toBe(true);
+  answer();
+  await waitFor(() => expect(button.isConnected && button.disabled).toBe(false));
+});
+
 describe("a lesson whose number changed", () => {
   const generate = () => screen.queryByRole("button", { name: "Generate notes" });
 

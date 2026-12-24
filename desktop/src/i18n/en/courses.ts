@@ -46,6 +46,7 @@ export const courses = {
     transcript: "Transcript",
     notes: "Notes",
     selectAll: "Select all lessons",
+    selectNamed: (title: string) => `Select ${title}`,
     selectRow: (n: number) => `Select lesson ${n}`,
     selected: (n: number) => plural("en", n, { one: "1 lesson selected", other: `${n} lessons selected` }),
     generateFor: (n: number) => plural("en", n, { one: "Generate notes for 1 lesson", other: `Generate notes for ${n} lessons` }),

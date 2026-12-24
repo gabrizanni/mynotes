@@ -154,11 +154,11 @@ def rename(ws, identifier, name):
     value = name.strip()
     if value.casefold().endswith('.txt'):
         value = value[:-4]
-    if not value or value in {'.', '..'} or len(value) > 180 or any(ord(c) < 32 or c in '/:' for c in value) or value.startswith('.'):
+    if not value or value in {'.', '..'} or len(value) > 180 or any(ord(c) < 32 or c in '/\\:' for c in value) or value.startswith('.'):
         raise ValueError('Scegli un nome di file valido, senza barre o caratteri di controllo')
     items = {x['id']: x for x in scan(ws, persist=True)}
     if identifier not in items:
-        raise ValueError('Trascrizione non trovata nella cartella')
+        raise ValueError('Non trovo più questa trascrizione nella raccolta: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     item = items[identifier]
     source = Path(item['path'])
     target = _move(source, source.with_name(value + '.txt'))

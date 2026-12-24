@@ -274,7 +274,7 @@ def test_installer_lease_defers_update_without_running_child(tmp_path):
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX)
         result = subprocess.run([sys.executable, str(helper), sys.executable, "-c", "raise SystemExit(42)"],
                                 env=dict(os.environ, MYNOTES_CAPTURE_HOME=str(home)), capture_output=True, text=True)
-    assert result.returncode == 2
+    assert result.returncode == 75  # Its own number: the installer says that a recording is going on.
     assert "recording or exporting" in result.stderr
 
 

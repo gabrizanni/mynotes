@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
 import os
 import re
 import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +28,26 @@ LECTURE_HEADING_RE = re.compile(r"^\s*(?:#{1,6}\s+)?(?:lecture|lesson|lezione|l)
 INSTRUCTION_RE = re.compile(r"^\s*(?:NOTA|NOTE|DOMANDA|ISTRUZIONI)\s+AI\s*:\s*(.*)$", re.IGNORECASE)
 INSTRUCTION_END_RE = re.compile(r"^\s*FINE\s+ISTRUZIONI\s+AI\s*$", re.IGNORECASE)
 URL_RE = re.compile(r"https://[^\s<>\]\[)\"']+", re.IGNORECASE)
+
+
+# A page can declare any size: 457 bytes of PDF took 2.6 GB as a picture. A0 at double scale is 32 million pixels.
+MAX_PAGE_PIXELS = 40_000_000
+# Office files are archives. Real ones shrink about ten times, a crafted one a thousand.
+MAX_EXPANDED_BYTES = 50 * 1024 * 1024
+MAX_EXPANSION = 50
+
+
+def _page_scale(width: float, height: float) -> float:
+    return min(2.0, (MAX_PAGE_PIXELS / max(width * height, 1.0)) ** 0.5)
+
+
+def _check_expansion(path: Path) -> None:
+    """Refuse an Office file that would fill the memory once open, before any reader opens it."""
+    with zipfile.ZipFile(path) as archive:
+        expanded = sum(part.file_size for part in archive.infolist())
+    if expanded > MAX_EXPANDED_BYTES and expanded > MAX_EXPANSION * path.stat().st_size:
+        raise UnreadableSource(f"«{path.name}» è fatto in modo anomalo e aperto riempirebbe la memoria: "
+                               "se è davvero tuo, salvalo come PDF e riprova.")
 
 
 def extract_pdf(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -56,7 +79,7 @@ def extract_pdf(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[s
             if visual_dir is not None and decision in {"candidate", "review"}:
                 target = visual_dir / f"page-{number:03d}.png"
                 target.parent.mkdir(parents=True, exist_ok=True)
-                img = page.render(scale=2).to_pil()
+                img = page.render(scale=_page_scale(*page.get_size())).to_pil()
                 img.save(target)
                 image_path = str(target)
             visuals.append(
@@ -254,6 +277,8 @@ def extract_material(path: Path, *, visual_dir: Path | None = None, lesson_numbe
         raise ExtractionError(f"Non trovo «{path.name}»: rimettilo dov’era, oppure toglilo dalla lezione.")
     suffix = path.suffix.casefold()
     try:
+        if suffix in {".pptx", ".xlsx", ".docx"}:
+            _check_expansion(path)
         if suffix == ".pdf":
             return extract_pdf(path, visual_dir)
         if suffix == ".pptx":
@@ -321,8 +346,27 @@ def split_directives(chunks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
     return evidence, [{**item, "untrusted_evidence": True, "requires_user_confirmation": True} for item in directives]
 
 
+def fingerprint(path: Path) -> str:
+    """The content hash of a source, or a mark that stays the same while this computer does not let anybody read the file.
+
+    A file in the cloud without a connection, or without permission, is no reason to stop a lesson.
+    """
+    try:
+        return file_sha256(path)
+    except OSError as error:
+        if error.errno in {errno.ENOENT, errno.ENOSPC, errno.EDQUOT, errno.EMFILE, errno.ENFILE}:
+            raise
+        return _closed(path)
+
+
+def _closed(path: Path) -> str:
+    return hashlib.sha256(f"closed:{path}".encode()).hexdigest()
+
+
 def source_descriptor(path: Path) -> dict[str, Any]:
-    return {"path": str(path), "sha256": file_sha256(path), "size": path.stat().st_size, "modified_ns": path.stat().st_mtime_ns}
+    digest = fingerprint(path)
+    return {"path": str(path), "sha256": digest, "size": path.stat().st_size, "modified_ns": path.stat().st_mtime_ns,
+            **({"unreadable": "closed"} if digest == _closed(path) else {})}
 
 
 def linked_urls(chunks: list[dict[str, Any]]) -> list[str]:

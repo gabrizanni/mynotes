@@ -1,13 +1,29 @@
-# Privacy and release boundary
+# Privacy
 
-Recording and transcription run locally. The generation stage invokes the selected Codex, Agy or Claude Code CLI: transcript text, selected course materials and relevant visual evidence may be sent to that provider. An interactive agent can read files and run commands under its own permission settings. Its account policies, retention rules and possible usage charges apply; do not treat MyNotes as an entirely offline AI service.
+**On your computer, always:** audio, transcription, your notebook, the Word files, courses, calendar
+links and settings. MyNotes has no account, no server and no statistics.
 
-MyNotes does not create provider accounts or collect passwords, API keys or authentication tokens in course configuration. Providers manage their own authentication and may store credentials through their own tools.
+**Sent to the assistant you chose, only when you ask for notes or write in its chat:** the transcript,
+the selected slides and pages of your notebook about that lesson, the relevant images, the notes of
+the earlier lessons of the course and what you told MyNotes about your studies and preferences. Your
+account, its terms, its retention rules and its possible costs apply. MyNotes is therefore not an
+offline AI.
 
-The public release contains application code, generic documentation, synthetic examples, locked dependencies, a content-free Word design template, generic integration templates, native setup/Capture apps and the packaged runtime tools. It excludes private workspaces, configurations, provider credentials, logs, audio, transcripts, course materials and generated handouts. The builder uses an explicit public-file allowlist and hashed release manifests.
+**The assistant in the chat can do more than write.** Claude Code can only read files and run
+`mynotes` commands. Codex and Antigravity can also run other commands: the app warns you. The exact
+limits are in [SERVE.md](SERVE.md#what-the-agent-can-do).
 
-Private configuration, SQLite state, candidates and temporary files remain under macOS Application Support. Recordings, materials and handouts default to `~/Documents/MyNotes` or locations the user chooses. The installer does not upload course files or migrate an existing personal workspace. Component downloads contact the published Python/package, speech-model and LibreOffice sources; no course material is needed for those downloads.
+**Other connections:** the components downloaded by setup (Python and its packages, the speech model,
+LibreOffice) and the calendars you connect. A calendar link can contain a private key: do not publish
+it. **Copy report** in the settings leaves out personal folders and calendar links.
 
-Capture stores calendar links, timetable revisions, command responses and session manifests locally. A subscription URL may contain an access token; never commit it to the public repository or paste it into public logs. Calendar refresh contacts the configured HTTPS feed. Microphone segments remain local; final audio goes to the selected inbox. Private session/catalogue metadata marks partial coverage; historical sidecars remain readable. Original audio lives in the chosen user folder and moves unchanged into processate after a validated transcript. A readable TXT copy is exported by course, while working audio, structured results and logs stay private. Staged attempts are retained until the user removes them.
+**Passwords.** You sign in with the assistant's own program. MyNotes never sees the password and
+stores no keys.
 
-Legacy migration is separate and begins with an inventory-only dry run. An explicit apply copies into a new private workspace; it does not delete or modify the old project. Setup and updates do not authorize that migration.
+**Where things are.** Recordings, materials and Word files are in `~/Documents/MyNotes` or in the
+folders you chose; connecting a folder moves nothing. Settings, transcripts being worked on, saved
+answers and logs are in `~/Library/Application Support/MyNotes` (on Linux `~/.local/share/mynotes`).
+Recordings are kept until you delete them.
+
+**This repository** contains only code, generic documents and made-up examples. A script checks every
+public file before a release.

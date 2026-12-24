@@ -174,6 +174,7 @@ export const lesson = {
     positionText: (position: string, duration: string) => `${position} of ${duration}`,
     keys: "Space plays or pauses. Arrow keys jump 15 s.",
     preview: "Preview: audio plays in the MyNotes app.",
+    failed: "The audio couldn't be opened. The recording has not been touched. Try again, or open it from its folder.",
     alternatives: "Other recordings",
     useForTranscription: "Use for transcription",
     switched: "This recording is used for transcription now.",

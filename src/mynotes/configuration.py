@@ -24,6 +24,9 @@ SCHEMA_VERSION = 2
 
 ONBOARDING_GROUPS = ("personal", "paths", "courses", "style", "providers")
 COURSE_CODE_RE = re.compile(r"^[A-Z0-9]+$")
+# Windows makes no folder with these names, and a course folder can reach a Windows computer from a cloud.
+# Only new courses are checked: one that already works on a Mac keeps its code.
+RESERVED_CODES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"{port}{n}" for port in ("COM", "LPT") for n in range(10))})
 COURSE_KINDS = {"quantitative", "theoretical", "cases", "programming", "mixed"}
 QUALITY_LEVELS = {"base", "standard", "approfondito", "revisione"}
 SUPPORTED_PROVIDERS = {"codex", "agy", "claude"}
@@ -197,6 +200,11 @@ def effective_style(configuration: dict[str, Any], course_code: str | None = Non
                      if key in EDITABLE_STYLE_FIELDS or key in {"question_count", "recap", "image_limit"}}
         profile.update(normalize_style_profile(overrides, partial=True))
     return profile
+
+
+def check_new_code(code: str) -> None:
+    if code in RESERVED_CODES:
+        raise ConfigurationError(f"Windows non accetta «{code}» come nome di cartella: scegli un’altra sigla per il corso.")
 
 
 def normalize_course(value: dict[str, Any]) -> dict[str, Any]:

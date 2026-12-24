@@ -21,13 +21,15 @@ from typing import Any
 
 from .configuration import effective_style
 from .earlier_lessons import earlier_lessons
+from .extraction import fingerprint
 from .provider_limits import CommandSizeError, validate_command_size
-from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
+from .providers import (CODEX_WRITER, ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
-                        _jsonl_events, _prompt, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
+                        _jsonl_events, _prompt, codex_settings, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
+from .refusals import TOO_HIGH
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
 from .utils import atomic_json_write, file_sha256, set_aside
@@ -349,7 +351,7 @@ def _packs(workspace: Workspace, lectures: list[str], *, paths=None, gone=None, 
         for source in pack["sources"]:
             source_path = located[source["path"]]
             source_hashes[source["path"]] = source["sha256"]
-            if source_path.is_file() and file_sha256(source_path) == source["sha256"]:
+            if source_path.is_file() and fingerprint(source_path) == source["sha256"]:
                 intact[source["path"]] = source["sha256"]
             elif kept:
                 if source.get("role") != "recording":  # Nothing is read from the audio once it is transcribed.
@@ -835,11 +837,12 @@ def _launch_check(request: ProviderRequest) -> dict:
     # Same argument payloads as adapters, with conservatively longer file names.
     context = _stage_agy_context(request, request.run_dir.resolve(), write=False) if request.requested.provider == "agy" else None
     prompt = _prompt(request, context=context)
-    command = [request.requested.provider, *provider_override_flags(request.requested)]
+    settings = codex_settings if request.requested.provider == "codex" else provider_override_flags
+    command = [request.requested.provider, *settings(request.requested)]
     if (request.batch_context or {}).get("progressive_protocol") == 3:
         prompt = "-"  # On stdin, for every provider.
     if request.requested.provider == "codex":
-        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), prompt]
+        command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", *CODEX_WRITER, "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), prompt]
     else:
         schema = _agy_schema(request.response_schema) if request.requested.provider == "agy" else request.response_schema
         # Claude Code reads the prompt on stdin, so it never counts here.
@@ -883,7 +886,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if selection is not None and not isinstance(selection, dict):
         raise WorkflowError("Selection must be an object mapping canonical slide IDs")
     if not lesson_numbers or any(type(number) is not int or number < 1 or number > 99 for number in lesson_numbers):
-        raise WorkflowError("Select lesson numbers from 1 to 99")
+        raise WorkflowError(TOO_HIGH)
     lectures = [f"{code}-L{number:02d}" for number in sorted(set(lesson_numbers))]
     for lecture in lectures:
         parse_lecture_id(lecture)
@@ -1198,7 +1201,7 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
             if digest and block.get("coverage_role") != "reference":
                 if digest in duplicate_texts and duplicate_texts[digest] != lecture:
                     degrade(ContentRevisionError(lecture, index, block, "Batch repeats an identical narrative explanation across lessons"),
-                            'repeated_passage', f'Lo stesso passaggio compare anche in {duplicate_texts[digest]}.', block=block)
+                            'repeated_passage', f'Lo stesso passaggio compare anche nella lezione {parse_lecture_id(duplicate_texts[digest])[1]}.', block=block)
                 duplicate_texts[digest] = lecture
         required = {key for key, choice in plan["ownership"].items() if choice["owner"] == lecture and choice['status'] not in {'deferred', 'pending'}
                     and not _structural_review(choice, local_evidence[plan["inventory"][key]["occurrences"][lecture]], pack)}
@@ -1280,7 +1283,7 @@ def _unchanged(plan: dict, *, written=False) -> None:
         path = Path(value)
         return path if path.is_absolute() else Path(plan.get('workspace_state', str(Path.cwd() / 'state'))).parent / path
     def changed(files):
-        return [path for path, digest in files.items() if not source_path(path).is_file() or file_sha256(source_path(path)) != digest]
+        return [path for path, digest in files.items() if not source_path(path).is_file() or fingerprint(source_path(path)) != digest]
     if changed(plan.get('review_assets', {})):
         raise WorkflowError('An inspected source-planning image changed; retained writing preserved')
     # The course update has its own protection for Word files edited meanwhile.

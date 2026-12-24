@@ -1,3 +1,5 @@
+import { plural } from "../plural";
+
 export const settings = {
   title: "Settings",
   sectionsLabel: "Settings sections",
@@ -18,6 +20,7 @@ export const settings = {
   saved: "Saved.",
   saveFailed: "Couldn't save. Check that MyNotes is running, then try again.",
   loadError: "Couldn't read your settings. Try again.",
+  revealFailed: "The folder couldn't be opened. It may have been moved, or its disk may not be connected.",
   save: "Save changes",
   assistant: {
     intro: "Your assistant writes the notes. MyNotes never sees your password.",
@@ -64,7 +67,10 @@ export const settings = {
     download: "Download model",
     verify: "Check transcription",
     verifyBody: "Transcribes a short spoken sample on this computer.",
-    started: "Started. Follow it in Activity.",
+    downloaded: "The speech model is ready.",
+    downloadFailed: "The speech model wasn't downloaded. Check the connection and try again.",
+    verified: "Transcription works on this computer.",
+    verifyFailed: "The transcription check didn't finish. Your recordings are safe: try again.",
   },
   recording: {
     intro: "MyNotes records scheduled lessons with its recorder. Audio stays on this computer.",
@@ -97,7 +103,7 @@ export const settings = {
     empty: "No calendar connected yet.",
     lastRefresh: (when: string) => `Refreshed ${when}`,
     neverRefreshed: "Not refreshed yet",
-    summary: (lessons: number, courses: number) => `${lessons} lessons · ${courses} courses`,
+    summary: (lessons: number, courses: number) => `${plural("en", lessons, { one: "1 lesson", other: `${lessons} lessons` })} · ${plural("en", courses, { one: "1 course", other: `${courses} courses` })}`,
     mode: "Record",
     modeMapped: "Matching courses",
     modeAll: "Every timed event",
@@ -124,6 +130,7 @@ export const settings = {
     connect: "Connect",
     connected: "Calendar connected.",
     connectFailed: "Couldn't read that calendar. Check the link, then try again.",
+    invalidDates: "Choose both dates, with the end after the start.",
     invalidUrl: "Paste a link that starts with https:// or webcal://.",
   },
   general: {
@@ -172,7 +179,8 @@ export const settings = {
       capture: "Test microphone",
     } as Record<string, string>,
     verifyWord: "Verify Word",
-    verifyStarted: "Checking Word rendering. Follow it in Activity.",
+    verifyDone: "Word rendering works.",
+    verifyFailed: "The Word check didn't finish. Your notes haven't changed: try again.",
     copyReport: "Copy report",
     copyBody: "Home folders and calendar links are removed.",
     copied: "Report copied. Paste it where you ask for help.",

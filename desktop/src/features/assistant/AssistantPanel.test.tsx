@@ -52,7 +52,7 @@ describe("AssistantPanel", () => {
     await waitFor(() => expect(call.mock.calls.find(([method]) => method === "assistant.start")?.[1]).toMatchObject({ context: { course: "STAT", lesson: 6, lectureId: "STAT-L06" } }));
   });
 
-  describe("an agent that can run more than MyNotes commands", () => {
+  describe("an agent that can run more than MyNotes commands, or none", () => {
     const configured = async (providers: Config["providers"], lang: "en" | "it" = "en") => {
       const { app, rpc } = renderPanel({ simulate: true, lang });
       const { data } = await rpc.call("config.get");
@@ -62,7 +62,9 @@ describe("AssistantPanel", () => {
 
     it.each([
       ["codex", "en", /^Codex works in your MyNotes folder\. It can also run other commands there, .* without asking you first\.$/],
-      ["agy", "it", /^Antigravity lavora nella tua cartella di MyNotes\. Può eseguire anche altri comandi, .* senza chiederti conferma\.$/],
+      ["codex", "it", /^Codex lavora nella tua cartella di MyNotes\. Può eseguire anche altri comandi, .* senza chiederti conferma\.$/],
+      ["agy", "en", /^Here Antigravity can only read and answer: it runs no commands and changes nothing\.$/],
+      ["agy", "it", /^Qui Antigravity può solo leggere e rispondere: non esegue comandi e non modifica nulla\.$/],
     ] as const)("says so before the first message (%s, %s)", async (provider, lang, text) => {
       const { input } = await configured({ default: provider }, lang);
       const notice = screen.getByText(text);

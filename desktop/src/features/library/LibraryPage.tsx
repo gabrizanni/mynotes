@@ -78,6 +78,8 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     setCourse(route.course);
     setUnassigned(route.unassigned);
   }, [route.q, route.course, route.unassigned]);
+  // The address keeps the search: coming back from a lesson finds the same list.
+  useEffect(() => actions.ui.navigate({ name: "library", course, q, unassigned }), [actions, course, q, unassigned]);
 
   const extensions = useAudioExtensions();
   const startImport = (paths: string[]) => {

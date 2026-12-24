@@ -176,6 +176,7 @@ export const lesson: Messages["lesson"] = {
     positionText: (position: string, duration: string) => `${position} di ${duration}`,
     keys: "Spazio avvia o mette in pausa. Le frecce saltano di 15 s.",
     preview: "Anteprima: l'audio si ascolta nell'app MyNotes.",
+    failed: "L'audio non si apre. La registrazione non è stata toccata. Riprova, oppure aprila dalla sua cartella.",
     alternatives: "Altre registrazioni",
     useForTranscription: "Usa per la trascrizione",
     switched: "Ora questa registrazione è usata per la trascrizione.",
