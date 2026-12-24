@@ -867,7 +867,8 @@ def _transcription(arguments: argparse.Namespace) -> int:
         print(json.dumps(result, ensure_ascii=False))
         return 4
     except (ASRError, ConfigurationError, *_deferred_errors("SourcePackError"), IngestionError, WorkflowError, OSError, ValueError) as error:
-        result = {"status": "FAILED", **identity, "message": str(error)}
+        from .asr_outcome import failure
+        result = {"status": "FAILED", **identity, **(failure(error) if isinstance(error, ASRError) else {"message": str(error)})}
         print(json.dumps(result, ensure_ascii=False))
         return 2
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))

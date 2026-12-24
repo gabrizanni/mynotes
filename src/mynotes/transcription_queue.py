@@ -15,6 +15,7 @@ import sys
 import time
 import uuid
 
+from .asr_outcome import explain
 from .process_status import probe_process
 from .utils import atomic_json_write, file_sha256
 
@@ -82,6 +83,14 @@ def profile(workspace, recording):
     if recording.get('language'):
         course['transcription']['language'] = recording['language']
     return course
+
+
+def _failure(message):
+    if 'timestamp' in message.casefold() and explain(message)[0] is None or 'invalid timestamps' in message:
+        return {"code": "TRANSCRIPTION_FAILED", "cause": "INVALID_TIMESTAMPS", "message": "Il motore ha prodotto timestamp non validi. "
+                + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato."}
+    cause, sentence = explain(message)
+    return {"code": "TRANSCRIPTION_FAILED", "cause": cause, "message": "Trascrizione non riuscita. " + sentence}
 
 
 def library(workspace, *, query=None, date=None, course=None):
@@ -182,7 +191,7 @@ def library(workspace, *, query=None, date=None, course=None):
                 detail = {**detail, "error": "Il risultato della trascrizione completata non è più disponibile. Ripristina i file salvati."}
             if state in {"FAILED", "INTERRUPTED", "NEEDS_REVIEW"}:
                 message = str(detail.get("error") or "La trascrizione è stata interrotta prima del completamento.").strip()[:600]
-                item["warnings"].append({"code": "TRANSCRIPTION_FAILED", "message": "Il motore ha prodotto timestamp non validi. " + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato." if 'timestamp' in message.casefold() else message})
+                item["warnings"].append(_failure(message))
                 if state == "NEEDS_REVIEW":
                     item["blocking_reasons"].append({"code": "ASR_RESULT_INVALID", "message": message})
         if detail.get('review_path') and Path(detail['review_path']).is_file():
@@ -245,8 +254,9 @@ def library(workspace, *, query=None, date=None, course=None):
                 if job is alias or job_state not in {"QUEUED", "RUNNING"}:
                     item["status"] = job_state
                 if job["error"] or job_state == "NEEDS_REVIEW":
-                    message = "Trascrizione non riuscita: " + str(job["error"] or "Il risultato non supera i controlli di integrità.").strip()[:600]
-                    item["warnings"].append({"code": "TRANSCRIPTION_FAILED", "message": "Il motore ha prodotto timestamp non validi. " + message.removeprefix("NEEDS_REVIEW: engine output has invalid timestamps: ") + " Puoi riprovare da zero; l’audio è conservato." if 'timestamp' in message.casefold() else message})
+                    message = str(job["error"] or "Il risultato non supera i controlli di integrità.").strip()[:600]
+                    # The attempt and the queue tell the same failure: said once.
+                    item["warnings"] = [w for w in item["warnings"] if w["code"] != "TRANSCRIPTION_FAILED"] + [_failure(message)]
                     if job_state == "NEEDS_REVIEW":
                         item["blocking_reasons"].append({"code": "ASR_RESULT_INVALID", "message": message})
     queue_state = status(workspace)
@@ -401,6 +411,8 @@ def status(workspace):
                     job['activity'] = ('stale' if not job.get('state_fresh') else
                         'saving' if job.get('phase') == 'finalizing' else
                         'processing' if job.get('engine_running') else 'preparing')
+                if job['error']:
+                    job['error_code'], job['error'] = explain(job['error'])
                 job['actions'] = ({'QUEUED': ['remove'], 'RUNNING': ['cancel'], 'FAILED': ['retry', 'restart'], 'INTERRUPTED': ['retry', 'restart'], 'NEEDS_REVIEW': ['restart'], 'COMPLETED': ['finish']}).get(job['status'], [])
                 if job['status'] in {'FAILED', 'INTERRUPTED', 'NEEDS_REVIEW'}:
                     from .asr_recovery import recovery_candidate
@@ -808,7 +820,7 @@ def run_job(workspace, identifier, *, engines=None):
             for alias in discover(workspace):
                 if alias['id'] in ids and alias['id'] != item['id']:
                     finish(workspace, alias, result['transcript_json'])
-    return {**(result or {}), "status": outcome, "job": identifier, **({"message": error} if error else {})}
+    return {**(result or {}), "status": outcome, "job": identifier, **({"message": explain(error)[1]} if error else {})}
 
 
 def run(workspace, *, tick=1):

@@ -13,6 +13,7 @@ import tempfile
 import uuid
 
 from .utils import atomic_json_write
+from .asr_outcome import DAMAGED
 from .recording_library import locked
 
 
@@ -206,6 +207,18 @@ def settled(ws, sources):
         raise ValueError(f'File audio non trovato: {error.filename}. Controlla che non sia stato spostato o eliminato.') from error
 
 
+def _cut_short(container, stream, av):
+    """True when an m4a says at the start how long it is, and its last seconds are not in the file. Reads only those seconds."""
+    if 'mp4' not in container.format.name or not stream.duration:
+        return False
+    try:
+        container.seek(max(0, stream.duration - int(10 / stream.time_base)), stream=stream)
+        last = max((packet.pts for packet in container.demux(stream) if packet.size and packet.pts is not None), default=None)
+        return last is None or (stream.duration - last) * stream.time_base > 1.5
+    except av.error.FFmpegError:
+        return True
+
+
 def inspect_audio(ws, source, ready=None):
     from .ingestion import file_state
     path = _picked(ws, source)
@@ -226,8 +239,10 @@ def inspect_audio(ws, source, ready=None):
                     recorded_at = parsed.isoformat() if parsed.tzinfo is not None else None
                 except ValueError:
                     recorded_at = None
+            if duration and _cut_short(container, stream, av):
+                raise ValueError(f'{path.name}: {DAMAGED}')
     except (av.error.FFmpegError, OSError) as exc:
-        raise ValueError('Il file audio non è leggibile o è incompleto') from exc
+        raise ValueError(f'{path.name}: {DAMAGED}') from exc
     stat = path.stat()
     return {'path': str(path.resolve()), 'name': path.name, 'duration': duration, 'recorded_at': recorded_at, 'size': stat.st_size,
             'mtime_ns': stat.st_mtime_ns, 'device': stat.st_dev, 'inode': stat.st_ino}

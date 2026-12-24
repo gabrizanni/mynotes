@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import contextvars
 from . import file_lock
@@ -23,6 +24,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Protocol
 
+from .asr_outcome import DAMAGED, explain
 from .platform_paths import is_linux
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
@@ -505,6 +507,19 @@ def _normalize_with_pyav(source: Path, destination: Path) -> None:
             output_container.mux(packet)
 
 
+def _not_converted(error: Exception) -> ASRError:
+    """What to say of a file that no converter reads. The technical detail goes to the logs of the attempt."""
+    import av
+    execution = _execution.get()
+    if execution is not None:
+        execution[0].mkdir(parents=True, exist_ok=True, mode=0o700)
+        (execution[0] / f"{uuid.uuid4().hex}.pyav.log").write_text(f"{type(error).__name__}: {error}\n")
+    if isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}:
+        return ASRError(f"DISK_FULL: {error}")
+    damaged = isinstance(error, (av.error.InvalidDataError, av.error.EOFError))
+    return ASRError(f"AUDIO_DAMAGED: {DAMAGED}" if damaged else f"AUDIO_NOT_CONVERTED: {explain('AUDIO_NOT_CONVERTED')[1]}")
+
+
 def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/bin/afconvert") -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if source.suffix.casefold() == ".wav" and os.name != "nt":
@@ -514,7 +529,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as error:
-            raise ASRError(f"Audio normalization failed with PyAV: {error}") from error
+            raise _not_converted(error) from error
         if not destination.is_file():
             raise ASRError("Audio normalization did not create the expected WAV file")
         return destination
@@ -524,9 +539,7 @@ def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/b
         try:
             _normalize_with_pyav(source, destination)
         except Exception as fallback_error:
-            raise ASRError(
-                f"Audio normalization failed with afconvert and PyAV: {fallback_error}"
-            ) from native_error
+            raise _not_converted(fallback_error) from native_error
     if not destination.is_file():
         raise ASRError("Audio normalization did not create the expected WAV file")
     return destination
