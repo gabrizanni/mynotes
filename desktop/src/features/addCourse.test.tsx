@@ -1,5 +1,5 @@
 /** A course added after the first setup: what that setup left on this computer changes nothing. */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -71,6 +71,7 @@ async function reopen(route: Route, { record = FINISHED, lang = "en", answers = 
     before: before ?? [],
     all,
     user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }),
+    calls: () => call.mock.calls.map(([method, params]): [string, unknown] => [method, params]),
     writes: () => call.mock.calls.filter(([method]) => WRITES.test(method)).map(([method, params]) => [method, params]),
     route: () => app.store.getState().ui.route,
     go: (step: WelcomeStep) => act(() => app.actions.ui.navigate({ name: "welcome", step })),
@@ -222,45 +223,122 @@ describe("Add course", () => {
     await press(page, "Try again");
     expect(await screen.findByText("Drop the course folder here")).toBeTruthy();
   });
+});
 
-  it("goes back to the recording it was asked for, with the new course chosen", async () => {
-    const page = await reopen({ name: "library", course: null, q: "", unassigned: true }, { lang: "it", scenario: "workspace" });
-    const form = () => screen.findByRole("region", { name: "Scegli un corso" });
-    await page.user.type(within(await form()).getByRole("textbox", { name: /Numero lezione/ }), "7");
-    const title = screen.getByRole("article").querySelector("h2")?.textContent;
-    await press(page, "È di un corso nuovo");
-    await page.user.type(await screen.findByRole("textbox", { name: /^Nome del corso/ }), "Econometria");
+/** Whoever asks for a new course finds everything as it was left, with that course chosen, and saves it there. */
+describe("Add course, asked for by what has none", () => {
+  type Page = Awaited<ReturnType<typeof reopen>>;
+  type Scope = BoundFunctions<typeof queries>;
+  const press = async (page: Page, name: string | RegExp) => page.user.click(await screen.findByRole("button", { name }));
+  /** Its pages, up to its files. `name`: null keeps the one proposed. */
+  const addCourse = async (page: Page, name: string | null) => {
+    const field = await screen.findByRole("textbox", { name: /^Nome del corso/ });
+    if (name) await page.user.type(field, name);
     await press(page, "Continua");
     await press(page, "Usa questo stile");
     await screen.findByRole("heading", { name: "Dove sono i file del corso?" });
     await press(page, "Finisci dopo");
+    return (await page.all()).at(-1)?.code;
+  };
+  const called = (page: Page, method: string) => page.calls().filter(([name]) => name === method).map(([, params]) => params);
+  const course = (scope: Scope) => scope.getByRole<HTMLSelectElement>("combobox", { name: "Corso" });
+
+  it("the recording open in Library, with the number typed", async () => {
+    const page = await reopen({ name: "library", course: null, q: "", unassigned: true }, { lang: "it", scenario: "workspace" });
+    const form = async () => within(await screen.findByRole("region", { name: "Scegli un corso" }));
+    await page.user.type((await form()).getByRole("textbox", { name: /Numero lezione/ }), "7");
+    const title = screen.getByRole("article").querySelector("h2")?.textContent;
+    await page.user.click((await form()).getByRole("button", { name: "Aggiungi corso" }));
+    const code = await addCourse(page, "Econometria");
     expect(page.route()).toMatchObject({ name: "library", unassigned: true });
-    const code = (await page.all()).at(-1)?.code;
-    const back = within(await form());
-    await waitFor(() => expect(back.getByRole<HTMLSelectElement>("combobox", { name: "Corso" }).value).toBe(code));
+    const back = await form();
+    await waitFor(() => expect(course(back).value).toBe(code));
     expect(back.getByRole<HTMLInputElement>("textbox", { name: /Numero lezione/ }).value).toBe("7");
     expect(screen.getByRole("article").querySelector("h2")?.textContent).toBe(title);
 
     // Called off, all is as it was.
-    await press(page, "È di un corso nuovo");
+    await page.user.click(back.getByRole("button", { name: "Aggiungi corso" }));
     await press(page, "Annulla");
-    expect(within(await form()).getByRole<HTMLSelectElement>("combobox", { name: "Corso" }).value).toBe(code);
+    expect(course(await form()).value).toBe(code);
+    await page.user.click((await form()).getByRole("button", { name: "Aggiungi al corso" }));
+    await waitFor(() => expect(called(page, "capture.assign")).toEqual([{ assignments: { assignments: [expect.objectContaining({ courseCode: code, lessonNumber: 7 })] } }]));
   });
-});
 
-describe("a lesson of the calendar without a course", () => {
-  it("proposes the name MyNotes recognises it by, and comes back to the calendar", async () => {
-    saveRecord(browserStorage(), { ...EMPTY_RECORD, course: { ...defaultCourse("en"), name: "Something else" } }, NEW_COURSE_KEY);
-    const page = await reopen({ name: "calendar", view: "week", date: null }, { scenario: "workspace" });
-    await page.user.click(await screen.findByRole("button", { name: /Needs a course/ }));
-    await page.user.click(await screen.findByRole("button", { name: "Add course" }));
-    const title = page.app.store.getState().capture.dashboard?.events.find((event) => event.courseCode === null)?.title;
-    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: /^Course name/ })).value).toBe(title);
-    await page.user.click(screen.getByRole("button", { name: "Continue" }));
-    await page.user.click(await screen.findByRole("button", { name: "Use this style" }));
-    await page.user.click(await screen.findByRole("button", { name: "Finish later" }));
+  it("the files being sorted, with their ticks, numbers and switch", async () => {
+    const page = await reopen({ name: "library", course: null, q: "", unassigned: false }, { lang: "it", scenario: "unsorted" });
+    await press(page, "Assegna ai corsi");
+    const dialog = async () => within(await screen.findByRole("dialog", { name: "Assegna ai corsi" }));
+    const box = (scope: Scope, on: boolean) => scope.queryAllByRole<HTMLInputElement>("checkbox", { checked: on });
+    // In what order they are listed depends on the course.
+    const names = (scope: Scope) => box(scope, true).map((input) => input.closest("label")?.querySelector("span > span")?.textContent).sort();
+    let scope = await dialog();
+    await waitFor(() => expect(box(scope, true).length).toBeGreaterThan(1));
+    // One less of the course proposed, and one of nobody's.
+    await page.user.click(box(scope, true)[0] as HTMLElement);
+    await page.user.click(box(scope, false).at(-1) as HTMLElement);
+    const [first] = scope.getAllByRole<HTMLInputElement>("textbox", { name: /^Numero di lezione di / });
+    if (!first) throw new Error("no number to type");
+    await page.user.clear(first);
+    await page.user.type(first, "41");
+    await page.user.click(scope.getByRole("switch", { name: "Trascrivi subito" }));
+    const [ticked, typed] = [names(scope), first.getAttribute("aria-label") ?? first.labels?.[0]?.textContent];
+    await page.user.click(scope.getByRole("button", { name: "Aggiungi corso" }));
+    const code = await addCourse(page, "Econometria");
+    expect(page.route()).toMatchObject({ name: "library" });
+    scope = await dialog();
+    await waitFor(() => expect(course(scope).value).toBe(code));
+    expect(names(scope)).toEqual(ticked);
+    expect(scope.getByRole<HTMLInputElement>("textbox", { name: typed ?? "" }).value).toBe("41");
+    expect(scope.getByRole("switch", { name: "Trascrivi subito" }).getAttribute("aria-checked")).toBe("true");
+    await page.user.click(scope.getByRole("button", { name: `Aggiungi ${ticked.length} a Econometria` }));
+    await waitFor(() => expect(called(page, "capture.assign")).toHaveLength(1));
+    const [sent] = called(page, "capture.assign") as Array<{ assignments: { assignments: Array<{ courseCode: string; lessonNumber: number | null }> } }>;
+    expect(new Set(sent?.assignments.assignments.map((row) => row.courseCode))).toEqual(new Set([code]));
+    expect(sent?.assignments.assignments.map((row) => row.lessonNumber)).toContain(41);
+
+    // Closed and opened again, it starts anew.
+    await page.user.click((await dialog()).getAllByRole("button", { name: "Chiudi" })[0] as HTMLElement);
+    await press(page, "Assegna ai corsi");
+    expect(course(await dialog()).value).not.toBe(code);
+  });
+
+  it.each([
+    ["all those with its name", true],
+    ["it alone", false],
+  ])("a lesson in Calendar, for %s, with its name proposed", async (_name, all) => {
+    saveRecord(browserStorage(), { ...EMPTY_RECORD, course: { ...defaultCourse("it"), name: "Something else" } }, NEW_COURSE_KEY);
+    const page = await reopen({ name: "calendar", view: "week", date: null }, { lang: "it", scenario: "workspace" });
+    const title = page.app.store.getState().capture.dashboard?.events.find((event) => event.courseCode === null)?.title ?? "";
+    await press(page, /Senza corso/);
+    const panel = async () => within(await screen.findByRole("dialog", { name: `${title}, dettagli` }));
+    const every = { name: "Vale per tutte le 2 con questo nome" };
+    if (!all) await page.user.click((await panel()).getByRole("switch", every));
+    await page.user.click((await panel()).getByRole("button", { name: "Aggiungi corso" }));
+    expect((await screen.findByRole<HTMLInputElement>("textbox", { name: /^Nome del corso/ })).value).toBe(title);
+    const code = await addCourse(page, null);
     expect(page.route()).toMatchObject({ name: "calendar", view: "week" });
     expect(page.writes()).toEqual([["course.add", expect.objectContaining({ name: title })]]);
+
+    const back = await panel();
+    await waitFor(() => expect(course(back).value).toBe(code));
+    expect(back.getByRole("switch", every).getAttribute("aria-checked")).toBe(String(all));
+    await page.user.click(back.getByRole("button", { name: "Assegna il corso" }));
+    const row = expect.objectContaining({ courseCode: code, ...(all ? { rule: { match: title } } : {}) }) as object;
+    await waitFor(() => expect(called(page, "capture.assign")).toEqual([{ assignments: { assignments: all ? [row, row] : [row] } }]));
+    if (!all) expect(JSON.stringify(called(page, "capture.assign"))).not.toContain("rule");
+  });
+
+  it("nothing waits on another page", async () => {
+    const page = await reopen({ name: "calendar", view: "week", date: null }, { lang: "it", scenario: "workspace" });
+    await press(page, /Senza corso/);
+    await press(page, "Aggiungi corso");
+    await screen.findByRole("textbox", { name: /^Nome del corso/ });
+    await press(page, "Annulla");
+    expect(await screen.findByRole("dialog", { name: /dettagli$/ })).toBeTruthy();
+    act(() => page.app.actions.ui.navigate({ name: "today" }));
+    act(() => page.app.actions.ui.navigate({ name: "calendar", view: "week", date: null }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Calendario" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

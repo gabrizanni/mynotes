@@ -50,7 +50,8 @@ describe("Calendar", () => {
     const clash = screen.getByRole("button", { name: /^Diritto commerciale, Lesson 3, .*Time clash/ });
     await user.click(clash);
     const popover = screen.getByRole("dialog", { name: "Diritto commerciale, details" });
-    expect(within(popover).getByText(/Overlaps Corporate Finance, 09:30–11:00\./)).toBeTruthy();
+    expect(within(popover).getByText(/^Neither will be recorded for now/)).toBeTruthy();
+    expect(within(popover).getByText("Corporate Finance, 09:30–11:00")).toBeTruthy();
     expect(primaryButtons()).toHaveLength(0);
   });
 
@@ -96,8 +97,7 @@ describe("Calendar", () => {
       throw new RpcError("capture.addLesson", RpcCode.CliError, "This course and lesson number already exist");
     };
     const { user } = await setup("workspace", week, "it", guest({ hidden: true }), { "capture.addLesson": refuse });
-    await user.click(screen.getByRole("button", { name: "Aggiungi" }));
-    await user.click(screen.getByRole("menuitem", { name: /^Programma una lezione/ }));
+    await user.click(screen.getByRole("button", { name: "Programma una lezione" }));
     const dialog = screen.getByRole("dialog", { name: "Programma una lezione" });
     await user.selectOptions(within(dialog).getByRole("combobox", { name: "Corso" }), "CORPFIN");
     await user.type(within(dialog).getByRole("textbox", { name: /^Numero della lezione/ }), "5");
@@ -110,16 +110,6 @@ describe("Calendar", () => {
     expect(screen.getAllByRole("button", { name: /^Mostra la settimana di / })).toHaveLength(42);
     expect(screen.getByRole("heading", { level: 2, name: "Novembre 2026" })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/CONFLICT|NEEDS_REVIEW|UNKNOWN_COURSE/);
-  });
-});
-
-describe("a lesson without its course", () => {
-  it("leads to the pages where its course is added", async () => {
-    const { app, user } = await setup("workspace", () => <CalendarPage route={{ name: "calendar", view: "week", date: null }} zone="Europe/Rome" />);
-    await user.click(screen.getByRole("button", { name: /^Research methods seminar/ }));
-    const popover = screen.getByRole("dialog", { name: /^Research methods seminar/ });
-    await user.click(within(popover).getByRole("button", { name: "Add course" }));
-    expect(app.store.getState().ui.route).toEqual({ name: "new-course", step: "course" });
   });
 });
 
@@ -136,12 +126,13 @@ describe("Library", () => {
 
   it("filters to Needs a course and shows the details with Choose a course", async () => {
     const { user } = await setup("workspace", () => <LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />);
-    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Import audio or text"]);
+    // The newest lesson is being transcribed: nothing to do with it, so no button asks for attention.
+    expect(primaryButtons()).toEqual([]);
     await user.click(screen.getByRole("button", { name: /Needs a course/, pressed: false }));
     const rows = screen.getAllByRole("listitem").filter((item) => item.closest("ul")?.getAttribute("role") === "list");
     expect(rows.some((row) => row.textContent?.includes("Recording 19 Nov 14:02"))).toBe(true);
     expect(screen.getByRole("heading", { level: 2, name: "Recording 19 Nov 14:02" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add to course" })).toBeTruthy();
+    expect(primaryButtons().map((button) => button.textContent)).toEqual(["Add to course"]);
   });
 
   it("restores a removed lesson from Hidden, and opens that one rather than its namesake", async () => {

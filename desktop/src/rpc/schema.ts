@@ -978,6 +978,34 @@ const enqueueSchema = okSchema.extend({
 });
 const anyObject = z.looseObject({});
 
+/** `capture.pending`: what has no course or no lesson yet, with the courses it looks like it is of, best first. */
+const pendingAssignmentsSchema = z.looseObject({
+  status: str.optional(),
+  items: z.array(
+    z.looseObject({
+      recordingID: optStr,
+      transcriptID: optStr,
+      title: optStr,
+      courseCode: optStr,
+      candidateCourses: z.array(z.looseObject({ courseCode: str, score: z.number() })),
+    }),
+  ),
+});
+export type PendingAssignments = z.infer<typeof pendingAssignmentsSchema>;
+
+/**
+ * One row of `capture.assign`. `lessonNumber: null` leaves it without a number; left out, the engine
+ * reads one from the title. `rule`: every event of that calendar with `match` in its title is of this
+ * course from now on (calendars whose every event is recorded only).
+ */
+const assignmentSchema = z.strictObject({
+  recordingID: str.optional(),
+  transcriptID: str.optional(),
+  courseCode: str,
+  lessonNumber: z.number().int().nullable().optional(),
+  rule: z.strictObject({ match: str }).optional(),
+});
+
 export const methods = {
   // system, session, watch
   "system.hello": { params: z.object({ protocol: z.literal(1) }), result: helloSchema },
@@ -1092,6 +1120,9 @@ export const methods = {
   "capture.resume": { params: none, result: cli(okSchema) },
   "capture.addLesson": { params: z.object({ lesson: lessonInputSchema }), result: cli(lessonChangeSchema) },
   "capture.editLesson": { params: z.object({ event: str, patch: lessonPatchSchema }), result: cli(lessonChangeSchema) },
+  "capture.pending": { params: none, result: cli(pendingAssignmentsSchema) },
+  /** `capture assign --file`: the document of the file, so the name is there twice. All rows or none; recordings and calendar events in one call, transcripts in another. */
+  "capture.assign": { params: z.object({ assignments: z.strictObject({ assignments: z.array(assignmentSchema).min(1) }) }), result: cli(okSchema) },
   "capture.resetLesson": { params: z.object({ event: str }), result: cli(lessonChangeSchema) },
 
   // transcription queue
@@ -1123,7 +1154,6 @@ export const methods = {
     result: cli(transcriptImportSchema),
   },
   "library.verify": { params: none, result: cli(okSchema) },
-  "library.associate": { params: z.object({ recordingId: str, course: str, lesson: z.number().int().optional() }), result: cli(okSchema) },
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** Job lane: brings a recording that is only in the cloud onto this computer. */
   "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },

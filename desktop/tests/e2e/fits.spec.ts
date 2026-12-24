@@ -123,3 +123,20 @@ test("a notice takes its own room under the page, and goes away by itself", asyn
   await page.clock.runFor(7000);
   await expect(notice).toHaveCount(0);
 });
+
+test("a narrow week keeps the name of a course on one line, and says it whole elsewhere", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.clock.setFixedTime(TIME);
+  await page.goto("/?lang=it&scenario=workspace&simulate=0#/calendar");
+  const lessons = page.locator("main [data-event]");
+  await expect(lessons.first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  // One line of a name is 16 px high, whatever its length; two lines, or a word broken in two, are 32.
+  const heights = await lessons.evaluateAll((blocks) => blocks.map((block) => Math.max(...[...block.querySelectorAll("[lang]")].map((name) => name.getBoundingClientRect().height))));
+  expect(heights.length).toBeGreaterThan(3);
+  expect(Math.max(...heights)).toBeLessThan(20);
+  const lesson = page.getByRole("button", { name: /^Microeconomics, Lezione 5, / });
+  await expect(lesson).toHaveAttribute("title", /^Microeconomics, Lezione 5, /);
+  await lesson.click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Microeconomics" })).toBeVisible();
+});

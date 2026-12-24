@@ -40,6 +40,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "models.catalog": "reads",
   "style.show": "reads",
   "capture.dashboard": "reads",
+  "capture.pending": "reads",
   "queue.status": "reads",
   "library.list": "reads",
   "library.inspectAudio": "reads",
@@ -82,6 +83,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "capture.disable": { done: ["DISABLED"] },
   "capture.pause": { done: ["PAUSED"] },
   "capture.resume": { done: ["RESUMED"] },
+  "capture.assign": { done: ["ASSIGNED"] },
   "capture.addLesson": { done: ["ADDED"] },
   "capture.editLesson": { done: ["UPDATED"] },
   "capture.resetLesson": { done: ["RESET"] },
@@ -108,7 +110,6 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "library.restoreAudio": { done: ["OK"] },
   "library.download": { done: ["OK"] },
   // `DEFERRED`: the engine kept the choice for later, so the recording has no course yet.
-  "library.associate": { done: ["ASSIGNED"] },
   // `CONFLICT` can answer a save too, when the number was taken after the preview.
   "library.editLesson": { done: ["OK"], asks: (params) => isBag(params.edit) && params.edit.preview === true },
 

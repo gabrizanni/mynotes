@@ -57,6 +57,45 @@ export const WORKSPACE_SCENES: Scene[] = [
       await page.getByRole("dialog").first().waitFor();
     },
   },
+  {
+    // The details as they come back from the pages of a new course, with it chosen.
+    name: "calendar-course",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Research methods seminar/ }).click();
+      await page.getByRole("button", { name: /^(Add course|Aggiungi corso)$/ }).click();
+      await page.getByRole("button", { name: /^(Continue|Continua)$/ }).click();
+      await page.getByRole("button", { name: /^(Use this style|Usa questo stile)$/ }).click();
+      await page.getByRole("button", { name: /^(Finish later|Finisci dopo)$/ }).click();
+      await page.getByRole("dialog").getByRole("combobox").waitFor();
+    },
+  },
+  {
+    name: "calendar-clash",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Diritto commerciale, .* 3, / }).click();
+      await page.getByRole("dialog").first().waitFor();
+    },
+  },
+  {
+    name: "calendar-narrow",
+    path: "/",
+    hash: "#/calendar",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.setViewportSize({ width: 900, height: 800 });
+    },
+  },
+  { name: "calendar-paused", path: "/", hash: "#/calendar", scenario: "paused", time: "2026-11-26T09:42:00Z" },
+  { name: "calendar-empty", path: "/", hash: "#/calendar", scenario: "no-calendar", time: "2026-11-26T09:42:00Z" },
   { name: "calendar-month", path: "/", hash: "#/calendar?view=month", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
   { name: "library", path: "/", hash: "#/library", scenario: "workspace", time: "2026-11-26T09:42:00Z" },
   {
@@ -67,6 +106,53 @@ export const WORKSPACE_SCENES: Scene[] = [
     time: "2026-11-26T09:42:00Z",
     act: async (page) => {
       await page.getByRole("button", { name: /Recording 19 Nov 14:02/ }).first().click();
+    },
+  },
+  {
+    name: "library-next",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /(Lesson|Lezione) 5/ }).first().click();
+    },
+  },
+  {
+    name: "library-process",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Microeconomics · (Lesson|Lezione) 3/ }).click();
+    },
+  },
+  {
+    name: "library-taken",
+    path: "/",
+    hash: "#/library",
+    scenario: "workspace",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Recording 19 Nov/ }).click();
+      const form = page.getByRole("region", { name: /^(Choose a course|Scegli un corso)$/ });
+      await form.getByRole("combobox").selectOption("STAT");
+      await form.getByRole("textbox").fill("7");
+      await form.getByRole("button", { name: /^(Add to course|Aggiungi al corso)$/ }).click();
+      await form.getByRole("alert").waitFor();
+    },
+  },
+  { name: "library-unsorted", path: "/", hash: "#/library", scenario: "unsorted", time: "2026-11-26T09:42:00Z" },
+  {
+    name: "library-sort",
+    path: "/",
+    hash: "#/library",
+    scenario: "unsorted",
+    time: "2026-11-26T09:42:00Z",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^(Sort into courses|Assegna ai corsi)$/ }).click();
+      await page.getByRole("checkbox", { checked: true }).first().waitFor();
     },
   },
   {

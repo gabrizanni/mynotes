@@ -380,12 +380,6 @@
 
 /* ---------- Files ---------- */
 
-.cardPad {
-  padding: 0 var(--space-6) var(--space-5);
-  font: var(--text-small);
-  color: var(--color-text-muted);
-}
-
 .path {
   overflow-wrap: anywhere;
 }

@@ -5,7 +5,7 @@ import { lectureIdOfLesson, recordingsOf } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
 import { troubleWords } from "../../audioTrouble";
 import { useWhy } from "../../useWhy";
-import { isLocal, transcribingLectures } from "../model";
+import { isLocal, lessonSource, transcribingLectures, type LessonDetail } from "../model";
 import { jobLessonNumbers } from "./model";
 import { afterTranscriptions } from "./watch";
 
@@ -41,6 +41,29 @@ export function useFollowTranscriptions() {
       );
     },
     [rpc, actions, t, lang],
+  );
+}
+
+/** Only transcribes this lesson, from its page or from Library. `isShown`: the student is looking at it, and sees how it goes. */
+export function useTranscribeOnly() {
+  const { t } = useI18n();
+  const follow = useFollowTranscriptions();
+  const actions = useActions();
+  const why = useWhy();
+  const rpc = useRpc();
+  return useCallback(
+    async (lesson: LessonDetail, isShown: () => boolean) => {
+      const source = lessonSource(lesson);
+      if (!source) return;
+      try {
+        const { jobId } = await rpc.call("transcription.run", source);
+        actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
+        follow([jobId], { lessons: lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title, count: 1, pageId: lesson.id }, isShown, isShown);
+      } catch (error) {
+        actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
+      }
+    },
+    [rpc, actions, t, why, follow],
   );
 }
 

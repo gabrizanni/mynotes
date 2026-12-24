@@ -643,7 +643,8 @@ describe("a lesson that is only recorded", () => {
   });
 
   it("tells a student who has left the page that the transcript is ready", async () => {
-    const { app, user } = await openRecorded({ simulate: true, stageMs: 20 });
+    // Long enough to leave before it ends, also on a busy computer.
+    const { app, user } = await openRecorded({ simulate: true, stageMs: 200 });
     await user.click(screen.getByRole("button", { name: "Transcribe only" }));
     await waitFor(() => expect(app.store.getState().ui.toasts).toHaveLength(1));
     cleanup();

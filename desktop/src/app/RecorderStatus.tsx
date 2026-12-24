@@ -62,12 +62,14 @@ export function RecorderStatus() {
     const sameDay = start ? start.toDateString() === now.toDateString() : false;
     words = !dashboard.enabled
       ? t.nav.recorderOff
-      : next && name && start
-        ? t.nav.recorderNext(name, sameDay ? format.time(start) : `${format.weekday(start)} ${format.time(start)}`)
-        : t.nav.recorderIdle;
+      : dashboard.paused
+        ? t.nav.recorderPaused
+        : next && name && start
+          ? t.nav.recorderNext(name, sameDay ? format.time(start) : `${format.weekday(start)} ${format.time(start)}`)
+          : t.nav.recorderIdle;
     content = (
       <>
-        <Icon icon={dashboard.enabled ? Mic : MicOff} size={20} />
+        <Icon icon={dashboard.enabled && !dashboard.paused ? Mic : MicOff} size={20} />
         <span className={styles.statusText}>{words}</span>
       </>
     );

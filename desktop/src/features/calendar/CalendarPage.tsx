@@ -1,28 +1,35 @@
-import { CalendarPlus, ChevronLeft, ChevronRight, FileAudio, Plus, RefreshCw } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
-import { AnchoredPopover, Banner, Button, EmptyState, IconButton, Menu, PageHeader, Segmented } from "../../components";
+import { AnchoredPopover, Banner, Button, EmptyState, IconButton, PageHeader, Segmented } from "../../components";
 import { useI18n } from "../../i18n";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { CalendarView, Route } from "../../state/routes";
 import type { LibraryLesson } from "../../rpc";
 import { lessonOfEvent } from "../../rpc/lessons";
+import { courseList } from "../courses/model";
 import { canDelete, RemoveLesson } from "../lesson/RemoveLesson";
-import { requestImport } from "../library/importRequest";
 import { calendarFormat, systemZone } from "./format";
-import { askNewCourse } from "../onboarding/newCourse";
+import { consumeWaiting } from "../onboarding/newCourse";
 import { LessonDialog, type LessonDraft } from "./LessonDialog";
 import { LessonPopover } from "./LessonPopover";
 import {
   calendarLessons,
+  calendarTrouble,
   dayKey,
   displayZoneLabel,
   firstVisibleHour,
   monthCells,
-  overlapsOf,
+  nameMakesRule,
+  originalTimeLabel,
   parseDayKey,
+  recorderTrouble,
+  rivals,
+  sameName,
   shiftAnchor,
   weekColumns,
   weekDays,
@@ -36,6 +43,7 @@ const select = (state: AppState) => ({
   dashboard: state.capture.dashboard,
   library: state.library.library,
   load: state.capture.load,
+  config: state.config.config,
 });
 
 export interface CalendarPageProps {
@@ -52,22 +60,29 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const now = useNow(30_000);
   const zone = useMemo(() => zoneProp ?? systemZone(), [zoneProp]);
   const fmt = useMemo(() => calendarFormat(locale, zone), [locale, zone]);
-  const { dashboard, library, load } = useAppState(select, shallowEqual);
+  const { dashboard, library, load, config } = useAppState(select, shallowEqual);
 
   const anchor = useMemo(() => parseDayKey(route.date, zone) ?? now, [route.date, zone, now]);
   const lessons = useMemo(() => calendarLessons({ dashboard, library, now }), [dashboard, library, now]);
-  const overlaps = useMemo(() => overlapsOf(lessons.filter((lesson) => !lesson.excluded)), [lessons]);
   const columns = useMemo(() => weekColumns(anchor, zone, lessons, now), [anchor, zone, lessons, now]);
   const cells = useMemo(() => (route.view === "month" ? monthCells(anchor, zone, lessons, now) : []), [route.view, anchor, zone, lessons, now]);
   const firstHour = useMemo(() => firstVisibleHour(columns), [columns]);
 
-  const [open, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement } | null>(null);
+  // The recorder knows a course only after its next look at the configuration.
+  const courses = useMemo(() => courseList({ config, dashboard }), [config, dashboard]);
+
+  // Back from adding the course of a lesson: what was chosen in its details before.
+  const [waiting] = useState(() => consumeWaiting("lesson"));
+  const [opened, setOpen] = useState<{ lesson: CalendarLesson; anchor: HTMLElement; waiting?: typeof waiting } | null>(null);
+  // As it is now: the recorder and the calendar go on while the panel is open.
+  const current = opened && lessons.find((lesson) => lesson.id === opened.lesson.id);
+  const open = opened && current ? { ...opened, lesson: current } : null;
   const [dialog, setDialog] = useState<{ editing: CalendarLesson | null } | null>(null);
   const [removing, setRemoving] = useState<LibraryLesson | null>(null);
   // The calendar of a university decides its own lessons: only those added here can be taken out.
   const openRow = open?.lesson.special ? lessonOfEvent(open.lesson.eventId, library) : null;
   const [dialogError, setDialogError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"lesson" | "dialog" | "refresh" | null>(null);
+  const [busy, setBusy] = useState<"lesson" | "dialog" | "refresh" | "recorder" | null>(null);
 
   const go = useCallback(
     (view: CalendarView, date: Date | null) => {
@@ -77,8 +92,10 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     [actions, zone],
   );
   const closePopover = useCallback(() => setOpen(null), []);
+  /** Not the panel of another lesson, opened while this one was being changed. */
+  const closeOf = (lesson: CalendarLesson) => setOpen((now) => (now?.lesson.id === lesson.id ? null : now));
 
-  // Today sends here for one lesson: its panel opens as if the student had chosen it.
+  // Today, and the pages of a new course, send here for one lesson: its panel opens as if the student had chosen it.
   const asked = lessons.find((lesson) => lesson.eventId === route.event);
   const askedId = asked?.eventId;
   const latest = useRef(asked);
@@ -86,11 +103,11 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   useEffect(() => {
     const element = [...document.querySelectorAll<HTMLElement>("[data-event]")].find((block) => block.dataset.event === askedId);
     if (!askedId || !element) return undefined;
-    element.scrollIntoView({ block: "nearest" });
+    element.scrollIntoView?.({ block: "nearest" });
     // Scrolling closes the panel: it opens once this one is over.
-    const frame = requestAnimationFrame(() => latest.current && setOpen({ lesson: latest.current, anchor: element }));
+    const frame = requestAnimationFrame(() => latest.current && setOpen({ lesson: latest.current, anchor: element, waiting }));
     return () => cancelAnimationFrame(frame);
-  }, [askedId]);
+  }, [askedId, waiting]);
 
   const refresh = async () => {
     setBusy("refresh");
@@ -107,20 +124,47 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     setBusy("lesson");
     const result = await actions.capture.resetLesson(lesson.eventId);
     setBusy(null);
-    setOpen(null);
-    actions.ui.toast(result.ok ? { message: t.calendar.popover.restored, tone: "success" } : { message: why(result, t.calendar.popover.restoreFailed), tone: "danger" });
+    if (!result.ok) return why(result, t.calendar.popover.restoreFailed);
+    closeOf(lesson);
+    actions.ui.toast({ message: t.calendar.popover.restored, tone: "success" });
+    return null;
   };
 
   const toggleRecording = async (lesson: CalendarLesson, record: boolean) => {
     setBusy("lesson");
     const result = await actions.capture.editLesson(lesson.eventId, { recordingEnabled: record });
     setBusy(null);
-    setOpen(null);
-    actions.ui.toast(
-      result.ok
-        ? { message: record ? t.calendar.popover.recordOn : t.calendar.popover.skipped, tone: "neutral" }
-        : { message: why(result, t.calendar.popover.changeFailed), tone: "danger" },
-    );
+    if (!result.ok) return why(result, t.calendar.popover.changeFailed);
+    closeOf(lesson);
+    actions.ui.toast({ message: record ? t.calendar.popover.recordOn : t.calendar.popover.skipped, tone: "neutral" });
+    return null;
+  };
+
+  /** One recording at a time: the others at that hour, or with that number, are left out. */
+  const prefer = async (lesson: CalendarLesson) => {
+    setBusy("lesson");
+    let result: Awaited<ReturnType<typeof actions.capture.editLesson>> | null = null;
+    for (const other of rivals(lesson, lessons)) {
+      result = await actions.capture.editLesson(other.eventId, { recordingEnabled: false });
+      if (!result.ok) break;
+    }
+    setBusy(null);
+    if (result && !result.ok) return why(result, t.calendar.popover.changeFailed);
+    closeOf(lesson);
+    if (result) actions.ui.toast({ message: t.calendar.popover.recordOn, tone: "neutral" });
+    return null;
+  };
+
+  /** Does what the notice says, here: as Today, which starts the recorder again. */
+  const [asleep, place] = usePlacedError();
+  const wakeRecorder = async (reason: "off" | "stopped" | "paused") => {
+    place(null);
+    setBusy("recorder");
+    const result = reason === "paused" ? await actions.capture.setAutomatic(true) : await actions.capture.setEnabled(true);
+    await actions.capture.refresh();
+    setBusy(null);
+    if (result.ok) actions.ui.toast({ message: t.calendar.recorder.on, tone: "success" });
+    else place(why(result, t.calendar.recorder.failed));
   };
 
   const submit = async (draft: LessonDraft) => {
@@ -155,7 +199,18 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
   const period = month ? fmt.month(anchor) : fmt.week(first, last);
   const visibleCount = month ? cells.filter((cell) => cell.inMonth).reduce((sum, cell) => sum + cell.lessons.length, 0) : columns.reduce((sum, column) => sum + column.placements.length, 0);
 
-  const header = <PageHeader title={t.calendar.title} subtitle={t.calendar.zone(displayZoneLabel(anchor, zone, locale))} />;
+  const recorder = recorderTrouble(lessons);
+  const trouble = dashboard && calendarTrouble(dashboard);
+  const ahead = lessons.filter((lesson) => lesson.plan !== null);
+  // The flags of the lessons that are the exception, as they are written on them.
+  const except = [...(ahead.some((lesson) => lesson.clash) ? [t.calendar.flags.clash] : []), ...(ahead.some((lesson) => lesson.excluded) ? [t.calendar.flags.excluded] : [])];
+  // The zone of the grid is worth a word only where a lesson was written in another.
+  const elsewhere = columns.some((column) => column.placements.some(({ item }) => originalTimeLabel(item.start, item.timezone, zone, locale) !== null));
+  const said = [
+    ...(ahead.length > 0 && !recorder ? [t.calendar.recordsAll(except)] : []),
+    ...(elsewhere ? [t.calendar.zone(displayZoneLabel(anchor, zone, locale))] : []),
+  ];
+  const header = <PageHeader title={t.calendar.title} subtitle={said.join(" ")} />;
 
   if (!dashboard) {
     return (
@@ -172,88 +227,98 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     );
   }
 
+  const schedule = () => {
+    setDialogError(null);
+    setDialog({ editing: null });
+  };
   const noCalendar = dashboard.sources.length === 0 && lessons.length === 0;
 
   return (
     <>
       {header}
-      <div className={styles.toolbar}>
-        <div className={styles.toolbarNav}>
-          <Button variant="outline" size="sm" onClick={() => go(route.view, null)}>
-            {t.calendar.goToToday}
-          </Button>
-          <div className={styles.arrows}>
-            <IconButton
-              label={month ? t.calendar.previousMonth : t.calendar.previousWeek}
-              icon={ChevronLeft}
-              size="sm"
-              onClick={() => go(route.view, shiftAnchor(anchor, route.view, -1, zone))}
-            />
-            <IconButton
-              label={month ? t.calendar.nextMonth : t.calendar.nextWeek}
-              icon={ChevronRight}
-              size="sm"
-              onClick={() => go(route.view, shiftAnchor(anchor, route.view, 1, zone))}
-            />
+      {!noCalendar && (
+        <div className={styles.toolbar}>
+          <div className={styles.toolbarNav}>
+            <Button variant="outline" size="sm" onClick={() => go(route.view, null)}>
+              {t.calendar.goToToday}
+            </Button>
+            <div className={styles.arrows}>
+              <IconButton
+                label={month ? t.calendar.previousMonth : t.calendar.previousWeek}
+                icon={ChevronLeft}
+                size="sm"
+                onClick={() => go(route.view, shiftAnchor(anchor, route.view, -1, zone))}
+              />
+              <IconButton
+                label={month ? t.calendar.nextMonth : t.calendar.nextWeek}
+                icon={ChevronRight}
+                size="sm"
+                onClick={() => go(route.view, shiftAnchor(anchor, route.view, 1, zone))}
+              />
+            </div>
+            <h2 className={styles.period} aria-live="polite">
+              {period}
+            </h2>
           </div>
-          <h2 className={styles.period} aria-live="polite">
-            {period}
-          </h2>
+          <div className={styles.toolbarActions}>
+            <Segmented
+              label={t.calendar.view}
+              hideLabel
+              value={route.view}
+              onChange={(view) => go(view, anchor)}
+              options={[
+                { value: "week", label: t.calendar.week },
+                { value: "month", label: t.calendar.month },
+              ]}
+            />
+            <Button size="sm" variant="outline" icon={CalendarPlus} onClick={schedule}>
+              {t.calendar.scheduleLesson}
+            </Button>
+            {dashboard.sources.length > 0 && <IconButton label={t.calendar.refresh} icon={RefreshCw} size="sm" variant="outline" disabled={busy === "refresh"} onClick={() => void refresh()} />}
+          </div>
         </div>
-        <div className={styles.toolbarActions}>
-          <Segmented
-            label={t.calendar.view}
-            hideLabel
-            value={route.view}
-            onChange={(view) => go(view, anchor)}
-            options={[
-              { value: "week", label: t.calendar.week },
-              { value: "month", label: t.calendar.month },
-            ]}
-          />
-          <Menu
-            label={t.calendar.add}
-            icon={Plus}
-            size="sm"
-            align="end"
-            items={[
-              {
-                id: "schedule",
-                label: t.calendar.scheduleLesson,
-                description: t.calendar.scheduleLessonBody,
-                icon: CalendarPlus,
-                onSelect: () => {
-                  setDialogError(null);
-                  setDialog({ editing: null });
-                },
-              },
-              {
-                id: "import",
-                label: t.calendar.importAudio,
-                description: t.calendar.importAudioBody,
-                icon: FileAudio,
-                onSelect: () => {
-                  requestImport();
-                  actions.ui.navigate({ name: "library", course: null, q: "", unassigned: false });
-                },
-              },
-            ]}
-          />
-          <IconButton label={t.calendar.refresh} icon={RefreshCw} size="sm" variant="outline" disabled={busy === "refresh"} onClick={() => void refresh()} />
-        </div>
-      </div>
+      )}
 
+      {(recorder ?? trouble) && (
+        <div className={styles.banners}>
+          {recorder && (
+            <Banner
+              tone="warning"
+              action={
+                recorder === "microphone"
+                  ? { label: t.calendar.recorder.action.microphone, onSelect: () => actions.ui.navigate({ name: "settings", section: "recording" }) }
+                  : { label: t.calendar.recorder.action[recorder], onSelect: () => busy !== "recorder" && void wakeRecorder(recorder) }
+              }
+            >
+              {t.calendar.recorder[recorder]}
+            </Banner>
+          )}
+          {recorder && <PlacedError>{asleep}</PlacedError>}
+          {trouble && (
+            <Banner tone="warning" action={{ label: t.calendar.stale.action, onSelect: () => actions.ui.navigate({ name: "settings", section: "calendars" }) }}>
+              {t.calendar.stale.message(trouble.labels, trouble.since && fmt.dayLong(trouble.since))}
+            </Banner>
+          )}
+        </div>
+      )}
+
+      {!noCalendar && visibleCount === 0 && <p className={styles.quietNote}>{month ? t.calendar.emptyMonth : t.calendar.empty}</p>}
       {noCalendar ? (
         <div className={styles.emptyCard}>
           <EmptyState
             icon={CalendarPlus}
-            title={t.calendar.empty}
+            title={t.calendar.notConnected}
             body={t.calendar.emptyBody}
             align="start"
             action={
-              <Button variant="soft" onClick={() => actions.ui.navigate({ name: "settings", section: "calendars" })}>
-                {t.calendar.connectCalendar}
-              </Button>
+              <div className={styles.toolbarActions}>
+                <Button variant="primary" onClick={() => actions.ui.navigate({ name: "settings", section: "calendars" })}>
+                  {t.calendar.connectCalendar}
+                </Button>
+                <Button variant="ghost" icon={CalendarPlus} onClick={schedule}>
+                  {t.calendar.scheduleLesson}
+                </Button>
+              </div>
             }
           />
         </div>
@@ -262,13 +327,17 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
       ) : (
         <WeekView columns={columns} fmt={fmt} openId={open?.lesson.id ?? null} firstHour={firstHour} now={now} onOpen={(lesson, element) => setOpen({ lesson, anchor: element })} />
       )}
-      {!noCalendar && visibleCount === 0 && <p className={styles.quietNote}>{month ? t.calendar.emptyMonth : t.calendar.empty}</p>}
 
       <AnchoredPopover open={open !== null} anchor={open?.anchor ?? null} onClose={closePopover} title={open ? t.calendar.popover.label(open.lesson.courseName) : ""}>
         {open && (
           <LessonPopover
+            key={open.lesson.id}
             lesson={open.lesson}
-            overlaps={overlaps.get(open.lesson.id) ?? []}
+            rivals={rivals(open.lesson, lessons)}
+            same={sameName(open.lesson, lessons)}
+            makesRule={nameMakesRule(open.lesson, lessons)}
+            courses={courses}
+            waiting={open.waiting}
             fmt={fmt}
             zone={zone}
             locale={locale}
@@ -279,14 +348,14 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
               setOpen(null);
               element.focus();
             }}
-            onRestore={() => void restore(open.lesson)}
+            onRestore={() => restore(open.lesson)}
             onEdit={() => {
               setDialogError(null);
               setDialog({ editing: open.lesson });
               setOpen(null);
             }}
-            onAddCourse={() => askNewCourse(actions.ui, route, { name: open.lesson.title })}
-            onToggleRecording={(record) => void toggleRecording(open.lesson, record)}
+            onToggleRecording={(record) => toggleRecording(open.lesson, record)}
+            onPrefer={() => prefer(open.lesson)}
             removal={
               openRow
                 ? {
@@ -306,7 +375,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
       <LessonDialog
         open={dialog !== null}
         editing={dialog?.editing ?? null}
-        courses={dashboard.courses}
+        courses={courses}
         zone={zone}
         now={now}
         busy={busy === "dialog"}

@@ -19,11 +19,11 @@ import { AbsentAudio, FailedRecording, LostAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { gatheredFiles } from "./generate/model";
-import { useFollowTranscriptions } from "./generate/useTranscribe";
+import { useTranscribeOnly } from "./generate/useTranscribe";
 import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
-import { canProcess, deriveLesson, initialPlayer, isInCloud, isLocal, keyBelongsToControl, lessonSource, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { canProcess, deriveLesson, initialPlayer, isInCloud, isLocal, keyBelongsToControl, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
 import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
@@ -114,7 +114,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   const { openFile, openWord } = useOpenFile();
 
   const [starting, setStarting] = useState(false);
-  const follow = useFollowTranscriptions();
+  const transcribeOnly = useTranscribeOnly();
   /** The page on screen, for what ends after the student has left it. */
   const onScreen = useRef<string | null>(route.id);
   useEffect(() => {
@@ -125,19 +125,9 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
   }, [route.id]);
   const transcribe = async () => {
     if (!lesson || starting) return;
-    const source = lessonSource(lesson);
-    if (!source) return;
     setStarting(true);
-    const here = () => onScreen.current === route.id;
-    try {
-      const { jobId } = await rpc.call("transcription.run", source);
-      actions.ui.toast({ message: t.lesson.states.started, tone: "neutral" });
-      follow([jobId], { lessons: lesson.number !== null ? t.common.lesson(lesson.number) : lesson.title, count: 1, pageId: lesson.id }, here, here);
-    } catch (error) {
-      actions.ui.toast({ message: why(error, t.lesson.states.startError), tone: "danger" });
-    } finally {
-      setStarting(false);
-    }
+    await transcribeOnly(lesson, () => onScreen.current === route.id);
+    setStarting(false);
   };
 
   /** One lesson in several recordings: all of them are heard, and their texts are joined later (LessonTexts). */

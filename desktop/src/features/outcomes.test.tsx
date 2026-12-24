@@ -105,10 +105,11 @@ describe("the recorder", () => {
   });
 });
 
-describe("Verify files and the course notes", () => {
+describe("Check files again and the course notes", () => {
   it("reports a check that did not end well", async () => {
     const { user, toasts } = await open(<LibraryPage route={{ name: "library", course: null, q: "", unassigned: false }} />, "workspace", { answers: { "library.verify": refusal("NEEDS_REVIEW") } });
-    await user.click(await button("Verify files"));
+    await user.click(await button("More actions"));
+    await user.click(screen.getByRole("menuitem", { name: /^Check files again/ }));
     await waitFor(() => expect(toasts()).toEqual(["Couldn't check the files. Try again."]));
   });
 

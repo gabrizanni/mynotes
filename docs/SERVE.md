@@ -725,6 +725,21 @@ app moves them to the Trash and then reports `trash-completed`.
 
 ### `library.associate` and `capture.assign`
 
+```json
+{"assignments": {"assignments": [
+  {"recordingID": "...", "courseCode": "STAT", "lessonNumber": 7},
+  {"recordingID": "...", "courseCode": "STAT", "lessonNumber": null,
+   "rule": {"match": "Statistics seminar"}}]}}
+```
+
+The list is inside the object that the command reads from its file, hence the
+name twice. One call takes recordings and calendar events (`recordingID`) or
+texts (`transcriptID`), not both, and saves all the rows or none. Without
+`lessonNumber` the engine reads the number in the title; `null` leaves it for
+later. `rule` gives the course to every later event of the same calendar whose
+title contains those words, before any other way of recognizing it: only for a
+calendar with `importMode: "all_timed"`.
+
 `status: "ASSIGNED"` means that the next `library.list` shows the course and the
 number that were asked for, on the recording and on its lesson. Audio given to a
 calendar lesson that has none joins that lesson. When the number belongs to a
