@@ -14,6 +14,7 @@ from typing import Any
 from docx import Document
 
 from .office import OfficeError, convert_to_pdf, find_soffice
+from .office_text import paragraph_text, shape_text, shapes, smartart
 from .refusals import said
 from .utils import known_sha256
 
@@ -186,13 +187,14 @@ def extract_pptx(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[
     for number, slide in enumerate(Presentation(path).slides, start=1):
         texts: list[str] = []
         table_number = 0
-        for shape in slide.shapes:
+        for shape in shapes(slide):
             if getattr(shape, "has_table", False):
                 table_number += 1
                 rows = [" | ".join(" ".join(cell.text.split()) for cell in row.cells) for row in shape.table.rows]
                 texts.append(f"Table {table_number} (source rows):\n" + "\n".join(rows))
-            elif hasattr(shape, "text") and shape.text.strip():
-                texts.append(shape.text.strip())
+            elif words := shape_text(shape):
+                texts.append(words)
+        texts.extend(smartart(slide))
         chunks.append({"content": "\n".join(texts), "page": number, "textless": not bool(texts)})
     signals = _pptx_visual_scores(path)
     rendered: dict[int, str] = {}
@@ -239,7 +241,7 @@ def _docx_items(path: Path) -> list[dict[str, Any]]:
         if child.tag.endswith("}p"):
             paragraph_number += 1
             paragraph = Paragraph(child, document)
-            text = paragraph.text.strip()
+            text = paragraph_text(paragraph).strip()
             if text:
                 result.append({"content": text, "paragraph": paragraph_number, "style": paragraph.style.name})
         elif child.tag.endswith("}tbl"):

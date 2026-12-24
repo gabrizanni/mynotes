@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import extraction, office
+from . import extraction, office, office_text
 from .utils import atomic_json_write, file_sha256, replace_file
 
 CACHE_VERSION = 1
@@ -40,6 +40,7 @@ def extractor_identity(suffix: str, *, render_visuals: bool) -> dict:
         except importlib.metadata.PackageNotFoundError:
             versions[name] = None
     identity = {"cache_version": CACHE_VERSION, "cache_implementation_sha256": file_sha256(Path(__file__)), "extractor_sha256": file_sha256(Path(extraction.__file__)),
+                "office_text_sha256": file_sha256(Path(office_text.__file__)),
                 "python": list(sys.version_info[:3]), "dependencies": versions}
     if suffix in {".pdf", ".ppt"} or (suffix == ".pptx" and render_visuals):
         import pypdfium2_raw
