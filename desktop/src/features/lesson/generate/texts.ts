@@ -98,6 +98,11 @@ export function placeWords(t: Messages, lang: Lang, { place, message }: Outcome,
     .join(" ");
 }
 
+/** Why the audio got no transcript, when the engine said it; null when there simply is none yet. */
+export function noTranscriptWords(lang: Lang, { message, refused }: Outcome): string | null {
+  return lang === "it" ? message : refusalInEnglish(refused ?? null);
+}
+
 const isStop = (t: Messages, kind: OutcomeKind): kind is StopKind => kind in t.lesson.outcome.stops;
 
 export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assistant, lessons, count, points = 0, separate = false, leftOut = null }: OutcomeSubject): OutcomeWords {
@@ -141,7 +146,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "undone":
       return { headline: outcome.earlier ? o.setBack(lessons, count) : o.undone(lessons, count), detail: o.undoneBody };
     case "needsTranscript":
-      return { headline: told ?? o.needsTranscript(lessons, count), detail: null };
+      return { headline: noTranscriptWords(lang, outcome) ?? o.needsTranscript(lessons, count), detail: null };
     case "twoTexts":
       return { headline: told ?? o.twoTexts(lessons, count), detail: null };
     case "occupied":
