@@ -136,6 +136,21 @@ def test_a_libreoffice_that_crashes_does_not_hold_the_word_back(desk, app):
     assert 'layout_not_checked' in {row['code'] for row in done['result']['data']['warnings']}
 
 
+def test_another_course_does_not_wait(desk, app, other):
+    running = writing(desk, app)
+    code = other.call('course.add', {'name': 'Statistics', 'deferContext': True})['data']['course']['code']
+    script = desk.ws.root.parent / 'First lesson.txt'
+    script.write_text('The safety stock covers an uncertain demand because the supplier is slow. ' * 20)
+    done = job(other, 'lesson.process', lectureId=f'{code}-L01', transcript=str(script))
+    assert done['state'] == 'COMPLETED' and other.call('job.get', {'jobId': running['id']})['state'] == 'RUNNING'
+    (desk.agent / 'finish').touch()
+    assert app.call('job.wait', {'jobId': running['id'], **WAIT})['state'] == 'COMPLETED' and desk.calls() == 2
+    word = Path(done['result']['data']['notes']['publication']['output'])
+    theirs = '\n'.join(p.text for p in Document(word).paragraphs)
+    assert f'{code}-L01 settles' in theirs and 'OPS-L01' not in theirs
+    assert 'OPS-L01 settles' in text(desk) and code not in text(desk)
+
+
 def test_the_text_is_replaced_by_hand_while_the_agent_writes(desk, app):
     """MyNotes itself makes it wait; a sync or another program does not. The answer that was paid for is not lost."""
     running = writing(desk, app)
