@@ -3,7 +3,7 @@
   "data": {
     "schema_version": 2,
     "provider": "claude",
-    "status": "ready",
+    "status": "stale",
     "message": null,
     "fetched_at": "2026-11-25T18:04:00Z",
     "source": "claude_initialize",

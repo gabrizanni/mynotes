@@ -1,5 +1,6 @@
 /** Settings › AI assistant with one that nobody can check (Antigravity): what it did is the proof. */
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import doctorFixture from "../../../tests/fixtures/rpc/doctor.get.json";
@@ -8,6 +9,7 @@ import { loadAll, mockApp } from "../../../tests/unit/helpers";
 import { I18nProvider, type Lang } from "../../i18n";
 import { StoreProvider } from "../../state";
 import type { SettingsSection } from "../../state/routes";
+import { RpcCode, RpcError } from "../../rpc";
 import { SettingsPage } from ".";
 
 // Local noon and morning, whatever the zone the tests run in.
@@ -90,5 +92,37 @@ describe("thinking depth", () => {
     await open("assistant", { status: "unverified" }, ["low", "medium", "high"]);
     expect((await screen.findByRole("radio", { name: "Standard" })).getAttribute("aria-checked")).toBe("true");
     expect(screen.getAllByRole("radio")).toHaveLength(3);
+  });
+});
+
+describe("the list of models", () => {
+  async function openList(answers: Record<string, () => unknown> = {}) {
+    const { app } = mockApp("default", { now: NOW, answers });
+    await loadAll(app);
+    render(
+      <StoreProvider value={app}>
+        <I18nProvider lang="it">
+          <SettingsPage route={{ name: "settings", section: "assistant" }} />
+        </I18nProvider>
+      </StoreProvider>,
+    );
+    expect(await screen.findByText(/^Elenco letto mer 25 nov alle \d\d:\d\d\.$/)).toBeTruthy();
+    await userEvent.setup({ delay: null }).click(screen.getByRole("button", { name: "Aggiorna i modelli" }));
+  }
+
+  it("is not called an old one right after a refresh", async () => {
+    await openList();
+    expect(await screen.findByText("Elenco letto dal tuo assistente.")).toBeTruthy();
+    expect(screen.queryByText(/Aggiorna per vedere/)).toBeNull();
+  });
+
+  it("says when a refresh read nothing new, and keeps the models it had", async () => {
+    await openList({
+      "models.refresh": () => {
+        throw new RpcError("models.refresh", RpcCode.CliError, "Impossibile leggere la CLI.");
+      },
+    });
+    expect(await screen.findByText("Impossibile leggere i modelli. Controlla l'accesso e aggiorna.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Modello" }).options.length).toBeGreaterThan(1));
   });
 });

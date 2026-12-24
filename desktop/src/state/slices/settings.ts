@@ -4,7 +4,7 @@
  * Read on demand when a settings section opens; every write goes through `attempt`.
  */
 import { doctorReportSchema, providerIdSchema, type DoctorReport, type ModelCatalog, type ModelPreferences, type ModelSelection } from "../../rpc";
-import { untilJobFinished } from "../../rpc/jobs";
+import { runJob } from "../../rpc/jobs";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt, type ActionResult } from "../result";
 import type { SliceContext } from "../types";
@@ -66,9 +66,8 @@ export function settingsActions(ctx: SliceContext<"settings">) {
     try {
       const saved = ctx.get().preferences.value?.default;
       const params = saved && saved.provider === provider ? { provider, saved: saved.model, savedEffort: saved.effort } : { provider };
-      // `models.refresh` is a job that rewrites the cached list; `models.catalog` then reads it.
-      if (refresh) await untilJobFinished(ctx.rpc, () => ctx.rpc.call("models.refresh", params), 60_000);
-      const { data } = await ctx.rpc.call("models.catalog", params);
+      // The refresh answers with the list it read: `models.catalog` always calls its own a saved one.
+      const { data } = refresh ? await runJob(ctx.rpc, "models.refresh", params) : await ctx.rpc.call("models.catalog", params);
       ctx.set((state) => ({ catalogs: { ...state.catalogs, [provider]: { load: ready, value: data } } }));
     } catch (error) {
       ctx.set((state) => {

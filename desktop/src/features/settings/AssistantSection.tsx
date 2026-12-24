@@ -2,8 +2,9 @@ import { KeyRound, RefreshCw, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Banner, Button, Card, Segmented, Select, StatusChip, Toggle } from "../../components";
-import { useT } from "../../i18n";
+import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
+import { backendDate } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
 import { chosenModel } from "../../state/slices/settings";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
@@ -93,7 +94,7 @@ function ChoiceFields({ value, onChange, catalog, idPrefix }: { value: Choice; o
 
 /** Settings › AI assistant: who writes the notes, with which model and how deeply. */
 export function AssistantSection() {
-  const t = useT();
+  const { t, format } = useI18n();
   const a = t.settings.assistant;
   const actions = useActions();
   const preferences = useAppState((state) => state.settings.preferences);
@@ -163,8 +164,13 @@ export function AssistantSection() {
     actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: t.settings.saveFailed, tone: "danger" });
   };
 
-  const catalogNote =
-    mainCatalog?.load.status === "error" ? a.modelsFailed : mainCatalog?.value?.status === "ready" ? a.modelsFresh : mainCatalog?.value ? a.modelsStale : null;
+  const readAt = backendDate(mainCatalog?.value?.fetched_at);
+  const catalogNote = () => {
+    if (mainCatalog?.load.status === "error") return a.modelsFailed;
+    if (!mainCatalog?.value) return null;
+    if (mainCatalog.value.status === "ready") return a.modelsFresh;
+    return readAt ? a.modelsRead(format.dayShort(readAt), format.time(readAt)) : a.modelsStale;
+  };
 
   return (
     <div className={styles.stack}>
@@ -189,7 +195,7 @@ export function AssistantSection() {
           {draft.main.provider === "agy" && status === "unverified" && !answeredAt && <p className={styles.muted}>{a.byHand("agy")}</p>}
           <ChoiceFields idPrefix="main" value={draft.main} catalog={mainCatalog?.value ?? null} onChange={(main) => setDraft({ ...draft, main })} />
           <div className={styles.inlineNote}>
-            {catalogNote && <span className={styles.muted}>{catalogNote}</span>}
+            {catalogNote() && <span className={styles.muted}>{catalogNote()}</span>}
             <Button
               size="sm"
               variant="ghost"

@@ -31,6 +31,7 @@ const JOB_TIMEOUT_MS: Readonly<Record<JobMethod, number>> = {
   "capture.disable": 60_000,
   // A whole recording comes down from the cloud.
   "library.download": 1_800_000,
+  "models.refresh": 60_000,
   "notes.publish": 300_000,
 };
 

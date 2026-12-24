@@ -40,6 +40,7 @@ export const settings: Messages["settings"] = {
     modelUnavailable: (model: string) => `${model} (non più in elenco)`,
     refreshModels: "Aggiorna i modelli",
     modelsStale: "Elenco salvato. Aggiorna per vedere i nuovi modelli.",
+    modelsRead: (day: string, time: string) => `Elenco letto ${day} alle ${time}.`,
     modelsFresh: "Elenco letto dal tuo assistente.",
     modelsFailed: "Impossibile leggere i modelli. Controlla l'accesso e aggiorna.",
     depth: "Profondità di ragionamento",

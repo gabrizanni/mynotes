@@ -60,6 +60,9 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "course.edit": { done: ["SAVED", null] },
   "course.link": { done: ["LINKED"], asks: (params) => params.dryRun === true },
 
+  // Any other status is the list from before, with what kept it from being read again.
+  "models.refresh": { done: ["ready"] },
+
   // The recorder confirms later, with `capture.requestCompleted` and the dashboard.
   "capture.start": { done: ["PENDING"] },
   "capture.stop": { done: ["PENDING"] },

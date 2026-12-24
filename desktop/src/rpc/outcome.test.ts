@@ -79,7 +79,7 @@ describe("jobs", () => {
 
   // These answer that the work began; how it ended is read from the job (Activity, the sheet).
   it("are awaited for their answer, or only announced as started", () => {
-    const announced = ["lesson.process", "models.refresh", "notes.run", "provider.login", "speech.installModel", "speech.verify", "transcription.run", "word.verifyRenderer"];
+    const announced = ["lesson.process", "notes.run", "provider.login", "speech.installModel", "speech.verify", "transcription.run", "word.verifyRenderer"];
     expect(started.sort()).toEqual([...announced, ...Object.keys(jobResults)].sort());
   });
 
@@ -94,7 +94,7 @@ describe("jobs", () => {
 
 describe.each(changing)("%s", (method, outcome) => {
   const status = outcome.done[0] ?? null;
-  const saved = fixture(method) ?? fixture(`${method}.result`);
+  const saved = fixture(method) ?? fixture(`${method}.result`) ?? (method === "models.refresh" ? fixture("models.catalog") : undefined);
   const done = { exitCode: 0, data: { ...(saved?.data ?? {}), ...(status ? { status } : {}) } };
 
   it("passes when it did what it was asked", async () => {

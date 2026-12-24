@@ -870,7 +870,7 @@ export const methods = {
     result: cli(modelPreferencesSchema),
   },
   "models.catalog": { params: z.object({ provider: str, saved: str.optional(), savedEffort: str.optional() }), result: cli(modelCatalogSchema) },
-  /** `models --refresh`: a job; read the refreshed list with `models.catalog` once it ends. */
+  /** `models --refresh`: a job that answers with the list just read; a later `models.catalog` calls it saved. */
   "models.refresh": { params: z.object({ provider: str, saved: str.optional(), savedEffort: str.optional() }), result: jobRefSchema },
 
   // courses and style
@@ -1035,6 +1035,7 @@ export const jobResults = {
   "capture.enable": cli(okSchema),
   "capture.disable": cli(okSchema),
   "library.download": cli(okSchema),
+  "models.refresh": cli(modelCatalogSchema),
   "notes.publish": cli(notesPublishSchema),
 } as const;
 
