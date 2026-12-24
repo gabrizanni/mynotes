@@ -678,7 +678,7 @@ def _run_structured_worker(command, request, environment, timeout, prompt):
         return run_windows_job(command, timeout=limit, cwd=cwd, env=environment, input_text=prompt,
                                check_cancelled=_check_worker_cancelled)
     return subprocess.run(command, text=True, capture_output=True, timeout=limit, check=False,
-                          cwd=cwd, env=environment, **({"input": prompt} if command[-1] == "-" else {}))
+                          cwd=cwd, env=environment, **({"input": prompt} if command[-1] != prompt else {}))
 
 
 class CodexAdapter:
@@ -1043,11 +1043,9 @@ class ClaudeAdapter:
         if request.run_dir is not None:
             request.run_dir.mkdir(parents=True, exist_ok=True)
             command.extend(["--add-dir", str(request.run_dir.resolve())])
+        # The prompt goes on stdin on every system. A long lesson does not fit in
+        # one argument: Linux stops at 128 KiB, and some launchers even earlier.
         prompt = _prompt(request)
-        if os.name != "nt":
-            # `--add-dir` takes several directories: without `--`, Claude Code
-            # reads the prompt as one more directory and stops.
-            command.extend(["--", prompt])
         timeout = invocation_timeout(request.timeout_seconds)
         if timeout <= 0:
             raise ProviderTimeoutError(f"{request.requested.provider} {request.phase} phase has no remaining execution allowance; no provider was invoked")

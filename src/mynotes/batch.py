@@ -674,7 +674,8 @@ def _launch_check(request: ProviderRequest) -> dict:
         command += ["exec", "--json", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--output-schema", str(request.run_dir / ("x" * 64 + ".schema.json")), "--output-last-message", str(request.run_dir / ("x" * 64 + ".final.json")), "-" if (request.batch_context or {}).get("progressive_protocol")==3 else prompt]
     else:
         schema = _agy_schema(request.response_schema) if request.requested.provider == "agy" else request.response_schema
-        command += ["--print", prompt, "--output-format", "json", "--mode" if request.requested.provider == "agy" else "--permission-mode", "plan", "--no-session-persistence", "--json-schema", json.dumps(schema, ensure_ascii=False), "--add-dir", str(request.run_dir)]
+        # Claude Code reads the prompt on stdin, so it never counts here.
+        command += ["--print", *([prompt] if request.requested.provider == "agy" else []), "--output-format", "json", "--mode" if request.requested.provider == "agy" else "--permission-mode", "plan", "--no-session-persistence", "--json-schema", json.dumps(schema, ensure_ascii=False), "--add-dir", str(request.run_dir)]
     return validate_command_size(command, provider_environment())
 
 
