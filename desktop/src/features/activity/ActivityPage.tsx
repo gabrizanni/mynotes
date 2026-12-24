@@ -9,6 +9,7 @@ import { roleProvider } from "../../rpc/courses";
 import { routeToHash, shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { attempt, type ActionResult } from "../../state/result";
 import type { Enqueued } from "../../state/slices/queue";
+import { useCourseList } from "../courses/useCourseList";
 import { StopNotes } from "../lesson/generate/StopNotes";
 import { assistantName } from "../lesson/platform";
 import { requestImport } from "../library/importRequest";
@@ -21,7 +22,6 @@ const select = (state: AppState) => ({
   library: state.library.library,
   jobsById: state.jobs.byId,
   jobOrder: state.jobs.order,
-  courses: state.capture.dashboard?.courses ?? state.config.config?.courses ?? null,
 });
 
 const PARALLEL = ["1", "2", "3", "4"] as const;
@@ -64,10 +64,8 @@ export function ActivityPage() {
   const assistant = useAppState((state) => assistantName(roleProvider(state.config.config, "notes")));
 
   const jobs = useMemo(() => input.jobOrder.map((id) => input.jobsById[id]).filter((job): job is Job => job !== undefined), [input.jobOrder, input.jobsById]);
-  const model = useMemo(
-    () => deriveActivity({ queue: input.queue, library: input.library, jobs, courses: input.courses ?? [] }),
-    [input.queue, input.library, jobs, input.courses],
-  );
+  const courses = useCourseList();
+  const model = useMemo(() => deriveActivity({ queue: input.queue, library: input.library, jobs, courses }), [input.queue, input.library, jobs, courses]);
 
   const run = async <T,>(key: string, task: () => Promise<ActionResult<T>>, success: string | ((value: T) => string)) => {
     setBusy(key);

@@ -193,6 +193,15 @@ describe("Command palette", () => {
     expect(app.store.getState().ui.route).toEqual({ name: "activity" });
   });
 
+  it("knows a course added a moment ago, before the recorder does", async () => {
+    const { app, user } = await setup("workspace", () => <CommandPalette />);
+    const config = app.store.getState().config.config;
+    act(() => app.actions.config.apply({ ...config, courses: [...(config?.courses ?? []), { code: "NUOVO", name: "Corso appena nato" }] } as NonNullable<typeof config>));
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await screen.findByRole("combobox"), "appena");
+    expect(await screen.findByRole("option", { name: /Corso appena nato/ })).toBeTruthy();
+  });
+
   it("asks which course before undoing, then confirms", async () => {
     const { app, user } = await setup("default", () => <CommandPalette />);
     const undo = vi.spyOn(app.actions.jobs, "undoLastUpdate");

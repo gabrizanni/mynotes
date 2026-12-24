@@ -8,6 +8,7 @@ import { resolveTheme, systemPrefersDark } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import { useActions, useAppState } from "../../state";
 import { UndoUpdate } from "../courses/UndoUpdate";
+import { useCourseList } from "../courses/useCourseList";
 import { requestImport } from "../library/importRequest";
 import { buildCommands, filterCommands, type Command, type PaletteAction, type PaletteGroup } from "./model";
 import styles from "./Palette.module.css";
@@ -34,7 +35,7 @@ function iconFor(command: Command): LucideIcon {
 export function CommandPalette() {
   const { t, format } = useI18n();
   const actions = useActions();
-  const courses = useAppState((state) => state.capture.dashboard?.courses ?? state.config.config?.courses ?? null);
+  const courses = useCourseList();
   const recording = useAppState((state) => state.capture.dashboard?.running === true && state.capture.dashboard.runtime.recording === true);
   const theme = useAppState((state) => state.ui.theme);
   const assistantOpen = useAppState((state) => state.ui.assistantOpen);
@@ -90,7 +91,7 @@ export function CommandPalette() {
     () =>
       buildCommands({
         t,
-        courses: courses ?? [],
+        courses,
         recording,
         resolvedTheme: resolveTheme(theme, systemPrefersDark()),
         shortcut: shortcutLabel,

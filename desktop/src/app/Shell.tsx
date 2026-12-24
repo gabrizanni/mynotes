@@ -4,6 +4,7 @@ import { useId } from "react";
 import logo from "../assets/brand/mynotes-logo-256.png";
 import { Sidebar, ToastRegion, type SidebarItem } from "../components";
 import { AssistantPanel } from "../features/assistant";
+import { useCourseList } from "../features/courses/useCourseList";
 import { CommandPalette } from "../features/palette"; // ⌘/Ctrl K
 import { useT } from "../i18n";
 import { routeForSection, routeToHash, sectionOf, shallowEqual, useActions, useAppState } from "../state";
@@ -25,7 +26,7 @@ export function Shell() {
     (state) => ({ route: state.ui.route, assistantOpen: state.ui.assistantOpen, toasts: state.ui.toasts }),
     shallowEqual,
   );
-  const courses = useAppState((state) => state.capture.dashboard?.courses ?? null);
+  const courses = useCourseList();
   const attention = useAppState((state) => (state.queue.status?.jobs ?? []).filter((job) => ["FAILED", "NEEDS_REVIEW", "INTERRUPTED"].includes(job.status)).length);
 
   const active = sectionOf(route);
@@ -38,7 +39,7 @@ export function Shell() {
       icon: FolderOpen,
       href: routeToHash(routeForSection("courses")),
       shortcut: shortcutLabel("3"),
-      children: (courses ?? []).map((course) => ({
+      children: courses.map((course) => ({
         id: course.code,
         label: course.name,
         href: routeToHash({ name: "course", code: course.code, tab: "lessons" }),
