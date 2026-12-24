@@ -10,7 +10,7 @@ import pytest
 from mynotes import agy_parts, batch_documents, notes_run, providers, publication
 from mynotes.evidence_refs import spread
 from mynotes.providers import ProviderResponse, _codex_schema
-from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, ranges, staged_context
+from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, instructions, ranges, staged_context
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
 
@@ -216,6 +216,7 @@ def test_long_sources_reach_agy_whole_and_in_small_files(workspace, tmp_path):
     notes_run.run_notes(workspace, 'OPS', [1], provider='agy', provider_adapter=Reader())
     request = requests[0]; text = 'A sentence of the lecture. ' * 4000
     next(row for row in request.source_pack['evidence'] if row['id'] == 'T001').update(text=text, content=text)
+    assert 'has the name kind, never type' in instructions(request)  # Said to Agy: its tool refuses the whole answer otherwise.
     prompt = staged_context(request, tmp_path)
     files = sorted((tmp_path / 'request-inputs').rglob('*.jsonl'))
     assert len(prompt.encode()) < 32000 and all(path.stat().st_size <= 20000 for path in files)

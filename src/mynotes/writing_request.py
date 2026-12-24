@@ -242,7 +242,9 @@ def instructions(request):
     rules = [
         'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: open only the files and images named below, run no program, use no skills, write no second draft.',
         ('Open every source file and every preview sheet together, in one step; then, together, every slide image you need. '
-         'Finish by calling the finish tool with the JSON object. Do not write the answer anywhere else first.' if request.requested.provider == 'agy'
+         'Finish by calling the finish tool with the JSON object. Do not write the answer anywhere else first. '
+         # Hydrogen (Medium) wrote "type" in every real lesson: the tool refused the whole answer, and a second one was paid.
+         'In every block the field that says what it is has the name kind, never type: without it the tool refuses the whole answer.' if request.requested.provider == 'agy'
          else 'Return one JSON object that matches the schema.'),
         '',
         'SOURCES',
