@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from copy import deepcopy
+from functools import lru_cache
 from . import file_lock
 import hashlib
 import json
@@ -103,8 +104,24 @@ def _left_empty(path):
         return False
 
 
-def library(workspace, *, query=None, date=None, course=None):
-    """Read configured folders only; no renames, ASR, hashing large audio or writes."""
+def _checked_transcript(path):
+    """(True when a saved transcript passes its integrity checks, what the library shows of it), read again only when the file changes."""
+    state = os.stat(path)
+    valid, saved = _checked(str(path), state.st_mtime_ns, state.st_ino, state.st_size)
+    return valid, deepcopy(saved)
+
+
+@lru_cache(4096)
+def _checked(path, _changed, _file, _size):
+    from .asr import validate_transcript, segments_digest
+    saved = json.loads(Path(path).read_text())
+    valid = (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))
+             and saved.get("segments_sha256") == segments_digest(saved.get("segments")))
+    return valid, {key: saved.get(key) for key in ("audio_sha256", "quality_summary")}
+
+
+def library(workspace, *, query=None, date=None, course=None, audio=None):
+    """Read configured folders only; no renames, ASR, hashing large audio or writes. `audio` is what `discover` just found."""
     from .capture import CaptureStore, read_json
     from .ingestion import parse_recording_name, is_stable
     settings = workspace.configuration_store().load()
@@ -126,7 +143,7 @@ def library(workspace, *, query=None, date=None, course=None):
                 event = current.get("event") or {}
                 active_ids.update(filter(None, (event.get("recordingID"), event.get("id"))))
     from .recording_library import discover
-    for item in discover(workspace):
+    for item in discover(workspace) if audio is None else audio:
         if item['id'] in active_ids or item.get('event_id') in active_ids:
             item['stable'] = False
         items[item['path']] = item
@@ -167,10 +184,8 @@ def library(workspace, *, query=None, date=None, course=None):
         path = Path(item.get("transcript_json") or asr_directory(workspace, item) / "transcript.json")
         if path.is_file():
             try:
-                from .asr import validate_transcript, segments_digest
-                saved = json.loads(path.read_text())
-                if (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))
-                        and saved.get("segments_sha256") == segments_digest(saved.get("segments"))):
+                valid, saved = _checked_transcript(path)
+                if valid:
                     if item["audio_available"] and item["id"] not in active_ids and item.get("event_id") not in active_ids:
                         audio_stat = Path(item['path']).stat()
                         verified = item.get('verified_audio') == [audio_stat.st_mtime_ns, audio_stat.st_size] and item.get('audio_sha256') == saved.get('audio_sha256')
@@ -248,10 +263,7 @@ def library(workspace, *, query=None, date=None, course=None):
                     # transcript metadata as well; audio hashes are checked on use.
                     candidate = Path(result.get("transcript_json") or "")
                     try:
-                        saved = json.loads(candidate.read_text())
-                        from .asr import validate_transcript, segments_digest
-                        valid = (saved.get("status") == "COMPLETED" and not validate_transcript(saved, saved.get("audio_duration_seconds"))
-                            and saved.get("segments_sha256") == segments_digest(saved.get("segments")))
+                        valid, saved = _checked_transcript(candidate)
                     except (OSError, ValueError, TypeError):
                         valid = False
                     if valid:
@@ -342,8 +354,15 @@ def show_titles(workspace, items, key="id"):
 
 def library_view(workspace, *, query=None, date=None, course=None):
     """The `transcription-queue library` answer, shared with mynotes serve."""
-    from .recording_library import folder, options
-    return {"status": "OK", "recordings": show_titles(workspace, library(workspace, query=query, date=date, course=course)), "folder": str(folder(workspace)), "lessons": __import__("mynotes.lesson_registry", fromlist=["listing"]).listing(workspace), "folder_configured": bool(options(workspace).get("folder")), "transcripts": show_titles(workspace, __import__("mynotes.transcript_library", fromlist=["scan"]).scan(workspace), "recording_id")}
+    from .audio_sources import project
+    from .lesson_registry import listing
+    from .recording_library import discover, folder, options
+    from .transcript_library import scan
+    texts, audio = scan(workspace), discover(workspace)  # Once: the two lists below are made from the same files.
+    recordings = library(workspace, query=query, date=date, course=course, audio=deepcopy(audio))
+    return {"status": "OK", "recordings": show_titles(workspace, recordings), "folder": str(folder(workspace)),
+            "lessons": listing(workspace, project(workspace, audio), texts), "folder_configured": bool(options(workspace).get("folder")),
+            "transcripts": show_titles(workspace, texts, "recording_id")}
 
 
 def queue_has_work(workspace):
@@ -405,8 +424,8 @@ def settings(workspace):
 
 
 def status(workspace):
-    from .recording_library import records
-    catalogue = records(workspace)
+    from .recording_library import allowed, records, roots
+    catalogue, bases = records(workspace), None
     jobs, history_events = [], []
     labels = _read(root(workspace) / "labels.json", {})
     from .capture_associations import registry
@@ -463,9 +482,9 @@ def status(workspace):
                     from .asr_recovery import review_summary
                     job['review_summary'] = review_summary(detail.get('issues', []))
                 current_recording = catalogue.get(job['recording_id'], {})
-                from .recording_library import allowed
                 current_path = Path(current_recording.get('path') or item['recording']['path'])
-                job['source_present'] = current_path.is_file() and allowed(workspace, current_path)
+                bases = bases or roots(workspace)
+                job['source_present'] = current_path.is_file() and allowed(workspace, current_path, bases)
                 for key in ('export_text', 'archive_status', 'archive_error'):
                     if key in current_recording: job[key] = current_recording[key]
                 if job.get('archive_status') == 'PENDING': job['actions'] = ['finish']
