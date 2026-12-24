@@ -109,8 +109,8 @@ describe("going on after a stop", () => {
   });
 
   it("shows the engine's own sentence in Italian", async () => {
-    await openSheet({ lang: "it", jobs: [stoppedJob(stop("sign_in_needed", "resume", "one_request", "L’agente non è collegato al tuo account."))] });
-    expect(await screen.findByText("L’agente non è collegato al tuo account.")).toBeTruthy();
+    await openSheet({ lang: "it", jobs: [stoppedJob(stop("sign_in_needed", "resume", "one_request", "L’assistente AI non è collegato al tuo account."))] });
+    expect(await screen.findByText("L’assistente AI non è collegato al tuo account.")).toBeTruthy();
     expect(await button("Accedi")).toBeTruthy();
   });
 });
@@ -154,15 +154,15 @@ describe("undoing the update", () => {
         "library.list": () => (undone ? { exitCode: 0, ...(libraryWith("generate", ({ lesson }) => Object.assign(lesson("STAT", 7), { in_course_word: false }))["library.list@generate"] as object) } : undefined),
       },
     });
-    expect(await screen.findByText("Lesson 7 is in your course notes.")).toBeTruthy();
+    expect(await screen.findByText("Lesson 7 is in the course Word.")).toBeTruthy();
     await user.click(await button("Undo this update…"));
     const dialog = within(await question());
     expect(dialog.getByText(/before the last update \(Lesson 7\).+the file leaves the folder/)).toBeTruthy();
     expect(undone).toBe(false);
     await user.click(dialog.getByRole("button", { name: "Undo update" }));
 
-    expect(await screen.findByText("The last update was undone: Lesson 7 is no longer in your course notes.")).toBeTruthy();
-    expect(screen.queryByText("Lesson 7 is in your course notes.")).toBeNull();
+    expect(await screen.findByText("The last update was undone: Lesson 7 is no longer in the course Word.")).toBeTruthy();
+    expect(screen.queryByText("Lesson 7 is in the course Word.")).toBeNull();
     expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([expect.stringMatching(/no longer in the folder: a copy is in History/)]);
     await user.click(await button("Put back in the Word"));
     await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "7", resume: "b7" }]));
@@ -190,15 +190,15 @@ describe("undoing the update", () => {
 
     it("takes back the last one, and names it", async () => {
       const { user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([]) });
-      expect(await screen.findByText(/^Lessons 6–8 are in your course notes\./)).toBeTruthy();
+      expect(await screen.findByText(/^Lessons 6–8 are in the course Word\./)).toBeTruthy();
       await user.click(await button("Undo this update…"));
       expect(within(await question()).getByText(/before the last update \(Lesson 8\)/)).toBeTruthy();
     });
 
     it("says which lesson is out of the Word, and puts back that one at once", async () => {
       const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([8]) });
-      expect(await screen.findByText("The last update was undone: Lesson 8 is no longer in your course notes.")).toBeTruthy();
-      expect(screen.queryByText(/are in your course notes/)).toBeNull();
+      expect(await screen.findByText("The last update was undone: Lesson 8 is no longer in the course Word.")).toBeTruthy();
+      expect(screen.queryByText(/are in the course Word/)).toBeNull();
       expect(await button("Open in Word")).toBeTruthy();
       await user.click(await button("Put back in the Word"));
       await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "8", resume: "b8" }]));
@@ -206,7 +206,7 @@ describe("undoing the update", () => {
 
     it("lets the plan say the cost of putting back more than one", async () => {
       const { run, user } = await openSheet({ lessons: [6, 7, 8], jobs: [record], edit: written([7, 8]), answers: { "notes.plan": planOf({ requests: 0 }) } });
-      expect(await screen.findByText("The last update was undone: Lessons 7 and 8 are no longer in your course notes.")).toBeTruthy();
+      expect(await screen.findByText("The last update was undone: Lessons 7 and 8 are no longer in the course Word.")).toBeTruthy();
       await user.click(await button("Put back in the Word"));
       const dialog = within(await question());
       expect(dialog.getByText(/Resuming uses no requests/)).toBeTruthy();
@@ -220,7 +220,7 @@ describe("undoing the update", () => {
       const data = { status: "COMPLETED", batch_id: "b8", publication: { status: "PUBLISHED", lectures: ["STAT-L08"] } };
       const before = (library: LibraryEdit) => { written([])(library); Object.assign(library.lesson("STAT", 8), { notes_updated_at: "2026-11-20T09:00:00Z" }); };
       const { run, user } = await openSheet({ lang: "it", lessons: [6, 7, 8], jobs: [{ ...record, result: { exitCode: 0, data } }], edit: before });
-      expect(await screen.findByText("L'ultimo aggiornamento è stato annullato: nella dispensa Lezione 8 è tornata alla versione di prima.")).toBeTruthy();
+      expect(await screen.findByText("L'ultimo aggiornamento è stato annullato: nel Word del corso Lezione 8 è tornata alla versione di prima.")).toBeTruthy();
       await user.click(await button("Rimetti nel Word"));
       await waitFor(() => expect(started(run)).toEqual([{ course: "STAT", lessons: "8", resume: "b8" }]));
     });
@@ -360,7 +360,7 @@ describe("what the engine leaves out, or has ready", () => {
   it("does not claim to have written what was in the Word already", async () => {
     const { run, user } = await openSheet({ jobs: [endedJob({ status: "COMPLETED", batch_id: "b7", reused: true, already_in_word: ["STAT-L07"], requested_lectures: ["STAT-L07"], lectures: ["STAT-L07"] })], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
     expect(await screen.findByText("Lesson 7 was already in the Word: nothing changed.")).toBeTruthy();
-    expect(screen.queryByText("Lesson 7 is in your course notes.")).toBeNull();
+    expect(screen.queryByText("Lesson 7 is in the course Word.")).toBeNull();
     expect(await button("Open in Word")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Undo this update…" })).toBeNull();
     await user.click(await button("Write from scratch…"));
@@ -370,7 +370,7 @@ describe("what the engine leaves out, or has ready", () => {
 
   it("tells the lessons it wrote from the ones it left", async () => {
     await openSheet({ lessons: [6, 7], jobs: [endedJob({ status: "COMPLETED", batch_id: "b7", already_in_word: ["STAT-L06"], requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L07"] }, { ...asked, lessons: "6,7" })], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
-    expect(await screen.findByText("Lesson 7 is in your course notes.")).toBeTruthy();
+    expect(await screen.findByText("Lesson 7 is in the course Word.")).toBeTruthy();
     expect(screen.getByText("Lesson 6 was already in the Word and stays as it was.")).toBeTruthy();
   });
 
@@ -537,7 +537,7 @@ describe("a course Word that is gone", () => {
     await user.click(within(await question()).getByRole("button", { name: "Put the Word back" }));
     expect(await screen.findByText("The Word is back in its place, from the last copy MyNotes kept.")).toBeTruthy();
     await user.click(within(await question()).getAllByRole("button", { name: "Close" }).at(-1) ?? document.body);
-    expect(await screen.findByText("Lesson 7 is in your course notes.")).toBeTruthy();
+    expect(await screen.findByText("Lesson 7 is in the course Word.")).toBeTruthy();
   });
 
   it("only goes on when there is no copy", async () => {
@@ -579,14 +579,14 @@ describe("an answer that ended before the last lessons", () => {
 });
 
 describe("notes that stop before the end of the lesson", () => {
-  const WHY = "Questi appunti sono incompleti: si fermano al minuto 9 di 80 e mancano le domande di ripasso. Per averne una versione completa serve «Genera da capo», che costa una richiesta all’agente.";
+  const WHY = "Questi appunti sono incompleti: si fermano al minuto 9 di 80 e mancano le domande di ripasso. Per averne una versione completa serve «Genera da capo», che costa una richiesta all’assistente AI.";
   const row = (kept = false) => ({ lecture_id: "STAT-L07", code: "lesson_incomplete", reason: WHY, next: "regenerate", cost: "one_request", ...(kept ? { kept } : {}) });
   const half = (data: Record<string, unknown>) => ({ ...doneJob(), result: { exitCode: 0, data: { batch_id: "b7", warnings: [{ lecture_id: "STAT-L07", code: "lesson_incomplete", reason: WHY }], ...data } } });
 
   it("say so once, and are written again only after a yes", async () => {
     const { run, user } = await openSheet({ lang: "it", jobs: [half({ status: "COMPLETED_WITH_WARNINGS", incomplete: [row()] })], edit: ({ lesson }) => Object.assign(lesson("STAT", 7), inWord(7)) });
     expect(await screen.findAllByText(WHY)).toHaveLength(1);
-    expect(document.body.textContent).not.toMatch(/pronti|è nella dispensa/i);
+    expect(document.body.textContent).not.toMatch(/pronti|è nel Word del corso/i);
     expect(await button("Apri in Word")).toBeTruthy();
     await user.click(await button("Genera da capo…"));
     expect(run).not.toHaveBeenCalled();
@@ -797,7 +797,7 @@ describe("a lesson in several pieces", () => {
 });
 
 describe("a run the engine refused", () => {
-  const SAID = "Non hai ancora scelto l’agente che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova.";
+  const SAID = "Non hai ancora scelto l’assistente AI che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova.";
   const failed = (code: string, message: string) => ({ id: "j7", method: "notes.run", params: asked, state: "FAILED", startedAt: 1795684320, finishedAt: 1795684322, exitCode: 2, error: { code: -32001, message, data: { exitCode: 2, code } } });
 
   it("says why, and leads to what is missing", async () => {
@@ -820,7 +820,7 @@ describe("a run the engine refused", () => {
       throw new RpcError("notes.plan", RpcCode.CliError, SAID, { exitCode: 2, code: "AGENT_NOT_CHOSEN" });
     };
     const { app, user } = await openSheet({ answers: { "notes.plan": refuse } });
-    expect(await screen.findByText(/^You haven't chosen the agent that writes the notes yet/)).toBeTruthy();
+    expect(await screen.findByText(/^You haven't chosen the AI assistant that writes the notes yet/)).toBeTruthy();
     await user.click(await button("Open Settings"));
     expect(app.store.getState().ui.route).toMatchObject({ name: "settings", section: "assistant" });
   });

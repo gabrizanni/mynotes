@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, Copy, FileAudio, FileText } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button, Dialog, Icon, Select, TextField } from "../../components";
 import { useI18n } from "../../i18n";
@@ -55,6 +55,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
   const [error, setError] = useState<string | null>(null);
   const [refused, setRefused] = useState<InspectedAudio["refused"]>([]);
   const [checked, setChecked] = useState(false);
+  const rowId = useId();
   /** The dialog can close while files are copied: the answer is a notice then. */
   const open = useRef(true);
   useEffect(() => {
@@ -263,7 +264,9 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
                 <Icon icon={FileText} size={16} />
               </span>
               <div className={styles.importText}>
-                <span className={styles.importName}>{row.name}</span>
+                <span id={`${rowId}${index}`} className={styles.importName}>
+                  {row.name}
+                </span>
               </div>
               <div className={styles.importPlace}>
                 <Select
@@ -288,11 +291,11 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
                 <div className={styles.importTaken} role="alert">
                   <p>{row.taken.words}</p>
                   {row.taken.hasText && (
-                    <Button variant="soft" size="sm" disabled={step.kind === "importing"} onClick={() => void submit(row, "join")}>
+                    <Button variant="soft" size="sm" about={`${rowId}${index}`} disabled={step.kind === "importing"} onClick={() => void submit(row, "join")}>
                       {t.library.transcript.nextPart}
                     </Button>
                   )}
-                  <Button variant="soft" size="sm" disabled={step.kind === "importing"} onClick={() => void submit(row, "replace")}>
+                  <Button variant="soft" size="sm" about={`${rowId}${index}`} disabled={step.kind === "importing"} onClick={() => void submit(row, "replace")}>
                     {t.library.transcript.useThis}
                   </Button>
                 </div>

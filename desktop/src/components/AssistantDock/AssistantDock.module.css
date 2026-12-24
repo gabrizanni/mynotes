@@ -1,7 +1,7 @@
 .dock {
   display: flex;
   flex-direction: column;
-  width: var(--dock-width);
+  width: min(var(--dock-width), 100vw);
   min-width: var(--dock-min);
   max-width: var(--dock-max);
   height: 100%;

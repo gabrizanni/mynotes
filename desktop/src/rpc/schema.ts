@@ -48,6 +48,9 @@ export const sessionSchema = z.looseObject({ sessionId: str });
 // capture (camelCase, capture_dashboard.dashboard)
 // ---------------------------------------------------------------------------------------------
 
+/** What the engine says of a recording, in Italian; `code` has the same words in English (`i18n/engine.en.ts`). */
+const saidOfRecording = z.looseObject({ code: str, message: str });
+
 export const captureSessionSchema = z.looseObject({
   id: str,
   event: z.looseObject({
@@ -60,6 +63,10 @@ export const captureSessionSchema = z.looseObject({
   status: str,
   outputPath: optStr,
   actualStart: optStr,
+  /** A trial of the microphone, of no lesson. */
+  isTest: z.boolean().optional(),
+  /** Why it failed, as far as its recorder said. `audioSaved`: some of its audio is still on the computer. */
+  failure: saidOfRecording.extend({ audioSaved: z.boolean() }).nullable().optional(),
 });
 
 export const captureRuntimeSchema = z.looseObject({
@@ -1199,7 +1206,7 @@ export const notifications = {
   "library.changed": snapshot(librarySchema),
   "config.changed": snapshot(configSchema),
   /** The recorder's answer to `capture.start|stop|test|recover`; null, with `expired`, when it gave none. */
-  "capture.requestCompleted": z.looseObject({ requestId: str, response: z.looseObject({ requestID: optStr, status: optStr, message: optStr }).nullable(), expired: z.boolean() }),
+  "capture.requestCompleted": z.looseObject({ requestId: str, response: z.looseObject({ requestID: optStr, status: optStr, message: optStr }).nullable(), expired: z.boolean(), recovery: saidOfRecording.optional() }),
   /** serve._watch_login: `status` is the whole provider check (`provider.status` data). */
   "provider.authChanged": z.looseObject({ provider: str, jobId: optStr, status: providerStatusSchema }),
   "job.started": z.looseObject({ jobId: str, method: str, params: z.record(str, z.unknown()).nullable().optional(), pid: optNum }),

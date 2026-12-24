@@ -177,7 +177,7 @@ def test_recording_rotates_segments_and_keeps_every_frame(tmp_path):
     assert all(count == 2400 for count in frames[:-1]) and 0 < frames[-1] <= 2400
 
 
-def test_lost_recorder_is_reported_as_completed_with_an_error(tmp_path):
+def test_lost_recorder_is_reported_as_completed_with_an_error(tmp_path, capsys):
     # 200 chunks of 5 ms: the device is lost after the startup check (0.5 s).
     recording = fake_recorder("200")(tmp_path / "stage")
     recording.start()
@@ -185,7 +185,8 @@ def test_lost_recorder_is_reported_as_completed_with_an_error(tmp_path):
     while not recording.completed and time.monotonic() < deadline:
         time.sleep(0.02)
     assert recording.completed
-    assert "status 3" in str(recording.stop())
+    assert str(recording.stop()) == capture_linux.MICROPHONE_STOPPED  # The student's words; the status is for the log.
+    assert "status 3" in capsys.readouterr().err
     recording.dispose()
 
 
@@ -250,6 +251,16 @@ def test_lost_device_interrupts_then_recovers_after_the_window(store):
     settle(worker)
     recovered = session(store, identity)
     assert recovered["status"] == "PARTIAL" and "Recovered after interruption" in recovered["reason"]
+    worker.shutdown()
+
+
+def test_a_recovery_with_nothing_to_recover_says_so(store):
+    from mynotes.capture_outcome import NOTHING_THERE, recovery
+    worker = make_worker(store, Clock())
+    asked = capture.request(store, "recover", wait_seconds=0)
+    worker.tick()
+    answer = response(store, asked["requestID"])
+    assert answer["status"] == "REJECTED" and answer["message"] == NOTHING_THERE[1] and recovery(answer)["code"] == NOTHING_THERE[0]
     worker.shutdown()
 
 

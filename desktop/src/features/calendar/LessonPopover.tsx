@@ -1,8 +1,9 @@
-import { CalendarClock, CircleSlash, Clock, Globe, History, Mic, PencilLine, Split, Tag, Trash2, X } from "lucide-react";
+import { CalendarClock, CircleAlert, CircleSlash, Clock, Globe, History, Mic, PencilLine, Split, Tag, Trash2, X } from "lucide-react";
 
 import { Button, Icon, IconButton, StatusChip } from "../../components";
-import { useT } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { routeToHash } from "../../state";
+import { recordingWords } from "../useRecoverAudio";
 import type { CalendarFormat } from "./format";
 import { originalTimeLabel, type CalendarLesson } from "./model";
 import styles from "./Calendar.module.css";
@@ -25,7 +26,7 @@ export interface LessonPopoverProps {
 
 /** Lesson details from the calendar grid: what will happen, what clashes, and one fix each. */
 export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, removal }: LessonPopoverProps) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const p = t.calendar.popover;
   const original = originalTimeLabel(lesson.start, lesson.timezone, zone, locale);
   const future = lesson.start.getTime() > now.getTime();
@@ -80,6 +81,12 @@ export function LessonPopover({ lesson, overlaps, fmt, zone, locale, busy, now, 
         <div className={styles.notice}>
           <Icon icon={Tag} size={16} className={styles.noticeIcon} />
           <p>{p.needsCourse}</p>
+        </div>
+      )}
+      {lesson.failed?.failure && (
+        <div className={styles.notice}>
+          <Icon icon={CircleAlert} size={16} className={styles.noticeIcon} />
+          <p>{recordingWords(lang, lesson.failed.failure)}</p>
         </div>
       )}
       {lesson.localChanges && (

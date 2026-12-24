@@ -104,6 +104,9 @@ Lessons and calendar
   be transcribed and written, and never uses the removed one's text.
 
 Recorder
+- A recording that failed says why, with the way out, on its lesson, in the calendar and in
+  Today; a cause MyNotes does not recognise is said to be unknown. "Recover saved audio"
+  says how it ended.
 - The installed service says whose recorder it is, on macOS and Linux. Another
   installation neither stops nor replaces it, and a workspace that was moved or
   deleted no longer blocks it, on Windows too.

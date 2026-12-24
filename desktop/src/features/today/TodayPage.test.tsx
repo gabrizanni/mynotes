@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import config from "../../../tests/fixtures/rpc/config.get.json";
-import { dashboardWith, libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
+import { addedLater, dashboardWith, libraryWith, loadAll, mockApp, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
 import { consumeImportRequest } from "../library/importRequest";
@@ -84,7 +84,7 @@ describe("TodayPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Oggi" })).toBeTruthy();
     expect(screen.getByText("In pausa")).toBeTruthy();
     // Why the notes stopped, as the engine says it.
-    expect(screen.getByText(/^La quota dell’agente è finita\. Riprendere costa/)).toBeTruthy();
+    expect(screen.getByText(/^La quota dell’assistente AI è finita\. Riprendere costa/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/PAUSED_QUOTA|NEEDS_REVIEW|AWAITING_APPROVAL/);
   });
 
@@ -108,8 +108,7 @@ describe("TodayPage", () => {
     });
 
     it("recovers the audio of a recording that failed, and says when it can't", async () => {
-      const fixtures = dashboardWith((dashboard) => Object.assign(dashboard.runtime, { recording: false, title: "Recording failed", currentSession: null }));
-      const app = await renderToday("default", "2026-11-26T09:42:00Z", "en", { fixtures });
+      const app = await renderToday("generate", "2026-11-26T09:42:00Z", "en", { fixtures: addedLater("FAILED", null) });
       const recover = vi.spyOn(app.actions.capture, "recoverAudio").mockResolvedValueOnce({ ok: false, error: "", cause: null });
       await click("Recover saved audio");
       await waitFor(() => expect(toasts(app)).toEqual(["The audio couldn't be recovered now. It is still on this computer."]));

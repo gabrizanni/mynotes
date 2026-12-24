@@ -28,13 +28,13 @@ test("Generate notes walks the stages, then offers Word and Undo", async ({ page
   const steps = dialog.getByRole("list", { name: "Notes progress" });
   await expect(steps.locator('[aria-current="step"]')).toHaveText(/Writing notes/, { timeout: 5_000 });
   await expect(dialog.getByText(/%/)).toHaveCount(0);
-  await expect(dialog.getByText("Lesson 7 is in your course notes.")).toBeVisible({ timeout: 10_000 });
+  await expect(dialog.getByText("Lesson 7 is in the course Word.")).toBeVisible({ timeout: 10_000 });
   await expect(dialog.getByRole("button", { name: "Open in Word" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Undo" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
   // The sheet has said it: the page shows it too, and no notice repeats it.
-  await expect(page.getByText("This lesson is in your course notes.")).toBeVisible();
-  await expect(page.getByText("Lesson 7 is in your course notes.")).toHaveCount(0);
+  await expect(page.getByText("This lesson is in the course Word.")).toBeVisible();
+  await expect(page.getByText("Lesson 7 is in the course Word.")).toHaveCount(0);
 });
 
 test("Approve & update Word publishes through a job, then confirms", async ({ page }) => {
@@ -44,9 +44,9 @@ test("Approve & update Word publishes through a job, then confirms", async ({ pa
   await dialog.getByRole("button", { name: "Open preview" }).click();
   // `notes.publish` is a job (LibreOffice renders Word): the outcome waits for its `job.finished`.
   await dialog.getByRole("button", { name: "Approve & update Word" }).click();
-  await expect(dialog.getByRole("status").getByText("Lesson 6 is in your course notes.")).toBeVisible();
+  await expect(dialog.getByRole("status").getByText("Lesson 6 is in the course Word.")).toBeVisible();
   // The sheet says it, and no notice repeats it.
-  await expect(page.getByText("Lesson 6 is in your course notes.")).toHaveCount(1);
+  await expect(page.getByText("Lesson 6 is in the course Word.")).toHaveCount(1);
   await expect(page.getByText("Word couldn't be updated. Close it in Word and try again.")).toHaveCount(0);
 });
 
@@ -59,7 +59,7 @@ test("Resume finishes, for free, a run that needs a closer look", async ({ page 
   for (const name of ["Copy details", "Ask the assistant", "Write from scratch…"]) await expect(dialog.getByRole("button", { name })).toBeVisible();
   await dialog.getByRole("button", { name: "Resume" }).click();
   await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
-  await expect(dialog.getByText("Lesson 6 is in your course notes.")).toBeVisible({ timeout: 10_000 });
+  await expect(dialog.getByText("Lesson 6 is in the course Word.")).toBeVisible({ timeout: 10_000 });
 });
 
 test("a paused job says why and what resuming costs, then resumes to the end", async ({ page }) => {
@@ -71,7 +71,7 @@ test("a paused job says why and what resuming costs, then resumes to the end", a
   await dialog.getByRole("button", { name: "Resume" }).click();
   await confirmResume(page);
   await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
-  await expect(dialog.getByText("Lesson 6 is in your course notes.")).toBeVisible({ timeout: 10_000 });
+  await expect(dialog.getByText("Lesson 6 is in the course Word.")).toBeVisible({ timeout: 10_000 });
 });
 
 test("Stop says what resuming costs, and Resume finishes the same job", async ({ page }) => {
@@ -84,7 +84,7 @@ test("Stop says what resuming costs, and Resume finishes the same job", async ({
   await expect(dialog.getByText("Notes stopped.")).toBeVisible();
   await dialog.getByRole("button", { name: "Resume" }).click();
   await confirmResume(page);
-  await expect(dialog.getByText("Lesson 7 is in your course notes.")).toBeVisible({ timeout: 15_000 });
+  await expect(dialog.getByText("Lesson 7 is in the course Word.")).toBeVisible({ timeout: 15_000 });
 });
 
 test("Keep working closes the sheet and the rail follows the job", async ({ page }) => {
@@ -174,6 +174,6 @@ test("a conflict outcome hands over to the assistant with the message prefilled,
   await sheet(page).getByRole("button", { name: "Ask the assistant to merge" }).click();
   await expect(sheet(page)).toBeHidden();
   const message = page.getByRole("textbox", { name: "Message" });
-  await expect(message).toHaveValue(/^My edits in the Statistics \(STAT\) course notes overlap the new notes for Lesson 6/);
+  await expect(message).toHaveValue(/^My edits in the Statistics \(STAT\) course Word overlap the new notes for Lesson 6/);
   await expect(message).toBeFocused();
 });

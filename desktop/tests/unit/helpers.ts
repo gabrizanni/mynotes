@@ -1,4 +1,5 @@
 import { createRpcClient, type RpcClient } from "../../src/rpc/client";
+import type { RecordingFailure } from "../../src/rpc/recorder";
 import type { CaptureDashboard, Library, LibraryLesson, LibraryRecording } from "../../src/rpc/schema";
 import type { Transport } from "../../src/rpc/transport";
 import { createMockTransport } from "../../src/rpc/transports/mock";
@@ -85,10 +86,10 @@ export function dashboardWith(edit: (dashboard: CaptureDashboard) => void): Reco
 }
 
 /** STAT 7 as it is when the recorder missed or lost it (`status`; null: it has no word on it) and `audio` was added since. */
-export function addedLater(status: string | null, audio: Partial<LibraryRecording> | null): Record<string, unknown> {
+export function addedLater(status: string | null, audio: Partial<LibraryRecording> | null, failure: RecordingFailure | null = null): Record<string, unknown> {
   return {
     ...dashboardWith(({ runtime }) => {
-      runtime.sessions = (runtime.sessions ?? []).flatMap((session) => (session.event.id !== "uni-timetable:STAT-L07" ? [session] : status ? [{ ...session, status, outputPath: null }] : []));
+      runtime.sessions = (runtime.sessions ?? []).flatMap((session) => (session.event.id !== "uni-timetable:STAT-L07" ? [session] : status ? [{ ...session, status, outputPath: null, failure }] : []));
     }),
     ...libraryWith("generate", ({ lesson, recording }) => {
       // A new id: the queue still knows the old one.

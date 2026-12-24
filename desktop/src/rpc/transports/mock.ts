@@ -169,6 +169,15 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
       return { exitCode: 0, data: { status: "PENDING", requestID, message: null } };
     },
 
+    "capture.recover": () => {
+      const requestID = `mock-recover-${Date.now().toString(16)}`;
+      soon(options.latencyMs, () => {
+        const recovery = { code: "AUDIO_RECOVERED", message: "L’audio è recuperato: lo trovi nella Raccolta." };
+        emit("capture.requestCompleted", { requestId: requestID, response: { requestID, status: "PARTIAL", message: "Audio saved" }, expired: false, recovery });
+      });
+      return { exitCode: 0, data: { status: "PENDING", requestID, message: null } };
+    },
+
     // A short job. Only its answer is `ready`: `models.catalog` always calls its list a saved one.
     "models.refresh": (params) => {
       jobCounter += 1;
@@ -247,7 +256,7 @@ interface AssistantMockContext {
 
 const ASSISTANT_REPLY = [
   "I checked the sources for **STAT lesson 3**: the transcript and the slides are ready.",
-  "\n\nThe notes are now in your course notes. To see them, open the course and choose ",
+  "\n\nThe notes are now in the course Word. To see them, open the course and choose ",
   "*Open in Word*, or run:\n\n```\nmynotes notes STAT --lessons 3\n```",
 ];
 const ASSISTANT_TOOL_COMMAND = "mynotes notes STAT --lessons 3 --json";

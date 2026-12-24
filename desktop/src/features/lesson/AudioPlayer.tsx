@@ -88,6 +88,7 @@ export function AudioPlayer({ recording, alternatives, state, dispatch, onUseFor
   const p = t.lesson.player;
   const { preview, failed, retry } = useAudioEngine(recording.path, state, dispatch);
   const hintId = useId();
+  const rowId = useId();
   const position = format.clock(state.position);
   const duration = format.clock(state.duration);
 
@@ -145,11 +146,13 @@ export function AudioPlayer({ recording, alternatives, state, dispatch, onUseFor
             {alternatives.map((alternative) => (
               <li key={alternative.id} className={styles.alternative}>
                 <span className={styles.alternativeText}>
-                  <span className={styles.alternativeName}>{alternative.title}</span>
+                  <span id={`${rowId}${alternative.id}`} className={styles.alternativeName}>
+                    {alternative.title}
+                  </span>
                   <span className={styles.timeMuted}>{format.clock(alternative.duration ?? 0)}</span>
                 </span>
                 {onUseForTranscription && (
-                  <Button variant="ghost" size="sm" onClick={() => onUseForTranscription(alternative)}>
+                  <Button variant="ghost" size="sm" about={`${rowId}${alternative.id}`} onClick={() => onUseForTranscription(alternative)}>
                     {p.useForTranscription}
                   </Button>
                 )}

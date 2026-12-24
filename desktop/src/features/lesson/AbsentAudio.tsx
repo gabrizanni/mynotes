@@ -2,10 +2,11 @@ import { CloudDownload, FileSearch, FileX } from "lucide-react";
 import { useState } from "react";
 
 import { Banner, Button, Card, Icon } from "../../components";
-import { useT } from "../../i18n";
-import type { LibraryRecording } from "../../rpc";
+import { useI18n, useT } from "../../i18n";
+import type { CaptureSession, LibraryRecording } from "../../rpc";
 import { refusalCode } from "../../rpc/errors";
 import { useActions } from "../../state";
+import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
 import { useWhy } from "../useWhy";
 import { fileName } from "../courses/model";
 import { useAudioExtensions } from "../library/useAudioExtensions";
@@ -13,6 +14,19 @@ import { LinkRecording } from "./LinkRecording";
 import type { LessonDetail } from "./model";
 import { pickFiles } from "./platform";
 import styles from "./Lesson.module.css";
+
+/** Over the ways to add an audio: why the recorder has none, and what is left of it. */
+export function FailedRecording({ attempt }: { attempt: CaptureSession }) {
+  const { t, lang } = useI18n();
+  const { recovering, recover } = useRecoverAudio();
+  if (!attempt.failure) return null;
+  if (recovering) return <Banner tone="info">{t.lesson.absentAudio.recovering}</Banner>;
+  return (
+    <Banner tone="warning" action={attempt.failure.audioSaved ? { label: t.settings.recording.recover, onSelect: () => void recover(attempt.id) } : undefined}>
+      {recordingWords(lang, attempt.failure)}
+    </Banner>
+  );
+}
 
 /** In place of the player while the recording is only in the cloud: how to bring it here. */
 export function AbsentAudio({ recording, primary }: { recording: LibraryRecording; primary: boolean }) {

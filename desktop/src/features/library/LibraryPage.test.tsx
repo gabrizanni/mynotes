@@ -181,7 +181,7 @@ describe("what a row says and what its details say", () => {
   it("agree that a lesson written from a text file has its notes, and misses nothing", async () => {
     const { user } = await open({ fixtures: without(({ lessons }) => lessons.push(writtenFromText("STAT", 12))) }, false);
     await user.click(screen.getByRole("button", { name: /Statistics · Lesson 12.*Notes only.*Notes ready/s }));
-    expect(details().getByText(/^In the course notes · updated/)).toBeTruthy();
+    expect(details().getByText(/^In the course Word · updated/)).toBeTruthy();
     expect(details().getByRole("button", { name: "Open in Word" })).toBeTruthy();
     expect(screen.getByRole("article").textContent).not.toMatch(/No audio|transcribed|Scheduled|Recordings|Transcripts/i);
   });
@@ -190,7 +190,7 @@ describe("what a row says and what its details say", () => {
     const fixtures = without(({ lesson }) => Object.assign(lesson("STAT", 5), { in_course_word: true, notes_updated_at: "2026-11-26T09:30:12Z", course_word: "/srv/Words/Statistics.docx" }));
     const { user, toasts } = await open({ fixtures }, false);
     await user.click(screen.getByRole("button", { name: /Statistics · Lesson 5.*Notes ready/ }));
-    expect(details().getByText(/^In the course notes · updated/)).toBeTruthy();
+    expect(details().getByText(/^In the course Word · updated/)).toBeTruthy();
     await user.click(details().getByRole("button", { name: "Open in Word" }));
     await waitFor(() => expect(toasts()).toEqual([expect.stringContaining("Statistics.docx")]));
   });

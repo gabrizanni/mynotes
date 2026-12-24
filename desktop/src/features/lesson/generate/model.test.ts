@@ -174,7 +174,7 @@ describe("outcome mapping", () => {
 
 describe("the words of an end", () => {
   const who = { assistant: "Codex", lessons: "Lesson 7", count: 1 };
-  const said = "La quota dell’agente è finita. Riprendere non costa nulla: la risposta è già salvata.";
+  const said = "La quota dell’assistente AI è finita. Riprendere non costa nulla: la risposta è già salvata.";
   const outcome = outcomeOf(stoppedBy("quota_exhausted", "resume", "free", said)) as Outcome;
 
   it("are the engine's in Italian, and the app's by cause in English, with the price", () => {

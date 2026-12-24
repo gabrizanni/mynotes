@@ -5,12 +5,13 @@ import { Card, Icon, List, ListRow, StatusChip } from "../../components";
 import { useI18n, type Lang, type Messages } from "../../i18n";
 import { routeToHash } from "../../state";
 import { outcomeWords } from "../lesson/generate/texts";
+import { recordingWords } from "../useRecoverAudio";
 import type { NeedsItem } from "./model";
 import { lessonLabel } from "./TodayHero";
 import styles from "./Today.module.css";
 
 /** `assistant`: the one that writes the notes, by name (UX-SPEC §5). */
-export function reasonText(t: Messages, lang: Lang, { reason, outcome }: Pick<NeedsItem, "reason" | "outcome">, assistant: string): string {
+export function reasonText(t: Messages, lang: Lang, { reason, outcome, failure }: Pick<NeedsItem, "reason" | "outcome" | "failure">, assistant: string): string {
   const n = t.today.needsYou;
   switch (reason) {
     case "transcriptionToCheck":
@@ -32,7 +33,7 @@ export function reasonText(t: Messages, lang: Lang, { reason, outcome }: Pick<Ne
     case "recordingMissed":
       return n.recordingMissed;
     case "recordingFailed":
-      return n.recordingFailed;
+      return failure ? recordingWords(lang, failure) : n.recordingFailed;
     case "timeClash":
       return n.timeClash;
     case "needsCourse":

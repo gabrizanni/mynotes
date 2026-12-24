@@ -616,11 +616,11 @@ describe("what a run that ended leaves on the page", () => {
   it("does not offer to pay again for notes that an undo took back to the earlier version", async () => {
     const done = { status: "COMPLETED", batch_id: "b7", publication: { status: "PUBLISHED", lectures: ["STAT-L07"] } };
     const { user } = await openAfter(done, ({ lesson }) => Object.assign(lesson("STAT", 7), { ...inWord, notes_updated_at: "2026-11-20T09:00:00Z" }));
-    expect(screen.getByText(/^Your course notes have the earlier version: the last update was undone\. The notes are saved\./)).toBeTruthy();
+    expect(screen.getByText(/^The course Word has the earlier version: the last update was undone\. The notes are saved\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open in Word" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Write from scratch…" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Put back in the Word" }));
-    expect(await screen.findByText("The last update was undone: Lesson 7 is back to the earlier version in your course notes.")).toBeTruthy();
+    expect(await screen.findByText("The last update was undone: Lesson 7 is back to the earlier version in the course Word.")).toBeTruthy();
   });
 
   it("says that the notes are older than the files, and offers to update them", async () => {

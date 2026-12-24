@@ -5,10 +5,10 @@ risponde a richieste JSON-RPC 2.0, una per riga, su stdin e stdout. Un'app
 desktop non avvia più un processo Python per ogni azione e non interroga più
 quattro comandi ogni cinque secondi: riceve notifiche quando i file cambiano.
 I comandi esistenti restano invariati; ogni risultato è il JSON che il comando
-stampa. Ciò che può chiamare un agente, la trascrizione, LibreOffice o la rete
+stampa. Ciò che può chiamare un assistente AI, la trascrizione, LibreOffice o la rete
 gira come job in un processo separato, che sopravvive al riavvio del server.
-L'assistente della chat (`assistant.*`) usa lo stesso agente di `mynotes chat`
-e manda la risposta a pezzi, con notifiche, mentre l'agente lavora.
+L'assistente della chat (`assistant.*`) usa lo stesso assistente AI di `mynotes chat`
+e manda la risposta a pezzi, con notifiche, mentre l'assistente AI lavora.
 
 This page is the contract a desktop app can be built against, protocol 1.
 `mynotes serve --list-methods --json` prints the same method table from the
@@ -224,7 +224,10 @@ already skip non-main threads, and those paths are job methods anyway.
 `--wait-seconds 0`: they return `PENDING` with a `requestID` at once, and the
 server sends `capture.requestCompleted {requestId, response, expired}` when the
 recorder answers: `response` is its answer, `{requestID, status, message?}`. Without
-one in 70 s `response` is `null` and `expired` is `true`.
+one in 70 s `response` is `null` and `expired` is `true`. After `capture.recover` it also
+has `recovery {code, message}`: how it ended, in the student's words (`capture_outcome.py`).
+In `capture.dashboard` every session that failed has `failure {code, message, audioSaved}`:
+why, as far as its recorder said, and whether some of its audio is still on the computer.
 `doctor.get` is cached for 60 s per provider; `refresh: true` probes again. Its
 `last_success_at` (see Signing in to an agent) is read again each time.
 

@@ -1,9 +1,10 @@
-import { CircleAlert, CircleCheck, FilePen, FileSearch, HardDrive, Mic, MicOff, Settings, Square, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, FilePen, FileSearch, HardDrive, LifeBuoy, Mic, MicOff, Settings, Square, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 
 import { Button, Icon, StatusChip } from "../../components";
 import { cx } from "../../design/cx";
-import { useI18n, type Messages } from "../../i18n";
+import { useI18n, type Lang, type Messages } from "../../i18n";
+import { recordingWords } from "../useRecoverAudio";
 import type { Hero, HeroAction, LessonRef } from "./model";
 import styles from "./Today.module.css";
 
@@ -21,7 +22,10 @@ export function lessonLabel(t: Messages, lesson: LessonRef): string {
   return lesson.lessonNumber ? t.common.courseLesson(lesson.courseName, lesson.lessonNumber) : lesson.courseName;
 }
 
-function actionCopy(t: Messages, action: HeroAction): ActionCopy {
+/** Nothing of the last recording is left: the ways out are in the settings. */
+export const nothingSaved = (action: Extract<HeroAction, { kind: "fix" }>) => action.problem === "recordingFailed" && action.failure?.audioSaved === false;
+
+function actionCopy(t: Messages, lang: Lang, action: HeroAction): ActionCopy {
   const a = t.today.action;
   switch (action.kind) {
     case "stop":
@@ -30,7 +34,13 @@ function actionCopy(t: Messages, action: HeroAction): ActionCopy {
     case "fix":
       if (action.problem === "microphone") return { label: a.fixMic, body: a.fixMicBody, icon: Settings, note: CircleAlert, problem: true };
       if (action.problem === "recorderStopped") return { label: a.fixRecorder, body: a.fixRecorderBody, icon: Mic, note: CircleAlert, problem: true };
-      return { label: a.fixFailed, body: a.fixFailedBody, icon: CircleAlert, note: CircleAlert, problem: true };
+      return {
+        label: nothingSaved(action) ? a.fixLost : t.settings.recording.recover,
+        body: action.failure ? recordingWords(lang, action.failure) : a.fixFailedBody,
+        icon: nothingSaved(action) ? Settings : LifeBuoy,
+        note: CircleAlert,
+        problem: true,
+      };
     case "review":
       return { label: a.review, body: a.reviewBody(lessonLabel(t, action.lesson)), icon: FileSearch, note: FilePen, problem: false };
     case "generate":
@@ -49,9 +59,9 @@ export interface TodayHeroProps {
 
 /** Light paper panel with the coral bookmark: the next (or live) lesson and the screen's one primary action. */
 export function TodayHero({ hero, now, busy, onAction }: TodayHeroProps) {
-  const { t, format } = useI18n();
+  const { t, lang, format } = useI18n();
   const titleId = useId();
-  const copy = actionCopy(t, hero.action);
+  const copy = actionCopy(t, lang, hero.action);
   const lesson = hero.lesson;
 
   let label: string;

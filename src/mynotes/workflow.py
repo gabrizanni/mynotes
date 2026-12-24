@@ -1002,7 +1002,7 @@ def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
             file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
             raise WorkflowError(f'C’è già un lavoro in corso su {lesson_name(workspace, lecture_id)}: aspetta che finisca, poi riprova. '
-                                'Non ho chiesto nulla all’agente.') from error
+                                'Non ho chiesto nulla all’assistente AI.') from error
         try:
             yield
         finally:

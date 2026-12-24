@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import capture_outcome
 from .refusals import record
 
 VISIBLE_SECONDS, HIDDEN_SECONDS = 1.0, 5.0
@@ -184,7 +185,7 @@ class Watcher:
         self.notify = notify
         self.topics = topics()
         self.subscribed: set[str] = set()
-        self.requests: dict[str, float] = {}
+        self.requests: dict[str, tuple[float, bool]] = {}  # Until when, and whether it is a recovery.
         self.visible = True
         self.lock = threading.Lock()
         self.wake = threading.Event()
@@ -301,9 +302,9 @@ class Watcher:
         """A client request: return to checking every second."""
         self.quiet_since = time.monotonic()
 
-    def track_request(self, request_id: str) -> None:
+    def track_request(self, request_id: str, *, recovery: bool = False) -> None:
         with self.lock:
-            self.requests[request_id] = time.monotonic() + REQUEST_EXPIRY_SECONDS
+            self.requests[request_id] = (time.monotonic() + REQUEST_EXPIRY_SECONDS, recovery)
         self._ensure_thread()
         self.wake.set()
 
@@ -357,7 +358,7 @@ class Watcher:
         with self.lock:
             pending = dict(self.requests)
         responses = self.root / "state" / "capture" / "responses"
-        for request_id, deadline in pending.items():
+        for request_id, (deadline, recovery) in pending.items():
             path = responses / f"{request_id}.json"
             response = None
             try:
@@ -368,8 +369,15 @@ class Watcher:
                 continue
             with self.lock:
                 self.requests.pop(request_id, None)
+            said = {"recovery": capture_outcome.recovery(response, exporting=self._exporting())} if recovery else {}
             self.notify("capture.requestCompleted", {"requestId": request_id, "response": response,
-                                                     "expired": response is None})
+                                                     "expired": response is None, **said})
+
+    def _exporting(self) -> bool:
+        try:
+            return json.loads((self.root / "state" / "capture" / "runtime.json").read_text(encoding="utf-8")).get("exporting") is True
+        except (OSError, ValueError, AttributeError):
+            return False
 
 
 class Lease:

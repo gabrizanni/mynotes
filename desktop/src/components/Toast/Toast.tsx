@@ -19,7 +19,7 @@ export interface ToastItem {
 
 const icons: Record<ToastTone, LucideIcon> = { neutral: Info, success: CircleCheck, warning: TriangleAlert, danger: CircleAlert };
 
-/** 6 s, bottom-left, with one optional action (UX-SPEC §4 Feedback). */
+/** 6 s, bottom-left, with one optional action; an error stays until it is closed (UX-SPEC §4 Feedback). */
 export const TOAST_MS = 6000;
 
 function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: string) => void }) {
@@ -27,7 +27,7 @@ function ToastView({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
   // Under the pointer or the focus it stays: its button must not vanish while the student reaches for it.
   const [pointed, setPointed] = useState(false);
   const [focused, setFocused] = useState(false);
-  const held = pointed || focused;
+  const held = pointed || focused || toast.tone === "danger";
   useEffect(() => {
     if (held) return undefined;
     const timer = setTimeout(() => onDismiss(toast.id), TOAST_MS);

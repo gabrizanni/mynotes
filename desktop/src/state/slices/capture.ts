@@ -1,6 +1,7 @@
 /** Recorder snapshot (`capture.dashboard`, pushed by `capture.changed`). */
 import type { CaptureDashboard, CaptureSettingsPatch, LessonInput, LessonPatch, MethodParams } from "../../rpc";
 import { runJob } from "../../rpc/jobs";
+import { recoverAudio } from "../../rpc/recorder";
 import { failed, idle, loading, ready, type Load } from "../load";
 import { attempt } from "../result";
 import type { SliceContext } from "../types";
@@ -89,6 +90,7 @@ export function captureActions(ctx: SliceContext<"capture">) {
     testMicrophone: () => attempt(async () => (await ctx.rpc.call("capture.test")).data),
     /** The student heard the test: `capture.dashboard` has it as confirmed from now on. */
     confirmTest: (audio: string) => attempt(async () => (await ctx.rpc.call("capture.confirmTest", { audio, audibleConfirmed: true })).data),
-    recoverAudio: () => attempt(async () => (await ctx.rpc.call("capture.recover")).data),
+    /** `session`: one attempt only, when a lesson has more than one. Ends with how it went, in the engine's words. */
+    recoverAudio: (session?: string) => attempt(() => recoverAudio(ctx.rpc, session)),
   };
 }

@@ -28,7 +28,7 @@ AGAIN = {
     'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
 }
 BEFORE = ('Gli appunti di questa lezione sono già pagati e pronti, ma scritti prima {what}. Vanno nel Word così, senza costi. '
-          'Se poi li vuoi con i file di adesso, chiedili di nuovo: costa una richiesta all’agente.')
+          'Se poi li vuoi con i file di adesso, chiedili di nuovo: costa una richiesta all’assistente AI.')
 
 
 def _candidate(workspace, lecture):
@@ -148,7 +148,7 @@ def renumbered(workspace, lectures, asked=()):
             rows.append({'lecture_id': lecture, 'code': 'renumbered', 'was': old, 'reason': (
                 (f'Gli appunti di questa lezione sono nel Word come lezione {number}.' if here else
                  f'Gli appunti di questa lezione sono nel Word di {course}, come lezione {number}.')
-                + ' Per il numero nuovo vengono riscritti, con una nuova richiesta all’agente.' + (
+                + ' Per il numero nuovo vengono riscritti, con una nuova richiesta all’assistente AI.' + (
                     ' La sezione nell’altro Word resta: se non ti serve più, toglila tu.' if not here else
                     _old_section(old, asked) if taken else
                     f' La sezione della lezione {number} esce dal Word, se non l’hai modificata a mano.'))})

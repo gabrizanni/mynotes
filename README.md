@@ -1,9 +1,9 @@
 # MyNotes
 
-MyNotes turns your lectures into a Word handout to study from. Record a lecture, or add the
+MyNotes turns your lectures into Word notes to study from. Record a lecture, or add the
 audio, transcript, slides and handwritten notes you already have: MyNotes transcribes on your
-computer, asks the AI assistant you already pay for to write the notes, and adds them to one
-Word file per course, with editable equations and your own edits kept.
+computer, asks the AI assistant you already pay for to write the notes, and adds them to the course
+Word, one per course, with editable equations and your own edits kept.
 
 English | [Italiano](README.it.md)
 

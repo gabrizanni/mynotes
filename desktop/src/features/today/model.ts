@@ -9,7 +9,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, lessonOfEvent, needsAudio, newestFirst, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { liveRecording } from "../../rpc/recorder";
+import { liveRecording, type RecordingFailure } from "../../rpc/recorder";
 import { doneInRun, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
 import { lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
@@ -42,7 +42,8 @@ export type FixProblem = "microphone" | "recorderStopped" | "recordingFailed";
 export type HeroAction =
   /** `waiting`: the microphone went away, and the recorder tries again until the end. */
   | { kind: "stop"; waiting?: true }
-  | { kind: "fix"; problem: FixProblem }
+  /** `failure`: why, for `recordingFailed`, when the engine says it. */
+  | { kind: "fix"; problem: FixProblem; failure?: RecordingFailure | null }
   | { kind: "review"; jobId: string; lesson: LessonRef }
   | { kind: "generate"; lesson: LessonRef }
   | { kind: "record" };
@@ -78,6 +79,8 @@ export interface NeedsItem {
   reason: NeedsReason;
   /** Why the notes stopped, for `notesStopped`. */
   outcome?: Outcome;
+  /** Why the recording failed, for `recordingFailed`. */
+  failure?: RecordingFailure | null;
   chip: Chip;
   severity: 0 | 1;
   target: Route;
@@ -127,6 +130,7 @@ export interface TodayInput {
 export const NEEDS_YOU_LIMIT = 5;
 /** A transcript newer than this without notes is offered as "Generate notes". */
 const GENERATE_WINDOW_MS = 7 * 86_400_000;
+const FAILURE_WINDOW_MS = 86_400_000;
 /** How long notes added to the Word stay on Today, and how many. */
 const FRESH_NOTES_MS = 86_400_000;
 const FRESH_NOTES_LIMIT = 3;
@@ -220,7 +224,6 @@ export function deriveToday(input: TodayInput): TodayModel {
   const live = underWay?.session ?? null;
   const micBlocked = runtime?.microphonePermission === "DENIED" || runtime?.microphonePermission === "RESTRICTED";
   const recorderStopped = dashboard?.enabled === true && dashboard.running === false;
-  const recordingFailed = !live && runtime?.title === "Recording failed";
   const savedStatuses = new Set(["COMPLETED", "PARTIAL", "EXISTING", ...(dashboard?.running ? ["RECORDING", "EXPORTING"] : [])]);
   const sessions = runtime?.sessions ?? [];
   const sessionByEvent = new Map(sessions.map((session) => [session.event.id, session]));
@@ -271,7 +274,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   }
 
   /** What became of a lesson that is over: an audio file added since counts as its recording. */
-  function recordingOf(event: CaptureEvent): string {
+  function recordingOf(event: Pick<CaptureEvent, "id">): string {
     const lesson = lessonOfEvent(event.id, library);
     const audio = lesson ? recordingsOf(lesson, library) : [];
     return pastRecording(sessionByEvent.get(event.id)?.status, audio, !lesson || (notesOf.get(lesson)?.inWord !== true && needsAudio(lesson, audio)));
@@ -328,9 +331,11 @@ export function deriveToday(input: TodayInput): TodayModel {
         id: `session:${session.id}`,
         lesson,
         reason: session.status === "FAILED" ? "recordingFailed" : "recordingMissed",
+        failure: session.failure,
         severity: session.status === "FAILED" ? 0 : 1,
         chip: { kind: "recording", status: session.status },
-        target: calendar,
+        // The page of the lesson has the ways to get an audio.
+        target: lesson.lectureId ? { name: "lesson", id: lesson.lectureId } : calendar,
       });
     } else if (event.eligibility === "CONFLICT") {
       needs.push({ id: `event:${event.id}`, lesson, reason: "timeClash", severity: 1, chip: { kind: "recording", status: "CONFLICT" }, target: calendar });
@@ -354,11 +359,21 @@ export function deriveToday(input: TodayInput): TodayModel {
     })
     .sort((a, b) => newestFirst(a.when, b.when))[0];
 
+  // Every recorder keeps the failed ones for ever: after a day it is no longer what to do next.
+  const last = sessions
+    .flatMap((session) => {
+      const at = session.isTest || !session.actualStart ? NaN : Date.parse(session.actualStart);
+      return nowMs - at < FAILURE_WINDOW_MS ? [{ session, at }] : [];
+    })
+    .sort((a, b) => a.at - b.at)
+    .at(-1)?.session;
+  const failedLast = dashboard?.enabled && last?.status === "FAILED" && recordingOf(last.event) === "FAILED" ? last : null;
+
   // Without the permission there is nothing to wait for: it comes first.
   if (underWay && !(underWay.waiting && micBlocked)) action = underWay.waiting ? { kind: "stop", waiting: true } : { kind: "stop" };
   else if (micBlocked) action = { kind: "fix", problem: "microphone" };
   else if (recorderStopped) action = { kind: "fix", problem: "recorderStopped" };
-  else if (recordingFailed) action = { kind: "fix", problem: "recordingFailed" };
+  else if (failedLast) action = { kind: "fix", problem: "recordingFailed", failure: failedLast.failure };
   else if (approval) action = { kind: "review", jobId: approval.jobId, lesson: refFromLecture(approval.lectureIds?.[0], approval.courseCode ?? "") };
   else if (generateCandidate) action = { kind: "generate", lesson: refFromLecture(generateCandidate.id, generateCandidate.title) };
 
