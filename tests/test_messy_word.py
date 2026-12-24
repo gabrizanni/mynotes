@@ -106,14 +106,17 @@ def test_a_lesson_copied_twice_is_updated_once_one_copy_is_deleted(student):
     assert 'MIO' in text and 'versione 3' in text and 'versione 1' not in text and text.count(f'START {ONE}') == 1
 
 
+@pytest.mark.parametrize('beside', [(), (2,), (3,)], ids=['alone', 'with a written one', 'with a new one'])
 @pytest.mark.parametrize('damage', [emptied, end_deleted, start_deleted])
-def test_a_lesson_deleted_by_hand_comes_back_free_where_it_was(student, damage):
+def test_a_lesson_deleted_by_hand_comes_back_free_where_it_was(student, damage, beside):
     if damage is emptied:
         edit(student, on_top, emptied)
     else:  # The mark that is left holds nothing either.
         edit(student, on_top, emptied, damage)
+    student.import_audio(student.audio('3.wav', 13), student.code, 3)
+    student.transcribe(student.library()['recordings'][-1]['id'])
     paid = len(student.writer.requests)
-    assert student.notes(student.code, 1).status in DONE and len(student.writer.requests) == paid
+    assert student.notes(student.code, 1, *beside).status in DONE and len(student.writer.requests) - paid == beside.count(3)
     text = words(student.path)
     assert text.index('MIO') < text.index(f'START {ONE}') < text.index('versione 1') < text.index(f'END {ONE}') < text.index(f'START {TWO}')
     assert text.count(f'START {ONE}') == text.count(f'END {ONE}') == 1
