@@ -218,6 +218,29 @@ const planOf = (change: Record<string, unknown>) => (raw: unknown) => {
 const endedJob = (data: Record<string, unknown>, params: Record<string, unknown> = asked, state = "COMPLETED") => ({ ...doneJob(), params, state, exitCode: state === "COMPLETED" ? 0 : 2, result: { exitCode: state === "COMPLETED" ? 0 : 2, data } });
 
 describe("what the engine leaves out, or has ready", () => {
+  it("asks the plan again each time it opens to write: a run may have ended since", async () => {
+    let written = false;
+    const { app } = mockApp("generate", { now: new Date(NOW), fixtures: { ...libraryWith("generate", () => undefined), "job.list@generate": { jobs: [doneJob()] } }, answers: { "notes.plan": (raw) => planOf(written ? { already_in_word: ["STAT-L07"], lectures: ["STAT-L07"] } : {})(raw) } });
+    await loadAll(app);
+    const sheet = (open: boolean, jobId: string | null) => (
+      <StoreProvider value={app}>
+        <I18nProvider lang="en">
+          <GenerateSheet open={open} onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L07"]} initialJobId={jobId} />
+        </I18nProvider>
+      </StoreProvider>
+    );
+    const { rerender } = render(sheet(true, null));
+    expect(await button("Generate notes")).toBeTruthy();
+    rerender(sheet(false, null));
+    rerender(sheet(true, "j7"));
+    expect(await button("Open in Word")).toBeTruthy();
+    written = true;
+    rerender(sheet(false, "j7"));
+    rerender(sheet(true, null));
+    expect(await screen.findByText(/^Lesson 7 already has its notes in your Word/)).toBeTruthy();
+    expect(await button("Write from scratch…")).toBeTruthy();
+  });
+
   it("believes the plan over what the library last said", async () => {
     const { run, user } = await openSheet({ lessons: [6, 7], answers: { "notes.plan": planOf({ already_in_word: ["STAT-L06"], lectures: ["STAT-L07"] }) } });
     expect(await screen.findByText("Lesson 6 already has its notes and stays as it is. MyNotes writes only Lesson 7.")).toBeTruthy();

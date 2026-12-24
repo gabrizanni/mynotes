@@ -57,8 +57,8 @@ export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
   return off;
 }
 
-/** "Generate when ready": run `start` once every transcription job succeeded. */
-export function afterTranscriptions(rpc: RpcClient, jobIds: readonly string[], start: () => void, onFail: () => void): () => void {
+/** Calls `onReady` once every transcription job succeeded, or `onFail` at the first that did not. */
+export function afterTranscriptions(rpc: RpcClient, jobIds: readonly string[], onReady: () => void, onFail: () => void): () => void {
   const pending = new Set(jobIds);
   const off = rpc.on("job.finished", (event) => {
     if (!pending.has(event.jobId)) return;
@@ -70,7 +70,7 @@ export function afterTranscriptions(rpc: RpcClient, jobIds: readonly string[], s
     pending.delete(event.jobId);
     if (pending.size === 0) {
       off();
-      start();
+      onReady();
     }
   });
   return off;

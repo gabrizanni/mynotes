@@ -8,7 +8,8 @@ export type RpcData<T> = { status: "loading"; data: null } | { status: "ready"; 
 /**
  * One RPC read owned by a screen (history, style, transcript): not mirrored in the store
  * because no notification updates it. `key` re-runs the call; `reload()`, or another `version` of
- * what it depends on, runs it again under what is on screen.
+ * what it depends on, runs it again under what is on screen. `params` null: nothing is asked, and
+ * what was read before is old when something is asked again.
  */
 export function useRpcData<M extends MethodName>(method: M, params: MethodParams<M> | null, key: string, version = ""): RpcData<MethodResult<M>> & { reload: () => void } {
   const rpc = useRpc();
@@ -17,10 +18,14 @@ export function useRpcData<M extends MethodName>(method: M, params: MethodParams
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const lastKey = useRef<string | null>(null);
+  const asking = params !== null;
 
   useEffect(() => {
     const current = paramsRef.current;
-    if (current === null) return undefined;
+    if (!asking || current === null) {
+      lastKey.current = null;
+      return undefined;
+    }
     let alive = true;
     // A reload keeps the current data on screen; another key starts from loading.
     const sameKey = lastKey.current === key;
@@ -38,7 +43,7 @@ export function useRpcData<M extends MethodName>(method: M, params: MethodParams
     return () => {
       alive = false;
     };
-  }, [rpc, method, key, round, version]);
+  }, [rpc, method, key, round, version, asking]);
 
   const reload = useCallback(() => setRound((value) => value + 1), []);
   // Stable between renders, so callers can memoize on it (a new object each render looped StyleTab).
