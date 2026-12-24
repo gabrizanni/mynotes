@@ -1,5 +1,5 @@
 /*
- * MyNotes Desktop design tokens. Values and measured contrast live in docs/DESIGN-TOKENS.md;
+ * MyNotes app design tokens. Values and measured contrast live in docs/DESIGN-TOKENS.md;
  * src/design/contrast.test.ts recomputes every text/background pair and fails below WCAG AA.
  * Components read only these custom properties: no raw hex values outside this file.
  *

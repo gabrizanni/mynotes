@@ -115,27 +115,35 @@ def test_output_names_match_the_native_workers():
     assert capture_linux.valid_window(course, ["ECON"]) and not capture_linux.valid_window(course, ["OTHER"])
 
 
-@pytest.mark.parametrize("end", ["stop", "lost", "shutdown"])
+@pytest.mark.parametrize("end", ["stop", "lost", "lost, then stopped", "shutdown"])
 def test_the_computer_stays_awake_only_while_it_records(store, monkeypatch, end):
     asked = []
     monkeypatch.setattr(capture_linux, "stay_awake", lambda why: asked.append("awake") or object())
     monkeypatch.setattr(capture_linux, "may_sleep", lambda process: asked.append("sleep"))
     clock = Clock()
-    worker = make_worker(store, clock, recorder=fake_recorder("200") if end == "lost" else None)
+    worker = make_worker(store, clock, recorder=fake_recorder("200") if end.startswith("lost") else None)
     worker.tick()
     assert asked == []
     worker.begin(standalone_event(clock()), clock())
-    worker._keep_awake()
-    worker._keep_awake()
+    worker.tick()
+    worker.tick()
     assert asked == ["awake"]
     if end == "stop":
         worker.stop(clock(), "Scheduled end")
         settle(worker)
-    elif end == "lost":
+    elif end.startswith("lost"):
         deadline = time.monotonic() + 20
         while worker.current is not None and time.monotonic() < deadline:
             time.sleep(0.05)
             worker.tick()
+        worker.tick()
+        assert worker.current is None and asked == ["awake"], "it waits for its microphone"
+        if end == "lost":
+            clock.advance(minutes=31)
+        else:
+            worker.stop(clock(), "Stopped", request_id=str(uuid.uuid4()))
+        worker.tick()
+        assert asked == ["awake", "sleep"]
     worker.shutdown()
     assert asked == ["awake", "sleep"]
 

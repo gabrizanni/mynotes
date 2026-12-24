@@ -43,6 +43,8 @@ export const lesson: Messages["lesson"] = {
     course: "Corso",
     chooseCourse: "Scegli un corso",
     numberHint: "Questa lezione non ha ancora un numero. A MyNotes serve per scrivere gli appunti.",
+    needs: { title: "il titolo", course: "il corso", number: "il numero", date: "la data", time: "l'ora di inizio" },
+    toSave: (missing: readonly string[]) => `Per salvare manca ancora: ${missing.join(", ")}.`,
     saved: "Lezione salvata.",
     renames: "MyNotes può anche rinominare i file di questa lezione. Quelli che lasci spenti tengono il loro nome.",
     renameFrom: (name: string) => `Ora ${name}`,
@@ -304,7 +306,7 @@ export const lesson: Messages["lesson"] = {
     missingTranscript: "Ancora senza trascrizione",
     planError: "Le fonti non sono state controllate. Riprova.",
     settleFirst: "Questa lezione è cambiata dopo gli ultimi appunti: aprila e conferma da quale trascrizione scrivere. Il Word non è stato toccato.",
-    agentNotChosen: "Non hai ancora scelto l'agente che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova.",
+    agentNotChosen: "Non hai ancora scelto l'assistente AI che scrive gli appunti: sceglilo nelle Impostazioni, poi riprova.",
     openLesson: "Apri la lezione",
     checkingSources: "Controllo delle fonti…",
     quality: "Qualità",
@@ -469,7 +471,7 @@ export const lesson: Messages["lesson"] = {
       MISSING_TRANSCRIPT: "Questa lezione non ha ancora una trascrizione: trascrivi la registrazione, oppure aggiungi un testo.",
       MISSING_SOURCE_PACK: "I file di questa lezione non sono ancora stati letti: chiedi di nuovo gli appunti.",
       PROFESSOR_NOT_ISOLATED: "La trascrizione non distingue tutte le voci: negli appunti possono esserci parole degli studenti.",
-      UNVERIFIED_MODEL_LIMITS: "L'agente non dice quanto testo può leggere: MyNotes prova con tutti i file. Se si ferma, il lavoro fatto resta salvato.",
+      UNVERIFIED_MODEL_LIMITS: "L'assistente AI non dice quanto testo può leggere: MyNotes prova con tutti i file. Se si ferma, il lavoro fatto resta salvato.",
     },
     /** The same, when the engine names the files or recordings (and, after the code, what is wrong with them). */
     pointsNamed: {

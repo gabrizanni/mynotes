@@ -424,6 +424,22 @@ describe("Edit lesson", () => {
     expect(sent("library.editLesson")[0]).not.toHaveProperty("edit.patch.title");
   });
 
+  it("says why Save waits", async () => {
+    const { user, menu } = await openLesson("STAT-L07");
+    const dialog = await menu("Edit lesson");
+    const save = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Save" });
+    await user.clear(within(dialog).getByRole("textbox", { name: "Title" }));
+    await user.clear(within(dialog).getByRole("textbox", { name: "Lesson number" }));
+    expect(save.disabled).toBe(true);
+    expect(within(dialog).getByText("Still needed to save: the title, the number.")).toBeTruthy();
+    await user.type(within(dialog).getByRole("textbox", { name: "Title" }), "Sampling");
+    await user.type(within(dialog).getByRole("textbox", { name: "Lesson number" }), "0");
+    expect(within(dialog).queryByText(/^Still needed/)).toBeNull();
+    expect(within(dialog).getByText("Use a whole number from 1 to 999.")).toBeTruthy();
+    await user.type(within(dialog).getByRole("textbox", { name: "Lesson number" }), "{Backspace}8");
+    expect(save.disabled).toBe(false);
+  });
+
   it("keeps the dialog and what was typed when the engine refuses", async () => {
     const { user, menu } = await openLesson("STAT-L07", "generate", () => Promise.reject(new Error("Lezione in uso")));
     const dialog = await menu("Edit lesson");

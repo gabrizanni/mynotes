@@ -24,7 +24,7 @@ export function detailLines(status: FailedStatus): string[] {
 export function failureDetails(status: FailedStatus, context: { appVersion: string; platform: string }): string {
   const lines = detailLines(status);
   return [
-    `MyNotes Desktop ${context.appVersion} (${context.platform})`,
+    `MyNotes ${context.appVersion} (${context.platform})`,
     `Backend: ${status.code}, ${status.crashes} stop(s)`,
     status.message,
     "",

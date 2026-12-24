@@ -1,5 +1,5 @@
 /** No screen says "done" when the engine answered something else (rpc/outcome.ts). */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -100,18 +100,28 @@ describe("Verify files and the course notes", () => {
 });
 
 describe("Approve & update Word", () => {
-  const approve = async (status: string, exitCode = 0) => {
+  const approve = async (status: string, exitCode = 0, answers: MockAppOptions["answers"] = {}) => {
     const answer = { "notes.publish.result": { exitCode, data: { status, lecture_id: "STAT-L06" } } };
-    const opened = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06"]} initialJobId="j-stat-06" />, "approval", { fixtures: answer });
+    const opened = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06"]} initialJobId="j-stat-06" />, "approval", { fixtures: answer, answers });
     await opened.user.click(await button("Open preview"));
     await opened.user.click(await button(/^Approve/));
     // The preview opening is announced too.
     return { ...opened, toasts: () => opened.toasts().filter((message) => !message.startsWith("Opening ")) };
   };
 
-  it("adds the pages when they are published", async () => {
+  it("adds the pages when they are published, and says it once", async () => {
     const { toasts } = await approve("PUBLISHED");
-    await waitFor(() => expect(toasts()).toEqual([expect.stringMatching(/is in your course notes/)]));
+    expect(await screen.findByText("Lesson 6 is in your course notes.")).toBeTruthy();
+    expect(toasts()).toEqual([]);
+  });
+
+  it("finds the student who left before the pages were in", async () => {
+    let publish = () => {};
+    const waiting = new Promise<undefined>((resolve) => (publish = () => resolve(undefined)));
+    const { toasts } = await approve("PUBLISHED", 0, { "notes.publish": () => waiting });
+    cleanup();
+    publish();
+    await waitFor(() => expect(toasts()).toEqual(["Lesson 6 is in your course notes."]));
   });
 
   it("says the student's edits are in the way, and never that the pages were added", async () => {
@@ -149,11 +159,11 @@ describe("approving a run of several lessons", () => {
   const sheet = <GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06", "STAT-L07"]} initialJobId="j-stat-67" />;
 
   it("publishes their one Word once", async () => {
-    const { app, user, toasts } = await open(sheet, "approval", { fixtures: { "job.list@approval": { jobs: [run] } } });
+    const { app, user } = await open(sheet, "approval", { fixtures: { "job.list@approval": { jobs: [run] } } });
     const call = vi.spyOn(app.rpc, "call");
     await user.click(await button("Open preview"));
     await user.click(await button(/^Approve/));
-    await waitFor(() => expect(toasts().at(-1)).toMatch(/in your course notes/));
+    expect(await screen.findByText("Lessons 6 and 7 are in your course notes.")).toBeTruthy();
     expect(call.mock.calls.filter(([method]) => method === "notes.publish")).toEqual([["notes.publish", { lecture: "STAT-L06", candidate: CANDIDATE }]]);
     expect(app.store.getState().jobs.byId["j-stat-67"]?.result?.status).toBe("COMPLETED");
   });
@@ -197,6 +207,14 @@ describe("approving a run of several lessons", () => {
 });
 
 describe("Generate notes", () => {
+  it("tells the student who left the page with the sheet open", async () => {
+    const { user, toasts } = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L07"]} initialJobId={null} />, "generate", { simulate: true, stageMs: 40 });
+    await user.click(await button("Generate notes"));
+    await button("Stop");
+    cleanup();
+    await waitFor(() => expect(toasts()).toEqual(["Lesson 7 is in your course notes."]));
+  });
+
   it("starts for a transcribed lesson whose files are still to gather", async () => {
     const { app, user } = await open(<GenerateSheet open onClose={vi.fn()} courseCode="STAT" lectureIds={["STAT-L06"]} initialJobId={null} />, "generate", {});
     const run = vi.spyOn(app.actions.jobs, "runNotes");

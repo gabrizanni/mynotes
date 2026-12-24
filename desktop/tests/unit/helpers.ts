@@ -12,6 +12,8 @@ export type Answers = Readonly<Record<string, (params: unknown) => unknown>>;
 export interface MockAppOptions {
   simulate?: boolean;
   now?: Date;
+  /** How long each simulated stage of the notes lasts. */
+  stageMs?: number;
   /**
    * What the server answers, below the client: its checks (schemas, rpc/outcome.ts) still apply,
    * unlike with a spy on `rpc.call`.
@@ -35,7 +37,7 @@ function answeredBy(transport: Transport, answers: Answers): Transport {
 export function mockApp(scenario = "default", options: MockAppOptions = {}): { app: AppStore; rpc: RpcClient } {
   const now = options.now ?? new Date("2026-11-26T09:42:00Z");
   const own = Object.fromEntries(Object.entries(options.fixtures ?? {}).map(([name, value]) => [`../fixtures/rpc/${name}.json`, value]));
-  const transport = createMockTransport({ scenario, simulate: options.simulate ?? false, latencyMs: 0, stageMs: 10, now: () => now, modules: { ...fixtures, ...own } });
+  const transport = createMockTransport({ scenario, simulate: options.simulate ?? false, latencyMs: 0, stageMs: options.stageMs ?? 10, now: () => now, modules: { ...fixtures, ...own } });
   const rpc = createRpcClient(options.answers ? answeredBy(transport, options.answers) : transport);
   return { app: createAppStore(rpc, initialAppState()), rpc };
 }

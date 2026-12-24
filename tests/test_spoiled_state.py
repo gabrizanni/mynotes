@@ -2,7 +2,9 @@
 
 Every file is spoiled in turn, in the same workspace: what is asked after it answers as before.
 """
+from contextlib import closing
 import json
+import sqlite3
 
 import pytest
 
@@ -50,3 +52,17 @@ def test_one_file_at_a_time(tmp_path, monkeypatch, spoil):
     reply = student.notes(course, 1, 2, 3)
     assert reply.word == word and (student.voice.calls, len(student.writer.requests)) == (1, 3), reply
     assert [keyword in section(word, f'{course}-L{number:02d}') for number, keyword in enumerate(('VOICE2', 'TEXTDUE', 'TEXTTRE'), 1)] == [True] * 3
+
+
+@pytest.mark.parametrize('so_far', ['', 'PRAGMA journal_mode=WAL', 'CREATE TABLE recordings (id TEXT PRIMARY KEY, metadata TEXT NOT NULL)'])
+def test_a_queue_that_another_process_is_making_now_is_not_a_damaged_one(tmp_path, monkeypatch, so_far):
+    """The first time the app opens, the window and the commands it starts arrive together."""
+    student = Student(tmp_path, monkeypatch)
+    path = student.workspace.state_dir / 'transcription-queue/queue.sqlite3'
+    path.parent.mkdir(parents=True, exist_ok=True); path.unlink(missing_ok=True); path.touch()
+    with closing(sqlite3.connect(path)) as maker:
+        maker.execute(so_far)
+        student.workspace.mend()
+        for method in ('queue.status', 'library.list'):
+            assert not student.call(method).error, method
+    assert not list(path.parent.glob('*.damaged*'))

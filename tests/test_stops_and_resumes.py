@@ -65,8 +65,17 @@ class Desk:
 
 def still_running(desk):
     """{pid: command} of the stand-ins of this desk that nobody stopped, found by the folder only they are started from."""
-    rows = subprocess.run(['/bin/ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout.splitlines()
-    return {int(row.split()[0]): row for row in rows if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
+    rows = {}
+    if sys.platform == 'linux':  # Its `ps` reads the same options in another way, and showed none of them.
+        for folder in Path('/proc').glob('[0-9]*'):
+            try:
+                rows[int(folder.name)] = (folder / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
+            except OSError:  # It ended meanwhile.
+                pass
+    else:
+        listed = subprocess.run(['/bin/ps', '-axo', 'pid=,command='], capture_output=True, text=True, check=True).stdout
+        rows = {int(row.split()[0]): row for row in listed.splitlines()}
+    return {pid: row for pid, row in rows.items() if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
 
 
 def left_running(desk, seconds=15):
@@ -316,6 +325,8 @@ INSTRUCTIONS = [
     ('the same, then new instructions', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
     ('the same, Riprendi with new instructions', stopped_with_instructions, lambda d, job: d.notes(resume=job, instructions='Riscritta.'), {'EARLIER_ANSWER'}, 0, None),
     ('the same, then another agent', stopped_with_instructions, lambda d, job: d.notes([1], provider='claude'), {'EARLIER_ANSWER'}, 0, None),
+    ('two ways, then the first again', lambda d: [d.notes([1], instructions=how) for how in ('Brevi.', 'Riscritta.')][-1]['batch_id'],
+     lambda d, job: d.notes([1], instructions='Brevi.'), DONE, 0, 'Brevi.'),
     ('the same, then Genera da capo', stopped_with_instructions, lambda d, job: d.notes([1], instructions='Riscritta.', regenerate=True), DONE, 1, 'Riscritta.'),
 ]
 

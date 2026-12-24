@@ -60,7 +60,7 @@ def argmax_binary(pin: dict, cache: Path, offline: bool) -> tuple[Path, list[Pat
 
 
 def desktop_app(payload: Path, folder: Path) -> Path:
-    """MyNotes Desktop with the whole MyNotes release inside: what its first start installs."""
+    """MyNotes.app with the whole MyNotes release inside: what its first start installs."""
     desktop = ROOT / 'desktop'
     if not (desktop / 'node_modules').is_dir(): run(['npm', 'ci'], cwd=desktop)
     run(['npm', 'run', 'tauri', 'build', '--', '--bundles', 'app'], cwd=desktop, env=dict(os.environ, APPLE_SIGNING_IDENTITY='-'))

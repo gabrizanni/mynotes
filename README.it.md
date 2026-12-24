@@ -14,7 +14,7 @@ uno di questi assistenti con il suo abbonamento: **Codex**, **Antigravity** o **
 (l'account Claude gratuito non lo comprende).
 
 1. Scarica il `.dmg` dell'ultima versione da [Releases](https://github.com/gabrizanni/mynotes/releases).
-2. Aprilo e trascina **MyNotes Desktop** in **Applicazioni**.
+2. Aprilo e trascina **MyNotes** in **Applicazioni**.
 3. Apri l'app. La prima volta macOS la blocca, perché non è notarizzata da Apple: vai in
    **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**.
 4. Rispondi a poche domande mentre MyNotes scarica e prepara da solo tutto il resto.

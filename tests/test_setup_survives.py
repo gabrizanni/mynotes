@@ -53,7 +53,7 @@ def verify_local_components(workspace): step("verify")
 
 class Mac:
     def __init__(self, folder: Path):
-        self.folder, self.root, self.user = folder, folder / "MyNotes Desktop.app/Contents/Resources/payload", folder / "user"
+        self.folder, self.root, self.user = folder, folder / "MyNotes.app/Contents/Resources/payload", folder / "user"
         self.home = self.user / "Library/Application Support/MyNotes"
         self.steps, self.engine = folder / "steps", folder / "engine"
         self.user.mkdir(parents=True)

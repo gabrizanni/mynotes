@@ -94,5 +94,11 @@ export const openExternal = (url: string) => command("open_external", z.null(), 
 export const openSystemSettings = (pane: "microphone" | "privacy" | "sound") =>
   command("open_system_settings", z.null(), { pane });
 
+const oldAppsSchema = z.array(z.looseObject({ name: z.string(), version: z.string() }));
+export type OldApp = z.output<typeof oldAppsSchema>[number];
+/** MyNotes apps of before that are still on this Mac: the student may open one by mistake. */
+export const getOldApps = () => command("old_apps", oldAppsSchema);
+export const revealOldApps = () => command("reveal_old_apps", z.null());
+
 /** The language of the window, for the words that Rust shows: tray menu and notifications. */
 export const setNativeLanguage = (lang: "en" | "it") => command("ui_language", z.null(), { lang });

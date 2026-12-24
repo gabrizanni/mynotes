@@ -29,6 +29,7 @@ internal sealed class Worker : IDisposable
     private Schedule schedule;
     private CaptureSession? current;
     private MicrophoneRecording? recorder;
+    private StayAwake? awake;
     private FileStream? updateLease;
     private Process? calendarSync;
     private DateTimeOffset nextSync;
@@ -67,15 +68,44 @@ internal sealed class Worker : IDisposable
         }
     }
 
-    internal void PowerChanged(object? sender, PowerModeChangedEventArgs args)
+    internal void PowerChanged(object? sender, PowerModeChangedEventArgs args) => PowerChanged(args.Mode);
+
+    internal void PowerChanged(PowerModes mode)
     {
-        if (args.Mode == PowerModes.Suspend)
+        if (mode == PowerModes.Suspend)
         {
             suspended = true;
             Interlocked.Exchange(ref interrupted, 1);
         }
-        else if (args.Mode == PowerModes.Resume)
+        else if (mode == PowerModes.Resume)
             suspended = false;
+    }
+
+    /// <summary>
+    /// A laptop left alone in class would fall asleep, and lose the lesson. On battery the screen stays on too:
+    /// there Windows soon ends the other requests once the screen is off.
+    /// </summary>
+    private void KeepAwake(bool wanted)
+    {
+        var onBattery = wanted && StayAwake.OnBattery;
+        if (wanted && awake?.ScreenOn == onBattery)
+            return;
+        var previous = awake;
+        awake = wanted ? new StayAwake(onBattery) : null;
+        previous?.Dispose();
+        if (awake?.Problem is { } problem)
+            Log("Windows may fall asleep during this recording. " + problem);
+    }
+
+    /// <summary>In the same file as on the Mac. What cannot be written must not stop a recording.</summary>
+    private void Log(string message)
+    {
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(captureHome, "logs"));
+            File.AppendAllText(Path.Combine(folder.FullName, "capture.err.log"), $"{DateTimeOffset.UtcNow:O} {message}{Environment.NewLine}");
+        }
+        catch (Exception error) when (ResourceError(error)) { }
     }
 
     /// <summary>
@@ -103,6 +133,7 @@ internal sealed class Worker : IDisposable
         finally
         {
             await StopAsync(DateTimeOffset.UtcNow, "Capture shut down", interrupt: true);
+            KeepAwake(false);
             foreach (var export in exports.Values)
             {
                 try { await export.Task; }
@@ -122,6 +153,8 @@ internal sealed class Worker : IDisposable
             await StopAsync(now, "Windows sleep interrupted recording", interrupt: true);
             // The computer may wake up at home: only a lesson of the calendar goes on by itself.
             waiting = null;
+            // Windows ended the request with the sleep: what goes on after it needs a new one.
+            KeepAwake(false);
         }
         if (suspended)
             return true;
@@ -154,6 +187,8 @@ internal sealed class Worker : IDisposable
             RecoverAutomatically(now);
             SyncCalendar(now);
         }
+        // Also while it waits to try a lost microphone again.
+        KeepAwake(current is not null || config.Enabled && Due(now).Any());
         if (now >= nextStatus)
             PersistRuntime(now);
         return true;
@@ -208,14 +243,19 @@ internal sealed class Worker : IDisposable
             }
     }
 
-    private void StartScheduled(DateTimeOffset now)
+    /// <summary>The lessons to record now, also one that waits before its next attempt.</summary>
+    private IEnumerable<Lesson> Due(DateTimeOffset now)
     {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
         IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
             : config.Paused ? [] : schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
                 .OrderBy(item => item.RecordAt);
-        var item = candidates.FirstOrDefault(item => !Stopped(item) && retryAt.GetValueOrDefault(item.Id) <= now
-                && !HasOutput(item) && !Exporting(item.Id));
+        return candidates.Where(item => !Stopped(item) && !HasOutput(item) && !Exporting(item.Id));
+    }
+
+    private void StartScheduled(DateTimeOffset now)
+    {
+        var item = Due(now).FirstOrDefault(item => retryAt.GetValueOrDefault(item.Id) <= now);
         if (item is null)
             return;
         try
@@ -776,6 +816,7 @@ internal sealed class Worker : IDisposable
     public void Dispose()
     {
         recorder?.Dispose();
+        awake?.Dispose();
         calendarSync?.Dispose();
         updateLease?.Dispose();
         instance.Dispose();

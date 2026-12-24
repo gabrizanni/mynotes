@@ -26,7 +26,7 @@ def earlier_lessons(workspace, lecture):
             before, payload = parse_lecture_id(other)[1], json.loads(path.read_text())
             if before >= number or said(payload['notes']):
                 continue
-            there = (_in_word(published[other][1], other) if other in published else
+            there = (_in_word(workspace, published[other][1], other) if other in published else
                      job_state(workspace.runs_dir / '_batches' / payload['batch_id'] / 'notes-run.json').get('status') == 'AWAITING_APPROVAL')
             if there:
                 found[before] = _continuity(other, payload['notes'], fresh=True)

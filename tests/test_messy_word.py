@@ -2,6 +2,7 @@
 from copy import deepcopy
 import json
 import os
+import shutil
 import subprocess
 import zipfile
 
@@ -13,7 +14,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import pytest
 
-from mynotes import providers, publication
+from mynotes import note_files, providers, publication
 from student_helpers import Student, Writer, words
 
 DONE = {'COMPLETED', 'COMPLETED_WITH_WARNINGS'}
@@ -105,14 +106,17 @@ def test_a_lesson_copied_twice_is_updated_once_one_copy_is_deleted(student):
     assert 'MIO' in text and 'versione 3' in text and 'versione 1' not in text and text.count(f'START {ONE}') == 1
 
 
+@pytest.mark.parametrize('beside', [(), (2,), (3,)], ids=['alone', 'with a written one', 'with a new one'])
 @pytest.mark.parametrize('damage', [emptied, end_deleted, start_deleted])
-def test_a_lesson_deleted_by_hand_comes_back_free_where_it_was(student, damage):
+def test_a_lesson_deleted_by_hand_comes_back_free_where_it_was(student, damage, beside):
     if damage is emptied:
         edit(student, on_top, emptied)
     else:  # The mark that is left holds nothing either.
         edit(student, on_top, emptied, damage)
+    student.import_audio(student.audio('3.wav', 13), student.code, 3)
+    student.transcribe(student.library()['recordings'][-1]['id'])
     paid = len(student.writer.requests)
-    assert student.notes(student.code, 1).status in DONE and len(student.writer.requests) == paid
+    assert student.notes(student.code, 1, *beside).status in DONE and len(student.writer.requests) - paid == beside.count(3)
     text = words(student.path)
     assert text.index('MIO') < text.index(f'START {ONE}') < text.index('versione 1') < text.index(f'END {ONE}') < text.index(f'START {TWO}')
     assert text.count(f'START {ONE}') == text.count(f'END {ONE}') == 1
@@ -148,6 +152,27 @@ def test_a_word_kept_elsewhere_is_updated_where_it_is(student, tmp_path):
     assert student.notes(student.code, 1, regenerate=True).status in DONE
     assert student.path.is_symlink() and 'versione 3' in words(shared)
     assert shared.stat().st_mode & 0o777 == 0o664 and [path.name for path in shared.parent.iterdir()] == [shared.name]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='links of Unix')
+def test_a_word_kept_elsewhere_is_restored_and_undone_where_it_is(student, tmp_path, monkeypatch):
+    """The link stays: what is put back, or taken away, is the shared file and not the link to it."""
+    shared = tmp_path / 'disks' / 'Stick' / 'Economia' / 'Appunti.docx'
+    shared.parent.mkdir(parents=True)
+    student.path.rename(shared); student.path.symlink_to(shared)
+    shutil.rmtree(shared.parent)
+    assert [row['can_restore_word'] for row in student.library()['lessons']] == [True, True]
+    assert student.call('course.restoreWord', code=student.code).status == 'RESTORED'
+    assert student.path.is_symlink() and 'START GESTIONEOPER-L02' in words(shared)
+    assert [student.call('notes.undo', course=student.code).status for _ in range(2)] == ['UNDONE'] * 2
+    assert not shared.exists() and student.path.is_symlink()  # The first update made this Word: undone, it is gone.
+    assert student.notes(student.code, 1).status in DONE
+    assert student.path.is_symlink() and 'START GESTIONEOPER-L01' in words(shared)
+    # The disk of the Word is not connected: it is said, and no second Word is born.
+    shutil.rmtree(shared.parent.parent)
+    monkeypatch.setattr(note_files, 'VOLUMES', tmp_path / 'disks')
+    assert 'Il disco «Stick» non è collegato' in student.call('course.restoreWord', code=student.code).message
+    assert student.path.is_symlink() and not shared.parent.exists()
 
 
 def test_a_mark_that_word_cut_into_two_runs_is_still_a_mark(student):

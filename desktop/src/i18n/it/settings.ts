@@ -36,7 +36,7 @@ export const settings: Messages["settings"] = {
     answeredToday: (time: string) => `Ha risposto oggi alle ${time}`,
     answeredOn: (day: string, time: string) => `Ultima risposta ${day} alle ${time}`,
     signingIn: "Completa l'accesso nel browser, poi verifica di nuovo.",
-    checkAgain: "Verifica di nuovo",
+    checkAgain: "Controlla di nuovo",
     model: "Modello",
     modelDefault: "Il predefinito dell'assistente",
     modelUnavailable: (model: string) => `${model} (non più in elenco)`,
@@ -150,7 +150,7 @@ export const settings: Messages["settings"] = {
     connect: "Collega",
     connected: "Calendario collegato.",
     connectFailed: "Impossibile leggere quel calendario. Controlla il link e riprova.",
-    invalidDates: "Scegli entrambe le date, con la fine dopo l’inizio.",
+    invalidDates: "Scegli entrambe le date, con la fine dopo l'inizio.",
     invalidUrl: "Incolla un link che inizi con https:// o webcal://.",
   },
   general: {
@@ -171,7 +171,7 @@ export const settings: Messages["settings"] = {
   },
   diagnostics: {
     intro: "Verifica ciò che serve a MyNotes. Non viene inviato nulla.",
-    checkAgain: "Verifica di nuovo",
+    checkAgain: "Controlla di nuovo",
     checking: "Verifica in corso…",
     allReady: "È tutto pronto.",
     problemCount: (n: number) => (n === 1 ? "Una verifica ti aspetta." : `${n} verifiche ti aspettano.`),

@@ -27,8 +27,8 @@ describe("backend failure screen", () => {
 
   it("copies the code, the message and the last stderr lines", () => {
     const many = { ...crashLoop, stderrTail: Array.from({ length: 60 }, (_, n) => `line ${n}`) };
-    const text = failureDetails(many, { appVersion: "0.1.0", platform: "Linux x86_64" });
-    expect(text.split("\n").slice(0, 3)).toEqual(["MyNotes Desktop 0.1.0 (Linux x86_64)", "Backend: CRASH_LOOP, 5 stop(s)", crashLoop.message]);
+    const text = failureDetails(many, { appVersion: "0.5.0", platform: "Linux x86_64" });
+    expect(text.split("\n").slice(0, 3)).toEqual(["MyNotes 0.5.0 (Linux x86_64)", "Backend: CRASH_LOOP, 5 stop(s)", crashLoop.message]);
     expect(text).toContain("line 59");
     expect(text).not.toContain("line 19\n");
     expect(text.split("\n").filter((line) => line.startsWith("line "))).toHaveLength(MAX_DETAIL_LINES);

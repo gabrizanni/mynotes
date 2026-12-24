@@ -3,11 +3,13 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
+import config from "../../../tests/fixtures/rpc/config.get.json";
+import { dashboardWith, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { RpcCode, RpcError } from "../../rpc/errors";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
+import { consumeImportRequest } from "../library/importRequest";
 import { CoursePage } from "./CoursePage";
 import { CoursesPage } from "./CoursesPage";
 
@@ -149,6 +151,42 @@ describe("course screens", () => {
     await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it");
     expect(await screen.findByRole("button", { name: "Apri in Word" })).toBeTruthy();
     expect(screen.getByText("Il tuo quaderno")).toBeTruthy();
+  });
+});
+
+describe("a course with nothing to show yet", () => {
+  const page = (tab: CourseTab) => <CoursePage route={{ name: "course", code: "STAT", tab }} />;
+
+  it("says that it couldn't load, and loads again", async () => {
+    let broken = true;
+    const options: MockAppOptions = {
+      fixtures: dashboardWith((dashboard) => (dashboard.courses = [])),
+      answers: { "config.get": () => (broken ? Promise.reject(new RpcError("config.get", RpcCode.CliError, "down")) : undefined) },
+    };
+    const { user } = await renderWith(page("files"), "course", "en", options);
+    expect(screen.queryByText("This course isn't set up yet.")).toBeNull();
+    broken = false;
+    await user.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Statistics" })).toBeTruthy();
+  });
+
+  it("offers to import when there are no lessons", async () => {
+    const fixtures = { ...libraryWith("course", (library) => (library.lessons.length = 0)), ...dashboardWith((dashboard) => (dashboard.events = [])) };
+    const { app, user } = await renderWith(page("lessons"), "course", "en", { fixtures });
+    await user.click(screen.getByRole("button", { name: "Import a recording" }));
+    expect(app.store.getState().ui.route.name).toBe("library");
+    expect(consumeImportRequest()).toBe(true);
+  });
+
+  it("offers no command that cannot run on the Notes tab", async () => {
+    const own = structuredClone(config) as unknown as { data: { courses: Array<{ code: string; files?: Record<string, unknown> }> } };
+    delete own.data.courses.find((course) => course.code === "STAT")?.files?.personal_notes;
+    const nothing = libraryWith("course", ({ lessons }) => lessons.forEach((lesson) => Object.assign(lesson, { in_course_word: false, notes_updated_at: null, course_word: null })));
+    const { app, user } = await renderWith(page("notes"), "course", "en", { fixtures: { ...nothing, "config.get": own } });
+    expect(screen.queryByRole("button", { name: "Undo last update" })).toBeNull();
+    expect(screen.getByText("This course has no notebook yet.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Choose a notebook" }));
+    expect(app.store.getState().ui.route).toMatchObject({ name: "course", code: "STAT", tab: "files" });
   });
 });
 

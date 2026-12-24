@@ -264,9 +264,9 @@ def test_corrupt_phase_and_edited_candidate_do_not_trigger_provider(tmp_path):
     assert len(adapter.calls) == 1
     checkpoint.write_bytes(original)
     Path(result["candidates"][0]["candidate"]).write_text("user edited candidate")
-    with pytest.raises(WorkflowError, match="edited or removed"):
-        generate_batch(workspace, "OPS", [1, 2], selection=selection, budgets=VERIFIED, provider_adapter=adapter)
-    assert len(adapter.calls) == 1
+    again = generate_batch(workspace, "OPS", [1, 2], selection=selection, budgets=VERIFIED, provider_adapter=adapter)
+    assert json.loads(Path(again["candidates"][0]["candidate"]).read_text())["notes"] and len(adapter.calls) == 1
+    assert "user edited candidate" in [path.read_text() for path in workspace.runs_dir.rglob("previous-candidates/*")]
 
 
 def test_quality_and_run_instructions_are_fingerprinted_and_preserved(tmp_path):

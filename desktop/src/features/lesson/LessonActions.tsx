@@ -98,7 +98,16 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
   const config = useAppState((state) => state.config.config);
   const dashboard = useAppState((state) => state.capture.dashboard);
   const courses = courseList({ config, dashboard });
-  const complete = draft.title.trim() !== "" && (opened.startsAt === null ? draft.day !== "" || draft.time === "" : draft.day !== "" && draft.time !== "") && draft.course !== "" && validNumber(draft.number);
+  const wrongNumber = draft.number.trim() !== "" && !validNumber(draft.number);
+  // Save waits for these, and says which: a lesson may have opened without them.
+  const missing = [
+    draft.title.trim() === "" && e.needs.title,
+    draft.course === "" && e.needs.course,
+    draft.number.trim() === "" && e.needs.number,
+    draft.day === "" && (opened.startsAt !== null || draft.time !== "") && e.needs.date,
+    draft.time === "" && opened.startsAt !== null && e.needs.time,
+  ].filter((part) => part !== false);
+  const complete = missing.length === 0 && !wrongNumber;
   const moves = complete && movesLesson(editPatch(opened, draft, lesson));
   // The Word has no numbers to swap: each lesson's notes would pass for the other's.
   const canSwap = taken !== null && opened.number !== null && draft.course === opened.courseCode && !lesson.notes.inWord && !publishedNotes(taken)?.inWord;
@@ -186,16 +195,17 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
           </>
         ) : (
           <>
-            <TextField label={e.name} value={draft.title} maxLength={300} onChange={(event) => change({ title: event.target.value })} />
+            <TextField label={e.name} data-autofocus value={draft.title} maxLength={300} onChange={(event) => change({ title: event.target.value })} />
             <Select
               label={e.course}
               value={draft.course}
               options={[...(opened.courseCode ? [] : [{ value: "", label: e.chooseCourse, disabled: true }]), ...courses.map(({ code, name }) => ({ value: code, label: name }))]}
               onChange={(event) => change({ course: event.target.value })}
             />
-            <TextField label={e.number} hint={opened.number === null ? e.numberHint : undefined} inputMode="numeric" value={draft.number} onChange={(event) => change({ number: event.target.value })} />
+            <TextField label={e.number} hint={opened.number === null ? e.numberHint : undefined} error={wrongNumber ? t.calendar.dialog.invalidNumber : undefined} inputMode="numeric" value={draft.number} onChange={(event) => change({ number: event.target.value })} />
             <TextField label={e.date} type="date" value={draft.day} onChange={(event) => change({ day: event.target.value })} />
             <TextField label={e.time} type="time" value={draft.time} onChange={(event) => change({ time: event.target.value })} />
+            {missing.length > 0 && <p className={styles.muted} role="status">{e.toSave(missing)}</p>}
             {moves && lesson.notes.inWord && !error && <Banner tone="warning">{e.notesStay(opened.number)}</Banner>}
           </>
         )}
