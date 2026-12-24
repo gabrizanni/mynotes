@@ -9,6 +9,8 @@ import { getSetupStatus, onSetupProgress, refusalReason, runSetup } from "../rpc
 import styles from "./BackendFailure.module.css";
 
 export interface EngineUpdateProps {
+  /** Nothing is installed any more, on a computer that had finished the first setup. */
+  missing?: boolean;
   /** Injected in tests; the app asks the Rust shell (`installer.rs`). */
   load?: () => Promise<SetupStatus>;
   start?: () => Promise<SetupStatus>;
@@ -21,9 +23,10 @@ const update = () => runSetup({});
 /**
  * MyNotes on this computer is older than this app (`backend://status` → `ENGINE_OUTDATED`), for
  * example 0.4.1 under the first version with this window. One button updates it; when it is done
- * the shell starts the new one and the app takes this page's place by itself.
+ * the shell starts the new one and the app takes this page's place by itself. The same page puts
+ * back an engine that is gone (`NOT_INSTALLED` after a finished first setup).
  */
-export function EngineUpdate({ load = getSetupStatus, start = update, listen = onSetupProgress }: EngineUpdateProps) {
+export function EngineUpdate({ missing = false, load = getSetupStatus, start = update, listen = onSetupProgress }: EngineUpdateProps) {
   const t = useT();
   const u = t.backend.update;
   const s = t.onboarding.setup;
@@ -65,13 +68,14 @@ export function EngineUpdate({ load = getSetupStatus, start = update, listen = o
     <main className={styles.screen} aria-labelledby="engine-update-title">
       <div className={styles.panel}>
         <h1 id="engine-update-title" className={styles.title}>
-          {u.title}
+          {missing ? u.missingTitle : u.title}
         </h1>
+        {missing && <p className={styles.body}>{u.missingBody}</p>}
         {versions && <p className={styles.body}>{u.body(versions.installed, versions.needed)}</p>}
-        <p className={styles.body}>{u.kept}</p>
+        <p className={styles.body}>{missing ? u.missingKept : u.kept}</p>
         {running ? (
           <div role="status" className={styles.panel}>
-            <p className={styles.label}>{u.running}</p>
+            <p className={styles.label}>{missing ? u.missingRunning : u.running}</p>
             {bytesTotal && typeof bytesDone === "number" ? (
               <ProgressBar
                 label={s.stages[stage ?? ""] ?? s.running}
@@ -88,7 +92,7 @@ export function EngineUpdate({ load = getSetupStatus, start = update, listen = o
             {stopped !== null && <Banner tone="danger">{setupStopped(t, stopped)}</Banner>}
             <div className={styles.actions}>
               <Button variant="primary" onClick={() => void begin()}>
-                {stopped === null ? u.start : s.retry}
+                {stopped !== null ? s.retry : missing ? u.missingStart : u.start}
               </Button>
             </div>
           </>

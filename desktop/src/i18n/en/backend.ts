@@ -48,6 +48,11 @@ export const backend = {
   },
   update: {
     title: "Update MyNotes",
+    missingTitle: "Reinstall MyNotes",
+    missingBody: "The components MyNotes uses to transcribe and write notes are missing from this computer. It takes a few minutes, without answering the first questions again.",
+    missingKept: "Courses, lessons, recordings and Word files stay where they are.",
+    missingStart: "Reinstall",
+    missingRunning: "Installing. Keep this window open: MyNotes opens by itself as soon as it is done.",
     body: (installed: string, needed: string) => `This computer has MyNotes ${installed}, but this app needs MyNotes ${needed}.`,
     kept: "Courses, lessons, recordings and Word files stay where they are. The assistant you chose stays the same too.",
     start: "Update now",
