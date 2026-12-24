@@ -1,0 +1,74 @@
+name: Installed app on Linux
+
+# The packages that the other workflows built are installed as a student would, on a computer that
+# never had MyNotes, and the real app is walked through: first launch, every page, one recording
+# transcribed by the real engine. The pictures of every step are kept. No agent is signed in there,
+# so no notes are written, and there is no microphone.
+
+on:
+  push:
+    branches: ["test/app-linux"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: installed-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAURI_DRIVER_VERSION: "2.1.0"
+  # The commit whose packages are tried.
+  PACKAGES_OF: "13ffb6a"
+  PACKAGES_BRANCH: feat/one-mynotes
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+      - name: Download the packages
+        run: |
+          run_of() { gh run list --workflow "$1" --branch "$PACKAGES_BRANCH" --limit 20 --json databaseId,headSha -q "[.[]|select(.headSha|startswith(\"$PACKAGES_OF\"))][0].databaseId"; }
+          gh run download "$(run_of CI)" -n mynotes-linux-x64-candidate -D packages
+          gh run download "$(run_of Desktop)" -n mynotes-desktop-ubuntu-22.04 -D packages
+          find packages -type f | xargs ls -la
+      - name: Install what a Linux desktop has
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb webkit2gtk-driver libreoffice-writer libreoffice-math dbus-x11 fonts-dejavu
+      - name: Install tauri-driver
+        run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
+      - name: Install MyNotes from its packages
+        run: |
+          mkdir payload && tar -xzf packages/MyNotes-*-linux-x86_64.tar.gz -C payload
+          root=$(ls -d payload/mynotes-*)
+          time python3.12 "$root/scripts/setup_runtime.py" --release-root "$root" --provider claude
+          sudo apt-get install -y ./"$(find packages -name '*.deb')"
+          ~/.local/bin/mynotes doctor --json | head -60 || true
+      - name: Walk through the first launch
+        if: ${{ !cancelled() }}
+        run: |
+          app=$(dpkg -L "$(dpkg-deb -f "$(find packages -name '*.deb')" Package)" | grep -m1 '^/usr/bin/')
+          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x860x24" node desktop/tests/wdio/tour.ts --app "$app" --out "$RUNNER_TEMP/tour/first"
+      - name: Transcribe a recording from the app
+        if: ${{ !cancelled() }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav' --output "$RUNNER_TEMP/jfk.wav"
+          python=$(find ~/.local/share/mynotes -path '*current/venv/bin/python' | head -1)
+          lesson=$("$python" -I -X utf8 desktop/tests/wdio/plant_lesson.py "$RUNNER_TEMP/jfk.wav" "$HOME/Lectures")
+          app=$(dpkg -L "$(dpkg-deb -f "$(find packages -name '*.deb')" Package)" | grep -m1 '^/usr/bin/')
+          dbus-run-session -- xvfb-run --auto-servernum --server-args="-screen 0 1280x860x24" node desktop/tests/wdio/tour.ts --app "$app" --out "$RUNNER_TEMP/tour/lesson" --lesson "$lesson"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: tour-linux
+          path: ${{ runner.temp }}/tour
+          retention-days: 7
