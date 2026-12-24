@@ -5,6 +5,8 @@ import { Banner, Button, Select, TagInput, TextArea, TextField, Toggle } from ".
 import { useI18n } from "../../i18n";
 import { saveCourse } from "../../rpc/courses";
 import { useActions, useRpc } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { applyProfile, COURSE_KINDS, NOTE_LANGUAGES, profileDraft, rebaseProfile, takeFields, validateProfile, type ProfileDraft, type ProfileField, type ProfileForm } from "./model";
 import styles from "./Courses.module.css";
@@ -38,6 +40,7 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
   useEffect(() => setForm((current) => (current.base === saved ? current : rebaseProfile(current, saved))), [saved]);
 
   const { base, draft, clashes } = form;
+  const [failed, place] = usePlacedError();
   const error = validateProfile(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
   const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => setForm((current) => ({ ...current, draft: { ...current.draft, [key]: value } }));
@@ -58,6 +61,7 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
       return false;
     }
     setBusy(true);
+    place(null);
     try {
       const result = await saveCourse(rpc, code, applyProfile(record, draft), revision);
       setRefused(result === "changed");
@@ -67,7 +71,7 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
       if (result === "saved") actions.ui.toast({ message: p.saved, tone: "success" });
       return result === "saved";
     } catch (error) {
-      actions.ui.toast({ message: why(error, p.saveError), tone: "danger" });
+      place(why(error, p.saveError));
       return false;
     } finally {
       setBusy(false);
@@ -104,6 +108,7 @@ function CourseProfileForm({ code, record, revision }: ProfileTabProps & { recor
           {[p.changedElsewhere, clashes.length > 0 ? p.clashes(clashes.map((field) => labels[field]).join(", ")) : null].filter(Boolean).join(" ")}
         </Banner>
       )}
+      <PlacedError>{failed}</PlacedError>
       <div className={styles.formActions}>
         <Button type="submit" variant="primary" loading={busy} disabled={!dirty}>
           {p.save}

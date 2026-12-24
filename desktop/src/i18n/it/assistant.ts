@@ -28,6 +28,7 @@ export const assistant: Messages["assistant"] = {
   stopped: "Fermato. Quello che era già scritto resta.",
   restoring: "Apro l'ultima conversazione…",
   codeLabel: "Codice",
+  linkFailed: "La pagina non si è aperta nel browser.",
   tool: {
     show: "Mostra il comando",
     hide: "Nascondi il comando",
@@ -39,6 +40,9 @@ export const assistant: Messages["assistant"] = {
     check: (running: boolean) => (running ? "Controllo MyNotes" : "MyNotes controllato"),
     undo: (running: boolean, course: string) => `${running ? "Annullo" : "Annullato"} l'ultimo aggiornamento di ${course}`,
     calendar: (running: boolean) => (running ? "Sincronizzo i calendari" : "Calendari sincronizzati"),
+    materials: (running: boolean) => (running ? "Cerco nei materiali del corso" : "Ho cercato nei materiali del corso"),
+    search: (running: boolean) => (running ? "Cerco tra i file" : "Ho cercato tra i file"),
+    command: (running: boolean) => (running ? "Eseguo un comando" : "Ho eseguito un comando"),
     read: (running: boolean, file: string) => `${running ? "Leggo" : "Letto"} ${file}`,
   },
   duration: {
@@ -58,6 +62,8 @@ export const assistant: Messages["assistant"] = {
   fixes: { retry: "Riprova", signIn: "Accedi", settings: "Apri le Impostazioni" },
   answersOnly: (name: string) => `Qui ${name} può solo leggere e rispondere: non esegue comandi e non modifica nulla.`,
   unrestricted: (name: string) => `${name} lavora nella tua cartella di MyNotes. Può eseguire anche altri comandi, per esempio modificare o eliminare file, senza chiederti conferma.`,
+  gotIt: "Ho capito",
+  whatItCanDo: "Cosa può fare",
   footer: (assistantName: string, company: string) => `I messaggi vanno ${to(assistantName)} (${company}).`,
   handoff: {
     personalContentConflict: (course: string, lessons: string) =>

@@ -8,6 +8,7 @@ import { lectureIdOfLesson } from "../../rpc/lessons";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import type { Route } from "../../state/routes";
 import { courseNameOf, registryLesson, type LessonInput } from "../lesson/model";
+import { useAgentNote } from "./agentNote";
 import { Conversation } from "./Conversation";
 import { answersOnly, isBusy, isRestricted, pageContext, providerInfo, type ErrorFix, type Turn } from "./model";
 import { useAssistantStore } from "./store";
@@ -72,6 +73,7 @@ export function AssistantPanel() {
   const context = pageContext(route, label);
   const conversation = view.status === "ready" ? view.conversation : null;
   const provider = providerInfo(conversation?.provider ?? chosen);
+  const note = useAgentNote(provider.name, answersOnly(conversation, chosen) ? "answersOnly" : isRestricted(conversation, chosen) ? null : "unrestricted");
   const busy = isBusy(view);
 
   const send = (text: string) => {
@@ -88,7 +90,7 @@ export function AssistantPanel() {
       context={label}
       assistantName={provider.name}
       company={provider.company}
-      notice={answersOnly(conversation, chosen) ? t.assistant.answersOnly(provider.name) : isRestricted(conversation, chosen) ? undefined : t.assistant.unrestricted(provider.name)}
+      note={note}
       draft={draft}
       onDraftChange={assistant.setDraft}
       onClose={() => ui.setAssistantOpen(false)}

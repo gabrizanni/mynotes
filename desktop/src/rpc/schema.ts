@@ -315,6 +315,8 @@ export const librarySchema = z.looseObject({
   transcripts: z.array(libraryTranscriptSchema).optional(),
   folder: optStr,
   folder_configured: optBool,
+  /** Linked folders that cannot be read now (a disk that is not connected): their recordings may be missing here. `message` is in Italian. */
+  unavailable: z.array(z.looseObject({ folder: str, message: str })).optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -343,6 +345,8 @@ export const configSchema = z.looseObject({
     .optional(),
   /** By course code, computed on every read: what `course.edit` takes as `expectedRevision`. */
   courseRevisions: z.record(str, str).optional(),
+  /** By course code: false while the linked Word is only a name, before the first notes. */
+  courseWordExists: z.record(str, z.boolean()).optional(),
   ingestion: z.looseObject({ audio_extensions: z.array(str).optional() }).optional(),
 });
 
@@ -605,7 +609,17 @@ export const courseLinkSchema = z.looseObject({
   proposed_files: notePair.nullable().optional(),
   course_word: linkedWordSchema.nullable().optional(),
   /** Whose the recordings of the linked folder are, by their names: one folder may hold those of several courses. */
-  recordings_found: z.looseObject({ folder: str, total: z.number(), by_course: z.record(str, z.number()), unknown: z.number() }).nullable().optional(),
+  recordings_found: z
+    .looseObject({
+      folder: str,
+      total: z.number(),
+      by_course: z.record(str, z.number()),
+      unknown: z.number(),
+      /** Audio files MyNotes does not read, by type (`.dss`): absent when there are none. */
+      unsupported: z.record(str, z.number()).optional(),
+    })
+    .nullable()
+    .optional(),
   ambiguities: z.record(str, z.array(str)).nullable().optional(),
   inventory: z
     .looseObject({ resolved_folder: optStr, file_counts: z.record(str, z.number()).optional(), files: z.record(str, z.array(str)).optional() })
@@ -1148,6 +1162,9 @@ export const methods = {
         provider: providerIdSchema.optional(),
         quality: str.optional(),
         instructions: str.optional(),
+        imageLimit: z.number().int().optional(),
+        speakerFocus: z.enum(["lecture", "professor"]).optional(),
+        contextLessons: str.optional(),
       })
       .refine((value) => !(value.audio && value.transcript), { message: "Give an audio file or a transcript, not both" })
       .refine((value) => !(value.resume && (value.regenerate || value.audio || value.transcript)), { message: "Resume continues a saved notes job alone" }),

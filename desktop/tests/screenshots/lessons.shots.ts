@@ -31,6 +31,13 @@ async function runStep(page: Page, step: SceneStep, scene: FlowScene, lang: "en"
     await settle(page, true);
     return;
   }
+  if ("go" in step) {
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, step.go);
+    await settle(page, scene.live === true);
+    return;
+  }
   if ("press" in step) {
     await page.keyboard.press(step.press);
     await settle(page, scene.live === true);

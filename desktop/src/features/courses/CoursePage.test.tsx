@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import config from "../../../tests/fixtures/rpc/config.get.json";
 import { dashboardWith, libraryWith, loadAll, mockApp, writtenFromText, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
+import { en } from "../../i18n/en";
 import { RpcCode, RpcError } from "../../rpc/errors";
 import { COURSE_TABS, StoreProvider, type CourseTab } from "../../state";
 import { LessonPage } from "../lesson";
@@ -440,6 +441,15 @@ describe("Files tab", () => {
     expect(app.store.getState().ui.route).toMatchObject({ name: "library", unassigned: true });
   });
 
+  it("never says that a folder of files it cannot read is empty", async () => {
+    const recordings_found = { folder: "~/Audio", total: 0, by_course: {}, unknown: 0, unsupported: { ".dss": 2, ".dvf": 1 } };
+    const answers = { "course.link": () => ({ exitCode: 0, data: { status: "READY", saved: false, recordings_found, connections: { materials: MINE.materials, recordings: "~/Audio" } } }) };
+    const { user } = await renderWith(files, "course", "it", { answers });
+    await user.click(await screen.findByRole("button", { name: "Cambia la cartella delle registrazioni" }));
+    expect(await screen.findByText("MyNotes non legge 3 file audio di questa cartella (.dss, .dvf): convertili in M4A o MP3.")).toBeTruthy();
+    expect(screen.queryByText(/non ci sono ancora registrazioni/)).toBeNull();
+  });
+
   it("goes on in a Word the student has, and says where the lessons written so far stay", async () => {
     const { user, sent, toasts } = await renderWith(files, "course", "it");
     await user.click(await screen.findByRole("button", { name: "Cambia il Word del corso" }));
@@ -488,7 +498,7 @@ describe("lesson screen", () => {
     ["default", "STAT-L07", null],
     ["default", "STAT-L08", null],
     ["course", "MICRO-L03", "Open in Word"],
-    ["course", "CORPFIN-L02", "Transcribe this recording"],
+    ["course", "CORPFIN-L02", "Use this recording"],
   ])("%s %s shows its one primary action", async (scenario, id, primary) => {
     await renderWith(<LessonPage route={{ name: "lesson", id }} />, scenario);
     expect(await screen.findByRole("heading", { level: 1 })).toBeTruthy();
@@ -512,8 +522,45 @@ describe("the sample of the style", () => {
     await user.click(screen.getAllByRole("radio").find((radio) => radio.getAttribute("aria-checked") === "false") as HTMLElement);
     expect(sent("course.edit")).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Save and open sample in Word" }));
-    await waitFor(() => expect(toasts()).toHaveLength(1));
+    // Beside the button, until the next try: a notice would go away by itself.
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.style.sampleError);
+    expect(toasts()).toEqual([]);
     expect(sent("course.edit")).toHaveLength(1);
     expect(await screen.findByRole("button", { name: "Open sample in Word" })).toBeTruthy();
+  });
+});
+
+describe("a save that failed", () => {
+  const down = () => {
+    throw new Error("connection closed");
+  };
+
+  it("stays over the button of the profile, with what was written, until the next try", async () => {
+    let works = false;
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "profile" }} />, "course", "en", {
+      answers: { "course.edit": () => (works ? undefined : down()) },
+    });
+    const name = await screen.findByRole("textbox", { name: /Course name/ });
+    await user.clear(name);
+    await user.type(name, "Statistics II");
+    await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.profile.saveError);
+    expect((name as HTMLInputElement).value).toBe("Statistics II");
+    expect(toasts()).toEqual([]);
+    works = true;
+    await user.click(screen.getByRole("button", { name: en.courses.profile.save }));
+    await waitFor(() => expect(toasts()).toEqual([en.courses.profile.saved]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is said with the proposal of the Files tab, which stays to be tried again", async () => {
+    const { user, toasts } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "files" }} />, "course", "en", {
+      answers: { "course.link": (params) => ((params as { dryRun?: boolean }).dryRun ? undefined : down()) },
+    });
+    await user.click(await screen.findByRole("button", { name: "Change the file of your notes" }));
+    await user.click(await screen.findByRole("button", { name: "Use this file" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(en.courses.files.connectError);
+    expect(screen.getByRole("button", { name: "Use this file" })).toBeTruthy();
+    expect(toasts()).toEqual([]);
   });
 });

@@ -1,3 +1,7 @@
+.away {
+  margin-bottom: var(--space-4);
+}
+
 /* ---------- Filters ---------- */
 
 .filters {
@@ -293,7 +297,7 @@
 .dropOverlay {
   position: fixed;
   z-index: 60;
-  inset: var(--space-4) var(--space-4) var(--space-4) calc(var(--sidebar-width) + var(--space-4));
+  inset: var(--space-4); /* Files can be dropped anywhere in the window. */
   display: grid;
   place-items: center;
   border: 2px dashed var(--color-focus);

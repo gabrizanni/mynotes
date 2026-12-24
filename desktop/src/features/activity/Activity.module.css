@@ -107,58 +107,8 @@
   }
 }
 
-.live {
-  display: grid;
-  gap: var(--space-1);
-  margin-block: var(--space-1);
-}
-
-.elapsed {
-  font-variant-numeric: tabular-nums;
-}
-
-.liveTrack {
-  height: 3px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--color-bg-emphasis);
-}
-
-.liveTrack::before {
-  content: "";
-  display: block;
-  width: 35%;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--color-control-strong);
-  animation: slide 1.8s var(--ease-standard) infinite;
-}
-
-.liveHint,
-.steps {
-  font: var(--text-small);
-  color: var(--color-text-muted);
-}
-
-.steps [aria-current="step"] {
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-
-@keyframes slide {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(286%); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .skeleton,
-  .liveTrack::before {
+  .skeleton {
     animation: none;
-  }
-
-  /* Standing still, a part of the bar would look like how far the job is. */
-  .liveTrack::before {
-    width: 100%;
-    opacity: 0.45;
   }
 }

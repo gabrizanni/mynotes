@@ -25,6 +25,8 @@ export const library = {
   noResultsBody: "Try another word, or clear the filters.",
   clearFilters: "Clear filters",
   loadError: "Couldn't read your library. Try again.",
+  /** A linked folder on a disk that is not there: the engine says why, in Italian. */
+  away: (folder: string) => `Couldn't open “${folder}”: its recordings come back here when you connect it again. MyNotes deleted nothing.`,
   row: {
     dateUnknown: "Date unknown",
     imported: "Imported",

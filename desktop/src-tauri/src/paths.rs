@@ -22,13 +22,18 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-/// Extensions the app may hand to the OS default application or reveal.
+/// Extensions the app may hand to the OS default application or reveal: documents and media, never
+/// something that runs. A path can come from a reply of the assistant, which is not trusted.
+/// `DOCUMENT` in `src/features/assistant/links.ts` is the same list.
 pub const OPENABLE_EXTENSIONS: &[&str] =
-    &["docx", "pdf", "txt", "md", "m4a", "mp3", "wav", "pptx", "xlsx", "png", "jpg", "jpeg"];
+    &["docx", "pdf", "txt", "md", "m4a", "mp3", "wav", "ppt", "pptx", "xlsx", "png", "jpg", "jpeg"];
 
 /// Audio the webview may play through the asset protocol (`allow_audio`): the recording types
-/// MyNotes imports (`course_links.AUDIO_TYPES` and the ingestion defaults).
-pub const PLAYABLE_EXTENSIONS: &[&str] = &["m4a", "mp3", "wav", "aac", "aiff", "flac", "ogg", "caf"];
+/// MyNotes imports. The same list as `resources/defaults.json`: `tests/test_audio_types.py` compares them.
+pub const PLAYABLE_EXTENSIONS: &[&str] = &[
+    "m4a", "mp3", "wav", "aac", "aif", "aiff", "amr", "caf", "flac", "m4b", "mka", "mp2", "oga", "ogg", "opus", "wma",
+    "3ga", "3gp", "avi", "m4v", "mkv", "mov", "mp4", "webm", "wmv",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PathError {
@@ -44,6 +49,18 @@ pub enum PathError {
     Missing,
     #[error("this kind of file can't be opened from MyNotes")]
     NotAllowed,
+}
+
+impl PathError {
+    /// For the webview, which says it in the student's words (`useOpenFile.ts`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::NotAllowed => "kind",
+            Self::OutsideRoots => "outside",
+            Self::NotAbsolute | Self::NotLocal | Self::Traversal => "refused",
+        }
+    }
 }
 
 /// Which path grammar to apply. The runtime uses [`Flavor::current`]; tests use both on any OS.
@@ -164,6 +181,10 @@ pub fn lexical_key(raw: &str, flavor: Flavor) -> Result<PathKey, PathError> {
             // `C:notes.docx` is relative to the drive's current directory.
             if !rest.starts_with(|c: char| if prefix == WindowsPrefix::VerbatimDisk { c == '\\' } else { is_sep(c) }) {
                 return Err(PathError::NotAbsolute);
+            }
+            // Past the drive a colon names a hidden stream of a file (`run.exe:notes.docx`), never a file.
+            if rest.contains(':') {
+                return Err(PathError::NotAllowed);
             }
             let mut key = vec![drive.to_ascii_lowercase()];
             key.extend(segments(rest, is_sep)?.into_iter().map(str::to_lowercase));
@@ -387,6 +408,11 @@ mod tests {
     }
 
     #[test]
+    fn refuses_hidden_streams_of_a_windows_file() {
+        assert_eq!(win(r"C:\Data\Student\run.exe:notes.docx"), Err(PathError::NotAllowed));
+    }
+
+    #[test]
     fn accepts_local_drives_case_insensitively() {
         let root = win(r"C:\Data\Student").unwrap();
         for raw in [
@@ -506,6 +532,27 @@ mod tests {
             assert_eq!(check_openable(course.join("gone.docx").to_str().unwrap(), &roots), Err(PathError::Missing));
             assert_eq!(check_openable("relative/notes.docx", &roots), Err(PathError::NotAbsolute));
             fs::remove_dir_all(dir).unwrap();
+        }
+
+        /// The home of a student on macOS: OneDrive is in `Library/CloudStorage`, with a link to it in the
+        /// home, and an accent can be written as one character or as two.
+        #[test]
+        fn opens_a_document_of_onedrive_through_its_accents_spaces_and_links() {
+            let home = scratch("onedrive");
+            let cloud = home.join("Library/CloudStorage/OneDrive-Universit\u{e0}/Supply Chain");
+            fs::create_dir_all(&cloud).unwrap();
+            fs::write(cloud.join("L11 Slide.pptx"), b"pptx").unwrap();
+            std::os::unix::fs::symlink(cloud.parent().unwrap(), home.join("OneDrive - Universit\u{e0}")).unwrap();
+            let roots = AllowedRoots::new(std::slice::from_ref(&home));
+            let opened = |path: &str| check_openable(home.join(path).to_str().unwrap(), &roots);
+            let there = opened("Library/CloudStorage/OneDrive-Universit\u{e0}/Supply Chain/L11 Slide.pptx").unwrap();
+            assert_eq!(opened("OneDrive - Universit\u{e0}/Supply Chain/L11 Slide.pptx"), Ok(there.clone()));
+            #[cfg(target_os = "macos")]
+            assert!(opened("Library/CloudStorage/OneDrive-Universita\u{300}/Supply Chain/L11 Slide.pptx").is_ok());
+            // The webview decodes a link before it asks: a name still encoded is another file.
+            let encoded = opened("Library/CloudStorage/OneDrive-Universit\u{e0}/Supply%20Chain/L11%20Slide.pptx");
+            assert_eq!(encoded.map_err(|error| error.reason()), Err("missing"));
+            fs::remove_dir_all(home).unwrap();
         }
 
         #[test]

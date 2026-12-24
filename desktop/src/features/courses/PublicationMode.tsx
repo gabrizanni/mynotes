@@ -4,6 +4,8 @@ import { ChoiceList } from "../../components";
 import { useT } from "../../i18n";
 import { courseRevision, saveCourse } from "../../rpc/courses";
 import { useActions, useAppState, useRpc } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { courseRecord, reviewFirst, withPublicationMode } from "./model";
 import styles from "./Courses.module.css";
@@ -41,11 +43,13 @@ export function PublicationMode({ code, everyLesson = false }: { code: string; /
   const saved: Mode = reviewFirst(course) ? "first" : "now";
   const [mode, setMode] = useState<Mode>(saved);
   const [saving, setSaving] = useState(false);
+  const [failed, place] = usePlacedError();
   useEffect(() => setMode(saved), [saved]);
 
   const choose = async (next: Mode) => {
     if (!course || saving || next === mode) return;
     setMode(next);
+    place(null);
     setSaving(true); // A second choice waits for the revision this one makes.
     try {
       const result = await saveCourse(rpc, code, withPublicationMode(course, next === "first"), courseRevision(config, code));
@@ -56,7 +60,7 @@ export function PublicationMode({ code, everyLesson = false }: { code: string; /
       await actions.config.refresh(); // The choice follows the course as it is now.
     } catch (error) {
       setMode(saved);
-      actions.ui.toast({ message: why(error, w.saveError), tone: "danger" });
+      place(why(error, w.saveError));
     } finally {
       setSaving(false);
     }
@@ -67,6 +71,7 @@ export function PublicationMode({ code, everyLesson = false }: { code: string; /
   return (
     <div className={styles.publication}>
       <PublicationChoice value={mode} onChange={(next) => void choose(next)} waits={waits} />
+      <PlacedError>{failed}</PlacedError>
       {everyLesson && <p className={styles.mutedText}>{w.everyLesson}</p>}
     </div>
   );

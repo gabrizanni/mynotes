@@ -7,6 +7,8 @@ import { useI18n, useT } from "../../i18n";
 import type { ModelCatalog, ModelSelection } from "../../rpc";
 import { backendDate } from "../../rpc/lessons";
 import { useActions, useAppState } from "../../state";
+import { PlacedError } from "../PlacedError";
+import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import { chosenModel, proposedModel } from "../../state/slices/settings";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
@@ -120,6 +122,7 @@ export function AssistantSection() {
   const lang = useAppState((state) => state.ui.lang);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<"save" | "check" | "signin" | null>(null);
+  const [failed, place] = usePlacedError();
 
   useEffect(() => {
     void actions.settings.loadPreferences();
@@ -181,9 +184,11 @@ export function AssistantSection() {
   };
   const save = async () => {
     setBusy("save");
+    place(null);
     const result = await actions.settings.saveModels({ default: { ...draft.main }, notes: draft.separate ? { ...draft.notes } : null, language: lang });
     setBusy(null);
-    actions.ui.toast(result.ok ? { message: t.settings.saved, tone: "success" } : { message: why(result, t.settings.saveFailed), tone: "danger" });
+    if (result.ok) actions.ui.toast({ message: t.settings.saved, tone: "success" });
+    else place(why(result, t.settings.saveFailed));
     return result.ok;
   };
 
@@ -240,6 +245,7 @@ export function AssistantSection() {
         </div>
       </Card>
 
+      <PlacedError>{failed}</PlacedError>
       <div className={styles.footer}>
         <p className={styles.muted}>{a.privacy(draft.separate ? (a.providers[draft.notes.provider] ?? draft.notes.provider) : providerName)}</p>
         <Button variant="primary" disabled={!dirty} loading={busy === "save"} onClick={() => void save()}>

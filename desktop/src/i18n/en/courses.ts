@@ -248,6 +248,8 @@ export const courses = {
           ]
             .filter(Boolean)
             .join(", ")}.`,
+    unread: (count: number, types: string) =>
+      `MyNotes can't read ${plural("en", count, { one: `one audio file in this folder (${types}): convert it`, other: `${count} audio files in this folder (${types}): convert them` })} to M4A or MP3.`,
     heardUnknown: (course: string) => `MyNotes knows them by the file name, such as “${course} 3.m4a”. You assign the others in Library: they stay where they are.`,
     openLibrary: "Open Library",
     notebookFile: (name: string, isNew: boolean) => (isNew ? `Your own class notes: MyNotes makes “${name}”, empty, for you to write in.` : `Your own class notes: ${name}`),

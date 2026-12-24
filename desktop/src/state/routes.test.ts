@@ -6,6 +6,7 @@ const ROUTES: Route[] = [
   { name: "today" },
   { name: "calendar", view: "week", date: null },
   { name: "calendar", view: "month", date: "2026-11-26" },
+  { name: "calendar", view: "week", date: null, event: "google-seminars:methods:2026-11-27T13:00:00Z" },
   { name: "courses" },
   { name: "new-course", step: "files" },
   { name: "course", code: "STAT", tab: "notes" },

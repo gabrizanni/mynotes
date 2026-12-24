@@ -95,7 +95,7 @@ export const activity: Messages["activity"] = {
   historyRemoved: "Tolta dalla coda. L'audio resta salvato.",
   actions: {
     remove: "Rimuovi",
-    cancel: "Interrompi",
+    cancel: "Ferma",
     retry: "Riprova",
     restart: "Riprova da capo",
     recover: "Recupera",

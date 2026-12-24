@@ -14,6 +14,13 @@ export function lectureIdOf(courseCode: string | null | undefined, lessonNumber:
   return courseCode && lessonNumber ? `${courseCode}-L${String(lessonNumber).padStart(2, "0")}` : null;
 }
 
+/** The course and the number in `STAT-L07`; null for any other id. */
+export function parseLectureId(id: string): { courseCode: string; lessonNumber: number } | null {
+  const match = /^([A-Z0-9]+)-L(\d{1,3})$/.exec(id);
+  if (!match?.[1] || !match[2]) return null;
+  return { courseCode: match[1], lessonNumber: Number(match[2]) };
+}
+
 export function lectureIdOfLesson(lesson: Pick<LibraryLesson, "course" | "number">): string | null {
   return lectureIdOf(lesson.course, lesson.number);
 }
@@ -122,13 +129,30 @@ export function courseWord(code: string | null, source: { readonly library: Libr
   const own = keepsNotesRecord(source.library)
     ? undefined
     : source.jobs.filter((job) => job.courseCode === code && job.word).sort((a, b) => newestFirst(backendDate(a.finishedAt), backendDate(b.finishedAt)))[0];
-  const files = source.config?.courses?.find((course) => course.code === code)?.files;
-  return { path: own?.word ?? (files?.handout || null), missing: false };
+  // The engine names the Word when the course is linked and writes it with the first notes: until then there is nothing to open.
+  const linked = source.config?.courseWordExists?.[code ?? ""] === false ? null : source.config?.courses?.find((course) => course.code === code)?.files?.handout;
+  return { path: own?.word ?? (linked || null), missing: false };
 }
 
 /** The library's lesson for a calendar event, removed ones left out. */
 export function lessonOfEvent(eventId: string, library: Library | null): LibraryLesson | null {
   return library?.lessons?.find((lesson) => !lesson.hidden && lesson.event_ids.includes(eventId)) ?? null;
+}
+
+/** No longer in its calendar, or with a time that cannot be: the recorder does not take it. */
+export const leftCalendar = (event: Pick<CaptureEvent, "eligibility" | "reasonCode">): boolean => event.eligibility === "NEEDS_REVIEW" && event.reasonCode !== "UNKNOWN_COURSE";
+
+/**
+ * A lesson that is recorded like the others but can have no notes until the student says its course:
+ * the engine sends it as `SCHEDULED` with no course, or says that the course it had is gone.
+ */
+export function needsCourse(event: Pick<CaptureEvent, "id" | "endsAt" | "courseCode" | "eligibility" | "reasonCode">, library: Library | null, now: Date): boolean {
+  const past = Date.parse(event.endsAt) <= now.getTime();
+  if (event.eligibility === "CANCELLED" || (leftCalendar(event) && !past)) return false;
+  if (event.courseCode && event.reasonCode !== "UNKNOWN_COURSE") return false;
+  // Of a past one nothing is left to sort, unless it was recorded.
+  const lesson = lessonOfEvent(event.id, library);
+  return !lesson?.course && (!past || (lesson?.recording_ids.length ?? 0) > 0);
 }
 
 /** The file name the student knows, without the code an import adds to its copy (`--13ae1298c1e4`). */

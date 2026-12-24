@@ -121,7 +121,7 @@ describe("Lesson audio", () => {
     for (const more of [[{ source_selected: false }, { source_selected: true }], [{ source_excluded: true }, {}]] as const) {
       const { user } = await open("STAT-L07", twoRecordings(more));
       expect(screen.queryByRole("region", { name: "Choose which recording to transcribe" })).toBeNull();
-      expect(screen.getByRole("button", { name: "Transcribe now" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Transcribe only" })).toBeTruthy();
       expect(user).toBeTruthy();
       cleanup();
     }
@@ -139,9 +139,9 @@ describe("Lesson audio", () => {
     await user.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
 
     const card = screen.getByRole("region", { name: "This lesson's audio is left out" });
-    expect(screen.queryByRole("button", { name: "Transcribe now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Transcribe/ })).toBeNull();
     await user.click(within(card).getByRole("button", { name: "Use again" }));
-    expect(await screen.findByRole("button", { name: "Transcribe now" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Transcribe only" })).toBeTruthy();
     expect(call.mock.calls.map(([method]) => method).filter((method) => /exclude|restore/.test(method))).toEqual(["library.excludeAudio", "library.restoreAudio"]);
   });
 

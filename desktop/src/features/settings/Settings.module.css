@@ -83,7 +83,7 @@
 
 .fieldRow {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: var(--space-4);
   align-items: start;
 }
@@ -136,12 +136,14 @@
 
 .actionRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-4);
 }
 
 .actionRow > div {
+  flex: 1 1 16rem;
   display: grid;
   gap: 2px;
   min-width: 0;
@@ -225,7 +227,7 @@
   }
 }
 
-@media (max-width: 1099px) {
+@container page (max-width: 860px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);

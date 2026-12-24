@@ -150,6 +150,9 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   https only, on the guides' hosts). "Open settings" opens the microphone privacy pane on
   macOS and Windows and the first sound settings program found on Linux (GNOME Settings, KDE
   System Settings, then pavucontrol).
+- **Links in a reply of the assistant.** The reply is not trusted. A file opens through the same
+  check as every other file (`open_path`: a document or a recording, never something that
+  runs); a web page through `open_web_link` (http and https only), with its host beside the link.
 - **When the backend gives up.** After 5 stops in 2 minutes, or a protocol mismatch, the
   window shows why, the backend's last stderr lines, "Try again" and "Copy details" instead of
   pages whose every call fails. A window error that would leave the page blank shows a plain
@@ -207,7 +210,7 @@ it was closed. `installer.rs` runs the setup of the payload (`start_setup.sh` on
 the system Python on Linux) and streams its progress; `setup_run`
 starts it on a blocking worker, never on the main thread. The webview gets no opener, shell
 or filesystem permission; `open_path`/`reveal_path`/`audio_source` validate paths in Rust
-first (`paths.rs`), `open_external`/`open_system_settings` check their target
+first (`paths.rs`), `open_external`/`open_web_link`/`open_system_settings` check their target
 (`external.rs`), and `capabilities/` grants each window only its commands.
 
 **Proved where.** The Rust and TypeScript tests run on Linux in CI. On Windows CI installs the app,
