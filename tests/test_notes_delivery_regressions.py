@@ -212,6 +212,8 @@ def pdf_fixture(path, *, x=50, y=750, text='Ordinary text'):
     data += b''.join(f'{offset:010} 00000 n \n'.encode() for offset in offsets[1:])
     data += f'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode()
     path.write_bytes(data)
+    from docx import Document
+    Document().save(path.with_name('input.docx'))
 
 
 @pytest.mark.parametrize('x,text,rejected', [(50, 'Ordinary text', False), (540, 'Outside printable area', True), (50, '', True)])
