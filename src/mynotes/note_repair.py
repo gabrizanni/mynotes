@@ -515,6 +515,29 @@ def settle_figures(note, pack, style, source_root):
     return note
 
 
+_SLIDE_CODE = re.compile(r'(?P<word>\b(?i:slides?|diapositiv[ae])\s+)?\b(?P<id>S\d{3,})\b')
+_AFTER_ANOTHER = re.compile(r'\bS\d{3,}(?P<range>\s?[-–]\s?)?(?:,? (?:(?:e|o|and|or) )?)?$')
+
+
+def name_slides(note, pages):
+    """The writer reads the slides by their code. The student has never seen it: "slide S027" is slide 27 of the file."""
+    def number(match):
+        page, another = pages.get(match['id']), _AFTER_ANOTHER.search(match.string[:match.start()])
+        # A product or a grade can look like a code: MyNotes' own ones begin with S0, or follow the word "slide".
+        if page is None or not (match['word'] or another or match['id'].startswith('S0')):
+            return match[0]
+        return f"{match['word'] or ('' if another else 'slide ')}{page}"
+
+    def named(value):
+        if isinstance(value, str):
+            return _SLIDE_CODE.sub(number, value)
+        return [named(part) for part in value] if isinstance(value, list) else value
+
+    note['blocks'] = [{key: value if key in BOOKKEEPING - {'review_comments'} | {'expression'} else named(value) for key, value in block.items()}
+                      for block in note['blocks']]
+    return note
+
+
 def page_list(rows):
     """Readable slide pages grouped by file, short enough to be read."""
     files = {}

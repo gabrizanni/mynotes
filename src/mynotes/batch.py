@@ -27,7 +27,7 @@ from .providers import (CODEX_WRITER, ProviderAdapter, ProviderError, ProviderQu
                         _jsonl_events, _prompt, codex_settings, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_files import main_part
-from .note_repair import page_list, settle_figures, tidy
+from .note_repair import name_slides, page_list, settle_figures, tidy
 from .writing_request import answer_schema
 from .refusals import TOO_HIGH
 from .review_points import attach, collecting, degrade, tolerant
@@ -1190,7 +1190,8 @@ def _validate_group(response: ProviderResponse, plan: dict, lectures: list[str],
                 notes['visual_decisions'].append({'evidence_id': identifier, 'decision': 'exclude', 'reason': visual_reason, 'inspected': False})
         source_root = Path(plan["sources"][lecture]["path"]).parent.parent
         if plan.get('progressive_protocol') == 3:
-            notes = settle_figures(notes, pack, plan["style"], source_root)
+            pages = {maps[lecture].get(item['id'], item['id']): item['page'] for item in pack['evidence'] if item.get('page')}
+            notes = name_slides(settle_figures(notes, pack, plan["style"], source_root), pages)
         notes = _validate_candidate_notes(notes, lecture, pack, source_root=source_root,
                                           style=plan["style"], final_phase=final_phase)
         if plan["style"].get("image_limit") is not None and sum(v.get("decision") == "include" for v in notes["visual_decisions"]) > plan["style"]["image_limit"]:

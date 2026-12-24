@@ -11,7 +11,7 @@ from mynotes import batch_documents, notes_run, providers, publication
 from mynotes.course_update import _own_comments
 from mynotes.providers import ProviderResponse
 from mynotes.simple_notes import usable_answer
-from mynotes.note_repair import tidy
+from mynotes.note_repair import name_slides, tidy
 from mynotes.sourcepack import build_source_pack
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
@@ -171,6 +171,22 @@ def test_a_figure_cites_the_slide_it_comes_from():
               {'kind': 'visual', 'visual_id': 'S002', 'text': 'The cost curve'}, {'kind': 'visual', 'visual_id': 'S003', 'text': 'The same curve later', 'evidence_ids': ['T001']}]
     blocks = tidy({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'Costs', 'blocks': answer}}]}, {'OPS-L01': ['T001', 'S002', 'S003']})['lessons'][0]['notes']['blocks']
     assert [block['evidence_ids'] for block in blocks] == [['T001'], ['S002'], ['T001', 'S003']]
+
+
+def test_the_student_reads_the_number_of_a_slide_and_never_its_code():
+    pages = {'S027': 7, 'S028': 8, 'S029': 9, 'S100': 40, 'S101': 41}
+    said = {'Decay (slide S027), steps (S028).': 'Decay (slide 7), steps (slide 8).',
+            'Vedi le slide S027 e S028, poi S029-S100.': 'Vedi le slide 7 e 8, poi slide 9-40.',
+            'Nella diapositiva S101.': 'Nella diapositiva 41.', 'Slides S027, S028 and S029': 'Slides 7, 8 and 9',
+            'The Mercedes S100 and AWS S3.': 'The Mercedes S100 and AWS S3.', 'Slide S999 is not there.': 'Slide S999 is not there.'}
+    blocks = [{'kind': 'paragraph', 'text': text, 'evidence_ids': ['S027']} for text in said]
+    blocks += [{'kind': 'table', 'rows': [['S027', '1']], 'evidence_ids': ['S028']}, {'kind': 'visual', 'visual_id': 'S029', 'text': 'From S029', 'evidence_ids': ['S029']},
+               {'kind': 'formula', 'expression': 'S027 + 1', 'label': 'Decay, S027', 'evidence_ids': []}]
+    named = name_slides({'blocks': blocks}, pages)['blocks']
+    assert [block['text'] for block in named[:len(said)]] == list(said.values()) and named[0]['evidence_ids'] == ['S027']
+    assert named[-3] == {'kind': 'table', 'rows': [['slide 7', '1']], 'evidence_ids': ['S028']}
+    assert named[-2] == {'kind': 'visual', 'visual_id': 'S029', 'text': 'From slide 9', 'evidence_ids': ['S029']}
+    assert (named[-1]['expression'], named[-1]['label']) == ('S027 + 1', 'Decay, slide 7')
 
 
 def test_an_answer_inside_prose_is_read_and_a_cut_one_is_not():
