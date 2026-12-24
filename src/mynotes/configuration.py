@@ -643,7 +643,7 @@ class ConfigurationStore:
         saved = self.save(json.loads(copy.read_text(encoding="utf-8")) if copy else default_configuration())
         kept = " Il file rovinato è conservato accanto a quello nuovo." if damaged else ""
         message = (f"Ho rimesso le impostazioni del {_when(copy)}." if copy else
-                   "Ho creato impostazioni nuove: scegli di nuovo l’agente e aggiungi i corsi con lo stesso nome di prima.")
+                   "Ho creato impostazioni nuove: scegli di nuovo l’assistente AI e aggiungi i corsi con lo stesso nome di prima.")
         return {"status": "RESTORED" if copy else "RESET", "saved_at": copy and iso_utc(copy.name.split("-")[0]),
                 "courses": [course["code"] for course in saved["courses"]], "damaged_file": damaged and str(damaged), "message": message + kept}
 

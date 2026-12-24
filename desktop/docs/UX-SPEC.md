@@ -39,7 +39,7 @@
 | 5 | **What do you study?** / **Cosa studi?** | Textarea plus optional goal chips (exam / understanding / exercises / work / personal) → `profile --background TEXT`, or `--skip` | Continue / Skip | Yes |
 | 6 | **Add your first course** / **Aggiungi il tuo primo corso** | Name*; lecture language; notes language; type (Theory / Exercises / Case studies / Programming / Mixed → `kind`); exam format (with a "Don't know yet" chip); hard topics (tags); **"Anything else?"** (free text) → `course add --name --notes-language --settings-json {kind,languages,assessment,difficult_topics} [--context-answer]` | Continue / Back | No |
 | 7 | **How should your notes read?** / **Come vuoi i tuoi appunti?** | Detail: Concise / Clear / Detailed. Layout: Prose / Balanced / Lists. Images: None / Essential / Explained, plus a "max per lesson" stepper. Recap on/off with its language. Review questions 1–5. A live preview card sits on the right. Saved via `--settings-json style` or `style edit --course`. | Use this style / Open sample in Word (`style preview --course`) | No (defaults are fine) |
-| 8 | **Where are your course files?** / **Dove sono i file del corso?** | Drop zone or "Choose folder" → `course link CODE PATH --dry-run --json` → preview: "14 PDFs · 2 recordings · Notebook: Appunti personali.docx (new) · Course notes: STAT_COURSE_NOTES.docx". On `NEEDS_SELECTION`, one radio question. Toggle "Review before updating Word" (`--publication-mode review`). | Connect / Use a new folder in Documents/MyNotes | Default folder |
+| 8 | **Where are your course files?** / **Dove sono i file del corso?** | Drop zone or "Choose folder" → `course link CODE PATH --dry-run --json` → preview: "14 PDFs · 2 recordings · Notebook: Appunti personali.docx (new) · Course Word: STAT_COURSE_NOTES.docx". On `NEEDS_SELECTION`, one radio question. Toggle "Review before updating Word" (`--publication-mode review`). | Connect / Use a new folder in Documents/MyNotes | Default folder |
 | 9 | **Add your class schedule** / **Aggiungi l'orario delle lezioni** | Tabs: Calendar link (HTTPS/webcal), Google Calendar (paste the link, plus a 3-step "find your private iCal address" guide). Period and timezone. Runs `capture configure`, then `capture connect --file` (`importMode: all_timed`), then `capture dashboard --json`. Shows "34 lessons · 2 time clashes · 3 need a course". | Looks right / Remove calendar (`capture unsubscribe`) | Yes |
 | 10 | **Let MyNotes hear your lectures** / **Fai ascoltare le lezioni a MyNotes**. "Audio stays on this computer. Next, macOS asks to allow *MyNotes Capture*, which is our recorder. Choose Allow." | Recorder on with schedule paused (`capture enable`, `capture pause`), then `capture test`, then a timer and an in-app player. "Do you hear yourself clearly?" | **Yes, I hear it** (`capture confirm-test --audio PATH --audible-confirmed`) / Change microphone (opens OS input settings) · Try again | Yes |
 | 11 | **Record scheduled lessons automatically?** Off by default. "Your computer must be awake, lid open." Shortcut test: "Press ⌥⇧R." The step is checked once the press is detected. | `capture resume` turns it on; leaving it off keeps `pause` | Turn on / Not now | Yes |
@@ -74,7 +74,7 @@
 - **Add course:** a small dialog on the page: name, lecture language, notes language (the app's, unless changed) and the folder of the materials. A name that is there already, also when the engine answers `EXISTS`, opens that course; nothing is written over it.
 - **List:** cards showing name, next lesson and "Notes updated 2 days ago · Lesson 6".
 - **Lessons tab:** a table with lesson number, date, and recording / transcript / notes chips. Multi-select leads to "Generate notes for 3 lessons"; lessons without a number or with files still to confirm are left out, and the page says so. Each row opens its own lesson by registry id, so two lessons with one number stay apart.
-- **Notes tab, course notes card:** Open in Word, Show in folder, History, Undo last update.
+- **Notes tab, course Word card:** Open in Word, Show in folder, History, Undo last update.
   - History is a drawer listing `history CODE`. Each copy opens to be read (`restore ID --copy`: a file apart, never the saved copy itself); Restore runs `restore ID` after a confirmation.
   - Undo ("Undo this update…", never just "Cancel") asks first: the Word goes back to how it was, today's Word stays in History, putting the notes back costs nothing, and a Word that held nothing else leaves the folder. It runs `undo CODE`. Afterwards every page says so, with "Put back in the Word".
   - A Word that was deleted or moved: when the engine can (`can_restore_word`), "Put the Word back…" (`course.restoreWord`) wherever the Word would open. Writing the notes again is never offered for this.
@@ -145,12 +145,12 @@
    - **"More":** extra instructions (`--instructions`), max images (`--image-limit`), focus on lecturer (`--speaker-focus professor`), other lessons for context.
    - **Footer:** "Sends the transcript and selected slides to Claude Code, model X. It uses one request of your subscription.", or that nothing is sent when the notes are saved already.
    - **Every further request asks first**, and names the assistant and the model that will really be used: the saved settings, read again at that moment.
-3. **Run:** `notes CODE --lessons 3 --quality X --json`, reading stage lines from stderr. A stepper shows **Checking sources → Writing notes (GENERATING) → Formatting Word (BUILDING_WORD) → Updating course notes (UPDATING_WORD) → Done**, with elapsed time per stage and no fake percentage. The sheet can be minimized; the job lives on in Activity and the Today hero. Stop kills the process; Resume runs `--resume BATCH`. Several lessons are written one at a time, one request each: the sheet says "Lesson 4, 2 of 5" and the Word is updated after each, so a stop keeps the lessons already written.
+3. **Run:** `notes CODE --lessons 3 --quality X --json`, reading stage lines from stderr. A stepper shows **Checking sources → Writing notes (GENERATING) → Formatting Word (BUILDING_WORD) → Updating the course Word (UPDATING_WORD) → Done**, with elapsed time per stage and no fake percentage. The sheet can be minimized; the job lives on in Activity and the Today hero. Stop kills the process; Resume runs `--resume BATCH`. Several lessons are written one at a time, one request each: the sheet says "Lesson 4, 2 of 5" and the Word is updated after each, so a stop keeps the lessons already written.
 4. **Outcomes (problem + one fix):** a run that stopped says why in `stop`: its `message` is shown as it is in Italian, its `code` picks the words in English, `next` is the button and `cost` decides whether to ask first. The app deduces none of these.
 
 | Status | Copy | Fix |
 |---|---|---|
-| COMPLETED | "Lesson 3 is in your course notes." | Open in Word (Undo appears in the toast) |
+| COMPLETED | "Lesson 3 is in the course Word." | Open in Word (Undo appears in the toast) |
 | COMPLETED_WITH_WARNINGS | "Added. 2 things to check." | View list · Undo |
 | the same, with `lesson_not_written` | "5 of 13 lessons written." and which are missing | Write the other 8… (asks first) |
 | `incomplete` (notes that stop before the end) | the engine's reason; never "ready": the lesson's chip says "Notes incomplete" | Write from scratch… (those lessons only, asks first) · Open in Word |
@@ -162,8 +162,8 @@
 | PAUSED_QUOTA | "Claude Code's usage limit is reached. Progress is saved." | Resume |
 | PAUSED_AUTH | "You're signed out of Codex." | Sign in (resumes after) |
 | PAUSED_NETWORK / PAUSED_SLEEP | "Connection lost / computer slept. Progress is saved." | Resume |
-| AWAITING_APPROVAL | "Review the new pages before they join your course notes." | Open preview → **Approve & update Word** (`publish CODE-L03 --candidate PATH`, once for all the lessons of the run: PATH is `publication.candidate`, one Word with every new page). The run's record keeps this status; a finished `notes.publish` of the same candidate in `job.list` ends it |
-| COURSE_WORD_MISSING | "The course notes file is no longer where it was." The new notes are in a separate Word file | Put the Word back… · Resume (after putting the file back) · I moved it… (the course's Files tab, which finds it) · Open the new notes |
+| AWAITING_APPROVAL | "Review the new pages before they join the course Word." | Open preview → **Approve & update Word** (`publish CODE-L03 --candidate PATH`, once for all the lessons of the run: PATH is `publication.candidate`, one Word with every new page). The run's record keeps this status; a finished `notes.publish` of the same candidate in `job.list` ends it |
+| COURSE_WORD_MISSING | "The course Word is no longer where it was." The new notes are in a separate Word file | Put the Word back… · Resume (after putting the file back) · I moved it… (the course's Files tab, which finds it) · Open the new notes |
 | `stop: course_word_unreadable` / `course_word_not_writable` | the Word does not open / is open in Word or read-only | Put the Word back… · Resume |
 | PERSONAL_CONTENT_CONFLICT | "Your edits overlap the new Lesson 3. Nothing was changed." | Ask the assistant to merge (opens the Assistant with this prefilled) |
 | NEEDS_REVIEW / STOPPED | "This needs a closer look. Your work is saved." | Ask the assistant · Copy details |
@@ -196,7 +196,7 @@
 **Tray:** a monochrome notebook glyph with a red dot while recording. Menu: status line, Record now, Stop & save, Next lesson, Automatic recording ✓, Open MyNotes, Quit.
 
 **Keyboard**
-- **Cmd/Ctrl+K palette:** navigate, Generate notes for…, Record now, Open course notes, Undo last update, toggle theme.
+- **Cmd/Ctrl+K palette:** navigate, Generate notes for…, Record now, Open course Word, Undo last update, toggle theme.
 - **⌥⇧R / Alt+Shift+R (global, rebindable):** starts the current scheduled lesson, otherwise `capture start --unassigned --title "Recording 26 Nov 10:15" --duration-minutes 180`; pressed again, it stops.
 - **Other:** ⌘J (Assistant), ⌘, (Settings), ⌘+ ⌘− ⌘0 (size of the text, from the webview: `zoomHotkeysEnabled`), Esc.
 
@@ -288,7 +288,7 @@ Full palette, measured contrast and token notes: [`DESIGN-TOKENS.md`](DESIGN-TOK
 | Agy | Antigravity | Antigravity |
 | agent / CLI / provider | AI assistant | assistente AI |
 | effort | Thinking depth | Profondità di ragionamento |
-| handout / dispensa cumulativa | Course notes (Word) | Dispensa del corso |
+| handout / dispensa cumulativa | Course Word | Word del corso |
 | personal notes | Your notebook | Il tuo quaderno |
 | publish / preview-first | Approve & update Word / Review before updating | Approva e aggiorna il Word / Rivedi prima |
 | approfondito / revisione | Thorough / Full review | Approfondita / Revisione completa |

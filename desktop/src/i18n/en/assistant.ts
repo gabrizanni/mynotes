@@ -62,7 +62,7 @@ export const assistant = {
   handoff: {
     /** Generate notes, PERSONAL_CONTENT_CONFLICT (UX-SPEC §3). */
     personalContentConflict: (course: string, lessons: string) =>
-      `My edits in the ${course} course notes overlap the new notes for ${lessons}, so those were left out. Help me bring them in without losing my edits.`,
+      `My edits in the ${course} course Word overlap the new notes for ${lessons}, so those were left out. Help me bring them in without losing my edits.`,
     /** Generate notes, NEEDS_REVIEW and STOPPED. */
     needsReview: (course: string, lessons: string) => `MyNotes says the notes for ${lessons} of ${course} need a closer look. Help me finish them.`,
   },

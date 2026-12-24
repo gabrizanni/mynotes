@@ -45,7 +45,7 @@ export const library: Messages["library"] = {
     transcribed: "Trascritta.",
     transcribedInLesson: "Trascritta. Il testo si legge aprendo la lezione.",
     notes: "Appunti",
-    notesAdded: (when: string) => `Nella dispensa del corso · aggiornati ${when}`,
+    notesAdded: (when: string) => `Nel Word del corso · aggiornati ${when}`,
     openLesson: "Apri la lezione",
     transcribe: "Trascrivi",
     transcribeFailed: "Impossibile avviare la trascrizione. Riprova.",

@@ -1,7 +1,7 @@
 # The MyNotes app (`desktop/`)
 
 A calm, button-driven window for MyNotes: record lectures, transcribe them on this computer and
-grow one Word handout per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
+grow one Word per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
 (strict) UI, plain CSS with design tokens. English and Italian.
 
 > Status: this is the app of MyNotes 0.5.0. On the Mac it is the only one, delivered in the DMG that

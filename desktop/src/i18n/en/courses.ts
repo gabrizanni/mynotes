@@ -25,9 +25,9 @@ export const courses = {
   list: {
     subtitle: (n: number) => plural("en", n, { one: "1 course", other: `${n} courses` }),
     lessons: (n: number) => plural("en", n, { one: "1 lesson", other: `${n} lessons` }),
-    noNotes: "No course notes yet",
+    noNotes: "No course Word yet",
     hasNotes: (n: number) => plural("en", n, { one: "Notes for 1 lesson", other: `Notes for ${n} lessons` }),
-    wordMissing: "The course notes Word file is not where it was",
+    wordMissing: "The course Word is not where it was",
     noNext: "No upcoming lessons",
     attention: (n: number) => plural("en", n, { one: "1 lesson needs you", other: `${n} lessons need you` }),
     empty: "No courses yet.",
@@ -60,10 +60,10 @@ export const courses = {
   },
   restoreWord: {
     open: "Put the Word back…",
-    title: "Put the course notes Word back?",
+    title: "Put the course Word back?",
     body: "MyNotes puts back the last copy it kept and adds the lessons written after it. What you typed in the Word after that copy is gone. It costs nothing.",
     confirm: "Put the Word back",
-    doneTitle: "The course notes Word",
+    doneTitle: "The course Word",
     restored: "The Word is back in its place, from the last copy MyNotes kept.",
     rebuilt: "The Word is back in its place, made again from the saved notes.",
     alreadyThere: "The Word is in its place already: nothing changed.",
@@ -71,14 +71,14 @@ export const courses = {
     failed: "The Word couldn't be put back. You can try again: a file that is in its place is never touched.",
   },
   notes: {
-    courseNotes: "Course notes",
+    courseNotes: "Course Word",
     updated: (relative: string, lesson: string) => `Updated ${relative} · ${lesson}`,
     never: "No lessons added yet.",
     holds: (n: number) => plural("en", n, { one: "Holds 1 lesson", other: `Holds ${n} lessons` }),
     reviewMode: "You review new pages before they join.",
     automaticMode: "New lessons join automatically.",
-    wordMissing: "The course notes Word file is not where MyNotes saved it. Your notes are in it: put the file back in its place.",
-    wordRestorable: "The course notes Word file is not where MyNotes saved it. If you moved it, put it back in its place; if it's gone, MyNotes can put it back.",
+    wordMissing: "The course Word is not where MyNotes saved it. Your notes are in it: put the file back in its place.",
+    wordRestorable: "The course Word is not where MyNotes saved it. If you moved it, put it back in its place; if it's gone, MyNotes can put it back.",
     noFile: "This course has no notes file yet. Your first notes create it.",
     notebook: "Your notebook",
     notebookBody: "Your own notes. MyNotes reads them and never changes them.",
@@ -213,7 +213,7 @@ export const courses = {
     previewCounts: (pdfs: number, recordings: number) =>
       `${plural("en", pdfs, { one: "1 PDF", other: `${pdfs} PDFs` })} · ${plural("en", recordings, { one: "1 recording", other: `${recordings} recordings` })}`,
     notebookFile: (name: string, isNew: boolean) => `Notebook: ${name}${isNew ? " (new)" : ""}`,
-    handoutFile: (name: string) => `Course notes: ${name}`,
+    handoutFile: (name: string) => `Course Word: ${name}`,
     choose: (role: string) => `Choose the ${role}`,
     /** Italian has the engine's own words. */
     courseWord: {

@@ -84,7 +84,7 @@ describe("TodayPage", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Oggi" })).toBeTruthy();
     expect(screen.getByText("In pausa")).toBeTruthy();
     // Why the notes stopped, as the engine says it.
-    expect(screen.getByText(/^La quota dell’agente è finita\. Riprendere costa/)).toBeTruthy();
+    expect(screen.getByText(/^La quota dell’assistente AI è finita\. Riprendere costa/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/PAUSED_QUOTA|NEEDS_REVIEW|AWAITING_APPROVAL/);
   });
 

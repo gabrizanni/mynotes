@@ -111,7 +111,7 @@ class Channel:
         for pipe, chunk in chunks:
             self.received += len(chunk)
             if self.received > 2_000_000:
-                raise DiscoveryError("incompatible", "L’elenco dei modelli dell’agente è troppo lungo per essere letto: aggiorna l’agente e riprova.")
+                raise DiscoveryError("incompatible", "L’elenco dei modelli dell’assistente AI è troppo lungo per essere letto: aggiorna l’assistente AI e riprova.")
             if pipe == "out": self.buffer += chunk
             else: self.errors = (self.errors + chunk)[-8192:]
         return bool(self.pipes.active)
@@ -141,8 +141,8 @@ class Channel:
         # Never expose raw CLI errors: they may contain account/URL information.
         text = self.errors.decode(errors="replace").lower()
         if any(s in text for s in ("login", "unauthorized", "not authenticated", "sign in")):
-            raise DiscoveryError("login_required", "Accedi all’agente e aggiorna i modelli.")
-        raise DiscoveryError("incompatible", "L’agente non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
+            raise DiscoveryError("login_required", "Accedi all’assistente AI e aggiorna i modelli.")
+        raise DiscoveryError("incompatible", "L’assistente AI non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
 
     def listing(self, include_stderr: bool = False) -> str:
         self.process.stdin.close()
@@ -295,10 +295,10 @@ def discover(provider: str, timeout: float = 20, env: dict | None = None) -> dic
     env = env or environment()
     from .providers import provider_executable
     executable = provider_executable(provider, path=env["PATH"])
-    if not executable: raise DiscoveryError("not_installed", "Installa l’agente per leggere il suo catalogo.")
+    if not executable: raise DiscoveryError("not_installed", "Installa l’assistente AI per leggere il suo catalogo.")
     result = {"codex": codex, "agy": agy, "claude": claude}[provider](executable, env, time.monotonic() + max(0.1, min(20, timeout)))
     unique = {}
     for row in result["entries"]: unique.setdefault(row["model"], row)
     result["entries"] = list(unique.values())
-    if not result["entries"]: raise DiscoveryError("incompatible", "L’agente non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
+    if not result["entries"]: raise DiscoveryError("incompatible", "L’assistente AI non ha dato un elenco di modelli leggibile: controlla l’accesso e aggiornalo, poi riprova.")
     return result

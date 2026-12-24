@@ -12,7 +12,7 @@ export const palette: Messages["palette"] = {
   groups: {
     actions: "Azioni",
     navigate: "Vai a",
-    courses: "Dispense dei corsi",
+    courses: "Word dei corsi",
     undo: "Annulla l'ultimo aggiornamento",
   },
   goTo: (place: string) => `Vai ${to(place)}`,
@@ -21,7 +21,7 @@ export const palette: Messages["palette"] = {
   stopRecording: "Ferma la registrazione",
   importAudio: "Importa audio o testi",
   scheduleLesson: "Programma una lezione",
-  openCourseNotes: (course: string) => `Apri la dispensa · ${course}`,
+  openCourseNotes: (course: string) => `Apri il Word del corso · ${course}`,
   undoLastUpdate: "Annulla l'ultimo aggiornamento…",
   undoFor: (course: string) => `Annulla l'ultimo aggiornamento · ${course}`,
   themeDark: "Passa al tema scuro",

@@ -156,7 +156,7 @@ def catalog(provider: str, *, saved: str = "", saved_effort: str = "", refresh: 
             message = str(error)
         except (OSError, subprocess.SubprocessError, ValueError):
             status = "stale" if result["entries"] else "error"
-            message = "Non riesco a chiedere all’agente i suoi modelli: controlla l’accesso e la connessione, poi riprova."
+            message = "Non riesco a chiedere all’assistente AI i suoi modelli: controlla l’accesso e la connessione, poi riprova."
         finally:
             if previous_handler is not None: signal.signal(signal.SIGTERM, previous_handler)
     elif codex_home is not None and provider == "codex":

@@ -33,5 +33,5 @@ def test_when_the_quota_is_back(said, returns):
 
 def test_the_student_reads_an_hour_never_a_code():
     said = in_words(quota_returns('Resets in 3h', NOW), NOW)
-    assert said.startswith('La quota dell\u2019agente è finita: torna ') and 'alle ' in said
+    assert said.startswith('La quota dell\u2019assistente AI è finita: torna ') and 'alle ' in said
     assert 'dovrebbe essere tornata' in in_words(NOW, NOW)

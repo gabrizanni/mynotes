@@ -43,7 +43,7 @@ export const library = {
     transcribed: "Transcribed.",
     transcribedInLesson: "Transcribed. Open the lesson to read the text.",
     notes: "Notes",
-    notesAdded: (when: string) => `In the course notes · updated ${when}`,
+    notesAdded: (when: string) => `In the course Word · updated ${when}`,
     openLesson: "Open lesson",
     transcribe: "Transcribe",
     transcribeFailed: "Couldn't start the transcription. Try again.",

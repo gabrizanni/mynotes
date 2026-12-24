@@ -33,9 +33,9 @@ const STAGES = ["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"] as c
 
 /** Why a run stopped, by its status (notes_outcome.CAUSES). */
 const CAUSES: Readonly<Record<string, readonly [code: string, message: string]>> = {
-  PAUSED_QUOTA: ["quota_exhausted", "La quota dell’agente è finita."],
-  PAUSED_AUTH: ["sign_in_needed", "L’agente non è collegato al tuo account: accedi dalle Impostazioni."],
-  PAUSED_NETWORK: ["offline", "L’agente non era raggiungibile: controlla la connessione."],
+  PAUSED_QUOTA: ["quota_exhausted", "La quota dell’assistente AI è finita."],
+  PAUSED_AUTH: ["sign_in_needed", "L’assistente AI non è collegato al tuo account: accedi dalle Impostazioni."],
+  PAUSED_NETWORK: ["offline", "L’assistente AI non era raggiungibile: controlla la connessione."],
   CANCELLED: ["interrupted", "Il lavoro è stato interrotto."],
 };
 
@@ -50,8 +50,8 @@ function stopOf(status: string, job: JsonObject): JsonObject | undefined {
   const price = saved
     ? "Riprendere non costa nulla: la risposta è già salvata."
     : again
-      ? "Per avere gli appunti serve «Genera da capo», che costa una richiesta all’agente."
-      : "Riprendere costa una richiesta all’agente: la risposta non era arrivata.";
+      ? "Per avere gli appunti serve «Genera da capo», che costa una richiesta all’assistente AI."
+      : "Riprendere costa una richiesta all’assistente AI: la risposta non era arrivata.";
   const lectures = (str(params.lessons) ?? "").split(",").filter(Boolean).map((number) => lectureIdOf(str(params.course) ?? "", Number(number)));
   return { code, message: `${message} ${price}`, batch_id: str(progress.batch_id), lectures, answer_saved: saved, next: again ? "regenerate" : "resume", cost: saved ? "free" : "one_request" };
 }

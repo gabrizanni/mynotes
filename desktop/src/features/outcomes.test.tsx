@@ -111,7 +111,7 @@ describe("Approve & update Word", () => {
 
   it("adds the pages when they are published, and says it once", async () => {
     const { toasts } = await approve("PUBLISHED");
-    expect(await screen.findByText("Lesson 6 is in your course notes.")).toBeTruthy();
+    expect(await screen.findByText("Lesson 6 is in the course Word.")).toBeTruthy();
     expect(toasts()).toEqual([]);
   });
 
@@ -121,7 +121,7 @@ describe("Approve & update Word", () => {
     const { toasts } = await approve("PUBLISHED", 0, { "notes.publish": () => waiting });
     cleanup();
     publish();
-    await waitFor(() => expect(toasts()).toEqual(["Lesson 6 is in your course notes."]));
+    await waitFor(() => expect(toasts()).toEqual(["Lesson 6 is in the course Word."]));
   });
 
   it("says the student's edits are in the way, and never that the pages were added", async () => {
@@ -132,7 +132,7 @@ describe("Approve & update Word", () => {
 
   it("says when only some pages went in", async () => {
     const { toasts } = await approve("PARTIALLY_PUBLISHED");
-    expect(await screen.findByText(/^Your course notes are partly updated/)).toBeTruthy();
+    expect(await screen.findByText(/^The course Word is partly updated/)).toBeTruthy();
     expect(toasts()).toEqual([]);
   });
 
@@ -163,7 +163,7 @@ describe("approving a run of several lessons", () => {
     const call = vi.spyOn(app.rpc, "call");
     await user.click(await button("Open preview"));
     await user.click(await button(/^Approve/));
-    expect(await screen.findByText("Lessons 6 and 7 are in your course notes.")).toBeTruthy();
+    expect(await screen.findByText("Lessons 6 and 7 are in the course Word.")).toBeTruthy();
     expect(call.mock.calls.filter(([method]) => method === "notes.publish")).toEqual([["notes.publish", { lecture: "STAT-L06", candidate: CANDIDATE }]]);
     expect(app.store.getState().jobs.byId["j-stat-67"]?.result?.status).toBe("COMPLETED");
   });
@@ -212,7 +212,7 @@ describe("Generate notes", () => {
     await user.click(await button("Generate notes"));
     await button("Stop");
     cleanup();
-    await waitFor(() => expect(toasts()).toEqual(["Lesson 7 is in your course notes."]));
+    await waitFor(() => expect(toasts()).toEqual(["Lesson 7 is in the course Word."]));
   });
 
   it("starts for a transcribed lesson whose files are still to gather", async () => {

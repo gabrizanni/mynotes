@@ -256,7 +256,7 @@ interface AssistantMockContext {
 
 const ASSISTANT_REPLY = [
   "I checked the sources for **STAT lesson 3**: the transcript and the slides are ready.",
-  "\n\nThe notes are now in your course notes. To see them, open the course and choose ",
+  "\n\nThe notes are now in the course Word. To see them, open the course and choose ",
   "*Open in Word*, or run:\n\n```\nmynotes notes STAT --lessons 3\n```",
 ];
 const ASSISTANT_TOOL_COMMAND = "mynotes notes STAT --lessons 3 --json";

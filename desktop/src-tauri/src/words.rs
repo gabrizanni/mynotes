@@ -32,7 +32,7 @@ const EN: Words = Words {
     saving: "Saving the recording…",
     idle: "Not recording",
     notes_ready: "Notes ready",
-    notes_ready_body: "Your handout is up to date in MyNotes.",
+    notes_ready_body: "The course Word is up to date in MyNotes.",
 };
 
 const IT: Words = Words {
@@ -45,7 +45,7 @@ const IT: Words = Words {
     saving: "Salvataggio della registrazione…",
     idle: "Nessuna registrazione",
     notes_ready: "Appunti pronti",
-    notes_ready_body: "La tua dispensa è aggiornata in MyNotes.",
+    notes_ready_body: "Il Word del corso è aggiornato in MyNotes.",
 };
 
 pub fn words() -> &'static Words {

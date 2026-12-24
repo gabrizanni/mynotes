@@ -86,7 +86,7 @@ def test_cli_results_keep_exit_codes_and_plain_failures(served, tmp_path):
     status = client.call("transcription.status", {"lectureId": f"{COURSE}-L03"})
     assert status == {"exitCode": 0, "data": {"lecture_id": f"{COURSE}-L03", "status": "NOT_STARTED"}}
     unselected = client.request("notes.plan", {"course": COURSE, "lessons": "1"})["error"]
-    assert unselected["code"] == -32001 and unselected["data"]["code"] == "AGENT_NOT_CHOSEN" and unselected["message"].startswith("Non hai ancora scelto l’agente")
+    assert unselected["code"] == -32001 and unselected["data"]["code"] == "AGENT_NOT_CHOSEN" and unselected["message"].startswith("Non hai ancora scelto l’assistente AI")
     failure = client.request("course.edit", {"code": "MISSING", "course": {"code": "MISSING"}})["error"]
     assert failure["code"] == -32001 and failure["data"]["code"] == "COURSE_NOT_FOUND" and failure["message"].startswith("Non trovo il corso")
     assert failure["data"]["exitCode"] == 2 and failure["data"]["stdout"].startswith("mynotes: ")
