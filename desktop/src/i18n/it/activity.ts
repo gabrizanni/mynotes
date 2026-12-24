@@ -43,6 +43,7 @@ export const activity: Messages["activity"] = {
   holds: {
     MEMORY: "La coda aspetta che si liberi memoria: chiudi i programmi che non usi. Poi riparte da sola.",
     DISK_FULL: "Lo spazio sul disco non basta per la prossima registrazione: liberane un po' e la coda riparte da sola.",
+    FOLDER_AWAY: "La cartella delle registrazioni non si apre: ricollega il disco, o rimettila dov'era. Poi la coda riparte da sola.",
     ENGINE_MISSING: "Il motore che trascrive non è completo su questo computer: controlla Trascrizione nelle Impostazioni. Poi la coda riparte da sola.",
   },
   causes: {
