@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import zlib
+from functools import lru_cache
 from pathlib import Path
 
 PHRASE = 8
@@ -31,14 +32,28 @@ def _heard(pack: Path) -> str:
         return ''
 
 
-def _texts(workspace, code: str) -> dict[str, str]:
+@lru_cache(maxsize=64)
+def _file_phrases(path: Path, _changed: int, _size: int) -> set[int]:
+    """A plan for many lessons asks once for each: every text is read once."""
+    from .transcript_text import read_transcript
+    return _phrases(_heard(path) if path.name == 'source_pack.json' else read_transcript(path))
+
+
+def _of(path: Path) -> set[int]:
+    try:
+        now = path.stat()
+        return _file_phrases(path, now.st_mtime_ns, now.st_size)
+    except (OSError, ValueError):
+        return set()  # An unreadable text has its own message.
+
+
+def _texts(workspace, code: str) -> dict[str, set[int]]:
     """What was said in each lesson of the course: the text it uses now, or what its notes were written from."""
     from .audio_sources import policy
     from .lesson_registry import lecture_key, lesson_texts, snapshot
     from .recording_library import discover
     from .transcript_library import scan
-    from .transcript_text import read_transcript
-    said = {path.parent.name: _heard(path) for path in workspace.runs_dir.glob(f'{code}-L*/source_pack.json')
+    said = {path.parent.name: _of(path) for path in workspace.runs_dir.glob(f'{code}-L*/source_pack.json')
             if re.fullmatch(rf'{re.escape(code)}-L\d+', path.parent.name)}
     try:
         files = {row['id']: row for row in scan(workspace)}
@@ -51,10 +66,7 @@ def _texts(workspace, code: str) -> dict[str, str]:
             continue
         chosen = lesson_texts(row, [files[key] for key in row['transcript_ids'] if key in files], choices)
         if len(chosen) == 1:
-            try:
-                said[lecture] = read_transcript(Path(chosen[0]['path']))
-            except (OSError, ValueError):
-                continue  # An unreadable text has its own message.
+            said[lecture] = _of(Path(chosen[0]['path'])) or said.get(lecture, set())
     return said
 
 
@@ -67,7 +79,7 @@ def warnings(workspace, lectures: list[str]) -> list[dict]:
     from .notes_scope import published_lessons
     if not lectures:
         return []
-    texts = {lecture: phrases for lecture, said in _texts(workspace, lectures[0].rsplit('-L', 1)[0]).items() if len(phrases := _phrases(said)) >= SHORTEST}
+    texts = {lecture: said for lecture, said in _texts(workspace, lectures[0].rsplit('-L', 1)[0]).items() if len(said) >= SHORTEST}
     written, found = published_lessons(workspace), []
     for lecture in sorted(set(lectures) & set(texts), key=_number):
         for other in sorted(set(texts) - {lecture}, key=_number):
