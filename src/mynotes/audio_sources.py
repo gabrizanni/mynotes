@@ -134,9 +134,11 @@ def _idle(ws, identifiers):
         if checkpoint.exists():
             state = json.loads(checkpoint.read_text())
             if state.get('status') in {'RUNNING', 'CANCELLING'} and _alive(state.get('pid')):
-                raise ValueError('Interrompi la trascrizione attiva prima di cambiare la sorgente audio.')
+                raise ValueError('L’audio di questa lezione è in trascrizione: per spostarlo, rinominarlo o toglierlo aspetta che finisca, '
+                                 'oppure interrompi la trascrizione. Titolo, corso e numero si possono cambiare anche adesso.')
     if any(j['recording_id'] in identifiers and j['status'] in {'QUEUED', 'RUNNING', 'CANCELLING'} for j in status(ws)['jobs']):
-        raise ValueError('Rimuovi dalla coda o interrompi la trascrizione prima di cambiare la sorgente audio.')
+        raise ValueError('L’audio di questa lezione è in coda per la trascrizione: per spostarlo, rinominarlo o toglierlo '
+                         'toglilo prima dalla coda. Titolo, corso e numero si possono cambiare anche adesso.')
 
 
 @locked

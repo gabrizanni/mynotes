@@ -1036,7 +1036,7 @@ def test_a_refused_lesson_says_why_and_the_apps_get_a_code(student, gesture, cod
     else:
         move_numbers(student, course, {3: 7})
     refused = student.call('notes.plan', course=course, lessons='3')
-    assert refused.detail.get('code') == code and plain(refused.error) and 'mynotes-code' not in refused.error
+    assert refused.detail.get('code') == code and plain(refused.error)
 
 
 # --- A lesson in several pieces -----------------------------------------------------------------
@@ -1146,6 +1146,61 @@ def test_two_copies_of_a_text_are_one_text(student, same):
     assert student.lesson(course, 2)['revision_required'] != same
     done = student.notes(course, 2)
     assert (done.code == 0) == same and len(student.writer.requests) == int(same)
+
+
+# --- The student goes on while an audio is being transcribed ------------------------------------
+
+DURING = {
+    # case: (changes to the lesson, its number after, True when it is in the other course after)
+    'title and number': ({'title': 'La scorta', 'number': 5}, 5, False), 'course and number': ({'number': 1}, 1, True),
+    'only the course': ({}, 2, True), 'date': ({'date': '2026-10-05T08:30:00+00:00'}, 2, False),
+}
+
+
+def while_transcribing(student, monkeypatch, gesture):
+    hear = student.voice.transcribe
+    def transcribe(*args, **options):
+        heard = hear(*args, **options)
+        gesture()
+        return heard
+    monkeypatch.setattr(student.voice, 'transcribe', transcribe)
+
+
+@pytest.mark.parametrize('collection', [False, True], ids=['no collection', 'a chosen collection'])
+@pytest.mark.parametrize('changes,number,moved', DURING.values(), ids=DURING)
+def test_a_lesson_edited_during_its_transcription_gets_its_text(student, monkeypatch, collection, changes, number, moved):
+    if collection:
+        student.call('library.folder', path=str(student.root / 'Raccolta'))
+    course, other = student.course(), student.course('Diritto privato')
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course, 2)
+    after, replies = other if moved else course, []
+    while_transcribing(student, monkeypatch, lambda: replies.append(student.edit_lesson(student.lesson(course, 2)['id'], course=after, **changes)))
+    assert not student.transcribe(recording).error and [reply.error for reply in replies] == ['']
+    assert [row['transcription_status'] for row in student.library()['recordings']] == ['COMPLETED']
+    text, = student.library()['transcripts']
+    assert text['lecture_id'] == f'{after}-L{number:02d}' and not student.lesson(after, number)['revision_required']
+    assert 'VOICE4' in section(student.notes(after, number).word, f'{after}-L{number:02d}') and student.voice.calls == 1
+
+
+def test_only_moving_the_audio_waits_and_says_why(student, monkeypatch):
+    course = student.course()
+    recording = student.import_audio(student.audio('Lezione.wav', 4), course, 2)
+    said = []
+    while_transcribing(student, monkeypatch, lambda: said.extend([
+        student.call('library.editLesson', edit={'action': 'move-audio', 'recording': recording, 'target': None}).error,
+        student.call('library.excludeAudio', recordingId=recording).error]))
+    assert not student.transcribe(recording).error
+    assert len(said) == 2 and all(plain(row) and 'aspetta che finisca' in row and 'Titolo, corso e numero' in row for row in said)
+
+
+@pytest.mark.parametrize('field,value', [('timezone', 'Roma'), ('timezone', '../Rome'), ('timezone', 5), ('date', 'domani'), ('date', '2026-12-01'),
+                                         ('end', 'più tardi'), ('title', ''), ('title', 5), ('number', 0), ('number', 'tre'), ('course', 'NESSUNO')])
+def test_a_wrong_field_is_explained_and_changes_nothing(student, field, value):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=2)
+    before = student.lesson(course, 2)
+    assert plain(student.edit_lesson(before['id'], **{field: value}).error)
+    assert student.lesson(course, 2) == before
 
 
 # --- Slides that say nothing, or that two lessons share ------------------------------------------

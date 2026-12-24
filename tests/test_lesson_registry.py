@@ -383,11 +383,13 @@ def test_a_lesson_without_notes_changes_number_without_a_confirmation(setup):
         assert not lessons.load(ws)['lessons'][row['id']]['revision_required']
 
 
-def test_group_edit_rejects_active_transcription(setup):
+def test_only_moving_the_audio_waits_for_its_transcription(setup):
     ws,folder,_=setup;value,_=make(ws,folder);row=next(iter(value['lessons'].values()))
     queue.enqueue(ws,recording_id=row['recording_ids'][0])
+    lessons.renumber(ws,[{'id':row['id'],'number':2}])  # Its text finds the lesson when it is ready.
+    assert lessons.load(ws)['lessons'][row['id']]['number']==2
     with pytest.raises(ValueError,match='coda'):
-        lessons.renumber(ws,[{'id':row['id'],'number':2}])
+        lessons.move_audio(ws,row['recording_ids'][0],None)
 
 
 def test_calendar_removal_and_renumber_survive_schedule_refresh(setup):

@@ -137,6 +137,10 @@ Any pieces, in any order
   were written from a text that you then moved to another lesson. They used to look fine.
 - Correcting a word of the transcript while the agent writes no longer throws the answer
   away: the notes go in the Word, and the lesson says that they come before the correction.
+- Title, course, number and date of a lesson can be changed while its audio is being
+  transcribed: the text finds the right lesson when it is ready. Only moving, renaming
+  or removing that audio waits, and the message says why.
+- A time zone or a date typed wrong is explained, and nothing changes.
 - An empty slide, or one with only a picture when LibreOffice is missing, no longer stops
   the notes: the lesson is written, and it says which pictures could not be seen.
 - A lesson recorded or saved in two parts can be joined: both recordings can be

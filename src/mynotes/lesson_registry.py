@@ -460,6 +460,13 @@ def resume_renames(ws, identifier):
     return {'status': 'OK', 'message': 'Rinomina completata.'}
 
 
+def _moment(value):
+    try:
+        return datetime.fromisoformat(value)
+    except (ValueError, TypeError) as error:
+        raise ValueError(f'Non capisco la data «{value}». Sceglila di nuovo dal calendario. Non ho cambiato nulla.') from error
+
+
 @locked
 def update_lesson(ws, payload):
     value = snapshot(ws)
@@ -487,7 +494,7 @@ def update_lesson(ws, payload):
     row.update(course=course, number=number)
     _refresh_title(before, row)
     if 'title' in patch:
-        title = patch['title'].strip()
+        title = patch['title'].strip() if isinstance(patch['title'], str) else ''
         if not title or len(title) > 300 or any(ord(char) < 32 for char in title):
             raise ValueError('Inserisci un titolo da 1 a 300 caratteri')
         row.update(title=title, title_override=title)
@@ -496,17 +503,20 @@ def update_lesson(ws, payload):
             row[override] = patch[field]
     if row.get('date_override'):
         row['date'] = row['date_override']
-        starts = datetime.fromisoformat(row['date'])
+        starts = _moment(row['date'])
         if starts.tzinfo is None:
-            raise ValueError('La data deve includere il fuso orario')
+            raise ValueError(f'Alla data «{row["date"]}» manca l’ora con il fuso orario. Sceglila di nuovo dal calendario. Non ho cambiato nulla.')
     if row.get('end_override'):
-        end = datetime.fromisoformat(row['end_override'])
+        end = _moment(row['end_override'])
         if end.tzinfo is None or not row['date'] or end <= datetime.fromisoformat(row['date']):
             raise ValueError('La fine deve essere successiva all’inizio')
         if row['event_ids'] and end - datetime.fromisoformat(row['date']) > timedelta(hours=12):
             raise ValueError('Una lezione del calendario può durare al massimo 12 ore')
     if row.get('timezone_override'):
-        ZoneInfo(row['timezone_override'])
+        try:
+            ZoneInfo(row['timezone_override'])
+        except (ValueError, TypeError, OSError, KeyError) as error:  # ZoneInfoNotFoundError is a KeyError.
+            raise ValueError(f'Non conosco il fuso orario «{row["timezone_override"]}». Scrivilo come Europe/Rome, oppure lascia quello che c’era. Non ho cambiato nulla.') from error
     conflicts = [other for other in rows.values() if other['id'] != identifier and not other['hidden']
                  and other['course'] == course and other['number'] == number]
     mode = payload.get('conflict', 'stop')
@@ -515,7 +525,7 @@ def update_lesson(ws, payload):
         other = conflicts[0]
         if len(conflicts) != 1 or mode not in {'swap', 'merge'}:
             return {'status': 'CONFLICT', 'conflicts': conflicts, 'message': 'Numero occupato: confronta le lezioni.'}
-        _idle(ws, [other])
+        _idle(ws, [other], allow_queued=True)
         affected.append(deepcopy(other))
         if mode == 'swap':
             if before['course'] != course or before['number'] is None:
@@ -532,7 +542,8 @@ def update_lesson(ws, payload):
                 row[field] = list(dict.fromkeys(row[field] + other[field]))
                 other[field] = []
             other.update(hidden=True, merged_into=identifier)
-    _idle(ws, [before, row])
+    # The text of a recording finds its lesson when it is ready: only the file being read has to keep its name.
+    _idle(ws, [before, row], allow_queued=not payload.get('rename_paths'))
     token = _token([snapshot(ws), payload.get('patch'), mode])
     if payload.get('preview'):
         return {'status': 'OK', 'token': token, 'new_id': identifier, 'before': before, 'after': row, 'affected': affected,
@@ -615,7 +626,7 @@ def renumber(ws, changes, *, preview=False, expected=None):
         key = (row['course'], row['number'])
         if key in claims and (row['id'] in seen or claims[key] in seen): raise ValueError(f"Lezione {row['number']} già occupata nel corso {row['course']}. Sposta gli audio nella lezione esistente oppure includila nella rinumerazione.")
         claims.setdefault(key, row['id'])
-    _idle(ws, [*originals, *[rows[key] for key in seen]])
+    _idle(ws, [*originals, *[rows[key] for key in seen]], allow_queued=True)
     token = _token([originals, result])
     if not preview:
         if expected is not None and expected != token:
@@ -747,7 +758,7 @@ def action(ws, payload):
         row.pop('pending_trash_mode')
         save(ws, value)
         return {'status': 'OK', 'message': 'Spostamento annullato. Il file è ancora nella raccolta.'}
-    _idle(ws, [row])
+    _idle(ws, [row], allow_queued=action not in {'delete', 'delete-file'})
     if action in {'prefer-transcript', 'review-sources'}:
         transcript = payload.get('transcript')
         recording_review = action == 'review-sources' and payload.get('recording') in row['recording_ids']
