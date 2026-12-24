@@ -362,8 +362,8 @@ An app reads it before it offers to write a lesson.
 
 `in_course_word: true` with `course_word: null` means that the notes exist and
 the file is not where it was: say so, do not offer to write them again. If the
-file was moved, `course.link` with `handoutFile` points to it; if it is gone for
-good, see "A course Word that is gone". After a
+file was moved, `course.link` with the folder it is in finds it (`handoutFile`
+names the file, when it is somewhere else); if it is gone for good, see "A course Word that is gone". After a
 renumber the notes stay with their lesson, under its old number, until its
 sources are reviewed (`revision_required`); two lessons never claim the same
 notes unless both have that number. A lesson without a number has none.
@@ -372,6 +372,30 @@ A lesson written from a text file, or adopted with an existing Word, is listed t
 as "Lezione N", with no recordings and no transcripts: show it as a lesson that has
 its notes, never as one that is missing its audio. Older engines do not send these
 fields and do not list these lessons.
+
+## Connecting a course folder again
+
+`course.link` finds the course Word in the folder that was chosen when it is no
+longer where it was: first by content, then by name with lessons of that course
+inside. Every answer, `dryRun` included, says which Word the course uses:
+
+```json
+"course_word": {"status": "RELINKED", "path": "/new/Handouts/OPS.docx", "previous": "/old/Handouts/OPS.docx",
+                "edited_since": true, "also_here": [], "message": "Il Word del corso è in questa posizione: …"}
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `RELINKED` | It was found (or named with `handoutFile`): the course, its records and undo now use it. `edited_since`: the student wrote in it after MyNotes did; that text stays |
+| `IN_USE` | The Word is still where it was, and stays the one in use. `also_here`: copies in the chosen folder, not used |
+| `NEEDS_SELECTION` | Several files can be it: `ambiguities.handout_file` lists them, the answer goes in `handoutFile` |
+| `MISSING` | It is neither there nor here. `course.restoreWord` puts the last copy in the new folder |
+| `NOT_YET` | The course has no Word yet: `path` is where it will be |
+
+`message` is ready to show. Jobs that stopped for `course_word_missing` finish for
+free when they are resumed. The folder of another course is refused with an error
+that names it. The folder of the course Word, and the Words MyNotes wrote, are never
+proposed as the personal notebook.
 
 ## Editing a lesson and importing audio
 

@@ -13,6 +13,10 @@ Notes
   the current contract. Jobs of earlier contracts keep their original rules.
 - Personal edits in the course Word stay. The new notes of those lessons are in
   the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
+- A course folder that was moved, renamed or taken to another disk: choose it again
+  and the course finds its Word there, with your edits, undo and the lessons that
+  were waiting for it. A copy never takes the place of the Word in use, and the
+  folder of another course is refused by name.
 - A remark written by hand in the course Word is no longer lost after a new
   computer, a workspace made again or a damaged record. MyNotes replaces only text
   it can prove it wrote; a lesson it finds already in the Word stays as it is. The

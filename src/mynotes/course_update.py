@@ -317,6 +317,11 @@ def recover_interrupted(workspace, code):
     from . import publication as pub
     target = pub._target(pub._course(workspace.configuration_store().load(), code), workspace)
     settled = []
+    from .course_word_moved import follow
+    try:
+        follow(workspace, code, target)  # The course points to a Word that was moved.
+    except (OSError, ValueError, RuntimeError):
+        pass  # Busy: next time.
     for transaction in pub._transactions(workspace, target):
         try:
             if transaction.get('undo', {}).get('status') == 'PREPARED':

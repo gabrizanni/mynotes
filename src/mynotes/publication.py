@@ -1995,6 +1995,11 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
         raise PublicationError("Backup is missing or corrupted")
     from .workflow import settle_database
     settle_database(workspace.database_path)
+    if not target.is_file():  # The course may have its Word elsewhere since then.
+        course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == metadata['course']), None)
+        target = _target(course, workspace) if course else target
+        _place_is_there(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
     with _restore_locks(workspace, target, [row["lecture_id"] for row in metadata.get("publication_state", {}).get("lessons", [])]):
         current_hash = file_sha256(target) if target.is_file() else None
         safety = _archive(workspace, target, metadata["course"], reason=f"before restore {backup_id}")
