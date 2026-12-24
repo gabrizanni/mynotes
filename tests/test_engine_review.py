@@ -166,6 +166,13 @@ def test_the_shape_the_tool_refused_is_put_right_here():
     assert blocks[2]['rows'] == blocks[3]['rows'] == rows and 'label' not in blocks[2]
 
 
+def test_a_figure_cites_the_slide_it_comes_from():
+    answer = [{'kind': 'paragraph', 'text': 'The professor explains the cost curve step by step.', 'evidence_ids': ['T001']},
+              {'kind': 'visual', 'visual_id': 'S002', 'text': 'The cost curve'}, {'kind': 'visual', 'visual_id': 'S003', 'text': 'The same curve later', 'evidence_ids': ['T001']}]
+    blocks = tidy({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'title': 'Costs', 'blocks': answer}}]}, {'OPS-L01': ['T001', 'S002', 'S003']})['lessons'][0]['notes']['blocks']
+    assert [block['evidence_ids'] for block in blocks] == [['T001'], ['S002'], ['T001', 'S003']]
+
+
 def test_an_answer_inside_prose_is_read_and_a_cut_one_is_not():
     answer = json.dumps({'lessons': [{'lecture_id': 'OPS-L01', 'notes': {'blocks': [{'kind': 'paragraph', 'text': 'Queues.'}]}}]})
     for text in (f'```json\n{answer}\n```', f'Here are the notes: {answer}', f'{answer}\nDone.'):

@@ -242,7 +242,7 @@ def instructions(request):
     rules = [
         'You are the note writer of MyNotes. ' + goal + ' Work alone and in one pass: open only the files and images named below, run no program, use no skills, write no second draft.',
         ('Open every source file and every preview sheet together, in one step; then, together, every slide image you need. '
-         'Then write your reply: one JSON object that matches this schema, from its first { to its last }, with no other words and no code fence. '
+         'Then reply with the whole lesson as one JSON object that matches this schema: nothing before its first { or after its last }, no code fence. '
          'In JSON every backslash of LaTeX is written twice, and a quote inside a text is \\". SCHEMA: ' + json.dumps(answer_schema(), separators=(',', ':'))
          if request.requested.provider == 'agy'
          else 'Return one JSON object that matches the schema.'),
@@ -259,8 +259,9 @@ def instructions(request):
         '',
         'WHAT TO RETURN',
         'lessons: one entry for each id in settings.lessons, in that order, with title and blocks. The blocks are the whole lesson, in reading order.',
-        'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, number, comparison and warning, also when no slide shows it or when the professor '
-        'reviews an earlier topic. The length follows the content; skip only greetings, logistics and digressions.',
+        'Cover all the teaching of the recording, from the first line to the last: every concept, definition, example, comparison and warning, also when no slide shows it or when the professor '
+        'reviews an earlier topic. Keep every threshold, figure, rule of choice and final decision the lecturer states, together with its reason. Write out every formula printed on the slides you explain, '
+        'and say how each metric you report is calculated. The length follows the content: skip only greetings, logistics and talk that has nothing to do with the subject.',
         'Give every paragraph, bullets, table, formula and qa block its evidence_ids: the ids, exactly as written in SOURCES, of what that passage explains. Consecutive ids can be a range such as T012-T018. '
         'Cite a slide where you explain it, together with the speech about it: the program reads from these citations which slides are done, and labels a passage that cites slides alone as something the professor did not say. Never write ids in the text.',
         ('slides_not_explained: every other slide, as ids or ranges: not reached, skipped, only announced, covers and dividers. They stay for the next lesson, so do not write passages to cover them. '
@@ -279,7 +280,7 @@ def instructions(request):
         '',
         'HOW TO WRITE',
         *filter(None, _editorial_instructions(style, str(request.course.get('languages', {}).get('notes', 'en')))),
-        'The document title is added separately. Tables have rows of text with the same number of cells; never fill a cell you cannot read. Every important formula is a formula block; variables and short formulas in the text go between $ signs, plain numbers do not. '
+        'The document title is added separately. Tables have rows of text with the same number of cells; never fill a cell you cannot read. Every formula is a formula block; variables and short expressions in the text go between $ signs, plain numbers do not. '
         'Use real line breaks, no Markdown tables or code fences. A price such as $1 is ordinary text.',
         'Check the arithmetic: totals, ratios, percentages, and the denominator of every rate you name (precision counts the predicted positives, the false-positive rate the actual negatives); the dimensions of a matrix product. If the source contradicts itself, say so instead of repeating it as correct.',
         'Follow the lecture order. Explain definitions, assumptions, examples and calculations next to the concept they clarify, each once.',
