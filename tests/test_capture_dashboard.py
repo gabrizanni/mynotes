@@ -335,5 +335,6 @@ def test_a_recording_is_not_asked_to_a_recorder_that_is_off(store, monkeypatch, 
     start = ['capture', 'start', '--workspace', str(store.workspace.root), '--unassigned', '--title', 'Lecture', '--duration-minutes', '60', '--wait-seconds', '0']
     assert main(start) != 0 and 'spento' in capsys.readouterr().err
     assert not list((store.directory / 'requests').glob('*.json'))
-    atomic_json_write(store.runtime_path, {'pid': os.getpid(), 'updatedAt': capture.iso(datetime.now(UTC))})
+    # Back from a sleep, the recorder is there and has not written yet.
+    atomic_json_write(store.runtime_path, {'pid': os.getpid(), 'updatedAt': capture.iso(datetime.now(UTC) - timedelta(hours=1))})
     assert main(start) == 0 and json.loads(capsys.readouterr().out)['status'] == 'PENDING'

@@ -347,6 +347,8 @@ def test_a_recovery_ends_with_how_it_went(setup):
     client = Client(workspace.root, env)
     try:
         client.call("watch.subscribe", {"topics": ["capture"]})
+        (workspace.state_dir / "capture").mkdir(parents=True, exist_ok=True)
+        (workspace.state_dir / "capture/runtime.json").write_text(json.dumps({"pid": os.getpid()}))  # A recorder that is on.
         pending = client.call("capture.recover")["data"]
         response = workspace.state_dir / "capture" / "responses" / f"{pending['requestID']}.json"
         response.parent.mkdir(parents=True, exist_ok=True)

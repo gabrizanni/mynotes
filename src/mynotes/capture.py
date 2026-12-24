@@ -713,6 +713,17 @@ def capture_status(store: CaptureStore) -> dict:
             "pendingRequests": [p.stem for p in sorted((store.directory / "requests").glob("*.json"))]}
 
 
+def recorder_is_off(store: CaptureStore) -> bool:
+    """Nobody is there to answer. A recorder that has not written for a while, as after a sleep, can still be asked."""
+    try:
+        probe_process(int(read_json(store.runtime_path, {})["pid"]))
+    except PermissionError:
+        return False
+    except (KeyError, TypeError, ValueError, OSError):
+        return True
+    return False
+
+
 def request(store: CaptureStore, action: str, payload: dict | None = None, *, wait_seconds: float = 10) -> dict:
     request_id = uuid.uuid4().hex
     now = datetime.now(UTC)
@@ -973,7 +984,7 @@ def run_cli(arguments) -> int:
             payload = {"event": event}
         elif action == "recover" and arguments.session:
             payload = {"sessionID": arguments.session}
-        if action in {"start", "recover"} and capture_status(store)["running"] is False:  # Nobody would answer.
+        if action in {"start", "recover"} and recorder_is_off(store):
             raise CaptureError("Il registratore è spento: accendilo dalle Impostazioni, poi riprova. Non è partito nulla.")
         if not 0 <= arguments.wait_seconds <= 30:
             raise CaptureError("wait-seconds must be between zero and thirty")
