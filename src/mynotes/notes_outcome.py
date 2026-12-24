@@ -5,15 +5,19 @@ status, an exception or a file. The codes are listed in docs/SERVE.md.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import errno
 import json
 from pathlib import Path
 
 from . import batch
+from .note_files import missing_course_place
 from .providers import (ProviderAnswerError, ProviderAuthenticationError, ProviderCancelledError, ProviderError, ProviderQuotaError, ProviderRequest,
                         ProviderSuspendedError, ProviderTimeoutError, ProviderTransportError, ProviderUnavailableError, RequestedModel)
 from .publication import PublicationError
 from .published_lessons import published_lessons
+from .quota_reset import in_words, quota_returns
+from .utils import iso_utc
 from .workflow import NewGenerationNeeded, WorkflowError
 
 CAUSES = {
@@ -75,6 +79,14 @@ def answer_saved(root: Path, style: dict) -> bool:
     return False
 
 
+def _quota_returns(root, style):
+    """Read from the last refused request, so that the answer is the same whoever asks and whenever."""
+    refused = [row for directory in batch._asked_with(root, style) for row in batch._attempts(directory, 'writing') if row.get('error')]
+    last = max(refused, key=lambda row: str(row.get('ended_at')), default=None)
+    when = last and iso_utc(last.get('ended_at'))
+    return quota_returns(f"{last['error']}\n{last.get('stderr') or ''}", datetime.fromisoformat(when)) if when else None
+
+
 def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None) -> dict:
     """What an app needs to say about a stopped job and to offer the right button."""
     root = workspace.runs_dir / '_batches' / batch_id
@@ -89,12 +101,21 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
     if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
         price += ' Nel Word restano gli appunti di prima.'
-    more = {}
+    more, what = {}, CAUSES[code]
+    if code == 'quota_exhausted':
+        returns = _quota_returns(root, job['style'])
+        more['retry_at'] = returns and f'{returns:%Y-%m-%dT%H:%M:%SZ}'
+        what = in_words(returns, datetime.now(timezone.utc)) if returns else what
     if code == 'course_word_missing':
         from .course_restore import can_restore
-        more['can_restore'] = can_restore(workspace, batch_id.rsplit('-', 1)[0])
-        price = (' Se non c’è più, «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
-                 if more['can_restore'] else ' MyNotes non ne ha una copia.') if saved else price
-    return {**more, 'code': code, 'message': CAUSES[code] + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
+        course = batch_id.rsplit('-', 1)[0]
+        more['can_restore'] = can_restore(workspace, course)
+        if absent := missing_course_place(workspace, course):
+            what = f'Gli appunti sono scritti. {absent} Il Word del corso è lì: quando torna, premi Riprendi.'
+            price = ' Non costa nulla.' if saved else price
+        else:
+            price = (' Se non c’è più, «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
+                     if more['can_restore'] else ' MyNotes non ne ha una copia.') if saved else price
+    return {**more, 'code': code, 'message': what + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
             'next': 'wait' if code == 'already_running' else 'regenerate' if again else 'resume',
             'cost': 'one_request' if not saved and code != 'already_running' else 'free'}

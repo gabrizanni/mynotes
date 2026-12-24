@@ -957,6 +957,19 @@ def _successful_phase_usage(phases: list[dict[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def lesson_name(workspace: Workspace, lecture_id: str) -> str:
+    """What the student calls this lesson: its title, otherwise its number. Codes are for MyNotes."""
+    title = ''
+    try:
+        from .lesson_registry import _notes_lectures, listing
+        rows = listing(workspace)
+        lectures = _notes_lectures(rows)
+        title = next((row['title'] for row in rows if lectures.get(row['id']) == lecture_id and row.get('title')), '')
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+        pass
+    return f'«{title}»' if title else f'lezione {parse_lecture_id(lecture_id)[1]}'
+
+
 @contextmanager
 def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
     directory = workspace.runs_dir / lecture_id
@@ -965,7 +978,8 @@ def _generation_lock(workspace: Workspace, lecture_id: str) -> Iterator[None]:
         try:
             file_lock.flock(lease.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise WorkflowError(f"Generation is already running for {lecture_id}; wait for it. No second provider call was made.") from error
+            raise WorkflowError(f'C’è già un lavoro in corso su {lesson_name(workspace, lecture_id)}: aspetta che finisca, poi riprova. '
+                                'Non ho chiesto nulla all’agente.') from error
         try:
             yield
         finally:

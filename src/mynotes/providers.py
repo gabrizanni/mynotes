@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -29,7 +30,7 @@ from .model_discovery import named_effort
 from .generation_budget import MODEL_PHASE_SECONDS, CLI_PHASE_TIMEOUT, invocation_timeout, SOFT_PROGRESS_MESSAGE
 from .utils import atomic_json_write, now_compact_utc
 from .provider_limits import CommandSizeError, validate_command_size
-from .provider_process import run_windows_job
+from .provider_process import run_leashed, run_windows_job
 
 
 class ProviderError(RuntimeError):
@@ -722,6 +723,21 @@ def _check_worker_cancelled():
         raise ProviderCancelledError("Review stopped after another blocking packet")
 
 
+@contextmanager
+def _cancelled_by_sigterm():
+    """`Interrompi` and a shutdown send SIGTERM: stop the agent and keep what it said, instead of vanishing."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    def interrupted(_signal, _frame):
+        raise ProviderCancelledError("Note generation interrupted by user")
+    previous = signal.signal(signal.SIGTERM, interrupted)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def _run_structured_worker(command, request, environment, timeout, prompt):
     cwd = str(request.run_dir.resolve()) if request.run_dir is not None else None
     limit = None if math.isinf(timeout) else timeout
@@ -730,8 +746,8 @@ def _run_structured_worker(command, request, environment, timeout, prompt):
         # structured CLIs accept it on stdin.
         return run_windows_job(command, timeout=limit, cwd=cwd, env=environment, input_text=prompt,
                                check_cancelled=_check_worker_cancelled)
-    return subprocess.run(command, text=True, capture_output=True, timeout=limit, check=False,
-                          cwd=cwd, env=environment, **({"input": prompt} if command[-1] != prompt else {}))
+    with _cancelled_by_sigterm():
+        return run_leashed(command, timeout=limit, cwd=cwd, env=environment, **({"input": prompt} if command[-1] != prompt else {}))
 
 
 class CodexAdapter:
@@ -1001,32 +1017,8 @@ def _run_agy_worker(command: list[str], *, timeout: float, cwd: str, env: dict[s
     if os.name == "nt":
         return run_windows_job(command, timeout=None if math.isinf(timeout) else timeout, cwd=cwd, env=env,
                                check_cancelled=_check_worker_cancelled)
-    with subprocess.Popen(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          cwd=cwd, env=env, start_new_session=True) as process:
-        previous = None
-        if threading.current_thread() is threading.main_thread():
-            def interrupted(_signal, _frame):
-                raise ProviderCancelledError("Note generation interrupted by user")
-            previous = signal.signal(signal.SIGTERM, interrupted)
-        try:
-            stdout, stderr = process.communicate(timeout=None if math.isinf(timeout) else timeout)
-            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
-        except BaseException as error:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                stdout, stderr = process.communicate(timeout=3)
-            except subprocess.TimeoutExpired:
-                try: os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError: pass
-                stdout, stderr = process.communicate()
-            if isinstance(error, (subprocess.TimeoutExpired, ProviderCancelledError, KeyboardInterrupt)):
-                error.output, error.stderr = stdout, stderr
-            raise
-        finally:
-            if previous is not None: signal.signal(signal.SIGTERM, previous)
+    with _cancelled_by_sigterm():
+        return run_leashed(command, timeout=None if math.isinf(timeout) else timeout, cwd=cwd, env=env)
 
 
 def _agy_uses_parts(request: ProviderRequest) -> bool:

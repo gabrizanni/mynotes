@@ -36,7 +36,7 @@ def test_defaults_omit_overrides_and_do_not_certify_unreported_settings(tmp_path
         else:
             output = json.dumps({"status": "SUCCESS", "subtype": "success", "structured_output": {"title": "test"}})
         return subprocess.CompletedProcess(command, 0, output, "")
-    monkeypatch.setattr("mynotes.providers._run_agy_worker" if provider == "agy" else "mynotes.providers.subprocess.run", run)
+    monkeypatch.setattr("mynotes.providers._run_agy_worker" if provider == "agy" else "mynotes.providers.run_leashed", run)
     response = invoke_provider(request(tmp_path, provider), adapter())
     command = captured[0][0]
     assert "--model" not in command and "--effort" not in command
@@ -56,7 +56,7 @@ def test_claude_structured_transport_preserves_actual_model_usage_and_requested_
     def run(command, **kwargs):
         commands.append((command, kwargs))
         return subprocess.CompletedProcess(command, 0, json.dumps(envelope), "")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", run)
+    monkeypatch.setattr("mynotes.providers.run_leashed", run)
     response = ClaudeAdapter().generate(request(tmp_path, "claude", "requested-alias", "high"))
     command, options = commands[0]
     assert command[command.index("--model") + 1] == "requested-alias"
@@ -97,7 +97,7 @@ print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
 ])
 def test_claude_quota_is_saved_and_never_accepted(tmp_path, monkeypatch, returncode, output, error):
     monkeypatch.setattr("mynotes.providers.shutil.which", lambda _: "/bin/claude")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", lambda command, **_: subprocess.CompletedProcess(command, returncode, output, error))
+    monkeypatch.setattr("mynotes.providers.run_leashed", lambda command, **_: subprocess.CompletedProcess(command, returncode, output, error))
     with pytest.raises(ProviderQuotaError):
         ClaudeAdapter().generate(request(tmp_path, "claude"))
     attempts = list((tmp_path / "run" / "provider-attempts").glob("*.json"))
@@ -107,7 +107,7 @@ def test_claude_quota_is_saved_and_never_accepted(tmp_path, monkeypatch, returnc
 @pytest.mark.parametrize("output", ["not JSON", "[]", '{"subtype":"success","result":"free prose"}'])
 def test_claude_malformed_transport_preserves_failure_attempt(tmp_path, monkeypatch, output):
     monkeypatch.setattr("mynotes.providers.shutil.which", lambda _: "/bin/claude")
-    monkeypatch.setattr("mynotes.providers.subprocess.run", lambda command, **_: subprocess.CompletedProcess(command, 0, output, ""))
+    monkeypatch.setattr("mynotes.providers.run_leashed", lambda command, **_: subprocess.CompletedProcess(command, 0, output, ""))
     with pytest.raises(ProviderError):
         ClaudeAdapter().generate(request(tmp_path, "claude"))
     attempt = next((tmp_path / "run" / "provider-attempts").glob("*.json"))

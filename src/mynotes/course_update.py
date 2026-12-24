@@ -17,15 +17,11 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from .publication import PublicationError
+from .publication import CourseWordMissing, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
 from .utils import atomic_json_write, file_sha256, now_compact_utc
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
-
-
-class CourseWordMissing(PublicationError):
-    """The course Word is not where it was: the lesson still has its own Word."""
 
 
 def _section(document, lecture):
@@ -273,6 +269,9 @@ def course_word(workspace, code):
     try: expected = state.expected_output_hash(target)
     finally: state.close()
     from .course_restore import vanished
+    from .note_files import missing_place
+    if absent := missing_place(target):
+        raise CourseWordMissing(absent)
     if vanished(workspace, code, target):
         raise CourseWordMissing(f'Non trovo più il Word del corso: {target}')
     return target, expected

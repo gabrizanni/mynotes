@@ -211,7 +211,7 @@ def test_restore_cannot_race_with_another_lessons_generation(setup, action):
     result = pub.update_course_notes(workspace, 'OPS7-L02')
     before = target.read_bytes()
     with _generation_lock(workspace, 'OPS7-L01'):
-        with pytest.raises(WorkflowError, match='already running'):
+        with pytest.raises(WorkflowError, match='già un lavoro in corso'):
             if action == 'undo':
                 pub.undo_last_update(workspace, 'OPS7')
             else:

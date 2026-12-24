@@ -41,6 +41,10 @@ class PublicationError(RuntimeError):
     """Publication stopped before damaging a cumulative handout."""
 
 
+class CourseWordMissing(PublicationError):
+    """The course Word is not where it was: the lesson still has its own Word."""
+
+
 def word_renderer_hash() -> str:
     template = Path(str(files('mynotes').joinpath('resources/base-template.docx')))
     return hashlib.sha256((file_sha256(Path(__file__)) + file_sha256(template)).encode()).hexdigest()
@@ -1639,14 +1643,21 @@ def build_word_candidate(workspace: Workspace, lecture_id: str, *, timeout_secon
     return {"status": "WORD_CANDIDATE_VALIDATED", **validation}
 
 
+def _place_is_there(target: Path) -> None:
+    from .note_files import missing_place
+    if absent := missing_place(target):
+        raise CourseWordMissing(f'{absent} Il Word del corso è lì: non ho cambiato nulla.')
+
+
 @contextmanager
 def _lock(target: Path) -> Iterator[None]:
+    _place_is_there(target)  # Before any folder is created.
     lock = target.with_suffix(target.suffix + ".mynotes.lock"); lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a+", encoding="utf-8") as handle:
         try:
             file_lock.flock(handle.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
         except BlockingIOError as error:
-            raise PublicationError(f"Another publication is active for {target}") from error
+            raise PublicationError('Il Word del corso è già in aggiornamento in un’altra finestra: aspetta che finisca, poi riprova.') from error
         try:
             yield
         finally:
@@ -1890,6 +1901,7 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     """Undo one completed publication, including a document's first creation."""
     course = _course(workspace.configuration_store().load(), course_code.upper())
     target = _target(course, workspace)
+    _place_is_there(target)
     # The computer stopped during an update or an undo: what the student sees as the last update is settled first.
     from .course_update import recover_interrupted
     before = file_sha256(target) if target.is_file() else None
@@ -1902,6 +1914,9 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
         raise PublicationError('No completed update is available to undo for this course')
     digest = file_sha256(target) if target.is_file() else None
     record = next((r for r in records if r.get('target_hash') == digest), None)
+    if record is None and digest is None:
+        raise CourseWordMissing('Non trovo più il Word del corso, quindi non posso annullare l’ultimo aggiornamento. '
+                                'Rimettilo dov’era, oppure ripristinalo: non ho cambiato nulla.')
     if record is None:
         raise PublicationError('Final Word changed since the last update; review it before undoing. No file was overwritten.')
     with _restore_locks(workspace, target, record.get('lecture_ids', [record['lecture_id']])):

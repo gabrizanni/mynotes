@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import subprocess
 import sys
 import time
 
@@ -62,9 +63,27 @@ class Desk:
         return '\n'.join(p.text for p in Document(result['publication']['output']).paragraphs)
 
 
+def still_running(desk):
+    """The stand-ins of this desk that nobody stopped, found by the folder only they are started from."""
+    rows = subprocess.run(['/bin/ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout.splitlines()
+    return {int(row.split()[0]) for row in rows if f'{desk.agent}/' in row and 'kill -KILL 0' not in row}  # That shell is the one that stops the others.
+
+
+def left_running(desk, seconds=5):
+    deadline = time.monotonic() + seconds
+    while (left := still_running(desk)) and time.monotonic() < deadline:
+        time.sleep(.05)
+    return left
+
+
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
-    return Desk(tmp_path, monkeypatch)
+    desk = Desk(tmp_path, monkeypatch)
+    yield desk
+    left = left_running(desk)
+    for pid in left:
+        os.kill(pid, signal.SIGKILL)
+    assert not left, 'an agent or LibreOffice outlived the job that started it'
 
 
 # what the agent does, first outcome, its code, what the app offers, its cost, total calls after doing that, which agents
@@ -100,6 +119,7 @@ def test_what_the_agent_can_do_wrong(desk, provider, does, status, code, offer, 
     stop = first['stop']
     assert (first['status'], stop['code'], stop['next'], stop['cost']) == (status, code, offer, cost)
     assert batch_status(desk.ws, first['batch_id'])['stop'] == stop
+    assert ('torna ' in stop['message'] and stop['retry_at'].endswith('Z')) if code == 'quota_exhausted' else 'retry_at' not in stop
     refused = desk.notes(resume=first['batch_id']) if offer == 'regenerate' else None
     if refused:
         assert desk.calls() == 1 and refused['stop']['next'] == 'regenerate'
@@ -126,7 +146,7 @@ def cancel(app, job):
 
 
 def kill(app, job):
-    os.killpg(job['pid'], signal.SIGKILL)  # The job and the stand-ins this test started.
+    os.kill(job['pid'], signal.SIGKILL)  # Only the job: its agent has to notice.
 
 
 # when it is stopped, how, the job's state, what the app offers, its cost, total calls once the notes are in the Word
@@ -149,6 +169,7 @@ def test_the_app_knows_what_a_stopped_job_left(desk, app, when, how, state, offe
     second = app.call('job.wait', {'jobId': app.call('notes.run', request)['jobId'], 'timeoutSeconds': 30})
     assert second['stop']['code'] == 'already_running' and second['stop']['next'] == 'wait' and desk.calls() == 1
     how(app, job)
+    assert not left_running(desk)  # Even after kill -9: a request nobody will read must not go on spending.
     ended = app.call('job.wait', {'jobId': job['id'], 'timeoutSeconds': 30})
     stop = ended['stop']
     assert (ended['state'], stop['code'], stop['next'], stop['cost']) == (state, 'interrupted', offer, cost)
@@ -161,6 +182,18 @@ def test_the_app_knows_what_a_stopped_job_left(desk, app, when, how, state, offe
     final = app.call('job.wait', {'jobId': app.call('notes.run', again)['jobId'], 'timeoutSeconds': 60})
     assert final['state'] == 'COMPLETED', final
     assert 'OPS-L01' in desk.word(final['result']['data']) and desk.calls() == calls
+
+
+@pytest.mark.parametrize('provider', ['codex', 'claude'])
+def test_a_killed_job_does_not_leave_its_agent_spending(desk, app, provider):
+    desk.does('slow')
+    job = app.call('notes.run', {'course': 'OPS', 'lessons': '1', 'provider': provider})['job']
+    seen(desk.agent / 'writing')
+    assert still_running(desk)
+    kill(app, job)
+    assert not left_running(desk)
+    stop = app.call('job.wait', {'jobId': job['id'], 'timeoutSeconds': 30})['stop']
+    assert (stop['code'], stop['next'], stop['cost']) == ('interrupted', 'regenerate', 'one_request')
 
 
 def stop_after_the_answer(desk, lessons, *, where='build_batch_documents', **options):

@@ -159,7 +159,7 @@ def test_same_lesson_and_workspace_exclusion(setup):
         with pytest.raises(ASRBusyError) as raised:
             transcribe_audio(workspace, 'DEMO-L02', course, audio, engines={'fake': Fake()})
         assert raised.value.state['lecture_id'] == 'DEMO-L01'
-        with pytest.raises(Exception, match='already running'):
+        with pytest.raises(Exception, match='già un lavoro in corso'):
             build_source_pack(workspace, 'DEMO-L01', audio=audio, engines={'fake': Fake()})
     finally:
         finish.set()

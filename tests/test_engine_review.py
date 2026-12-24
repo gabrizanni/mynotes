@@ -135,7 +135,7 @@ def test_a_complete_answer_survives_a_provider_failure(workspace, monkeypatch, p
         events = ([{'type': 'error', 'message': 'Reconnecting... 1/5'}, message, {'type': 'turn.completed'}] if failure == 'reconnected'
                   else [message, {'type': 'turn.failed', 'error': {'message': 'stream disconnected'}}])
         return subprocess.CompletedProcess(command, int(failure == 'failed after'), '\n'.join(map(json.dumps, events)), '')
-    monkeypatch.setattr(providers.subprocess, 'run', run)
+    monkeypatch.setattr(providers, 'run_leashed', run)
     result = notes_run.run_notes(workspace, 'OPS', [1, 2], provider=provider)
     if failure != 'reconnected':
         assert 'provider_interrupted' in {row['code'] for row in result['warnings']}

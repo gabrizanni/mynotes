@@ -17,6 +17,7 @@ import subprocess
 import time
 
 from . import batch, notes_outcome, notes_scope
+from .note_files import missing_course_place
 from .providers import ProviderError
 from .publication import PublicationError, _load_candidate
 from .review_points import summary
@@ -401,7 +402,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             except CourseWordMissing as error:
                 # Never replaced by an empty one. The lesson has its own Word; resuming adds it once the file is back.
                 result = {'status': 'COURSE_WORD_MISSING', 'lectures': written(), 'reason': str(error), 'published_to_word': False,
-                          'review_points': [{'code': 'course_word_missing', 'reason': 'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '
+                          'review_points': [{'code': 'course_word_missing', 'reason': f'{absent} Gli appunti sono nel Word della lezione: quando torna, premi Riprendi.'
+                                             if (absent := missing_course_place(workspace, code)) else
+                                             'Non trovo più il Word del corso. Gli appunti sono nel Word della lezione: '
                                              'rimetti il file dov’era e premi Riprendi, oppure ripristina il Word del corso.'}]}
             state['publication'] = result
             from .batch_documents import edited_elsewhere

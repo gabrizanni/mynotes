@@ -19,6 +19,7 @@ from docx import Document
 
 from . import publication as pub
 from .course_update import build_course_revision, publish_course_revision, recover_interrupted
+from .note_files import missing_place
 from .published_lessons import baseline_index, index_path
 from .utils import atomic_json_write, file_sha256, iso_utc
 from .workflow import WorkflowState, parse_lecture_id
@@ -79,7 +80,7 @@ def can_restore(workspace, code):
     """True when `restore_course_word` has something to put back."""
     course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == code), None)
     target = course and pub._target(course, workspace)
-    rows = course and vanished(workspace, code, target)
+    rows = course and not missing_place(target) and vanished(workspace, code, target)
     return bool(rows) and (any(map(_intact, _copies(workspace, code, target, rows))) or bool(_usable(workspace, [row[0] for row in rows])))
 
 
@@ -145,6 +146,8 @@ def restore_course_word(workspace, code):
     there = {**answer, 'status': 'ALREADY_THERE', 'message': 'Il Word del corso è al suo posto: non ho toccato nulla.'}
     if target.is_file():
         return there
+    if absent := missing_place(target):
+        return {**answer, 'status': 'NOTHING_TO_RESTORE', 'message': f'{absent} Il Word del corso è lì, quindi non l’ho ricreato: quando torna, è tutto al suo posto.'}
     if not rows:
         elsewhere = next((path for _, path, _ in _rows(workspace, code) if Path(path).is_file()), None)
         return {**answer, 'status': 'NOTHING_TO_RESTORE', 'message': f'Il Word di questo corso è in un’altra cartella: {elsewhere}. Indicala nelle impostazioni del corso.'
