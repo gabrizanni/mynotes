@@ -251,6 +251,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.historyActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* ---------- Forms (Style, Profile) ---------- */
 
 .form {

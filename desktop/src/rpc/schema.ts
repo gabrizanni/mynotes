@@ -1145,7 +1145,7 @@ export const methods = {
   "notes.history": { params: z.object({ course: str.optional() }), result: cli(z.array(notesBackupSchema)) },
   /** `undo CODE`: restores the course notes before the last update; a safety copy is kept. */
   "notes.undo": { params: z.object({ course: str }), result: cli(notesUndoSchema) },
-  "notes.restore": { params: z.object({ backupId: str }), result: cli(notesRestoreSchema) },
+  "notes.restore": { params: z.object({ backupId: str, copy: z.boolean().optional() }), result: cli(notesRestoreSchema) },
   /** `publish CODE-LNN [--candidate PATH]` (Approve & update Word): a job, it renders with LibreOffice. */
   "notes.publish": { params: z.object({ lecture: str, candidate: str.optional() }), result: jobRefSchema },
   "job.list": { params: z.object({ limit: z.number().int().optional() }).optional(), result: jobListSchema },

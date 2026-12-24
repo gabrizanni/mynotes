@@ -151,6 +151,30 @@ def test_build_embeds_visual_and_publish_backup_restore(tmp_path, monkeypatch) -
     assert restored["status"] == "RESTORED" and file_sha256(target) == original
 
 
+def test_a_backup_is_read_in_a_copy_that_the_student_may_write_in(tmp_path, monkeypatch, capsys) -> None:
+    from mynotes.cli import main
+    workspace, target = prepared(tmp_path)
+    target.parent.mkdir(parents=True); Document().save(target)
+    monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
+    publish_word_candidate(workspace, "OPS7-L01", Path(build_word_candidate(workspace, "OPS7-L01")["candidate"]))
+    backup, = publication_history(workspace, "OPS7")
+    word = file_sha256(target)
+
+    def copy() -> Path:
+        assert main(["restore", backup["backup_id"], "--copy", "--workspace", str(workspace.root)]) == 0
+        answer = json.loads(capsys.readouterr().out)
+        assert answer["status"] == "COPIED" and file_sha256(Path(answer["output"])) == backup["sha256"]
+        return Path(answer["output"])
+
+    first = copy()
+    assert first.name.startswith("OPS7 20") and copy() == first != Path(backup["path"])
+    first.write_bytes(b"What the student wrote in the copy.")
+    assert copy() != first and first.read_bytes() == b"What the student wrote in the copy."
+    # Reading changes nothing: the course Word, the list and the backup are what they were.
+    assert file_sha256(target) == word and publication_history(workspace, "OPS7") == [backup]
+    assert restore_backup(workspace, backup["backup_id"])["status"] == "RESTORED"
+
+
 def test_external_edit_after_build_blocks_publish(tmp_path, monkeypatch) -> None:
     workspace, target = prepared(tmp_path)
     monkeypatch.setattr("mynotes.publication._render_and_validate", fake_render)
