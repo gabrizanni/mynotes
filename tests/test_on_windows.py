@@ -1,4 +1,4 @@
-"""Windows refuses a path of 260 characters or more, a folder of 248, and to replace a file that something is reading."""
+"""What Windows does otherwise: short paths, files that are open, names it refuses, updates over the old version, sleep."""
 import ast
 import os
 import re
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from mynotes import batch_documents, notes_run, publication, rpc_job, utils
+from mynotes import batch_documents, execution, notes_run, publication, rpc_job, utils
 from mynotes.utils import checkpoint_folder
 from test_autonomous_organization import prepared
 from test_publication import fake_render
@@ -112,3 +112,15 @@ def test_a_windows_update_leaves_nothing_of_the_version_before():
     assert removed == [r"runtime\Lib\site-packages\mynotes", r"runtime\Lib\site-packages\*.dist-info"]
     prepare = script.partition("function PrepareToInstall")[2].partition("\nend;")[0]
     assert prepare.index("MaintainCapture('quiesce'") < prepare.index("EngineIsRunning")
+
+
+def test_windows_stays_awake_while_an_agent_writes(monkeypatch):
+    """As on a Mac: asleep, the computer would cut a request that is already paid."""
+    states = []
+    monkeypatch.setattr(execution, "WINDOWS", True)
+    monkeypatch.setattr(execution, "_windows_awake", states.append)
+    monkeypatch.setattr(execution.subprocess, "Popen", lambda *a, **k: pytest.fail("no program to start on Windows"))
+    with pytest.raises(KeyboardInterrupt), execution.prevent_idle_sleep():
+        assert states == [0x80000001]
+        raise KeyboardInterrupt
+    assert states == [0x80000001, 0x80000000]
