@@ -191,16 +191,18 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
     const same = existing.find((transcript) => transcript.title === `${name}.txt`);
     if (same) return done(true, same);
     const written = target?.in_course_word === true;
-    if ((existing.length > 0 || written) && request.replace !== true) {
+    if ((existing.length > 0 || written) && request.replace !== true && request.join !== true) {
       const what = existing[0] ? `una trascrizione, «${text(existing[0].title)}»` : "i suoi appunti nel Word del corso";
       return { exitCode: 0, data: { status: "CONFLICT", code: "LESSON_HAS_TRANSCRIPT", lecture_id: lectureId, existing, in_course_word: written, message: `La lezione ${number} ha già ${what}. Non ho aggiunto nulla: scegli un altro numero, oppure conferma che vuoi usare «${title}» al suo posto. Quello che c’è resta conservato.` } };
     }
     counter += 1;
     const id = `tmock${counter}`;
     const created = ctx.now().toISOString();
+    const parts = request.join === true && existing[0] ? [text(existing[0].title), `${name}.txt`] : null;
     const transcript: JsonObject = { id, path: `~/Documents/MyNotes/Trascrizioni/${course ?? "Dubbi"}/${name}.txt`, title: `${name}.txt`, status: "COMPLETED", course_code: course, recording_id: null, lecture_id: lectureId, created_at: created };
     library.transcripts = [...rows(library.transcripts), transcript];
-    if (target) Object.assign(target, { transcript_ids: [id, ...ids(target.transcript_ids)], preferred_transcript: id });
+    if (parts) library.transcripts = [...rows(library.transcripts), { ...transcript, id: `${id}-joined`, path: `~/Documents/MyNotes/Trascrizioni/${course ?? "Dubbi"}/Lezione ${number} unita.txt`, title: `Lezione ${number} unita.txt`, parts: { [text(existing[0]?.id)]: "", [id]: "" }, parts_titles: parts }];
+    if (target) Object.assign(target, { transcript_ids: [...(parts ? [`${id}-joined`] : []), id, ...ids(target.transcript_ids)], preferred_transcript: parts ? `${id}-joined` : id });
     else {
       library.lessons = [
         ...lessons(),
@@ -208,6 +210,7 @@ export function createLibraryMock(ctx: LibraryMockContext): Record<string, (para
       ];
     }
     changed();
+    if (parts) return { exitCode: 0, data: { status: "OK", transcript, lecture_id: lectureId, duplicate: false, parts, message: `Le trascrizioni della lezione ${number} sono unite in quest’ordine: ${parts.map((part) => `«${part}»`).join(", ")}.` } };
     return done(false, transcript);
   };
 

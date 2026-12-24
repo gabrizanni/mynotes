@@ -62,8 +62,10 @@ export const library = {
     close: "Close details",
   },
   transcript: {
-    taken: (lesson: number, written: boolean) => `Lesson ${lesson} already has ${written ? "its notes in the course Word" : "a transcript"}. Nothing was added: choose another number, or use this text instead. What's there is kept.`,
+    taken: (lesson: number, written: boolean) => `Lesson ${lesson} already has ${written ? "its notes in the course Word" : "a transcript"}. Nothing was added: choose another number, use this text instead, or add it as the next part of the same lesson. What's there is kept.`,
     useThis: "Use this text",
+    nextPart: "It's the next part: join them",
+    joined: (parts: readonly string[]) => `The texts are joined in this order: ${parts.map((part) => `“${part}”`).join(", ")}. The originals stay in Library.`,
     unreadable: "MyNotes couldn't read the text of this file: it may be empty, protected or damaged. Choose another one.",
   },
   import: {

@@ -64,8 +64,10 @@ export const library: Messages["library"] = {
     close: "Chiudi i dettagli",
   },
   transcript: {
-    taken: (lesson: number, written: boolean) => `La lezione ${lesson} ha già ${written ? "i suoi appunti nel Word del corso" : "una trascrizione"}. Non è stato aggiunto nulla: scegli un altro numero, oppure usa questo testo al suo posto. Quello che c'è resta conservato.`,
+    taken: (lesson: number, written: boolean) => `La lezione ${lesson} ha già ${written ? "i suoi appunti nel Word del corso" : "una trascrizione"}. Non è stato aggiunto nulla: scegli un altro numero, usa questo testo al suo posto, oppure aggiungilo come seguito della stessa lezione. Quello che c'è resta conservato.`,
     useThis: "Usa questo testo",
+    nextPart: "È la parte seguente: unisci",
+    joined: (parts: readonly string[]) => `I testi sono uniti in quest'ordine: ${parts.map((part) => `«${part}»`).join(", ")}. Gli originali restano nella Raccolta.`,
     unreadable: "MyNotes non è riuscita a leggere il testo di questo file: può essere vuoto, protetto o danneggiato. Scegline un altro.",
   },
   import: {

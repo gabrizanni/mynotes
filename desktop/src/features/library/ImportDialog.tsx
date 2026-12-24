@@ -32,7 +32,7 @@ interface TextRow {
   course: string;
   number: string;
   /** Its lesson has another text or its notes, in words: it was not added, and the student chooses. */
-  taken: string | null;
+  taken: { words: string; hasText: boolean } | null;
 }
 
 type Step = { kind: "choose" } | { kind: "checking"; count: number } | { kind: "review" | "importing"; rows: ImportRow[]; texts: TextRow[] };
@@ -115,8 +115,8 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     ...courses.map((course) => ({ value: `course:${course.code}`, label: l.targetCourse(course.name) })),
   ];
 
-  /** `chosen`: only this text, which the student wants in place of what its lesson has. */
-  const submit = async (chosen?: TextRow) => {
+  /** `chosen`: only this text, which the student wants in place of what its lesson has, or as its next part. */
+  const submit = async (chosen?: TextRow, choice: "replace" | "join" = "replace") => {
     if (step.kind !== "review") return;
     if (toImport === 0) {
       actions.ui.toast({ message: l.nothing, tone: "neutral" });
@@ -130,6 +130,7 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
     setError(null);
     setStep({ kind: "importing", rows, texts });
     let imported = 0;
+    let joined = false;
     const audio = chosen ? [] : importItems(rows);
     if (audio.length > 0) {
       const result = await actions.library.importAudio(audio);
@@ -151,16 +152,20 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
         continue;
       }
       const place = row.course ? { course: row.course, ...(row.number.trim() ? { lesson: Number(row.number) } : {}) } : {};
-      const result = await actions.library.importTranscript({ path: row.path, ...place, ...(chosen ? { replace: true } : {}) });
+      const result = await actions.library.importTranscript({ path: row.path, ...place, ...(chosen ? { [choice]: true } : {}) });
       if (!result.ok) {
         failed ??= why(result, l.failedImport);
         left.push(row);
-      } else if (result.value.kind === "taken") left.push({ ...row, taken: takenWords(t, lang, result.value, Number(row.number)) });
+      } else if (result.value.kind === "taken") left.push({ ...row, taken: { words: takenWords(t, lang, result.value, Number(row.number)), hasText: result.value.hasText } });
       else if (result.value.kind === "refused") unread.push({ path: row.path, reason: lang === "it" ? result.value.message : t.library.transcript.unreadable });
+      else if (result.value.kind === "joined") {
+        joined = true;
+        actions.ui.toast({ message: t.library.transcript.joined(result.value.parts), tone: "success" });
+      }
       else if (result.value.kind === "added") imported += 1;
     }
     if (left.length + unread.length === 0) {
-      actions.ui.toast(imported > 0 ? { message: l.done(imported), tone: "success" } : { message: l.nothing, tone: "neutral" });
+      if (!joined) actions.ui.toast(imported > 0 ? { message: l.done(imported), tone: "success" } : { message: l.nothing, tone: "neutral" });
       if (open.current) onClose();
       return;
     }
@@ -275,8 +280,13 @@ function ImportFlow({ request, library, courses, onClose }: ImportDialogProps & 
               </div>
               {row.taken && (
                 <div className={styles.importTaken} role="alert">
-                  <p>{row.taken}</p>
-                  <Button variant="soft" size="sm" disabled={step.kind === "importing"} onClick={() => void submit(row)}>
+                  <p>{row.taken.words}</p>
+                  {row.taken.hasText && (
+                    <Button variant="soft" size="sm" disabled={step.kind === "importing"} onClick={() => void submit(row, "join")}>
+                      {t.library.transcript.nextPart}
+                    </Button>
+                  )}
+                  <Button variant="soft" size="sm" disabled={step.kind === "importing"} onClick={() => void submit(row, "replace")}>
                     {t.library.transcript.useThis}
                   </Button>
                 </div>

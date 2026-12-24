@@ -36,7 +36,10 @@ export type AssignOutcome = { readonly kind: "assigned"; readonly number: number
  */
 export type TranscriptOutcome =
   | { readonly kind: "added" | "already" }
-  | { readonly kind: "taken"; readonly written: boolean; readonly message: string | null }
+  /** One text now, from these parts in this order. */
+  | { readonly kind: "joined"; readonly parts: readonly string[] }
+  /** `hasText`: there is a text this one can follow, not only notes. */
+  | { readonly kind: "taken"; readonly written: boolean; readonly hasText: boolean; readonly message: string | null }
   | { readonly kind: "refused"; readonly message: string };
 
 /** `refused`: the files the engine cannot take, each with its own words for why. */
@@ -169,12 +172,13 @@ export function libraryActions(ctx: SliceContext<"library">) {
         try {
           const { data } = await ctx.rpc.call("library.importTranscript", request);
           await refresh();
+          if (data.parts && data.parts.length > 1) return { kind: "joined", parts: data.parts };
           return { kind: data.duplicate ? "already" : "added" };
         } catch (error) {
           const refusal = refusalOf(error);
           if (error instanceof RpcError && error.code === RpcCode.CliError) return { kind: "refused", message: error.message };
           if (refusal?.status !== "CONFLICT") throw error;
-          return { kind: "taken", written: refusal.in_course_word === true, message: typeof refusal.message === "string" ? refusal.message : null };
+          return { kind: "taken", written: refusal.in_course_word === true, hasText: Array.isArray(refusal.existing) && refusal.existing.length > 0, message: typeof refusal.message === "string" ? refusal.message : null };
         }
       }),
     verifyFiles: () => attempt(async () => (await ctx.rpc.call("library.verify")).data),

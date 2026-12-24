@@ -13,7 +13,7 @@ import { useAudioExtensions } from "../library/useAudioExtensions";
 import { courseNameOf, type LessonDetail } from "./model";
 import styles from "./Lesson.module.css";
 
-type Step = { kind: "choose" } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean } | { kind: "taken"; name: string; path: string; words: string };
+type Step = { kind: "choose" } | { kind: "copying"; name: string } | { kind: "elsewhere"; name: string; recordingId: string; lesson: LibraryLesson; moving: boolean } | { kind: "taken"; name: string; path: string; words: string; hasText: boolean };
 
 export interface LinkRecordingProps {
   lesson: LessonDetail;
@@ -39,17 +39,21 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
     onLinked?.();
   };
 
-  /** `replace`: the student wants this text in place of what the lesson has. */
-  const addText = async (path: string, name: string, replace = false) => {
+  /** `choice`: the student wants this text in place of what the lesson has, or as its next part. */
+  const addText = async (path: string, name: string, choice?: "replace" | "join") => {
     setError(null);
     if (!lesson.courseCode || !lesson.number) {
       setError(l.textNeedsNumber);
       return;
     }
     setStep({ kind: "copying", name });
-    const result = await actions.library.importTranscript({ path, course: lesson.courseCode, lesson: lesson.number, ...(replace ? { replace } : {}) });
+    const result = await actions.library.importTranscript({ path, course: lesson.courseCode, lesson: lesson.number, ...(choice ? { [choice]: true } : {}) });
     if (result.ok && result.value.kind === "taken") {
-      setStep({ kind: "taken", name, path, words: takenWords(t, lang, result.value, lesson.number) });
+      setStep({ kind: "taken", name, path, words: takenWords(t, lang, result.value, lesson.number), hasText: result.value.hasText });
+      return;
+    }
+    if (result.ok && result.value.kind === "joined") {
+      done(t.library.transcript.joined(result.value.parts));
       return;
     }
     if (result.ok && result.value.kind !== "refused") {
@@ -132,7 +136,12 @@ export function LinkRecording({ lesson, title, body, onLinked }: LinkRecordingPr
             <Button variant="ghost" onClick={() => setStep({ kind: "choose" })}>
               {t.common.cancel}
             </Button>
-            <Button variant="soft" onClick={() => void addText(step.path, step.name, true)}>
+            {step.hasText && (
+              <Button variant="soft" onClick={() => void addText(step.path, step.name, "join")}>
+                {t.library.transcript.nextPart}
+              </Button>
+            )}
+            <Button variant="soft" onClick={() => void addText(step.path, step.name, "replace")}>
               {t.library.transcript.useThis}
             </Button>
           </div>

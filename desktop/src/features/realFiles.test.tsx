@@ -371,6 +371,15 @@ describe("Add audio or a transcript", () => {
     expect(lesson("STAT", 6).transcript_ids).toHaveLength(before.length + 1);
   });
 
+  it("adds a text as the next part of the lesson, and says in which order", async () => {
+    const { user, sent, toasts } = await setup(page("STAT-L06"));
+    const dialog = await start(user);
+    await drop("/srv/in/seconda parte.txt");
+    await user.click(await within(dialog).findByRole("button", { name: "It's the next part: join them" }));
+    await waitFor(() => expect(toasts()[0]).toMatch(/^The texts are joined in this order: “.+”, “seconda parte\.txt”\. The originals stay in Library\.$/));
+    expect(sent("library.importTranscript").at(-1)).toEqual({ path: "/srv/in/seconda parte.txt", course: "STAT", lesson: 6, join: true });
+  });
+
   it("refuses a file that is neither audio nor text before calling the engine", async () => {
     const { user, sent } = await setup(page("STAT-L05"));
     const dialog = await start(user);

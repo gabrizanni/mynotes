@@ -1,7 +1,7 @@
 import { CalendarClock, CircleCheck, Clock, FileAudio, FileText, Info, Keyboard, LoaderCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Banner, Card, ChoiceCards, Icon, IconButton, List, ListRow, TextField } from "../../../components";
+import { Banner, Button, Card, ChoiceCards, Icon, IconButton, List, ListRow, TextField } from "../../../components";
 import { useI18n, useT } from "../../../i18n";
 import type { Job } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
@@ -138,7 +138,7 @@ export function FirstNotesStep() {
   const [numberError, setNumberError] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The lesson has another text or its notes, in words: nothing was added, and the student chooses. */
-  const [taken, setTaken] = useState<string | null>(null);
+  const [taken, setTaken] = useState<{ words: string; hasText: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const extensions = useAudioExtensions();
@@ -164,7 +164,7 @@ export function FirstNotesStep() {
     setProblem(null);
   };
 
-  const generate = async (replace = false) => {
+  const generate = async (instead?: "replace" | "join") => {
     if (!file) {
       setProblem(f.pickFile);
       return;
@@ -180,14 +180,14 @@ export function FirstNotesStep() {
     try {
       if (file.kind === "transcript") {
         // The text comes in first, at once: whether the lesson already had one is asked here, not of a job that ends later.
-        const added = await actions.library.importTranscript({ path: file.path, course: courseCode, lesson: Number(number), ...(replace ? { replace } : {}) });
+        const added = await actions.library.importTranscript({ path: file.path, course: courseCode, lesson: Number(number), ...(instead ? { [instead]: true } : {}) });
         if (!added.ok) throw added.cause;
         if (added.value.kind === "refused") {
           setProblem(lang === "it" ? added.value.message : t.library.transcript.unreadable);
           return;
         }
         if (added.value.kind === "taken") {
-          setTaken(takenWords(t, lang, added.value, Number(number)));
+          setTaken({ words: takenWords(t, lang, added.value, Number(number)), hasText: added.value.hasText });
           return;
         }
       }
@@ -244,8 +244,13 @@ export function FirstNotesStep() {
       )}
       {choice === "have" && <p className={styles.note}>{f.sends(providerName)}</p>}
       {taken && (
-        <Banner tone="warning" action={{ label: t.library.transcript.useThis, onSelect: () => void generate(true) }}>
-          {taken}
+        <Banner tone="warning" action={{ label: t.library.transcript.useThis, onSelect: () => void generate("replace") }}>
+          {taken.words}
+          {taken.hasText && (
+            <Button variant="ghost" size="sm" onClick={() => void generate("join")}>
+              {t.library.transcript.nextPart}
+            </Button>
+          )}
         </Banner>
       )}
       {problem && <Banner tone="danger">{problem}</Banner>}

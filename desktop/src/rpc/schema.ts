@@ -232,13 +232,15 @@ export const transcriptImportSchema = z.looseObject({
   duplicate: optBool,
   existing: z.array(libraryTranscriptSchema).optional(),
   in_course_word: optBool,
+  /** With `join`: the titles, in the order of the joined text. */
+  parts: z.array(str).optional(),
   message: optStr,
 });
 
-/** One row of the lesson registry (lesson_registry.snapshot). Dates and ids: rpc/lessons.ts. */
 /** `change`: new · changed · gone; `role: "transcript"` marks the text of the lesson. */
 const changedFiles = z.array(z.looseObject({ name: str, change: str, role: optStr })).nullable().optional();
 
+/** One row of the lesson registry (lesson_registry.snapshot). Dates and ids: rpc/lessons.ts. */
 export const libraryLessonSchema = z.looseObject({
   /** `lesson-<hex>`, never `COURSE-LNN`. */
   id: str,
@@ -1039,11 +1041,12 @@ export const methods = {
   "library.list": { params: libraryQuery, result: cli(librarySchema) },
   "library.inspectAudio": { params: z.object({ paths: z.array(str).min(1).max(100) }), result: cli(z.looseObject({ status: str, files: z.array(audioInspectionSchema) })) },
   "library.importAudio": { params: z.object({ items: z.array(audioImportItemSchema).min(1).max(100) }), result: cli(audioImportSchema) },
-  /** Without a course the text waits in the library; `replace`: the student wants this one instead of what is there. */
+  /** Without a course the text waits in the library; `replace`: the student wants this one instead of what is there; `join`: it is the next part of the same lesson. */
   "library.importTranscript": {
     params: z
-      .object({ path: str, course: str.optional(), lesson: z.number().int().min(1).max(999).optional(), replace: z.boolean().optional() })
-      .refine((value) => value.lesson === undefined || value.course !== undefined, { message: "A lesson number needs its course" }),
+      .object({ path: str, course: str.optional(), lesson: z.number().int().min(1).max(999).optional(), replace: z.boolean().optional(), join: z.boolean().optional() })
+      .refine((value) => value.lesson === undefined || value.course !== undefined, { message: "A lesson number needs its course" })
+      .refine((value) => !(value.join && value.replace), { message: "Join the texts or replace the old one" }),
     result: cli(transcriptImportSchema),
   },
   "library.verify": { params: none, result: cli(okSchema) },
