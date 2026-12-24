@@ -127,6 +127,24 @@ def test_without_a_second_engine_the_doubts_are_marked_where_they_are(tmp_path):
         repair(asr.EngineResult('argmax', 'fixture', 'fixture', data, 'segment'), audio=tmp_path/'none.wav', duration=100, engine=None, settings=settings, directory=directory, update=lambda *a, **k: None)
 
 
+def test_a_rounding_does_not_ask_for_a_second_engine(tmp_path):
+    """A real lecture: a sentence starts 0.02 s before the one above it, and the whole text was called not checked."""
+    def checked(back):
+        data = rows()
+        data[6]['start'] = data[5]['start'] - back
+        directory = tmp_path/f'{back}/asr/attempts/a'; directory.mkdir(parents=True)
+        done, report = repair(asr.EngineResult('argmax', 'fixture', 'fixture', data, 'segment'), audio=tmp_path/'none.wav', duration=100,
+                              engine=None, settings={}, directory=directory, update=lambda *a, **k: None)
+        assert data[6]['start'] == data[5]['start'] - back  # The report of the engine stays as it was.
+        return done.segments, report
+    segments, report = checked(.02)
+    assert report['issues'] == [] and segments[6]['start'] == segments[5]['start']
+    assert [row['text'] for row in segments] == [row['text'] for row in rows()]
+    # More than a rounding is a time that cannot be true.
+    with pytest.raises(asr.ASRReviewError):
+        checked(.8)
+
+
 def test_extensive_repairs_never_start_second_engine(tmp_path):
     data=rows()
     for s in data:s['end']=s['start']

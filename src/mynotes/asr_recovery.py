@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from difflib import SequenceMatcher
 import json
 import math
@@ -15,6 +16,7 @@ POLICY_VERSION = 3
 PARSER_VERSION = 3
 # Completion policy changed; the bounded audio/decoder request did not.
 CLIP_POLICY_VERSION = 2
+ROUNDING = .5  # Seconds, as at the two ends of a recording (`asr.validate_transcript`).
 # The words may be wrong, but each has its place in the audio: a passage to listen to again, not a text to stop.
 DOUBTS = {'REPETITIVE_TEXT', 'REPETITIVE_SEGMENTS', 'ENGINE_QUALITY_WARNING'}
 
@@ -124,8 +126,24 @@ def _word_segments(words):
     return parse_asr_payload({'wordTimings': words})
 
 
+def _rounded(primary):
+    """The recognizer rounds: a sentence may start a hair before the one above it. They follow each other, nothing is wrong."""
+    rows, previous = deepcopy(primary.segments), None
+    for row in rows:
+        start, end = row.get('start'), row.get('end')
+        if not _finite(start) or not _finite(end):
+            continue
+        if previous is not None and previous - ROUNDING <= start < previous < end:
+            row['start'] = start = previous
+        if previous is None or start >= previous:
+            previous = start
+    return primary if rows == primary.segments else replace(primary, segments=rows)
+
+
 def repair(primary, *, audio, duration, engine, settings, directory, update):
     from .asr import ASRReviewError, EngineResult, validate_engine_result, extract_audio_clip
+    if engine is None:
+        primary = _rounded(primary)
     issues, groups = assessment(primary.segments, duration, settings)
     report = directory/'repair-plan.json'
     plan = {'policy_version': POLICY_VERSION, 'parser_version': PARSER_VERSION,
