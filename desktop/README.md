@@ -8,8 +8,13 @@ grow one Word handout per course, without a terminal. Tauri 2 shell, React 19 + 
 > `scripts/build_dmg.py` makes with the whole engine inside. Inside the app the screens talk to the
 > real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it is built
 > from source. On Windows CI builds the bundle and nobody has used it yet: what needs Windows itself
-> is listed under "Proved where". The identifier `io.github.gabrizanni.mynotes.desktop` is
-> provisional, awaiting the maintainer's approval.
+> is listed under "Proved where".
+>
+> The app is called MyNotes and has the version of the engine (`package.json`; a test compares them).
+> Three names keep `desktop` on purpose: the identifier `io.github.gabrizanni.mynotes.desktop`, to
+> which settings and permissions belong; the program `mynotes-desktop`, because `mynotes` is the
+> command of the engine; and on Windows the folder `%LOCALAPPDATA%\MyNotes Desktop`, because
+> `%LOCALAPPDATA%\MyNotes` holds the student's work (`src-tauri/windows/hooks.nsh`).
 
 Product and UX spec: [`docs/UX-SPEC.md`](docs/UX-SPEC.md).
 
