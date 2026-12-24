@@ -272,8 +272,9 @@ def course_word(workspace, code):
     state = WorkflowState(workspace.database_path)
     try: expected = state.expected_output_hash(target)
     finally: state.close()
-    if expected and not target.is_file():
-        raise CourseWordMissing(f'Saved final handout is missing; locate or restore it before updating: {target}')
+    from .course_restore import vanished
+    if vanished(workspace, code, target):
+        raise CourseWordMissing(f'Non trovo più il Word del corso: {target}')
     return target, expected
 
 
@@ -288,7 +289,7 @@ def recover_interrupted(workspace, code):
 
 
 @collecting()
-def build_course_revision(workspace, lectures, *, timeout_seconds=None):
+def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=False):
     from . import publication as pub
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])
     if not lectures or len({parse_lecture_id(value)[0] for value in lectures}) != 1:
@@ -299,7 +300,8 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None):
         assert_generation_allowed(workspace, course_code, number)
     code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code)
-    target, expected = course_word(workspace, code)
+    # `rebuild` is the student's explicit choice to make a lost Word again: see course_restore.
+    target, expected = (pub._target(course, workspace), None) if rebuild else course_word(workspace, code)
     baseline_hash = file_sha256(target) if target.is_file() else None
     current = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))
     generated = Document(target) if target.is_file() else pub._new_document(course, pub.effective_style(workspace.configuration_store().load(), code))

@@ -30,7 +30,7 @@ CAUSES = {
     'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
     'word_failed': 'Gli appunti sono scritti, ma non è stato possibile creare o aggiornare il Word.',
-    'course_word_missing': 'Non trovo più il Word del corso: rimetti il file dov’era.',
+    'course_word_missing': 'Gli appunti sono scritti, ma non trovo più il Word del corso. Se l’hai spostato, rimettilo dov’era oppure indica il file nelle impostazioni del corso.',
     'disk_full': 'Lo spazio sul disco è finito: libera spazio.',
     'already_running': 'Questi appunti sono già in lavorazione in un’altra finestra: aspetta che finiscano.',
     'stopped': 'Il lavoro si è fermato per un errore imprevisto.',
@@ -89,6 +89,12 @@ def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = No
              ' Riprendere costa una richiesta all’agente: la risposta non era arrivata.')
     if not saved and price and any(lecture in published_lessons(workspace) for lecture in lectures or job['lectures']):
         price += ' Nel Word restano gli appunti di prima.'
-    return {'code': code, 'message': CAUSES[code] + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
+    more = {}
+    if code == 'course_word_missing':
+        from .course_restore import can_restore
+        more['can_restore'] = can_restore(workspace, batch_id.rsplit('-', 1)[0])
+        price = (' Se non c’è più, «Ripristina il Word» rimette al suo posto l’ultima copia conservata da MyNotes e aggiunge questa lezione. Non costa nulla.'
+                 if more['can_restore'] else ' MyNotes non ne ha una copia.') if saved else price
+    return {**more, 'code': code, 'message': CAUSES[code] + price, 'batch_id': batch_id, 'lectures': lectures or job['lectures'], 'answer_saved': saved,
             'next': 'wait' if code == 'already_running' else 'regenerate' if again else 'resume',
             'cost': 'one_request' if not saved and code != 'already_running' else 'free'}

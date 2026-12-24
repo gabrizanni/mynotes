@@ -1697,7 +1697,7 @@ def _restore_publication_state(workspace, target, snapshot):
                                [(now_compact_utc(), lecture) for lecture in affected])
         for row in snapshot['lessons']:
             row = dict(row)
-            if row['status'] == 'PUBLISHED':
+            if row['status'] == 'PUBLISHED' and digest:  # A Word that was missing before is still missed.
                 row['output_hash'] = digest
             columns = ['lecture_id','input_hash','status','provider','model','effort','quality','output_path','output_hash','sources_json','updated_at']
             connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', [row[k] for k in columns])
