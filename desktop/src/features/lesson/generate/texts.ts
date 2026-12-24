@@ -1,5 +1,6 @@
 /** What each end of a notes run says: the same words in the sheet, on the lesson's page and in the toast. */
 import { localeFor, type Lang, type Messages } from "../../../i18n";
+import { refusalInEnglish } from "../../../i18n/engine.en";
 import { createFormatters } from "../../../i18n/format";
 import { jobLessonNumbers, type Half, type NotCompared, type Outcome, type OutcomeKind, type ReviewPoint, type Rewritten, type StopKind } from "./model";
 
@@ -36,17 +37,28 @@ export function rewrittenWords(t: Messages, lang: Lang, { code, words, was, file
   return files.length > 0 ? `${why} (${files.map((file) => file.name).join(", ")})` : why;
 }
 
-/** One thing to check in the notes, or to know before they start. */
-export function pointWords(t: Messages, lang: Lang, { text, code, lessonNumber, sameAs }: ReviewPoint): string {
-  if (lang !== "it" && code === "same_lecture" && lessonNumber !== null && sameAs !== undefined) return t.lesson.outcome.sameLecture(t.lesson.lessonsLabel([lessonNumber, sameAs].sort((a, b) => a - b)));
-  const points: Readonly<Record<string, string>> = t.lesson.outcome.points;
-  return (lang !== "it" && code && points[code]) || text || t.lesson.outcome.lookCloser;
+/** One thing to check in the notes, or to know before they start. The engine's sentence is Italian: only the app in Italian shows it. */
+export function pointWords(t: Messages, lang: Lang, { text, code, lessonNumber, sameAs, names = [], why }: ReviewPoint): string {
+  if (lang === "it" && text) return text;
+  const o = t.lesson.outcome;
+  if (code === "same_lecture" && lessonNumber !== null && sameAs !== undefined) return o.sameLecture(t.lesson.lessonsLabel([lessonNumber, sameAs].sort((a, b) => a - b)));
+  const named: Readonly<Record<string, (files: string, count: number) => string>> = o.pointsNamed;
+  const about = names.length > 0 ? (named[`${code ?? ""}_${why ?? ""}`] ?? named[code ?? ""]) : undefined;
+  const points: Readonly<Record<string, string>> = o.points;
+  return about?.(names.map(o.quoted).join(", "), names.length) ?? points[code ?? ""] ?? o.lookCloser;
 }
 
 /** One line for each thing to know. With `several` lessons it names them, and those with the same thing share the line. */
 export function pointLines(t: Messages, lang: Lang, points: readonly ReviewPoint[], several: boolean): string[] {
   const lines = new Map<string, number[]>();
+  const pairs = new Set<string>();
   for (const point of points) {
+    if (point.code === "same_lecture" && point.lessonNumber !== null && point.sameAs !== undefined) {
+      // Each of the two lessons has the warning: it is one thing to check.
+      const pair = [point.lessonNumber, point.sameAs].sort((a, b) => a - b).join();
+      if (pairs.has(pair)) continue;
+      pairs.add(pair);
+    }
     const words = pointWords(t, lang, point);
     // The sentence about two equal lessons names them both already.
     const numbers = point.lessonNumber === null || point.code === "same_lecture" ? [] : [point.lessonNumber];
@@ -64,9 +76,13 @@ export function halvesWords(t: Messages, lang: Lang, halves: readonly Half[], co
   return { headline: o.partWritten(named(halves)), detail: `${halves.every((half) => half.kept) ? o.partKept : o.partInWord} ${o.wholeCosts}` };
 }
 
-/** One line for a run of several lessons: what is done, where it stopped, what is left and how many requests that takes. */
-export function placeWords(t: Messages, { place }: Outcome, missing: readonly number[], inWord: (lessonNumber: number) => boolean): string | null {
+/**
+ * One line for a run of several lessons: what is done, where it stopped, what is left and how many
+ * requests that takes. The Italian sentence of the engine has all of it, but for what waits for a yes.
+ */
+export function placeWords(t: Messages, lang: Lang, { place, message }: Outcome, missing: readonly number[], inWord: (lessonNumber: number) => boolean): string | null {
   if (!place) return null;
+  if (lang === "it" && message) return place.toApprove ? t.lesson.outcome.placeToApprove(t.lesson.lessonsLabel(place.written)) : null;
   const o = t.lesson.outcome;
   const label = (numbers: readonly number[]) => t.lesson.lessonsLabel(numbers);
   const there = place.written.filter(inWord);
@@ -95,21 +111,23 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     if (kind === "wordMissing") return { headline: o.stops.wordMissing(), detail: outcome.fix === "restoreWord" ? o.wordMissingRestore : separate ? o.wordMissingBody : o.wordMissingResume };
     if (kind === "earlierAnswer") return { headline: o.stops.earlierAnswer(), detail: o.earlierBody };
     if (kind === "wordUnreadable" && outcome.fix === "restoreWord") return { headline: o.stops.wordUnreadable(), detail: o.unreadableRestore };
+    // Of several lessons, a line of its own says what is done and how many requests are left.
+    const price = cost && (cost === "rewrite" || typeof outcome.place?.requests !== "number") ? o.cost[cost] : null;
     if (kind === "quota" && outcome.retryAt) {
       const format = createFormatters(localeFor(lang, navigator.languages));
       const back = new Date(outcome.retryAt);
-      return { headline: `${o.stops.quota(assistant)} ${o.quotaBack(`${format.dayShort(back)}, ${format.time(back)}`)}`, detail: cost && o.cost[cost] };
+      return { headline: `${o.stops.quota(assistant)} ${o.quotaBack(`${format.dayShort(back)}, ${format.time(back)}`)}`, detail: price };
     }
     if (kind === "partOnly" && outcome.halves) return halvesWords(t, lang, outcome.halves, count);
     const say: (assistant: string) => string = o.stops[kind];
-    // With several lessons the line below has how many requests they take.
-    return { headline: (kind === "needsReview" && message) || say(assistant), detail: cost && !(outcome.place && (outcome.place.requests ?? 0) > 1) ? o.cost[cost] : null };
+    const refused = lang === "it" ? null : refusalInEnglish(outcome.refused ?? null);
+    return { headline: refused ?? say(assistant), detail: price };
   }
   switch (kind) {
     case "completed":
       return { headline: o.completed(lessons, count), detail: left };
     case "warnings":
-      return { headline: o.warnings(points || 1), detail: left };
+      return { headline: o.warnings(points || 1, count), detail: left };
     case "unchanged":
       return { headline: o.unchanged(lessons, count), detail: null };
     case "incomplete": {
@@ -121,7 +139,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
       return { headline, detail: [detail, left].filter(Boolean).join(" ") || null };
     }
     case "undone":
-      return { headline: o.undone(lessons, count), detail: o.undoneBody };
+      return { headline: outcome.earlier ? o.setBack(lessons, count) : o.undone(lessons, count), detail: o.undoneBody };
     case "needsTranscript":
       return { headline: told ?? o.needsTranscript(lessons, count), detail: null };
     case "twoTexts":
@@ -138,7 +156,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "partial":
       return { headline: o.partial, detail: o.separateWord };
     case "conflict":
-      if (outcome.notOurs) return { headline: o.notOurs(lessons), detail: null };
+      if (outcome.stays) return { headline: (outcome.stays === "marks" ? o.marksLost : o.notOurs)(lessons), detail: null };
       return { headline: o.conflict(lessons, count), detail: separate ? o.separateWord : null };
   }
 }

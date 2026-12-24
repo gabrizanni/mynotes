@@ -89,12 +89,18 @@ def said(error: BaseException) -> str:
     return told(error)[1]
 
 
+def details(sentence: str) -> dict:
+    """The names and the lesson in a sentence, for an app that says it in another language."""
+    names, lesson = re.findall(r'«([^«»]+)»', sentence), re.search(r'\blezione (\d+)', sentence)
+    return {**({'names': names} if names else {}), **({'lesson': int(lesson[1])} if lesson else {})}
+
+
 def record(error: BaseException) -> dict:
     """The sentence and the code for the apps, the technical words for the log."""
     code, message = told(error)
     cause = error.__cause__ or error
     detail = f'{type(cause).__name__}: {cause}'
-    return {'code': code, 'message': message, **({'detail': detail} if message not in detail else {})}
+    return {'code': code, 'message': message, **details(message), **({'detail': detail} if message not in detail else {})}
 
 
 def show(error: BaseException) -> None:

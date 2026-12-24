@@ -9,6 +9,8 @@ import { shallowEqual, useActions, useAppState, type AppState } from "../../stat
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
+import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
+import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
 import { canReveal, isWindows, recordShortcut, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
@@ -139,6 +141,69 @@ export function TranscriptionSection() {
 // Recording
 // ---------------------------------------------------------------------------------------------
 
+/** The test recording from start to "I hear myself", in the same place: the last one can still be heard. */
+function MicrophoneTest() {
+  const { t, format } = useI18n();
+  const r = t.settings.recording;
+  const m = t.onboarding.microphone;
+  const actions = useActions();
+  const now = useNow(1000);
+  const { busy, run } = useRun();
+  const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null);
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  const [unheard, setUnheard] = useState(false);
+  const { phase, audio, startedAt } = micPhase({
+    permission: runtime?.microphonePermission,
+    requested: true,
+    current: runtime?.currentSession ?? null,
+    exporting: askedAt !== null && runtime?.exporting === true,
+    sessions: runtime?.sessions ?? [],
+    requestedAt: askedAt,
+    now: now.getTime(),
+  });
+  const playback = usePlayback(phase === "recorded" ? audio : null);
+  const live = phase === "recording" || phase === "saving" || (phase === "starting" && askedAt !== null);
+  const left = Math.max(0, MIC_TEST_SECONDS - (startedAt ? (now.getTime() - Date.parse(startedAt)) / 1000 : 0));
+
+  const test = async () => {
+    setUnheard(false);
+    const at = Date.now();
+    if (await run("test", () => actions.capture.testMicrophone(), r.testStarted)) setAskedAt(at);
+  };
+  const confirm = async () => {
+    setUnheard(!playback.played);
+    if (audio && playback.played) await run("confirm", () => actions.capture.confirmTest(audio), r.testConfirmed, m.confirmFailed);
+  };
+
+  return (
+    <>
+      {live && (
+        <p className={styles.muted} role="status">
+          {phase === "recording" ? r.testLive(format.clock(left)) : phase === "saving" ? m.saving : m.starting}
+        </p>
+      )}
+      {phase === "late" && <Banner tone="danger">{m.failed}</Banner>}
+      {phase === "recorded" && (
+        <>
+          <TestPlayer playback={playback} />
+          <p>{m.question}</p>
+          {unheard && <Banner tone="warning">{m.listenFirst}</Banner>}
+        </>
+      )}
+      <div className={styles.buttonRow}>
+        {phase === "recorded" && (
+          <Button variant="soft" loading={busy === "confirm"} onClick={() => void confirm()}>
+            {m.yes}
+          </Button>
+        )}
+        <Button variant="outline" icon={Mic} loading={busy === "test"} disabled={live} onClick={() => void test()}>
+          {r.testMic}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export function RecordingSection() {
   const { t } = useI18n();
   const r = t.settings.recording;
@@ -188,11 +253,7 @@ export function RecordingSection() {
       <Card title={r.microphone} headingLevel={3} actions={micDenied ? <StatusChip kind="recording" status="MIC_BLOCKED" /> : undefined}>
         <div className={styles.cardStack}>
           <p className={styles.muted}>{micDenied ? r.micDenied : mic === "AUTHORIZED" ? r.micAllowed : r.micUnknown}</p>
-          <div className={styles.buttonRow}>
-            <Button variant="outline" icon={Mic} loading={busy === "test"} onClick={() => void run("test", () => actions.capture.testMicrophone(), r.testStarted)}>
-              {r.testMic}
-            </Button>
-          </div>
+          <MicrophoneTest />
           <div className={styles.divider} />
           <div className={styles.actionRow}>
             <div>

@@ -18,6 +18,7 @@
     "allow-audio-source",
     "allow-open-external",
     "allow-open-system-settings",
+    "allow-ui-language",
     "log:allow-log"
   ]
 }

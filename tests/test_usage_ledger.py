@@ -208,7 +208,7 @@ def test_preflight_checks_exact_environment_used_for_the_process(provider,adapte
         return subprocess.CompletedProcess(command,1,'','fixture failure')
     monkeypatch.setattr('mynotes.providers._run_agy_worker' if provider == 'agy' else 'mynotes.providers.run_leashed',run)
     with pytest.raises(ProviderError):adapter().generate(request(tmp_path,provider))
-    assert calls==['environment']
+    assert calls==['environment']*(2 if provider=='codex' else 1)  # Codex also looks up the student's own model.
 
 
 def test_cumulative_lecture_usage_and_legacy_result_streams_share_one_conversation(tmp_path):

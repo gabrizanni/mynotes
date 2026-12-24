@@ -169,6 +169,11 @@ describe("recording status without audio", () => {
     expect(await statusAt("2026-11-26T09:30:00Z")).toBe("MISSED");
   });
 
+  it("is not missed when the lesson has its text, or is marked as not recorded", async () => {
+    expect(await statusAt("2026-11-26T12:00:00Z", { transcript_ids: ["t1"] })).toBe("NONE");
+    expect(await statusAt("2026-11-26T12:00:00Z", { not_recorded: true })).toBe("NONE");
+  });
+
   it("compares moments, whatever offset the engine wrote", async () => {
     const shifted = { startsAt: "2026-11-26T09:00:00+01:00", endsAt: "2026-11-26T10:30:00+01:00" };
     expect(await statusAt("2026-11-26T09:29:59Z", { date: shifted.startsAt }, shifted)).toBe("SCHEDULED");

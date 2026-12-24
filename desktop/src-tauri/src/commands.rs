@@ -227,6 +227,13 @@ pub fn open_external(url: String) -> Result<(), CommandError> {
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
 }
 
+/// The language of the window, for the tray menu and the notifications.
+#[tauri::command]
+pub fn ui_language(app: AppHandle, lang: String) {
+    crate::words::set_language(&lang);
+    crate::tray::relabel(&app);
+}
+
 /// Open the system's microphone or sound settings ([`external::settings_target`]).
 #[tauri::command]
 pub fn open_system_settings(pane: String) -> Result<(), CommandError> {

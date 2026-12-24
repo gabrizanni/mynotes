@@ -64,6 +64,13 @@ export function refusalCode(error: unknown): string | null {
   return isRecord(data) && typeof data.code === "string" ? data.code : null;
 }
 
+/** What a refusal is about: the first file, folder or course the engine names, and the lesson's number. */
+export function refusalAbout(error: unknown): { name: string | null; lesson: number | null } {
+  const data = isRecord(error) && isRecord(error.data) ? error.data : {};
+  const name: unknown = Array.isArray(data.names) ? data.names[0] : null;
+  return { name: typeof name === "string" ? name : null, lesson: typeof data.lesson === "number" ? data.lesson : null };
+}
+
 /** The engine's sentence for the student (docs/SERVE.md, "What the student reads"): it has one ready for each refusal it names. */
 export function sentenceOf(error: unknown): string | null {
   return error instanceof RpcError && refusalCode(error) !== null && error.message ? error.message : null;

@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { shallowEqual, useActions, useAppState } from "../../state";
 import { useWhy } from "../useWhy";
+import { LessonTexts } from "./LessonTexts";
 import { courseNameOf, type LessonDetail, type NotesBlock } from "./model";
 import styles from "./Lesson.module.css";
 
@@ -30,6 +31,7 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
   const [choice, setChoice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
   const variant = primary ? "primary" : "soft";
 
   let title: string;
@@ -83,6 +85,11 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
         {failed && <Banner tone="danger">{failed}</Banner>}
         {source && (
           <div className={styles.stateActions}>
+            {transcripts.length > 1 && lesson.registryId && (
+              <Button variant="ghost" onClick={() => setJoining(true)}>
+                {r.parts}
+              </Button>
+            )}
             {transcript && (
               <Button variant="ghost" onClick={() => onOpen(transcript.path)}>
                 {r.open}
@@ -109,6 +116,7 @@ export function ReviewSources({ lesson, block, primary, onOpen }: ReviewSourcesP
         </div>
       </div>
       {content}
+      {joining && lesson.registryId && <LessonTexts lesson={lesson} registryId={lesson.registryId} joining onClose={() => setJoining(false)} />}
     </Card>
   );
 }

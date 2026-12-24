@@ -73,6 +73,19 @@ def cause(error: BaseException) -> str:
     return next((code for kinds, code in KINDS if isinstance(error, kinds)), 'stopped')
 
 
+STATUSES = {'PAUSED_QUOTA': 'quota_exhausted', 'PAUSED_AUTH': 'sign_in_needed', 'PAUSED_NETWORK': 'offline', 'PAUSED_SLEEP': 'computer_slept',
+            'TIMED_OUT': 'agent_timeout', 'INTERRUPTED': 'interrupted', 'FAILED': 'stopped', 'STOPPED': 'stopped', 'NEEDS_REVIEW': 'stopped'}
+
+
+def cause_of_older(job: dict) -> str | None:
+    """The code of a job stopped by a version that saved only its status and the name of the error. None: it did not stop."""
+    code, kind = STATUSES.get(job.get('status')), (job.get('problem') or {})
+    kind = kind.get('kind') if isinstance(kind, dict) else None
+    if code != 'stopped':
+        return code
+    return next((known for kinds, known in KINDS for one in (kinds if isinstance(kinds, tuple) else (kinds,)) if one.__name__ == kind), code)
+
+
 def answer_saved(root: Path, style: dict) -> bool:
     """True when the notes this job asked for were already returned and paid for: finishing it asks the agent nothing."""
     from .batch_recovery import saved_answer
@@ -122,17 +135,17 @@ def _others(place, stopped, code, again, own):
     return ''.join(' ' + word for word in words)
 
 
-def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None) -> dict:
-    """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file."""
+def stop(workspace, batch_id: str, code: str, *, lectures: list[str] | None = None, said: str | None = None, record: dict | None = None) -> dict:
+    """What an app needs to say about a stopped job and to offer the right button. `said` names the lesson or the file, `record` the request it is of."""
     from .notes_chain import beside
-    place = beside(workspace, batch_id)
+    place = beside(workspace, batch_id, record)
     root = workspace.runs_dir / '_batches' / batch_id
     try:
         job = batch.load_batch_manifest(workspace, batch_id)
     except WorkflowError:  # It stopped before its request was saved, or that file was damaged: there is nothing to resume.
         job = {'lectures': lectures or [], 'style': None}
     known = job['style'] is not None
-    stopped = lectures or (place['mine'] if place else job['lectures'])
+    stopped = [lecture for lecture in lectures or place['mine'] if lecture not in place['away']] if place else lectures or job['lectures']
     saved = known and code not in UNUSABLE and answer_saved(root, job['style'])
     again = not saved and (code in UNUSABLE or (batch._spent(root, 'writing', job['style']) if known else not place))
     price = ('' if code == 'already_running' else

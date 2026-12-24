@@ -105,11 +105,19 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     }
   } else if (notes.undone && !blocked) {
     const { undone } = notes;
-    notesBody = t.lesson.outcome.undoneBody;
+    const o = t.lesson.outcome;
+    notesBody = notes.setBack ? `${o.setBackHere} ${o.undoneBody}` : o.undoneBody;
     action = (
-      <Button variant="primary" fullWidth onClick={() => onShowJob(undone)}>
-        {t.lesson.outcome.putBack}
-      </Button>
+      <>
+        <Button variant="primary" fullWidth onClick={() => onShowJob(undone)}>
+          {o.putBack}
+        </Button>
+        {notes.setBack && !notes.word.missing && (
+          <Button variant="soft" fullWidth onClick={onOpenWord}>
+            {r.openInWord}
+          </Button>
+        )}
+      </>
     );
   } else if (notes.inWord && notes.word.missing) {
     // They exist: writing them again would only be paid twice. The file has to come back.

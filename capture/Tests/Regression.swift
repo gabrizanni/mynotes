@@ -28,6 +28,14 @@ final class ToneRecorder: SegmentedRecorder {
     func loseDevice() { active = false; onError?(CaptureFailure.message("The recorder stopped unexpectedly")) }
 }
 
+/// What the app or the assistant writes for the recorder to read.
+@MainActor func ask(_ action: String, event: Lecture? = nil, in workspace: URL) throws {
+    let id = UUID().uuidString
+    try CaptureJSON.save(ControlRequest(schemaVersion: 1, id: id, action: action, createdAt: Date(), expiresAt: Date().addingTimeInterval(60),
+                                        payload: ControlPayload(event: event)),
+                         to: workspace.appendingPathComponent("state/capture/requests/\(id).json"))
+}
+
 /// Standalone regression checks for machines with Command Line Tools but no XCTest.
 @main
 struct Regression {
@@ -239,20 +247,25 @@ struct Regression {
         _ = try await SegmentAssembler.assemble([segments[0]], to: tone)
 
         // Headphones unplugged mid-lesson: the same attempt continues, and one file covers both halves.
-        let lostRoot = root.appendingPathComponent("lost-device-workspace")
+        // Started by hand it is the same, also while automatic recording is paused.
+        for byHand in [false, true] {
+        let lostRoot = root.appendingPathComponent("lost-device-workspace-\(byHand)")
         var lostConfig = config
+        lostConfig.paused = byHand
         lostConfig.outputDirectory = lostRoot.appendingPathComponent("recordings").path
         lostConfig.stageDirectory = lostRoot.appendingPathComponent("staging").path
         try CaptureJSON.save(lostConfig, to: lostRoot.appendingPathComponent("config/capture.json"))
         let begun = Date()
         var lostEvent = event
+        if byHand { lostEvent.id = "manual:QNT9-L01"; lostEvent.sourceID = "manual" }
         lostEvent.startsAt = begun; lostEvent.recordAt = begun
         lostEvent.endsAt = begun.addingTimeInterval(3600); lostEvent.stopAt = begun.addingTimeInterval(3720)
-        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: [lostEvent]), to: lostRoot.appendingPathComponent("state/capture/schedule.json"))
-        do {
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: byHand ? [] : [lostEvent]), to: lostRoot.appendingPathComponent("state/capture/schedule.json"))
+        ToneRecorder.made = []
         let lostEngine = try CaptureEngine(workspace: lostRoot, authorization: { true },
                                            makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
-        lostEngine.evaluate(now: begun)
+        if byHand { try ask("start", event: lostEvent, in: lostRoot) }
+        lostEngine.evaluate(now: Date())
         precondition(lostEngine.isRecording && ToneRecorder.made.count == 1)
         ToneRecorder.unavailable = true
         ToneRecorder.made[0].loseDevice()
@@ -261,16 +274,72 @@ struct Regression {
         precondition(!lostEngine.isRecording)
         lostEngine.evaluate(now: Date().addingTimeInterval(6))
         precondition(!lostEngine.isRecording && ToneRecorder.made.count == 2, "No input device yet: the attempt must be retried, not abandoned")
+        let waiting = try CaptureJSON.load(RuntimeStatus.self, from: lostRoot.appendingPathComponent("state/capture/runtime.json"))
+        precondition(waiting.title == "Recording failed", "The app must know that nothing is being recorded")
+        precondition(waiting.waitingSession?.id == lostEngine.sessions[0].id && !waiting.recording, "The app must know what waits for the microphone, to offer Stop")
         lostEngine.evaluate(now: Date().addingTimeInterval(8))
         precondition(ToneRecorder.made.count == 2, "Retries must not run in a tight loop")
         ToneRecorder.unavailable = false
         lostEngine.evaluate(now: Date().addingTimeInterval(40))
         precondition(lostEngine.isRecording && lostEngine.sessions.count == 1, "The rest of the lesson must join the same attempt")
         precondition(lostEngine.sessions[0].segments.count == 2 && lostEngine.sessions[0].partial)
+        let resumed = try CaptureJSON.load(RuntimeStatus.self, from: lostRoot.appendingPathComponent("state/capture/runtime.json"))
+        precondition(resumed.recording && resumed.waitingSession == nil)
         lostEngine.evaluate(now: lostEvent.stopAt)
         for _ in 0..<100 where lostEngine.sessions[0].outputPath == nil { try await Task.sleep(nanoseconds: 100_000_000) }
         precondition(lostEngine.sessions[0].status == "PARTIAL" && abs((lostEngine.sessions[0].durationSeconds ?? 0) - 2) < 0.2, "One file must hold the audio before and after the gap")
         lostEngine.shutdown()
+        }
+
+        // The student stops: nothing starts again by itself, whatever happens to the file or to the recorder.
+        for scenario in ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"] {
+        let between = scenario.hasPrefix("between"), byHand = scenario.hasSuffix("by hand")
+        let stopRoot = root.appendingPathComponent("stopped \(scenario)")
+        let output = stopRoot.appendingPathComponent("recordings")
+        var stopConfig = config
+        stopConfig.outputDirectory = output.path
+        stopConfig.stageDirectory = stopRoot.appendingPathComponent("staging").path
+        try CaptureJSON.save(stopConfig, to: stopRoot.appendingPathComponent("config/capture.json"))
+        let begun = Date()
+        var lesson = event
+        if byHand { lesson.id = "manual:QNT9-L01"; lesson.sourceID = "manual" }
+        lesson.startsAt = begun; lesson.recordAt = begun
+        lesson.endsAt = begun.addingTimeInterval(3600); lesson.stopAt = begun.addingTimeInterval(3720)
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: 1, events: byHand ? [] : [lesson]), to: stopRoot.appendingPathComponent("state/capture/schedule.json"))
+        ToneRecorder.made = []
+        func recorder() throws -> CaptureEngine {
+            try CaptureEngine(workspace: stopRoot, authorization: { true }, makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
+        }
+        var engine: CaptureEngine? = try recorder()
+        if byHand { try ask("start", event: lesson, in: stopRoot) }
+        engine!.evaluate(now: Date())
+        precondition(engine!.isRecording)
+        if between {
+            ToneRecorder.made[0].loseDevice()
+            await Task.yield()
+            precondition(!engine!.isRecording)
+        }
+        if scenario == "the export fails" { try Data().write(to: output) }  // A file where the folder should be.
+        try ask("stop", in: stopRoot)
+        engine!.evaluate(now: Date())
+        let file = stopRoot.appendingPathComponent("state/capture/sessions/\(engine!.sessions[0].id).json")
+        let beforeSaving = try Data(contentsOf: file)
+        for _ in 0..<100 where engine!.sessions[0].status == "EXPORTING" { try await Task.sleep(nanoseconds: 50_000_000) }
+        precondition(engine!.sessions[0].status == (scenario == "the export fails" ? "FAILED" : "PARTIAL"), "A stop saves what was recorded: \(scenario)")
+        engine!.evaluate(now: Date().addingTimeInterval(60))
+        precondition(ToneRecorder.made.count == 1, "A stop must be a stop: \(scenario)")
+        if !between {
+            engine!.shutdown(); engine = nil
+            try FileManager.default.removeItem(at: output)
+            if scenario == "the recorder restarts" { try beforeSaving.write(to: file) }  // Killed before the file was saved.
+            engine = try recorder()
+            engine!.evaluate(now: Date().addingTimeInterval(20))
+            precondition(ToneRecorder.made.count == 1, "A new recorder must remember the stop: \(scenario)")
+            if scenario == "the export fails" { engine!.evaluate(now: lesson.stopAt.addingTimeInterval(20)) }
+            for _ in 0..<100 where engine!.sessions[0].status != "PARTIAL" { try await Task.sleep(nanoseconds: 50_000_000) }
+            precondition(engine!.sessions[0].status == "PARTIAL", "The stopped audio must still be saved: \(scenario)")
+        }
+        engine!.shutdown()
         }
 
         // A segment recorded just before a crash or on a full disk may be missing from the session file.

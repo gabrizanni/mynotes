@@ -93,3 +93,6 @@ export async function playableUrl(path: string): Promise<string> {
 export const openExternal = (url: string) => command("open_external", z.null(), { url });
 export const openSystemSettings = (pane: "microphone" | "privacy" | "sound") =>
   command("open_system_settings", z.null(), { pane });
+
+/** The language of the window, for the words that Rust shows: tray menu and notifications. */
+export const setNativeLanguage = (lang: "en" | "it") => command("ui_language", z.null(), { lang });

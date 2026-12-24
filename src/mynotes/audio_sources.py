@@ -48,8 +48,8 @@ def shown_title(title, recording_ids, imports):
 def project(ws, items):
     """Read-only: never hash, hydrate, rename or persist during UI polling."""
     from .capture import CaptureStore
-    from .lesson_registry import project_audio, same_recording_day
-    value = policy(ws)
+    from .lesson_registry import project_audio, removed_events, same_recording_day
+    value, removed = policy(ws), removed_events(ws)
     events = CaptureStore(ws).source_events()
     by_lesson = defaultdict(list)
     by_event = {e['id']: e for e in events}
@@ -76,6 +76,7 @@ def project(ws, items):
         item.setdefault('original_name', Path(item['path']).name)
         item.setdefault('origin', 'MyNotes' if item.get('capture_status') else 'File esterno')
         matches = by_lesson.get(item.get('lecture_id'), [])
+        matches = [event for event in matches if event['id'] not in removed] or matches  # Made again after it was removed.
         event_id = item.get('event_id')
         explicit = item.get('association_source') in {'explicit', 'calendar', 'capture'}
         if not event_id and len(matches) == 1:
@@ -98,6 +99,8 @@ def project(ws, items):
         confirmed = value.get('preferred_members', {}).get(key)
         if confirmed is not None and {item['id'] for item in group} - set(confirmed):
             chosen = None
+        if len(candidates) == 1 < len(group):  # The student left the others out: this one is the choice.
+            chosen = candidates[0]['id']
         available_ids = {i['id'] for i in candidates}
         needs_choice = bool(candidates and (chosen is None or chosen not in available_ids))
         for item in group:
@@ -163,11 +166,11 @@ def choose(ws, identifier, action):
         # It counts again: a choice made without it is over, and nothing of the lesson is left out in silence.
         for key in {item['lesson_key'], item.get('legacy_lesson_key')}:
             if value['preferred'].get(key) != identifier: value['preferred'].pop(key, None)
-    else: raise ValueError('Operazione audio non supportata')
+    else: raise ValueError('Questa azione non si può fare adesso: aggiorna la pagina e riprova. Non ho cambiato nulla.')
     if action == 'prepare-trash':
         path = Path(item['path'])
         if not path.is_file() or path.is_symlink() or not allowed(ws, path):
-            raise ValueError('L’audio non è disponibile nella raccolta gestita')
+            raise ValueError('Questo audio non è tra quelli copiati in MyNotes: importalo, poi riprova.')
     save_policy(ws, value)
     return {'status': 'OK', 'recording_id': identifier, 'path': item['path'], 'was_excluded': was_excluded}
 
@@ -274,10 +277,10 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
     from .recording_library import folder, discover, sync, temporary_copy, tidy
     from .utils import file_sha256
     store = CaptureStore(ws)
-    if event_id and not any(e['id'] == event_id for e in store.source_events()): raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
+    if event_id and not any(e['id'] == event_id for e in store.source_events()): raise ValueError('Questa lezione non c’è più: aggiorna la pagina e scegline un’altra.')
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     if course and (course not in codes or lesson is not None and (type(lesson) is not int or not 1 <= lesson <= 999)):
-        raise ValueError('Associazione corso/lezione non valida')
+        raise ValueError('Scegli il corso e un numero di lezione da 1 a 999.')
     inputs = [inspect_audio(ws, p, ready) for p in paths]
     destination = folder(ws); destination.mkdir(parents=True, exist_ok=True)
     tidy(ws)
@@ -365,14 +368,14 @@ def associate(ws, identifier, *, event_id=None, course=None, lesson=None):
     events = CaptureStore(ws).source_events()
     if event_id:
         event = next((e for e in events if e['id'] == event_id), None)
-        if not event: raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
+        if not event: raise ValueError('Questa lezione non c’è più: aggiorna la pagina e scegline un’altra.')
         course, lesson = event.get('courseCode'), event.get('lessonNumber')
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     if course is not None and course not in codes: raise ValueError('Scegli un corso configurato')
-    if lesson is not None and (not course or type(lesson) is not int or not 1 <= lesson <= 999): raise ValueError('Numero della lezione non valido')
+    if lesson is not None and (not course or type(lesson) is not int or not 1 <= lesson <= 999): raise ValueError('Il numero della lezione deve essere da 1 a 999.')
     lecture_id = f'{course}-L{lesson:02d}' if course and lesson is not None else None
     if not item.get('storage_recording_id') and item.get('lecture_id') != lecture_id:
-        raise ValueError('Questa registrazione storica conserva la destinazione originale. Importa una nuova sorgente per un’altra lezione.')
+        raise ValueError('Questa registrazione è di una versione precedente di MyNotes e resta nella sua lezione. Per usarla in un’altra, importa di nuovo il file.')
     from .lesson_registry import _idle as idle_lessons, lecture_key, snapshot
     idle_lessons(ws, [row for row in snapshot(ws)['lessons'].values() if identifier in row['recording_ids']
                       or event_id and event_id in row['event_ids'] or lecture_id and lecture_key(row) == lecture_id])

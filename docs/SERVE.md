@@ -142,6 +142,9 @@ settings. The CLI has the same check: `mynotes config show --json`, then
 to do. Show it as it is. When an app has something to offer, it reads
 `error.data.code`, never the words; the technical detail is for the log only.
 Every `-32001` has a code.
+An app in another language says it in its own words, by code: `error.data` also has `names`, the
+files, folders or courses that `message` names in its order, and `lesson`, the number of the lesson,
+when there are any. `tests/test_engine_codes.py` fails when a code has no English words in the app.
 A command prints the same record as one line of JSON on stderr,
 `{"code", "message", "detail"?}`, when its output is not a terminal.
 
@@ -162,6 +165,9 @@ A command prints the same record as one line of JSON on stderr,
 | `LESSON_NEEDS_REVIEW` | The lesson changed after its last notes | `library.editLesson` with `review-sources` |
 | `LESSON_RENUMBERED` | The lesson has another number now | The same, on the lesson with the new number |
 | `LESSON_REMOVED` | The lesson was removed from the list | `library.editLesson` with `restore` |
+| `OUTSIDE_COLLECTION`, `OTHER_AUDIO` | `library.relink`: the file is not in the folder of the recordings, which `message` names; it is not the audio this recording had | Choose another file, or `library.importAudio` for a copy |
+| `AUDIO_IN_USE` | `library.relink`: the file is the recording of another lesson, which `message` names | `library.editLesson` with `move-audio` on that one |
+| `RECORDING_IN_QUEUE` | `library.relink`: the recording waits for its transcription, or is being transcribed | `queue.job` with `remove`, then again |
 | `DISK_FULL`, `NO_PERMISSION`, `FILE_GONE` | No space left; a file or folder that cannot be read or written; a file of the student that was moved | `message` says which: try again |
 | `SAVING_ELSEWHERE` | Another window is saving | Try again |
 | `FILE_DAMAGED` | A file of MyNotes cannot be read | Try again |
@@ -366,6 +372,11 @@ context, not a source: writing lesson 2 again leaves lesson 3 as it is.
 - **A lesson without a text** does not stop the others. It is in
   `lessons_needing_preparation`, with the fields below, and in `warnings` with the
   code `not_ready`. When no lesson can be written `status` is `NEEDS_TRANSCRIPT`.
+  So is, when the request goes on, a lesson that the student removed meanwhile, or
+  whose text is of another lesson now: nothing is paid for it.
+- **Going on with other choices.** `notes.run {course, resume, provider, instructions, ...}`
+  uses them for all the lessons still to write. If the lesson that stopped has its
+  answer already, `EARLIER_ANSWER` asks first.
 - **Courses that ask for approval.** `status` is `AWAITING_APPROVAL` once, at the end,
   and `publication.candidate` has all the lessons of the request. If it stops
   halfway, `publication` is the candidate with those written so far.
@@ -414,6 +425,8 @@ for a lesson (a new computer, a Word that was there already), `reason` in
 goes in the lesson's own Word. This row is there with `regenerate` too. The
 result then has the warning `personal_edits_kept`. To have the new version in the
 course Word, the student deletes the old lesson from it and asks again, for free.
+The same holds when the hidden marks of a lesson are repeated or missing, for example
+after copying the lesson twice (`publication.conflicts` then has the code `marks`).
 
 An agent can end as if it had finished after the first topic. MyNotes sees it from
 the structure of the notes, never from the length: neither questions nor recap,
@@ -575,7 +588,7 @@ of the calendar is never in it.
 
 | `suggestedAction` | `code` |
 | --- | --- |
-| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT` |
+| `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT`, `APP_ONLY` |
 | `use_ical` | `GOOGLE_MULTIPLE_CALENDARS`, `GOOGLE_LINK_UNSUPPORTED`, `WEBPAGE_NOT_CALENDAR`, `ACCESS_DENIED`, `INVALID_CALENDAR` |
 | `use_private_ical` | `GOOGLE_FEED_UNAVAILABLE` |
 | `retry` | `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` (`retryable: true`) |
@@ -793,7 +806,11 @@ was corrected after the texts were joined: join them again to use the correction
 Two more codes are about the files of the lesson, and the notes are written without them:
 `file_missing` (a folder or file that the course remembers is not there, for example on
 a disk that is away) and `file_unreadable` (damaged, empty, locked by a password, or an
-old `.ppt` without LibreOffice). `same_lecture` (with `same_as`, the other lesson) means that
+old `.ppt` without LibreOffice). These two and `part_left_out` have `names`, the files or
+recordings they are about, and `file_unreadable` has `why`: `damaged`, `closed` (the computer
+does not let MyNotes open it), `old_format` or `other_format` (Keynote, OpenDocument, a link to
+Google Slides…). With them the app says it in its own language;
+`reason` is in Italian. `same_lecture` (with `same_as`, the other lesson) means that
 two lessons have the same lecture, transcribed twice: the notes can still be asked.
 Show every warning of the plan that has a `reason`, also with a code that is new.
 
@@ -856,7 +873,12 @@ that lease every 5 s with a new session UUID (the 15 s lease the native apps
 renew with `transcription-queue heartbeat`). A queue runner is started only
 when the queue has queued, running or cancelling jobs (or a recorded memory
 hold to re-check) and no runner holds `runner.lock`, so an idle open window
-starts no process. `session.close`
+starts no process. `queue.status` says why nothing starts in `wait_reason`
+(Italian) and `wait_code`: `PAUSED`, `WINDOW_CLOSED`, `BUSY`, `AUDIO_NOT_HERE`,
+or, for the whole queue, `MEMORY`, `DISK_FULL` and `ENGINE_MISSING`: with these
+three the recordings stay queued, and the queue goes on by itself when the
+obstacle is gone. A transcription cut by a shutdown or a killed process goes back
+in the queue once; the second time it is `INTERRUPTED`. `session.close`
 marks the window closed, which stops new queue jobs; send it when the window
 closes to the tray, unless the user chose background transcription
 (`release: false` only stops renewing). If the server dies, the lease lapses
@@ -1066,7 +1088,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `notes.history` | fast | `course`?: string | `{exitCode, data}` of `mynotes history` | — | -32602, -32001 |
 | `notes.plan` | slow | `course`: string<br>`lessons`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`selection`?: json<br>`budgets`?: json<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>`contiguousTranscripts`?: boolean | `{exitCode, data}` of `mynotes notes --plan-only` | — | -32602, -32001 |
 | `notes.publish` | job | `lecture`: string<br>`candidate`?: string | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes publish` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
-| `notes.restore` | slow | `backupId`: string | `{exitCode, data}` of `mynotes restore` | — | -32602, -32001 |
+| `notes.restore` | slow | `backupId`: string<br>`copy`?: boolean | `{exitCode, data}` of `mynotes restore` | — | -32602, -32001 |
 | `notes.run` | job | `course`: string<br>`lessons`?: string<br>`resume`?: string<br>`regenerate`?: boolean<br>`provider`?: string (codex \| agy \| claude)<br>`quality`?: string<br>`instructions`?: string<br>`imageLimit`?: integer<br>`selection`?: json<br>`budgets`?: json<br>`speakerFocus`?: string (lecture \| professor)<br>`contextLessons`?: string<br>`contiguousTranscripts`?: boolean | `{jobId, job}`; then `job.finished.result` = `{exitCode, data}` of `mynotes notes` | `job.started`, `job.progress`, `job.output`, `job.finished` | -32602; the command's error in `job.finished.error` (-32001) |
 | `notes.undo` | slow | `course`: string | `{exitCode, data}` of `mynotes undo` | — | -32602, -32001 |
 | `preferences.get` | fast | — | `{exitCode, data}` of `mynotes preferences --show` | — | -32602, -32001 |

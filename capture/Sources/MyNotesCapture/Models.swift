@@ -144,6 +144,8 @@ struct Session: Codable {
     var durationSeconds: Double?
     var requestID: String?
     var isTest: Bool
+    /// By the student: only the student starts it again.
+    var stopped: Bool?
 
     func finalReason(_ stopReason: String) -> String {
         // A scheduled end must not erase the gap/recovery explanation.
@@ -184,6 +186,8 @@ struct RuntimeStatus: Codable {
     var capabilities: [String]? = ["standalone-recordings-v1", "calendar-recordings-v1"]
     var scheduleIssues: [String]? = nil
     var blockedEvents: [String: String]? = nil
+    /// The attempt that has lost its microphone and is tried again by itself; the student can stop it.
+    var waitingSession: Session? = nil
 }
 
 enum CaptureFailure: LocalizedError {

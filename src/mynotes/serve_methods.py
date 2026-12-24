@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from .cli_invoke import Invocation
-from .refusals import UNEXPECTED, record, shown
+from .refusals import UNEXPECTED, details, record, shown
 
 PROTOCOL = 1
 
@@ -289,7 +289,7 @@ METHODS: tuple[Method, ...] = (
            summary="Saved notes job progress."),
     Method("notes.history", "fast", ("history",), (P("course"),), summary="Restorable cumulative-Word backups."),
     Method("notes.undo", "slow", ("undo",), (P("course", required=True),), summary="Undo the last course update."),
-    Method("notes.restore", "slow", ("restore",), (P("backupId", required=True),), summary="Restore one backup."),
+    Method("notes.restore", "slow", ("restore",), (P("backupId", required=True), P("copy", "--copy", "bool")), summary="Restore one backup; with `copy`, only a separate file to read."),
     Method("notes.publish", "job", ("publish",), (P("lecture", required=True), P("candidate", "--candidate")),
            summary="Publish a validated Word candidate into the course handout (renders with LibreOffice)."),
     Method("lesson.process", "job", ("lesson", "process"), (P("lectureId", required=True), P("audio", "--audio"),
@@ -484,11 +484,11 @@ def cli_result(invocation: Invocation) -> dict:
         return detail
     if invocation.exit_code == 0:
         return {"exitCode": 0, "data": None, "text": invocation.stdout}
-    failure = next((line for line in reversed(invocation.stdout.splitlines()) if line.startswith("mynotes: ")), None)
+    failure = next((line[len("mynotes: "):] for line in reversed(invocation.stdout.splitlines()) if line.startswith("mynotes: ")), None)
     # Without its own last words the command crashed or was refused by the parser: what it printed is for the log.
-    raise RpcError(COMMAND_FAILED, failure[len("mynotes: "):] if failure else UNEXPECTED,
+    raise RpcError(COMMAND_FAILED, failure or UNEXPECTED,
                    {"exitCode": invocation.exit_code, "stdout": invocation.stdout, "stderr": invocation.stderr,
-                    "code": shown(invocation.stderr).get("code") or ("REFUSED" if failure else "UNEXPECTED")})
+                    "code": shown(invocation.stderr).get("code") or ("REFUSED" if failure else "UNEXPECTED"), **details(failure or "")})
 
 
 _NOT_JSON = object()

@@ -184,10 +184,16 @@ Export/archive failures can be retried without running speech recognition again.
 Sleep/termination closes the current segment and preserves the attempt. A wake
 within the window resumes the latest interrupted attempt with the same times; the result
 is marked partial because of its gap. A recorder that stops mid-lesson (headphones
-unplugged, device changed) or does not start is retried, on macOS and Linux, until the
-lesson ends and continues in the same attempt; a microphone permission that was refused is retried when it is
-granted. Startup reconciles stale in-progress state.
-Closed, unambiguous interrupted attempts are recovered after their window ends.
+unplugged, device changed) or does not start is retried until the lesson ends and continues
+in the same attempt; a microphone permission that was refused is retried when it is granted.
+A recording started by hand does the same until its own end (three hours from the app), also while
+automatic recording is paused. After a sleep or a restart of the recorder only a lesson of the
+calendar goes on by itself: what was recorded by hand is saved when its time ends. What the
+student stops does not start again by itself: not when its export fails, not when the recorder
+restarts before the file is saved, not when it was waiting for a microphone. While it waits,
+`runtime.waitingSession` of `capture.dashboard` is the attempt that would go on, and `capture stop`
+ends it; it is null while recording, and older recorders do not send it.
+Startup reconciles stale in-progress state. Closed, unambiguous interrupted attempts are recovered after their window ends.
 Multiple attempts require explicit selection rather than picking the largest.
 Missing/corrupt segments fail the export of a recording reported as complete. In an
 attempt already marked partial they are left in staging and the readable audio is saved.
@@ -337,3 +343,9 @@ uv run python scripts/build_capture.py --native-only
 macOS may ask for the microphone again after an update. `MYNOTES_CAPTURE_APP` selects a development
 bundle and `MYNOTES_CAPTURE_HOME` isolates its files, but not the macOS login service: there is one
 per user, and launchd starts it without that variable.
+
+The Windows recorder has a check that needs no microphone and also runs on a Mac with the .NET SDK:
+
+```sh
+dotnet run --project windows/capture/tests/MyNotes.Capture.Tests.csproj
+```

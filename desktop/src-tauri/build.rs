@@ -13,6 +13,7 @@ fn main() {
         "audio_source",
         "open_external",
         "open_system_settings",
+        "ui_language",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).expect("failed to run tauri-build");
 }

@@ -61,7 +61,8 @@ export function AddCourseDialog({ onClose }: { onClose: () => void }) {
       const { data } = await rpc.call("course.add", {
         name: name.trim(),
         notesLanguage,
-        settings: { languages: { lesson: lectureLanguage, notes: notesLanguage } },
+        // Without a choice the engine writes the final recap in Italian (configuration.py).
+        settings: { languages: { lesson: lectureLanguage, notes: notesLanguage }, ...(lang === "it" ? {} : { style: { recap_language: "same_as_notes" } }) },
         ...(materials ? { materials } : {}),
       });
       const code = data.code ?? data.course?.code;

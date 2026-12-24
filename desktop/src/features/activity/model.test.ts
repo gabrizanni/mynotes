@@ -53,6 +53,17 @@ describe("Activity view-model", () => {
     expect(model.readyToTranscribe.map((row) => row.recordingId)).toEqual([]);
   });
 
+  it("says what holds the queue while a recording waits", () => {
+    const held = (status: string) =>
+      deriveActivity({
+        queue: { parallel: 1, paused: false, ui_open: true, wait_code: "DISK_FULL", jobs: [{ id: "a", recording_id: "r1", title: "STAT-L01", status }] },
+        library: null,
+        jobs: [],
+        courses: [],
+      }).hold;
+    expect([held("QUEUED"), held("COMPLETED")]).toEqual(["DISK_FULL", null]);
+  });
+
   it("asks to finish saving only what is not saved yet, and hides a TXT copy it cannot write", () => {
     // The engine offers `finish` for every completed transcript: saved, it only writes the copy again.
     const saved = modelOf({ archive_status: "COMPLETED" });

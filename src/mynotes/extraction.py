@@ -15,7 +15,7 @@ from docx import Document
 
 from .office import OfficeError, convert_to_pdf, find_soffice
 from .refusals import said
-from .utils import file_sha256
+from .utils import known_sha256
 
 
 class ExtractionError(RuntimeError):
@@ -351,7 +351,7 @@ def fingerprint(path: Path) -> str:
     A file in the cloud without a connection, or without permission, is no reason to stop a lesson.
     """
     try:
-        return file_sha256(path)
+        return known_sha256(path)
     except OSError as error:
         if error.errno in {errno.ENOENT, errno.ENOSPC, errno.EDQUOT, errno.EMFILE, errno.ENFILE}:
             raise

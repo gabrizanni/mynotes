@@ -175,7 +175,7 @@ def test_a_cancelled_job_is_cancelled_in_both_windows(setup, tmp_path):
         second.call("job.cancel", {"jobId": job_id, "force": True})
         ends = [client.notification("job.finished", where=lambda p: p["jobId"] == job_id) for client in (first, second)]
         assert [end["state"] for end in ends] == ["CANCELLED", "CANCELLED"]
-        assert {end["error"]["message"] for end in ends} == {"Operazione interrotta."}
+        assert {end["error"]["message"] for end in ends} == {"Il lavoro è stato interrotto: quello che era già salvato è intatto."}
     finally:
         first.close()
         second.close()

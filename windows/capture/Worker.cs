@@ -19,7 +19,10 @@ internal sealed class Worker : IDisposable
     private readonly FileStream instance;
     private readonly Dictionary<string, CaptureSession> sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (CaptureSession Session, Task<double> Task, Action<bool>? Done)> exports = new(StringComparer.Ordinal);
-    private readonly HashSet<string> attempted = new(StringComparer.Ordinal);
+    // A microphone lost or busy for a moment must not cost the rest of the lesson.
+    private readonly Dictionary<string, DateTimeOffset> retryAt = new(StringComparer.Ordinal);
+    // Started by hand, so in no calendar, and waiting for its microphone.
+    private Lesson? waiting;
     private readonly HashSet<string> automaticRecoveryAttempted = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> blocked = new(StringComparer.Ordinal);
     private CaptureConfig config;
@@ -75,42 +78,24 @@ internal sealed class Worker : IDisposable
             suspended = false;
     }
 
+    /// <summary>
+    /// NAudio stops the device in an unguarded `finally` on its own thread. When Windows refuses, because
+    /// the device is gone, that exception would end the recorder: here it is one more lost microphone.
+    /// </summary>
+    internal bool MicrophoneFailed(Exception error)
+    {
+        if (recorder is not { } microphone || !ResourceError(error))
+            return false;
+        microphone.Fail(error);
+        return true;
+    }
+
     internal async Task RunAsync(CancellationToken cancellation)
     {
         try
         {
-            while (!cancellation.IsCancellationRequested)
-            {
-                var now = DateTimeOffset.UtcNow;
-                if (Interlocked.Exchange(ref interrupted, 0) != 0)
-                    await StopAsync(now, "Windows sleep interrupted recording", interrupt: true);
-                if (!suspended)
-                {
-                    var valid = Reload();
-                    await FinishExports();
-                    if (current is not null)
-                    {
-                        if (recorder?.Completed.IsCompleted == true)
-                            await StopAsync(now, "Microphone recording interrupted", interrupt: true);
-                        else if (now >= current.Event.StopAt)
-                            await StopAsync(now, "Scheduled end");
-                    }
-                    if (valid && !config.Enabled && current is null && exports.Count == 0)
-                        break;
-                    if (valid && config.Enabled)
-                    {
-                        await HandleRequests(now);
-                        ReconcileElapsed(now);
-                        if (current is null && !config.Paused)
-                            StartScheduled(now);
-                        RecoverAutomatically(now);
-                        SyncCalendar(now);
-                    }
-                    if (now >= nextStatus)
-                        PersistRuntime(now);
-                }
+            while (!cancellation.IsCancellationRequested && await TickAsync(DateTimeOffset.UtcNow))
                 await Task.Delay(500, cancellation);
-            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -127,6 +112,51 @@ internal sealed class Worker : IDisposable
             title = "Capture stopped";
             PersistRuntime(DateTimeOffset.UtcNow, stopped: true);
         }
+    }
+
+    /// <summary>One 500 ms iteration; false once Capture is disabled and idle.</summary>
+    internal async Task<bool> TickAsync(DateTimeOffset now)
+    {
+        if (Interlocked.Exchange(ref interrupted, 0) != 0)
+        {
+            await StopAsync(now, "Windows sleep interrupted recording", interrupt: true);
+            // The computer may wake up at home: only a lesson of the calendar goes on by itself.
+            waiting = null;
+        }
+        if (suspended)
+            return true;
+        var valid = Reload();
+        await FinishExports();
+        if (current is not null)
+        {
+            if (recorder?.Completed.IsCompleted == true)
+            {
+                // Another microphone is usually ready in seconds; one that keeps failing is retried more slowly.
+                var lost = current.Event;
+                var repeated = retryAt.TryGetValue(lost.Id, out var last) && now - last < TimeSpan.FromMinutes(1);
+                retryAt[lost.Id] = now.AddSeconds(repeated ? 30 : 5);
+                if (lost.SourceID == "manual")
+                    waiting = lost;
+                await StopAsync(now, "Microphone recording interrupted", interrupt: true);
+                Announce("Recording failed", "The microphone stopped; trying again until the lesson ends");
+            }
+            else if (now >= current.Event.StopAt)
+                await StopAsync(now, "Scheduled end");
+        }
+        if (valid && !config.Enabled && current is null && exports.Count == 0)
+            return false;
+        if (valid && config.Enabled)
+        {
+            await HandleRequests(now);
+            ReconcileElapsed(now);
+            if (current is null)
+                StartScheduled(now);
+            RecoverAutomatically(now);
+            SyncCalendar(now);
+        }
+        if (now >= nextStatus)
+            PersistRuntime(now);
+        return true;
     }
 
     private static void ValidateState(CaptureConfig next, Schedule nextSchedule)
@@ -180,9 +210,12 @@ internal sealed class Worker : IDisposable
 
     private void StartScheduled(DateTimeOffset now)
     {
-        var item = schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
-            .OrderBy(item => item.RecordAt)
-            .FirstOrDefault(item => !attempted.Contains(item.Id) && !HasOutput(item) && !Exporting(item.Id));
+        // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
+        IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
+            : config.Paused ? [] : schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
+                .OrderBy(item => item.RecordAt);
+        var item = candidates.FirstOrDefault(item => !Stopped(item) && retryAt.GetValueOrDefault(item.Id) <= now
+                && !HasOutput(item) && !Exporting(item.Id));
         if (item is null)
             return;
         try
@@ -194,10 +227,16 @@ internal sealed class Worker : IDisposable
             // A live installer holds the lease only temporarily. Retry after
             // it releases the lock, if this worker has not been stopped.
             if (error is not CaptureBusyException)
-                attempted.Add(item.Id);
-            Announce("Recording could not start", error.Message);
+                retryAt[item.Id] = now.AddSeconds(30);
+            Announce("Recording failed", error.Message);
         }
     }
+
+    private bool Stopped(Lesson item) => sessions.Values.Where(s => s.Event.Id == item.Id).MaxBy(s => s.ActualStart)?.Stopped == true;
+
+    /// <summary>The attempt that has lost its microphone and would be tried again.</summary>
+    private CaptureSession? Waiting(DateTimeOffset now) => sessions.Values.Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest
+        && !s.Stopped && s.Event.IsCurrent(now) && retryAt.ContainsKey(s.Event.Id)).MaxBy(s => s.ActualStop);
 
     private void Begin(Lesson item, DateTimeOffset now, string? requestID = null, bool isTest = false)
     {
@@ -210,29 +249,35 @@ internal sealed class Worker : IDisposable
         EnsureUpdateLease();
         try
         {
-            var interruptedSessions = sessions.Values.Where(s => s.Event.Id == item.Id && s.Status == "INTERRUPTED" && !s.IsTest).ToArray();
-            if (interruptedSessions.Length == 1 && interruptedSessions[0].Event.CanResume(item) && !isTest)
+            var earlier = isTest ? [] : sessions.Values.Where(s => s.Event.Id == item.Id
+                && s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest).ToArray();
+            var resumable = earlier.Where(s => s.Event.CanResume(item)).OrderBy(s => s.ActualStart).ToArray();
+            if (resumable.LastOrDefault(s => StageSegments(s).Length != 0) is { } previous)
             {
-                current = interruptedSessions[0] with
+                current = previous with
                 {
                     ActualStop = null, Status = "RECORDING", Partial = true,
-                    Reason = "Resumed after interruption; audio contains a gap", RequestID = requestID
+                    Reason = "Resumed after interruption; audio contains a gap", RequestID = requestID,
+                    OutputPath = null, ExportSHA256 = null, ExportTemporaryPath = null, Stopped = false
                 };
             }
             else
             {
-                var id = Guid.NewGuid().ToString();
+                // A failed attempt without audio keeps its identity: retries must not pile up.
+                var id = resumable.LastOrDefault()?.Id ?? Guid.NewGuid().ToString();
+                var kept = earlier.Any(s => StageSegments(s).Length != 0);
                 var late = !isTest && now > item.StartsAt.AddSeconds(5);
-                var reason = interruptedSessions.Length != 0
-                    ? "New attempt after a calendar change or ambiguity; earlier audio retained"
+                var reason = kept ? "New attempt after a calendar change; earlier audio retained"
                     : late ? "Started late; beginning of the lesson was not recorded" : "";
                 var directory = Path.Combine(config.StageDirectory, isTest ? Path.Combine("tests", id) : id);
                 current = new CaptureSession(1, id, item, directory, now, null, "RECORDING",
-                    late || interruptedSessions.Length != 0, reason, [], null, config.OutputDirectory, null, requestID, isTest);
+                    late || kept, reason, [], null, config.OutputDirectory, null, requestID, isTest);
             }
             Save(current);
             recorder = new MicrophoneRecording(current.Directory);
             recorder.Start();
+            if (!isTest)
+                waiting = null;
             Announce(isTest ? "Microphone test" : "Recording", item.Title);
             PersistRuntime(now);
         }
@@ -260,32 +305,38 @@ internal sealed class Worker : IDisposable
 
     private async Task StopAsync(DateTimeOffset now, string reason, bool interrupt = false, string? requestID = null)
     {
-        if (current is not { } session || recorder is not { } microphone)
+        // Only the student's stop has a request: it also ends an attempt that is waiting for its microphone.
+        if ((current ?? (requestID is null ? null : Waiting(now))) is not { } session)
         {
             if (requestID is not null)
                 Respond(requestID, "REJECTED", "No active recording");
             return;
         }
-        try
+        if (recorder is { } microphone)
         {
-            var error = await microphone.StopAsync();
-            if (error is not null)
+            try
+            {
+                var error = await microphone.StopAsync();
+                if (error is not null)
+                {
+                    interrupt = true;
+                    reason = error.Message;
+                }
+            }
+            catch (Exception error) when (ResourceError(error))
             {
                 interrupt = true;
                 reason = error.Message;
             }
+            finally
+            {
+                microphone.Dispose();
+                recorder = null;
+                current = null;
+            }
         }
-        catch (Exception error) when (ResourceError(error))
-        {
-            interrupt = true;
-            reason = error.Message;
-        }
-        finally
-        {
-            microphone.Dispose();
-            recorder = null;
-            current = null;
-        }
+        if (requestID is not null && !session.IsTest)
+            waiting = null;
 
         var segments = StageSegments(session);
         if (segments.Length != 0)
@@ -296,7 +347,7 @@ internal sealed class Worker : IDisposable
         session = session with
         {
             ActualStop = now, Partial = session.Partial || interrupt || early,
-            Reason = reason, Segments = segments, RequestID = requestID ?? session.RequestID
+            Reason = reason, Segments = segments, RequestID = requestID ?? session.RequestID, Stopped = requestID is not null
         };
         if (interrupt || segments.Length == 0)
         {
@@ -531,7 +582,8 @@ internal sealed class Worker : IDisposable
 
     private void RecoverAutomatically(DateTimeOffset now)
     {
-        foreach (var group in RecoveryCandidates().Where(s => s.Event.StopAt <= now && current?.Event.Id != s.Event.Id)
+        // What the student stopped does not wait for the end of the lesson, if the recorder restarted before saving it.
+        foreach (var group in RecoveryCandidates().Where(s => (s.Event.StopAt <= now || s.Stopped && s.Status == "INTERRUPTED") && current?.Event.Id != s.Event.Id)
                      .GroupBy(s => s.Event.OutputStem, StringComparer.OrdinalIgnoreCase).ToArray())
         {
             var candidates = group.ToArray();
@@ -676,7 +728,7 @@ internal sealed class Worker : IDisposable
             SchemaVersion = 1, Pid = stopped ? 0 : Environment.ProcessId, UpdatedAt = now,
             Recording = current is not null, Exporting = exports.Count != 0,
             MicrophonePermission = permission, Title = title, Detail = detail,
-            CurrentSession = current, Sessions = sessions.Values.OrderByDescending(s => s.ActualStart).ToArray(),
+            CurrentSession = current, WaitingSession = stopped || current is not null ? null : Waiting(now), Sessions = sessions.Values.OrderByDescending(s => s.ActualStart).ToArray(),
             Capabilities = new[] { "standalone-recordings-v1", "calendar-recordings-v1" },
             ScheduleIssues = schedule.Events.Where(item => blocked.ContainsKey(item.Id))
                 .Select(item => $"{item.Title}: {blocked[item.Id]}").ToArray(), BlockedEvents = blocked

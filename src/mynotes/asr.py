@@ -138,7 +138,7 @@ def parse_asr_payload(payload: Any) -> list[dict[str, Any]]:
         if words and not text:
             text = " ".join(word["word"] for word in words)
         text = re.sub(r"\s+([,.;:!?])", r"\1", re.sub(r"\s+", " ", text)).strip()
-        if not text:
+        if not text or re.fullmatch(r"(?:\[ ?BLANK_AUDIO ?\] ?)+", text):  # What Whisper writes where nobody speaks.
             continue
         confidence = _number(item.get("confidence", item.get("score")), float("nan"))
         confidence_source = "engine"
@@ -231,15 +231,19 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
     threads = [threading.Thread(target=drain, args=(name, getattr(process, name)), daemon=True) for name in paths]
     for thread in threads:
         thread.start()
-    started = time.monotonic()
+    if is_engine:  # A slow computer takes longer than the lesson lasts: that is not an engine that hangs.
+        timeout = max(timeout, 3 * (getattr(update, "state", {}).get("audio_duration_seconds") or 0))
+    waited = 0  # Not by the clock: on Windows it goes on while the computer sleeps.
     try:
         while True:
+            step = min(5, timeout - waited)
             try:
-                process.wait(timeout=min(5, max(0.01, timeout - (time.monotonic() - started))))
+                process.wait(timeout=step)
                 break
             except subprocess.TimeoutExpired:
+                waited += step
                 update("processing", logs={name: str(path) for name, path in paths.items()})
-                if time.monotonic() - started >= timeout:
+                if waited >= timeout:
                     raise ASRError(f"TIMEOUT: {Path(command[0]).name} exceeded {timeout} seconds")
     except BaseException:
         # Only terminate the dedicated group created by this invocation.
@@ -251,10 +255,10 @@ def _run(command: list[str], *, timeout: int = 7200) -> subprocess.CompletedProc
             try:
                 os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=2)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
+            except (ProcessLookupError, PermissionError, subprocess.TimeoutExpired):  # macOS refuses for one that has just ended.
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
                 process.wait()
         raise
@@ -332,6 +336,17 @@ def _ready_model(model_dir, tokenizer_dir, model):
             except (OSError, ValueError):
                 continue
     return ready[0] if len(ready) == 1 else None
+
+
+def engine_ready(workspace, settings) -> bool:
+    """False when no recording could be transcribed now: the engine or its model is missing, or only half of it is there."""
+    engine = default_engines(workspace, settings).get(settings.get('primary_engine'))
+    if isinstance(engine, WhisperCppEngine):
+        return (engine.model_dir / f"ggml-{settings['primary_model']}.bin").is_file()
+    if isinstance(engine, ArgmaxEngine):
+        return (shutil.which(engine.executable) is not None and engine.model_dir.is_dir()
+                and _ready_model(engine.model_dir, engine.tokenizer_dir, settings['primary_model']) is not None)
+    return engine is not None
 
 
 @contextmanager
@@ -530,8 +545,8 @@ def _not_converted(error: Exception) -> ASRError:
 
 def normalize_audio(source: Path, destination: Path, *, afconvert: str = "/usr/bin/afconvert") -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if source.suffix.casefold() == ".wav" and os.name != "nt":
-        shutil.copy2(source, destination)
+    if source.suffix.casefold() == ".wav" and os.name != "nt" and audio_duration(source):
+        shutil.copy2(source, destination)  # Not one in 32-bit float, or whose recorder stopped before it wrote its length.
         return destination
     if os.name == "nt" or is_linux():
         try:
@@ -815,7 +830,10 @@ class WhisperCppEngine:
                         })
                         segments.pop()
         version = "sha256:" + file_sha256(Path(self.executable))
-        return EngineResult(self.name, model, version, parse_asr_payload(segments),
+        spoken = parse_asr_payload(segments)
+        if not spoken:
+            raise ASRError("Whisper.cpp produced no readable transcript segments")
+        return EngineResult(self.name, model, version, spoken,
                             timestamp_mode=self.timestamp_mode, language=detected)
 
 
@@ -946,8 +964,7 @@ def _transcribe_audio_locked(
         try:
             cached = json.loads(manifest_path.read_text(encoding="utf-8"))
             issues = validate_transcript(cached, cached.get("audio_duration_seconds"))
-            normalized = Path(cached.get("normalized_audio_path", ""))
-            if not normalized.is_file() or file_sha256(normalized) != cached.get("normalized_audio_sha256") or cached.get("segments_sha256") != segments_digest(cached.get("segments")):
+            if not wav_intact(cached) or cached.get("segments_sha256") != segments_digest(cached.get("segments")):
                 issues.append({"reason": "Cache integrity mismatch"})
             compatible = cached.get("cache_key") == cache_key
             if not compatible and not issues and cached.get('status') == 'COMPLETED' and cached.get('repair_policy_version') == 2:
@@ -1286,25 +1303,50 @@ def asr_workspace_lock(workspace: Workspace):
         yield
 
 
-def _drop_unused_audio(directory: Path, audio: Path) -> None:
-    """Attempts of this lesson that were stopped before any text keep a copy of the recording and its WAV, hundreds of MB
-    that no recovery can use. The caller holds the lock of the lesson, so none of them is running. A copy goes only when
-    the recording it was made from is still there, identical."""
-    digest = None
+def wav_intact(manifest) -> bool:
+    """The WAV of a finished transcription is made again from the recording, so it is not kept: only one that is there, and
+    is another, says that something is wrong."""
+    path = Path(manifest.get("normalized_audio_path") or "")
+    return not path.is_file() or file_sha256(path) == manifest.get("normalized_audio_sha256")
+
+
+def spare_audio(directory: Path, audio: Path, *, finished: bool) -> list[Path]:
+    """The copies of the recording in the attempts of this lesson, 115 MB of WAV for an hour, that can be made again from
+    `audio`: only while that is there, on this computer and identical to them.
+
+    `finished`: the text is complete and verified, no attempt has anything left to recover. Otherwise only the attempts that
+    were stopped before any text are looked at."""
+    from .recording_library import local_audio
+    spare, digest = [], None
+    if not local_audio(audio) or audio.resolve().is_relative_to(directory.resolve()):
+        return []  # A lesson may point to one of the copies: then it is the only recording left.
     for attempt in sorted((directory / "attempts").glob("*")):
-        if (not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or (attempt / "primary-result.json").exists()
-                or (attempt / "transcript.json").exists()):
+        if not re.fullmatch(r"[a-f0-9]{32}", attempt.name) or not finished and (
+                (attempt / "primary-result.json").exists() or (attempt / "transcript.json").exists()):
             continue
         try:
-            for copy in attempt.glob("original.*"):
-                if copy.stat().st_size == audio.stat().st_size:
-                    digest = digest or file_sha256(audio)
-                    if file_sha256(copy) == digest:
-                        copy.unlink()
-            if not any(attempt.glob("original.*")):
-                (attempt / "input.wav").unlink(missing_ok=True)
+            copies = list(attempt.glob("original*"))
+            if not copies:
+                continue  # Nothing says which recording a WAV that is alone was made from.
+            digest = digest or file_sha256(audio)
+            # A copy of another recording may be the only one left: then its WAV stays too.
+            if all(copy.stat().st_size == audio.stat().st_size and file_sha256(copy) == digest for copy in copies):
+                spare += [path for path in attempt.rglob("*.wav") if path not in copies] + copies  # The proof goes last.
         except OSError:
             continue
+    return spare
+
+
+def drop_files(paths) -> int:
+    freed = 0
+    for path in paths:
+        try:
+            size = path.stat().st_size
+            path.unlink()
+            freed += size
+        except OSError:
+            continue  # Only untidy: never a reason to stop.
+    return freed
 
 
 def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, progress=False, _lecture_locked=False, recording_id=None, force=False, recover_from=None, queue_context=None):
@@ -1322,7 +1364,7 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
         from .transcription_queue import present
         with (nullcontext() if _lecture_locked else _generation_lock(workspace, lecture_id)), asr_workspace_lock(workspace), present(workspace):
             directory = workspace.runs_dir / lecture_id / "asr"
-            _drop_unused_audio(directory, Path(audio))
+            drop_files(spare_audio(directory, Path(audio), finished=False))
             attempt_id = uuid.uuid4().hex
             attempt_dir = directory / "attempts" / attempt_id
             attempt_dir.mkdir(parents=True, mode=0o700)
@@ -1353,16 +1395,19 @@ def transcribe_audio(workspace, lecture_id, course, audio, *, engines=None, prog
                 update("finalizing", engine_running=False)
                 result.update(finish_audio(workspace, audio, directory / 'transcript.json'))
                 update.finish("COMPLETED", archive_status=result.get('archive_status'))
-                return result
             except BaseException as error:
                 status = "NEEDS_REVIEW" if isinstance(error, ASRReviewError) else "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "FAILED"
                 update.finish(status, error=str(error), **({"issues": error.issues, "review_path": str(error.path)} if isinstance(error, ASRReviewError) else {}))
-                _drop_unused_audio(directory, Path(audio))
+                drop_files(spare_audio(directory, Path(audio), finished=False))
                 raise
             finally:
                 if previous_handler is not None:
                     signal.signal(signal.SIGTERM, previous_handler)
                 _execution.reset(token)
+            # Out of the `try`: whoever stops it here has a finished transcription all the same.
+            if result.get('completion_policy') != 'text_saved':  # That one stopped at a check: its audio stays with the report.
+                drop_files(spare_audio(directory, Path(result.get('current_audio_path') or audio), finished=True))
+            return result
     except WorkflowError as error:
         raise ASRBusyError(f"BUSY: {error}", transcription_status_read(workspace, lecture_id)) from error
 

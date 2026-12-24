@@ -16,9 +16,9 @@
  *   workspace cannot produce.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -65,7 +65,7 @@ const REPAIR_METHODS: readonly MethodName[] = ["config.restore", "workspace.crea
  */
 const JOB_METHODS: readonly MethodName[] = ["capture.connect", "capture.sync", "capture.enable", "capture.disable", "notes.publish", "lesson.process", "course.restoreWord"];
 /** Need a real lesson or file, so "lessons and recordings" below calls them in a sequence. */
-const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.finish"];
+const LESSON_METHODS: readonly MethodName[] = ["library.importAudio", "library.importTranscript", "library.editLesson", "library.associate", "library.download", "library.relink", "library.excludeAudio", "library.restoreAudio", "library.finish"];
 /** Not called here, with the reason: an agent, the recorder, the network, a download, or OS state. */
 const NOT_CALLED: Partial<Record<MethodName, string>> = {
   "notes.run": "starts an agent",
@@ -681,6 +681,101 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(await app.actions.library.downloadAudio(unsorted)).toMatchObject({ ok: true });
       expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)?.audio_available).toBe(true);
       expect(await app.actions.library.downloadAudio("0".repeat(32))).toMatchObject({ ok: false });
+    }, 60_000);
+
+    it("library.relink: a moved recording is missing until the app says where it is", async () => {
+      const recordingOf = () => app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted);
+      await app.actions.library.refresh();
+      const before = recordingOf()?.path ?? "";
+      const away = incoming("moved.wav");
+      renameSync(before, away);
+      expect(await rowWith(unsorted)).toMatchObject({ audio_missing: true });
+      expect(recordingOf()).toBeUndefined();
+      const outside = await app.actions.library.relinkAudio(unsorted, away);
+      expect(outside.ok ? null : refusalCode(outside.cause)).toBe("OUTSIDE_COLLECTION");
+      // A copy, not a move: the engine recognizes a renamed file by itself.
+      const back = join(dirname(before), "found again.wav");
+      copyFileSync(away, back);
+      expect(await app.actions.library.relinkAudio(unsorted, back)).toMatchObject({ ok: true });
+      expect(await rowWith(unsorted)).toMatchObject({ audio_missing: false });
+      expect(recordingOf()).toMatchObject({ audio_available: true });
+      expect(basename(recordingOf()?.path ?? "")).toBe("found again.wav");
+    }, 60_000);
+
+    it("library.editLesson: a lesson marked as cancelled says so, and can be taken back", async () => {
+      const id = (await rowWith(unsorted))?.id ?? "";
+      expect(await app.actions.library.markLesson(id, "cancelled", true)).toMatchObject({ ok: true });
+      expect(await rowWith(unsorted)).toMatchObject({ cancelled: true, hidden: false });
+      expect(app.store.getState().library.library?.recordings.find((recording) => recording.id === unsorted)).toMatchObject({ can_transcribe: false });
+      expect(await app.actions.library.markLesson(id, "cancelled", false)).toMatchObject({ ok: true });
+      expect((await rowWith(unsorted))?.cancelled).toBe(false);
+      // It has its audio: it was recorded, whatever the student says.
+      const recorded = await app.actions.library.markLesson(id, "notRecorded", true);
+      expect(recorded.ok ? null : refusalCode(recorded.cause)).toBe("REFUSED");
+    }, 60_000);
+
+    it("library.editLesson: the texts of a lesson are chosen, joined in order and moved", async () => {
+      const write = (name: string, words: string) => {
+        writeFileSync(incoming(name), `${words} `.repeat(40));
+        return incoming(name);
+      };
+      const lesson = (number: number) => app.store.getState().library.library?.lessons?.find((row) => row.course === courseCode && row.number === number && !row.hidden);
+      const named = (id: string | undefined) => app.store.getState().library.library?.transcripts?.find((row) => row.id === id);
+      const add = async (path: string, number: number, replace = false) => expect(await app.actions.library.importTranscript({ path, course: courseCode, lesson: number, ...(replace ? { replace: true } : {}) })).toMatchObject({ ok: true, value: { kind: "added" } });
+      await add(write("second half.txt", "la varianza del campione si riduce"), 33);
+      await add(write("first half.txt", "la media della popolazione è fissa"), 33, true);
+      await add(write("other lesson.txt", "gli intervalli di confidenza"), 34);
+      const [row, other] = [lesson(33), lesson(34)];
+      if (!row || !other) throw new Error("the lessons are not in the library");
+      const id = (name: string) => row.transcript_ids.find((candidate) => named(candidate)?.title === name) ?? "";
+      const [first, second] = [id("first half"), id("second half")];
+      expect(row.preferred_transcript).toBe(first);
+
+      expect(await app.actions.library.preferTranscript(row.id, second)).toMatchObject({ ok: true });
+      expect(lesson(33)?.preferred_transcript).toBe(second);
+
+      expect(await app.actions.library.joinTranscripts(row.id, [first, second])).toEqual({ ok: true, value: ["first half", "second half"] });
+      const joined = lesson(33)?.preferred_transcript ?? "";
+      expect([first, second]).not.toContain(joined);
+      expect(named(joined)?.parts_titles).toEqual(["first half", "second half"]);
+      expect(lesson(33)?.revision_required).toBe(false);
+      const words = readFileSync(named(joined)?.path ?? "", "utf8");
+      expect(words.indexOf("media")).toBeGreaterThan(-1);
+      expect(words.indexOf("media")).toBeLessThan(words.indexOf("varianza"));
+
+      expect(await app.actions.library.moveTranscript(row.id, second, other.id)).toMatchObject({ ok: true });
+      expect(lesson(34)?.transcript_ids).toContain(second);
+      expect(lesson(33)?.transcript_ids).not.toContain(second);
+      // Two texts and no choice: the notes wait for the student.
+      expect(lesson(34)?.revision_required).toBe(true);
+    }, 60_000);
+
+    it("library.excludeAudio, restoreAudio and move-audio: the recordings of a lesson change hands", async () => {
+      const recordingOf = (id: string) => app.store.getState().library.library?.recordings.find((recording) => recording.id === id);
+      const { data } = await rpc.call("library.importAudio", { items: [{ path: writeRecording(incoming("part two.wav"), 6), course: courseCode, lesson: 31 }] });
+      const second = data.imported?.[0]?.recording_id ?? "";
+      const row = await rowWith(unsorted);
+      if (!row) throw new Error("the lesson is not in the library");
+      expect(row.recording_ids).toEqual(expect.arrayContaining([unsorted, second]));
+      // Two recordings and no choice: neither is the one in use, and both can be transcribed.
+      expect([recordingOf(unsorted)?.source_selected, recordingOf(second)?.source_selected]).toEqual([false, false]);
+      expect(recordingOf(second)?.source_excluded).toBe(false);
+
+      expect(await app.actions.library.leaveOut(second, true)).toMatchObject({ ok: true });
+      expect(recordingOf(second)?.source_excluded).toBe(true);
+      // The only one left is the choice.
+      expect([recordingOf(second)?.source_excluded, recordingOf(unsorted)?.source_selected]).toEqual([true, true]);
+      expect(await app.actions.library.leaveOut(second, false)).toMatchObject({ ok: true });
+      expect([recordingOf(second)?.source_excluded, recordingOf(unsorted)?.source_selected]).toEqual([false, false]);
+
+      const seen = await app.actions.library.previewMove(second, null);
+      if (!seen.ok) throw new Error(seen.error);
+      expect(seen.value).toMatchObject({ target: null, transcripts: [] });
+      expect((await rowWith(second))?.id).toBe(row.id);
+      expect(await app.actions.library.moveAudio(seen.value)).toMatchObject({ ok: true });
+      expect(await rowWith(second)).toMatchObject({ course: null, number: null, title: "part two" });
+      const stale = await app.actions.library.moveAudio({ ...seen.value, target: row.id });
+      expect(stale.ok ? null : refusalCode(stale.cause)).toBe("REFUSED");
     }, 60_000);
 
     it("library.inspectAudio: one bad file fails the call, and the app finds which and why", async () => {

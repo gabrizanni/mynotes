@@ -31,6 +31,7 @@ class SourcePackError(RuntimeError):
 
 
 SUPPORTED_MATERIALS = {".pdf", ".ppt", ".pptx", ".xlsx", ".docx", ".txt", ".md", ".ipynb"}
+OTHER_MATERIALS = {".key", ".pages", ".odp", ".odt", ".doc", ".rtf", ".gslides", ".gdoc"}  # The last two are only links to Google.
 NOTEBOOK_FORMATS = {".docx", ".txt", ".md"}
 EVIDENCE_ID_RE = re.compile(r"[TSHWK]\d{3,}")
 TERM_RE = re.compile(r"\b(?:[A-Z]{2,12}|[A-Z][A-Za-z0-9&./+-]{2,}|[A-Za-z]+-[A-Za-z-]+)\b")
@@ -136,6 +137,16 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
     syllabus = Path(syllabus_value) if syllabus_value and Path(syllabus_value).is_file() else None
     unique = list(dict.fromkeys([*materials, *([syllabus] if syllabus else [])]))
     return unique, personal_notes
+
+
+def unread_materials(course: dict[str, Any], lesson_number: int) -> list[Path]:
+    """The files of this lesson in a format that MyNotes does not open, with no copy beside them in one that it does."""
+    folder = course["folders"]["materials"]
+    if str(lesson_number) in course.get("lesson_sources", {}) or not folder or not Path(folder).is_dir():
+        return []
+    files = [path for path in sorted(Path(folder).rglob("*")) if not path.name.startswith((".", "~$")) and _matches_lesson(path, lesson_number)]
+    read = {(path.parent, path.stem.casefold()) for path in files if path.suffix.casefold() in SUPPORTED_MATERIALS}
+    return [path for path in files if path.suffix.casefold() in OTHER_MATERIALS and (path.parent, path.stem.casefold()) not in read]
 
 
 def _glossary(course: dict[str, Any], chunks: list[dict[str, Any]], limit: int = 150) -> list[str]:
@@ -395,7 +406,7 @@ def _build_source_pack_locked(
                     if not row['hidden'] and lecture_key(row) == lecture_id), None)
         chosen_text = selected_transcript(workspace, row) if row else None
         if row and row.get('preferred_transcript') and chosen_text is None:
-            raise SourcePackError('Il TXT scelto per gli appunti non è disponibile')
+            raise SourcePackError('La trascrizione scelta per questi appunti non c’è più: apri la lezione e scegline un’altra.')
         if chosen_text and audio is None:
             matches = [chosen_text]
         from .audio_sources import policy
@@ -405,7 +416,7 @@ def _build_source_pack_locked(
         if len(preferred) == 1 and not chosen_text:
             matches = [t for t in matches if t.get('recording_id') == preferred[0]['id']]
         if len(matches) > 1:
-            raise SourcePackError('Più trascrizioni per questa lezione: seleziona il TXT da usare')
+            raise SourcePackError('Questa lezione ha più di una trascrizione: aprila e scegli quale usare.')
         if matches:
             transcript_path = Path(matches[0]['path'])
             recording = audio_records(workspace).get(matches[0].get('recording_id'))

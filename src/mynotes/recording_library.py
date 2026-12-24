@@ -5,6 +5,7 @@ Technical metadata and ASR attempts never belong in the user's audio folders.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 from . import file_lock
@@ -55,6 +56,24 @@ def temporary_copy(directory, kind='mynotes'):
     return tempfile.NamedTemporaryFile(dir=directory, prefix=f'.{kind}-{mark}-' if mark else f'.{kind}-', delete=False)
 
 
+@contextmanager
+def at_leisure(ws):
+    """True when this moment is good for something that can wait: the library is not working, and nobody starts meanwhile."""
+    if _in_operation.get():
+        yield False
+        return
+    directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (directory(ws) / 'operation.lock').open('a+') as lease:
+        try:
+            file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        token = _in_operation.set(_mark(ws))
+        try: yield True
+        finally: _in_operation.reset(token)
+
+
 def tidy(ws):
     """Remove the copies left behind by an import or a move that was stopped, often hundreds of MB. Returns the bytes freed.
 
@@ -62,15 +81,8 @@ def tidy(ws):
     another workspace, another computer or an earlier version have no lock to look at, so they must be a day old.
     """
     if not _in_operation.get():
-        directory(ws).mkdir(parents=True, exist_ok=True, mode=0o700)
-        with (directory(ws) / 'operation.lock').open('a+') as lease:
-            try:
-                file_lock.flock(lease, file_lock.LOCK_EX | file_lock.LOCK_NB)
-            except BlockingIOError:
-                return 0  # An import is working: next time.
-            token = _in_operation.set(_mark(ws))
-            try: return tidy(ws)
-            finally: _in_operation.reset(token)
+        with at_leisure(ws) as free:
+            return tidy(ws) if free else 0  # An import is working: next time.
     freed = 0
     for place in (folder(ws), folder(ws) / 'processate'):
         try:
@@ -84,6 +96,47 @@ def tidy(ws):
                     freed += state.st_size
         except OSError:
             continue  # Only untidy: never a reason to stop.
+    return freed
+
+
+def drop_copies(ws):
+    """Lessons transcribed by a version that kept the copies of their audio for ever. Returns the bytes freed.
+
+    The same rule as for a transcription that ends now (see `asr.spare_audio`). It may read gigabytes: call it in the
+    background. The lock of a lesson is taken only to remove, and one that is working is left for the next time.
+    """
+    from .asr import drop_files, segments_digest, spare_audio, validate_transcript
+    from .lesson_registry import load
+    from .workflow import WorkflowError, _generation_lock
+    waiting = [place for place in (*ws.runs_dir.glob('_recordings/*/asr'), *ws.runs_dir.glob('*/asr'))
+               if next(place.glob('attempts/*/original*'), None)]
+    if not waiting:
+        return 0
+    try:
+        found = discover(ws)
+    except ValueError:
+        return 0  # The collection is on a disk that is away: next time.
+    freed = 0
+    for place in waiting:
+        try:
+            state, manifest = place / 'status.json', place / 'transcript.json'
+            before = state.read_bytes() if state.is_file() else b'{}', manifest.read_bytes()
+            saved = json.loads(before[1])
+            if (json.loads(before[0]).get('status', 'COMPLETED') != 'COMPLETED' or saved.get('status') != 'COMPLETED'
+                    or saved.get('completion_policy') == 'text_saved' or validate_transcript(saved, saved.get('audio_duration_seconds'))
+                    or saved.get('segments_sha256') != segments_digest(saved.get('segments'))):
+                continue
+            digest, identifier = saved['audio_sha256'], place.parent.name
+            paths = [Path(item['path']) for item in found if item['id'] == identifier or item.get('audio_sha256') == digest]
+            audio = next((path for path in [*paths, resolve_path(ws, saved['audio_path'])] if local_audio(path) and file_sha256(path) == digest), None)
+            spare = spare_audio(place, audio, finished=True) if audio else []
+            if spare:
+                with _generation_lock(ws, str(place.parent.relative_to(ws.runs_dir))):
+                    leaving = {path for row in load(ws)['lessons'].values() for path in row.get('pending_trash') or []}  # Listed to go to the bin.
+                    if leaving.isdisjoint(map(str, spare)) and before == (state.read_bytes() if state.is_file() else b'{}', manifest.read_bytes()) and local_audio(audio):
+                        freed += drop_files(spare)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, WorkflowError):
+            continue
     return freed
 
 
@@ -331,7 +384,7 @@ def sync(ws):
             if item.get('verified_audio') != signature and file_sha256(Path(item['path'])) == item['audio_sha256']:
                 item['verified_audio'] = signature
         save(ws, item)
-    from .transcription_queue import database
+    from .transcription_queue import database, source_gone
     live = {item['id'] for item in found}
     with database(ws) as conn:
         for row in conn.execute('SELECT id FROM recordings').fetchall():
@@ -339,7 +392,7 @@ def sync(ws):
                 conn.execute('DELETE FROM recordings WHERE id=?', (row['id'],))
         for row in conn.execute("SELECT id,recording_id FROM jobs WHERE status='QUEUED'").fetchall():
             if row['recording_id'] not in live:
-                conn.execute("UPDATE jobs SET status='CANCELLED',error='Audio rimosso dalla raccolta' WHERE id=?", (row['id'],))
+                source_gone(conn, row['id'], found)
     scan(ws, persist=True)
     return {'status': 'OK'}
 
@@ -394,7 +447,7 @@ def finish(ws, item, manifest_path):
         return {}
     saved = json.loads(Path(manifest_path).read_text())
     if saved.get('status') != 'COMPLETED' or validate_transcript(saved, saved.get('audio_duration_seconds')) or saved.get('segments_sha256') != segments_digest(saved.get('segments')):
-        raise ValueError('Trascrizione non valida: originale conservato')
+        raise ValueError('Questa trascrizione è rovinata e non si può usare: trascrivi di nuovo l’audio. Il file di prima è rimasto al suo posto.')
     private = not options(ws).get('folder')
     if private:
         # Explicit ASR completion verifies once, so later UI reads need only stat.
@@ -424,14 +477,14 @@ def finish(ws, item, manifest_path):
         pending = current.get('pending_destination')
         actual = Path(pending) if not source.exists() and pending else source
         if not actual.is_file() or file_sha256(actual) != digest:
-            raise ValueError('L’originale non corrisponde alla trascrizione')
+            raise ValueError('Questa trascrizione è di un altro audio: trascrivi di nuovo la registrazione. Non ho cambiato nulla.')
         private_text = Path(manifest_path).with_suffix('.txt')
         if not private_text.is_file():
             write_transcript_text(private_text, saved)
         codes = {c['code'] for c in ws.configuration_store().load()['courses']}
         course = current.get('course_code') if current.get('course_code') in codes else 'Dubbi'
         if not re.fullmatch(r'[A-Z0-9]+|Dubbi', course):
-            raise ValueError('Corso non valido')
+            raise ValueError('Questo corso non c’è più: aggiorna la pagina e scegline un altro.')
         from .transcript_library import unique
         previous = current.get('export_text')
         name = current.get('transcript_name') or (Path(current['path']).stem + '.txt')
@@ -528,7 +581,7 @@ def set_folder(ws, path):
             destination = backup / 'originals' / item['id'] / original.name
             destination.parent.mkdir(parents=True, mode=0o700)
             shutil.copy2(original, destination)
-            if file_sha256(destination) != digest: raise ValueError('Backup audio non verificato')
+            if file_sha256(destination) != digest: raise ValueError('La copia dell’audio non è riuscita: controlla lo spazio sul disco e riprova. L’originale è al suo posto.')
             sidecar = Path(str(original) + '.capture.json')
             if sidecar.is_file(): shutil.copy2(sidecar, destination.parent / sidecar.name)
             inventory.append({'id': item['id'], 'path': str(original), 'sha256': digest, 'backup': str(destination)})
@@ -618,16 +671,22 @@ def _archive_transcribed(ws):
             continue  # The private text stays as it was, and the library says what is wrong with it.
 
 
+def older_texts(ws):
+    """The transcriptions beside a lesson, not beside a recording: made by asking for the lesson by its number."""
+    return ws.runs_dir.glob('[!_]*-L*/asr/transcript.json')
+
+
 def keep_texts(ws):
     """Texts heard by a version that left them only beside the recording get their TXT, once.
 
     Without it they were lost with the audio. The recording is not read: its transcription says which audio it is of.
     """
-    done, runs = directory(ws) / 'kept-texts.json', ws.runs_dir / '_recordings'
+    done = directory(ws) / 'kept-texts.json'
     settled = datetime.now().timestamp() - 60  # A transcription that ends now writes its own.
     try:
         kept = set(json.loads(done.read_text())) if done.exists() else set()
-        waiting = [path for path in runs.glob('*/asr/transcript.json') if path.parts[-3] not in kept and path.stat().st_mtime < settled] if runs.is_dir() else []
+        waiting = [path for path in (*ws.runs_dir.glob('_recordings/*/asr/transcript.json'), *older_texts(ws))
+                   if path.parts[-3] not in kept and path.stat().st_mtime < settled]
     except (OSError, ValueError):
         return
     if waiting:
@@ -640,18 +699,30 @@ def _keep_texts(ws, waiting, done, kept):
     from .audio_sources import _copy_stem, policy
     from .lesson_registry import load as lessons
     from .transcript_library import index, unique
+    from .transcription_queue import asr_directory
     known, copies, imports = records(ws), index(ws), policy(ws)['imports']
-    have = {row.get('recording_id') for row in copies.values()}
+    have = {row.get(key) for row in copies.values() for key in ('recording_id', 'lecture_id')} - {None}
     codes = {course['code'] for course in ws.configuration_store().load()['courses']}
-    owners = {key: row for row in lessons(ws)['lessons'].values() for key in row['recording_ids']}
+    rows = lessons(ws)['lessons'].values()
+    owners = {key: row for row in rows for key in row['recording_ids']}
+    named = {alias[7:]: row for row in sorted(rows, key=lambda row: not row['hidden']) for alias in row['aliases'] if alias.startswith('lesson:')}
+    heard = None  # The recordings of today: an older version may have saved nothing about these.
     for path in waiting:
-        identifier = path.parts[-3]
+        identifier, recording = path.parts[-3], path.parts[-3]
         item, lesson = known.get(identifier, {}), owners.get(identifier, {})
+        if path.parts[-4] != '_recordings':
+            code, number = identifier.rsplit('-L', 1)
+            if code not in codes or not number.isdigit():
+                continue
+            heard = discover(ws) if heard is None else heard
+            item = next((row for row in heard if asr_directory(ws, row) == path.parent), {})
+            recording = item.get('id')
+            lesson = owners.get(recording) or named.get(identifier) or {'course': code, 'number': int(number), 'title': f'{code} L{number}'}
         try:
             saved = json.loads(path.read_text())
             valid = (saved.get('status') == 'COMPLETED' and not validate_transcript(saved, saved.get('audio_duration_seconds'))
                      and saved.get('segments_sha256') == segments_digest(saved.get('segments')))
-            if not valid or item.get('export_text') or identifier in have or lesson.get('hidden') or not (item or lesson):
+            if not valid or item.get('export_text') or (recording or identifier) in have or lesson.get('hidden') or not (item or lesson):
                 kept.add(identifier)
                 continue
             course = lesson.get('course') or item.get('course_code')
@@ -664,11 +735,12 @@ def _keep_texts(ws, waiting, done, kept):
             continue  # The collection is away or cannot be written: another time.
         stat, key = target.stat(), hashlib.sha256(str(target).encode()).hexdigest()[:32]
         number = lesson.get('number')
-        copies[key] = {'id': key, 'path': str(target), 'recording_id': identifier, 'transcript_json': str(path), 'export_sha256': file_sha256(target),
+        copies[key] = {'id': key, 'path': str(target), 'recording_id': recording, 'transcript_json': str(path), 'export_sha256': file_sha256(target),
                        'file_identity': [stat.st_dev, stat.st_ino], 'course_code': course,
                        'lecture_id': f'{course}-L{number:02d}' if course and number else None,
                        'created_at': item.get('created_at') or datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
-                       'association_state': 'resolved' if course else 'unresolved'}
+                       'association_state': 'resolved' if course else 'unresolved',
+                       **({} if recording else {'association_source': 'explicit' if 'aliases' in lesson else 'filename'})}
         if item:
             save(ws, {**item, 'transcript_json': str(path), 'export_text': str(target), 'transcript_name': target.name, 'transcript_id': key,
                       'export_sha256': file_sha256(target), 'export_attempt_id': saved.get('attempt_id')})
@@ -679,18 +751,43 @@ def _keep_texts(ws, waiting, done, kept):
 
 @locked
 def relink(ws, identifier, path):
-    from .transcription_queue import status
-    if any(j['recording_id'] == identifier and j['status'] in {'RUNNING', 'QUEUED'} for j in status(ws)['jobs']):
-        raise ValueError('Rimuovi il lavoro dalla coda prima di ricollegare l’audio')
-    item = records(ws).get(identifier)
-    path = Path(path).expanduser().resolve()
+    """Give a recording back the file that the student moved or renamed: the same audio, in the folder of the recordings."""
+    from .audio_sources import policy
+    from .lesson_registry import load as load_lessons, named, save as save_lessons
+    from .refusals import Refusal
+    from .transcription_queue import database, status
+    path, known, registry = Path(path).expanduser().resolve(), records(ws), load_lessons(ws)
+    rows = registry['lessons']
+    # Without its file a recording leaves the catalogue at the next tidy up; its lesson still has it.
+    item = known.get(identifier) or {'id': identifier, 'storage_recording_id': identifier, 'original_path': str(path)}
+    if identifier not in known and not any(identifier in row['recording_ids'] for row in rows.values()):
+        raise ValueError('Questa registrazione non c’è più: aggiorna la pagina e scegline un’altra.')
+    if item.get('path') and Path(item['path']).exists():
+        raise ValueError('L’audio di questa registrazione è al suo posto: aggiorna la pagina.')
     if path.suffix.casefold() not in ws.configuration_store().load()['ingestion']['audio_extensions']:
         raise ValueError('Scegli un file audio supportato')
-    if not item or Path(item['path']).exists() or not path.is_file() or not allowed(ws, path):
-        raise ValueError('Scegli l’audio mancante nella raccolta configurata')
+    stat = path.stat()
+    if not path.is_file() or not allowed(ws, path):
+        raise Refusal('OUTSIDE_COLLECTION', f'«{path.name}» non è nella cartella delle registrazioni, «{folder(ws)}». '
+                                            'Spostalo lì e sceglilo di nuovo, oppure aggiungine una copia alla lezione.')
+    # Put back in the folder, the file was already listed as a new recording: it is this one.
+    twins = {x['id'] for x in known.values() if x['path'] == str(path)} - {identifier}
+    if any(j['recording_id'] in {identifier, *twins} and j['status'] in {'RUNNING', 'QUEUED'} for j in status(ws)['jobs']):
+        raise Refusal('RECORDING_IN_QUEUE', 'Questa registrazione è in coda per la trascrizione: toglila dalla coda, poi scegli il file.')
+    listed = {key: row for key, row in rows.items() if twins & set(row['recording_ids'])}
+    if used := next((row for row in listed.values() if row['number'] or row['transcript_ids'] or set(row['recording_ids']) - twins), None):
+        raise Refusal('AUDIO_IN_USE', f'«{path.name}» è già {named(used)}: spostalo da quella lezione, poi riprova.')
     manifest = Path(item.get('transcript_json') or ws.runs_dir / '_recordings' / identifier / 'asr/transcript.json')
-    if manifest.is_file() and json.loads(manifest.read_text()).get('audio_sha256') != file_sha256(path):
-        raise ValueError('Il file scelto non corrisponde all’originale trascritto')
-    item.update(path=str(path), file_identity=[path.stat().st_dev, path.stat().st_ino])
+    expected = json.loads(manifest.read_text()).get('audio_sha256') if manifest.is_file() else item.get('audio_sha256')
+    copied = policy(ws)['imports'].get(identifier, {}).get('copy')
+    if expected and file_sha256(path) != expected or copied and copied[1] != stat.st_size:
+        raise Refusal('OTHER_AUDIO', f'«{path.name}» non è l’audio di questa lezione: scegli il file giusto. Non ho cambiato nulla.')
+    if expected:  # Just compared with its transcript: nothing to do again.
+        item.update(audio_sha256=expected, verified_audio=[stat.st_mtime_ns, stat.st_size])
+    item.update(path=str(path), file_identity=[stat.st_dev, stat.st_ino])
+    if listed:
+        save_lessons(ws, {**registry, 'lessons': {key: row for key, row in rows.items() if key not in listed}})
+    with database(ws) as conn:
+        conn.executemany('DELETE FROM recordings WHERE id=?', [(key,) for key in twins])
     save(ws, item)
     return {'status': 'OK'}

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import json
 import time
+import wave
 from pathlib import Path
 
 from docx import Document
@@ -50,6 +51,13 @@ class FakeEngine:
             "fake", model, "test-1",
             [{"start": 0.0, "end": 4.0, "text": self.text, "confidence": 0.96, "words": [{"word": "inventory", "start": 0.0, "end": 0.8, "confidence": 0.95}]}],
         )
+
+
+def a_minute(path: Path) -> None:
+    """A real WAV: the engine that listens to it is made up."""
+    with wave.open(str(path), "wb") as sound:
+        sound.setparams((1, 2, 16000, 0, "NONE", ""))
+        sound.writeframes(bytes(32000 * 60))
 
 
 def configured_workspace(tmp_path: Path, *, code: str = "OPS7", aliases: list[str] | None = None) -> tuple[Workspace, dict]:
@@ -115,7 +123,7 @@ def test_asr_configuration_is_forwarded_and_exact_cache_is_reused(tmp_path) -> N
     course = configuration["courses"][0]
     course["transcription"]["vocabulary"] = ["newsvendor", "safety stock"]
     audio = tmp_path / "OPS7_L01.wav"
-    audio.write_bytes(b"not-real-audio-but-engine-is-injected")
+    a_minute(audio)
     engine = FakeEngine()
 
     first = transcribe_audio(workspace, "OPS7-L01", course, audio, engines={"fake": engine})
@@ -164,7 +172,7 @@ def test_pdf_pptx_and_lesson_scoped_docx_extraction(tmp_path) -> None:
 def test_source_pack_labels_evidence_directives_visual_alignment_and_changes(tmp_path) -> None:
     workspace, configuration = configured_workspace(tmp_path)
     audio = tmp_path / "OPS7_L01.wav"
-    audio.write_bytes(b"audio")
+    a_minute(audio)
     slides = tmp_path / "OPS7 L1 slides.pdf"
     _create_test_pdf(slides, text="Inventory optimization and total cost", draw_paths=4)
     notes = tmp_path / "personal.docx"
@@ -268,7 +276,7 @@ def test_excel_formulas_keep_cell_and_cached_value_provenance(tmp_path) -> None:
 def test_cached_preparation_keeps_source_snapshot_identical(tmp_path):
     workspace, _ = configured_workspace(tmp_path)
     audio = tmp_path / 'OPS7_L01.wav'
-    audio.write_bytes(b'test injected speech')
+    a_minute(audio)
     engine = FakeEngine()
     build_source_pack(workspace, 'OPS7-L01', audio=audio, engines={'fake': engine})
     snapshot = workspace.runs_dir / 'OPS7-L01/source_pack.json'
@@ -282,7 +290,7 @@ def test_cached_preparation_keeps_source_snapshot_identical(tmp_path):
 def test_asr_cache_invalidates_changed_executable_identity(tmp_path):
     workspace, configuration = configured_workspace(tmp_path)
     audio = tmp_path / 'OPS7_L01.wav'
-    audio.write_bytes(b'injected speech')
+    a_minute(audio)
     binary = tmp_path / 'fake-engine'
     binary.write_bytes(b'version-one')
     engine = FakeEngine()

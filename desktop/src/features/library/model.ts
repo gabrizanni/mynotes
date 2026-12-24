@@ -264,7 +264,7 @@ export type AudioRefusal = keyof typeof REFUSALS;
 /** The same, as the engine says it now (asr_outcome.py). */
 const DAMAGED = "Il file audio è incompleto o rovinato";
 
-/** Null for a message this app does not know: the engine's own words are shown then. */
+/** Null for a message this app does not know. */
 export function audioRefusal(message: string): AudioRefusal | null {
   if (message.includes(DAMAGED)) return "damaged";
   const known = Object.keys(REFUSALS) as AudioRefusal[];

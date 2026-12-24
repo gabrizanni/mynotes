@@ -1,4 +1,4 @@
-import { FileAudio, Pencil, Trash2 } from "lucide-react";
+import { AudioLines, CalendarX, CircleDashed, FileAudio, FileText, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Banner, Button, Dialog, Menu, Select, TextField, Toggle, type MenuItem } from "../../components";
@@ -10,17 +10,20 @@ import { useWhy } from "../useWhy";
 import { courseList, fileName } from "../courses/model";
 import { draftOf, editPatch, movesLesson, namesLesson, previewEdit, saveEdit, validNumber, type EditPreview, type LessonEditRequest } from "./edit";
 import { LinkRecording } from "./LinkRecording";
-import type { LessonDetail } from "./model";
+import { LessonAudio } from "./LessonAudio";
+import { LessonTexts } from "./LessonTexts";
+import { isAhead, type LessonDetail } from "./model";
 import { canDelete, RemoveLesson } from "./RemoveLesson";
 import styles from "./Lesson.module.css";
 
-type Open = "edit" | "recording" | "remove" | null;
+type Open = "edit" | "recording" | "audio" | "texts" | "remove" | null;
 
-/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Remove). */
+/** The ⋯ menu of the lesson header and its dialogs (Edit, Add audio or transcript, Lesson audio, Lesson transcripts, Remove). */
 export function LessonActions({ lesson }: { lesson: LessonDetail }) {
   const { t } = useI18n();
   const m = t.lesson.menu;
   const actions = useActions();
+  const why = useWhy();
   const route = useAppState((state) => state.ui.route);
   const [open, setOpen] = useState<Open>(null);
   const { registryId } = lesson;
@@ -29,10 +32,27 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 
   const close = () => setOpen(null);
 
+  /** From the menu, or from the notice that takes it back. */
+  const mark = async (which: "cancelled" | "notRecorded", on: boolean) => {
+    if (!registryId) return;
+    const s = t.lesson.setAside;
+    const result = await actions.library.markLesson(registryId, which, on);
+    if (result.ok) await actions.capture.refresh(); // The calendar shows the mark, and the recorder follows it.
+    if (!result.ok) actions.ui.toast({ message: why(result, s.error), tone: "danger" });
+    else actions.ui.toast(on ? { message: s.marked[which], tone: "neutral", action: { label: t.common.undo, run: () => void mark(which, false) } } : { message: s.done, tone: "success" });
+  };
+
   // Edit and Remove act on the library's own row; a lesson only the calendar knows has none yet.
   const items: MenuItem[] = [{ id: "recording", label: m.linkRecording, icon: FileAudio, onSelect: () => setOpen("recording") }];
   if (registryId) {
+    items.push({ id: "audio", label: m.audio, icon: AudioLines, onSelect: () => setOpen("audio") });
+    if (row && row.transcript_ids.length > 0) items.push({ id: "texts", label: m.texts, icon: FileText, onSelect: () => setOpen("texts") });
     items.unshift({ id: "edit", label: m.edit, icon: Pencil, onSelect: () => setOpen("edit") });
+    // A lesson with audio, text or notes took place. The card on the page takes a mark back.
+    if (row && lesson.state === "noAudio" && !lesson.setAside) {
+      items.push({ id: "cancelled", label: t.lesson.setAside.set.cancelled, icon: CalendarX, onSelect: () => void mark("cancelled", true) });
+      if (row.date && !isAhead(row, { dashboard, now: new Date() })) items.push({ id: "not-recorded", label: t.lesson.setAside.set.notRecorded, icon: CircleDashed, onSelect: () => void mark("notRecorded", true) });
+    }
     items.push({ id: "remove", label: row && canDelete(row, dashboard) ? m.delete : m.remove, icon: Trash2, tone: "danger", onSelect: () => setOpen("remove") });
   }
 
@@ -40,6 +60,8 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
     <>
       <Menu trigger="icon" label={m.label} items={items} />
       {open === "edit" && registryId && <EditDialog lesson={lesson} registryId={registryId} onClose={close} />}
+      {open === "audio" && registryId && <LessonAudio lesson={lesson} registryId={registryId} onClose={close} />}
+      {open === "texts" && registryId && <LessonTexts lesson={lesson} registryId={registryId} onClose={close} />}
       <Dialog open={open === "recording"} onClose={close} title={t.lesson.link.recordingTitle} description={t.lesson.link.recordingBody}>
         <LinkRecording lesson={lesson} title={t.common.dropHere} body={t.lesson.link.formats} onLinked={close} />
       </Dialog>
@@ -56,7 +78,7 @@ export function LessonActions({ lesson }: { lesson: LessonDetail }) {
 
 type Review = { request: LessonEditRequest; preview: Extract<EditPreview, { kind: "ready" }> };
 
-/** Title, course, number and day. A new name can reach the lesson's files: a second step asks which, before saving. */
+/** Title, course, number, day and time. A new name can reach the lesson's files: a second step asks which, before saving. */
 export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDetail; registryId: string; onClose: () => void }) {
   const { t } = useI18n();
   const e = t.lesson.edit;
@@ -76,7 +98,7 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
   const config = useAppState((state) => state.config.config);
   const dashboard = useAppState((state) => state.capture.dashboard);
   const courses = courseList({ config, dashboard });
-  const complete = draft.title.trim() !== "" && (draft.day !== "" || opened.startsAt === null) && draft.course !== "" && validNumber(draft.number);
+  const complete = draft.title.trim() !== "" && (opened.startsAt === null ? draft.day !== "" || draft.time === "" : draft.day !== "" && draft.time !== "") && draft.course !== "" && validNumber(draft.number);
   const moves = complete && movesLesson(editPatch(opened, draft, lesson));
   // The Word has no numbers to swap: each lesson's notes would pass for the other's.
   const canSwap = taken !== null && opened.number !== null && draft.course === opened.courseCode && !lesson.notes.inWord && !publishedNotes(taken)?.inWord;
@@ -173,6 +195,7 @@ export function EditDialog({ lesson, registryId, onClose }: { lesson: LessonDeta
             />
             <TextField label={e.number} hint={opened.number === null ? e.numberHint : undefined} inputMode="numeric" value={draft.number} onChange={(event) => change({ number: event.target.value })} />
             <TextField label={e.date} type="date" value={draft.day} onChange={(event) => change({ day: event.target.value })} />
+            <TextField label={e.time} type="time" value={draft.time} onChange={(event) => change({ time: event.target.value })} />
             {moves && lesson.notes.inWord && !error && <Banner tone="warning">{e.notesStay(opened.number)}</Banner>}
           </>
         )}

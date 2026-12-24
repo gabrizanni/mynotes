@@ -15,25 +15,31 @@ import uuid
 import zipfile
 from contextlib import contextmanager, ExitStack
 from copy import deepcopy
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
+from unicodedata import bidirectional
 
-from . import file_lock
+from . import file_lock, word_language
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.parts.numbering import NumberingPart
 from docx.shared import Cm, Inches, Pt, RGBColor
+from lxml import etree
 
 from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .refusals import no_course
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
 from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, replace_file, temporary_beside
+from .word_language import comment_in, label
 from .workspace import Workspace
 
 
@@ -60,7 +66,7 @@ class CourseWordUnreadable(CourseWordMissing):
 
 def word_renderer_hash() -> str:
     template = Path(str(files('mynotes').joinpath('resources/base-template.docx')))
-    return hashlib.sha256((file_sha256(Path(__file__)) + file_sha256(template)).encode()).hexdigest()
+    return hashlib.sha256((file_sha256(Path(__file__)) + file_sha256(Path(word_language.__file__)) + file_sha256(template)).encode()).hexdigest()
 
 
 _GREEK = {
@@ -104,6 +110,8 @@ _MATH_ACCENTS = {"hat": "\u0302", "widehat": "\u0302", "bar": "\u0305", "overlin
 _MATH_LAYOUT = {"displaystyle", "textstyle", "scriptstyle", "limits", "nolimits", "big", "Big", "bigg", "Bigg",
                 "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr"}
 _MATH_SPACES = {",": " ", ":": " ", ";": " ", " ": " ", "!": ""}
+# What encloses the rows and columns of a TeX environment.
+_MATH_GRIDS = {"cases": ("{", ""), "matrix": ("", ""), "pmatrix": ("(", ")"), "bmatrix": ("[", "]"), "Bmatrix": ("{", "}"), "vmatrix": ("|", "|"), "Vmatrix": ("‖", "‖")}
 LITERAL_FORMULA = 'Una formula contiene un simbolo che Word non ha saputo convertire: controllala.'
 LEFTOVER_MARKUP = 'Qui il testo conteneva segni di formattazione rimasti aperti: controlla che si legga bene.'
 
@@ -146,6 +154,8 @@ class _FormulaParser:
                 raise PublicationError("Unclosed substack group")
             body = value[start:end-1].replace("\\\\", "MYNOTESROWSEPARATOR")
             value = value[:start] + body + value[end-1:]
+        value = re.sub(r"(?<!\\)\\begin\{(" + "|".join(_MATH_GRIDS) + r")\}.*?\\end\{\1\}",
+                       lambda grid: grid[0].replace("\\\\", "MYNOTESROWSEPARATOR"), value, flags=re.DOTALL)
         value = value.replace("\\\\", "\\")
         for left, right in (("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")):
             if value.startswith(left) and value.endswith(right):
@@ -346,6 +356,22 @@ class _FormulaParser:
                             else char for char in text.text
                         )
             return items
+        if name == "begin" and (grid := re.match(r"\{(\w+)\}(.*?)\\end\{\1\}", self.source[self.position:], flags=re.DOTALL)) and grid[1] in _MATH_GRIDS:
+            self.position += grid.end()
+            rows = [row.split("&") for row in grid[2].split("MYNOTESROWSEPARATOR") if row.strip()]
+            matrix = _m("m")
+            for row in rows:
+                line = _m("mr"); matrix.append(line)
+                for cell in row + [""] * (max(map(len, rows)) - len(row)):
+                    expression = _m("e"); line.append(expression)
+                    for item in _FormulaParser(cell).parse() if cell.strip() else (): expression.append(item)
+            if not any(_MATH_GRIDS[grid[1]]):
+                return [matrix]
+            delimiter = _m("d"); properties = _m("dPr"); delimiter.append(properties)
+            for tag, value in zip(("begChr", "endChr"), _MATH_GRIDS[grid[1]]):
+                character = _m(tag); character.set(qn("m:val"), value); properties.append(character)
+            delimiter.append(_m("e")); delimiter[-1].append(matrix)
+            return [delimiter]
         if name in {"mathrm", "mathbf", "mathit", "mathsf", "mathtt", "boldsymbol", "bm", "boxed", "underline"}:
             return self._argument()
         error = PublicationError(f"Unsupported formula command: \\{name}")
@@ -395,10 +421,23 @@ def _marker(document: Document, value: str, *, page_break_before: bool = False) 
     paragraph.paragraph_format.page_break_before = page_break_before
 
 
+_plain = etree.XPath("string()", smart_strings=False)
+
+
+def _marker_text(plain: str, item: Any) -> str:
+    """The text of a paragraph that may hold a marker, and nothing for one without the letters of its first word.
+
+    python-docx puts the text of a paragraph together again at every step of `itertext`: too slow for each one of a course Word.
+    """
+    return "".join(item.itertext()) if all(letter in plain for letter in "YMNOTES") else ""
+
+
 def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     children = list(document._body._element)
-    starts = [index for index, item in enumerate(children) if f"MYNOTES START {lecture_id}" in "".join(item.itertext())]
-    ends = [index for index, item in enumerate(children) if f"MYNOTES END {lecture_id}" in "".join(item.itertext())]
+    plain = [_plain(item) for item in children]
+    marked = [(index, _marker_text(text, children[index])) for index, text in enumerate(plain)]
+    starts = [index for index, text in marked if f"MYNOTES START {lecture_id}" in text]
+    ends = [index for index, text in marked if f"MYNOTES END {lecture_id}" in text]
     # Older note tools used hidden, fully scoped START/END metadata. Accept
     # only the exact paired grammar; a visible quote or a course title is not
     # a writable lesson boundary. Never infer sections from headings alone.
@@ -406,7 +445,7 @@ def _boundaries(document: Document, lecture_id: str) -> tuple[int, int] | None:
     code = lecture_id.rsplit('-L', 1)[0]
     pattern = re.compile(r'\[([A-Z][A-Z0-9-]*)-(START|END) course=([A-Z0-9]+) lecture=([A-Z0-9]+-L\d+) revision=([^ ]+) created=([^\]]+)\]')
     for index, item in enumerate(children):
-        if item.tag != qn('w:p'):
+        if item.tag != qn('w:p') or '[' not in plain[index]:
             continue
         text = ''.join(item.xpath('.//w:t/text()'))
         match = pattern.fullmatch(text)
@@ -434,7 +473,7 @@ def _slide_title(pack: dict[str, Any], identifier: str) -> str:
     return next((line for line in lines if 3 < len(line) <= 90 and re.search(r'[^\W\d_]{3}', line)), '')
 
 
-def _append_visual(document: Document, visual: dict[str, Any], decision: dict[str, Any], *, italian: bool = False) -> None:
+def _append_visual(document: Document, visual: dict[str, Any], decision: dict[str, Any], *, language: str = "en") -> None:
     image = Path(str(visual.get("image_path", ""))).expanduser()
     if not image.is_file():
         raise PublicationError(f"Selected visual is missing: {image}")
@@ -444,10 +483,10 @@ def _append_visual(document: Document, visual: dict[str, Any], decision: dict[st
     paragraph.add_run().add_picture(str(image), width=Inches(5.4))
     caption = document.add_paragraph(style="MyNotes Caption")
     caption.paragraph_format.keep_with_next = False
-    page = f", {'pagina' if italian else 'page'} {visual['page']}" if visual.get("page") is not None else ""
+    page = f", {label('page', language)} {visual['page']}" if visual.get("page") is not None else ""
     source_name = Path(str(visual.get("source_file") or image.name)).name
-    reason = decision.get('reason') or ('Figura del corso' if italian else 'Relevant course visual')
-    caption.add_run(f"{'Figura' if italian else 'Figure'} — {reason} ({source_name}{page})")
+    reason = decision.get('reason') or label('course_figure', language)
+    caption.add_run(f"{label('figure', language)} — {reason} ({source_name}{page})")
 
 
 def _append_rows(document: Document, rows: list[list[str]]) -> None:
@@ -532,6 +571,10 @@ def _inline_math_tokens(line: str) -> list[str]:
         if opening and line[opening - 1] == "\\":
             cursor = opening + 1
             continue
+        after = line[opening + 1:opening + 2]
+        if opening and line[opening - 1].isdigit() and not (after.isalnum() or after in {"$", "\\", "(", "{"}):
+            cursor = opening + 1  # "100$ e 200$": money written after the number.
+            continue
         delimiter = "$$" if line.startswith("$$", opening) else "$"
         content = opening + len(delimiter)
         closing = content
@@ -598,8 +641,9 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
     token = re.compile(
         "(?P<math>" + math_pattern + ")"
         r"|\[\[term:(?P<term>.+?)\]\]"
-        r"|\*\*(?P<bold>.+?)\*\*"
-        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"  # 0.9 * 0.9 * 0.5 is a product, not italics.
+        r"|\*\*\*(?P<both>[^\s*](?:[^*]*[^\s*])?)\*\*\*"
+        r"|(?:(?<!\s)\*\*|\*\*(?!\s))(?P<bold>.+?)\*\*"
+        r"|(?<![\w*])\*(?![\s*])(?P<italic>.+?)(?<![\s*])\*(?![\w*$])"
         r"|`(?P<code>[^`]+)`"
     )
     cursor = 0
@@ -618,6 +662,14 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
             for item in items:
                 math.append(item)
             paragraph._p.append(math)
+            continue
+        if match.group("both") is not None:
+            first = len(paragraph.runs)
+            _append_inline(paragraph, match.group("both"), key_terms)
+            for nested in paragraph.runs[first:]:
+                if nested.style.name != "Termine tecnico":
+                    nested.bold = nested.italic = True
+            cursor = match.end()
             continue
         if match.group("bold") is not None and any(marker in match.group("bold") for marker in ("$", "[[term:", "`", "*")):
             first = len(paragraph.runs)
@@ -649,6 +701,7 @@ def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -
 
 
 # What a lesson on prompts or code quotes is written as it is: there \n is two characters, not a new line.
+_BOLD_MARK = re.compile(r"(?<!\s)\*\*|\*\*(?!\s)")  # With a space on both sides it is an operator: 2 ** 3.
 QUOTED = re.compile(r'(`[^`\n]+`|"[^"|\n]+"|“[^”|\n]+”|«[^»|\n]+»)')
 
 
@@ -664,7 +717,7 @@ def _formatting_residue(value: str, *, inline_supported: bool = False) -> bool:
     if inline_supported:
         text = re.sub(r"\[\[term:([^\]]+)\]\]", r"\1", text)
         text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
-    return bool("\\n" in text or "**" in text or "[[term:" in text
+    return bool("\\n" in text or _BOLD_MARK.search(text) or "[[term:" in text
                 or re.search(r"\|\s*:?-{3,}:?\s*\|", text)
                 or re.search(r"(?m)^\s*\|[^|]+\|", text)
                 or "```" in text)
@@ -674,8 +727,8 @@ def _without_residue(value: str) -> str:
     """Drop only unpaired marks; paired emphasis and terms still render."""
     text = "".join(part if at % 2 else re.sub(r"\\n(?!(?:u|e|eq|eg|i|ot|otin|abla|olimits)\b)", "\n", part)
                    for at, part in enumerate(QUOTED.split(value))).replace("```", "")
-    if text.count("**") % 2:
-        text = text.replace("**", "")
+    if len(_BOLD_MARK.findall(text)) % 2:
+        text = _BOLD_MARK.sub("", text)
     return re.sub(r"\[\[term:(?![^\[\]]+\]\])", "", text)
 
 
@@ -718,6 +771,11 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
         if not line:
             index += 1
             continue
+        if line.startswith("```") and (end := next((at for at in range(index + 1, len(lines)) if lines[at].strip() == "```"), 0)):
+            code = document.add_paragraph(style="MyNotes Body").add_run("\n".join(lines[index + 1:end]))  # Spaces included.
+            code.font.name = "Courier New"
+            index = end + 1
+            continue
         if (line.startswith("$$") and line.endswith("$$") and len(line) > 4) or (line.startswith("\\[") and line.endswith("\\]") and len(line) > 4):
             append_equation(document, line)
             index += 1
@@ -749,7 +807,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
         else:
             paragraph = document.add_paragraph(style="MyNotes Body")
         # The model sometimes returns Markdown emphasis inside JSON strings.
-        if line.startswith("*") and line.endswith("*") and not line.startswith("**") and len(line) > 2:
+        if len(line) > 2 and line[0] == line[-1] == "*" and "*" not in line[1:-1].replace("**", ""):
             first_run = len(paragraph.runs)
             _append_inline(paragraph, line[1:-1], key_terms)
             for run in paragraph.runs[first_run:]:
@@ -763,7 +821,7 @@ def _append_text(document: Document, value: str, key_terms: tuple[str, ...] = ()
 def _heading(document: Document, text: str, level: int) -> None:
     if level not in {2, 3, 4}:
         raise PublicationError(f"Unsupported heading level: {level}")
-    document.add_paragraph(text, style=f"Heading {level - 1}")
+    _append_inline(document.add_paragraph(style=f"Heading {level - 1}"), text)
 
 
 def _new_numbered_list(document: Document) -> int:
@@ -803,22 +861,14 @@ def _set_numbered_item(paragraph: Any, number_id: int) -> None:
     numbering.append(level); numbering.append(number); properties.append(numbering)
 
 
-def _lesson_heading(lecture_id: str, title: str, *, italian: bool = False) -> str:
+def _lesson_heading(lecture_id: str, title: str, *, language: str = "en") -> str:
     match = re.search(r"-L0*(\d+)$", lecture_id, flags=re.IGNORECASE)
     if not match:
         return title.strip()
     lesson_number = int(match.group(1))
-    clean_title = re.sub(r"^\s*(?:lecture|lezione)\s+\d+\s*[:\-–—]\s*", "", title, flags=re.IGNORECASE).strip()
-    label = f"{'Lezione' if italian else 'Lecture'} {lesson_number}"
-    return f"{label}: {clean_title}" if clean_title else label
-
-
-def _recap_heading(italian: bool, recap_language: str) -> str:
-    """Name the recap's language only when it differs from the notes'."""
-    recap_italian = italian if recap_language == "same_as_notes" else recap_language == "it"
-    if recap_italian == italian:
-        return "Riepilogo" if italian else "Recap"
-    return "Riepilogo in italiano" if recap_italian else "Recap in English"
+    clean_title = re.sub(r"^\s*(?:lecture|lezione|cours|clase|vorlesung)\s+\d+\s*[:\-–—]\s*", "", title, flags=re.IGNORECASE).strip()
+    name = f"{label('lesson', language)} {lesson_number}"
+    return f"{name}{' : ' if word_language.language_of(language) == 'fr' else ': '}{clean_title}" if clean_title else name
 
 
 def _display_source_citations(text: str, evidence_ids: list[str]) -> str:
@@ -840,7 +890,6 @@ def _append_plain(document: Document, block: dict[str, Any]) -> None:
 
 def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, language: str = "en", recap_language: str = "it") -> None:
     """Shared native Word narrative renderer for lectures and standalone study guides."""
-    italian = language.lower().startswith("it")
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
     decisions = {str(item.get("evidence_id")): item for item in notes.get("visual_decisions", [])}
     blocks = notes.get("blocks") or []
@@ -854,7 +903,7 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 _append_text(document, block["text"], key_terms)  # The writer's own introduction.
                 document.paragraphs[-1].paragraph_format.keep_with_next = True
             if kind == "overview":
-                _heading(document, "Argomenti della lezione" if italian else "Lecture overview", 3)
+                _heading(document, label('overview', language), 3)
                 number_id = _new_numbered_list(document)
                 for item in block["items"]:
                     paragraph = document.add_paragraph(style="MyNotes List Number")
@@ -867,8 +916,8 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 _heading(document, block["text"], int(block["level"]))
             elif kind in {"paragraph", "recap"}:
                 if kind == "recap":
-                    _heading(document, _recap_heading(italian, recap_language), 3)
-                first_paragraph = len(document.paragraphs)
+                    _heading(document, word_language.recap_heading(language, recap_language), 3)
+                first_paragraph = len(document._body._element.p_lst)
                 _append_text(document, block["text"], key_terms)
                 if kind == "recap":
                     recap_paragraphs = document.paragraphs[first_paragraph:]
@@ -878,10 +927,10 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                         recap_paragraphs[-1].paragraph_format.keep_together = True
             elif kind == "bullets":
                 for item in block["items"]:
-                    _append_text(document, f"- {item}", key_terms)
+                    _append_text(document, "- " + re.sub(r"^\s*[-*•]\s+", "", str(item)), key_terms)
             elif kind == "qa":
                 if not qa_heading_added:
-                    _heading(document, "Risposte alle mie domande" if italian else "Answers to my questions", 3)
+                    _heading(document, label('questions', language), 3)
                     qa_heading_added = True
                 question = document.add_paragraph(style="MyNotes Question")
                 question.paragraph_format.keep_with_next = True
@@ -904,9 +953,9 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 # The decision's reason is a note between the model and MyNotes, never a
                 # caption: without one, the title written on the slide says what it is.
                 _append_visual(document, visuals[identifier], {**decisions[identifier],
-                    'reason': block.get('text') or _slide_title(pack, identifier)}, italian=italian)
+                    'reason': block.get('text') or _slide_title(pack, identifier)}, language=language)
         for original_block in blocks:
-            first_rendered_paragraph=len(document.paragraphs)
+            first_rendered_paragraph=len(document._body._element.p_lst)
             rendered_before = len(document._body._element)
             block = deepcopy(original_block)
             for field in ('text', 'question', 'answer'):
@@ -937,14 +986,32 @@ def append_note_blocks(document: Document, notes: dict[str, Any], pack: dict[str
                 paragraph=paragraphs[0]
                 anchor=paragraph.runs[0] if paragraph.runs else paragraph.add_run('')
                 for reason in comments:
-                    document.add_comment(runs=[anchor],text=str(reason),author='MyNotes',initials='MN')
+                    document.add_comment(runs=[anchor],text=comment_in(language, str(reason)),author='MyNotes',initials='MN')
+
+
+def _read_from_the_right(node: Any) -> None:
+    """Say which paragraphs are in Arabic, Hebrew…: Word would start them from the left, with the final point at the wrong end."""
+    def side(texts):
+        return next((kind != "L" for text in texts for kind in map(bidirectional, text.text or "") if kind in {"L", "R", "AL"}), False)
+    for paragraph in node.iter(qn("w:p")):
+        if not side(paragraph.iter(qn("w:t"))):
+            continue
+        paragraph.get_or_add_pPr().insert_element_before(OxmlElement("w:bidi"), "w:adjustRightInd", "w:snapToGrid", "w:spacing", "w:ind",
+                                                         "w:contextualSpacing", "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:outlineLvl", "w:rPr", "w:sectPr")
+        for run in paragraph.iter(qn("w:r")):
+            if any(kind in {"R", "AL"} for text in run.iter(qn("w:t")) for kind in map(bidirectional, text.text or "")):
+                properties = run.get_or_add_rPr()
+                for mark in ("b", "i"):  # Right-to-left letters have marks of their own.
+                    if (found := properties.find(qn(f"w:{mark}"))) is not None:
+                        found.addnext(OxmlElement(f"w:{mark}Cs"))
+                properties.append(OxmlElement("w:rtl"))
 
 
 def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any], *, page_break_before: bool = False, language: str = "en", recap_language: str = "it") -> None:
     lecture_id = notes["lecture_id"]
+    before = len(document._body._element) - len(document._body._element.findall(qn("w:sectPr")))
     _marker(document, f"MYNOTES START {lecture_id}", page_break_before=page_break_before)
-    italian = language.lower().startswith("it")
-    _heading(document, _lesson_heading(lecture_id, str(notes["title"]), italian=italian), 2)
+    _heading(document, _lesson_heading(lecture_id, str(notes["title"]), language=language), 2)
     visuals = {str(item.get("evidence_id")): item for item in pack.get("visuals", [])}
     decisions = {str(item.get("evidence_id")): item for item in notes.get("visual_decisions", [])}
     if notes.get("blocks"):
@@ -953,7 +1020,7 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
         if notes.get("summary"):
             _append_text(document, notes["summary"])
         if notes.get("bullets"):
-            _heading(document, "Punti chiave" if italian else "Key takeaways", 3)
+            _heading(document, label('key_points', language), 3)
             for bullet in notes["bullets"]:
                 _append_text(document, f"- {bullet}")
         for section in notes.get("sections", []):
@@ -967,7 +1034,7 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
         if notes.get("formula") and all(item.get("expression") != notes["formula"] for item in formulas):
             formulas.insert(0, {"label": "Formula", "expression": notes["formula"]})
         if formulas:
-            _heading(document, "Formule" if italian else "Formulas", 3)
+            _heading(document, label('formulas', language), 3)
             for item in formulas:
                 if item.get("label"):
                     _append_text(document, str(item["label"]))
@@ -977,8 +1044,10 @@ def _append_block(document: Document, notes: dict[str, Any], pack: dict[str, Any
                 visual = visuals.get(identifier)
                 if not visual:
                     raise PublicationError("Selected visual does not exist in the source pack")
-                _append_visual(document, visual, decision, italian=italian)
+                _append_visual(document, visual, decision, language=language)
     _marker(document, f"MYNOTES END {lecture_id}")
+    for node in list(document._body._element)[before:]:
+        _read_from_the_right(node)
 
 
 def _profile_color(value: str, fallback: str) -> RGBColor:
@@ -986,6 +1055,14 @@ def _profile_color(value: str, fallback: str) -> RGBColor:
         return RGBColor.from_string(value.lstrip("#"))
     except (TypeError, ValueError):
         return RGBColor.from_string(fallback)
+
+
+def _numbering(document: Document) -> Any:
+    """The numbering definitions. A Word of LibreOffice, Pages or TextEdit without a list has none, and python-docx cannot add them."""
+    if not any(rel.reltype == RT.NUMBERING for rel in document.part.rels.values()):
+        part = NumberingPart(document.part.package.next_partname("/word/numbering%d.xml"), CT.WML_NUMBERING, OxmlElement("w:numbering"), document.part.package)
+        document.part.relate_to(part, RT.NUMBERING)
+    return document.part.numbering_part.element
 
 
 def _ensure_template_styles(document: Document) -> None:
@@ -1008,7 +1085,7 @@ def _ensure_template_styles(document: Document) -> None:
             while identifier in style_ids: identifier = "MyNotesBase" + identifier
             style_ids.add(identifier);mapping[style.style_id] = identifier
             missing.append(style)
-    numbering = document.part.numbering_part.element
+    numbering = _numbering(document)
     source_numbering = template.part.numbering_part.element
     num_map = {}; abstract_map = {}
     def number(old_id):
@@ -1032,10 +1109,14 @@ def _ensure_template_styles(document: Document) -> None:
             if ref is not None:ref.set(qn('w:val'),mapping.get(ref.get(qn('w:val')),ref.get(qn('w:val'))))
         for ref in element.iter(qn('w:numId')):ref.set(qn('w:val'),number(ref.get(qn('w:val'))))
         document.styles.element.append(element)
+    def drawn(num_id):
+        """This list exists and says how its first level looks."""
+        abstract = next((n.find(qn('w:abstractNumId')).get(qn('w:val')) for n in numbering if n.tag==qn('w:num') and n.get(qn('w:numId'))==num_id), None)
+        return any(a.find(qn('w:lvl')+'/'+qn('w:lvlText')) is not None for a in numbering if a.tag==qn('w:abstractNum') and a.get(qn('w:abstractNumId'))==abstract)
     for name in ('List Number','List Bullet'):
         style=document.styles[name];ppr=style.element.get_or_add_pPr();numpr=ppr.find(qn('w:numPr'))
         identifier=numpr.find(qn('w:numId')) if numpr is not None else None
-        if identifier is None or not any(n.tag==qn('w:num') and n.get(qn('w:numId'))==identifier.get(qn('w:val')) for n in numbering):
+        if identifier is None or not drawn(identifier.get(qn('w:val'))):
             source=deepcopy(template.styles[name].element.pPr.numPr)
             source.numId.val=int(number(str(source.numId.val)))
             if numpr is not None:ppr.remove(numpr)
@@ -1115,7 +1196,12 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
             abstract = next(item for item in numbering if item.tag == qn("w:abstractNum") and item.get(qn("w:abstractNumId")) == abstract_id)
             level = abstract.find(qn("w:lvl"))
             level.find(qn("w:lvlText")).set(qn("w:val"), "•")
-            fonts = level.find(qn("w:rPr")).find(qn("w:rFonts"))
+            look = level.find(qn("w:rPr"))
+            if look is None:
+                look = OxmlElement("w:rPr"); level.append(look)
+            fonts = look.find(qn("w:rFonts"))
+            if fonts is None:
+                fonts = OxmlElement("w:rFonts"); look.insert(0, fonts)
             fonts.set(qn("w:ascii"), body_font)
             fonts.set(qn("w:hAnsi"), body_font)
     caption = named_style("MyNotes Caption", "Caption")
@@ -1186,6 +1272,10 @@ def _new_document(course: dict[str, Any], profile: dict[str, Any]) -> Document:
     template = files("mynotes").joinpath("resources/base-template.docx")
     document = Document(BytesIO(template.read_bytes()))
     _configure_document(document, profile, set_page_layout=True)
+    # The template is in English: Word would underline every word of notes in another language.
+    spelling = word_language.SPELLING[word_language.language_of((course.get("languages") or {}).get("notes", "en"))]
+    for node in document.styles.element.iter(qn("w:lang")):
+        node.set(qn("w:val"), spelling)
     return document
 
 
@@ -1268,13 +1358,14 @@ def _replace_or_append(document: Document, notes: dict[str, Any], pack: dict[str
     if boundary is None:
         code, number = lecture_id.rsplit('-L', 1)
         for index, item in enumerate(before):
-            match = re.search(r'MYNOTES START ' + re.escape(code) + r'-L(\d+)', ''.join(item.itertext()))
+            match = re.search(r'MYNOTES START ' + re.escape(code) + r'-L(\d+)', _marker_text(_plain(item), item))
             if match and int(match[1]) > int(number):
                 insertion = index; break
     preceding = before[:insertion]
     page_break_before = any(item.tag != qn("w:sectPr") and "".join(item.itertext()).strip() for item in preceding)
     _append_block(document, notes, pack, page_break_before=page_break_before, language=language, recap_language=recap_language)
-    added = [item for item in list(body) if item not in before and item.tag != qn("w:sectPr")]
+    old = set(before)
+    added = [item for item in list(body) if item not in old and item.tag != qn("w:sectPr")]
     for item in added:
         body.remove(item)
     if boundary is not None:
@@ -1337,7 +1428,8 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
         pass
     if candidate.get("source_pack_hash") != file_sha256(Path(candidate["source_pack"])):
         raise PublicationError("Source pack changed after candidate generation")
-    if candidate.get('batch_id') and candidate.get('batch_fingerprint') and candidate.get('batch_group') is not None:
+    accepted = bool(candidate.get('batch_id') and candidate.get('batch_fingerprint') and candidate.get('batch_group') is not None)
+    if accepted:
         from .batch import _read
         completion = workspace.runs_dir/'_batches'/candidate['batch_id']/candidate['batch_fingerprint']/f"group-{candidate['batch_group']:03d}"/'complete.json'
         before_publish = deepcopy(candidate)
@@ -1379,7 +1471,11 @@ def _load_candidate(workspace: Workspace, lecture_id: str) -> tuple[dict[str, An
         if not attempt.resolve().is_relative_to(workspace.root.resolve()):
             raise PublicationError("Candidate transport is outside its private workspace")
         try:
-            record = json.loads(attempt.read_text())
+            from .batch_recovery import attempt_record
+            if not (record := attempt_record(attempt)):
+                if accepted:
+                    continue  # These notes are the ones accepted when the answer arrived: a lost or spoiled copy of it does not undo them.
+                raise ValueError("Attempt is missing or unreadable")
             if record.get("transport") == "agy_local_recovery_v1":
                 from .local_recovery import verify_local_receipt
                 verify_local_receipt(attempt, workspace.root)
@@ -1557,12 +1653,14 @@ def _validate_comment_links(archive, document_xml):
 
 def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected_formula: bool,
                     expected_tables: list[list[list[str]]] | None = None) -> dict[str, Any]:
+    from .note_files import main_part
     with zipfile.ZipFile(path) as archive:
-        document_xml = archive.read("word/document.xml")
+        document_xml = archive.read(main_part(archive))
         _validate_comment_links(archive,document_xml)
         media = [name for name in archive.namelist() if name.startswith("word/media/")]
-    start = document_xml.count(f"MYNOTES START {lecture_id}".encode())
-    end = document_xml.count(f"MYNOTES END {lecture_id}".encode())
+    document = Document(path)
+    # Word may cut the text of a mark into several runs.
+    start, end = (sum(f"MYNOTES {side} {lecture_id}" in "".join(item.itertext()) for item in document._body._element) for side in ("START", "END"))
     if (start, end) != (1, 1):
         raise PublicationError("Candidate Word does not contain exactly one lecture boundary pair")
     equations = document_xml.count(b"<m:oMath")
@@ -1570,7 +1668,6 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
         degrade(PublicationError("Formula was not written as a native Word equation"))
     if len(media) < expected_visuals:
         degrade(PublicationError("One or more selected visuals were not embedded in Word"))
-    document = Document(path)
     in_lesson = False
     tables: list[list[list[str]]] = []
     for element in document._body._element:
@@ -2010,13 +2107,40 @@ def publication_history(workspace: Workspace, course_code: str | None = None) ->
     return result
 
 
-def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
+def _backup(workspace: Workspace, backup_id: str) -> tuple[dict[str, Any], Path]:
     matches = [item for item in publication_history(workspace) if item.get("backup_id") == backup_id]
     if len(matches) != 1:
         raise PublicationError("BACKUP_GONE: Questa copia non è più nell’elenco: aggiorna la pagina. Il Word è rimasto com’era.")
-    metadata = matches[0]; source = Path(metadata["path"]); target = Path(metadata["source"])
+    metadata = matches[0]; source = Path(metadata["path"])
     if not source.is_file() or file_sha256(source) != metadata["sha256"]:
         raise PublicationError("BACKUP_GONE: Questa copia non c’è più o è rovinata: scegline un’altra. Il Word è rimasto com’era.")
+    return metadata, source
+
+
+def copy_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
+    """A Word to read before choosing: whatever is written in it, the backup stays as it was."""
+    metadata, source = _backup(workspace, backup_id)
+    made = datetime.strptime(metadata["created_at"], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc).astimezone()
+    folder = workspace.root / "previews"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    name, number = f'{metadata["course"]} {made:%Y-%m-%d %H.%M.%S}', 1
+    target = folder / f"{name}.docx"
+    while target.exists() and file_sha256(target) != metadata["sha256"]:  # The student wrote in that one.
+        number += 1
+        target = folder / f"{name} ({number}).docx"
+    if not target.exists():
+        temporary = temporary_beside(target)
+        try:
+            shutil.copy2(source, temporary)
+            replace_file(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return {"status": "COPIED", "backup_id": backup_id, "output": str(target)}
+
+
+def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
+    metadata, source = _backup(workspace, backup_id)
+    target = Path(metadata["source"])
     from .workflow import settle_database
     settle_database(workspace.database_path)
     if not target.is_file():  # The course may have its Word elsewhere since then.

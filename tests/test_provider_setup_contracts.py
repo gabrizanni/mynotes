@@ -151,15 +151,14 @@ def test_chat_launches_defaults_in_private_workspace_with_managed_instructions(t
     assert options["cwd"] == workspace.root
     assert options["env"]["MYNOTES_WORKSPACE"] == str(workspace.root)
     assert str(Path.home() / ".local/bin") in options["env"]["PATH"]
-    if provider == "claude":
-        assert "--model" not in command and "--effort" not in command
+    expected_model = {"codex": "gpt-6.1-terra", "agy": "gemini-4-hydrogen-medium", "claude": "sonnet"}[provider]
+    assert command[command.index("--model") + 1] == expected_model
+    if provider == "codex":
+        assert 'model_reasoning_effort="high"' in command
+    elif provider == "claude":
+        assert command[command.index("--effort") + 1] == "medium"
     else:
-        expected_model = "gpt-6.1-terra" if provider == "codex" else "gemini-4-hydrogen-medium"
-        assert command[command.index("--model") + 1] == expected_model
-        if provider == "codex":
-            assert 'model_reasoning_effort="high"' in command
-        else:
-            assert "--effort" not in command  # The Agy name already carries it.
+        assert "--effort" not in command  # The Agy name already carries it.
     assert "three-line welcome" in command[-1]
     assert "Do not ask course names or lesson numbers yet" in command[-1]
     root = workspace.root / (".claude/skills" if provider == "claude" else ".agents/plugins" if provider == "agy" else ".agents/skills") / "mynotes"
@@ -209,7 +208,7 @@ def test_bare_mynotes_opens_selected_agent_before_courses_exist(tmp_path, monkey
     assert main([]) == 0
     assert calls[0]["providers"]["default"] == "claude"
     assert calls[0]["courses"] == []
-    assert resolve_model(calls[0], None, "standard").model == ""
+    assert resolve_model(calls[0], None, "standard").model == "sonnet"
 
 
 def test_simple_course_cli_uses_defaults_and_preserves_sources(tmp_path, monkeypatch, capsys):
