@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from .utils import atomic_json_write
-from .recording_library import directory, folder, locked, records, save
+from .recording_library import assert_reachable, directory, folder, locked, records, save
 
 
 def index(ws):
@@ -24,7 +24,7 @@ def scan(ws, *, persist=False):
     if not base.exists():
         from .recording_library import options
         if not options(ws).get('folder'): return []
-    list(base.iterdir())
+    assert_reachable(base)
     home = base / 'Trascrizioni'
     known = index(ws)
     paths = {v['path']: v for v in known.values()}

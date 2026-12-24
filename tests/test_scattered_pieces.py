@@ -78,6 +78,64 @@ def test_a_txt_copy_deleted_by_the_student_stays_deleted_and_the_notes_still_com
     assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
 
 
+# --- The collection folder changes when there is already work in it -------------------------------
+
+def chosen_again(student):
+    student.call('library.folder', path=str(student.root / 'Altra'))
+    return student.call('library.folder', path=str(student.root / 'Raccolta'))
+
+
+def renamed_by_hand(student):
+    (student.root / 'Raccolta').rename(student.root / 'Raccolta 2')
+    away = student.call('library.list')
+    assert away.code == 2 and plain(away.error) and 'ricollegalo' in away.error
+    assert student.notes('GESTIONEOPER', 3).error == away.error
+    return student.call('library.folder', path=str(student.root / 'Raccolta 2'))
+
+
+FOLDERS = {
+    'another folder': lambda student: student.call('library.folder', path=str(student.root / 'Altra')),
+    'another folder, then the first again': chosen_again,
+    'the folder was renamed in the Finder': renamed_by_hand,
+}
+
+
+@pytest.mark.parametrize('change', FOLDERS.values(), ids=FOLDERS)
+def test_the_lessons_stay_the_same_when_the_collection_folder_changes(student, change):
+    student.call('library.folder', path=str(student.root / 'Raccolta'))
+    course = student.course()
+    done = student.import_audio(student.audio('Fatta.wav', 4), course, 3)
+    waiting = student.import_audio(student.audio('Da fare.wav', 5), course, 4)
+    student.transcribe(done)
+    student.text('Portato da me.txt', 'TEXTMIO', student.root / 'Raccolta/Trascrizioni' / course)
+    student.call('library.verify')
+    before = student.library()
+    reply = change(student)
+    assert reply.status == 'OK', reply.error
+    after = student.library()
+    assert {row['id'] for row in after['recordings']} == {done, waiting}
+    same = lambda view: {(row['id'], row['number'], *row['recording_ids'], *row['transcript_ids']) for row in view['lessons'] if not row['hidden']}
+    assert same(after) == same(before)
+    assert all(Path(row['path']).is_relative_to(reply.data['folder']) for row in [*after['recordings'], *after['transcripts']])
+    assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
+    assert student.transcribe(waiting).status == 'COMPLETED' and student.voice.calls == 2
+
+
+def test_a_folder_that_cannot_be_written_changes_nothing(student):
+    course = student.course()
+    student.transcribe(student.import_audio(student.audio('Lezione.wav', 4), course, 3))
+    closed = student.root / 'Solo lettura'
+    closed.mkdir()
+    closed.chmod(0o500)
+    try:
+        reply = student.call('library.folder', path=str(closed))
+    finally:
+        closed.chmod(0o700)
+    assert reply.code == 2 and plain(reply.error) and 'Non è cambiato nulla' in reply.error
+    assert not student.library()['folder_configured']
+    assert 'VOICE4' in section(student.notes(course, 3).word, f'{course}-L03')
+
+
 # --- The languages of a new course -----------------------------------------------------------------
 
 LANGUAGES = {

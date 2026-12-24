@@ -57,6 +57,15 @@ def folder(ws):
     return Path(options(ws).get('folder') or CaptureStore(ws).config()['outputDirectory'])
 
 
+def assert_reachable(base):
+    """Nothing is pruned, and nothing is refused by surprise, while a disk or a cloud folder is away."""
+    try:
+        list(base.iterdir())
+    except OSError as error:
+        raise ValueError(f'Cartella audio non accessibile: {base}. Se è su un disco esterno, ricollegalo. '
+                         'Se l’hai spostata o rinominata, scegli di nuovo la cartella nelle impostazioni: le lezioni restano come sono.') from error
+
+
 def records(ws):
     from .transcription_queue import database, root
     if not (root(ws) / 'queue.sqlite3').exists():
@@ -112,8 +121,7 @@ def local_audio(path):
 def discover(ws):
     """Project existing files only; sessions enrich metadata, never create rows."""
     if options(ws).get('folder'):
-        try: list(folder(ws).iterdir())
-        except OSError as error: raise ValueError(f'Cartella audio non accessibile: {folder(ws)}') from error
+        assert_reachable(folder(ws))
     from .capture import CaptureStore
     from .capture_associations import registry
     from .ingestion import recording_name_association, is_stable
@@ -450,9 +458,15 @@ def set_folder(ws, path):
     path = Path(path).expanduser().resolve()
     if path == ws.root or path.is_relative_to(ws.root):
         raise ValueError('Scegli una cartella utente esterna al workspace privato')
-    sync(ws)
+    _writable(path)
     old_folder = folder(ws)
-    moving = [x for x in discover(ws) if x['audio_available'] and x.get('collection') == 'inbox' and Path(x['path']).parent != path]
+    try:
+        list(old_folder.iterdir())
+    except OSError:
+        moving = []  # Renamed, or on a disk that is not connected: only the new folder can be read.
+    else:
+        sync(ws)
+        moving = [x for x in discover(ws) if x['audio_available'] and x.get('collection') == 'inbox' and Path(x['path']).parent != path]
     backup = None
     if moving or old_folder != path:
         import uuid
@@ -485,8 +499,55 @@ def set_folder(ws, path):
         save(ws, item)
         # Session metadata was persisted in the catalogue; remove only its copied historical sidecar.
         Path(str(source) + '.capture.json').unlink(missing_ok=True)
+    if old_folder.resolve() != path:
+        _follow(ws, old_folder.resolve(), path)
     sync(ws)
     return {'status': 'OK', 'folder': str(path), 'moved': len(moving), 'backup': str(backup) if backup else None, 'transcripts_copied': _missing_copies(ws)}
+
+
+def _writable(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=path, prefix='.mynotes-'):
+            pass
+    except OSError as error:
+        raise ValueError(f'MyNotes non può scrivere nella cartella «{path.name}». Scegline un’altra, oppure controlla i permessi della cartella. Non è cambiato nulla.') from error
+
+
+def _follow(ws, old, new):
+    """The transcribed recordings and the TXT go with the collection, and stay the same lessons.
+
+    What is already in the new folder, because the collection was renamed or moved by hand, only gets its new path.
+    """
+    from .transcript_library import _move, _references, index
+    def place(known):
+        path = Path(known['path'])
+        return (path, new / path.relative_to(old)) if path.is_relative_to(old) else (path, None)
+    def settle(known, target):
+        known.update(path=str(target), file_identity=[target.stat().st_dev, target.stat().st_ino])
+    for item in records(ws).values():
+        source, target = place(item)
+        if target and source.is_file() and item.get('collection') != 'inbox':
+            target = target if not target.exists() else target.with_name(f"{target.stem}-{item['id']}{target.suffix}")
+            item.update(pending_destination=str(target), move_source=str(source), move_sha256=file_sha256(source))
+            save(ws, item)
+            _move_original(source, target, item['move_sha256'])
+        elif not target or source.exists() or not target.is_file():
+            continue
+        settle(item, target)
+        save(ws, {**item, 'pending_destination': None})
+    texts = index(ws)
+    for item in texts.values():
+        source, target = place(item)
+        if target and source.is_file():
+            target = _move(source, target)
+        elif not target or not target.is_file():
+            continue
+        settle(item, target)
+    if texts:
+        atomic_json_write(directory(ws) / 'transcripts.json', texts)
+    for item in texts.values():
+        _references(ws, item)
 
 
 def _missing_copies(ws):

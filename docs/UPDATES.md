@@ -105,6 +105,12 @@ Any pieces, in any order
 - Choosing the collection folder after transcribing no longer hides the transcripts that
   were already there. Notes start from them, and their TXT copies are written in the new
   folder. The lesson used to say "Transcribed" and then ask for a transcript.
+- Changing the collection folder moves the transcribed recordings and the TXT too, and the
+  lessons keep their course, number and notes. They used to come back as new lessons
+  without a number, even after returning to the first folder.
+- A collection renamed in the Finder, or on a disk that is not connected, no longer blocks
+  the app for ever: choose its new place and the lessons are the same as before.
+- A folder that MyNotes cannot write to is refused before anything is moved.
 - A new course can be told which language is spoken in class (`course add
   --lesson-language`), for the transcription and the notes. If only the language of the
   notes is given, the lessons are taken to be in it. Every course created by the apps
