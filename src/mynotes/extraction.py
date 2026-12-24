@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
 import os
 import re
@@ -321,8 +323,27 @@ def split_directives(chunks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
     return evidence, [{**item, "untrusted_evidence": True, "requires_user_confirmation": True} for item in directives]
 
 
+def fingerprint(path: Path) -> str:
+    """The content hash of a source, or a mark that stays the same while this computer does not let anybody read the file.
+
+    A file in the cloud without a connection, or without permission, is no reason to stop a lesson.
+    """
+    try:
+        return file_sha256(path)
+    except OSError as error:
+        if error.errno in {errno.ENOENT, errno.ENOSPC, errno.EDQUOT, errno.EMFILE, errno.ENFILE}:
+            raise
+        return _closed(path)
+
+
+def _closed(path: Path) -> str:
+    return hashlib.sha256(f"closed:{path}".encode()).hexdigest()
+
+
 def source_descriptor(path: Path) -> dict[str, Any]:
-    return {"path": str(path), "sha256": file_sha256(path), "size": path.stat().st_size, "modified_ns": path.stat().st_mtime_ns}
+    digest = fingerprint(path)
+    return {"path": str(path), "sha256": digest, "size": path.stat().st_size, "modified_ns": path.stat().st_mtime_ns,
+            **({"unreadable": "closed"} if digest == _closed(path) else {})}
 
 
 def linked_urls(chunks: list[dict[str, Any]]) -> list[str]:

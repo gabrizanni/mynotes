@@ -33,7 +33,7 @@ def transcription_status(workspace: Workspace, lecture_id: str | None = None, *,
         from .transcription_queue import library, asr_directory
         matches = [item for item in library(workspace) if item["id"] == recording_id]
         if not matches:
-            raise ASRError("RECORDING_NOT_FOUND: registrazione non trovata")
+            raise ASRError("RECORDING_NOT_FOUND: Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
         item = matches[0]
         directory = asr_directory(workspace, item)
         identity = "_recordings/" + recording_id if item.get("storage_recording_id") else item["lecture_id"]
@@ -78,7 +78,7 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                 audio = recording_for_lecture(inventory, lecture_id)
                 if audio is None:
                     reasons = "; ".join(item.get("reason", item.get("status", "")) for item in inventory)
-                    raise ASRError(f"AUDIO_UNAVAILABLE: Non trovo un audio da trascrivere per questa lezione. {reasons}".strip())
+                    raise ASRError(f"AUDIO_UNAVAILABLE: Questa lezione non ha un audio da trascrivere: aggiungi la registrazione, oppure il testo che hai già. {reasons}".strip())
             else:
                 audio = Path(audio).expanduser()
                 if not audio.is_file():
@@ -208,7 +208,7 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
     if recording_id is not None:
         matches = [item for item in records if item["id"] == recording_id]
         if not matches:
-            raise ASRError("RECORDING_NOT_FOUND: registrazione non trovata")
+            raise ASRError("RECORDING_NOT_FOUND: Questa registrazione non è più nell’elenco: aggiorna la pagina e riprova.")
     elif audio is not None:
         matches = [item for item in records if item.get("storage_recording_id") and Path(item["path"]).resolve() == Path(audio).expanduser().resolve()]
     else:

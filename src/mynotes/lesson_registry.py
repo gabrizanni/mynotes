@@ -487,7 +487,7 @@ def update_lesson(ws, payload):
                'event_ids': [], 'not_recorded': False, 'hidden': False,
                'revision_required': False, 'manual': True}
     if row is None or row['hidden']:
-        raise ValueError('Lezione non disponibile')
+        raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
     before = deepcopy(row)
     patch = payload.get('patch', {})
     if not isinstance(patch, dict) or set(patch) - {'course', 'number', 'title', 'date', 'end', 'timezone'}:
@@ -651,7 +651,7 @@ def move_audio(ws, recording, target, *, preview=False, expected=None):
     if target is not None and (target not in rows or rows[target]['hidden'] or rows[target].get('cancelled')):
         raise ValueError('Lezione di destinazione non disponibile')
     sources = [row for row in rows.values() if recording in row['recording_ids']]
-    if not sources: raise ValueError('Audio non trovato')
+    if not sources: raise ValueError('Non trovo più questo audio: aggiorna la pagina. Se il file ce l’hai ancora, aggiungilo di nuovo.')
     from .transcript_library import scan
     texts = [t for t in scan(ws) if t.get('recording_id') == recording]
     destination = rows.get(target)
@@ -752,7 +752,7 @@ def inventory(ws, row):
 @locked
 def action(ws, payload):
     value = snapshot(ws); rows = value['lessons']; identifier = payload.get('id'); action = payload.get('action')
-    if identifier not in rows: raise ValueError('Lezione non trovata')
+    if identifier not in rows: raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
     row = rows[identifier]
     if action == 'inventory': return {'status': 'OK', 'files': row.get('pending_trash') or inventory(ws, row)}
     if action == 'cancel-file-trash':
@@ -847,7 +847,7 @@ def profile(ws, code):
 
     settings = ws.configuration_store().load()
     course = next((c for c in settings['courses'] if c['code'] == code), None)
-    if not course: raise ValueError('Corso non trovato')
+    if not course: raise ValueError('Questo corso non è più nell’elenco: aggiorna la pagina e sceglilo di nuovo.')
     return {'status': 'OK', 'course': course,
             'notes': preference_snapshot(settings, scope='course', area='notes', course=code)}
 
@@ -861,7 +861,7 @@ def import_items(ws, items):
 
 @locked
 def _import_items(ws, items, ready):
-    from .audio_sources import import_audio, inspect_audio, recognised
+    from .audio_sources import elsewhere, import_audio, inspect_audio, recognised
     from .capture import CaptureStore
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     events = {e['id'] for e in CaptureStore(ws).source_events()}
@@ -875,12 +875,12 @@ def _import_items(ws, items, ready):
             target = value['lessons'].get(item['target'])
             if not target or target['hidden']: raise ValueError('Lezione di destinazione non disponibile')
             _idle(ws, [target])
-        if item.get('event_id') and item['event_id'] not in events: raise ValueError('Lezione non trovata')
-        if item.get('course') and item['course'] not in codes: raise ValueError('Corso non trovato')
+        if item.get('event_id') and item['event_id'] not in events: raise ValueError('Questa lezione non è più nell’elenco: aggiorna la pagina e sceglila di nuovo.')
+        if item.get('course') and item['course'] not in codes: raise ValueError('Questo corso non è più nell’elenco: aggiorna la pagina e sceglilo di nuovo.')
         number = item.get('lesson')
         if number is not None and (not item.get('course') or type(number) is not int or not 1 <= number <= 999):
             raise ValueError('Numero della lezione non valido')
-    results = []
+    results, again = [], []
     for item in items:
         target = value['lessons'].get(item.get('target'))
         event_id = item.get('event_id')
@@ -899,7 +899,9 @@ def _import_items(ws, items, ready):
                 choices['imports'][imported['recording_id']]['recorded_at'] = item['recorded_at']
                 save_policy(ws, choices)
             results.append(imported)
-    return {'status': 'OK', 'imported': results, 'message': recognised(results)}
+            if imported['duplicate']:
+                again.append((imported['recording_id'], *((target['course'], target['number']) if target else (item.get('course'), item.get('lesson')))))
+    return {'status': 'OK', 'imported': results, 'message': recognised(results, elsewhere(ws, again))}
 
 
 def assert_generation_allowed(ws, code, number):

@@ -160,7 +160,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         raise WorkflowError('Resume batch belongs to a different course')
     numbers = sorted(set(lesson_numbers or [int(l.rsplit('-L', 1)[1]) for l in saved.get('lectures', [])]))
     if not numbers:
-        raise WorkflowError('Supply --lessons or --resume BATCH_ID')
+        raise WorkflowError('Scegli almeno una lezione di cui scrivere gli appunti.')
     if saved and [f'{code}-L{n:02d}' for n in numbers] != saved['lectures']:
         raise WorkflowError('Resume preserves the original selected lessons; finish it before requesting another range')
     from .lesson_registry import assert_generation_allowed

@@ -21,6 +21,7 @@ from typing import Any
 
 from .configuration import effective_style
 from .earlier_lessons import earlier_lessons
+from .extraction import fingerprint
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
@@ -28,6 +29,7 @@ from .providers import (ProviderAdapter, ProviderError, ProviderQuotaError, Prov
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_repair import page_list, settle_figures, tidy
 from .writing_request import answer_schema
+from .refusals import TOO_HIGH
 from .review_points import attach, collecting, degrade, tolerant
 from .sourcepack import SourcePackError, validate_source_pack
 from .utils import atomic_json_write, file_sha256, set_aside
@@ -349,7 +351,7 @@ def _packs(workspace: Workspace, lectures: list[str], *, paths=None, gone=None, 
         for source in pack["sources"]:
             source_path = located[source["path"]]
             source_hashes[source["path"]] = source["sha256"]
-            if source_path.is_file() and file_sha256(source_path) == source["sha256"]:
+            if source_path.is_file() and fingerprint(source_path) == source["sha256"]:
                 intact[source["path"]] = source["sha256"]
             elif kept:
                 if source.get("role") != "recording":  # Nothing is read from the audio once it is transcribed.
@@ -883,7 +885,7 @@ def plan_batch(workspace: Workspace, course_code: str, lesson_numbers: list[int]
     if selection is not None and not isinstance(selection, dict):
         raise WorkflowError("Selection must be an object mapping canonical slide IDs")
     if not lesson_numbers or any(type(number) is not int or number < 1 or number > 99 for number in lesson_numbers):
-        raise WorkflowError("Select lesson numbers from 1 to 99")
+        raise WorkflowError(TOO_HIGH)
     lectures = [f"{code}-L{number:02d}" for number in sorted(set(lesson_numbers))]
     for lecture in lectures:
         parse_lecture_id(lecture)
@@ -1280,7 +1282,7 @@ def _unchanged(plan: dict, *, written=False) -> None:
         path = Path(value)
         return path if path.is_absolute() else Path(plan.get('workspace_state', str(Path.cwd() / 'state'))).parent / path
     def changed(files):
-        return [path for path, digest in files.items() if not source_path(path).is_file() or file_sha256(source_path(path)) != digest]
+        return [path for path, digest in files.items() if not source_path(path).is_file() or fingerprint(source_path(path)) != digest]
     if changed(plan.get('review_assets', {})):
         raise WorkflowError('An inspected source-planning image changed; retained writing preserved')
     # The course update has its own protection for Word files edited meanwhile.

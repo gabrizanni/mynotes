@@ -11,6 +11,7 @@ import re
 import tempfile
 import unicodedata
 
+from .extraction import fingerprint
 from .refusals import said
 from .utils import atomic_json_write, file_sha256, read_state
 
@@ -193,7 +194,7 @@ def _files(workspace, lecture, prior, saved=False, configuration=None):
         if saved:
             row = next((row for row in prior['sources'] if row['path'] == str(path)), {})
             return row['sha256'] if [row.get('modified_ns'), row.get('size')] == now else seen[str(path)][1] if seen.get(str(path), [None])[0] == now else None
-        looked[str(path)] = [now, file_sha256(path)]
+        looked[str(path)] = [now, fingerprint(path)]
         return looked[str(path)][1]
     hashes = {sha for path, sha, _ in before if path.is_file()}
     fresh, materials, files, lost, doubts, mine = {}, [], [], [], [], None
@@ -347,7 +348,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             files.insert(0, _change(text, 'changed' if corrected else 'new', shown_title(text.stem, [matches[0].get('recording_id')], choices['imports']) + text.suffix, role='transcript'))
         # A doubt about a lesson without notes is settled by reading it again, which costs nothing.
         intact = not doubts and all(Path(s['path']).is_file() and (Path(s['path']) in materials or [s.get('modified_ns'), s.get('size')] == _stat(Path(s['path']))
-                                                                   or not saved and file_sha256(Path(s['path'])) == s['sha256']) for s in sources)
+                                                                   or not saved and fingerprint(Path(s['path'])) == s['sha256']) for s in sources)
         if used == given and spoken is False:
             files.insert(0, _change(used, 'changed', role='transcript'))
         # The text went to another lesson, or was deleted: found now, not after paying for the notes.
@@ -438,16 +439,20 @@ def file_warnings(workspace, lectures):
         read = [Path(source['path']) for source in (prior or {}).get('sources', [])]
         missing = ', '.join(f'«{path.name}» ({path.parent})' for path in dict.fromkeys(absent) if not any(path == one or path in one.parents for one in read))
         shut = lambda why: ', '.join(f'«{Path(source["path"]).name}»' for source in (prior or {}).get('sources', []) if source.get('unreadable') == why
-                                     and Path(source['path']).is_file() and file_sha256(Path(source['path'])) == source['sha256'])
-        closed, old = shut('damaged'), shut('old_format')
+                                     and Path(source['path']).is_file() and fingerprint(Path(source['path'])) == source['sha256'])
+        closed, old, away = shut('damaged'), shut('old_format'), shut('closed')
         if missing:
             warnings.append({'lecture_id': lecture, 'code': 'file_missing', 'reason': (
-                f'Non trovo {missing}: forse è su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti della lezione {number} '
+                f'Non trovo {missing}, o non posso aprirlo: forse è ancora nel cloud o su un disco scollegato, oppure è stato spostato o rinominato. Gli appunti della lezione {number} '
                 'ne fanno a meno. Se ti serve, rimettilo dov’era oppure scegli di nuovo la cartella nelle impostazioni del corso.')})
         if closed:
             warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
                 f'{closed}: il file non si apre, è rovinato, vuoto o protetto da password. Gli appunti della lezione {number} ne fanno a meno. '
                 'Se lo sostituisci con uno che si apre, puoi chiederli di nuovo.')})
+        if away:
+            warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
+                f'{away}: il computer non mi lascia aprire il file, forse perché è ancora nel cloud o mancano i permessi. Gli appunti della lezione {number} '
+                'ne fanno a meno. Aprilo una volta per controllare, poi puoi chiederli di nuovo.')})
         if old:
             warnings.append({'lecture_id': lecture, 'code': 'file_unreadable', 'reason': (
                 f'{old}: è nel vecchio formato di PowerPoint, che MyNotes apre solo con LibreOffice. Gli appunti della lezione {number} ne fanno a meno. '
