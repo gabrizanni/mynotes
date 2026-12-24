@@ -116,13 +116,13 @@ def discover_materials(course: dict[str, Any], lesson_number: int, absent: list[
     if manifest is not None:
         materials, personal_notes = manifest
     else:
+        ours = {Path(value).resolve() for value in (course.get("files", {}).get("handout"), pinned) if value}
         materials = [
             path for path in _configured_paths(course["folders"]["materials"], recursive=True)
             if path.suffix.casefold() in SUPPORTED_MATERIALS
-            and (not course.get("files", {}).get("handout") or path.resolve() != Path(course["files"]["handout"]).resolve())
-            and (not pinned or path.resolve() != Path(pinned).resolve())
             and _matches_lesson(path, lesson_number)
             and not re.search(r"course[_ -]?notes|generated[_ -]?notes", path.stem, re.IGNORECASE)
+            and path.resolve() not in ours  # Last: it asks the disk about every folder above the file, and the list does this for each lesson.
         ]
         notes_candidates = [
             path for path in _configured_paths(course["folders"].get("personal_notes", ""))
