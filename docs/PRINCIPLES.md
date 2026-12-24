@@ -23,7 +23,7 @@ maintainer, written in the pull request.
    content is marked, not presented as fact. Notes stop where the teacher
    stopped, the next lesson resumes there, and a shared deck is not repeated.
 4. **Reliability, then speed, then features.** The target is one lesson in about
-   eight minutes at medium effort. Success is measured on real runs that deliver
+   ten minutes, never more than twenty. Success is measured on real runs that deliver
    a document, not only on passing tests.
 5. **The right balance of quality and cost.** MyNotes is built for fast,
    mid-priced models, such as GPT Terra, Gemini Flash and Gemini Hydrogen. Notes

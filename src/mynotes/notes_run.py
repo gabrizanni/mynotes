@@ -167,7 +167,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     for number in numbers: assert_generation_allowed(workspace, code, number)
     original_lectures = [f'{code}-L{n:02d}' for n in numbers]
     from .notes_sources import PART_WARNINGS, left_out
-    boundary_warnings = left_out(workspace, original_lectures)
+    from .same_lecture import warnings as same_lecture
+    boundary_warnings = left_out(workspace, original_lectures) + same_lecture(workspace, original_lectures)
     if contiguous_transcripts:
         if numbers != list(range(numbers[0], numbers[-1] + 1)):
             raise WorkflowError('A contiguous transcript request cannot skip lesson numbers')

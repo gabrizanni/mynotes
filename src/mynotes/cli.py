@@ -1327,7 +1327,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .usage import batch_usage, lecture_usage
             if bool(arguments.batch) == bool(arguments.lecture_id):
                 raise WorkflowError("Supply one lecture ID or --batch BATCH_ID")
-            workspace = _workspace(arguments)
+            workspace = _workspace(arguments, create=False)
             report = batch_usage(workspace, arguments.batch) if arguments.batch else lecture_usage(workspace, arguments.lecture_id)
             print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
             return 0

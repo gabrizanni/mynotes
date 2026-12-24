@@ -21,6 +21,8 @@ Notes
   computer, a workspace made again or a damaged record. MyNotes replaces only text
   it can prove it wrote; a lesson it finds already in the Word stays as it is. The
   list shows it as present, and the plan says what will happen before you pay.
+- Two lessons with the same lecture, transcribed twice, are named before you pay for
+  both.
 - Notes in Italian have Italian labels.
 - The model returns only the lesson; MyNotes works out page owners, coverage and
   figure registers from its citations. On one real 18,000-word lecture Gemini 4

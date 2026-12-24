@@ -21,7 +21,7 @@ STOPS = {
     'UNBOUND_CACHED_TRANSCRIPT': 'La trascrizione della lezione {number} non corrisponde più al suo audio. Trascrivi di nuovo l’audio, oppure aggiungi il testo che hai già.',
 }
 
-PART_WARNINGS = {'part_left_out', 'part_corrected', 'file_missing', 'file_unreadable'}  # About the lesson as it is now, never remembered from an earlier job.
+PART_WARNINGS = {'part_left_out', 'part_corrected', 'file_missing', 'file_unreadable', 'same_lecture'}  # About the lesson as it is now, never remembered from an earlier job.
 
 
 def _recording_transcript(workspace, lecture):
