@@ -70,6 +70,8 @@ export interface NotesSummary {
   updatedAt: Date | null;
   /** The lesson that update added. */
   lessonNumber: number | null;
+  /** Every lesson the last update added: what undoing it takes back. */
+  lastUpdate: number[];
   /** Lessons known to be in the course notes. */
   lessons: number[];
   word: CourseWord;
@@ -95,8 +97,9 @@ export function notesSummary(code: string, sources: NotesSources): NotesSummary 
     .sort((a, b) => newestFirst(a.updatedAt, b.updatedAt) || (b.number ?? 0) - (a.number ?? 0));
   const newest = written.find((notes) => notes.updatedAt !== null);
   const lessons = [...new Set(written.flatMap((notes) => notes.number ?? []))].sort((a, b) => a - b);
+  const lastUpdate = newest ? [...new Set(written.flatMap((notes) => (notes.updatedAt?.getTime() === newest.updatedAt?.getTime() ? (notes.number ?? []) : [])))].sort((a, b) => a - b) : [];
   // Notes without a date came with the student's own Word: MyNotes never added them, so it cannot take them back.
-  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lessons, word, canUndo: newest !== undefined && !word.missing };
+  return { updatedAt: newest?.updatedAt ?? null, lessonNumber: newest?.number ?? null, lastUpdate, lessons, word, canUndo: newest !== undefined && !word.missing };
 }
 
 /**
@@ -107,11 +110,13 @@ function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], job
   const lessons = new Set<number>();
   let updatedAt: Date | null = null;
   let lessonNumber: number | null = null;
+  let lastUpdate: number[] = [];
   const consider = (at: Date | null, numbers: readonly number[]) => {
     for (const n of numbers) lessons.add(n);
     if (at && (!updatedAt || at > updatedAt)) {
       updatedAt = at;
       lessonNumber = numbers.length ? Math.max(...numbers) : lessonNumber;
+      lastUpdate = [...numbers].sort((a, b) => a - b);
     }
   };
   let undoable = false;
@@ -134,7 +139,20 @@ function summaryWithoutRecord(code: string, backups: readonly NotesBackup[], job
     undoable = true;
     consider(parseStamp(job.finishedAt), numbers);
   }
-  return { updatedAt, lessonNumber, lessons: [...lessons].sort((a, b) => a - b), canUndo: undoable };
+  return { updatedAt, lessonNumber, lastUpdate, lessons: [...lessons].sort((a, b) => a - b), canUndo: undoable };
+}
+
+/**
+ * Why the engine would not put an earlier Word back, for the reasons with a way out of their own
+ * (publication.undo_last_update and restore_backup say them only in words); null for any other.
+ */
+export type WordRefusal = "changed" | "nothing" | "copyGone";
+
+export function wordRefusal(message: string): WordRefusal | null {
+  if (/changed since the last update|changed during (undo|restore)/i.test(message)) return "changed";
+  if (/No completed update/i.test(message)) return "nothing";
+  if (/Backup (is missing or corrupted|id was not found)/i.test(message)) return "copyGone";
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------

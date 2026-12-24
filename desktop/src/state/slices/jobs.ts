@@ -40,6 +40,10 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         : { ...state.stages, [job.jobId]: job.stage ? [{ stage: job.stage, startedAt: job.stageStartedAt ?? job.startedAt, finishedAt: null }] : [] },
     }));
 
+  /** An earlier Word is back: what the finished runs of the course say of it no longer holds. */
+  const settle = (course: string) =>
+    ctx.set((state) => ({ byId: Object.fromEntries(Object.entries(state.byId).map(([id, job]) => [id, job.courseCode === course && job.state !== "running" ? { ...job, settled: true } : job])) }));
+
   return {
     refresh: async () => {
       ctx.set({ load: ctx.get().order.length ? ctx.get().load : loading });
@@ -65,7 +69,7 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
         const last = history[history.length - 1];
         const timings = last?.stage === event.stage ? history : [...closeLast(history, at), { stage: event.stage, startedAt: at, finishedAt: null }];
         return {
-          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at } },
+          byId: { ...state.byId, [job.jobId]: { ...job, stage: event.stage, detail: event.detail ?? null, stageStartedAt: at, ...(event.batch_id ? { batchId: event.batch_id } : {}) } },
           stages: { ...state.stages, [job.jobId]: timings },
         };
       });
@@ -88,6 +92,17 @@ export function jobsActions(ctx: SliceContext<"jobs">) {
     cancel: async (jobId: string) => {
       await ctx.rpc.call("job.cancel", { jobId });
     },
-    undoLastUpdate: (course: string) => attempt(async () => (await ctx.rpc.call("notes.undo", { course })).data),
+    undoLastUpdate: (course: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("notes.undo", { course });
+        settle(course);
+        return data;
+      }),
+    restoreWord: (course: string, backupId: string) =>
+      attempt(async () => {
+        const { data } = await ctx.rpc.call("notes.restore", { backupId });
+        settle(course);
+        return data;
+      }),
   };
 }

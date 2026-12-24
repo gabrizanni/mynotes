@@ -117,7 +117,13 @@ describe("what is in the course Word", () => {
   it("is what the engine says, for a course without a single lesson too", () => {
     const library = { recordings: [], transcripts: [], lessons: [writtenFromText("STAT", 1)] };
     const jobs = [{ ...job("notes", 1, "COMPLETED", "2026-11-26T08:00:00Z"), word: "/srv/NEW.docx" }];
-    expect(notesSummary("NEW", { library, config: null, backups: [], jobs })).toEqual({ lessons: [], lessonNumber: null, updatedAt: null, canUndo: false, word: { path: null, missing: false } });
+    expect(notesSummary("NEW", { library, config: null, backups: [], jobs })).toEqual({ lessons: [], lastUpdate: [], lessonNumber: null, updatedAt: null, canUndo: false, word: { path: null, missing: false } });
+  });
+
+  it("knows which lessons the last update added: what undoing it takes back", () => {
+    const old = "2026-11-20T09:00:00Z";
+    const lessons = [writtenFromText("STAT", 1, { notes_updated_at: old }), writtenFromText("STAT", 3), writtenFromText("STAT", 2), writtenFromText("MICRO", 9)];
+    expect(notesSummary("STAT", { library: { recordings: [], transcripts: [], lessons }, config: null, backups: [], jobs: [] })).toMatchObject({ lessons: [1, 2, 3], lastUpdate: [2, 3] });
   });
 
   it("can be taken back only if MyNotes put it there, and the Word is in its place", () => {

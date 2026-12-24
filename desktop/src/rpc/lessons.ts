@@ -56,6 +56,11 @@ export function keepsNotesRecord(library: Library | null): boolean {
   return (library?.lessons ?? []).some((lesson) => typeof lesson.in_course_word === "boolean");
 }
 
+/** Changes whenever the engine's record of the Words does: an update, an undo or a restore, made anywhere. */
+export function notesRecordStamp(library: Library | null): string {
+  return (library?.lessons ?? []).map((lesson) => `${lesson.id}=${String(lesson.in_course_word)}@${lesson.notes_updated_at ?? ""}`).join();
+}
+
 /** What "Open in Word" opens. `missing`: notes were put in a Word that is not where it was. */
 export interface CourseWord {
   readonly path: string | null;

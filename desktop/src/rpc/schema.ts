@@ -376,12 +376,19 @@ export const jobRecordSchema = z.looseObject({
   lastProgress: z.looseObject({ stage: str }).nullable().optional(),
   cancelRequested: optBool,
   resumeHint: z.looseObject({ method: str, params: z.record(str, z.unknown()).optional() }).nullable().optional(),
+  stop: z.unknown().optional(),
 });
 
 /** What a job method answers at once: `{jobId, job}`. */
 export const jobRefSchema = z.looseObject({ jobId: str, job: jobRecordSchema.optional() });
 
 export const jobListSchema = z.looseObject({ jobs: z.array(jobRecordSchema) });
+
+/**
+ * Why a notes run stopped and what going on takes, in the engine's words (notes_outcome.py): `next` is
+ * resume · regenerate · wait, `cost` is free · one_request. A code nobody knows keeps its `message`.
+ */
+export const notesStopSchema = z.looseObject({ code: str, next: optStr, cost: optStr, message: optStr, batch_id: optStr, lectures: z.array(str).nullable().optional() });
 
 /**
  * The app's view of a job, built from a record or the notifications by `toJob` (rpc/jobs.ts):
@@ -408,6 +415,12 @@ export const jobSchema = z.looseObject({
   /** The course Word the run put its notes in; none while they wait for approval. */
   word: optStr,
   result: z.looseObject({ status: str }).nullable().optional(),
+  /** Set by the engine for every notes run that did not finish. */
+  stop: notesStopSchema.nullable().optional(),
+  /** What the method was asked, to ask it again. */
+  request: z.record(str, z.unknown()).optional(),
+  /** The Words changed on request since it ended (an undo, a restore): only the library tells what they have. */
+  settled: z.boolean().optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -670,6 +683,8 @@ export const notesUndoSchema = z.looseObject({
   course: optStr,
   lecture_id: optStr,
   output: optStr,
+  /** False when the Word was made by the update that was undone: the file is gone with it. */
+  output_exists: optBool,
   message: optStr,
   pre_restore_backup: z.unknown().optional(),
 });
@@ -1041,7 +1056,7 @@ export const notifications = {
   "provider.authChanged": z.looseObject({ provider: str, jobId: optStr, status: providerStatusSchema }),
   "job.started": z.looseObject({ jobId: str, method: str, params: z.record(str, z.unknown()).nullable().optional(), pid: optNum }),
   /** One stderr JSON line with a `stage` (notes, lesson process), or the ASR status for transcription. */
-  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr }),
+  "job.progress": z.looseObject({ jobId: str, stage: str, detail: optStr, phase: optStr, elapsedSeconds: optNum, at: optStr, batch_id: optStr }),
   "job.output": z.looseObject({ jobId: str, stream: str, text: str }),
   "job.finished": z.looseObject({
     jobId: str,
@@ -1051,6 +1066,7 @@ export const notifications = {
     result: jobResultSchema.nullable().optional(),
     error: z.unknown().optional(),
     resumeHint: z.looseObject({ method: str, params: z.record(str, z.unknown()).optional() }).nullable().optional(),
+    stop: z.unknown().optional(),
   }),
   ...assistantNotifications,
 } as const;
@@ -1073,6 +1089,7 @@ export type LibraryTranscript = z.output<typeof libraryTranscriptSchema>;
 export type Config = z.output<typeof configSchema>;
 export type Job = z.output<typeof jobSchema>;
 export type JobRecord = z.output<typeof jobRecordSchema>;
+export type NotesStop = z.output<typeof notesStopSchema>;
 export type SetupStatus = z.output<typeof setupStatusSchema>;
 export type NotesQuality = z.output<typeof qualitySchema>;
 export type LessonPatch = z.input<typeof lessonPatchSchema>;

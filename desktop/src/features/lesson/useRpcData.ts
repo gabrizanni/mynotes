@@ -7,9 +7,10 @@ export type RpcData<T> = { status: "loading"; data: null } | { status: "ready"; 
 
 /**
  * One RPC read owned by a screen (history, style, transcript): not mirrored in the store
- * because no notification updates it. `key` re-runs the call; `reload()` runs it again.
+ * because no notification updates it. `key` re-runs the call; `reload()`, or another `version` of
+ * what it depends on, runs it again under what is on screen.
  */
-export function useRpcData<M extends MethodName>(method: M, params: MethodParams<M> | null, key: string): RpcData<MethodResult<M>> & { reload: () => void } {
+export function useRpcData<M extends MethodName>(method: M, params: MethodParams<M> | null, key: string, version = ""): RpcData<MethodResult<M>> & { reload: () => void } {
   const rpc = useRpc();
   const [state, setState] = useState<RpcData<MethodResult<M>>>({ status: "loading", data: null });
   const [round, setRound] = useState(0);
@@ -37,7 +38,7 @@ export function useRpcData<M extends MethodName>(method: M, params: MethodParams
     return () => {
       alive = false;
     };
-  }, [rpc, method, key, round]);
+  }, [rpc, method, key, round, version]);
 
   const reload = useCallback(() => setRound((value) => value + 1), []);
   // Stable between renders, so callers can memoize on it (a new object each render looped StyleTab).

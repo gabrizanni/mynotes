@@ -2,11 +2,12 @@ import { ArrowLeft, CalendarDays, Command as CommandIcon, FileAudio, FolderOpen,
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { isMac, shortcutLabel } from "../../app/platform";
-import { Button, Dialog, Icon, useNativeDialog } from "../../components";
+import { Icon, useNativeDialog } from "../../components";
 import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
 import { useI18n } from "../../i18n";
 import { useActions, useAppState } from "../../state";
+import { UndoUpdate } from "../courses/UndoUpdate";
 import { requestImport } from "../library/importRequest";
 import { buildCommands, filterCommands, type Command, type PaletteAction, type PaletteGroup } from "./model";
 import styles from "./Palette.module.css";
@@ -42,8 +43,7 @@ export function CommandPalette() {
   const [mode, setMode] = useState<"all" | "undo">("all");
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [confirm, setConfirm] = useState<{ course: string; name: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [undoing, setUndoing] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const listId = useId();
@@ -110,7 +110,7 @@ export function CommandPalette() {
         return;
       case "undo":
         setOpen(false);
-        setConfirm({ course: action.course, name: action.name });
+        setUndoing(action.course);
         return;
       case "navigate":
         setOpen(false);
@@ -160,15 +160,6 @@ export function CommandPalette() {
       event.preventDefault();
       setMode("all");
     }
-  };
-
-  const undo = async () => {
-    if (!confirm) return;
-    setBusy(true);
-    const result = await actions.jobs.undoLastUpdate(confirm.course);
-    setBusy(false);
-    actions.ui.toast(result.ok ? { message: t.palette.undone(confirm.name), tone: "success" } : { message: t.palette.undoFailed, tone: "danger" });
-    setConfirm(null);
   };
 
   const groupLabel = (group: PaletteGroup) => t.palette.groups[group];
@@ -253,23 +244,7 @@ export function CommandPalette() {
           </div>
         )}
       </dialog>
-      <Dialog
-        open={confirm !== null}
-        role="alertdialog"
-        onClose={() => setConfirm(null)}
-        title={confirm ? t.palette.undoTitle(confirm.name) : ""}
-        description={t.palette.undoBody}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirm(null)}>
-              {t.common.cancel}
-            </Button>
-            <Button variant="primary" loading={busy} onClick={() => void undo()}>
-              {t.palette.undoConfirm}
-            </Button>
-          </>
-        }
-      />
+      <UndoUpdate open={undoing !== null} onClose={() => setUndoing(null)} code={undoing ?? ""} onHistory={() => undoing && actions.ui.navigate({ name: "course", code: undoing, tab: "notes" })} />
     </>
   );
 }

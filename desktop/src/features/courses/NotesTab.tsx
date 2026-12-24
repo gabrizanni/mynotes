@@ -3,9 +3,10 @@ import { useMemo, useState } from "react";
 
 import { Banner, Button, Card, Dialog, EmptyState, Icon, List, ListRow, Sheet } from "../../components";
 import { useI18n } from "../../i18n";
-import { useActions, useRpc } from "../../state";
+import { useActions } from "../../state";
 import { useOpenFile } from "../lesson/useOpenFile";
-import { notebookOf, fileName, historyEntries, notesSummary, reviewFirst, type HistoryEntry } from "./model";
+import { notebookOf, fileName, historyEntries, notesSummary, reviewFirst, wordRefusal, type HistoryEntry } from "./model";
+import { UndoUpdate } from "./UndoUpdate";
 import type { useCoursesInput } from "./useCourses";
 import styles from "./Courses.module.css";
 
@@ -21,7 +22,6 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
   const { t, format } = useI18n();
   const n = t.courses.notes;
   const actions = useActions();
-  const rpc = useRpc();
   const { input } = courses;
   const summary = useMemo(() => notesSummary(code, input), [code, input]);
   const entries = useMemo(() => historyEntries(input.backups.filter((backup) => backup.course === code)), [input.backups, code]);
@@ -33,33 +33,20 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
   const [restoring, setRestoring] = useState<HistoryEntry | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const undo = async () => {
-    setBusy(true);
-    try {
-      await rpc.call("notes.undo", { course: code });
-      actions.ui.toast({ message: n.undone, tone: "neutral" });
-      setUndoOpen(false);
-      courses.reloadHistory();
-    } catch {
-      actions.ui.toast({ message: n.undoError, tone: "danger" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const restore = async () => {
     if (!restoring) return;
     setBusy(true);
-    try {
-      await rpc.call("notes.restore", { backupId: restoring.id });
+    const result = await actions.jobs.restoreWord(code, restoring.id);
+    // The new list of copies, and what the Word has now.
+    courses.reloadHistory();
+    await actions.library.refresh();
+    setBusy(false);
+    if (result.ok) {
       actions.ui.toast({ message: n.restored, tone: "neutral" });
       setRestoring(null);
-      courses.reloadHistory();
-    } catch {
-      actions.ui.toast({ message: n.restoreError, tone: "danger" });
-    } finally {
-      setBusy(false);
+      return;
     }
+    actions.ui.toast({ message: wordRefusal(result.error) === "copyGone" ? n.refused.copyGone : n.restoreError, tone: "danger" });
   };
 
   const when = (date: Date | null) => (date ? `${format.dayShort(date)} · ${format.time(date)}` : "—");
@@ -146,6 +133,8 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
             <Banner tone="danger" action={{ label: t.common.retry, onSelect: courses.reloadHistory }}>
               {n.historyError}
             </Banner>
+          ) : courses.historyStatus === "loading" ? (
+            <p className={styles.mutedText}>{t.common.loading}</p>
           ) : entries.length === 0 ? (
             <EmptyState icon={History} title={n.historyEmpty} align="start" />
           ) : (
@@ -180,23 +169,7 @@ export function NotesTab({ code, name, record, courses }: NotesTabProps) {
         </div>
       </Sheet>
 
-      <Dialog
-        open={undoOpen}
-        onClose={() => setUndoOpen(false)}
-        role="alertdialog"
-        title={n.undoTitle}
-        description={n.undoBody}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setUndoOpen(false)}>
-              {t.common.cancel}
-            </Button>
-            <Button variant="primary" loading={busy} onClick={() => void undo()}>
-              {n.undoConfirm}
-            </Button>
-          </>
-        }
-      />
+      <UndoUpdate open={undoOpen} onClose={() => setUndoOpen(false)} code={code} onHistory={() => setHistoryOpen(true)} />
       <Dialog
         open={restoring !== null}
         onClose={() => setRestoring(null)}

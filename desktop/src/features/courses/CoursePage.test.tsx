@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +94,33 @@ describe("course screens", () => {
     expect(screen.getByText(/already has its notes, and no transcript to write them again from/)).toBeTruthy();
     expect(screen.queryByText(/has no transcript yet/)).toBeNull();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Generate/ }).disabled).toBe(true);
+  });
+
+  it("shows the copy of an update that came while the page was open", async () => {
+    const copy = { backup_id: "b1", course: "STAT", reason: "before STAT-L02 publication", created_at: "20261126T093000000000Z", path: "/srv/b1.docx", source: "/srv/Stat.docx", sha256: "0", publication_state: { lessons: [] } };
+    let copies: unknown[] = [];
+    const { app, user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "en", { answers: { "notes.history": () => ({ exitCode: 0, data: copies }) } });
+    await user.click(await screen.findByRole("button", { name: /History/ }));
+    expect(await screen.findByText(/^No saved copies yet/)).toBeTruthy();
+    copies = [copy];
+    const library = app.store.getState().library.library;
+    if (!library) throw new Error("no library");
+    act(() => app.actions.library.apply({ ...library, lessons: (library.lessons ?? []).map((lesson) => (lesson.course === "STAT" && lesson.number === 2 ? { ...lesson, in_course_word: true, notes_updated_at: "2026-11-26T09:30:00Z" } : lesson)) }));
+    await waitFor(() => expect(screen.queryByText(/^No saved copies yet/)).toBeNull());
+    expect(errors).toEqual([]);
+  });
+
+  it("leads to the saved copies when the student has edited the Word since", async () => {
+    const message = "Final Word changed since the last update; review it before undoing. No file was overwritten.";
+    const { user } = await renderWith(<CoursePage route={{ name: "course", code: "STAT", tab: "notes" }} />, "course", "it", { answers: { "notes.undo": () => ({ exitCode: 2, data: { status: "BLOCKED", message } }) } });
+    await user.click(await screen.findByRole("button", { name: /^Annulla l'ultimo aggiornamento/ }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Ripristina la versione precedente" }));
+    expect(await dialog.findByText(/^Il Word è cambiato dopo l'ultimo aggiornamento, forse perché l'hai modificato tu/)).toBeTruthy();
+    expect(screen.queryByText(/Chiudi il file in Word|è aperto, chiudilo/)).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Apri la Cronologia" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByRole("dialog", { name: /^Cronologia/ })).toBeTruthy();
   });
 
   it("speaks Italian on the Notes tab", async () => {

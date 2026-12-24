@@ -9,6 +9,7 @@
  *   a restart of `mynotes serve`), the store reads every snapshot and the job list again: the
  *   server lost nothing on disk, but notifications sent while it was down never arrived.
  */
+import type { Job } from "../rpc";
 import { onBackendStatus, type BackendStatus } from "../rpc/native";
 import { isTauriRuntime } from "../rpc/transports/tauri";
 import type { AppStore } from "./app";
@@ -20,7 +21,9 @@ export interface SyncOptions {
 
 const TOPICS = ["capture", "queue", "library", "config"] as const;
 
-export function startSync({ rpc, actions }: AppStore, options: SyncOptions = {}): () => void {
+const wroteToWord = (job: Job | undefined): boolean => job !== undefined && ["notes", "lesson", "publish"].includes(job.kind);
+
+export function startSync({ store, rpc, actions }: AppStore, options: SyncOptions = {}): () => void {
   const unsubscribers = [
     rpc.on("capture.changed", ({ data }) => data && actions.capture.apply(data)),
     rpc.on("queue.changed", ({ data }) => data && actions.queue.apply(data)),
@@ -28,7 +31,11 @@ export function startSync({ rpc, actions }: AppStore, options: SyncOptions = {})
     rpc.on("config.changed", ({ data }) => data && actions.config.apply(data)),
     rpc.on("job.started", (event) => actions.jobs.started(event)),
     rpc.on("job.progress", (event) => actions.jobs.progress(event)),
-    rpc.on("job.finished", (event) => actions.jobs.finished(event)),
+    rpc.on("job.finished", (event) => {
+      actions.jobs.finished(event);
+      // The Word may have changed: every screen says what is in it now, without waiting for `library.changed`.
+      if (wroteToWord(store.getState().jobs.byId[event.jobId])) void actions.library.refresh();
+    }),
   ];
 
   const subscribe = async () => {
