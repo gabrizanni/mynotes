@@ -177,6 +177,8 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
     if (resume and saved.get('progressive_protocol') == 3 and notes_scope.other_request(saved, None, None, instructions, image_limit)
             and notes_outcome.answer_saved(workspace.runs_dir / '_batches' / resume, saved['style'])):
         return ask_first(resume)
+    if regenerate and (kept := notes_scope.kept_as_it_is(workspace, [f'{code}-L{n:02d}' for n in numbers])):
+        known = {'rewritten': kept}
     if not saved and not regenerate and selection is None:
         # Pay only for what is missing: see notes_scope. A reviewed slide selection names its lessons on purpose.
         lectures = [f'{code}-L{n:02d}' for n in numbers]
@@ -419,8 +421,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
             state['warnings'] = summary([row for row in state['warnings'] if not row.get('word')
                     and row.get('code') not in {'UNVERIFIED_MODEL_LIMITS', 'personal_edits_kept', 'edited_word_kept', 'course_word_missing'}]
                 + state['delivery'].get('review_points', []) + result.get('review_points', [])
-                + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason': 'Nel Word del corso questa lezione contiene modifiche tue '
-                    'e non è stata toccata. La versione nuova è nel Word della singola lezione.'} for lecture in result.get('conflicts') or {}]
+                + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason':
+                    ('Questa lezione era già nel Word del corso e MyNotes non può distinguere il suo testo dal tuo: l’ha lasciata com’era.'
+                     if why[0].get('code') == 'not_ours' else 'Nel Word del corso questa lezione contiene modifiche tue e non è stata toccata.')
+                    + ' La versione nuova è nel Word della singola lezione.'} for lecture, why in (result.get('conflicts') or {}).items()]
                 + edited_elsewhere(workspace, written(), state['delivery']['files']))
             if state.get('problem'):
                 state.setdefault('resolved_problems', []).append({

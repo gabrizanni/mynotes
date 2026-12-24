@@ -13,13 +13,15 @@ from . import batch
 from .file_lock import held
 from .note_files import opens_as_word
 from .notes_outcome import answer_saved, stop
-from .published_lessons import published_lessons
+from .published_lessons import published_lessons, recorded_lessons
 from .utils import file_sha256, set_aside
 from .workflow import WorkflowError
 
 AGAIN = {
     'sources_changed': 'I file di questa lezione sono cambiati da quando è nel Word: viene riscritta con quelli di adesso.',
     'sources_unknown': 'Questa lezione è nel Word, ma MyNotes non sa da quali file è stata scritta: viene riscritta.',
+    'not_ours': 'Questa lezione è già nel Word del corso, ma MyNotes non può distinguere il suo testo dal tuo: '
+                'lì resta com’è, e la versione nuova va nel Word della singola lezione.',
     'instructions_changed': 'Questa lezione è già nel Word: viene riscritta con le istruzioni nuove.',
 }
 
@@ -73,11 +75,12 @@ def _document(word, _changed):
 
 def scope(workspace, lectures, instructions=None):
     """The requested lessons that are done, and those that are done but will be written again, with the reason."""
-    published, done, again = published_lessons(workspace), [], []
+    published, recorded, done, again = published_lessons(workspace), recorded_lessons(workspace), [], []
     for lecture in lectures:
         if lecture in published and _still_there(published[lecture][1], lecture):
             notes = _candidate(workspace, lecture)
-            if _same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash')):
+            if (_same_sources(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
+                    and (lecture in recorded or delivered(workspace, notes.get('batch_id')))):
                 done.append(lecture)
             else:
                 again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
@@ -85,7 +88,24 @@ def scope(workspace, lectures, instructions=None):
         # Asking again for finished lessons with instructions none of them had can only mean that they must change.
         if all((_candidate(workspace, l).get('request_options') or {}).get('instructions') != instructions.strip() for l in done):
             done, again = [], [(lecture, 'instructions_changed') for lecture in lectures]
-    return done, [{'lecture_id': lecture, 'code': code, 'reason': AGAIN[code]} for lecture, code in again]
+    return done, [{'lecture_id': lecture, 'code': code, 'reason': AGAIN[code] if _ours(workspace, lecture) else AGAIN['not_ours']}
+                  for lecture, code in again]
+
+
+def _ours(workspace, lecture):
+    """False when nothing proves what MyNotes wrote for a lesson: its text in the Word is then the student's and stays."""
+    from .course_update import own_text
+    try:
+        return own_text(workspace, lecture.rsplit('-L', 1)[0], lecture) is not None
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def kept_as_it_is(workspace, lectures):
+    """The lessons whose text in the Word will not be replaced, not even by a new writing."""
+    published = published_lessons(workspace)
+    return [{'lecture_id': lecture, 'code': 'sources_unknown', 'reason': AGAIN['not_ours']} for lecture in lectures
+            if lecture in published and _still_there(published[lecture][1], lecture) and not _ours(workspace, lecture)]
 
 
 def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):

@@ -20,7 +20,7 @@ from lxml import etree
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable, PublicationError
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
-from .utils import atomic_json_write, file_sha256, now_compact_utc
+from .utils import atomic_json_write, file_sha256, now_compact_utc, read_state
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 
@@ -232,33 +232,63 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
     return result, preserved
 
 
-def _baseline(workspace, code, lecture, expected):
-    from .publication import _transactions, _target, _course, PublicationError
+def _found(workspace, path, digest):
+    """The saved Word with that content, also when the whole workspace was moved since. None when it is not there."""
+    path = Path(path or '.')
+    parts = path.parts
+    moved = workspace.runs_dir.joinpath(*parts[parts.index('_course_updates'):]) if '_course_updates' in parts else path
+    try:
+        return next((place for place in (path, moved) if place.is_file() and file_sha256(place) == digest), None)
+    except OSError:
+        return None
+
+
+def own_text(workspace, code, lecture):
+    """The Word that proves what MyNotes last wrote for a lesson, before anybody touched it. None: there is no proof.
+
+    Only an update of that lesson proves its text. A Word that holds it for another reason, such as the update of
+    another lesson or a Word that was there already, may hold the student's words too: they are never taken for ours.
+    """
+    from . import publication as pub
     record = baseline_index(workspace, code).get(lecture)
     if record:
-        path = Path(record['path'])
-        if not path.is_file() or file_sha256(path) != record['sha256']:
-            raise PublicationError('Generated Word baseline is missing or changed; personal edits cannot be compared safely')
         if record.get('import_receipt'):
             receipt_path=Path(record['import_receipt'])
             if (not receipt_path.resolve().is_relative_to(workspace.archives_dir.resolve())
                     or file_sha256(receipt_path)!=record.get('import_receipt_sha256')):
-                raise PublicationError('Generated baseline import receipt changed')
+                raise pub.PublicationError('Generated baseline import receipt changed')
             receipt=json.loads(receipt_path.read_text());journal=Path(receipt['journal'])
             if (receipt.get('kind')!='verified_generated_baseline_import' or receipt.get('course_code')!=code
                     or lecture not in receipt.get('lectures',[]) or receipt.get('document_sha256')!=record['sha256']
                     or not journal.resolve().is_relative_to(workspace.archives_dir.resolve())
                     or file_sha256(journal)!=receipt['journal_sha256']):
-                raise PublicationError('Generated baseline import provenance changed')
-        return Document(path)
-    target = _target(_course(workspace.configuration_store().load(), code), workspace)
-    for transaction in _transactions(workspace, target):
-        path = Path(transaction.get('candidate', ''))
-        if transaction.get('target_hash') == expected and path.is_file() and file_sha256(path) == expected:
-            return Document(path)
-    if target.is_file() and file_sha256(target) == expected:
-        return Document(target)
+                raise pub.PublicationError('Generated baseline import provenance changed')
+        if found := _found(workspace, record['path'], record['sha256']):
+            return found
+    # The index is lost: the journal of the last update that wrote this lesson says the same.
+    for transaction in pub._transactions(workspace, pub._target(pub._course(workspace.configuration_store().load(), code), workspace)):
+        if transaction.get('status') != 'COMPLETED' or lecture not in transaction.get('lecture_ids', [transaction.get('lecture_id')]):
+            continue
+        path, digest = transaction.get('candidate', ''), transaction.get('candidate_hash')
+        if transaction.get('lecture_ids'):  # That candidate holds the student's edits as well: what was written is apart.
+            candidate = _found(workspace, path, digest)
+            validation = candidate and read_state(candidate.with_suffix('.validation.json')) or {}
+            path, digest = validation.get('generated_baseline'), validation.get('generated_baseline_sha256')
+        return _found(workspace, path, digest)
     return None
+
+
+def holds_edits(workspace, code, lecture, word):
+    """True when the lesson in this Word is not exactly the text that MyNotes can prove it wrote."""
+    current = Document(word)
+    if not (now := _section(current, lecture)):
+        return False
+    if (proof := own_text(workspace, code, lecture)) is None:
+        return True
+    ours = Document(proof)
+    seen = [[_signature(node, document, own) for node in nodes] for nodes, document, own in
+            ((now, current, _own_comments(current)), (_section(ours, lecture), ours, _own_comments(ours)))]
+    return seen[0] != seen[1]
 
 
 def course_word(workspace, code):
@@ -345,9 +375,10 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         old = _section(current, lecture)
         if not old:
             applied.append(lecture); continue
-        base_doc = _baseline(workspace, code, lecture, expected)
-        if base_doc is None:
-            conflicts[lecture] = [{'reason': 'Existing lesson has no verified generated baseline; its current text was preserved.'}]
+        proof = own_text(workspace, code, lecture)
+        base_doc = proof and Document(proof)
+        if base_doc is None or not _section(base_doc, lecture):
+            conflicts[lecture] = [{'code': 'not_ours', 'reason': 'Existing lesson has no verified generated baseline; its current text was preserved.'}]
             merged = old
         else:
             merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated)
@@ -355,6 +386,10 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
                 conflicts[lecture] = details; merged = old
             else:
                 preserved[lecture] = details; applied.append(lecture)
+                if (baseline_index(workspace, code).get(lecture) or {}).get('import_receipt') and merged is not old:
+                    points.append({'lecture_id': lecture, 'code': 'imported_text_replaced', 'reason': 'Il testo di prima veniva da un Word importato. '
+                                   'Se ci avevi scritto note tue prima dell’importazione, MyNotes non poteva riconoscerle: '
+                                   'controlla, e se mancano «Annulla l’ultimo aggiornamento» le rimette al loro posto.'})
         bounds = pub._boundaries(generated, lecture)
         body = generated._body._element
         for node in list(body)[bounds[0]:bounds[1]+1]: body.remove(node)

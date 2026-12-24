@@ -284,8 +284,15 @@ saved in an unfinished job. `notes.plan` says so before, and the result of
 | `requested_lectures` | The lessons that were asked |
 | `lectures` | The lessons this job writes. When all of them were done already: all of them, and the result has `reused: true` |
 | `already_in_word` | Requested and left out: they are in the Word, their files have not changed. `[]` if none |
-| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson adopted from an existing Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
+| `rewritten` | In the Word, and written again: `[{lecture_id, code, reason}]`, `reason` in plain Italian. `code`: `sources_changed`, `sources_unknown` (a lesson that was already in the Word), `instructions_changed` (every requested lesson is done, and the instructions are new) |
 | `saved_work` | Absent, or `[{batch_id, lectures, answer_saved}]`: jobs that were stopped after the answer. They are finished first, at no cost, with all their lessons, even one that was not asked now |
+
+MyNotes replaces only text it can prove it wrote. When there is no such proof
+for a lesson (a new computer, a Word that was there already), `reason` in
+`rewritten` says that the Word keeps the lesson as it is and that the new version
+goes in the lesson's own Word. This row is there with `regenerate` too. The
+result then has the warning `personal_edits_kept`. To have the new version in the
+course Word, the student deletes the old lesson from it and asks again, for free.
 
 What a plan will ask the agent for is `lectures` without `already_in_word` and
 without the lessons of `saved_work`: none left means that running it is free.
@@ -347,7 +354,7 @@ An app reads it before it offers to write a lesson.
 
 | Field | Value |
 | --- | --- |
-| `in_course_word` | `true` when the engine's records say the lesson is in the course Word: its last update was published and not undone, or the lesson was adopted from an existing Word |
+| `in_course_word` | `true` when the engine's records say the lesson is in the course Word: its last update was published and not undone, or the lesson is in that Word although no record says who wrote it (a new computer, a workspace made again). A Word that is only in the cloud is not downloaded to look |
 | `notes_updated_at` | When its notes were written, `2030-03-01T08:09:10Z`; `null` when not known (adopted lessons) or not in the Word |
 | `course_word` | Absolute path of that Word if the file is there now, otherwise `null`. After the Word was moved and chosen again for the course, the new path |
 

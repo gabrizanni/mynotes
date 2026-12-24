@@ -255,6 +255,9 @@ independent personal additions survive subsequent revisions. Overlapping
 contradictions retain the current lesson and return PERSONAL_CONTENT_CONFLICT,
 or PARTIALLY_PUBLISHED when independent lessons were updated. Resolve against
 sources and ask the user only for an irreconcilable substantive contradiction.
+The baseline of a lesson is what its own last update wrote, from the index or, if
+that is lost, from the journal. The course Word itself, or the update of another
+lesson, proves nothing: a lesson without a baseline is all the user's.
 An edit is what the reader sees: text, formatting, pictures, formulas, comments.
 Opening and saving the file in Word rewrites its XML and is not an edit.
 When the course Word is no longer in its place it is never replaced by an empty

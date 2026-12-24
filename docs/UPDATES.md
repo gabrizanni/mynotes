@@ -13,6 +13,10 @@ Notes
   the current contract. Jobs of earlier contracts keep their original rules.
 - Personal edits in the course Word stay. The new notes of those lessons are in
   the lesson's own Word (`PARTIALLY_PUBLISHED`, exit code 0).
+- A remark written by hand in the course Word is no longer lost after a new
+  computer, a workspace made again or a damaged record. MyNotes replaces only text
+  it can prove it wrote; a lesson it finds already in the Word stays as it is. The
+  list shows it as present, and the plan says what will happen before you pay.
 - Notes in Italian have Italian labels.
 - The model returns only the lesson; MyNotes works out page owners, coverage and
   figure registers from its citations. On one real 18,000-word lecture Gemini 4

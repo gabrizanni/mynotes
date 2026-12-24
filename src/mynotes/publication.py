@@ -1812,6 +1812,11 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
             published = connection.execute("SELECT status,output_path,output_hash FROM lesson_runs WHERE lecture_id=?", (lecture_id,)).fetchone()
         if current == candidate_hash and published and published[0] == "PUBLISHED" and Path(published[1]).resolve() == target.resolve() and published[2] == current:
             return {"status": "SKIPPED", "lecture_id": lecture_id, "output": str(target), "reason": "validated_candidate_already_published"}
+        # This candidate replaces the whole lesson: only text that is MyNotes' own may go.
+        from .course_update import holds_edits
+        if not accept_current_word and current is not None and holds_edits(workspace, code, lecture_id, target):
+            raise PublicationError(f"Nel Word del corso la lezione {lecture_id} contiene modifiche tue, o un testo che MyNotes non sa di aver scritto: "
+                                   f"non l'ho sostituita. «mynotes update {lecture_id}» aggiorna la lezione e conserva le tue aggiunte.")
         source_candidate = workspace.runs_dir / lecture_id / "lecture_notes.candidate.json"
         source_candidate_hash = validation.get("source_candidate_hash")
         if not source_candidate_hash:
