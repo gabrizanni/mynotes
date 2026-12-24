@@ -190,7 +190,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
         return {'batch_id': batch_id, 'lectures': original_lectures, 'status': 'EARLIER_ANSWER', 'provider_invoked': False,
                 'published_to_word': False, 'warnings': boundary_warnings, 'stop': notes_outcome.stop(workspace, batch_id, 'earlier_answer'), **known}
     known = {}
-    if (resume and saved.get('progressive_protocol') == 3 and notes_scope.other_request(saved, None, None, instructions, image_limit)
+    if (resume and saved.get('progressive_protocol') == 3 and notes_scope.other_request(saved, None, None, instructions, image_limit, speaker_focus, context_lessons)
             and notes_outcome.answer_saved(workspace.runs_dir / '_batches' / resume, saved['style'])):
         return ask_first(resume)
     if regenerate and (kept := notes_scope.kept_as_it_is(workspace, [f'{code}-L{n:02d}' for n in numbers])):
@@ -209,7 +209,7 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 return {**notes_scope.all_done(workspace, code, done), **known}
         else:
             todo = [lecture for lecture in lectures if lecture not in done]
-            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit, changed=found['changed'])):
+            while todo and (work := notes_scope.saved_work(workspace, todo, provider, quality, instructions, image_limit, speaker_focus, context_lessons, changed=found['changed'])):
                 if work.pop('other_request', False):
                     if any(row['code'] == 'instructions_changed' for row in again):
                         break  # That answer is in the Word already: the new instructions are the whole request.

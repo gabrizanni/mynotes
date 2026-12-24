@@ -33,7 +33,7 @@ CAUSES = {
     'no_answer': 'L’assistente AI aveva iniziato a scrivere, ma non ha consegnato gli appunti.',
     'no_lesson_in_answer': 'L’assistente AI ha risposto, ma senza una lezione da mettere nel Word.',
     'lesson_incomplete': 'L’assistente AI ha scritto solo una parte della lezione.',
-    'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni o modello diversi da quelli chiesti ora.',
+    'earlier_answer': 'C’è già una risposta pronta per questa lezione, scritta con istruzioni, modello o altre scelte diverse da quelle di ora.',
     'files_changed': 'I file della lezione sono cambiati dopo la scrittura, e la risposta salvata non corrisponde più.',
     'older_version': 'Questo lavoro è di una versione di MyNotes molto vecchia, e questa non può finirlo. Quello che era salvato resta conservato.',
     'changed_meanwhile': 'I file della lezione sono cambiati durante il lavoro.',

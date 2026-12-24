@@ -104,7 +104,7 @@ def _ordered(workspace, lectures, options, scope):
     news = {row['lecture_id'] for row in scope['again'] if row['code'] == 'instructions_changed'}
     for lecture in lectures:
         jobs[lecture] = notes_run.current_job(workspace, [lecture])
-        work = notes_scope.saved_work(workspace, [lecture], *(options[key] for key in ('provider', 'quality', 'instructions', 'image_limit')), changed=scope['changed'])
+        work = notes_scope.saved_work(workspace, [lecture], *(options[key] for key in ('provider', 'quality', 'instructions', 'image_limit', 'speaker_focus', 'context_lessons')), changed=scope['changed'])
         if work and not (work.get('other_request') and lecture in news):
             jobs[lecture] = work['batch_id']
             if work.pop('other_request', False):

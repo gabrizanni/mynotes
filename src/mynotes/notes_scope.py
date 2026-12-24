@@ -56,7 +56,7 @@ def _job(workspace, batch_id):
 def _described(root, batch_id, _stamp):
     from .workspace import Workspace
     job = batch.load_batch_manifest(Workspace.from_value(root), batch_id)
-    return {key: job[key] for key in ('lectures', 'unwritten', 'progressive_protocol', 'style', 'requested_model', 'sources') if key in job}
+    return {key: job[key] for key in ('lectures', 'unwritten', 'progressive_protocol', 'style', 'requested_model', 'sources', 'course', 'context_lessons') if key in job}
 
 
 def reads_the_same(workspace, lecture, batch_id, pack_hash=None):
@@ -260,12 +260,14 @@ def incomplete(workspace, lectures):
             for lecture, reason in found if reason]
 
 
-def other_request(job, provider=None, quality=None, instructions=None, image_limit=None):
-    """True when what is asked now names a model, instructions or images that this job did not have."""
+def other_request(job, provider=None, quality=None, instructions=None, image_limit=None, speaker_focus=None, context_lessons=None):
+    """True when what is asked now names a model, instructions, images, a voice or lessons to read that this job did not have."""
     model, style = job['requested_model'], job['style']
     return (provider not in (None, model['provider']) or quality not in (None, model['quality'])
             or (instructions or '').strip() not in ('', style.get('lesson_instructions', ''))
-            or image_limit not in (None, style.get('image_limit')))
+            or image_limit not in (None, style.get('image_limit'))
+            or speaker_focus not in (None, (job.get('course') or {}).get('speaker_focus', 'lecture'))
+            or not set(context_lessons or []) <= {*job['lectures'], *(job.get('context_lessons') or [])})
 
 
 def _waits(workspace, root, lecture):
