@@ -632,13 +632,17 @@ def test_a_highlight_never_goes_on_words_about_something_else(semester):
     assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points and Path(semester.word).read_bytes() == before
 
 
-def test_two_paragraphs_with_the_same_words_keep_their_order(semester):
-    several(semester, [FIRST[0], FIRST[0]], ['La scorta di sicurezza protegge sempre dalla domanda incerta.', FIRST[0]])
-    semester.edit(lambda document: yellow_all(the_one(document, 3, 'La scorta')))
-    semester.again(3)
-    rows = [item for item in own(Document(semester.word), 3)[0] if item.text.startswith('La scorta')]
-    assert ['sempre' in item.text for item in rows] == [True, False]
-    assert [bool(item.runs[0].font.highlight_color) for item in rows].count(True) == 1
+def test_two_paragraphs_with_the_same_words_keep_their_order():
+    def written(document, *texts):
+        blocks = [*({'kind': 'paragraph', 'text': text} for text in texts), {'kind': 'recap', 'text': 'Fine.'}]
+        publication._replace_or_append(document, {'lecture_id': 'ABC-L01', 'title': 'T', 'blocks': blocks}, {'evidence': []}, language='it')
+        return document
+    base, current = (written(publication._new_document({'name': 'Prova'}, {}), FIRST[0], FIRST[0], FIRST[1]) for _ in range(2))
+    for item in [item for item in current.paragraphs if item.text in FIRST][::2]: yellow_all(item)
+    generated = written(deepcopy(current), FIRST[0][:-1] + ' e dai ritardi.', FIRST[0], FIRST[1])
+    merged, _ = course_update.merge_section(*(course_update._section(document, 'ABC-L01') for document in (base, current, generated)), base, current, generated)
+    rows = [course_update._plain_text(node) or '' for node in merged]
+    assert [row for row in rows if row.startswith(('La scorta', 'Il lotto'))] == [FIRST[0][:-1] + ' e dai ritardi.', FIRST[0], FIRST[1]]
 
 
 def test_a_highlight_is_not_cut_when_its_paragraph_becomes_two(semester):
