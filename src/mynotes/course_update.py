@@ -453,7 +453,8 @@ def _older_copy(workspace, code, target, current, digest, lectures):
     here = {text for paragraph in current.paragraphs if len(text := paragraph.text.strip()) > 40}
     def reads(lecture):  # A program that drops hidden text took the marks and left the lesson.
         ours = own_text(workspace, code, lecture)
-        return ours and any(pub._plain(node).strip() in here for node in _section(Document(ours), lecture) or ())
+        texts = [text for node in _section(Document(ours), lecture) or () if len(text := pub._plain(node).strip()) > 40] if ours else []
+        return texts and 2 * sum(text in here for text in texts) > len(texts)  # One sentence can be in two lessons.
     gone = [lecture for lecture, _, _ in rows if lecture not in lectures and _marked(current, lecture) and pub._boundaries(current, lecture) is None and not reads(lecture)]
     updates = pub._transactions(workspace, target)
     before = {row.get('sha256') for row in pub.publication_history(workspace, code)} | {row.get('target_hash') for row in updates if row.get('status') == 'COMPLETED'}

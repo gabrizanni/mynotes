@@ -289,7 +289,9 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
     from .sourcepack import build_source_pack
     from .transcript_library import heard_from, scan
     configuration, choices = workspace.configuration_store().load(), policy(workspace)
-    rows = {lecture_key(row): row for row in lesson_registry(workspace)['lessons'].values() if not row['hidden']}
+    everything = list(lesson_registry(workspace)['lessons'].values())
+    rows = {lecture_key(row): row for row in everything if not row['hidden']}
+    removed = {key for row in everything if row['hidden'] for key in row['transcript_ids']}  # A lesson taken away keeps its text.
     recordings, home, away = records(workspace), folder(workspace) / 'Trascrizioni', None
     ours = {item.get('transcript_json') for item in recordings.values()}
     try:
@@ -321,7 +323,7 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         code, number = lecture.rsplit('-L', 1)
         resumed = bool(resuming and prior) and not now_of(workspace, lecture, prior)  # A text that went to another lesson is not paid for here.
         matches = lesson_texts(rows.get(lecture), [row for row in transcripts if row.get('lecture_id') == lecture or (
-            not row.get('lecture_id') and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
+            not row.get('lecture_id') and row['id'] not in removed and parse_recording_name(Path(row['path']), configuration) == (code, int(number))
             and row.get('course_code') in {None, code})], choices)
         if resumed:
             matches = []
@@ -378,8 +380,9 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             if cached.is_file():
                 payload = json.loads(cached.read_text(encoding='utf-8'))
                 candidate = heard_here[0] if len(heard_here) == 1 else Path(payload.get('audio_path') or '')
-                heard = next((key for key, item in recordings.items() if item.get('path') == str(candidate)), None)
-                elsewhere = any(heard in row['recording_ids'] for row in rows.values()) and heard not in rows.get(lecture, {}).get('recording_ids', [])
+                digest = payload.get('audio_sha256')
+                heard = {key for key, item in recordings.items() if item.get('path') == str(candidate) or digest and item.get('audio_sha256') == digest}
+                elsewhere = any(heard.intersection(row['recording_ids']) for row in everything) and not heard.intersection(rows.get(lecture, {}).get('recording_ids', []))
                 known = {s['sha256'] for s in sources if s.get('role') == 'recording'} or {payload.get('audio_sha256')}
                 if elsewhere:  # Heard under this number, but the recording is of another lesson now.
                     pass

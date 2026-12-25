@@ -153,11 +153,22 @@ def confirm(semester, number):
     assert semester.student.call('library.editLesson', edit={'action': 'review-sources', 'id': row['id'], 'recording': row['recording_ids'][0]}).status == 'OK'
 
 
-def test_a_new_lesson_under_an_old_number_is_written_from_its_own_audio(tmp_path, monkeypatch):
+@pytest.mark.parametrize('before', ['renumbered', 'renamed by the app', 'renamed in the folder', 'taken away'])
+def test_a_new_lesson_under_an_old_number_is_written_from_its_own_audio(tmp_path, monkeypatch, before):
     """The audio of the lesson that had this number carries it in its name, and was heard under it."""
-    semester = Semester(tmp_path, monkeypatch)
+    semester = Semester(tmp_path, monkeypatch); student = semester.student
     semester.add(1); semester.add(2, name=f'{semester.code}-2')
-    renumber(semester, 2, 3)
+    row = student.lesson(semester.code, 2)
+    if before == 'taken away':
+        assert student.call('library.editLesson', edit={'action': 'hide', 'id': row['id']}).status == 'OK'
+    else:
+        edit = {'action': 'update', 'id': row['id'], 'patch': {'number': 3}}
+        seen = student.call('library.editLesson', edit={**edit, 'preview': True}).data
+        if before == 'renamed by the app': edit['rename_paths'] = [item['path'] for item in seen['renames']]
+        assert student.call('library.editLesson', edit={**edit, 'token': seen['token']}).status == 'OK'
+    if before == 'renamed in the folder':
+        audio = Path(next(item['path'] for item in student.library()['recordings'] if item['lecture_id'] == semester.id(3)))
+        audio.rename(audio.with_name('altro nome.wav'))
     asked = len(semester.writer.requests)
     done = semester.add(2, name='nuova')
     assert done.code == 0 and len(semester.writer.requests) == asked + 1
@@ -601,6 +612,15 @@ def test_lessons_that_only_lost_their_marks_are_not_missing(semester):
             if 'MYNOTES ' in ''.join(node.itertext()): node.getparent().remove(node)
     semester.edit(unmarked)
     assert said(semester.add(3)) is None
+
+
+def test_a_sentence_that_every_lesson_has_does_not_hide_a_missing_one(tmp_path, monkeypatch):
+    semester = Semester(tmp_path, monkeypatch); blocks = semester.writer.blocks
+    same = {'kind': 'paragraph', 'text': 'Il docente ricorda che l’esame si fa in due prove scritte.', 'evidence_ids': []}
+    monkeypatch.setattr(semester.writer, 'blocks', lambda lecture, version: [*blocks(lecture, version)[:-1], same, blocks(lecture, version)[-1]])
+    semester.add(1); semester.add(2); older = Path(semester.word).read_bytes()
+    semester.add(3); Path(semester.word).write_bytes(older); semester.edit(remark())
+    assert 'non c’è più la lezione 3:' in said(semester.add(4))
 
 
 def test_an_older_copy_with_the_same_lessons_is_said_too(semester):

@@ -2,6 +2,7 @@
 
 One row, one case. The adapters, the engine and the Word files are the real ones; the agent is tests/student_agent.py.
 """
+import errno
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ import time
 from docx import Document
 import pytest
 
-from mynotes import batch, batch_documents, notes_run, publication
+from mynotes import batch, batch_documents, notes_run, publication, utils
 from mynotes.batch_recovery import batch_status
 from mynotes.utils import file_sha256
 from test_autonomous_organization import prepared
@@ -347,3 +348,17 @@ def test_an_answer_is_never_passed_off_as_what_was_asked(desk, before, ask, stat
         assert (result['stop']['code'], result['stop']['next'], result['stop']['cost']) == ('earlier_answer', 'resume', 'free')
         final = desk.notes(resume=result['stop']['batch_id'])  # The choice is still there, and it is the free one.
         assert final['status'] in DONE and desk.calls() - paid == 0 and 'Brevi.' in desk.word(final)
+
+
+def test_a_disk_full_at_the_resume_does_not_forget_why_the_job_waits(desk, monkeypatch):
+    desk.notes([1], instructions='Brevi.')
+    desk.does('quota', 'write', 'write')
+    job = desk.notes([1], instructions='Riscritta.')['batch_id']
+    write, calls = utils.atomic_bytes_write, desk.calls()
+    def full(path, content):
+        if Path(path).name == 'writing-started.json': raise OSError(errno.ENOSPC, 'No space left on device')
+        write(path, content)
+    with monkeypatch.context() as patch:
+        patch.setattr(utils, 'atomic_bytes_write', full)
+        assert desk.notes(resume=job)['stop']['code'] == 'disk_full' and desk.calls() == calls
+    assert desk.notes(resume=job)['status'] in DONE and desk.calls() == calls + 1
