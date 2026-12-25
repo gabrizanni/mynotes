@@ -64,7 +64,7 @@
 **Shell**
 - Sidebar is 232 px wide on `bg.sunken`. The window opens at 1200×800, minimum 960×640.
 - The Assistant panel docks on the right, 360 to 400 px wide with the window, and never covers part of a page: pages lay themselves out in the width they have left (`@container page`), not in the window's. Under 1240 px the sidebar keeps only its icons while the panel is open. Under 824 px (small window with enlarged text) the panel takes the place of the page, until it is closed or the student goes to another page.
-- Closing the window leaves the app in the tray. Quitting during a job asks: "A notes job is running. Quit anyway? Progress is saved."
+- Closing the window leaves the app in the tray, on a Mac in the Dock. Quitting during a job asks: "A notes job is running. Quit anyway? Progress is saved."
 
 **Today**
 - **Hero:** a light feature panel (deeper cream, hairline, coral bookmark) showing the next lesson, its time, course and recorder chip, plus **one** primary action chosen in this order: live recording (Stop), a recording that waits for its microphone (Stop, "Waiting for the microphone"; a denied permission comes first), blocking error (Fix), `AWAITING_APPROVAL` (Review), a transcribed lesson without notes (Generate notes), the newest lesson when it is only recorded (Transcribe and create the notes), otherwise Record now.
@@ -138,7 +138,7 @@
 
 **Settings**
 - **Assistant:** assistant and model, thinking depth, a "Use a different assistant for notes" toggle, Refresh models, Sign in / Check again. Uses `preferences --show`, `--models-json --expected-revision` and `models --refresh --json`.
-- **Transcription:** parallel jobs; on Windows, `install-speech-model` and `verify-transcription`.
+- **Transcription:** parallel jobs; on Windows, `install-speech-model` and `verify-transcription`. The first setup starts the first by itself; Today's **Finish setup** has its button while the model is missing.
 - **Recording:** recorder on/off, automatic schedule, margins, refresh interval, recordings folder, mic test (made, heard and confirmed there), "Recover saved audio", shortcut.
 - **Calendars:** connected calendars and their actions, with the events left out and why. A new one records every event with a time; the choice of the matching courses alone is there only for a calendar that has them all with their first lesson, as the engine asks.
 - **General:** language, theme, folders.

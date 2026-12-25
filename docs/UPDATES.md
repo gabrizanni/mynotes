@@ -35,6 +35,10 @@ App
   saved or was missed.
 - Windows: a new course no longer tells the voices apart, as on the other systems. It made each request for the notes over
   three times longer, and if it failed the transcript was lost. Where it is on, it now costs little and never stops a lesson.
+- Mac: closing the window leaves MyNotes in the Dock, so the recordings in line are transcribed and "Notes ready" arrives, as on
+  the other two. To quit, press ⌘Q: do it also before you replace the app with a newer one.
+- Windows: the first setup downloads the speech model (1.6 GB) by itself while you go on. If it does not arrive, Today says it
+  and has one button to go on from where it was.
 - **Record now** is in Today also while a lecture waits for its notes.
 - Settings does not ask again about a microphone test that you have already confirmed.
 

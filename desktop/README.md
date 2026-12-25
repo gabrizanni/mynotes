@@ -122,10 +122,12 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
 
 - **Single instance.** A second launch focuses the window; `--action record-dialog` is
   forwarded to it as the `app://action` event (`src/rpc/native.ts`).
-- **Closing the window.** Closing it destroys the main webview. With a tray, MyNotes keeps
+- **Closing the window.** On a Mac it only hides the window, with its page as it is: the Dock icon or a second
+  launch shows it again, and only Quit (⌘Q) ends the app. A window in full screen is closed, and built again. On
+  Windows and Linux closing it destroys the main webview. With a tray, MyNotes keeps
   running (recording state, notifications) and "Open MyNotes" or a second launch builds the
   window again from `tauri.conf.json`; an action asked for meanwhile waits up to 30 seconds for
-  the new webview (`take_pending_action`). Without a tray, closing the window quits the app, so the
+  the new webview (`take_pending_action`). There, without a tray, closing the window quits the app, so the
   recording capsule can never keep an app alive that nothing can show or quit. Recordings run
   in the Capture service and continue either way.
 - **Global shortcut.** `Alt+Shift+R` (`⌥⇧⌘R` on macOS) starts a recording on macOS, Windows and

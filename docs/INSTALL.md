@@ -50,7 +50,7 @@ itself, so you know it works from the first answer. The assistant can be changed
 
 ## Update from 0.4
 
-1. Finish any recording and quit the old MyNotes.
+1. Finish any recording and quit the old MyNotes with ⌘Q: closing its window is not enough.
 2. Drag the new **MyNotes** into **Applications**. If the Mac asks, choose **Replace**: your work is
    not inside the app. Then open it.
 3. It says which version it found and which one it needs. Press **Update now** and leave the

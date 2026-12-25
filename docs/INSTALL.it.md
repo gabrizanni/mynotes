@@ -50,7 +50,7 @@ solo: lo conferma la prima risposta. L'assistente si può cambiare nelle **Impos
 
 ## Aggiornare dalla 0.4
 
-1. Finisci le registrazioni in corso e chiudi la vecchia MyNotes.
+1. Finisci le registrazioni in corso ed esci dalla vecchia MyNotes con ⌘Q: chiudere la finestra non basta.
 2. Trascina la nuova **MyNotes** in **Applicazioni**. Se il Mac lo chiede, scegli **Sostituisci**:
    il tuo lavoro non è dentro l'app. Poi aprila.
 3. Ti dice quale versione ha trovato e quale le serve. Premi **Aggiorna ora** e lascia aperta la

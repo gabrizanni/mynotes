@@ -49,6 +49,10 @@ jobs:
             dist/MyNotes-*-macOS-arm64.dmg.sha256
           if-no-files-found: error
 
+      - name: Open the app, close its window, open it again and quit
+        timeout-minutes: 8
+        run: bash tests/installed_app/window_mac.sh dist/MyNotes-*-macOS-arm64.dmg "$RUNNER_TEMP/window"
+
   windows-x64-runtime:
     runs-on: windows-2025
     env:
