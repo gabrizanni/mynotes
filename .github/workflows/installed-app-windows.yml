@@ -3,8 +3,10 @@ name: Installed app on Windows
 # MyNotes is installed from its installer, as a student would, on a computer that never had it, and
 # the real app is walked through (desktop/tests/installed, tests/installed_app): first launch, every page, a recording
 # that the real engine transcribes, a lesson written in a Word, in English and in Italian, the
-# window that closes to its icon, Documents kept in OneDrive, small screens. Every step keeps a
-# picture. The agent is a script: nothing is asked of a real one. There is no microphone here.
+# window that closes to its icon, Documents kept in OneDrive, small screens. A second computer gets a
+# microphone, a virtual cable that a public speech is played into: the test of the first launch, a
+# recording from Today, a lesson of the timetable with the window closed. Every step keeps a picture.
+# The agent is a script: nothing is asked of a real one.
 
 on:
   push:
@@ -21,12 +23,21 @@ concurrency:
 
 env:
   # The commit whose installer is tried: this one, once "Windows internal candidate" has built it.
-  PACKAGES_OF: ${{ github.sha }}
+  PACKAGES_OF: "13ffb6a"
   PACKAGES_BRANCH: feat/one-mynotes
   GH_TOKEN: ${{ github.token }}
 
 jobs:
   windows:
+    name: ${{ matrix.walk }}${{ matrix.engine == 'before' && '-before' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        walk: [windows, recording]
+        engine: [this]
+        include:
+          # Once: the walk has to see the recordings that were lost before 66c1e1f.
+          - { walk: recording, engine: before }
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -67,6 +78,7 @@ jobs:
           if ! git diff --quiet FETCH_HEAD HEAD -- src/mynotes; then
             echo "engine: the one of this branch"
             cp -R src/mynotes/. "$installed/runtime/Lib/site-packages/mynotes/"
+            if [ "${{ matrix.engine }}" = before ]; then git show FETCH_HEAD:src/mynotes/capture_export.py > "$installed/runtime/Lib/site-packages/mynotes/capture_export.py"; fi
           fi
           if ! git diff --quiet FETCH_HEAD HEAD -- desktop/src desktop/src-tauri; then
             echo "app: the one of this branch"
@@ -101,6 +113,11 @@ jobs:
           New-Item $policy -Force | Out-Null
           New-ItemProperty $policy -Name 'mynotes-desktop.exe' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
           Test-Attach 'the policy of Windows'
+      - name: Give the computer a microphone
+        if: ${{ matrix.walk == 'recording' }}
+        shell: pwsh
+        timeout-minutes: 10
+        run: tests/installed_app/microphone.ps1
       - name: Walk through MyNotes
         shell: pwsh
         working-directory: desktop
@@ -110,7 +127,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:MYNOTES_SPEECH = "$env:RUNNER_TEMP\speech.wav"
           $env:MYNOTES_WALK = "$env:RUNNER_TEMP\walk"
-          npx playwright test -c tests/installed/playwright.config.ts
+          npx playwright test -c tests/installed/playwright.config.ts "${{ matrix.walk }}.spec.ts"
           exit $LASTEXITCODE
       - name: Keep what the app wrote in its log
         if: always()
@@ -121,12 +138,12 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: walk-windows
+          name: walk-${{ matrix.walk }}${{ matrix.engine == 'before' && '-before' || '' }}
           path: ${{ runner.temp }}/walk
           retention-days: 7
       - name: Try the layout of the pages in a browser too
         # The scroll bars and the edges of every page, without the installed app.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.walk == 'windows' }}
         shell: bash
         working-directory: desktop
         run: |
