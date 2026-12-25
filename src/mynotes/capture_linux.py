@@ -267,18 +267,15 @@ class WavSegmentWriter:
 
 @lru_cache(maxsize=4)
 def _help(executable: str, _changed: float) -> str:
-    try:
-        return subprocess.run([executable, "--help"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+    return subprocess.run([executable, "--help"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
 
 
 def pw_record_help(executable: str) -> str:
-    """What the installed pw-record says it can do, asked again when it is updated."""
+    """What the installed pw-record says it can do, asked again when it is updated and when it did not answer."""
     try:
         return _help(executable, os.stat(executable).st_mtime)
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return ""
 
 

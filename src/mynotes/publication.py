@@ -603,8 +603,10 @@ def _inline_math_tokens(line: str) -> list[str]:
         # Four plain words in a row are a sentence between two dollar signs.
         prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
         # "$x + $y$" opens again there; in "$R =$ revenue" and "$100-84=$ Rs. 16" the sentence goes on with words.
+        # "Sell at $10-12, so cost <$ 9" is two prices with words between them.
+        calculation = re.match(r"\d[^$]*(?:[-+*/×÷]|\\[a-z]+).*[=<>]$", line[content:closing]) and not re.search(r"(?<![\\\w])[^\W\d_]{2,}", body)
         incomplete = bool(re.search(r"(?<!\^)[+*/=<>_-]\s*$", body)) and not (
-            re.match(r"(?:[^\s\d]|\d[^$]*(?:[-+*/×÷]|\\[a-z]+)).*[=<>]$", line[content:closing]) and not re.match(r"[\w\\({$]", next_character))
+            (calculation or re.match(r"[^\s\d].*[=<>]$", line[content:closing])) and not re.match(r"[\w\\({$]", next_character))
         # "$250$M" is a number and its unit; in "$5 and $10M" the second sign opens another price.
         currency = numeric and (next_character.isalnum() and not (simple and next_character.isalpha()) or not (mathematics or simple))
         if delimiter == "$" and (not body or currency or incomplete or prose or "\n" in body or _TEX_PAIR.search(body)):
@@ -619,13 +621,14 @@ def _inline_math_tokens(line: str) -> list[str]:
 # Only plain words: eBay, p-value and x stay as they are.
 _FIRST_TERM = re.compile(r"^(\s*\**\[\[term:)([^\W\d_A-Z])(?=[^\W\d_A-Z]{2,}(?:[\s\]]|-))")
 _NEXT_TERM = re.compile(r"((?<=[^\W\d_]{2}[.!?]\s)\**\[\[term:)([^\W\d_A-Z])(?=[^\W\d_A-Z]{2,}(?:[\s\]]|-))")
+_SHORTENED = re.compile(r"\b(?:es|ecc|cfr|vs|al|etc|approx|ca|pag|cap|fig|eq|art|sez|sec|ch|pp|dott|prof|dr|mr|ms)\.\s$", re.IGNORECASE)
 
 
 def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -> None:
     """Accent declared technical terms on recurring narrative uses."""
     if not "".join(paragraph._p.itertext()).strip():
         line = _FIRST_TERM.sub(lambda found: found[1] + found[2].upper(), line, count=1)
-    line = _NEXT_TERM.sub(lambda found: found[1] + found[2].upper(), line)
+    line = _NEXT_TERM.sub(lambda found: found[0] if _SHORTENED.search(line, 0, found.start()) else found[1] + found[2].upper(), line)
     # An acronym is a term only in capitals: "AI" is not the Italian word "ai".
     names = "|".join(re.escape(term) if term.isupper() else f"(?i:{re.escape(term)})" for term in key_terms)
     term_pattern = re.compile(rf"(?<!\w)(?:{names})(?!\w)") if key_terms else None

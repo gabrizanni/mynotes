@@ -261,6 +261,9 @@ def test_imported_long_transcript_keeps_speakers_and_explicit_nested_sources(tmp
     ("L5-6_Contracts_Online.pdf", {5, 6}),  # An underscore after the number used to take the deck away from lesson 6.
     ("L1-2_Basics.pdf", {1, 2}), ("L13-L15 Auctions.pdf", {13, 14, 15}), ("L14_L15 Risk.pdf", {14, 15}), ("Lecture 5-6.pdf", {5, 6}),
     ("L10_a.pdf", {10}), ("L5-2026.pdf", {5}), ("L5 - 12 October.pdf", {5}), ("L5 - 6 Contracts.pdf", {5, 6}), ("Slides 5-6.pdf", set()),
+    ("L1-12 Slides.pdf", set(range(1, 13))), ("Lezioni 3-9.pdf", set(range(3, 10))), ("L5-6-7.pdf", {5, 6, 7}), ("Lezione 2-3-4.pdf", {2, 3, 4}),
+    ("Lezione 2-10-2026.pdf", {2}), ("Lezione_02-10-2026.pdf", {2}), ("Lezione 5-11-26.pdf", {5}), ("L5-10-2026.pdf", {5}), ("Lezione 2-10.2026.pdf", {2}),
+    ("Lezione 2-10.pdf", {2}), ("Lecture 3-9 Sept.pdf", {3}), ("L5-6.1.pdf", {5, 6}),
 ])
 def test_a_deck_of_several_lessons_is_found_by_each_of_them(tmp_path, name, lessons) -> None:
     (tmp_path / name).write_bytes(b"%PDF-1.4")

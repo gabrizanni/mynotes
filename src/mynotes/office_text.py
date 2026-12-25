@@ -13,6 +13,7 @@ from lxml import etree
 
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 A = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+P = '{http://schemas.openxmlformats.org/presentationml/2006/main}'
 M = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
 DIAGRAM = '/diagramData'
 ACCENTS = {'\u0302': 'hat', '\u0304': 'bar', '\u0305': 'bar', '\u0303': 'tilde', '\u0307': 'dot', '\u20d7': 'vec'}
@@ -82,7 +83,9 @@ def _slide_paragraph(paragraph):
 
 
 def shape_text(shape):
-    """The text of a shape, with its formulas."""
+    """The text of a shape, with its formulas. A group has none of its own: `shapes` gives what is in it."""
+    if etree.QName(shape._element).localname == 'grpSp':
+        return ''
     if next(shape._element.iter(M + 'oMath'), None) is None:
         return shape.text.strip() if hasattr(shape, 'text') else ''
     return '\n'.join(_slide_paragraph(p) for p in shape._element.iter(A + 'p')).strip()
@@ -99,6 +102,8 @@ def shapes(slide):
         for node in list(choice if choice is not None else ()):
             wrapper.addprevious(node)
         parent.remove(wrapper)
+    for ink in list(tree.iter(P + 'contentPart')):  # Signs drawn with the pen: no words, and python-pptx stops at them.
+        ink.getparent().remove(ink)
     def inside(items):
         for shape in items:
             yield shape

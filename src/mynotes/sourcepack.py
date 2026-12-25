@@ -72,11 +72,19 @@ def _matches_lesson(path: Path, lesson_number: int) -> bool:
     normalized = path.stem.replace("_", " ").replace("-", " ")
     if re.search(rf"(?:^|\b)(?:L|lecture|lesson|lezione)\s*0*{lesson_number}(?:\b|$)", normalized, re.IGNORECASE):
         return True
-    # A deck labelled L1-2, L5-6_Contracts or L13-L15 is evidence for all its lessons. L10 is not L1, L5-2026 is a year and "L5 - 12 October" a day.
-    for match in re.finditer(r"\b(?:L|lectures?|lessons?|lezion[ei])\s*0*(\d+)(\s*[-–]\s*)(L|lecture|lesson|lezione)?\s*0*(\d+)\b",
+    # A deck labelled L1-2, L5-6_Contracts, L13-L15 or L5-6-7 is evidence for all its lessons. L10 is not L1, L5-2026 is a year,
+    # "L5 - 12 October" and "Lezione 2-10" are more likely a day, "Lezione 2-10-2026" is one.
+    for match in re.finditer(r"\b(L|lectures?|lessons?|lezion[ei])\s*(\d+)((?:\s*[-–]\s*(?:L|lecture|lesson|lezione)?\s*\d+)+)\b(?!\s*[./]\s*\d\d)",
                              path.stem.replace("_", " "), re.IGNORECASE):
-        first, dash, label, last = int(match[1]), match[2], match[3], int(match[4])
-        if first <= lesson_number <= last < first + (10 if label or len(dash) == 1 else 2):
+        label, rest = match[1].casefold(), match[3]
+        lessons = [int(match[2]), *map(int, re.findall(r"\d+", rest))]
+        if len(lessons) > 2:
+            if lesson_number in lessons and lessons == list(range(lessons[0], lessons[0] + len(lessons))):
+                return True
+            continue
+        plural = label.endswith("s") or label == "lezioni" or re.search(r"[a-z]", rest, re.IGNORECASE)
+        reach = 30 if plural or label == "l" and len(rest) == len(rest.replace(" ", "")) else 2 if label == "l" else 3
+        if lessons[0] <= lesson_number <= lessons[1] < lessons[0] + reach:
             return True
     return any(
         re.fullmatch(rf"(?:L|lecture|lesson|lezione)[ _-]*0*{lesson_number}", part, re.IGNORECASE)

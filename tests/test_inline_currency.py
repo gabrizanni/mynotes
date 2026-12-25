@@ -72,9 +72,9 @@ def test_a_calculation_that_ends_with_equals_before_a_currency_is_a_formula():
     paragraph, text = rendered(r'The cost is $100-84=$ Rs. 16, the revenue $0.60\times100=$ Rs. 60 and the chain earns $10,072+42,972=$ Rs. 53,044.')
     assert '$' not in text and 'Rs. 16' in text and '0.60×100=' in text.replace(' ', '').replace('Rs.', ' Rs.')
     assert len(paragraph._p.xpath('.//m:oMath')) == 3
-    line = 'It fell from $60-$75 to $6-$8 per tape, or $5 = $4 + $1.'
-    paragraph, text = rendered(line)
-    assert text == line and not paragraph._p.xpath('.//m:oMath')
+    for line in ('It fell from $60-$75 to $6-$8 per tape, or $5 = $4 + $1.', 'Sell at $10-12, so cost <$ 9 is needed.'):
+        paragraph, text = rendered(line)
+        assert text == line and not paragraph._p.xpath('.//m:oMath')
 
 
 def test_a_sign_of_latex_between_two_prices_is_written_as_a_sign():
@@ -89,5 +89,6 @@ def test_a_sentence_that_opens_with_a_marked_term_opens_with_a_capital():
         return paragraph.text
     assert shown('[[term:buffer stock]] protects a plant. [[term:visibility]] warns it.') == 'Buffer stock protects a plant. Visibility warns it.'
     assert shown('**[[term:équilibre]]**: where they meet.') == 'Équilibre: where they meet.'
-    for line in ('A **[[term:buffer stock]]** protects, e.g. [[term:safety stock]] of 3.', '[[term:eBay]] sells.', '[[term:p-value]] below 5%.', '[[term:n]] is the size.'):
+    for line in ('A **[[term:buffer stock]]** protects, e.g. [[term:safety stock]] of 3.', '[[term:eBay]] sells.', '[[term:p-value]] below 5%.', '[[term:n]] is the size.',
+                 'Costa, ad es. [[term:costo fisso]].', 'Push vs. [[term:pull]].', 'Lee et al. [[term:bullwhip effect]].'):
         assert shown(line) == line.replace('[[term:', '').replace(']]', '').replace('**', '')
