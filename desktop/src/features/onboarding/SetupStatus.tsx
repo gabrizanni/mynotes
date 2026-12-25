@@ -36,7 +36,7 @@ export function triggerLabel(t: Messages, view: SetupView): string {
 /** Setup details: stage, measured MB, data age, and the one fix when it stops. */
 export function SetupDetails() {
   const t = useT();
-  const { setup, provider, startSetup } = useOnboarding();
+  const { setup, speech, provider, startSetup } = useOnboarding();
   const s = t.onboarding.setup;
   const hasBytes = setup.bytesTotal !== null && setup.bytesTotal > 0 && setup.bytesDone !== null;
   return (
@@ -47,6 +47,12 @@ export function SetupDetails() {
         </Banner>
       )}
       {setup.phase === "waiting" && <Banner tone="info">{s.waitingBody}</Banner>}
+      {speech.state === "failed" && (
+        <Banner tone="danger" action={{ label: s.retry, onSelect: speech.download }}>
+          {speech.why}
+        </Banner>
+      )}
+      {speech.state === "downloading" && <p className="type-body">{s.speechBody}</p>}
       {setup.phase !== "complete" && hasBytes && (
         <ProgressBar
           label={stageLabel(t, setup)}
@@ -67,16 +73,19 @@ export function SetupDetails() {
 /** Header status: "Setting up · 62%", expandable for the details (UX-SPEC §2 Install in the background). */
 export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const t = useT();
-  const { setup } = useOnboarding();
+  const { setup, speech } = useOnboarding();
   if (setup.phase === "idle") return null;
-  const icon = setup.phase === "failed" ? CircleAlert : setup.phase === "waiting" ? WifiOff : setup.phase === "complete" ? CircleCheck : Download;
-  const tone = setup.phase === "failed" ? styles.statusProblem : setup.phase === "complete" ? styles.statusDone : undefined;
+  // On Windows the speech model comes last, when the rest is there.
+  const model = setup.phase === "complete" && speech.state !== "missing" ? speech.state : null;
+  const phase = model === "failed" ? "failed" : model === "downloading" ? "running" : setup.phase;
+  const icon = phase === "failed" ? CircleAlert : phase === "waiting" ? WifiOff : phase === "complete" ? CircleCheck : Download;
+  const tone = phase === "failed" ? styles.statusProblem : phase === "complete" ? styles.statusDone : undefined;
   return (
     <Popover
       label={
         <span className={styles.statusTrigger}>
           <span className="visually-hidden">{t.onboarding.setup.panelTitle}: </span>
-          {triggerLabel(t, setup)}
+          {model === "downloading" ? t.onboarding.setup.speech : triggerLabel(t, { ...setup, phase })}
         </span>
       }
       triggerProps={{ variant: "ghost", size: "sm", icon, className: tone }}
@@ -86,11 +95,11 @@ export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) 
     >
       <div className={styles.statusPanel}>
         <p className={styles.statusTitle}>
-          {setup.phase === "complete" && <Icon icon={CircleCheck} size={16} className={styles.success} />}
-          {setup.phase === "complete" ? t.onboarding.setup.complete : t.onboarding.setup.panelTitle}
+          {phase === "complete" && <Icon icon={CircleCheck} size={16} className={styles.success} />}
+          {phase === "complete" ? t.onboarding.setup.complete : t.onboarding.setup.panelTitle}
         </p>
         <SetupDetails />
-        {(setup.phase === "running" || setup.phase === "waiting") && <p className={styles.previewCaption}>{t.onboarding.setup.keepGoing}</p>}
+        {(phase === "running" || phase === "waiting") && <p className={styles.previewCaption}>{t.onboarding.setup.keepGoing}</p>}
       </div>
     </Popover>
   );

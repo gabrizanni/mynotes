@@ -43,7 +43,10 @@ export function startSync({ store, rpc, actions }: AppStore, options: SyncOption
       actions.jobs.finished(event);
       actions.workspace.report(event.error);
       // The Word may have changed: every screen says what is in it now, without waiting for `library.changed`.
-      if (wroteToWord(store.getState().jobs.byId[event.jobId])) void actions.library.refresh();
+      const job = store.getState().jobs.byId[event.jobId];
+      if (wroteToWord(job)) void actions.library.refresh();
+      // Whether the speech model is here now: MyNotes may have been closed and opened again since the download began.
+      if (job?.kind === "setup") void actions.settings.loadDoctor(true);
     }),
   ];
 

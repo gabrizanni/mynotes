@@ -13,6 +13,7 @@ import { LeftOut } from "../LeftOut";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
+import { downloadingSpeechModel } from "../useSpeechModel";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
@@ -82,6 +83,7 @@ export function TranscriptionSection() {
   const actions = useActions();
   const queue = useAppState((state) => state.queue.status);
   const doctor = useAppState((state) => state.settings.doctor.value);
+  const downloading = useAppState(downloadingSpeechModel);
   const { busy, run, trouble } = useRun();
 
   useEffect(() => {
@@ -138,7 +140,7 @@ export function TranscriptionSection() {
                     <p className={styles.rowTitle}>{s.windowsModel}</p>
                     <p className={styles.muted}>{s.windowsModelBody}</p>
                   </div>
-                  <Button variant="outline" loading={busy === "speech"} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
+                  <Button variant="outline" loading={busy === "speech" || downloading} onClick={() => void run("speech", () => actions.settings.installSpeechModel(), s.downloaded, s.downloadFailed)}>
                     {s.download}
                   </Button>
                 </div>

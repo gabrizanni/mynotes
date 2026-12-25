@@ -11,6 +11,7 @@ import { refusalReason } from "../../rpc/setup";
 import { courseNamed, courseRevision, saveCourse } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, useRpc, type AppActions } from "../../state";
 import { chosenModel, proposedModel } from "../../state/slices/settings";
+import { useSpeechModel, type SpeechModel } from "../useSpeechModel";
 import {
   applySaved,
   COURSE_NAME_MAX,
@@ -67,6 +68,8 @@ export interface OnboardingController {
   setup: SetupView;
   /** The installer answered at least once: until then nothing is known about what is missing. */
   setupKnown: boolean;
+  /** On Windows, what `setup` does not bring. */
+  speech: SpeechModel;
   backend: BackendProgress;
   /** A course exists in the backend (saved by this flow or an earlier install). */
   courseCode: string | null;
@@ -324,6 +327,17 @@ export function OnboardingProvider({ step, flow = "setup", children }: { step: S
     );
   }, [unsigned, rpc, update]);
 
+  // On Windows MyNotes is there without its speech model: it comes while the student goes on, once for each time this window opens.
+  const speech = useSpeechModel();
+  const { download } = speech;
+  const speechAsked = useRef(false);
+  const speechWanted = !later && record.marks.assistant === "done" && (speech.state === "missing" || speech.state === "failed");
+  useEffect(() => {
+    if (!speechWanted || speechAsked.current) return;
+    speechAsked.current = true;
+    download();
+  }, [speechWanted, download]);
+
   const backend = useMemo(() => backendProgress(config), [config]);
   const configCourses = config?.courses ?? [];
   // By its code alone while the configuration is not read yet, or was read before this window added it.
@@ -405,6 +419,7 @@ export function OnboardingProvider({ step, flow = "setup", children }: { step: S
     chooseProvider,
     setup,
     setupKnown,
+    speech,
     backend,
     courseCode,
     courseName,

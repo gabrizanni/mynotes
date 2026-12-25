@@ -45,12 +45,13 @@ export async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): 
     await press(page, o.getStarted);
     await expect(heading(page, o.steps.assistant)).toBeVisible();
     await press(page, o.assistant.which);
-    if (answers.noModel) await expect(page.getByText(o.assistant.modelLater)).toBeVisible({ timeout: 40_000 });
+    if (answers.noModel) await expect(page.getByText(o.assistant.modelToo)).toBeVisible({ timeout: 40_000 });
   });
   await w.must("sign-in", async (page) => {
     await radio(page, o.assistant.providers.claude.name);
     await press(page, t.common.continue);
     await expect(heading(page, o.signIn.title("Claude Code"))).toBeVisible();
+    if (answers.noModel) await expect(page.getByRole("button", { name: o.setup.speech })).toBeVisible();
     await expect(page.getByText(answers.agent ? o.signIn.ready("Claude Code") : o.signIn.missing("Claude Code"))).toBeVisible({ timeout: 60_000 });
   });
   await w.must("privacy", async (page) => {

@@ -41,6 +41,8 @@ export const onboarding = {
     complete: "Setup done",
     panelTitle: "Setting up MyNotes",
     keepGoing: "Keep answering. Setup continues in the background.",
+    speech: "Downloading the speech model",
+    speechBody: "1.6 GB, only once: recordings become text with it.",
     stages: {
       components: "Downloading",
       installation: "Installing MyNotes",
@@ -114,7 +116,7 @@ export const onboarding = {
     whichBody: "Pick the account you already pay for. Each works the same way. Change it later in Settings.",
     startsSetup: "Continue starts the download, about 1 GB.",
     installed: "MyNotes is already installed: there is nothing to download.",
-    modelLater: "MyNotes is installed. To transcribe it also needs its speech model, 1.6 GB: after this setup, download it from Settings, under Transcription.",
+    modelToo: "MyNotes is installed. Its speech model, 1.6 GB, downloads in the background while you go on.",
     required: "Choose an AI assistant to continue.",
     startFailed: "Setup didn't start. Try again.",
   },
@@ -478,6 +480,7 @@ export const onboarding = {
     failed: "Notes didn't start. Try again.",
     sends: (provider: string) => `Generate sends the transcript to ${provider}.`,
     pickFile: "Add a file to generate notes.",
+    modelFirst: "Recordings need the speech model, which isn't here yet. Wait for its download, or choose “After my next lesson” and add this one from Library later.",
   },
 
   ready: {

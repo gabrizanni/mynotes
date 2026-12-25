@@ -43,6 +43,8 @@ export const onboarding: Messages["onboarding"] = {
     complete: "Configurazione completata",
     panelTitle: "Configurazione di MyNotes",
     keepGoing: "Continua a rispondere. La configurazione prosegue in background.",
+    speech: "Scarico il modello vocale",
+    speechBody: "1,6 GB, una volta sola: serve per trascrivere le registrazioni.",
     stages: {
       components: "Download",
       installation: "Installazione di MyNotes",
@@ -116,7 +118,7 @@ export const onboarding: Messages["onboarding"] = {
     whichBody: "Scegli l'account che paghi già. Funzionano tutti allo stesso modo. Puoi cambiarlo nelle Impostazioni.",
     startsSetup: "Continua avvia il download, circa 1 GB.",
     installed: "MyNotes è già installato: non c'è nulla da scaricare.",
-    modelLater: "MyNotes è installato. Per trascrivere gli serve anche il modello vocale, 1,6 GB: finita la configurazione, scaricalo dalle Impostazioni, alla voce Trascrizione.",
+    modelToo: "MyNotes è installato. Il modello vocale, 1,6 GB, si scarica in background mentre prosegui.",
     required: "Scegli un assistente AI per continuare.",
     startFailed: "La configurazione non è partita. Riprova.",
   },
@@ -480,6 +482,7 @@ export const onboarding: Messages["onboarding"] = {
     failed: "Gli appunti non sono partiti. Riprova.",
     sends: (provider: string) => `Genera invia la trascrizione ${to(provider)}.`,
     pickFile: "Aggiungi un file per generare gli appunti.",
+    modelFirst: "Per le registrazioni serve il modello vocale, che non è ancora arrivato. Aspetta il download, oppure scegli «Dopo la prossima lezione» e aggiungi questa più tardi dalla Raccolta.",
   },
 
   ready: {

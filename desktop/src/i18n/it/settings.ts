@@ -72,7 +72,7 @@ export const settings: Messages["settings"] = {
     verify: "Verifica la trascrizione",
     verifyBody: "Trascrive un breve campione su questo computer.",
     downloaded: "Il modello vocale è pronto.",
-    downloadFailed: "Il modello vocale non è stato scaricato. Controlla la connessione e riprova.",
+    downloadFailed: "Il modello vocale non è stato scaricato. Controlla la connessione e che ci siano 1,7 GB liberi, poi riprova.",
     verified: "La trascrizione funziona su questo computer.",
     verifyFailed: "La verifica della trascrizione non è finita. Le registrazioni sono al sicuro: riprova.",
   },

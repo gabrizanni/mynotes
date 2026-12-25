@@ -120,7 +120,7 @@ export interface TodayNotes {
   word: CourseWord;
 }
 
-export type SetupItemId = "course" | "profile" | "schedule" | "microphone" | "automatic";
+export type SetupItemId = "course" | "speech" | "profile" | "schedule" | "microphone" | "automatic";
 
 export interface SetupItem {
   id: SetupItemId;
@@ -145,6 +145,8 @@ export interface TodayInput {
   library: Library | null;
   config: Config | null;
   jobs: readonly Job[];
+  /** The speech model is not on this computer: it is part of the setup until it is. */
+  noSpeechModel?: boolean;
   now: Date;
 }
 
@@ -505,6 +507,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   const setup: SetupItem[] = [
     // Everything else belongs to a course: listed only until there is one.
     ...(config?.courses?.length === 0 ? [{ id: "course" as const, done: false, target: { name: "new-course" as const, step: "course" as const } }] : []),
+    ...(input.noSpeechModel ? [{ id: "speech" as const, done: false, target: { name: "settings" as const, section: "transcription" as const } }] : []),
     { id: "profile", done: completed.has("personal"), target: { name: "settings", section: "profile" } },
     { id: "schedule", done: Boolean(dashboard?.configured && dashboard.sources.length > 0), target: { name: "settings", section: "calendars" } },
     { id: "microphone", done: runtime?.microphonePermission === "AUTHORIZED", target: { name: "settings", section: "recording" } },

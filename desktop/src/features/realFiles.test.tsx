@@ -2,11 +2,12 @@
  * Files inside the app: the engine opens them by path, so every import must send the path the
  * native dialog or Tauri's drop event gave, never a bare name. Only the Tauri modules are faked.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import doctorFixture from "../../tests/fixtures/rpc/doctor.get.json";
 import { libraryWith, loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { I18nProvider } from "../i18n";
 import { RpcCode, RpcError } from "../rpc";
@@ -472,6 +473,22 @@ describe("Folders and first notes", () => {
     await user.type(number, "6");
     await generate();
     await waitFor(() => expect(sent("lesson.process")).toEqual([{ lectureId: "STAT-L06", audio: "/srv/in/first lecture.m4a" }]));
+  });
+
+  it("on Windows writes from a text while the speech model is still missing, and asks a recording to wait", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const doctor = structuredClone(doctorFixture);
+    Object.assign(doctor.data.checks.transcription, { status: "missing", model_present: false });
+    const noModel = { fixtures: { ...emptyCourse.fixtures, "doctor.get": doctor } };
+    const { generate, sent } = await lastStep("/srv/in/Lesson 3.m4a", noModel);
+    expect(await screen.findByText(/Recordings need the speech model/)).toBeTruthy();
+    await generate();
+    expect(sent("lesson.process")).toEqual([]);
+    cleanup();
+    const text = await lastStep("/srv/in/Lezione 4 scorte.txt", noModel);
+    expect(screen.queryByText(/Recordings need the speech model/)).toBeNull();
+    await text.generate();
+    await waitFor(() => expect(text.sent("lesson.process")).toHaveLength(1));
   });
 
   it("adds the transcript to its lesson, then writes its notes", async () => {

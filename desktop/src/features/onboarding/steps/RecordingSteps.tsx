@@ -133,7 +133,7 @@ export function FirstNotesStep() {
   const rpc = useRpc();
   const actions = useActions();
   const why = useWhy();
-  const { complete, skip, courseCode, courseName, providerName } = useOnboarding();
+  const { complete, skip, courseCode, courseName, providerName, speech } = useOnboarding();
   const library = useAppState((state) => state.library.library);
   const f = t.onboarding.firstNotes;
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -204,7 +204,9 @@ export function FirstNotesStep() {
     }
   };
 
-  const primary = choice === "have" ? { label: f.generate, onSelect: () => void generate(), loading: busy } : { label: f.finish, onSelect: () => skip("first-notes") };
+  // Asked now, it would only fail.
+  const tooEarly = choice === "have" && file?.kind === "audio" && speech.state !== null;
+  const primary = choice === "have" ? { label: f.generate, onSelect: () => void generate(), loading: busy, disabled: tooEarly } : { label: f.finish, onSelect: () => skip("first-notes") };
 
   return (
     <StepLayout title={t.onboarding.steps["first-notes"]} lede={f.lede} primary={primary}>
@@ -246,6 +248,7 @@ export function FirstNotesStep() {
           />
         </>
       )}
+      {tooEarly && <Banner tone="info">{f.modelFirst}</Banner>}
       {choice === "have" && <p className={styles.note}>{f.sends(providerName)}</p>}
       {taken && (
         <Banner tone="warning" action={{ label: t.library.transcript.useThis, onSelect: () => void generate("replace") }}>

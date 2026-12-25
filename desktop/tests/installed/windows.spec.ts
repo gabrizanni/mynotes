@@ -10,7 +10,7 @@ import { expect, test } from "@playwright/test";
 
 import { en, type Messages } from "../../src/i18n/en";
 import { it as italian } from "../../src/i18n/it";
-import { desk, HOME, LOCAL, PYTHON, python, sleep, start, TOOLS, Walk, windowNow } from "./app";
+import { desk, HOME, PYTHON, python, sleep, start, TOOLS, Walk, windowNow } from "./app";
 import { courseCode, docs, firstLaunch, heading, JOBS, NO_SOUND, openLesson, press, SPEECH } from "./student";
 
 /** Folders as students call them. */
@@ -66,6 +66,13 @@ sample, start, said = Path(tempfile.mkdtemp()) / "sample.wav", time.monotonic(),
 try: windows_speech._generate_spoken_test(sample)
 except Exception as error: said = f"{error!r} from {error.__cause__!r}"
 print(f"{time.monotonic() - start:.1f} s, {said}")`;
+/** The speech model as a download that stopped just before the end leaves it. */
+const UNFINISHED = `import os
+from mynotes.windows_speech import model_directory
+model = next(model_directory().glob("*.bin"))
+part = model.with_suffix(".download")
+model.rename(part)
+os.truncate(part, part.stat().st_size - 1_000_000)`;
 
 test.afterEach(() => void desk("quit"));
 
@@ -78,6 +85,19 @@ test("a new student without an agent: every page, then a recording becomes text"
   const code = courseCode();
   w.note(`folders: ${courseFolders()}`);
   await everyPage(w, en, code);
+  // The setup asked for it, and nobody else did.
+  await w.must("model-by-itself", async (page) => {
+    await w.go("#/settings/transcription");
+    await expect(page.getByText(en.settings.transcription.modelUnchecked)).toBeVisible({ timeout: 600_000 });
+  });
+  await w.leave();
+  desk("quit");
+  python(UNFINISHED);
+  await w.open();
+  await w.must("opens-without-model", async (page) => {
+    await w.go("#/today");
+    await expect(page.getByText(en.today.finishSetup.speech)).toBeVisible({ timeout: 90_000 });
+  });
 
   const audio = join(HOME, "Downloads", "Lecture 1.wav");
   mkdirSync(join(HOME, "Downloads"), { recursive: true });
@@ -94,7 +114,6 @@ test("a new student without an agent: every page, then a recording becomes text"
     await expect(page.getByText(en.library.import.done(1))).toBeVisible({ timeout: 60_000 });
   });
   await w.must("lesson", (page) => openLesson(page, w, code));
-  // The installer has no speech model, and nobody has said so yet.
   await w.step("transcribe-without-model", async (page) => {
     await page.getByRole("button", { name: en.lesson.states.transcribeOnly }).or(page.getByRole("button", { name: en.lesson.states.transcribeNow })).first().click();
     await sleep(15_000);
@@ -114,12 +133,15 @@ test("a new student without an agent: every page, then a recording becomes text"
     else await w.go("#/settings/transcription");
     await expect(page.getByRole("button", { name: en.settings.transcription.download })).toBeVisible();
   });
-  await w.must("model-downloading", async (page) => {
+  await w.must("model-from-today", async (page) => {
+    await w.go("#/today");
     await press(page, en.settings.transcription.download);
-    await sleep(4_000);
+    await expect(page.getByText(en.today.finishSetup.speech)).toHaveCount(0, { timeout: 600_000 });
   });
-  await w.must("model-downloaded", (page) => expect(page.getByText(en.settings.transcription.downloaded)).toBeVisible({ timeout: 600_000 }));
-  await w.step("model-unchecked", (page) => expect(page.getByText(en.settings.transcription.modelUnchecked)).toBeVisible());
+  await w.step("model-unchecked", async (page) => {
+    await w.go("#/settings/transcription");
+    await expect(page.getByText(en.settings.transcription.modelUnchecked)).toBeVisible();
+  });
   await w.step("model-checked", async (page) => {
     await press(page, en.settings.transcription.verify);
     await expect(page.getByText(en.settings.transcription.verified)).toBeVisible({ timeout: 300_000 });
@@ -157,7 +179,8 @@ test("a new student without an agent: every page, then a recording becomes text"
 
 test("Italian, folders with spaces and accents: a lesson becomes a Word", async () => {
   desk("fresh", "", "speech-models,checks");
-  if (!existsSync(join(LOCAL, "MyNotes", "speech-models"))) python("import sys; from mynotes.cli import main; sys.exit(main(['install-speech-model']))");
+  // Does nothing when it is there, and goes on when the walk before stopped halfway.
+  python("import sys; from mynotes.cli import main; sys.exit(main(['install-speech-model']))");
   mkdirSync(join(FOLDER, "Registrazioni"), { recursive: true });
   const audio = join(FOLDER, "Registrazioni", "Lezione 1 – perché è così.wav");
   copyFileSync(SPEECH, audio);

@@ -343,4 +343,10 @@ describe("Today view-model", () => {
     expect(setup([])[0]).toEqual({ id: "course", done: false, target: { name: "new-course", step: "course" } });
     expect(setup(config?.courses ?? []).some((item) => item.id === "course")).toBe(false);
   });
+
+  it("lists the speech model only where it is missing", () => {
+    const setup = (noSpeechModel?: boolean) => deriveToday({ dashboard: null, queue: null, library: null, config: null, jobs: [], noSpeechModel, now: new Date() }).setup.map((item) => item.id);
+    expect(setup(true)).toEqual(["speech", ...setup()]);
+    expect(setup()).not.toContain("speech");
+  });
 });

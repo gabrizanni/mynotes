@@ -70,7 +70,7 @@ export const settings = {
     verify: "Check transcription",
     verifyBody: "Transcribes a short spoken sample on this computer.",
     downloaded: "The speech model is ready.",
-    downloadFailed: "The speech model wasn't downloaded. Check the connection and try again.",
+    downloadFailed: "The speech model wasn't downloaded. Check the connection and that 1.7 GB are free, then try again.",
     verified: "Transcription works on this computer.",
     verifyFailed: "The transcription check didn't finish. Your recordings are safe: try again.",
   },
