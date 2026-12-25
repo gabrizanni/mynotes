@@ -51,8 +51,10 @@ export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, 
   const future = lesson.start.getTime() > now.getTime();
   const { plan } = lesson;
   const blocked = plan?.records === false ? plan.why : null;
-  // What its calendar cancelled or lost cannot be recorded from here.
-  const canToggle = future && !lesson.clash && blocked !== "cancelled" && blocked !== "gone" && blocked !== "invalid";
+  // Nothing is wrong with these, and nothing is lost.
+  const quiet = blocked === "excluded" || blocked === "cancelled" || blocked === "sameLesson" || blocked === "otherLesson";
+  // What its calendar cancelled or lost cannot be recorded from here, nor what another lesson stands for.
+  const canToggle = future && !lesson.clash && (!quiet || blocked === "excluded") && blocked !== "gone" && blocked !== "invalid";
   return (
     <div className={styles.popover}>
       <div className={styles.popoverHead}>
@@ -96,8 +98,8 @@ export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, 
         </p>
       )}
       {blocked && (
-        <div className={blocked === "excluded" || blocked === "cancelled" ? styles.noticeQuiet : styles.notice}>
-          <Icon icon={lesson.clash ? Split : MicOff} size={16} className={blocked === "excluded" || blocked === "cancelled" ? styles.factIcon : styles.noticeIcon} />
+        <div className={quiet ? styles.noticeQuiet : styles.notice}>
+          <Icon icon={lesson.clash ? Split : MicOff} size={16} className={quiet ? styles.factIcon : styles.noticeIcon} />
           <div className={styles.noticeText}>
             <p>{p.blocked[blocked]}</p>
             {rivals.map((other) => (

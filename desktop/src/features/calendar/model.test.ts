@@ -319,6 +319,8 @@ describe("which lessons are recorded by themselves", () => {
   it.each<[string, Partial<CaptureEvent>, string]>([
     ["left out here", { eligibility: "CANCELLED", reasonCode: "LOCAL_EXCLUSION", recordingEnabled: false }, "excluded"],
     ["cancelled in its calendar", { eligibility: "CANCELLED", reasonCode: "CALENDAR_CANCELLED" }, "cancelled"],
+    ["that is in two calendars", { eligibility: "CANCELLED", reasonCode: "SAME_LESSON" }, "sameLesson"],
+    ["that gives way to another", { eligibility: "CANCELLED", reasonCode: "OTHER_LESSON" }, "otherLesson"],
     ["gone from its calendar", { eligibility: "NEEDS_REVIEW", reasonCode: "EVENT_DISAPPEARED" }, "gone"],
     ["with a time that cannot be", { eligibility: "NEEDS_REVIEW", reasonCode: "INVALID_END" }, "invalid"],
   ])("does not record a lesson %s, and no other lesson suffers", async (_name, change, why) => {

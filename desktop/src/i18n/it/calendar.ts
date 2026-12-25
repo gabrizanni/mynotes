@@ -48,6 +48,8 @@ export const calendar: Messages["calendar"] = {
       microphone: "Non si registra: MyNotes non può usare il microfono.",
       clash: "Per ora non si registra né questa né l'altra: MyNotes ne registra una alla volta. Alla stessa ora c'è:",
       sameNumber: "Per ora non si registra: un'altra lezione del corso ha lo stesso numero.",
+      sameLesson: "È la stessa lezione di un'altra a quell'ora: si registra una volta sola.",
+      otherLesson: "Non si registra: alla stessa ora si registra un'altra lezione. Se vuoi questa, apri l'altra e scegli «Non registrare».",
       excluded: "Non si registra: l'hai esclusa tu.",
       cancelled: "Non si registra: è annullata nel suo calendario.",
       gone: "Non si registra: non è più nel suo calendario.",

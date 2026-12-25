@@ -46,6 +46,8 @@ export const calendar = {
       microphone: "Won't be recorded: MyNotes can't use the microphone.",
       clash: "Neither will be recorded for now: MyNotes records one lesson at a time. At the same time there is:",
       sameNumber: "Won't be recorded for now: another lesson of this course has the same number.",
+      sameLesson: "It's the same lesson as another one at that time: it's recorded once.",
+      otherLesson: "Won't be recorded: another lesson is recorded at that time. If you want this one, open the other and choose “Don't record”.",
       excluded: "Won't be recorded: you left it out.",
       cancelled: "Won't be recorded: it's cancelled in its calendar.",
       gone: "Won't be recorded: it's no longer in its calendar.",

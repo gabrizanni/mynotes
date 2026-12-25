@@ -146,6 +146,7 @@ export const settings: Messages["settings"] = {
       ACCESS_DENIED: "Questo calendario chiede l'accesso: usa un link iCal che si apre senza.",
       FEED_UNAVAILABLE: "A questo indirizzo il calendario non c'è più: controlla il link.",
       NETWORK_ERROR: "Il calendario non è raggiungibile: controlla la connessione, poi aggiorna.",
+      CALENDAR_EMPTY: "Il calendario non ha più lezioni in arrivo. Quelle che aveva restano in programma: se le hai tolte tu, rimuovilo.",
       TIMEOUT: "Il calendario non ha risposto in tempo: aggiorna tra poco.",
       TLS_ERROR: "La connessione a questo calendario non è sicura: controlla la data del computer e la rete.",
       INVALID_CALENDAR: "Quello che dà questo link non è un calendario: controlla che sia quello iCal.",
@@ -159,6 +160,7 @@ export const settings: Messages["settings"] = {
     },
     fixes: {
       GOOGLE_FEED_UNAVAILABLE: "Incolla l'indirizzo iCal privato",
+      CALENDAR_EMPTY: "Incolla il link nuovo",
       generic: "Incolla di nuovo il link",
     },
     add: "Collega un calendario",

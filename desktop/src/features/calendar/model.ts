@@ -349,6 +349,10 @@ export type NotRecorded =
   | "clash"
   /** Another one has its course and number: the recorder takes neither. */
   | "sameNumber"
+  /** Another one is the same lesson, as when two calendars have it. */
+  | "sameLesson"
+  /** Another one at the same time is recorded in its place. */
+  | "otherLesson"
   /** Left out here, by the student. */
   | "excluded"
   /** Cancelled in its calendar. */
@@ -417,7 +421,10 @@ export function tintFor(courseCode: string | null, courseOrder: readonly string[
 }
 
 function whyNot(event: CaptureEvent, all: readonly CaptureEvent[], dashboard: CaptureDashboard): NotRecorded | null {
-  if (event.eligibility === "CANCELLED") return event.reasonCode === "LOCAL_EXCLUSION" || !event.recordingEnabled ? "excluded" : "cancelled";
+  if (event.eligibility === "CANCELLED") {
+    if (event.reasonCode === "LOCAL_EXCLUSION" || !event.recordingEnabled) return "excluded";
+    return event.reasonCode === "SAME_LESSON" ? "sameLesson" : event.reasonCode === "OTHER_LESSON" ? "otherLesson" : "cancelled";
+  }
   // A course that is gone keeps an event from the recorder; so does whatever else its calendar got wrong.
   if (event.eligibility === "NEEDS_REVIEW") return event.reasonCode === "EVENT_DISAPPEARED" ? "gone" : "invalid";
   if (event.eligibility === "CONFLICT") {
