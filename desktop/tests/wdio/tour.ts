@@ -299,7 +299,10 @@ async function transcript(step: Do, lesson: string): Promise<void> {
     await w.until("the transcription", (state) => !state.text.includes(s.notTranscribedTitle));
     await sleep(3000);
   });
-  if (asked) await step("transcript", (w) => w.until("the transcript", (state) => new RegExp(args.get("--heard") ?? "country", "i").test(state.text), 900));
+  if (asked) await step("transcript", (w) => w.until("the transcript", (state) => {
+    if (state.text.includes(s.failedTitle)) throw new Error(`the transcription stopped: ${state.text.slice(-900)}`);
+    return new RegExp(args.get("--heard") ?? "country", "i").test(state.text);
+  }, 900));
 }
 
 async function playing(step: Do): Promise<void> {
