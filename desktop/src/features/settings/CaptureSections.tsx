@@ -177,8 +177,13 @@ function MicrophoneTest() {
   const { busy, run, trouble } = useRun();
   const dashboard = useAppState((state) => state.capture.dashboard);
   const runtime = dashboard?.runtime;
+  const doctor = useAppState((state) => state.settings.doctor.value);
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const [unheard, setUnheard] = useState(false);
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  useEffect(() => {
+    void actions.settings.loadDoctor();
+  }, [actions]);
   const { phase, audio, startedAt, failure } = micPhase({
     permission: runtime?.microphonePermission,
     requested: true,
@@ -189,6 +194,8 @@ function MicrophoneTest() {
     now: now.getTime(),
   });
   const playback = usePlayback(phase === "recorded" ? audio : null);
+  const known = doctor?.checks.capture;
+  const heard = audio !== null && (audio === confirmed || (known?.status === "ready" && known.path === audio));
   const live = phase === "recording" || phase === "saving" || (phase === "starting" && askedAt !== null);
   const left = Math.max(0, MIC_TEST_SECONDS - (startedAt ? (now.getTime() - Date.parse(startedAt)) / 1000 : 0));
 
@@ -199,7 +206,7 @@ function MicrophoneTest() {
   };
   const confirm = async () => {
     setUnheard(!playback.played);
-    if (audio && playback.played) await run("confirm", () => actions.capture.confirmTest(audio), r.testConfirmed, m.confirmFailed);
+    if (audio && playback.played && (await run("confirm", () => actions.capture.confirmTest(audio), r.testConfirmed, m.confirmFailed))) setConfirmed(audio);
   };
 
   return (
@@ -214,12 +221,12 @@ function MicrophoneTest() {
       {phase === "recorded" && (
         <>
           <TestPlayer playback={playback} />
-          <p>{m.question}</p>
+          <p>{heard ? r.testConfirmed : m.question}</p>
           {unheard && <Banner tone="warning">{m.listenFirst}</Banner>}
         </>
       )}
       <div className={styles.buttonRow}>
-        {phase === "recorded" && (
+        {phase === "recorded" && !heard && (
           <Button variant="soft" loading={busy === "confirm"} onClick={() => void confirm()}>
             {m.yes}
           </Button>

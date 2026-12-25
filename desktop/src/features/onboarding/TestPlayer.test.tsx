@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import doctorFixture from "../../../tests/fixtures/rpc/doctor.get.json";
 import { dashboardWith, loadAll, mockApp } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
@@ -138,6 +139,19 @@ describe("Settings › Recording", () => {
     await user.click(screen.getByRole("button", { name: "Yes, I hear it" }));
     await waitFor(() => expect(toast()).toBe("Microphone confirmed."));
     expect(methods()).toContain("capture.confirmTest");
+    expect(screen.queryByText("Do you hear yourself clearly?")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Yes, I hear it" })).toBeNull();
+  });
+
+  it("does not ask again about a test that was confirmed another day", async () => {
+    const heard = "/t/12.m4a";
+    const fixtures = dashboardWith(({ runtime }) => void (runtime.sessions = [{ id: "t-12", event: { id: "test:12", sourceID: "test" }, status: "COMPLETED", isTest: true, actualStart: "2026-12-01T09:00:00Z", outputPath: heard }]));
+    const doctor = structuredClone(doctorFixture) as { data: { checks: Record<string, unknown> } };
+    doctor.data.checks.capture = { status: "ready", action: "", path: heard };
+    await open("default", { ...fixtures, "doctor.get": doctor });
+    await waitFor(() => expect(screen.getByText("Microphone confirmed.")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Yes, I hear it" })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Test microphone" }).disabled).toBe(false);
   });
 
   it("plays the last test, not the first one", async () => {
