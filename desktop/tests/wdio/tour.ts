@@ -346,7 +346,7 @@ async function wayland(step: Do): Promise<void> {
   await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
   await step("automatic", async (w) => { await w.go("#/welcome/automatic"); await w.until("no shortcut", (state) => state.text.includes(o.automatic.status) && unpromised(state.text), 10); });
   await step("settings", async (w) => { await w.go("#/settings/recording"); await w.until("no shortcut", (state) => state.text.includes(t.settings.recording.recorder) && unpromised(state.text), 10); });
-  await step("recording", async (w) => { await w.go("#/today"); await w.click(t.today.action.record); await w.see(t.today.hero.recordingNow, 40); await sleep(5000); });
+  await step("recording", async (w) => { await w.go("#/today"); spawnSync(app as string, ["--action", "record-dialog"], { timeout: 20_000 }); await w.see(t.today.hero.recordingNow, 40); await sleep(5000); });
   await step("stopped", async (w) => { await w.click(t.today.action.stop); await w.until("the saved audio", (state) => !state.text.includes(t.today.hero.recordingNow) && !state.text.includes(t.nav.recorderSaving), 60); });
 }
 

@@ -233,7 +233,8 @@ jobs:
         run: |
           image=$(find packages -name '*.AppImage'); out="$RUNNER_TEMP/tour/5-appimage"; mkdir -p "$out"
           sudo apt-get install -y libfuse2t64 > /dev/null
-          sleep 60
+          # The walk stopped LibreOffice by force, and it would ask about that.
+          pkill soffice || true; sleep 60; mv ~/.config/libreoffice "$RUNNER_TEMP/libreoffice-used" || true
           ("$image" 2>&1 || true) | tee "$out/log.txt" & sleep 25
           import -window root "$out/open.png"; wmctrl -l
           pkill -x mynotes-desktop; sleep 5; pgrep -af "mynotes serve" || echo "no engine left"
@@ -273,7 +274,28 @@ jobs:
           pgrep -a WebKitWebProc | head -3; cat "$out/alone.txt"; pkill -x mynotes-desktop; sleep 4
           node desktop/tests/wdio/tour.ts --part wayland --app "$APP" --out "$out" || failed=1
           if pkill -x mynotes-desktop; then echo "the app was still open"; fi
-          journalctl --user -u weston.service --no-pager | tail -20
+          exit "${failed:-0}"
+      - name: In a Wayland session, through X11
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          # The AppImage always asks for X11: in a Wayland session it has both.
+          out="$RUNNER_TEMP/tour/11-xwayland"; mkdir -p "$out"; export XDG_SESSION_TYPE=wayland
+          image=$(find "$PWD/packages" -name '*.AppImage')
+          for name in deb-1 appimage-1 deb-2 appimage-2 deb-3 appimage-3; do
+            case $name in deb*) set -- env "$APP" ;; *) set -- env WAYLAND_DISPLAY=wayland-9 "$image" ;; esac
+            ("$@" > "$out/$name.txt" 2>&1 &) ; sleep 18
+            import -window root "$out/$name.png"
+            echo "$name: $(pgrep -xc mynotes-desktop) app, $(grep -c 'status: Ready' "$out/$name.txt") engine, $(pgrep -c WebKitWebProc) page"
+            pkill -x mynotes-desktop || true; sleep 5
+          done | tee "$out/starts.txt"
+          node desktop/tests/wdio/tour.ts --part wayland --app "$APP" --out "$out/driven" || failed=1
+          if [ -n "${failed:-}" ] && pgrep -x mynotes-desktop; then
+            sudo apt-get install -y gdb > /dev/null
+            sudo gdb -p "$(pgrep -xo mynotes-desktop)" -batch -ex 'thread apply all bt 25' 2>&1 | grep -E '^(Thread|#)' | cut -c1-200 | tee "$out/hangs-at.txt"
+            pkill -x mynotes-desktop
+          fi
+          if grep -v ': 1 app, 1 engine' "$out/starts.txt"; then failed=1; fi
           exit "${failed:-0}"
       - name: An Italian computer that opens it for the first time
         if: ${{ !cancelled() }}
