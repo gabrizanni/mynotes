@@ -29,15 +29,11 @@ env:
 
 jobs:
   windows:
-    name: ${{ matrix.walk }}${{ matrix.engine == 'before' && '-before' || '' }}
+    name: ${{ matrix.walk }}
     strategy:
       fail-fast: false
       matrix:
         walk: [windows, recording]
-        engine: [this]
-        include:
-          # Once: the walk has to see the recordings that were lost before 66c1e1f.
-          - { walk: recording, engine: before }
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -78,7 +74,6 @@ jobs:
           if ! git diff --quiet FETCH_HEAD HEAD -- src/mynotes; then
             echo "engine: the one of this branch"
             cp -R src/mynotes/. "$installed/runtime/Lib/site-packages/mynotes/"
-            if [ "${{ matrix.engine }}" = before ]; then git show FETCH_HEAD:src/mynotes/capture_export.py > "$installed/runtime/Lib/site-packages/mynotes/capture_export.py"; fi
           fi
           if ! git diff --quiet FETCH_HEAD HEAD -- desktop/src desktop/src-tauri; then
             echo "app: the one of this branch"
@@ -138,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: walk-${{ matrix.walk }}${{ matrix.engine == 'before' && '-before' || '' }}
+          name: walk-${{ matrix.walk }}
           path: ${{ runner.temp }}/walk
           retention-days: 7
       - name: Try the layout of the pages in a browser too
