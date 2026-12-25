@@ -4,8 +4,6 @@ What changed for who studies with MyNotes. How to install or update is in [INSTA
 
 ## 0.5.2 · Your Word stays yours, also in how it looks
 
-Not released yet.
-
 Word
 - The look that you gave to a paragraph or a table stays when MyNotes writes it again: the space between the lines, the
   borders, the widths of the columns, a bold or a highlight on a word that is still there. If the new text has no place

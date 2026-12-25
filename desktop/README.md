@@ -4,7 +4,7 @@ A calm, button-driven window for MyNotes: record lectures, transcribe them on th
 grow one Word per course, without a terminal. Tauri 2 shell, React 19 + TypeScript
 (strict) UI, plain CSS with design tokens. English and Italian.
 
-> Status: this is the app of MyNotes 0.5.1. On the Mac it is the only one, delivered in the DMG that
+> Status: this is the app of MyNotes 0.5.2. On the Mac it is the only one, delivered in the DMG that
 > `scripts/build_dmg.py` makes with the whole engine inside. Inside the app the screens talk to the
 > real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it is built
 > from source. On Windows it comes with its engine in one installer (`windows/setup/MyNotes.iss`),
