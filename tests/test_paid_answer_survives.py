@@ -1,5 +1,6 @@
 """What happens around a paid answer must not waste it, and what can be known before is checked before."""
 from dataclasses import asdict, replace
+import errno
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -7,8 +8,9 @@ from uuid import uuid4
 from docx import Document
 import pytest
 
-from mynotes import batch_documents, course_update, notes_run, publication
+from mynotes import batch_documents, course_update, notes_run, providers, publication, utils
 from mynotes.utils import file_sha256
+from test_a_semester_in_the_word import semester  # noqa: F401
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
 
@@ -246,3 +248,90 @@ def test_the_same_paragraph_written_many_times_appears_once(lessons):
     result = done(lessons(IntegratedWriter(repeat), lesson_numbers=[1], provider='codex'))
     assert text(result['delivery']['files'][0]['path']).count(repeat.text.replace('slide S001', 'slide 1')) == 1
 
+
+class Disk:
+    """Another program fills the disk, at a moment the test chooses: then only what MyNotes frees itself can be written again."""
+    def __init__(self, semester, monkeypatch):
+        self.runs, self.full, self.free, self.room, self.when = semester.workspace.runs_dir, False, 0, None, lambda path: False
+        self.answer, self.write = semester.writer.run, utils.atomic_bytes_write
+        monkeypatch.setattr(providers, '_run_structured_worker', self.asked)
+        monkeypatch.setattr(utils, 'atomic_bytes_write', self.save)
+        self.paid = lambda: len(semester.writer.requests)
+        self.before = self.paid()
+
+    def fill(self):
+        self.full, self.room = True, next(self.runs.rglob('.room'), None)
+
+    def empty(self):
+        self.full, self.free, self.when = False, 0, lambda path: False
+
+    def asked(self, *args):
+        done = self.answer(*args)
+        if self.when('answer'): self.fill()
+        return done
+
+    def save(self, path, content):
+        if self.paid() > self.before and not self.full and self.when(Path(path).name): self.fill()
+        if self.full:
+            if self.room and not self.room.exists(): self.free, self.room = providers.ROOM, None
+            if len(content) > self.free: raise OSError(errno.ENOSPC, 'No space left on device')
+            self.free = 0  # What is left goes to the other program.
+        self.write(path, content)
+
+
+@pytest.fixture
+def disk(semester, monkeypatch):  # noqa: F811
+    return Disk(semester, monkeypatch)
+
+
+@pytest.mark.parametrize('moment', ['answer', 'returned-writing', 'organization', 'complete.json', 'manifest.json', 'lecture_notes.candidate'])
+def test_notes_written_again_that_a_full_disk_kept_out_of_the_word_are_not_paid_twice(semester, disk, moment):  # noqa: F811
+    disk.when = lambda name: name.startswith(moment)
+    stopped = semester.again(1)
+    assert disk.full and disk.paid() == disk.before + 1
+    stop = stopped.data['stop']
+    assert (stop['code'], stop['next'], stop['answer_saved'], stop['requests']) == ('disk_full', 'resume', True, 0)
+    assert any('La versione 1' in line for line in semester.lines(1))
+    disk.empty()
+    plan = semester.student.call('notes.plan', course=semester.code, lessons='1').data
+    assert plan['requests'] == 0 and plan['already_in_word'] == [] and plan['saved_work'][0]['answer_saved']
+    assert semester.student.notes(semester.code, 1).status.startswith('COMPLETED')
+    assert disk.paid() == disk.before + 1 and any('La versione 2' in line for line in semester.lines(1))
+    assert semester.student.notes(semester.code, 1).data['already_in_word'] == [semester.id(1)] and disk.paid() == disk.before + 1
+
+
+def test_nothing_is_paid_when_there_is_no_room_for_the_answer(semester, disk, monkeypatch):  # noqa: F811
+    def full(path, content):
+        assert path.name == '.room'
+        raise OSError(errno.ENOSPC, 'No space left on device')
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'write_bytes', full)
+        stop = semester.again(1).data['stop']
+    assert disk.paid() == disk.before and (stop['code'], stop['next'], stop['requests']) == ('disk_full', 'resume', 1)
+    assert semester.student.call('notes.run', course=semester.code, resume=stop['batch_id']).status.startswith('COMPLETED')
+    assert disk.paid() == disk.before + 1 and not list(semester.workspace.runs_dir.rglob('.room'))
+
+
+@pytest.mark.parametrize('why', ['no_lesson_in_answer', 'stopped'])
+def test_an_answer_that_did_not_do_never_stops_the_next_request(semester, monkeypatch, why):  # noqa: F811
+    """The student was told what to do then. The lesson is in the Word, and the others must not wait for it every time."""
+    from mynotes import batch
+    def crash(*_args, **_kwargs): raise RuntimeError('unexpected')
+    with monkeypatch.context() as patch:
+        if why == 'stopped':
+            patch.setattr(batch, '_validate_group', crash)
+        else:
+            patch.setattr(semester.writer, 'blocks', lambda *_: [])
+        assert semester.again(1).data['stop']['code'] == why
+    paid = len(semester.writer.requests)
+    again = semester.student.notes(semester.code, 1)
+    assert again.status.startswith('COMPLETED') and again.data['already_in_word'] == [semester.id(1)] and len(semester.writer.requests) == paid
+
+
+def test_an_answer_that_was_never_used_does_not_replace_later_notes(semester, disk):  # noqa: F811
+    disk.when = lambda name: name.startswith('returned-writing')
+    assert semester.again(1).data['stop']['answer_saved']
+    disk.empty()
+    assert semester.again(1).status.startswith('COMPLETED')
+    assert semester.student.notes(semester.code, 1).data['already_in_word'] == [semester.id(1)]
+    assert any('La versione 3' in line for line in semester.lines(1))

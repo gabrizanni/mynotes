@@ -462,6 +462,8 @@ export const lesson = {
       earlier_lesson_unread: "Some slides also belong to an earlier lesson: check that the notes don't repeat its explanations.",
       lesson_not_written: "The model didn't write this lesson. The others are ready: ask for the notes of this one again.",
       course_word_missing: "The course Word can't be used now, so the notes are in the lesson's own Word. Put the file back, then choose Resume.",
+      older_word: "The course Word wasn't the last version MyNotes wrote, or it lacks some lessons: it may have been open in Word during an update and then saved, or OneDrive or iCloud put an older copy back. The last version is in the course history. Look for your own later changes among the earlier versions in your cloud.",
+      word_open: "The course Word seemed to be open while MyNotes updated it. If it is, copy any unsaved changes to another file, close it without saving and open it again: then you see the new version.",
       old_number_kept: "The section with the lesson's former number stays in the Word, because it may have edits of yours: copy what you need, then delete it.",
       old_course_kept: "These notes are still in the Word of the course the lesson was in before, too. If you don't need them there, delete them from that Word.",
       related_lessons: "Some slides moved from one lesson to another: the notes of the two may repeat each other.",

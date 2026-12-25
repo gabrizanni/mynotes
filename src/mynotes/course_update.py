@@ -22,7 +22,7 @@ from .lesson_registry import another_lesson, assert_generation_allowed, former_l
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
-from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_file, temporary_beside
+from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_word, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 # Another lesson was approved first, or the student wrote in the Word: trying again never works, resuming does.
@@ -44,6 +44,15 @@ def _marked(document, lecture):
         return True
     except PublicationError:
         return False
+
+
+def _outer_first(document, lectures):
+    """The lessons in the order of the Word: one that was dragged inside another comes after it."""
+    from .publication import _boundaries
+    def place(lecture):
+        bounds = _boundaries(document, lecture) if _marked(document, lecture) else None
+        return bounds[0] if bounds else float('inf')
+    return sorted(lectures, key=place)
 
 
 HOLDS = ('w:drawing', 'w:pict', 'w:object', 'w:footnoteReference', 'w:endnoteReference', 'm:oMath')
@@ -315,6 +324,26 @@ def _set_text(node, text):
     return True
 
 
+def _numbered(node):
+    """(the style, the list) of a paragraph that says itself in which list it is, or (None, None)."""
+    properties = node.find(qn('w:pPr')) if node.tag == qn('w:p') else None
+    style, number = (None, None) if properties is None else (properties.find(qn('w:pStyle')), properties.find(f'{qn("w:numPr")}/{qn("w:numId")}'))
+    return (None, None) if style is None or number is None else (style.get(qn('w:val')), number.get(qn('w:val')))
+
+
+def _one_list(result, current, generated):
+    """The overview has rows of the Word and new ones, each with the list of its own file: Word would count from 1 again."""
+    style, new = next((row for row in map(_numbered, generated) if row[0]), (None, None))
+    old = next((number for name, number in map(_numbered, current) if name == style), None) if style else None
+    if old is None:
+        return result
+    result = [deepcopy(node) if _numbered(node) == (style, new) else node for node in result]
+    for node in result:
+        if _numbered(node) == (style, new):
+            node.find(f'.//{qn("w:numId")}').set(qn('w:val'), old)
+    return result
+
+
 def merge_section(base, current, generated, base_doc, current_doc, generated_doc, said=()):
     """Return merged elements or a concrete conflict; never discard user changes.
 
@@ -375,7 +404,7 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
         if tag == 'equal': result[i:j] = current[k:l]
     for i, j, replacement in sorted(operations, key=lambda op: (op[0], op[1]), reverse=True):
         result[i:j] = replacement
-    return result, preserved
+    return _one_list(result, current, generated), preserved
 
 
 def _retire_old_numbers(workspace, lectures, code, current, generated):
@@ -406,6 +435,41 @@ def _retire_old_numbers(workspace, lectures, code, current, generated):
             for node in list(body)[bounds[0]:bounds[1]+1]: body.remove(node)
         retired.append(old)
     return retired
+
+
+OPEN = {'code': 'word_open', 'reason': 'Il Word del corso sembrava aperto mentre MyNotes lo aggiornava. Se lo è, chiudilo senza salvare e riaprilo: così vedi '
+        'la versione nuova. Se lì hai modifiche non ancora salvate, prima copiale in un altro file.'}
+
+
+def _older_copy(workspace, code, target, current, digest, lectures):
+    """(the lessons that should be in this Word and are not, the last version of it or None), when a copy from before took its place,
+    through a cloud folder for example. None: nothing says so. Lessons deleted by hand usually leave their hidden marks, and are not here.
+    """
+    from . import publication as pub
+    from .course_restore import _rows
+    rows = [row for row in _rows(workspace, code) if Path(row[1]).resolve() == target.resolve()]
+    if not rows or digest in {None, rows[0][2]}:
+        return None
+    gone = [lecture for lecture, _, _ in rows if lecture not in lectures and _marked(current, lecture) and pub._boundaries(current, lecture) is None]
+    updates = pub._transactions(workspace, target)
+    before = {row.get('sha256') for row in pub.publication_history(workspace, code)} | {row.get('target_hash') for row in updates if row.get('status') == 'COMPLETED'}
+    if not gone and digest not in before - {row.get('target_hash') for row in updates if row.get('status') == 'UNDONE'}:
+        return None
+    saved = (_found(workspace, row.get('candidate'), rows[0][2]) for row in updates if row.get('target_hash') == rows[0][2])
+    return gone, next(filter(None, saved), None)
+
+
+def _say_older(gone, kept):
+    from . import publication as pub
+    numbers = [str(parse_lecture_id(lecture)[1]) for lecture in sorted(gone)]
+    one, named = len(numbers) == 1, ' e '.join(filter(None, (', '.join(numbers[:-1]), *numbers[-1:])))
+    degrade(pub.PublicationError('An older copy of the course Word came back'), 'older_word', ' '.join(filter(None, (
+        f'Nel Word del corso non {"c’è più la lezione" if one else "ci sono più le lezioni"} {named}:' if gone else
+        'Il Word del corso non era più quello lasciato da MyNotes, ma una versione di prima:',
+        'forse era aperto in Word durante un aggiornamento e poi è stato salvato, oppure OneDrive o iCloud ha rimesso una copia vecchia.',
+        kept and 'L’ultima versione scritta da MyNotes è nella Cronologia del corso.',
+        'Se dopo avevi fatto altre modifiche, cercale tra le versioni precedenti del file nel tuo cloud.',
+        gone and f'Se {"l’hai tolta" if one else "le hai tolte"} tu, va bene così.'))))
 
 
 def _found(workspace, path, digest):
@@ -560,8 +624,9 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     sources, conflicts, preserved, applied, points = {}, {}, {}, [], []
     for lecture in lectures:
         for document in (current, generated): _drop_empty_marks(document, lecture, lambda: own_text(workspace, code, lecture))
-    payloads = {}
-    for lecture in lectures:
+    payloads, fresh = {}, {}
+    order = _outer_first(current, lectures)
+    for lecture in order:
         path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
         payload, pack = pub._load_candidate(workspace, lecture)
         related = set(payload.get('related_lessons', [])) - set(lectures)
@@ -581,11 +646,13 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             conflicts[lecture] = [{'code': 'marks', 'reason': 'The marks of this lesson are repeated or missing in the Word; its current text was preserved.'}]
             continue
         pub._replace_or_append(generated, payload['notes'], pack, language=profile.get('notes_language') or course.get('languages', {}).get('notes', 'en'), recap_language=profile.get('recap_language', 'it'))
+        fresh[lecture] = _section(generated, lecture)
         points += drain(lecture)
     directory = workspace.runs_dir / '_course_updates' / code / uuid.uuid4().hex
     directory.mkdir(parents=True, exist_ok=True)
     raw = directory / 'generated.docx'; generated.save(raw)
-    for lecture in lectures:
+    body = generated._body._element
+    for lecture in order:
         if lecture in conflicts: continue
         old = _section(current, lecture)
         if not old:
@@ -595,7 +662,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         if _edited(workspace, code, lecture, current) and _of_another_lesson(workspace, code, lecture):
             conflicts[lecture] = [{'code': 'another_lesson', 'reason': 'The section of this number may be of another lesson and has personal edits; it was preserved.'}]
             merged = old
-        elif whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
+        elif whole_lesson.worse(workspace, lecture, payloads[lecture][0], *map(_length, (old, fresh[lecture]))):
             conflicts[lecture] = [{'code': whole_lesson.CODE, 'reason': whole_lesson.said(payloads[lecture][0]['notes'])}]
             merged = old
         elif base_doc is None or not _section(base_doc, lecture):
@@ -603,11 +670,11 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             merged = old
         else:
             said = _said(workspace, code, lecture, current, base_doc)
-            merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated, said)
+            merged, details = merge_section(_section(base_doc, lecture), old, fresh[lecture], base_doc, current, generated, said)
             # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
             for path, lesson in islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ():
                 if path and _section(older := Document(path), lecture) and not another_lesson(workspace, lecture, lesson):
-                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated, said)
+                    again, added = merge_section(_section(older, lecture), old, fresh[lecture], older, current, generated, said)
                     if again is not None:
                         merged, details = again, added
                         break
@@ -619,16 +686,23 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
                     points.append({'lecture_id': lecture, 'code': 'imported_text_replaced', 'reason': 'Il testo di prima veniva da un Word importato. '
                                    'Se ci avevi scritto note tue prima dell’importazione, MyNotes non poteva riconoscerle: '
                                    'controlla, e se mancano «Annulla l’ultimo aggiornamento» le rimette al loro posto.'})
+        for inner in order[order.index(lecture) + 1:]:  # It comes with this one, and is merged there.
+            if all(any(f'MYNOTES {side} {inner}' in pub._plain(node) for node in merged) for side in ('START', 'END')):
+                for node in _section(generated, inner): body.remove(node)
         bounds = pub._boundaries(generated, lecture)
-        body = generated._body._element
         for node in list(body)[bounds[0]:bounds[1]+1]: body.remove(node)
         for offset, node in enumerate(merged): body.insert(bounds[0]+offset, deepcopy(node))
+    applied.sort(key=lectures.index)
     if not applied:
         return {'status': 'PERSONAL_CONTENT_CONFLICT', 'lectures': lectures, 'conflicts': conflicts, 'output': str(target), 'published_to_word': False}
     retired = []
     for lecture in applied:
         retired += _retire_old_numbers(workspace, [lecture], code, current, generated)
         points += drain(lecture)
+    gone, last = [], None
+    if not rebuild and (older := _older_copy(workspace, code, target, current, baseline_hash, [*lectures, *retired])):
+        gone, last = older
+        _say_older(gone, last)
     output = directory / 'course.candidate.docx'; generated.save(output)
     structure = {}
     for lecture in applied:
@@ -645,7 +719,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     validation = {'lecture_id': lectures[0], 'lecture_ids': applied, 'requested_lectures': lectures, 'mode': 'course_update', 'target': str(target),
         'candidate': str(output), 'candidate_hash': file_sha256(output), 'baseline_hash': baseline_hash,
         'source_candidate_hashes': sources, 'generated_baseline': str(raw), 'generated_baseline_sha256': file_sha256(raw),
-        'retired': retired, 'lessons': identities(workspace, applied), 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
+        'retired': retired, 'gone': gone, 'last_version': str(last or ''), 'lessons': identities(workspace, applied), 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
         'content_hashes': {l: pub._content_fingerprint(payloads[l][0]) for l in applied},
         'renderer_hash': pub.word_renderer_hash(), 'validated_at': now_compact_utc()}
     atomic_json_write(output.with_suffix('.validation.json'), validation)
@@ -654,6 +728,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
 
 def publish_course_revision(workspace, candidate_path):
     from . import publication as pub
+    from .note_files import is_open
     validation = json.loads(candidate_path.with_suffix('.validation.json').read_text())
     lectures = validation['lecture_ids']; code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code); target = pub._target(course, workspace)
@@ -671,6 +746,8 @@ def publish_course_revision(workspace, candidate_path):
             if file_sha256(workspace.runs_dir/lecture/'lecture_notes.candidate.json') != digest:
                 raise pub.PublicationError(OUTDATED)
             payloads[lecture] = pub._load_candidate(workspace, lecture)
+        if (last := validation.get('last_version')) and Path(last).is_file():
+            pub._archive(workspace, target, code, reason='last version before an older copy came back', saved=Path(last))
         transaction = {'transaction_id': uuid.uuid4().hex, 'lecture_id': lectures[0], 'lecture_ids': lectures,
             'target': str(target), 'candidate': str(candidate_path), 'candidate_hash': validation['candidate_hash'],
             'baseline_hash': validation['baseline_hash'], 'status': 'PREPARED', 'created_at': now_compact_utc(),
@@ -685,6 +762,7 @@ def publish_course_revision(workspace, candidate_path):
             saved = originals_dir/(lecture+'.json'); saved.write_bytes(original.read_bytes())
             transaction['original_candidates'][lecture] = {'path': str(saved), 'sha256': file_sha256(saved)}
         journal = pub._journal(workspace, transaction)
+        points = [*validation.get('review_points', []), *([OPEN] if is_open(target) else [])]
         transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures), updated=lectures)
         transaction['status'] = 'BACKED_UP'; pub._journal(workspace, transaction)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -693,7 +771,7 @@ def publish_course_revision(workspace, candidate_path):
             temporary.write_bytes(candidate_path.read_bytes())
             if file_sha256(temporary) != validation['candidate_hash'] or (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
                 raise pub.PublicationError(OUTDATED)
-            replace_file(temporary, target)
+            replace_word(temporary, target)
         finally: temporary.unlink(missing_ok=True)
         transaction['status'] = 'PUBLISHED'; transaction['target_hash'] = file_sha256(target); pub._journal(workspace, transaction)
         originals = {lecture: (workspace.runs_dir/lecture/'lecture_notes.candidate.json').read_bytes() for lecture in lectures}
@@ -711,9 +789,10 @@ def publish_course_revision(workspace, candidate_path):
                     connection.execute("UPDATE candidate_runs SET status='PUBLISHED',candidate_hash=?,updated_at=? WHERE lecture_id=?", (file_sha256(path), now_compact_utc(), lecture))
                     index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256'],
                                       'lesson': validation.get('lessons', {}).get(lecture)}
-                for lecture in validation.get('retired', []):
-                    connection.execute("UPDATE lesson_runs SET status='RENUMBERED',updated_at=? WHERE lecture_id=?", (now_compact_utc(), lecture))
-                    index.pop(lecture, None)
+                for status, lost in (('RENUMBERED', validation.get('retired', [])), ('REMOVED', validation.get('gone', []))):
+                    for lecture in lost:
+                        connection.execute('UPDATE lesson_runs SET status=?,updated_at=? WHERE lecture_id=?', (status, now_compact_utc(), lecture))
+                        index.pop(lecture, None)
             atomic_json_write(_index_path(workspace, code), index)
             state = WorkflowState(workspace.database_path)
             try:
@@ -729,7 +808,7 @@ def publish_course_revision(workspace, candidate_path):
                     transaction['status'] = 'RECOVERY_REQUIRED'; pub._journal(workspace, transaction); raise
                 temporary = temporary_beside(target)
                 try:
-                    temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
+                    temporary.write_bytes(saved.read_bytes()); replace_word(temporary, target)
                 finally: temporary.unlink(missing_ok=True)
             else:
                 target.resolve().unlink(missing_ok=True)
@@ -745,7 +824,7 @@ def publish_course_revision(workspace, candidate_path):
     return {'status': 'PARTIALLY_PUBLISHED' if validation['conflicts'] else 'PUBLISHED', 'lecture_id': lectures[0], 'lectures': lectures,
         'output': str(target), 'backup': transaction['backup'], 'transaction': str(journal),
         'conflicts': validation['conflicts'], 'preserved_edits': validation['preserved_edits'],
-        'review_points': validation.get('review_points', []), 'validation': validation}
+        'review_points': points, 'validation': validation}
 
 
 def recover_course_revision(workspace, transaction):
@@ -753,6 +832,9 @@ def recover_course_revision(workspace, transaction):
     from . import publication as pub
     target = Path(transaction['target'])
     with pub._restore_locks(workspace, target, transaction['lecture_ids']):
+        transaction = pub._as_it_is_now(workspace, transaction)
+        if transaction.get('status') in {'COMPLETED', 'UNDONE', 'ROLLED_BACK'}:
+            return transaction
         current = file_sha256(target) if target.is_file() else None
         if current not in {transaction.get('baseline_hash'), transaction.get('candidate_hash')}:
             raise pub.PublicationError('Word changed after an interrupted update; current file preserved')
@@ -772,7 +854,7 @@ def recover_course_revision(workspace, transaction):
                 raise pub.PublicationError('Interrupted update backup is missing or changed')
             temporary = temporary_beside(target)
             try:
-                temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
+                temporary.write_bytes(saved.read_bytes()); replace_word(temporary, target)
             finally: temporary.unlink(missing_ok=True)
         elif transaction.get('baseline_hash') is None:
             target.resolve().unlink(missing_ok=True)

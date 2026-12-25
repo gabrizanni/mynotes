@@ -6,8 +6,10 @@ from collections import Counter
 from copy import deepcopy
 import errno
 import json
+import os
 import random
 import subprocess
+import sys
 from pathlib import Path
 
 from docx import Document
@@ -19,7 +21,7 @@ import pytest
 from mynotes import course_update, providers, publication, workflow
 from mynotes.course_update import _merge_text
 from mynotes.providers import ProviderResponse
-from mynotes.published_lessons import published_lessons
+from mynotes.published_lessons import lessons_in, published_lessons
 from student_helpers import Student, Writer
 
 
@@ -447,7 +449,7 @@ def restored(semester):
 def test_a_deleted_word_comes_back_with_the_edits_of_the_last_copy(semester, monkeypatch):
     semester.edit(remark())
     with monkeypatch.context() as patch:
-        patch.setattr(course_update, 'replace_file', full_disk)
+        patch.setattr(course_update, 'replace_word', full_disk)
         assert semester.again(1).status == 'STOPPED'
     assert 'MIA NOTA' in restored(semester)
     assert semester.again(2).status.startswith('COMPLETED') and 'MIA NOTA' in semester.lines(1)
@@ -548,3 +550,200 @@ def test_only_narrower_margins_move_the_printable_area(tmp_path, side, theirs):
     else:
         with pytest.raises(publication.PublicationError, match='outside the printable area'):
             look()
+
+
+@pytest.mark.parametrize('what', ['update', 'undo'])
+def test_what_another_window_has_just_finished_is_not_settled_again(semester, monkeypatch, what):
+    """This window read the journal in the middle of the work of the other one, and got the locks when it was over."""
+    journal, seen = publication._journal, []
+    def saved(workspace, record):
+        path = journal(workspace, record)
+        if record['status'] == 'PUBLISHED' or (record.get('undo') or {}).get('status') == 'PREPARED':
+            seen.append(deepcopy(record))
+        return path
+    monkeypatch.setattr(publication, '_journal', saved)
+    semester.again(1)
+    if what == 'undo':
+        semester.undo(); semester.again(1)  # The answer is there: it goes back in the Word.
+    word, library = Path(semester.word).read_bytes(), semester.student.library()['lessons']
+    late = [row for row in seen if bool(row.get('undo')) == (what == 'undo')][-1]
+    monkeypatch.setattr(publication, '_transactions', lambda *_: [late])
+    assert [row['status'] for row in course_update.recover_interrupted(semester.workspace, semester.code)] == ['COMPLETED' if what == 'update' else 'UNDONE']
+    assert Path(semester.word).read_bytes() == word and semester.student.library()['lessons'] == library
+
+
+def said(done, code='older_word'): return next((row['reason'] for row in (done.data.get('notes') or done.data)['warnings'] if row['code'] == code), None)
+
+
+def in_the_word(semester): return {row['number'] for row in semester.student.library()['lessons'] if row['in_course_word']}
+
+
+def test_an_older_copy_that_the_cloud_brought_back_is_said_once(semester):
+    semester.edit(remark()); older = Path(semester.word).read_bytes()
+    semester.add(3); last = Path(semester.word).read_bytes()
+    semester.edit(remark('NOTA TRE', 'argomento 3.')); Path(semester.word).write_bytes(older)
+    words = said(semester.add(4))
+    assert 'non c’è più la lezione 3:' in words and 'Cronologia' in words
+    assert 'MIA NOTA' in semester.lines(1) and in_the_word(semester) == {1, 2, 4}
+    assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == older
+    semester.student.notes(semester.code, 4)
+    assert said(semester.add(5)) is None
+    # What MyNotes had written is a version like the others.
+    kept = next(row for row in publication.publication_history(semester.workspace, semester.code) if Path(row['path']).read_bytes() == last)
+    assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED'
+    assert Path(semester.word).read_bytes() == last and in_the_word(semester) == {1, 2, 3}
+
+
+def test_an_older_copy_with_the_same_lessons_is_said_too(semester):
+    older = Path(semester.word).read_bytes()
+    semester.again(1); Path(semester.word).write_bytes(older)
+    refused = semester.undo()
+    assert 'più vecchia' in refused.error and Path(semester.word).read_bytes() == older
+    assert 'versione di prima' in said(semester.add(3))
+    assert said(semester.add(4)) is None
+
+
+def test_undo_never_takes_back_an_earlier_update_from_an_older_copy(tmp_path, monkeypatch):
+    semester = Semester(tmp_path, monkeypatch); semester.add(1)
+    older = Path(semester.word).read_bytes()
+    semester.add(2); semester.add(3); Path(semester.word).write_bytes(older)
+    assert 'più vecchia' in semester.undo().error and Path(semester.word).read_bytes() == older
+
+
+@pytest.mark.parametrize('back', ['undone', 'restored'])
+def test_a_version_that_the_student_put_back_is_not_an_older_copy(semester, back):
+    semester.edit(remark()); semester.add(3)
+    if back == 'undone':
+        assert semester.undo().status == 'UNDONE'
+    else:
+        kept = publication.publication_history(semester.workspace, semester.code)[-1]
+        assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED'
+    assert 'MIA NOTA' in semester.lines(1) and in_the_word(semester) == {1, 2}
+    assert said(semester.add(4)) is None
+
+
+@pytest.mark.parametrize('how', ['deleted by hand', 'undone', 'asked again'])
+def test_a_lesson_missing_for_another_reason_is_not_an_older_copy(semester, how):
+    newer = Path(semester.word).read_bytes()
+    if how == 'undone':
+        semester.undo(); Path(semester.word).write_bytes(newer)
+        assert said(semester.add(3)) is None
+        return
+    def without(document, marks):
+        first, last = publication._boundaries(document, semester.id(2)); nodes = list(document._body._element)[first:last + 1]
+        for node in nodes if marks else nodes[1:-1]: node.getparent().remove(node)
+    semester.edit(lambda document: without(document, how == 'asked again'))
+    assert said(semester.add(3) if how == 'deleted by hand' else semester.student.notes(semester.code, 2)) is None
+
+
+def asks_first(semester):
+    settings = semester.workspace.configuration_store().load()
+    settings['courses'][0]['publication']['mode'] = 'review'; semester.workspace.configuration_store().save(settings)
+
+
+@pytest.mark.parametrize('outer, inner', [(1, 2), (2, 1)])
+def test_a_lesson_dragged_inside_another_is_updated_with_it(semester, outer, inner):
+    """Two lessons in one Word to approve: each was prepared alone, and here they are put together."""
+    def drag(document):
+        place = paragraph(document, f'spiega il livello di servizio: argomento {outer}')._p
+        first, last = publication._boundaries(document, semester.id(inner))
+        for node in list(document._body._element)[first:last + 1]: place.addprevious(node)
+    semester.edit(drag); semester.edit(remark(before=f'argomento {inner}.'))
+    asks_first(semester)
+    before = Path(semester.word).read_bytes()
+    waiting = semester.again(1, 2)
+    assert waiting.status == 'AWAITING_APPROVAL' and Path(semester.word).read_bytes() == before
+    candidate = (waiting.data.get('notes') or waiting.data)['publication']['candidate']
+    assert semester.student.call('notes.publish', lecture=semester.id(1), candidate=candidate).status == 'PUBLISHED'
+    everything = semester.lines()
+    assert [sum(f'La versione 2 spiega il livello di servizio: argomento {number}' in line for line in everything) for number in (1, 2)] == [1, 1]
+    assert everything.count('MIA NOTA') == 1 and 'MIA NOTA' in semester.lines(inner) and set(semester.lines(inner)) < set(semester.lines(outer))
+    assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
+    assert semester.again(1).status == 'AWAITING_APPROVAL'
+
+
+@pytest.mark.parametrize('broken', ['the end of the inner one is gone', 'each ends inside the other'])
+def test_marks_that_cross_do_not_stop_two_lessons_asked_together(semester, broken):
+    def cross(document):
+        body = document._body._element; ends = [publication._boundaries(document, semester.id(number)) for number in (1, 2)]
+        nodes = list(body); end_of_1, start_of_2, end_of_2 = nodes[ends[0][1]], nodes[ends[1][0]], nodes[ends[1][1]]
+        if broken == 'each ends inside the other':
+            start_of_2.getnext().addnext(end_of_1)
+        else:
+            nodes[ends[0][0]].getnext().addnext(start_of_2); body.remove(end_of_2)
+    semester.edit(cross); semester.edit(remark())
+    asks_first(semester)
+    done = semester.again(1, 2)
+    assert done.status == 'AWAITING_APPROVAL', done.error
+    candidate = (done.data.get('notes') or done.data)['publication']['candidate']
+    assert semester.student.call('notes.publish', lecture=semester.id(1), candidate=candidate).status in {'PUBLISHED', 'PARTIALLY_PUBLISHED'}
+    assert sum('MIA NOTA' in line for line in semester.lines()) == 1
+
+
+def test_a_line_that_begins_with_a_digit_after_a_lesson_does_not_hide_it(semester, tmp_path):
+    def questions(document):
+        _, last = publication._boundaries(document, semester.id(2))
+        list(document._body._element)[last].addnext(document.add_paragraph('2 domande per il prof')._p)
+    semester.edit(questions); before = Path(semester.word).read_bytes()
+    assert lessons_in(semester.word) == {semester.id(1), semester.id(2)}
+    semester.again(2)
+    moved = tmp_path / 'Secondo semestre' / 'Economia.docx'
+    moved.parent.mkdir(); Path(semester.word).rename(moved)
+    linked = semester.student.cli('course', 'link', semester.code, str(moved.parent), '--handout-file', str(moved))
+    assert linked.exit_code == 0, linked.stderr
+    assert semester.undo().status == 'UNDONE' and moved.read_bytes() == before
+
+
+@pytest.mark.parametrize('added', ['a paragraph', 'a row of the overview', 'a list of the student'])
+def test_the_overview_is_still_one_list_after_a_merge(semester, added):
+    """Its last row changes at every version, the others are those of the Word."""
+    def lists():
+        document = Document(semester.word); first, last = publication._boundaries(document, semester.id(1))
+        rows = [(node, node.find(f'.//{qn("w:numId")}')) for node in list(document._body._element)[first:last + 1]]
+        return [(''.join(text.text for text in node.iter(qn('w:t'))), number.get(qn('w:val'))) for node, number in rows if number is not None]
+    def write(document):
+        if added == 'a paragraph':
+            return remark()(document)
+        row = paragraph(document, 'Servizio')._p; mine = deepcopy(row); row.addnext(mine)
+        next(mine.iter(qn('w:t'))).text = 'Rigo mio'
+        if added == 'a list of the student':
+            number = publication._new_numbered_list(document)
+            mine.find(f'.//{qn("w:numId")}').set(qn('w:val'), str(number))
+    semester.edit(write); before = dict(lists())
+    semester.again(1)
+    after = dict(lists())
+    assert 'Costo 2' in after and {after[text] for text in after if text != 'Rigo mio'} == {before['Servizio']}
+    assert after.get('Rigo mio') == before.get('Rigo mio')
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='permissions of Unix')
+def test_an_update_and_its_undo_change_only_what_is_written_in_the_word(semester):
+    word, labels = Path(semester.word), ['com.apple.metadata:_kMDItemUserTags', 'com.apple.metadata:kMDItemFinderComment']
+    def seen():
+        shown = [subprocess.run(['/usr/bin/xattr', '-p', name, word], capture_output=True, text=True).stdout.strip() for name in labels] if sys.platform == 'darwin' else []
+        return oct(word.stat().st_mode & 0o777), shown
+    for name in labels if sys.platform == 'darwin' else ():
+        subprocess.run(['/usr/bin/xattr', '-w', name, 'da ripassare', word], check=True)
+    word.chmod(0o444)
+    before, content = seen(), word.read_bytes()
+    semester.again(1)
+    assert 'versione 2' in ' '.join(semester.lines(1)) and seen() == before == ('0o444', ['da ripassare'] * (2 if sys.platform == 'darwin' else 0))
+    word.chmod(0o664)
+    assert semester.undo().status == 'UNDONE' and word.read_bytes() == content and seen() == ('0o664', before[1])
+    kept = publication.publication_history(semester.workspace, semester.code)[0]
+    assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED' and seen() == ('0o664', before[1])
+
+
+@pytest.mark.parametrize('beside', ['~$STIONEOPER_COURSE_NOTES.docx', '.~lock.GESTIONEOPER_COURSE_NOTES.docx#'], ids=['Word', 'LibreOffice'])
+def test_a_word_that_is_open_is_updated_and_said(semester, beside):
+    """Saved from that window, the text of before goes over the new lesson: what the student wrote is kept, and the lesson is said."""
+    left_open = Document(semester.word); mark = Path(semester.word).with_name(beside); mark.write_bytes(b'x')
+    done = semester.add(3)
+    assert 'chiudilo senza salvare' in said(done, 'word_open') and in_the_word(semester) == {1, 2, 3}
+    mark.unlink(); remark()(left_open); left_open.save(semester.word)
+    again = semester.add(4)
+    assert said(again, 'word_open') is None and 'aperto in Word durante un aggiornamento' in said(again) and 'la lezione 3:' in said(again)
+    assert 'MIA NOTA' in semester.lines(1) and in_the_word(semester) == {1, 2, 4}
+    paid = len(semester.writer.requests)
+    semester.student.notes(semester.code, 3)
+    assert in_the_word(semester) == {1, 2, 3, 4} and len(semester.writer.requests) == paid

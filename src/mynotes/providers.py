@@ -690,6 +690,21 @@ def _attempt_dir(request: ProviderRequest) -> Path:
     return directory
 
 
+ROOM = 4_000_000  # More than an answer with everything the agent prints.
+
+
+def keep_room(run_dir: Path) -> Path:
+    """Take the space of the answer before it is paid for, so that a disk that fills up meanwhile cannot lose it. A full one stops here."""
+    room = run_dir / "provider-attempts/.room"
+    room.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        room.write_bytes(os.urandom(ROOM))
+    except OSError:
+        room.unlink(missing_ok=True)
+        raise
+    return room
+
+
 def _exception_completion(command: list[str], error: BaseException) -> subprocess.CompletedProcess[str] | None:
     """Preserve verifiable partial transport on timeout; launch errors stay unknown."""
     if not isinstance(error, (subprocess.TimeoutExpired, ProviderCancelledError, KeyboardInterrupt)):
@@ -742,6 +757,7 @@ def _save_attempt(request: ProviderRequest, *, command: list[str], completed: su
     from .generation_diagnostics import source_read_audit
     identifier = uuid.uuid4().hex
     path = _attempt_dir(request) / f"{request.phase}-{identifier[:12]}.json"
+    path.with_name(".room").unlink(missing_ok=True)
     atomic_json_write(path, {
         "attempt_id": identifier, "lecture_id": request.lecture_id, "phase": request.phase,
         "generation_id": request.generation_id,

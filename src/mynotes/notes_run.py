@@ -527,7 +527,10 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 status = 'STOPPED'
             state['stop'] = notes_outcome.stop(workspace, root.name, reason, lectures=state['lectures'],
                                                said=str(error) if reason == 'text_elsewhere' else None)
-            emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
+            try:
+                emit('NEEDS_REVIEW' if 'NEEDS_REVIEW' in str(error) else (status if status not in {'RUNNING', 'CANDIDATE_READY', 'PLANNED'} else 'STOPPED'))
+            except OSError:
+                pass  # The disk is still full: this cannot be saved, but the student is told all the same.
             return deepcopy(state)
         except KeyboardInterrupt as error:
             state['stop'] = error.notes_stop = notes_outcome.stop(workspace, root.name, 'interrupted')

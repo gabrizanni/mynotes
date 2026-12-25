@@ -460,6 +460,8 @@ export const lesson: Messages["lesson"] = {
       earlier_lesson_unread: "Alcune slide sono anche di una lezione precedente: controlla che gli appunti non ne ripetano le spiegazioni.",
       lesson_not_written: "Il modello non ha scritto questa lezione. Le altre sono pronte: chiedi di nuovo gli appunti solo per questa.",
       course_word_missing: "Il Word del corso ora non si può usare: gli appunti sono nel Word della lezione. Rimetti il file al suo posto e premi Riprendi.",
+      older_word: "Il Word del corso non era l'ultima versione scritta da MyNotes, oppure gli mancano delle lezioni: forse era aperto in Word durante un aggiornamento e poi è stato salvato, oppure OneDrive o iCloud ha rimesso una copia vecchia. L'ultima versione è nella Cronologia del corso. Cerca le tue modifiche successive tra le versioni precedenti nel tuo cloud.",
+      word_open: "Il Word del corso sembrava aperto mentre MyNotes lo aggiornava. Se lo è, copia in un altro file le modifiche non salvate, chiudilo senza salvare e riaprilo: così vedi la versione nuova.",
       old_number_kept: "La sezione con il vecchio numero della lezione è rimasta nel Word, perché può avere modifiche tue: copia ciò che ti serve e poi toglila.",
       old_course_kept: "Questi appunti sono ancora anche nel Word del corso in cui era prima la lezione. Se lì non ti servono, cancellali da quel Word.",
       related_lessons: "Alcune slide sono passate da una lezione all'altra: gli appunti delle due possono ripetersi.",

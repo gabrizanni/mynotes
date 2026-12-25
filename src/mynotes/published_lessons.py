@@ -31,7 +31,7 @@ def _marked(word, _changed, _size):
     from .note_files import main_part
     try:
         with zipfile.ZipFile(word) as archive:
-            text = re.sub(rb'<[^>]*>', b'', archive.read(main_part(archive)))
+            text = re.sub(rb'<[^>]*>', b'', archive.read(main_part(archive)).replace(b'</w:p>', b'\n'))  # The next line can begin with a digit.
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, RuntimeError):
         return frozenset()
     seen = [((start or end) == b'START', lecture.decode()) for start, end, lecture in MARKS.findall(text)]

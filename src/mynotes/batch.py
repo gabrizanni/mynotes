@@ -25,7 +25,7 @@ from .extraction import fingerprint
 from .provider_limits import CommandSizeError, validate_command_size
 from .providers import (CODEX_WRITER, ProviderAdapter, ProviderError, ProviderQuotaError, ProviderCancelledError, ProviderAuthenticationError, ProviderUnavailableError,
                         ProviderTransportError, ProviderSuspendedError, ProviderTimeoutError, ProviderRequest, ProviderResponse, RequestedModel, _agy_schema,
-                        _jsonl_events, _prompt, codex_settings, _stage_agy_context, invoke_provider, notes_schema, provider_environment,
+                        _jsonl_events, _prompt, codex_settings, _stage_agy_context, invoke_provider, keep_room, notes_schema, provider_environment,
                         provider_override_flags, with_phase, _agy_uses_parts)
 from .note_files import main_part
 from .note_repair import name_slides, page_list, settle_figures, tidy
@@ -1632,6 +1632,7 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                             raise NewGenerationNeeded('La scrittura di questa lezione era già partita e non ha lasciato una risposta utilizzabile. Non la ripeto da solo, per non consumare quota due volte: puoi generarla da capo.')
                         if progressive_protocol == 3:
                             atomic_json_write(group_dir / 'evidence-marks.json', _marks(active))
+                        room = keep_room(group_dir)
                         started_record = {'phase': phase, 'lessons': lectures,
                             'started_at_epoch': time.time(), 'requested': asdict(runtime['requested']),
                             'attempts_before': len(_attempts(group_dir, phase))}
@@ -1668,6 +1669,8 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                                     _save(started_path, stopped_record); _save(guard, stopped_record)
                                 if response is None:
                                     raise
+                            finally:
+                                room.unlink(missing_ok=True)
                         # A local validation failure must not discard a paid,
                         # successful transport or trigger another paid write.
                         _save_generation_phase(returned, previous, response)

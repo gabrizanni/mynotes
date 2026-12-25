@@ -201,7 +201,7 @@ def scope(workspace, lectures, instructions=None, changed=None, asked=()):
             notes = _candidate(workspace, lecture)
             if (not changed.get(lecture) and reads_the_same(workspace, lecture, notes.get('batch_id'), notes.get('source_pack_hash'))
                     and (lecture in recorded or delivered(workspace, notes.get('batch_id')))):
-                if not _on_the_way(workspace, lecture, notes):
+                if not _on_the_way(workspace, lecture, notes) and not _unused(workspace, lecture):
                     done.append(lecture)
             else:
                 again.append((lecture, 'sources_changed' if notes else 'sources_unknown'))
@@ -222,6 +222,27 @@ def _on_the_way(workspace, lecture, notes):
     """True when the Word has older notes than these, which are paid for and never got there: `saved_work` delivers them.
     Notes that did get there and were taken back, by an undo or an older copy, are not brought again."""
     return notes.get('published_to_word') is False and not delivered(workspace, notes['batch_id']) and (saved_work(workspace, [lecture]) or {}).get('batch_id') == notes['batch_id']
+
+
+# What stopped these jobs has nothing to do with the answer. After any other stop the student has been told what to do.
+FROM_OUTSIDE = {None, 'disk_full', 'interrupted', 'computer_slept'}
+
+
+def _unused(workspace, lecture):
+    """The job that wrote this lesson again and stopped before its paid answer became the notes: a full disk, a computer switched off."""
+    for path in sorted((workspace.runs_dir / '_batches').glob('*/notes-run.json'), key=lambda path: path.stat().st_mtime_ns, reverse=True):
+        root = path.parent
+        if (lecture not in (_saved(path, 'lectures') or ()) or (_saved(path, 'stop') or {}).get('code') not in FROM_OUTSIDE
+                or _saved(path, 'publication') or writer(workspace, lecture) == root.name or held(root / '.notes.lock')):
+            continue
+        try:
+            job = _job(workspace, root.name)
+            if (job.get('progressive_protocol') == 3 and lecture not in job.get('unwritten', {}) and answer_saved(root, job['style'])
+                    and reads_the_same(workspace, lecture, root.name) and _waits(workspace, root, lecture)):
+                return root.name
+        except (WorkflowError, OSError, ValueError, KeyError, TypeError):
+            continue
+    return None
 
 
 def asked(workspace, lectures, found):
@@ -290,8 +311,9 @@ def saved_work(workspace, lectures, *wanted, changed={}):
     """
     from .lesson_registry import assert_generation_allowed
     from .workflow import parse_lecture_id
-    roots = sorted((workspace.runs_dir / '_batches').glob('*/notes-run.json'), key=lambda path: path.stat().st_mtime_ns, reverse=True)
-    for root in (path.parent for path in roots):
+    roots = [path.parent for path in sorted((workspace.runs_dir / '_batches').glob('*/notes-run.json'), key=lambda path: path.stat().st_mtime_ns, reverse=True)]
+    unused = {_unused(workspace, lecture) for lecture in lectures}
+    for root in sorted(roots, key=lambda root: root.name not in unused):
         try:
             job = _job(workspace, root.name)
             covered = [l for l in job['lectures'] if l in lectures and l not in job.get('unwritten', {})]
