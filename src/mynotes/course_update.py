@@ -333,7 +333,7 @@ def _numbered(node):
 
 def _one_list(result, current, generated):
     """The overview has rows of the Word and new ones, each with the list of its own file: Word would count from 1 again."""
-    style, new = next((row for row in map(_numbered, generated) if row[0]), (None, None))
+    style, new = next((row for row in map(_numbered, generated) if row[0] == 'MyNotesListNumber'), (None, None))
     old = next((number for name, number in map(_numbered, current) if name == style), None) if style else None
     if old is None:
         return result
@@ -450,7 +450,11 @@ def _older_copy(workspace, code, target, current, digest, lectures):
     rows = [row for row in _rows(workspace, code) if Path(row[1]).resolve() == target.resolve()]
     if not rows or digest in {None, rows[0][2]}:
         return None
-    gone = [lecture for lecture, _, _ in rows if lecture not in lectures and _marked(current, lecture) and pub._boundaries(current, lecture) is None]
+    here = {text for paragraph in current.paragraphs if len(text := paragraph.text.strip()) > 40}
+    def reads(lecture):  # A program that drops hidden text took the marks and left the lesson.
+        ours = own_text(workspace, code, lecture)
+        return ours and any(pub._plain(node).strip() in here for node in _section(Document(ours), lecture) or ())
+    gone = [lecture for lecture, _, _ in rows if lecture not in lectures and _marked(current, lecture) and pub._boundaries(current, lecture) is None and not reads(lecture)]
     updates = pub._transactions(workspace, target)
     before = {row.get('sha256') for row in pub.publication_history(workspace, code)} | {row.get('target_hash') for row in updates if row.get('status') == 'COMPLETED'}
     if not gone and digest not in before - {row.get('target_hash') for row in updates if row.get('status') == 'UNDONE'}:

@@ -21,7 +21,7 @@ import sys
 import time
 import tomllib
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
@@ -696,6 +696,10 @@ ROOM = 4_000_000  # More than an answer with everything the agent prints.
 def keep_room(run_dir: Path) -> Path:
     """Take the space of the answer before it is paid for, so that a disk that fills up meanwhile cannot lose it. A full one stops here."""
     room = run_dir / "provider-attempts/.room"
+    for left in run_dir.parents[2].glob("*/generation-checkpoints/*/provider-attempts/.room") if len(run_dir.parents) > 2 else ():
+        with suppress(OSError):
+            if time.time() - left.stat().st_mtime > 86400:  # The computer was switched off while that agent wrote.
+                left.unlink()
     room.parent.mkdir(parents=True, exist_ok=True)
     try:
         room.write_bytes(os.urandom(ROOM))

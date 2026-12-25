@@ -1633,11 +1633,15 @@ def generate_batch(workspace: Workspace, course_code: str, lesson_numbers: list[
                         if progressive_protocol == 3:
                             atomic_json_write(group_dir / 'evidence-marks.json', _marks(active))
                         room = keep_room(group_dir)
-                        started_record = {'phase': phase, 'lessons': lectures,
-                            'started_at_epoch': time.time(), 'requested': asdict(runtime['requested']),
-                            'attempts_before': len(_attempts(group_dir, phase))}
-                        _save(started_path, started_record); _save(guard, started_record)
-                        activity={**activity,"status":"WRITING", "phase_budget":phase_budget.snapshot()};save_progress()
+                        try:
+                            started_record = {'phase': phase, 'lessons': lectures,
+                                'started_at_epoch': time.time(), 'requested': asdict(runtime['requested']),
+                                'attempts_before': len(_attempts(group_dir, phase))}
+                            _save(started_path, started_record); _save(guard, started_record)
+                            activity={**activity,"status":"WRITING", "phase_budget":phase_budget.snapshot()};save_progress()
+                        except OSError:  # Nothing was asked: the next try starts from here.
+                            for left in (room, started_path, guard): left.unlink(missing_ok=True)
+                            raise
                         accounting_phase = phase
                         if progressive_protocol == 2 and phase_budget.model_block_reasons:
                             from .agy_progressive import local_validation_request

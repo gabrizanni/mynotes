@@ -594,6 +594,15 @@ def test_an_older_copy_that_the_cloud_brought_back_is_said_once(semester):
     assert Path(semester.word).read_bytes() == last and in_the_word(semester) == {1, 2, 3}
 
 
+def test_lessons_that_only_lost_their_marks_are_not_missing(semester):
+    """A program that throws hidden text away leaves what the student reads."""
+    def unmarked(document):
+        for node in list(document._body._element):
+            if 'MYNOTES ' in ''.join(node.itertext()): node.getparent().remove(node)
+    semester.edit(unmarked)
+    assert said(semester.add(3)) is None
+
+
 def test_an_older_copy_with_the_same_lessons_is_said_too(semester):
     older = Path(semester.word).read_bytes()
     semester.again(1); Path(semester.word).write_bytes(older)
@@ -714,6 +723,21 @@ def test_the_overview_is_still_one_list_after_a_merge(semester, added):
     after = dict(lists())
     assert 'Costo 2' in after and {after[text] for text in after if text != 'Rigo mio'} == {before['Servizio']}
     assert after.get('Rigo mio') == before.get('Rigo mio')
+
+
+def test_one_bullet_that_the_student_numbered_does_not_number_the_others(tmp_path, monkeypatch):
+    semester = Semester(tmp_path, monkeypatch)
+    monkeypatch.setattr(semester.writer, 'blocks', lambda lecture, version: [  # No overview: the first list of the lesson has bullets.
+        {'kind': 'heading', 'text': 'Le scorte', 'level': 3}, {'kind': 'paragraph', 'text': 'La scorta protegge dalla domanda incerta.', 'evidence_ids': []},
+        {'kind': 'bullets', 'items': ['Resta uguale.', f'Punto {version}.', f'Altro {version}.'], 'evidence_ids': []}, {'kind': 'recap', 'text': 'Fine.'}])
+    semester.add(1)
+    def number_one(document):
+        paragraph(document, 'Resta uguale.')._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().set(qn('w:val'), str(publication._new_numbered_list(document)))
+    semester.edit(number_one)
+    semester.again(1)
+    document = Document(semester.word)
+    numbers = [None if (row := paragraph(document, text)._p.pPr.numPr) is None else row.numId.val for text in ('Resta uguale.', 'Punto 2.', 'Altro 2.')]
+    assert numbers[0] is not None and numbers[0] not in numbers[1:], numbers
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='permissions of Unix')

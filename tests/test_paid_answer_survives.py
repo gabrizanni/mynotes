@@ -2,6 +2,7 @@
 from dataclasses import asdict, replace
 import errno
 import json
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -310,6 +311,30 @@ def test_nothing_is_paid_when_there_is_no_room_for_the_answer(semester, disk, mo
     assert disk.paid() == disk.before and (stop['code'], stop['next'], stop['requests']) == ('disk_full', 'resume', 1)
     assert semester.student.call('notes.run', course=semester.code, resume=stop['batch_id']).status.startswith('COMPLETED')
     assert disk.paid() == disk.before + 1 and not list(semester.workspace.runs_dir.rglob('.room'))
+
+
+@pytest.mark.parametrize('record', [1, 2])
+def test_a_disk_that_fills_up_just_before_the_request_leaves_nothing_behind(semester, monkeypatch, record):  # noqa: F811
+    paid, write, seen = len(semester.writer.requests), utils.atomic_bytes_write, []
+    def full(path, content):
+        if seen or any(semester.workspace.runs_dir.rglob('.room')): seen.append(path)
+        if len(seen) >= record: raise OSError(errno.ENOSPC, 'No space left on device')
+        write(path, content)
+    with monkeypatch.context() as patch:
+        patch.setattr(utils, 'atomic_bytes_write', full)
+        stop = semester.again(1).data['stop']
+    assert len(semester.writer.requests) == paid and stop['code'] == 'disk_full' and not list(semester.workspace.runs_dir.rglob('.room'))
+    assert semester.student.call('notes.run', course=semester.code, resume=stop['batch_id']).status.startswith('COMPLETED')
+    assert len(semester.writer.requests) == paid + 1
+
+
+def test_the_space_of_a_job_that_was_killed_is_given_back_the_next_day(semester):  # noqa: F811
+    now = [semester.workspace.runs_dir / f'_batches/{name}/generation-checkpoints/one/provider-attempts/.room' for name in ('old', 'new')]
+    for room in now:
+        room.parent.mkdir(parents=True); room.write_bytes(b'0')
+    os.utime(now[0], (1, 1))
+    semester.again(1)
+    assert [room.exists() for room in now] == [False, True]
 
 
 @pytest.mark.parametrize('why', ['no_lesson_in_answer', 'stopped'])
