@@ -5,13 +5,16 @@
 //! Window routing: closing the main window destroys it, but the app may live on, because the
 //! recording capsule is another window. So [`show_main`] recreates the main window from the
 //! app configuration when it is gone, and [`main_window_destroyed`] quits the app when no tray
-//! is there to reopen it: no state leaves a running app that nothing can show or quit.
+//! is there to reopen it: no state leaves a running app that nothing can show or quit. On a Mac
+//! the Dock is always there: closing the window only hides it ([`stay_in_dock`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, PhysicalSize, Runtime, WebviewWindow, WebviewWindowBuilder, Window};
+#[cfg(target_os = "macos")]
+use tauri::{RunEvent, WindowEvent};
 use tauri_plugin_log::log;
 
 use crate::events::ACTION_EVENT;
@@ -24,14 +27,19 @@ static EXITING: AtomicBool = AtomicBool::new(false);
 /// What closing the main window leads to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AfterMainClosed {
-    /// The tray can reopen the window or quit; recording state and notifications go on.
+    /// The tray, or the Dock of a Mac, can reopen the window or quit; recording state and notifications go on.
     KeepRunning,
     /// Nothing could bring the window back or quit the app (the capsule only stops a recording).
     Quit,
 }
 
-pub fn after_main_closed(tray_available: bool) -> AfterMainClosed {
-    if tray_available {
+/// Whether the app can be opened again and quit without its main window.
+pub fn within_reach<R: Runtime>(app: &AppHandle<R>) -> bool {
+    cfg!(target_os = "macos") || app.tray_by_id(crate::tray::TRAY_ID).is_some()
+}
+
+pub fn after_main_closed(within_reach: bool) -> AfterMainClosed {
+    if within_reach {
         AfterMainClosed::KeepRunning
     } else {
         AfterMainClosed::Quit
@@ -39,8 +47,8 @@ pub fn after_main_closed(tray_available: bool) -> AfterMainClosed {
 }
 
 /// The shell ends an app with its last window, unless told not to. `code` is there when somebody asked to quit.
-pub fn outlives_its_windows(code: Option<i32>, tray_available: bool) -> bool {
-    code.is_none() && after_main_closed(tray_available) == AfterMainClosed::KeepRunning
+pub fn outlives_its_windows(code: Option<i32>, within_reach: bool) -> bool {
+    code.is_none() && after_main_closed(within_reach) == AfterMainClosed::KeepRunning
 }
 
 /// Exit once; the tray's "Quit MyNotes" and a closed main window without a tray both end here.
@@ -53,13 +61,31 @@ pub fn quit<R: Runtime>(app: &AppHandle<R>) {
 
 /// Called when the main window is destroyed.
 pub fn main_window_destroyed<R: Runtime>(app: &AppHandle<R>) {
-    let tray = app.tray_by_id(crate::tray::TRAY_ID).is_some();
     // TODO: [TECH-DEBT] the webview opens a queue session (`session.open`) and nothing sends
     // `session.close` when its window goes away (docs/SERVE.md asks for it, except with
     // background transcription); the lease keeps renewing until the app quits.
-    match after_main_closed(tray) {
-        AfterMainClosed::KeepRunning => log::info!("[Actions] Main window closed — {{ tray: true }}"),
+    match after_main_closed(within_reach(app)) {
+        AfterMainClosed::KeepRunning => log::info!("[Actions] Main window closed"),
         AfterMainClosed::Quit => quit(app),
+    }
+}
+
+/// As the other apps of a Mac do: the window that is closed goes away with its page as it is, and a click in the Dock
+/// brings it back. ⌘Q, Quit and the end of the session close no window: nothing here holds them.
+#[cfg(target_os = "macos")]
+pub fn stay_in_dock<R: Runtime>(app: &AppHandle<R>, event: &RunEvent) {
+    match event {
+        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == MAIN_LABEL => {
+            let Some(window) = app.get_webview_window(MAIN_LABEL) else { return };
+            // Full screen has a space of its own, which hiding leaves behind, black: that window closes, and is made again.
+            if !window.is_fullscreen().unwrap_or(false) && window.hide().is_ok() {
+                log::info!("[Actions] Main window hidden");
+                api.prevent_close();
+            }
+        }
+        // Also when the system sees a window: it may be the recording capsule.
+        RunEvent::Reopen { .. } => show_main(app),
+        _ => {}
     }
 }
 
@@ -257,8 +283,32 @@ mod tests {
         assert!(matches!(main_window_config().prevent_overflow, Some(PreventOverflowConfig::Enable(true))));
     }
 
+    /// The close button, through the loop of the app.
+    #[cfg(target_os = "macos")]
     #[test]
-    fn closing_the_main_window_quits_only_when_no_tray_can_reopen_it() {
+    fn on_a_mac_the_closed_window_stays_and_the_app_with_it() {
+        let mut asked = false;
+        mock_app().run(move |app, event| {
+            stay_in_dock(app, &event);
+            let window = app.get_webview_window(MAIN_LABEL);
+            match event {
+                RunEvent::Ready => window.unwrap().close().unwrap(),
+                // The request to close is behind: from here only `destroy` can end this loop, with its last window.
+                RunEvent::MainEventsCleared => {
+                    asked = true;
+                    window.unwrap().destroy().unwrap();
+                }
+                RunEvent::ExitRequested { code, .. } => {
+                    assert!(asked, "closing took the window away");
+                    assert!(outlives_its_windows(code, within_reach(app)), "without a window and without a tray");
+                }
+                _ => {}
+            }
+        });
+    }
+
+    #[test]
+    fn closing_the_main_window_quits_only_when_nothing_can_reopen_it() {
         assert_eq!(after_main_closed(true), AfterMainClosed::KeepRunning);
         assert_eq!(after_main_closed(false), AfterMainClosed::Quit);
         // With nothing being recorded the main window is the last one.

@@ -113,6 +113,12 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    // The page of a window hidden for hours is the first to go when memory is short, and would come back blank.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        log::warn!("[App] Page ended by the system, loading it again — {{ window: {} }}", webview.label());
+        let _ = webview.reload();
+    });
 
     let app = builder
         .setup(move |app| {
@@ -175,7 +181,7 @@ pub fn run() {
 
     app.run(|app, event| match event {
         RunEvent::ExitRequested { code, api, .. } => {
-            if actions::outlives_its_windows(code, app.tray_by_id(tray::TRAY_ID).is_some()) {
+            if actions::outlives_its_windows(code, actions::within_reach(app)) {
                 api.prevent_exit();
             }
         }
@@ -190,6 +196,8 @@ pub fn run() {
                 tauri::async_runtime::block_on(supervisor.shutdown());
             }
         }
+        #[cfg(target_os = "macos")]
+        RunEvent::WindowEvent { .. } | RunEvent::Reopen { .. } => actions::stay_in_dock(app, &event),
         _ => {}
     });
 }
