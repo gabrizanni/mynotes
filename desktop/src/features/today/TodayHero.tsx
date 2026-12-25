@@ -129,9 +129,17 @@ export function TodayHero({ hero, now, busy, failed, onAction }: TodayHeroProps)
           <Icon icon={copy.note} size={20} className={cx(styles.heroNextIcon, copy.problem && styles.heroNextProblem)} />
           <span>{copy.body}</span>
         </p>
-        <Button variant="primary" icon={copy.icon} loading={busy} onClick={() => onAction(hero.action)}>
-          {copy.label}
-        </Button>
+        <div className={styles.heroButtons}>
+          {/* Notes can wait, a lecture that is starting cannot. */}
+          {hero.mode !== "live" && ["review", "generate", "process"].includes(hero.action.kind) && (
+            <Button variant="outline" icon={Mic} disabled={busy} onClick={() => onAction({ kind: "record" })}>
+              {t.today.action.record}
+            </Button>
+          )}
+          <Button variant="primary" icon={copy.icon} loading={busy} onClick={() => onAction(hero.action)}>
+            {copy.label}
+          </Button>
+        </div>
       </div>
       {failed && <Banner tone="danger">{failed}</Banner>}
     </section>

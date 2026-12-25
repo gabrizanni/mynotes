@@ -52,6 +52,13 @@ describe("TodayPage", () => {
     expect(screen.getByRole("button", { name: label })).toBeTruthy();
   });
 
+  it.each(["generate", "approval"])("a lecture can be recorded also while notes wait: %s", async (scenario) => {
+    const app = await renderToday(scenario, "2026-11-26T09:42:00Z");
+    const call = vi.spyOn(app.rpc, "call");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Record now" }));
+    await waitFor(() => expect(call.mock.calls.map(([method]) => method as string)).toContain("capture.start"));
+  });
+
   it("says once that nothing is scheduled", async () => {
     await renderToday("default", "2026-11-26T09:42:00Z", "it", { fixtures: dashboardWith((dashboard) => (dashboard.events = [])) });
     expect(screen.getAllByText("Nessuna lezione in programma")).toHaveLength(1);
