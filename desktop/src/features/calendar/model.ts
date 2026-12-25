@@ -15,7 +15,7 @@
 import type { ChipKind } from "../../components/StatusChip";
 import type { CaptureDashboard, CaptureEvent, CaptureSession, Library } from "../../rpc";
 import { isTranscribed, lectureIdOf, leftCalendar, lessonOfEvent, needsAudio, needsCourse, pastRecording, recordingsOf } from "../../rpc/lessons";
-import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
+import { attempts, failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -436,9 +436,8 @@ export function calendarLessons({ dashboard, library, now }: LessonsInput): Cale
   const courseOrder = dashboard.courses.map((course) => course.code);
   const names = new Map(dashboard.courses.map((course) => [course.code, course.name]));
   const sources = new Map(dashboard.sources.map((source) => [source.sourceID, source]));
-  const runtime = dashboard.runtime;
   const live = liveRecording(dashboard);
-  const sessions = new Map((runtime.sessions ?? []).map((session) => [session.event.id, session]));
+  const sessions = new Map(attempts(dashboard).map((session) => [session.event.id, session]));
   const transcription = new Map<string, string>();
   for (const recording of library?.recordings ?? []) {
     if (recording.lecture_id && recording.transcription_status) transcription.set(recording.lecture_id, recording.transcription_status);

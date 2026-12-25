@@ -150,7 +150,9 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   WebKitGTK's players open no such address (WebKit bug 146351): on Linux the page reads the file
   and plays its copy, so `tauri.linux.conf.json` allows `asset:` in `connect-src` and `blob:` in
   `media-src`. Recordings are AAC: the .deb recommends `gstreamer1.0-libav`, which plays them. It
-  recommends LibreOffice too, which makes the Word and has no part in the package.
+  recommends LibreOffice too, which makes the Word and has no part in the package. The AppImage
+  sees no plugin of the computer, and a lesson with a recording left its window blank: it carries
+  the plugins of the build machine (`bundleMediaFramework`), without an AAC decoder.
 - **Links and settings.** Install guides open in the browser through Rust (`open_external`:
   https only, on the guides' hosts). "Open settings" opens the microphone privacy pane on
   macOS and Windows and the first sound settings program found on Linux (GNOME Settings, KDE

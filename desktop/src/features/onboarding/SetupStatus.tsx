@@ -90,7 +90,7 @@ export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) 
           {setup.phase === "complete" ? t.onboarding.setup.complete : t.onboarding.setup.panelTitle}
         </p>
         <SetupDetails />
-        {setup.phase !== "complete" && <p className={styles.previewCaption}>{t.onboarding.setup.keepGoing}</p>}
+        {(setup.phase === "running" || setup.phase === "waiting") && <p className={styles.previewCaption}>{t.onboarding.setup.keepGoing}</p>}
       </div>
     </Popover>
   );

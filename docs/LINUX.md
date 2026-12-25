@@ -97,7 +97,30 @@ was recorded. "Not proved" rows still need a run.
 | Notes and Word | Preparation, notes, publication and undo commands | Partly proved: `verify-word-renderer` rendered the equation test document with the system LibreOffice. Note generation with a provider is not proved. |
 | Distribution | Release archive and SHA-256 | Partly proved: the payload builds and installs on this machine, and its SHA-256 file verifies. The `linux-x64-runtime` CI job (Ubuntu 24.04: the test suite, the public-tree audit, the payload build with CMake, transcription of the public sample with the tiny model and Word rendering with the system LibreOffice) passed on a fork pull request ([checks](https://github.com/Danascaaa/mynotes/pull/1/checks)). That job builds the payload but does not install it. Upgrade, rollback and a clean second distribution are not proved. |
 
+### The app on Ubuntu 24.04
+
+`.github/workflows/installed-app-linux.yml` installs the `.deb` on a GitHub Ubuntu 24.04 computer that never had
+MyNotes, opens the AppImage too, and uses the app as a student would, with a picture of every step
+(`desktop/tests/wdio/tour.ts`). Both packages carry the engine there. A virtual PipeWire microphone hears a voice
+that is played, and a small script answers in place of the agent. What it has shown (run 51708261314):
+
+- The first launch, in the app: it downloads and sets up everything, says that LibreOffice is missing and goes on
+  once it is there, turns the recorder on, and saves and plays the microphone test.
+- A lesson started and stopped from the window, one with `Alt+Shift+R`, one with `--action record-dialog`, and one
+  of the timetable (three minutes) that the systemd service recorded with the window closed.
+- Each transcribed by `large-v3-turbo` on the processor and read beside its audio, which plays; notes written
+  into the Word of the course, and the Word opened in LibreOffice.
+- Every page in English and in Italian, light, dark and narrow; the import of a WAV from the file dialog.
+- The window closed and opened again, and no process left after quitting.
+- Under a Wayland compositor without a screen (Weston) the app opens, and names no record shortcut.
+
+A real computer is still needed for: a real microphone and one that comes off, suspend and lid, a GNOME or KDE
+session with its tray and notifications, a real agent, a long lesson, and every other distribution.
+
 ## Known limits
+
+- The AppImage plays a WAV and does not play the recordings of MyNotes, which are AAC: it carries no
+  decoder for it. The `.deb` does, with `gstreamer1.0-libav`, which it recommends.
 
 - MyNotes does not pass a thread count, so whisper.cpp uses its default of 4.
   On this machine 8 threads took 23% less time on the 120 s excerpt.

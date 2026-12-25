@@ -34,10 +34,11 @@ env:
   NODE_VERSION: "24"
   UV_VERSION: "0.12.15"
   TAURI_DRIVER_VERSION: "2.1.0"
-  # Tauri's Linux build and runtime libraries (ubuntu-22.04 has the oldest glibc we ship for).
+  # Tauri's Linux build and runtime libraries (ubuntu-22.04 has the oldest glibc we ship for). The GStreamer
+  # plugins go into the AppImage (`bundleMediaFramework`), which sees none of the computer it runs on.
   LINUX_PACKAGES: >-
     libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
-    build-essential file patchelf
+    build-essential file patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
 jobs:
   checks:

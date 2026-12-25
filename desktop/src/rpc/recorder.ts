@@ -23,9 +23,13 @@ export const liveStatus = (live: LiveRecording): "RECORDING" | "MIC_WAITING" => 
 
 export type RecordingFailure = NonNullable<CaptureSession["failure"]>;
 
+/** What the recorder did, oldest first, so that the last one of a lesson stands: every recorder writes the newest first. */
+export const attempts = (dashboard: CaptureDashboard | null): CaptureSession[] =>
+  [...(dashboard?.runtime.sessions ?? [])].sort((a, b) => (Date.parse(a.actualStart ?? "") || 0) - (Date.parse(b.actualStart ?? "") || 0));
+
 /** The attempt at one of these calendar events that failed, when it is the last one the recorder made. */
 export function failedAttempt(eventIds: readonly string[], dashboard: CaptureDashboard | null): CaptureSession | null {
-  const last = dashboard?.runtime.sessions?.findLast((session) => eventIds.includes(session.event.id));
+  const last = attempts(dashboard).findLast((session) => eventIds.includes(session.event.id));
   return last?.status === "FAILED" || last?.status === "INTERRUPTED" ? last : null;
 }
 

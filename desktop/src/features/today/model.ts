@@ -10,7 +10,7 @@
  */
 import type { CaptureDashboard, CaptureEvent, Config, Job, Library, LibraryLesson, QueueStatus } from "../../rpc";
 import { backendDate, isTranscribed, lectureIdOf, lectureIdOfLesson, leftCalendar, lessonOfEvent, needsAudio, needsCourse, newestFirst, parseLectureId, pastRecording, recordingsOf, type CourseWord } from "../../rpc/lessons";
-import { liveRecording, type RecordingFailure } from "../../rpc/recorder";
+import { attempts, liveRecording, type RecordingFailure } from "../../rpc/recorder";
 import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model";
 import { buildItems } from "../library/model";
 import { declinedIn, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
@@ -234,7 +234,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   const micBlocked = runtime?.microphonePermission === "DENIED" || runtime?.microphonePermission === "RESTRICTED";
   const recorderStopped = dashboard?.enabled === true && dashboard.running === false;
   const savedStatuses = new Set(["COMPLETED", "PARTIAL", "EXISTING", ...(dashboard?.running ? ["RECORDING", "EXPORTING"] : [])]);
-  const sessions = runtime?.sessions ?? [];
+  const sessions = attempts(dashboard);
   const sessionByEvent = new Map(sessions.map((session) => [session.event.id, session]));
   const saved = new Set(sessions.filter((session) => savedStatuses.has(session.status)).map((session) => session.event.id));
 

@@ -52,7 +52,15 @@ pub fn sync<R: Runtime>(app: &AppHandle<R>, recording: &Recording) {
         return;
     }
     let window = match existing {
-        Some(window) => window,
+        Some(window) => {
+            // An X11 window manager finds a new place for a window that was hidden: ask for the one it had.
+            if cfg!(target_os = "linux") && !window.is_visible().unwrap_or(true) {
+                if let Ok(place) = window.outer_position() {
+                    let _ = window.set_position(place);
+                }
+            }
+            window
+        }
         None => match create(app) {
             Ok(window) => window,
             Err(error) => {

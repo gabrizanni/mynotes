@@ -8,6 +8,9 @@
   },
   "bundle": {
     "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      },
       "deb": {
         "recommends": [
           "gstreamer1.0-libav",
