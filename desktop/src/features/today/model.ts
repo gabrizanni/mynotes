@@ -329,6 +329,24 @@ export function deriveToday(input: TodayInput): TodayModel {
       target: pageOf(lecture),
     });
   }
+  // One the student asked for from its lesson has no place in the queue: Activity has it to check, and so has Today.
+  const said = new Set(needs.map((need) => need.lesson.lectureId));
+  const queued = new Set(queue?.jobs.flatMap((job) => (["COMPLETED", "CANCELLED"].includes(job.status) ? [] : job.recording_id)));
+  for (const lesson of notesOf.keys()) {
+    const id = lectureIdOfLesson(lesson);
+    const audio = recordingsOf(lesson, library);
+    const failed = audio.find((recording) => !queued.has(recording.id) && (recording.transcription_status === "FAILED" || recording.transcription_status === "INTERRUPTED"));
+    // Without a course it has its row below.
+    if (!failed || !lesson.course || (id && (said.has(id) || declined.has(id))) || !needsAudio(lesson, audio)) continue;
+    needs.push({
+      id: `recording:${failed.id}`,
+      lesson: ref(lesson.course, lesson.number, lesson.title),
+      reason: "transcriptionToCheck",
+      severity: 0,
+      chip: { kind: "transcription", status: failed.transcription_status ?? "FAILED" },
+      target: { name: "lesson", id: id ?? lesson.id },
+    });
+  }
   const asked = new Set<string>();
   for (const event of todayEvents) {
     if (live?.event.id === event.id) continue; // Not over: the hero speaks of it.

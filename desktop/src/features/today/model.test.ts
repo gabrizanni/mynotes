@@ -302,6 +302,22 @@ describe("Today view-model", () => {
     expect(model.setup.filter((item) => !item.done).map((item) => item.id)).toEqual(["profile"]);
   });
 
+  it("says that a transcription asked for from its lesson failed, as Activity does", async () => {
+    // Seen on a Windows computer without the speech model: "All caught up", and in Activity one to check.
+    const after = (status: string, change: Partial<LibraryLesson> = {}) =>
+      modelFor("to-transcribe", "2026-11-26T09:42:00Z", {
+        fixtures: libraryWith("to-transcribe", ({ lesson, recording }) => {
+          recording("rstat07aa71c2").transcription_status = status;
+          Object.assign(lesson("STAT", 7), change);
+        }),
+      });
+    const failed = await after("FAILED");
+    expect(failed.needsYou).toMatchObject([{ reason: "transcriptionToCheck", lesson: { courseCode: "STAT", lessonNumber: 7 }, target: { name: "lesson", id: "STAT-L07" } }]);
+    // An imported file has a course, and often no number.
+    expect((await after("FAILED", { id: "lesson-0a", number: null })).needsYou).toMatchObject([{ lesson: { courseName: "Statistics", lessonNumber: null }, target: { name: "lesson", id: "lesson-0a" } }]);
+    for (const model of [await after("NOT_STARTED"), await after("FAILED", { hidden: true }), await after("FAILED", { transcript_ids: ["t"] })]) expect(model.needsYou).toEqual([]);
+  });
+
   it("proposes the first course, before everything else, only while there is none", async () => {
     const { app } = mockApp("default", { now: new Date("2026-11-26T09:42:00Z") });
     await loadAll(app);
