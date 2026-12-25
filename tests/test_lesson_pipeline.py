@@ -139,6 +139,10 @@ def test_explicit_audio_listed_by_the_library_is_bound_to_the_lesson(ws, monkeyp
     pack = json.loads((ws.runs_dir / f"{code}-L01" / "source_pack.json").read_text())
     assert pack["availability"]["transcript"] is True
     assert [Path(s["path"]) for s in pack["sources"] if s.get("role") == "recording"] == [path]
+    # Seen on Windows: with its notes in the Word, Today still asked of which course the recording was.
+    from mynotes.lesson_registry import listing
+    from mynotes.transcription_queue import library
+    assert [(row["course"], row["number"], len(row["recording_ids"])) for row in listing(ws, library(ws))] == [(code, 1, 1)]
 
 
 def test_transcription_phase_is_reported_while_it_runs(ops, monkeypatch):
