@@ -158,7 +158,7 @@ def test_fresh_existing_txt_is_prepared_before_contiguous_boundary(tmp_path, mon
     transcript.write_text('Inventory is a buffer between demand and replenishment. Lead time affects the amount of stock required.')
     monkeypatch.setattr('mynotes.recording_library.options', lambda _: {'folder': str(tmp_path)})
     monkeypatch.setattr('mynotes.transcript_library.scan', lambda *a, **k: [
-        {'path': str(transcript), 'lecture_id': None, 'course_code': 'OPS', 'status': 'COMPLETED'}])
+        {'id': 'txt', 'path': str(transcript), 'lecture_id': None, 'course_code': 'OPS', 'status': 'COMPLETED'}])
     monkeypatch.setattr('mynotes.sourcepack.transcribe_audio', lambda *a, **k: pytest.fail('Existing TXT cannot start ASR'))
     assert prepare(ws, ['OPS-L01'], contiguous=True)[0] == []
     assert nr._transcript_boundary(ws, ['OPS-L01'])[0] == ['OPS-L01']

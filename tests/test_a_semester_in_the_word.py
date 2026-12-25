@@ -176,6 +176,22 @@ def test_a_new_lesson_under_an_old_number_is_written_from_its_own_audio(tmp_path
     assert [Path(source['path']).name.split('--')[0] for source in pack['sources']] == ['nuova']
 
 
+@pytest.mark.parametrize('name', ['the old number', 'no number'])
+def test_a_renumbered_lesson_is_heard_under_its_new_number_only(tmp_path, monkeypatch, name):
+    """The number in the name of the file is the one of before: the lesson of the student counts."""
+    semester = Semester(tmp_path, monkeypatch); student = semester.student
+    semester.add(1)
+    student.import_audio(student.audio(f'{semester.code}-2.wav' if name == 'the old number' else 'mercoledì.wav', 20), semester.code, 2)
+    assert student.edit_lesson(student.lesson(semester.code, 2)['id'], number=3).status == 'OK'
+    heard = student.voice.calls
+    empty = student.process(semester.code, 2)
+    assert empty.code == 2 and 'non ha un audio' in str(empty.data) and student.voice.calls == heard
+    done = student.process(semester.code, 3)
+    assert done.code == 0 and student.voice.calls == heard + 1
+    semester.word = done.word
+    assert any('argomento 3' in line for line in semester.lines(3))
+
+
 def as_written_by_050(semester):
     """The baselines and the journals did not say whose notes they were."""
     index = semester.workspace.state_dir / 'published-baselines' / f'{semester.code}.json'

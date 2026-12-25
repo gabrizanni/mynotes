@@ -73,7 +73,11 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                 import sys
                 print(f"Transcription {lecture_id}: preparing context", file=sys.stderr, flush=True)
             if audio is None:
-                inventory = discover_recordings(workspace, configuration, lecture_id=lecture_id, persist=False)
+                from .recording_library import discover
+                # The lesson that the student gave to a recording counts more than the number in its name.
+                of = {item["path"]: item.get("lecture_id") for item in discover(workspace)}
+                inventory = [item for item in discover_recordings(workspace, configuration, lecture_id=lecture_id, persist=False)
+                             if of.get(item["path"]) in {None, lecture_id}]
                 audio = recording_for_lecture(inventory, lecture_id)
                 if audio is None:
                     reasons = "; ".join(item.get("reason", item.get("status", "")) for item in inventory)
@@ -255,6 +259,8 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
         if len(archived) == 1:
             audio = Path(archived[0]['path'])
         # What the recorder has finished is ready: only a file that somebody may be copying has to stay still for a while.
-        elif len(mine) == 1 and mine[0]['stable'] and mine[0].get('capture_status') in {'COMPLETED', 'PARTIAL'}:
+        # And a file whose name has the number of before is looked for by its lesson, not by its name.
+        elif len(mine) == 1 and mine[0]['stable'] and (mine[0].get('capture_status') in {'COMPLETED', 'PARTIAL'}
+                                                       or mine[0].get('legacy_lesson_key') not in {None, f'lesson:{lecture_id}'}):
             audio = Path(mine[0]['path'])
     return _run_lecture_transcription(workspace, lecture_id, audio, progress, engines=engines, again=again)
