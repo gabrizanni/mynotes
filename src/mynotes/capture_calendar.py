@@ -6,12 +6,12 @@ import hashlib
 import json
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
 
-from .capture import CaptureError, iso, lesson_number, normalize_event, timestamp
+from .capture import CaptureError, iso, lesson_number, normalize_event, teaching_period, timestamp
 
 # Why an event was left out: the code for the apps, the sentence for the student.
 LEFT_OUT = {
@@ -70,6 +70,14 @@ def prepare_event_timezones(component, fallback):
         return zone.key if zone else fallback
     value = component.decoded("DTSTART", None)
     return "UTC" if isinstance(value, datetime) and value.tzinfo is not None else fallback
+
+
+def include_last_day(component, zone):
+    """A series that ends on a day, written without a time, has the lesson of that day too."""
+    rules = component.get("RRULE", [])
+    for rule in rules if isinstance(rules, list) else [rules]:
+        if "UNTIL" in rule:
+            rule["UNTIL"] = [value if isinstance(value, datetime) else timestamp(datetime.combine(value, time(23, 59, 59)), zone) for value in rule["UNTIL"]]
 
 
 def one_line(component):
@@ -176,7 +184,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             issue(uid, title, "INVALID_START" if uid else "INVALID_EVENT", component)
             continue
         try:
-            prepare_event_timezones(component, source["timezone"])
+            include_last_day(component, prepare_event_timezones(component, source["timezone"]))
         except (ValueError, TypeError, KeyError):
             issue(uid, title, "INVALID_TIMEZONE", component)
             continue
@@ -212,7 +220,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             continue
         valid.append(component)
     calendar.subcomponents = valid
-    start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
+    start, end = teaching_period(source)
     # Expand a UID (master plus overrides) independently: one broken recurrence
     # must not prevent unrelated valid lectures from reaching the recorder.
     expanded = []

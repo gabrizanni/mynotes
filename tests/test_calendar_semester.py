@@ -191,3 +191,13 @@ def test_a_calendar_may_be_empty_after_its_last_lesson_or_when_it_cancels(connec
     assert connected(feed(lesson.replace('SUMMARY', 'STATUS:CANCELLED\r\nSUMMARY')), now=before)['status'] == 'SYNCED'
     assert connected(feed(lesson), now=before)['status'] == 'SYNCED'
     assert connected(feed(), now=datetime(2026, 10, 13, tzinfo=UTC))['status'] == 'SYNCED'
+
+
+@pytest.mark.parametrize('mode', ['all_timed', 'mapped'])
+def test_the_last_day_of_the_period_and_of_a_series_counts(store, mode):  # noqa: F811
+    mappings = subscription()['mappings']
+    until = lambda day, last: capture.calendar_events(  # noqa: E731
+        feed(component(title='Math', extra=f'RRULE:FREQ=WEEKLY;UNTIL={last}\r\n')),
+        capture.prepare_source(store, subscription(periodStart='2026-10-12', periodEnd=day, mappings=mappings)) | {'importMode': mode}, [], {'MATH'})
+    assert [e['startsAt'][5:10] for e in until('2026-10-26', '20261130T235959Z')] == ['10-12', '10-19', '10-26']
+    assert [e['startsAt'][5:10] for e in until('2026-12-01', '20261026')] == ['10-12', '10-19', '10-26']

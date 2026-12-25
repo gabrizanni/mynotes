@@ -104,7 +104,7 @@ that already worked is tried again at the next refresh. Explicit sync always
 allows a manual retry. Explicit cancellations disable the event; unexplained
 disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. When every
 lesson still to come disappears at once the refresh fails and the schedule stays. The
-teaching period is bounded to 550 days, feeds to ten sources and downloads to ten
+teaching period includes the day of a `periodEnd` at midnight. It is bounded to 550 days, feeds to ten sources and downloads to ten
 MB each. Refreshes require no AI runtime.
 
 In complete-calendar mode, malformed events and recurrence groups are isolated

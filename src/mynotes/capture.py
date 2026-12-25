@@ -456,9 +456,9 @@ def recognition_key(details: list[dict]) -> str:
 
 
 def projection_key(source: dict, details: list[dict]) -> str:
-    """HTTP freshness does not imply that local interpretation is unchanged."""
+    """HTTP freshness does not imply that local interpretation is unchanged: a new version reads every calendar again."""
     policy = {key: source.get(key) for key in ("mappings", "importMode", "timezone", "periodStart", "periodEnd")}
-    return hashlib.sha256(json.dumps({"version": 2, "recognition": recognition_key(details), "policy": policy}, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps({"version": 3, "recognition": recognition_key(details), "policy": policy}, sort_keys=True).encode()).hexdigest()
 
 
 def project_calendar(data: bytes, source: dict, old: list[dict], details: list[dict]) -> tuple[list[dict], dict]:
@@ -558,6 +558,15 @@ def download(source: dict, metadata: dict) -> tuple[bytes | None, dict]:
         raise
 
 
+def teaching_period(source: dict) -> tuple[datetime, datetime]:
+    """The instants between which a calendar is read. An end at midnight is a day that the student chose, and counts whole."""
+    start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
+    last = end.astimezone(ZoneInfo(source["timezone"]))
+    if (last.hour, last.minute, last.second) == (0, 0, 0):
+        end = (last + timedelta(days=1)).astimezone(UTC)
+    return start, end
+
+
 def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str], *, course_details=None, report=None) -> list[dict]:
     if source.get("importMode", "mapped") == "all_timed":
         from .capture_calendar import all_timed_events
@@ -571,11 +580,11 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
     # Reject malformed components instead of silently removing scheduled lectures.
     if any(component.errors for component in calendar.walk()):
         raise CaptureError("Questo calendario ha dati che non si leggono: scaricalo di nuovo, oppure copia il link di sottoscrizione iCal.")
-    start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
-    from .capture_calendar import prepare_event_timezones
+    start, end = teaching_period(source)
+    from .capture_calendar import include_last_day, prepare_event_timezones
     for component in calendar.walk("VEVENT"):
         if any(m["match"].casefold() in str(component.get("SUMMARY", "")).casefold() for m in source["mappings"]):
-            prepare_event_timezones(component, source["timezone"])
+            include_last_day(component, prepare_event_timezones(component, source["timezone"]))
     expanded = recurring_ical_events.of(calendar).between(start, end)
     recurring_uids = {str(e.get("UID", "")) for e in calendar.walk("VEVENT") if "RRULE" in e or "RDATE" in e}
     previous = {e["id"]: e for e in old}
