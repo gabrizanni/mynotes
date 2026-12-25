@@ -166,7 +166,12 @@ class CaptureStore:
         for event, chosen in zip(projected, by_hand):
             if not chosen and event.get("recordingID") and lesson_number(event) in taken:
                 event["lessonNumber"] = None
-        return apply_local_changes(projected, changes, config, {event["id"]: lesson_number(event) for event in self.schedule()["events"]})
+        numbers = {event["id"]: lesson_number(event) for event in self.schedule().get("events") or [] if event["eligibility"] != "CANCELLED"}
+        # 0.5.0 left one number to two lessons, in conflict: it is of the one that has the audio.
+        recorded = {session["event"]["id"] for session in read_json(self.runtime_path, {}).get("sessions") or [] if session.get("outputPath")}
+        with_audio = {numbers.get(identity) for identity in recorded}
+        numbers = {identity: number for identity, number in numbers.items() if identity in recorded or number not in with_audio}
+        return apply_local_changes(projected, changes, config, numbers)
 
     def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
         from .capture_dashboard import local_changes
@@ -335,7 +340,7 @@ def validate_windows(events: list[dict], config: dict, numbers: dict | None = No
 
     def last_to_lose_it(event):
         """A lesson already begun has its recording and its notes under the number it had; then the calendar connected first."""
-        begun = event["startsAt"] <= now and numbers.get(event["id"]) == lesson_number(event)
+        begun = event["recordAt"] <= now and numbers.get(event["id"]) == lesson_number(event)
         return not begun, calendars.index(event["sourceID"]) if event.get("sourceID") in calendars else -1
 
     for event in sorted(eligible, key=last_to_lose_it):

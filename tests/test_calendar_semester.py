@@ -276,6 +276,40 @@ def test_a_lesson_already_begun_keeps_its_number_whatever_another_calendar_bring
     assert numbers() == {'a': 3, 'b': None, 'c': 4, 'd': None}, 'the calendar connected first has a new lesson, but this number is taken'
 
 
+def test_after_0_5_0_a_number_is_of_the_lesson_that_was_recorded(connected):
+    """It left the same number to both, in conflict: the audio says whose it is, not which calendar came first."""
+    store = connected.store
+    connected(feed(math('a', 14, 'Math tutorial Lesson 3')))
+    connected(feed(math('b', 12, 'Math Lesson 3')), name='other')
+    schedule = store.schedule()
+    for event in schedule['events']:
+        event.update(lessonNumber=3, eligibility='CONFLICT', reasonCode='SCHEDULE_CONFLICT')
+    store.save(store.schedule_path, schedule)
+    recorded = next(event for event in schedule['events'] if event['sourceID'] == 'other')
+    capture.atomic_json_write(store.runtime_path, {'sessions': [{'event': recorded, 'outputPath': '/recordings/MATH_L03.m4a'}, {'event': schedule['events'][0], 'outputPath': None}]})
+    connected(feed(math('b', 12, 'Math Lesson 3')), name='other')
+    assert {event['sourceID']: event['lessonNumber'] for event in connected.events()} == {'teaching': None, 'other': 3}
+
+
+def test_a_lesson_being_recorded_before_its_hour_has_begun(store, monkeypatch):  # noqa: F811
+    start = datetime.now(UTC) + capture.timedelta(minutes=10)
+    lesson = lambda source, when: capture.normalize_event({'courseCode': 'MATH', 'lessonNumber': 3, 'title': 'Math', 'recordingID': source * 32, 'startsAt': when,  # noqa: E731
+                                                           'endsAt': when + capture.timedelta(hours=1)}, {'MATH'}, source)
+    events = [lesson('a', start + capture.timedelta(days=3)), lesson('b', start)]
+    numbers = {events[1]['id']: ('MATH', 3)}
+    for margin, kept in ((0, 'a'), (900, 'b')):
+        config = {'sources': [{'sourceID': 'a'}, {'sourceID': 'b'}], 'recordBeforeSeconds': margin, 'recordAfterSeconds': 0}
+        assert [e['sourceID'] for e in capture.validate_windows(events, config, numbers) if e['lessonNumber']] == [kept]
+
+
+@pytest.mark.parametrize('damaged', ['', '{}', '{oops', '{"schemaVersion": 1, "revision": 4, "events": null}'])
+def test_a_damaged_schedule_is_made_again_at_the_next_refresh(connected, damaged):
+    data = feed(math('a', 12, 'Math Lesson 1'), math('b', 14, 'Math Lesson 2'))
+    connected(data)
+    connected.store.schedule_path.write_text(damaged)
+    assert connected(data)['status'] == 'SYNCED' and [e['lessonNumber'] for e in connected.events()] == [1, 2]
+
+
 def test_a_lesson_already_begun_keeps_its_course_when_the_courses_change():
     first, later = {'code': 'ECON', 'name': 'Economia', 'aliases': []}, {'code': 'AZIE', 'name': 'Economia aziendale', 'aliases': []}
     data = feed(math('a', 12, 'Economia aziendale Lezione 3'))
