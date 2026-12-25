@@ -105,6 +105,28 @@ def test_the_first_recording_without_a_calendar_makes_its_folder(store):
     assert capture_windows.valid_audio(temporary)
 
 
+def test_a_lesson_begun_before_an_update_of_the_recorder_is_one_file(store):
+    """Until 0.5.1 a piece was staged as the microphone gave it, in 32-bit stereo; now it is 16-bit mono."""
+    import av
+
+    identity = str(uuid.uuid4())
+    stage, destination = store.workspace.root / "stage" / identity, store.workspace.root / "audio" / "DEMO_L02.m4a"
+    stage.mkdir(parents=True)
+    for index, (codec, form, layout) in enumerate([("pcm_f32le", "flt", "stereo"), ("pcm_s16le", "s16", "mono")] * 2):
+        with av.open(str(stage / f"{index:019d}-{uuid.uuid4().hex}.wav"), "w") as output:
+            stream = output.add_stream(codec, rate=48_000, layout=layout)
+            frame = av.AudioFrame(format=form, layout=layout, samples=48_000)
+            frame.sample_rate = 48_000
+            frame.planes[0].update(bytes(frame.planes[0].buffer_size))
+            output.mux(stream.encode(frame))
+            output.mux(stream.encode(None))
+    temporary = destination.parent / f".capture-{identity}-{uuid.uuid4().hex}.tmp"
+    atomic_json_write(store.directory / "sessions" / f"{identity}.json", {
+        "id": identity, "status": "EXPORTING", "directory": str(stage), "outputPath": str(destination), "exportTemporaryPath": str(temporary)})
+    assert capture_windows.export(store, identity) == pytest.approx(4.0, abs=0.01)
+    assert capture_windows.valid_audio(temporary)
+
+
 @pytest.mark.parametrize("damaged", [b"", b"RIFF\x00\x00\x00\x00WAVE", b"\x00" * 4096], ids=["empty", "cut", "zeroed"])
 def test_a_segment_damaged_by_a_power_cut_does_not_lose_the_rest_of_the_lesson(store, damaged):
     identity = str(uuid.uuid4())

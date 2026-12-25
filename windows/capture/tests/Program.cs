@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using MyNotes.Capture;
+using NAudio.Wave;
 
 // The worker starts its own Python for the export: this program answers in its place,
 // joining the staged segments, so that the real session files and renames are exercised.
@@ -512,6 +513,62 @@ using (var lab = new Lab())
     Directory.Delete(shared, recursive: true);
 }
 
+// Every format that Windows gives becomes one channel of 16 bits: the same sound, of the same length.
+foreach (var channels in new[] { 1, 2, 4, 6 })
+    foreach (var format in new[]
+             {
+                 WaveFormat.CreateIeeeFloatWaveFormat(48_000, channels), new WaveFormatExtensible(48_000, 32, channels),
+                 new WaveFormat(48_000, 16, channels), new WaveFormatExtensible(48_000, 16, channels),
+                 new WaveFormat(48_000, 24, channels), new WaveFormatExtensible(48_000, 24, channels), new WaveFormat(48_000, 32, channels)
+             })
+    {
+        var voice = Sound.Voice(1);
+        var heard = Sound.Mix(format, Enumerable.Repeat(voice, channels).ToArray());
+        Check(heard.Length == voice.Length && heard.Zip(voice).All(pair => Math.Abs(pair.First - pair.Second) <= 1.5 / 32768), $"The same sound: {format}");
+    }
+Check(new[] { new WaveFormat(48_000, 8, 2), new WaveFormat(48_000, 64, 2), WaveFormat.CreateALawFormat(8_000, 1) }.All(format => MonoMixer.For(format) is null),
+    "A format it does not know is staged as it is.");
+
+// No voice is lost or halved, whatever the channel it is on.
+{
+    var stereo = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
+    var (voice, other, silence, hiss) = (Sound.Voice(3), Sound.Voice(3, pitch: 210), new float[3 * 48_000], Sound.Hiss(3));
+    float[] Upside(float[] sound) => sound.Select(value => -value).ToArray();
+    foreach (var (name, left, right) in new[] { ("left", voice, silence), ("right", silence, voice), ("upside down", voice, Upside(voice)), ("beside a hiss", voice, hiss) })
+        Check(Math.Abs(Sound.Level(Sound.Mix(stereo, left, right), voice)) < 0.1, "The voice keeps its level: " + name);
+    // The average of the four channels would be silent.
+    Check(Math.Abs(Sound.Level(Sound.Mix(WaveFormat.CreateIeeeFloatWaveFormat(48_000, 4), voice, Upside(voice), voice, Upside(voice)), voice)) < 0.1, "Four microphones, two of them upside down.");
+    var both = Sound.Mix(stereo, voice, other);
+    Check(Sound.Level(both, voice) > -3.5 && Sound.Level(both, other) > -3.5, "Two people, each with a microphone, are both heard.");
+    // The voice comes after a silence, passes to the other channel, and one sample is not a number.
+    var (first, second) = (silence.Concat(voice).Concat(silence).ToArray(), silence.Concat(silence).Concat(voice).ToArray());
+    first[10] = float.NaN;
+    var passed = Sound.Mix(stereo, first, second);
+    Check(passed[..silence.Length].All(value => value == 0), "Silence stays silence.");
+    Check(Math.Abs(Sound.Level(passed[silence.Length..^silence.Length], voice)) < 0.1 && Sound.Level(passed[^silence.Length..], voice) > -3, "The voice is followed.");
+    Check(Sound.Mix(stereo, Array.ConvertAll(voice, value => value * 9), silence).Max() > 0.99f, "What is too loud is cut, not turned over.");
+}
+
+// A piece of half a minute is a quarter of what it was, and a WAV file like any other.
+{
+    var stereo = WaveFormat.CreateIeeeFloatWaveFormat(48_000, 2);
+    var folder = Directory.CreateTempSubdirectory("MyNotes pieces ").FullName;
+    var (before, after) = (Path.Combine(folder, "before.wav"), Path.Combine(folder, "after.wav"));
+    var voice = Sound.Voice(30);
+    var recorded = Sound.Bytes(stereo, voice, voice);
+    var mono = MonoMixer.For(stereo)!;
+    using (var writer = new WaveFileWriter(before, stereo))
+        writer.Write(recorded);
+    using (var writer = new WaveFileWriter(after, mono.Format))
+        writer.Write(mono.Convert(recorded));
+    using (var reader = new WaveFileReader(after))
+        Check(reader.WaveFormat is { Encoding: WaveFormatEncoding.Pcm, SampleRate: 48_000, BitsPerSample: 16, Channels: 1 } && reader.TotalTime == TimeSpan.FromSeconds(30), "Half a minute.");
+    var (was, now) = (new FileInfo(before).Length, new FileInfo(after).Length);
+    Console.WriteLine($"Half a minute in staging: {was:N0} bytes before, {now:N0} now.");
+    Check(now * 4 <= was + 256, "A quarter of the space.");
+    Directory.Delete(folder, recursive: true);
+}
+
 Console.WriteLine("Capture worker tests passed.");
 return 0;
 
@@ -519,6 +576,57 @@ static void Check(bool result, string message)
 {
     if (!result)
         throw new InvalidOperationException(message);
+}
+
+/// <summary>Sounds made here, and what the recorder writes of them when they come from a microphone.</summary>
+internal static class Sound
+{
+    private const int Rate = 48_000;
+
+    /// <summary>Vowels of a low voice, with a pause after each.</summary>
+    internal static float[] Voice(int seconds, double pitch = 120) => Enumerable.Range(0, seconds * Rate).Select(index =>
+    {
+        var time = index / (double)Rate;
+        var syllable = Math.Max(0, Math.Sin(2 * Math.PI * 2.5 * time));
+        return (float)(0.2 * syllable * Enumerable.Range(1, 12).Sum(harmonic => Math.Sin(2 * Math.PI * pitch * harmonic * time) / harmonic));
+    }).ToArray();
+
+    internal static float[] Hiss(int seconds)
+    {
+        var random = new Random(1);
+        return Enumerable.Range(0, seconds * Rate).Select(_ => (random.NextSingle() - 0.5f) * 0.01f).ToArray();
+    }
+
+    internal static byte[] Bytes(WaveFormat format, params float[][] channels)
+    {
+        var isFloat = format.Encoding == WaveFormatEncoding.IeeeFloat || format is WaveFormatExtensible && format.BitsPerSample == 32;
+        return Enumerable.Range(0, channels[0].Length).SelectMany(frame => channels.SelectMany(channel => isFloat
+            ? BitConverter.GetBytes(channel[frame])
+            : BitConverter.GetBytes((int)Math.Clamp(channel[frame] * 2147483648d, int.MinValue, int.MaxValue))[(4 - format.BitsPerSample / 8)..])).ToArray();
+    }
+
+    /// <summary>Given twenty times a second, as Windows does, in parts that are not all alike.</summary>
+    internal static float[] Mix(WaveFormat format, params float[][] channels)
+    {
+        var mono = MonoMixer.For(format)!;
+        var recorded = Bytes(format, channels);
+        var heard = new List<float>();
+        for (int start = 0, turn = 0; start < recorded.Length; turn++)
+        {
+            var length = Math.Min((2_400 + turn % 3 * 480) * format.BlockAlign, recorded.Length - start);
+            foreach (var sample in MemoryMarshal.Cast<byte, short>(mono.Convert(recorded.AsSpan(start, length))))
+                heard.Add(sample / 32768f);
+            start += length;
+        }
+        return heard.ToArray();
+    }
+
+    /// <summary>How loud this voice is in what was heard, in decibels: 0 as it was, less than -100 if it is not there.</summary>
+    internal static double Level(float[] heard, float[] voice)
+    {
+        var there = heard.Zip(voice).Sum(pair => (double)pair.First * pair.Second) / voice.Sum(value => (double)value * value);
+        return 20 * Math.Log10(Math.Abs(there) + 1e-9);
+    }
 }
 
 /// <summary>One scheduled lesson, a clock that only moves when told, and a private folder.</summary>

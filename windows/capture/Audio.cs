@@ -10,6 +10,8 @@ internal sealed class MicrophoneRecording : IDisposable
     private readonly object gate = new();
     private readonly string folder;
     private readonly WasapiCapture capture;
+    private readonly MonoMixer? mono;
+    private readonly WaveFormat format;
     private readonly TaskCompletionSource<Exception?> completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Stopwatch flushed = Stopwatch.StartNew();
     private WaveFileWriter? writer;
@@ -21,6 +23,8 @@ internal sealed class MicrophoneRecording : IDisposable
         this.folder = folder;
         Directory.CreateDirectory(folder);
         capture = new WasapiCapture();
+        mono = MonoMixer.For(capture.WaveFormat);
+        format = mono?.Format ?? capture.WaveFormat;
         capture.DataAvailable += OnDataAvailable;
         capture.RecordingStopped += OnStopped;
     }
@@ -59,15 +63,16 @@ internal sealed class MicrophoneRecording : IDisposable
                     // Stage each attempt in a distinct file. Time and UUID keep
                     // recovery stable without overwriting an earlier segment.
                     var filename = $"{DateTimeOffset.UtcNow.UtcTicks:0000000000000000000}-{Guid.NewGuid():N}.wav";
-                    writer = new WaveFileWriter(Path.Combine(folder, filename), capture.WaveFormat);
+                    writer = new WaveFileWriter(Path.Combine(folder, filename), format);
                 }
-                writer.Write(eventArgs.Buffer, 0, eventArgs.BytesRecorded);
+                var recorded = eventArgs.Buffer.AsSpan(0, eventArgs.BytesRecorded);
+                writer.Write(mono is null ? recorded : mono.Convert(recorded));
                 if (flushed.Elapsed >= TimeSpan.FromSeconds(1))
                 {
                     writer.Flush();
                     flushed.Restart();
                 }
-                if (writer.Length >= capture.WaveFormat.AverageBytesPerSecond * 30L)
+                if (writer.Length >= format.AverageBytesPerSecond * 30L)
                     CloseSegment();
             }
         }

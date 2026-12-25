@@ -665,14 +665,15 @@ internal sealed class Worker : IDisposable
         && !HasOutput(session.Event, session.DestinationDirectory, session) && StageSegments(session).Length != 0);
 
     /// <summary>
-    /// Whether the file of this attempt fits on its disk. Windows stages 32-bit stereo, 32 times the size of the file; the rest is margin.
+    /// Whether the file of this attempt fits on its disk. A piece lasts half a minute at most, 360 KB of the file,
+    /// whatever format this version or an earlier one staged it in; the rest is margin.
     /// </summary>
     private static bool Room(CaptureSession session)
     {
         try
         {
             return new DriveInfo(Path.GetFullPath(session.DestinationDirectory)).AvailableFreeSpace
-                > StageSegments(session).Sum(path => new FileInfo(path).Length) / 24 + (1 << 20);
+                > StageSegments(session).Length * 480_000L + (1 << 20);
         }
         catch (Exception error) when (ResourceError(error))
         {

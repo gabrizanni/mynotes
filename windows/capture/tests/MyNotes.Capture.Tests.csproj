@@ -11,7 +11,10 @@
     <!-- Everything but Audio.cs and Power.cs: Program.cs supplies a microphone that can be lost on purpose
          and counts the requests to stay awake. -->
     <Compile Include="../Contracts.cs" Link="Contracts.cs" />
+    <Compile Include="../Mono.cs" Link="Mono.cs" />
     <Compile Include="../Worker.cs" Link="Worker.cs" />
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.0" />
+    <!-- The part of NAudio.Wasapi that is not only for Windows: formats and WAV files. -->
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
   </ItemGroup>
 </Project>
