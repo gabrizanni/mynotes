@@ -354,7 +354,8 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
         if used == given and spoken is False:
             files.insert(0, _change(used, 'changed', role='transcript'))
         # The text went to another lesson, or was deleted: found now, not after paying for the notes.
-        relinked = replaced or bool(prior and not matches and not resumed) and prior.get('lesson_sources_revision') != source_revision(workspace, lecture)
+        relinked = replaced or bool(prior and not matches and not resumed) and (
+            prior.get('lesson_sources_revision') != source_revision(workspace, lecture) or now_of(workspace, lecture, prior, transcripts) is not None)
         if files:
             changed[lecture] = files + lost
         elif doubts and unsure is not None:
@@ -377,8 +378,12 @@ def prepare(workspace, lectures, *, contiguous=False, inspect=False, resuming=Fa
             if cached.is_file():
                 payload = json.loads(cached.read_text(encoding='utf-8'))
                 candidate = heard_here[0] if len(heard_here) == 1 else Path(payload.get('audio_path') or '')
+                heard = next((key for key, item in recordings.items() if item.get('path') == str(candidate)), None)
+                elsewhere = any(heard in row['recording_ids'] for row in rows.values()) and heard not in rows.get(lecture, {}).get('recording_ids', [])
                 known = {s['sha256'] for s in sources if s.get('role') == 'recording'} or {payload.get('audio_sha256')}
-                if (len(heard_here) <= 1 and payload.get('status') == 'COMPLETED' and payload.get('lecture_id') == lecture
+                if elsewhere:  # Heard under this number, but the recording is of another lesson now.
+                    pass
+                elif (len(heard_here) <= 1 and payload.get('status') == 'COMPLETED' and payload.get('lecture_id') == lecture
                         and payload.get('audio_sha256') in ({file_sha256(candidate)} if candidate.is_file() else known)):
                     transcript, bound_audio = cached, candidate if candidate.is_file() else None
                 else:

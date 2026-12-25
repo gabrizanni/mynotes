@@ -151,6 +151,18 @@ def confirm(semester, number):
     assert semester.student.call('library.editLesson', edit={'action': 'review-sources', 'id': row['id'], 'recording': row['recording_ids'][0]}).status == 'OK'
 
 
+def test_a_new_lesson_under_an_old_number_is_written_from_its_own_audio(tmp_path, monkeypatch):
+    """The audio of the lesson that had this number carries it in its name, and was heard under it."""
+    semester = Semester(tmp_path, monkeypatch)
+    semester.add(1); semester.add(2, name=f'{semester.code}-2')
+    renumber(semester, 2, 3)
+    asked = len(semester.writer.requests)
+    done = semester.add(2, name='nuova')
+    assert done.code == 0 and len(semester.writer.requests) == asked + 1
+    pack = json.loads((semester.workspace.runs_dir / semester.id(2) / 'source_pack.json').read_text())
+    assert [Path(source['path']).name.split('--')[0] for source in pack['sources']] == ['nuova']
+
+
 def as_written_by_050(semester):
     """The baselines and the journals did not say whose notes they were."""
     index = semester.workspace.state_dir / 'published-baselines' / f'{semester.code}.json'
