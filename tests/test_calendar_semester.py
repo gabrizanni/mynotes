@@ -271,3 +271,13 @@ def test_new_uids_at_every_download_do_not_make_new_lessons(connected):
         connected(download(n))
         assert [(e['id'], e['recordingID'], e['eligibility']) for e in connected.events()] == [(e['id'], e['recordingID'], e['eligibility']) for e in first]
     assert [e['eligibility'] for e in first] == ['SCHEDULED', 'CANCELLED']
+
+
+@pytest.mark.parametrize('title, rules, course', [
+    ('Economia aziendale - Lezione 4', [('Economia', 'ECON')], 'AZIE'), ('AZIE Economia', [('Economia', 'ECON')], 'ECON'),
+    ('Economia, turno A', [('Economia', 'ECON')], 'ECON'), ('Economia aziendale', [], 'AZIE'),
+    ('Economia aziendale', [('Economia aziendale', 'ECON')], 'ECON'), ('Economia aziendale', [('aziendale', 'ECON')], 'AZIE')])
+def test_the_whole_name_of_a_course_wins_over_a_rule_on_a_part_of_it(title, rules, course):
+    details = [{'code': 'ECON', 'name': 'Economia', 'aliases': []}, {'code': 'AZIE', 'name': 'Economia aziendale', 'aliases': []}]
+    event, = lessons(feed(component(title=title.replace(',', '\\,'))), details=details, mappings=[{'match': match, 'courseCode': code} for match, code in rules])
+    assert event['courseCode'] == course

@@ -114,9 +114,12 @@ def contains(title, phrase):
 
 
 def classify(title, source, courses, details):
-    explicit = {m["courseCode"] for m in source.get("mappings", []) if m["courseCode"] in courses and contains(title, m["match"])}
-    candidates = explicit or {c["code"] for c in (details or [{"code": c, "name": c} for c in courses])
-                              if any(contains(title, x) for x in [c["code"], c["name"], *c.get("aliases", [])])}
+    rules = [(m["match"], m["courseCode"]) for m in source.get("mappings", []) if m["courseCode"] in courses]
+    names = [(name, c["code"]) for c in (details or [{"code": c, "name": c} for c in courses]) for name in [c["code"], c["name"], *c.get("aliases", [])]]
+    found = [phrase for phrase, _ in rules + names if contains(title, phrase)]
+    # "Economia" says nothing of a title that has the whole "Economia aziendale".
+    whole = {phrase for phrase in found if not any(contains(longer, phrase) and not contains(phrase, longer) for longer in found)}
+    candidates = {code for phrase, code in rules if phrase in whole} or {code for phrase, code in names if phrase in whole}
     ordered = sorted(candidates & courses)
     return (ordered[0] if len(ordered) == 1 else None), ordered
 
