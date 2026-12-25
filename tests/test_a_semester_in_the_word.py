@@ -13,6 +13,7 @@ from pathlib import Path
 from docx import Document
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
+from docx.shared import Cm, Pt, RGBColor
 import pytest
 
 from mynotes import course_update, providers, publication, workflow
@@ -387,3 +388,59 @@ def test_a_deleted_word_does_not_come_back_with_what_was_taken_back(semester, ba
         semester.edit(remark('NON QUESTA'))
         assert semester.student.call('notes.restore', backupId=copy['backup_id']).status == 'RESTORED'
     assert semester.lines() == before == restored(semester)
+
+
+def green_titles(document): document.styles['Heading 1'].font.color.rgb = RGBColor(0, 128, 0); document.styles['Heading 1'].font.size = Pt(24)
+def wide_lines(document): document.styles['MyNotes Body'].font.size = Pt(14); document.styles['MyNotes Body'].paragraph_format.line_spacing = 2.0
+def wide_margins(document): document.sections[0].left_margin, document.sections[0].right_margin = Cm(5), Cm(4)
+def arrow_bullets(document):
+    for text in document.part.numbering_part.element.iter(qn('w:lvlText')):
+        if text.get(qn('w:val')) == '•': text.set(qn('w:val'), '→')
+def own_footer(document):
+    footer = document.sections[0].footer
+    for item in footer.paragraphs[1:]: item._p.getparent().remove(item._p)
+    for node in list(footer.paragraphs[0]._p): footer.paragraphs[0]._p.remove(node)
+    footer.paragraphs[0].add_run('Mario Rossi, matricola 1234')
+
+
+def the_look(document):
+    title, body, page = document.styles['Heading 1'], document.styles['MyNotes Body'], document.sections[0]
+    return (title.font.color.rgb, title.font.size, body.font.size, body.paragraph_format.line_spacing, page.left_margin, page.right_margin,
+            page.footer._element.xml, sorted(text.get(qn('w:val')) for text in document.part.numbering_part.element.iter(qn('w:lvlText'))))
+
+
+@pytest.mark.parametrize('change', [green_titles, wide_lines, wide_margins, arrow_bullets, own_footer])
+def test_the_look_that_the_student_gave_to_the_word_stays(semester, change):
+    semester.edit(change)
+    before, look = Path(semester.word).read_bytes(), the_look(Document(semester.word))
+    for update in (lambda: semester.add(3), lambda: semester.again(1)):
+        done = update()
+        assert done.status.startswith('COMPLETED') and not {'layout_margin'} & done.points
+        now = the_look(Document(semester.word))
+        assert now[:-1] == look[:-1] and set(now[-1]) == set(look[-1])
+    assert semester.undo().status == semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
+
+
+def test_a_word_of_an_older_version_gets_the_styles_it_lacks(semester):
+    def older(document):
+        for name in ('MyNotes Question', 'MyNotes Caption', 'Termine tecnico'):
+            style = document.styles[name]; style.element.getparent().remove(style.element)
+    semester.edit(older); semester.add(3)
+    styles = Document(semester.word).styles
+    assert styles['MyNotes Question'].font.bold and styles['MyNotes Caption'].font.size == Pt(9) and str(styles['Termine tecnico'].font.color.rgb) == 'ED7D31'
+
+
+def test_a_word_of_the_student_with_a_passage_of_mynotes_stays_theirs(semester, tmp_path):
+    mine = tmp_path / 'Università' / 'Economia.docx'
+    mine.parent.mkdir()
+    document = Document(semester.word)
+    for node in list(document._body._element)[1:-1]:
+        if not 'La scorta' in ''.join(node.itertext()): document._body._element.remove(node)
+    document._body._element.remove(document._body._element[0])
+    green_titles(document); wide_margins(document); own_footer(document); document.save(mine)
+    look = the_look(document)
+    assert publication.is_students(document)
+    linked = semester.student.cli('course', 'link', semester.code, str(mine.parent), '--handout-file', str(mine))
+    assert linked.exit_code == 0, linked.stderr
+    assert semester.add(3).word == mine
+    assert the_look(Document(mine))[:-1] == look[:-1] and any('La scorta' in line for line in semester.lines())

@@ -544,8 +544,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         except (KeyError, ValueError, etree.LxmlError) as error:  # A template, a file with macros, «Strict Open XML»: Word itself may open it.
             raise CourseWordUnreadable(f'Il Word del corso non si apre: «{target.name}»') from error
     current, generated = opened(), opened()
-    # Existing handouts may predate the shared MyNotes style names. Configure
-    # the private generated copy exactly as the ordinary Word builder does.
+    # Existing handouts may predate the shared MyNotes style names.
     pub._configure_document(generated, pub.effective_style(workspace.configuration_store().load(), code))
     sources, conflicts, preserved, applied, points = {}, {}, {}, [], []
     for lecture in lectures:

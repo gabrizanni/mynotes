@@ -93,7 +93,7 @@ index or the journal. Without that proof the text is the student's. An edit is w
 the student edited a lesson, the course Word keeps it and the new version is in the lesson's own
 Word (`PARTIALLY_PUBLISHED`). A course Word that is missing is never replaced by an empty one.
 
-Layout: native tables and equations, 1.5 cm margins, styles from the packaged template. The render
+Layout: native tables and equations; a new Word has 1.5 cm margins and styles from the packaged template, and then keeps the look the student gives it. The render
 finds empty pages and overflow; it is not a review in Microsoft Word.
 
 ## Correcting a saved job by hand
