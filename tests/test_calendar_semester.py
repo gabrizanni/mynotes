@@ -281,3 +281,35 @@ def test_the_whole_name_of_a_course_wins_over_a_rule_on_a_part_of_it(title, rule
     details = [{'code': 'ECON', 'name': 'Economia', 'aliases': []}, {'code': 'AZIE', 'name': 'Economia aziendale', 'aliases': []}]
     event, = lessons(feed(component(title=title.replace(',', '\\,'))), details=details, mappings=[{'match': match, 'courseCode': code} for match, code in rules])
     assert event['courseCode'] == course
+
+
+def test_the_lessons_of_0_5_0_keep_their_identity_and_their_edits(connected):
+    """The files as 0.5.0 left them: lessons in conflict, one of three with the same UID, a lesson left out and one with a course by hand."""
+    day = lambda n, uid, title: component(uid=uid, title=title, start=f'202610{n}T100000Z', end=f'202610{n}T110000Z')  # noqa: E731
+    data = feed(day(12, 'u', 'Math'), day(13, 'u', 'Math'), component(uid='w', title='Math 2', start='20261014T100000Z', end='20261014T110000Z', extra=WEEKLY),
+                day(15, 's', 'Seminar'), day(16, 'x', 'Math Lesson 8'))
+    connected(data)
+
+    def saved(uid, occurrence, moment, title, number=None, **state):
+        event = {'id': f'teaching:{uid}:{occurrence}', 'sourceID': 'teaching', 'courseCode': None if title == 'Seminar' else 'MATH', 'lessonNumber': number, 'title': title,
+                 'startsAt': moment, 'endsAt': moment.replace('T10', 'T11'), 'timezone': 'UTC', 'eligibility': 'SCHEDULED', 'reason': '', 'recordAt': moment,
+                 'stopAt': moment.replace('T10:00', 'T11:02'), 'calendarUID': uid, 'originalOccurrence': moment, 'associationState': 'resolved', 'candidateCourses': []}
+        return {**event, 'recordingID': capture.hashlib.sha256(event['id'].encode()).hexdigest()[:32], **state}
+    clash = {'eligibility': 'CONFLICT', 'reason': 'Overlapping lectures or duplicate course/lesson', 'reasonCode': 'SCHEDULE_CONFLICT'}
+    old = [saved('u', 'single', '2026-10-12T10:00:00Z', 'Math'), saved('s', 'single', '2026-10-15T10:00:00Z', 'Seminar'), saved('x', 'single', '2026-10-16T10:00:00Z', 'Math Lesson 8', 8),
+           *(saved('w', f'2026-10-{n}T10:00:00Z', f'2026-10-{n}T10:00:00Z', 'Math 2', 2, **clash) for n in (14, 21, 28))]
+    state = connected.store.directory
+    for name in ('schedule', 'source-events'):
+        capture.atomic_json_write(state / f'{name}.json', {'schemaVersion': 1, 'revision': 1, 'events': old})
+    capture.atomic_json_write(state / 'overrides.json', {'schemaVersion': 1, 'events': {old[2]['id']: {'recordingEnabled': False}}})
+    capture.atomic_json_write(state / 'associations.json', {'schemaVersion': 1, 'recordings': {
+        old[1]['recordingID']: {'courseCode': 'MATH', 'lessonNumber': 5, 'associationState': 'resolved', 'history': []}}})
+    for _ in range(2):
+        connected(data)
+        shown = {e['id']: e for e in connected.events()}
+        assert {e['id']: e['recordingID'] for e in old}.items() <= {key: e['recordingID'] for key, e in shown.items()}.items()
+        assert set(shown) - {e['id'] for e in old} == {'teaching:u:2026-10-13T10:00:00Z'}
+        assert {key.split(':', 1)[1]: (e['eligibility'], e['courseCode'], e['lessonNumber']) for key, e in shown.items() if ':w:' not in key} == {
+            'u:single': ('SCHEDULED', 'MATH', None), 'u:2026-10-13T10:00:00Z': ('SCHEDULED', 'MATH', None),
+            's:single': ('SCHEDULED', 'MATH', 5), 'x:single': ('CANCELLED', 'MATH', 8)}
+        assert {(e['eligibility'], e['lessonNumber']) for key, e in shown.items() if ':w:' in key} == {('SCHEDULED', None)}
