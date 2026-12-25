@@ -305,6 +305,9 @@ def test_long_english_recaps_are_collected_for_one_bounded_correction():
     maps = {l: {'S001': 'S001'} for l in ['OPS-L01', 'OPS-L02']}
     assert len(recap_language_defects(response, {'style': {'recap_language': 'it'}}, list(maps), maps)) == 2
     assert not recap_language_defects(response, {'style': {'recap_language': 'en'}}, list(maps), maps)
+    same = {'style': {'recap_language': 'same_as_notes'}}
+    assert len(recap_language_defects(response, {**same, 'course': {'languages': {'notes': 'it'}}}, list(maps), maps)) == 2
+    assert not recap_language_defects(response, {**same, 'course': {'languages': {'notes': 'en'}}}, list(maps), maps)
 
 
 def test_visual_can_follow_a_replaced_anchor_without_rewriting_other_blocks():

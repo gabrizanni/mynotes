@@ -263,6 +263,8 @@ def test_a_model_agy_no_longer_offers_costs_nothing_and_says_what_to_do(workspac
 def test_a_short_recap_in_the_wrong_language_is_a_point(workspace, recap, wrong):
     def set_recap(result, request):
         next(block for block in result['lessons'][0]['notes']['blocks'] if block['kind'] == 'recap')['text'] = recap
+    configuration = workspace.configuration_store().load()
+    configuration['style']['profile']['recap_language'] = 'it'; workspace.configuration_store().save(configuration)
     result, _ = write(workspace, set_recap)
     assert any(row['lecture_id'] == 'OPS-L01' and 'riepilogo sembra in inglese' in row['reason'] for row in result['warnings']) is wrong
 

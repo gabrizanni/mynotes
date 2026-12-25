@@ -10,7 +10,10 @@ def recap_language_defects(response, plan, lectures, maps):
     """
     import re
     from .batch import _remap_notes
-    if plan['style'].get('recap_language', 'it') != 'it':
+    wanted = plan['style'].get('recap_language', 'it')
+    if wanted == 'same_as_notes':
+        wanted = (plan.get('course') or {}).get('languages', {}).get('notes', 'en')
+    if wanted != 'it':
         return []
     english = set('the this these those which that within through between without while where whose their them both rather however although therefore'.split())
     italian = set('il lo la gli le dei degli delle nel nella nelle che questo questa questi queste per della sono viene perché quindi tuttavia attraverso'.split())
