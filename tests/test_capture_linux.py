@@ -614,7 +614,7 @@ def test_the_file_of_this_lesson_still_stands_for_it(store):
     worker.shutdown()
 
 
-@pytest.mark.parametrize("found_by", ["the calendar", "the recorder"])
+@pytest.mark.parametrize("found_by", ["the calendar", "the recorder", "nobody"])
 @pytest.mark.parametrize("lost", ["microphone", "sleep", "restart"])
 def test_a_lesson_already_begun_goes_on_when_another_is_put_over_it(store, lost, found_by):
     clock = Clock()
@@ -625,12 +625,13 @@ def test_a_lesson_already_begun_goes_on_when_another_is_put_over_it(store, lost,
         return fake_recorder(*(["200"] if lost == "microphone" and len(launches) == 1 else []))(folder)
 
     two_courses(store)
-    timetable(store, ("a", "Matematica", begun, 60, "MATH"))
+    course = ["MATH"] * (found_by != "nobody")  # Without a course it gives way to the other: no conflict to find.
+    timetable(store, ("a", "Matematica", begun, 60, *course))
     worker = make_worker(store, clock, recorder=recorder, suspend=lambda: offsets[0])
     worker.tick()
-    timetable(store, ("a", "Matematica", begun, 60, "MATH"), ("b", "Fisica", begun + timedelta(minutes=30), 60, "PHYS"))
+    timetable(store, ("a", "Matematica", begun, 60, *course), ("b", "Fisica", begun + timedelta(minutes=30), 60, "PHYS"))
     schedule = store.schedule()
-    assert {event["eligibility"] for event in schedule["events"]} == {"CONFLICT"}
+    assert [event["eligibility"] for event in schedule["events"]] == (["CONFLICT"] * 2 if course else ["CANCELLED", "SCHEDULED"])
     if found_by == "the recorder":
         for event in schedule["events"]:
             event["eligibility"] = "SCHEDULED"
@@ -648,9 +649,12 @@ def test_a_lesson_already_begun_goes_on_when_another_is_put_over_it(store, lost,
     worker.tick()
     assert worker.current is not None and worker.current["event"]["id"] == "calendar:a"
     record(worker, clock, begun + timedelta(minutes=62))
-    [lesson] = attempts(worker)
+    lesson = attempts(worker)[0]
     assert lesson["status"] == "PARTIAL" and len(lesson["segments"]) >= 2 and Path(lesson["outputPath"]).is_file()
-    assert worker.current is None, "of two lessons in conflict, the one not begun still waits for a choice"
+    if course:
+        assert worker.current is None, "of two lessons in conflict, the one not begun still waits for a choice"
+    else:
+        assert worker.current["event"]["id"] == "calendar:b", "the other one starts when this one is over"
     worker.shutdown()
 
 

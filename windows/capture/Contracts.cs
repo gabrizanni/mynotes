@@ -16,7 +16,7 @@ internal sealed record Lesson(
     string Id, string SourceID, string? CourseCode, int? LessonNumber, DateTimeOffset StartsAt,
     DateTimeOffset EndsAt, DateTimeOffset RecordAt, DateTimeOffset StopAt, string Timezone,
     string Title, string Eligibility, string Reason, string? RecordingID = null,
-    string? TranscriptionLanguage = null, bool? UniqueName = null)
+    string? TranscriptionLanguage = null, bool? UniqueName = null, string? ReasonCode = null)
 {
     private static readonly Regex ShortTitle = new(@"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$");
     private static readonly Regex Course = new(@"^[A-Z0-9]+$");
@@ -72,6 +72,9 @@ internal sealed record Lesson(
         return RecordAt <= StartsAt && StartsAt < EndsAt && EndsAt <= StopAt
             && EndsAt - StartsAt <= TimeSpan.FromHours(12) && StopAt - RecordAt <= TimeSpan.FromHours(14);
     }
+
+    /// <summary>The timetable has put another lesson over this one, or records another one in its place.</summary>
+    internal bool GaveWay => Eligibility == "CONFLICT" || ReasonCode is "SAME_LESSON" or "OTHER_LESSON";
 
     internal bool IsCurrent(DateTimeOffset now) => Eligibility == "SCHEDULED" && RecordAt <= now && now < EndsAt;
 }
