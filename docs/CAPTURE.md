@@ -102,8 +102,9 @@ and preserve the last valid schedule. Invalid links, unavailable feeds and other
 errors requiring correction suspend automatic retries for a link that never worked; a link
 that already worked is tried again at the next refresh. Explicit sync always
 allows a manual retry. Explicit cancellations disable the event; unexplained
-disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. The
-teaching period is bounded to 550 days, feeds to ten sources and downloads to ten
+disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. When every
+lesson still to come disappears at once the refresh fails and the schedule stays. The
+teaching period includes the day of a `periodEnd` at midnight. It is bounded to 550 days, feeds to ten sources and downloads to ten
 MB each. Refreshes require no AI runtime.
 
 In complete-calendar mode, malformed events and recurrence groups are isolated
@@ -127,8 +128,15 @@ interpretation, even when HTTP cache validators would otherwise hide them.
 ```
 
 Refresh can range from fifteen minutes to one week; each margin is 0–1800 seconds.
-For consecutive lectures, only margins are shortened; real overlaps and duplicate
-course/lesson targets are marked `CONFLICT`. Other lectures continue normally.
+For consecutive lectures, only margins are shortened. Of events that overlap one is
+recorded and the others become `CANCELLED`, with `reasonCode` `SAME_LESSON` (the same
+lesson in two calendars: same times and course, or same title when neither has a course)
+or `OTHER_LESSON` (a lesson with a course wins over an event without one; parts of the
+same course are one recording until the last of them ends). Lessons of two different
+courses at the same time are marked `CONFLICT`, as are two of one course that differ in
+number and have no `recordingID`. Other lectures continue normally. A lesson number that is already taken does
+not stop a recording: the later lesson, or every one when the number returns each week,
+is recorded without it. Only two imported events without a `recordingID` stay in conflict.
 Reloads retain the active recording's event and destination snapshots, with one exception:
 when the same lesson now ends later in the calendar, it is recorded to its new end. An
 earlier end cuts nothing short, and a later one that would run over another lesson is

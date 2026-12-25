@@ -19,6 +19,7 @@ ERRORS = {
     "TIMEOUT": ("Il calendario non ha risposto in tempo. Riprova tra poco.", True, "retry"),
     "TLS_ERROR": ("Non è stato possibile verificare la connessione sicura al calendario. Controlla rete, data del dispositivo e certificati.", False, "check_connection"),
     "INVALID_CALENDAR": ("La risposta non contiene un calendario iCal valido. Controlla il link di sottoscrizione.", False, "use_ical"),
+    "CALENDAR_EMPTY": ("Il calendario adesso non ha più lezioni in arrivo. Quelle che conteneva restano in programma: se le hai tolte tu, scollegalo.", True, "retry"),
     "FEED_TOO_LARGE": ("Il calendario supera il limite di dieci MB. Usa un feed più piccolo.", False, "correct_link"),
     "INSECURE_REDIRECT": ("Il calendario rimanda a una connessione non HTTPS. Usa un link iCal sicuro.", False, "correct_link"),
     "RECORDER_INCOMPATIBLE": ("Aggiorna il registratore Capture per importare lezioni senza corso o numero.", False, "update_capture"),
@@ -81,10 +82,11 @@ def is_public_google(url: str) -> bool:
 
 def validate_body(data: bytes, url: str) -> None:
     start = data.lstrip(b"\xef\xbb\xbf \r\n\t")[:4096].lower()
-    if start.startswith((b"<!doctype html", b"<html")) or b"<html" in start:
+    if start.startswith(b"begin:vcalendar"):
+        return  # Its events can have descriptions in HTML.
+    if b"<!doctype html" in start or b"<html" in start:
         raise CalendarLinkError("GOOGLE_FEED_UNAVAILABLE" if is_public_google(url) else "WEBPAGE_NOT_CALENDAR")
-    if not start.startswith(b"begin:vcalendar"):
-        raise CalendarLinkError("INVALID_CALENDAR")
+    raise CalendarLinkError("INVALID_CALENDAR")
 
 
 def diagnostic(error: Exception, url: str = "") -> dict:

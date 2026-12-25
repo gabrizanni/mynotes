@@ -6,11 +6,38 @@ import hashlib
 import json
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from .capture import CaptureError, iso, normalize_event, timestamp
+from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
 
+from .capture import CaptureError, iso, lesson_number, normalize_event, teaching_period, timestamp
+
+UNTITLED = "Lezione senza titolo"
+# Why an event was left out: the code for the apps, the sentence for the student.
+LEFT_OUT = {
+    "ALL_DAY_EVENT": "Dura tutto il giorno: non c’è un’ora in cui cominciare a registrare.",
+    "INVALID_START": "Nel calendario manca l’ora di inizio, o non è valida.",
+    "MISSING_END": "Nel calendario manca l’ora di fine.",
+    "INVALID_END": "Nel calendario l’ora di fine non è valida.",
+    "INVALID_TIMEZONE": "Il fuso orario non è riconosciuto, oppure quell’ora non esiste per il cambio dell’ora.",
+    "INVALID_DURATION": "Dura più di dodici ore, il massimo per una registrazione.",
+    "INVALID_RECURRENCE": "Il calendario la ripete in un modo che non si riesce a leggere.",
+    "INVALID_EVENT": "Nel calendario ha dati che non si riescono a leggere.",
+    "UNKNOWN_COURSE": "Il suo corso non c’è più in MyNotes.",
+}
+
+
+def known_zone(name):
+    """The zone a calendar means: by its IANA name, also at the end of a path, or by the name Windows gives it."""
+    parts = name.split("/")
+    for candidate in (name, WINDOWS_TO_OLSON.get(name), "/".join(parts[-3:]), "/".join(parts[-2:])):
+        try:
+            if candidate:
+                return ZoneInfo(candidate)
+        except (KeyError, ValueError, OSError):
+            continue
+    return None
 
 
 def prepare_event_timezones(component, fallback):
@@ -22,26 +49,59 @@ def prepare_event_timezones(component, fallback):
             continue
         for prop in properties if isinstance(properties, list) else [properties]:
             explicit = prop.params.get("TZID")
-            zone_name = str(explicit) if explicit else fallback
-            try:
-                zone = ZoneInfo(zone_name)
-            except (KeyError, ValueError) as error:
-                raise CaptureError("Unknown event timezone: " + zone_name) from error
+            written = str(explicit) if explicit else fallback
+            zone = known_zone(written)
             for item in getattr(prop, "dts", [prop]):
                 value = getattr(item, "dt", None)
                 if not isinstance(value, datetime):
                     continue
+                if zone is None:
+                    if value.tzinfo is None:
+                        raise CaptureError("Unknown event timezone: " + written)
+                    continue  # The calendar describes this zone itself.
                 if value.tzinfo is None or explicit:
                     # An unqualified repeated/skipped local hour is unsafe for
                     # recording. A UTC instant remains an unambiguous input.
-                    timestamp(value.replace(tzinfo=None), zone_name)
-                if value.tzinfo is None:
+                    timestamp(value.replace(tzinfo=None), zone.key)
+                if value.tzinfo is None or explicit and written != zone.key:
                     item.dt = value.replace(tzinfo=zone)
-                    prop.params["TZID"] = zone_name
+                    prop.params["TZID"] = zone.key
     if start is not None and start.params.get("TZID"):
-        return str(start.params["TZID"])
+        zone = known_zone(str(start.params["TZID"]))
+        return zone.key if zone else fallback
     value = component.decoded("DTSTART", None)
     return "UTC" if isinstance(value, datetime) and value.tzinfo is not None else fallback
+
+
+def include_last_day(component, zone):
+    """A series that ends on a day, written without a time, has the lesson of that day too."""
+    rules = component.get("RRULE", [])
+    for rule in rules if isinstance(rules, list) else [rules]:
+        if "UNTIL" in rule:
+            rule["UNTIL"] = [value if isinstance(value, datetime) else timestamp(datetime.combine(value, time(23, 59, 59)), zone) for value in rule["UNTIL"]]
+
+
+def one_line(component):
+    """The title of an event: calendars also write it on several lines."""
+    return re.sub(r"[\x00-\x1f]+", " ", str(component.get("SUMMARY", ""))).strip()
+
+
+def first_moment(component, fallback):
+    """When an event that is left out begins, as far as its calendar says: an instant, a day, or None."""
+    try:
+        start = component.decoded("DTSTART")
+        return iso(timestamp(start, fallback)) if isinstance(start, datetime) else start.isoformat()
+    except (AttributeError, KeyError, ValueError, TypeError):
+        return None
+
+
+def shared_uids(calendar, fallback):
+    """UIDs that a calendar gives to separate lessons, as one for each course. Another SEQUENCE alone is a new version of the same event."""
+    starts = {}
+    for component in calendar.walk("VEVENT"):
+        if "RECURRENCE-ID" not in component and "DTSTART" in component:
+            starts.setdefault((str(component.get("UID", "")), str(component.get("SEQUENCE", 0))), set()).add(first_moment(component, fallback))
+    return {uid for (uid, _), moments in starts.items() if len(moments) > 1}
 
 
 def title_key(value):
@@ -54,14 +114,17 @@ def contains(title, phrase):
 
 
 def classify(title, source, courses, details):
-    explicit = {m["courseCode"] for m in source.get("mappings", []) if m["courseCode"] in courses and contains(title, m["match"])}
-    candidates = explicit or {c["code"] for c in (details or [{"code": c, "name": c} for c in courses])
-                              if any(contains(title, x) for x in [c["code"], c["name"], *c.get("aliases", [])])}
+    rules = [(m["match"], m["courseCode"]) for m in source.get("mappings", []) if m["courseCode"] in courses]
+    names = [(name, c["code"]) for c in (details or [{"code": c, "name": c} for c in courses]) for name in [c["code"], c["name"], *c.get("aliases", [])]]
+    found = [phrase for phrase, _ in rules + names if contains(title, phrase)]
+    # "Economia" says nothing of a title that has the whole "Economia aziendale".
+    whole = {phrase for phrase in found if not any(contains(longer, phrase) and not contains(phrase, longer) for longer in found)}
+    candidates = {code for phrase, code in rules if phrase in whole} or {code for phrase, code in names if phrase in whole}
     ordered = sorted(candidates & courses)
     return (ordered[0] if len(ordered) == 1 else None), ordered
 
 
-def all_timed_events(data, source, old, courses, *, course_details=None, report=None):
+def all_timed_events(data, source, old, courses, *, course_details=None, report=None, now=None):
     import icalendar
     import recurring_ical_events
 
@@ -73,9 +136,11 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     cancelled_uids, cancelled_instances = set(), set()
     invalid_uids = {}
     invalid_instances = {}
-    recurring_uids = {str(c.get("UID", "")) for c in calendar.subcomponents if "RRULE" in c or "RDATE" in c or "RECURRENCE-ID" in c}
+    uids = {str(component.get("UID", "")) for component in calendar.walk("VEVENT")}
+    shared = shared_uids(calendar, source["timezone"])
+    recurring_uids = shared | {str(c.get("UID", "")) for c in calendar.subcomponents if "RRULE" in c or "RDATE" in c or "RECURRENCE-ID" in c}
 
-    def issue(uid, title, code, reason, component=None):
+    def issue(uid, title, code, component=None):
         # A cancellation identifies what to stop through UID/RECURRENCE-ID;
         # RFC cancellation tombstones need not repeat start/end properties.
         if uid and component is not None and str(component.get("STATUS", "")).upper() == "CANCELLED":
@@ -88,7 +153,9 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             except (ValueError, TypeError, KeyError):
                 pass
         summary["excluded"] += 1
-        summary["issues"].append({"uid": uid, "title": title, "code": code, "reason": reason})
+        reason = LEFT_OUT[code]
+        summary["issues"].append({"uid": uid, "title": title, "code": code, "reason": reason, "startsAt": first_moment(component, source["timezone"]),
+                                  "repeats": component is not None and any(key in component for key in ("RRULE", "RDATE"))})
         if uid:
             if component is not None and "RECURRENCE-ID" in component:
                 try:
@@ -97,46 +164,48 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                     return
                 except (ValueError, TypeError, KeyError):
                     pass
-            invalid_uids[uid] = (code, reason)
+            if uid not in shared:
+                invalid_uids[uid] = (code, reason)
 
     for component in calendar.subcomponents:
         if component.name != "VEVENT":
             valid.append(component)
             continue
-        uid, title = str(component.get("UID", "")), str(component.get("SUMMARY", ""))
+        uid, title = str(component.get("UID", "")), one_line(component)
         if str(component.get("STATUS", "")).upper() == "CANCELLED":
-            if "RECURRENCE-ID" in component:
+            occurrence = "RECURRENCE-ID" if "RECURRENCE-ID" in component else "DTSTART"
+            if "RECURRENCE-ID" in component or uid in shared and "DTSTART" in component:
                 try:
-                    cancelled_instances.add((uid, iso(timestamp(component.decoded("RECURRENCE-ID"), source["timezone"]))))
+                    cancelled_instances.add((uid, iso(timestamp(component.decoded(occurrence), source["timezone"]))))
                 except (ValueError, TypeError):
                     pass
             else:
                 cancelled_uids.add(uid)
         dtstart = component.decoded("DTSTART", None)
         if dtstart is not None and not isinstance(dtstart, datetime):
-            issue(uid, title, "ALL_DAY_EVENT", "Evento di giornata intera: nessun orario di registrazione", component)
+            issue(uid, title, "ALL_DAY_EVENT", component)
             continue
         if not uid or dtstart is None:
-            issue(uid, title, "INVALID_START" if uid else "INVALID_EVENT", "UID o inizio non valido", component)
+            issue(uid, title, "INVALID_START" if uid else "INVALID_EVENT", component)
             continue
         try:
-            prepare_event_timezones(component, source["timezone"])
-        except (ValueError, TypeError, KeyError) as error:
-            issue(uid, title, "INVALID_TIMEZONE", str(error), component)
+            include_last_day(component, prepare_event_timezones(component, source["timezone"]))
+        except (ValueError, TypeError, KeyError):
+            issue(uid, title, "INVALID_TIMEZONE", component)
             continue
         if component.errors:
             code = "INVALID_RECURRENCE" if any(key in component for key in ("RRULE", "RDATE", "RECURRENCE-ID")) else "INVALID_EVENT"
-            issue(uid, title, code, "Proprietà dell’evento non valide", component)
+            issue(uid, title, code, component)
             continue
         if "DTEND" not in component and "DURATION" not in component:
-            issue(uid, title, "MISSING_END", "Orario di fine mancante", component)
+            issue(uid, title, "MISSING_END", component)
             continue
         # Validate source values before recurrence expansion. The library may
         # otherwise repair a negative window into an apparently valid event.
         try:
             window_start = timestamp(dtstart, source["timezone"])
         except (ValueError, TypeError, KeyError):
-            issue(uid, title, "INVALID_START", "Orario di inizio non valido", component)
+            issue(uid, title, "INVALID_START", component)
             continue
         try:
             if "DTEND" in component:
@@ -149,14 +218,14 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             if window_end <= window_start:
                 raise CaptureError("Invalid end")
         except (ValueError, TypeError, KeyError):
-            issue(uid, title, "INVALID_END", "Orario di fine non valido", component)
+            issue(uid, title, "INVALID_END", component)
             continue
         if window_end - window_start > timedelta(hours=12):
-            issue(uid, title, "INVALID_DURATION", "La registrazione supera il limite di dodici ore", component)
+            issue(uid, title, "INVALID_DURATION", component)
             continue
         valid.append(component)
     calendar.subcomponents = valid
-    start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
+    start, end = teaching_period(source)
     # Expand a UID (master plus overrides) independently: one broken recurrence
     # must not prevent unrelated valid lectures from reaching the recorder.
     expanded = []
@@ -165,24 +234,41 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
         if component.name == "VEVENT":
             groups.setdefault(str(component.get("UID", "")), []).append(component)
     for uid, components in groups.items():
-        group = copy.copy(calendar)
-        group.subcomponents = copy.deepcopy([c for c in valid if c.name != "VEVENT"] + components)
-        try:
-            expanded.extend(recurring_ical_events.of(group).between(start, end))
-        except (ValueError, TypeError, KeyError, OverflowError):
-            issue(uid, str(components[0].get("SUMMARY", "")), "INVALID_RECURRENCE", "Ricorrenza del calendario non valida")
+        changes = [c for c in components if "RECURRENCE-ID" in c]
+        for lesson in [[c, *changes] for c in components if "RECURRENCE-ID" not in c] if uid in shared else [components]:
+            group = copy.copy(calendar)
+            group.subcomponents = copy.deepcopy([c for c in valid if c.name != "VEVENT"] + lesson)
+            try:
+                expanded.extend(sorted(recurring_ical_events.of(group).between(start, end), key=lambda c: timestamp(c.decoded("DTSTART"), source["timezone"])))
+            except (ValueError, TypeError, KeyError, OverflowError):
+                issue(uid, one_line(lesson[0]), "INVALID_RECURRENCE", lesson[0])
     previous = {e["id"]: e for e in old if e["sourceID"] == source["sourceID"]}
-    events, recognized = [], set()
+    latest = sorted(previous.values(), key=lambda e: e["eligibility"] in {"SCHEDULED", "CONFLICT"})
+    known = {(e.get("calendarUID"), e.get("originalOccurrence")): e["id"] for e in latest}
+    gone = gone_events(latest, uids)
+    now = iso(now or datetime.now(UTC))
+    events, recognized, seen, used, begun = [], set(), set(), set(), set()
     for component in expanded:
-        uid, title = str(component.get("UID", "")), str(component.get("SUMMARY", "")).strip()
+        uid, title = str(component.get("UID", "")), one_line(component)
         dtstart, dtend = component.decoded("DTSTART", None), component.decoded("DTEND", None)
         original = component.decoded("RECURRENCE-ID", dtstart)
-        identity, code, reason = None, "INVALID_EVENT", "Dati dell’evento non validi"
+        identity, code = None, "INVALID_EVENT"
         try:
-            occurrence = iso(timestamp(original, source["timezone"])) if uid in recurring_uids else "single"
-            identity = source["sourceID"] + ":" + uid + ":" + occurrence
-            is_cancelled = uid in cancelled_uids or (uid, iso(timestamp(original, source["timezone"]))) in cancelled_instances
-            blocked = invalid_instances.get((uid, iso(timestamp(original, source["timezone"])))) or invalid_uids.get(uid)
+            moments = tuple(iso(timestamp(value, source["timezone"])) for value in (original, dtstart))
+            if (uid, moments) in seen:
+                continue
+            seen.add((uid, moments))
+            # After a change of "this and the following" every lesson names the first one: then its own start tells it apart.
+            for moment in moments:
+                occurrence = moment if uid in recurring_uids else "single"
+                identity = known.get((uid, moment), source["sourceID"] + ":" + uid + ":" + occurrence)
+                if identity not in used:
+                    break
+            else:
+                continue
+            used.add(identity)
+            is_cancelled = uid in cancelled_uids or (uid, moment) in cancelled_instances
+            blocked = invalid_instances.get((uid, moment)) or invalid_uids.get(uid)
             if blocked and not is_cancelled:
                 # Removing an invalid override must not restore the master's
                 # old occurrence as a new, apparently usable lecture.
@@ -190,18 +276,21 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                     code, reason = blocked
                     events.append({**previous[identity], "eligibility": "NEEDS_REVIEW", "reason": reason, "reasonCode": code})
                 continue
-            code, reason = "INVALID_END", "Orario di fine non valido"
+            code = "INVALID_END"
             if not isinstance(dtend, datetime):
-                raise CaptureError(reason)
-            code, reason = "INVALID_TIMEZONE", "Fuso o orario locale non valido"
+                raise CaptureError(LEFT_OUT[code])
+            code = "INVALID_TIMEZONE"
             event_zone = prepare_event_timezones(component, source["timezone"])
-            code, reason = "INVALID_END", "Orario di fine non valido"
+            code = "INVALID_END"
             window_start, window_end = timestamp(dtstart, source["timezone"]), timestamp(dtend, source["timezone"])
             if window_end <= window_start:
-                raise CaptureError(reason)
-            code, reason = "INVALID_DURATION", "La registrazione supera il limite di dodici ore"
+                raise CaptureError(LEFT_OUT[code])
+            code = "INVALID_DURATION"
             if window_end - window_start > timedelta(hours=12):
-                raise CaptureError(reason)
+                raise CaptureError(LEFT_OUT[code])
+            same = gone.get((iso(window_start), iso(window_end), title or UNTITLED))
+            if same and identity not in previous:
+                identity = same.pop()
             prior = previous.get(identity)
             course, candidates = classify(title, source, courses, course_details)
             detail = next((c for c in (course_details or []) if c['code'] == course), None)
@@ -212,17 +301,18 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                 # Legacy course/lesson identities are recording destinations.
                 if not prior.get("recordingID"):
                     course, number = prior["courseCode"], prior["lessonNumber"]
-                elif prior["courseCode"] == course and prior.get("lessonNumber") is not None:
-                    number = prior["lessonNumber"]
+                elif prior["courseCode"] == course and prior.get("lessonNumber") is not None and prior["startsAt"] <= now and prior["eligibility"] != "CONFLICT":
+                    number = prior["lessonNumber"]  # Its recording already has this number.
+                    begun.add(identity)
             raw = {"id": identity, "sourceID": source["sourceID"], "courseCode": course, "lessonNumber": number,
-                   "title": title or "Lezione senza titolo", "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
+                   "title": title or UNTITLED, "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
                    "associationState": "resolved" if course else "ambiguous" if candidates else "pending", "candidateCourses": candidates,
-                   "calendarUID": uid, "originalOccurrence": iso(timestamp(original, source["timezone"]))}
+                   "calendarUID": uid, "originalOccurrence": moment}
             if not prior or prior.get("recordingID"):
                 raw["recordingID"] = (prior or {}).get("recordingID") or hashlib.sha256(json.dumps([source["sourceID"], uid, occurrence], ensure_ascii=False).encode()).hexdigest()[:32]
-            if str(component.get("STATUS", "")).upper() == "CANCELLED" or uid in cancelled_uids or (uid, raw["originalOccurrence"]) in cancelled_instances:
+            if str(component.get("STATUS", "")).upper() == "CANCELLED" or is_cancelled:
                 raw.update(eligibility="CANCELLED", reason="Calendar cancellation", reasonCode="CALENDAR_CANCELLED")
-            code, reason = ("UNKNOWN_COURSE", "Il corso associato non è più disponibile") if course is not None and course not in courses else ("INVALID_EVENT", "Dati dell’evento non validi")
+            code = "UNKNOWN_COURSE" if course is not None and course not in courses else "INVALID_EVENT"
             event = normalize_event(raw, courses, source["sourceID"])
             events.append(event)
             summary["imported"] += 1
@@ -231,9 +321,10 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             else:
                 summary["pending"] += 1
         except (ValueError, TypeError, KeyError):
-            issue(uid, title, code, reason, component)
+            issue(uid, title, code, component)
             if identity in previous:
-                events.append({**previous[identity], "eligibility": "NEEDS_REVIEW", "reason": reason, "reasonCode": code})
+                events.append({**previous[identity], "eligibility": "NEEDS_REVIEW", "reason": LEFT_OUT[code], "reasonCode": code})
+    leave_repeated_numbers(events, begun)
     current = {e["id"] for e in events}
     for identity, event in previous.items():
         if identity in current:
@@ -250,6 +341,26 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     if report is not None:
         report.update(summary)
     return events
+
+
+def gone_events(previous, uids):
+    """The lessons whose UID is no longer in the calendar, by hours and title: some calendars give new UIDs at every download."""
+    gone = {}
+    for event in previous:
+        if event.get("calendarUID") and event["calendarUID"] not in uids:
+            gone.setdefault((event["startsAt"], event["endsAt"], event["title"].strip()), []).append(event["id"])
+    return gone
+
+
+def leave_repeated_numbers(events, begun):
+    """A number that returns at another time, as in a weekly "Fisica 2", is not the number of a lesson."""
+    times = {}
+    for event in events:
+        if event["eligibility"] == "SCHEDULED":
+            times.setdefault(lesson_number(event), set()).add(event["startsAt"])
+    for event in events:
+        if event.get("recordingID") and event["id"] not in begun and len(times.get(lesson_number(event), ())) > 1:
+            event["lessonNumber"] = None
 
 
 def official_number(title, course=None):

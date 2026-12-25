@@ -88,6 +88,14 @@ def answers_for(rows):
     return lambda row: None if row['hidden'] and lecture_key(row) in taken else lecture_key(row)
 
 
+def _follows_calendar(row):
+    """A saved lesson that only repeats its event: nothing was chosen, recorded or written for it."""
+    key = next(iter(row['aliases']), '')
+    alias = [f'lesson:{lecture_key(row)}'] if len(row['aliases']) > 1 else []
+    return key.startswith('event:') and row == {**_new_row(key, row['course'], row['number'], row['title'], row['date']),
+                                                'aliases': [key, *alias], 'event_ids': [key.removeprefix('event:')]}
+
+
 def _event_rows(rows):
     """The lesson of each calendar occurrence; after a merge, the visible one."""
     return {key: row for row in sorted(rows, key=lambda row: not row['hidden']) for key in row['event_ids']}
@@ -149,11 +157,15 @@ def snapshot(ws, audio=None, transcripts=None, published=None):
     store = CaptureStore(ws)
     imports = policy(ws)['imports']
     from .capture_associations import project_events as association_events
-    events = association_events(store, store.source_events())
     # The effective schedule includes local date/title/timezone overrides.
     # Keep source identity and association provenance, but display the same
     # saved occurrence as the editor and native recorder.
     effective = {event['id']: event for event in store.schedule()['events']}
+    events = store.source_events()
+    for event in events:
+        if event['id'] in effective and effective[event['id']]['lessonNumber'] is None:
+            event['lessonNumber'] = None  # Another lesson has its number.
+    events = association_events(store, events)
     for event in events:
         saved = effective.get(event['id'], {})
         event.update({key: saved[key] for key in ('startsAt', 'endsAt', 'timezone', 'title') if key in saved})
@@ -162,9 +174,11 @@ def snapshot(ws, audio=None, transcripts=None, published=None):
     if transcripts is None:
         transcripts = scan(ws)
     value = deepcopy(load(ws))
-    # Worked out again below: a saved copy would hide the calendar's lesson with the same number.
+    # Worked out again below: a saved copy would hide the calendar's lesson with the same number, or its new number.
+    calendar = {event['id'] for event in events}
     value['lessons'] = rows = {key: row for key, row in value['lessons'].items()
-                               if not lecture_key(row) or row != _notes_row(lecture_key(row), row['date'])}
+                               if (not lecture_key(row) or row != _notes_row(lecture_key(row), row['date']))
+                               and not (_follows_calendar(row) and calendar.issuperset(row['event_ids']))}
     by_alias = {alias: row for row in rows.values() for alias in row['aliases']}
     by_alias.update({'event:' + key: row for key, row in _event_rows(rows.values()).items()})
     by_audio = {key: row for row in rows.values() for key in row['recording_ids']}
@@ -269,7 +283,7 @@ def project_events(ws, events):
             event.update(eligibility='CANCELLED', reason='Occorrenza riunita localmente', reasonCode='LOCAL_EXCLUSION')
             continue
         row = bindings.get(event['id'])
-        if not row: continue
+        if not row or _follows_calendar(row): continue
         event.update(courseCode=row['course'], lessonNumber=row['number'])
         if row['hidden'] or row.get('cancelled'):
             event.update(eligibility='CANCELLED', reason='Lezione rimossa localmente', reasonCode='LOCAL_EXCLUSION')

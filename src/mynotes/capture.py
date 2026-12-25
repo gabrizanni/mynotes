@@ -160,7 +160,13 @@ class CaptureStore:
         from .capture_dashboard import apply_local_changes
         from .lesson_registry import project_events as lesson_events
         config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
-        return apply_local_changes(lesson_events(self.workspace, project_events(self, events)), changes, config)
+        projected = lesson_events(self.workspace, project_events(self, events))
+        by_hand = [lesson_number(event) != lesson_number(source) for event, source in zip(projected, events)]
+        taken = {lesson_number(event) for event, chosen in zip(projected, by_hand) if chosen}
+        for event, chosen in zip(projected, by_hand):
+            if not chosen and event.get("recordingID") and lesson_number(event) in taken:
+                event["lessonNumber"] = None
+        return apply_local_changes(projected, changes, config)
 
     def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
         from .capture_dashboard import local_changes
@@ -249,6 +255,54 @@ def mark_repeated_titles(events: list[dict], config: dict) -> list[dict]:
     return events
 
 
+def lesson_number(event: dict) -> tuple[str, int] | None:
+    return (event["courseCode"], event["lessonNumber"]) if event["courseCode"] is not None and event["lessonNumber"] is not None else None
+
+
+# Why an event gives way to another one at the same time. {0} is the title of the one that is recorded.
+GIVES_WAY = {
+    "SAME_LESSON": "È la stessa lezione di «{0}»: si registra una volta sola.",
+    "OTHER_LESSON": "Alla stessa ora si registra «{0}».",
+}
+
+
+def share_time(events: list[dict], config: dict) -> None:
+    """One recording for the events at the same time, unless they are of two known courses: which one to attend is not ours to say."""
+    calendars = [source["sourceID"] for source in config.get("sources", [])]
+
+    def first_choice(event):
+        source = event.get("sourceID")
+        return (event["courseCode"] is None, source != "special", bool(event.get("recordingID")), event["startsAt"],
+                calendars.index(source) if source in calendars else -1, event["id"])
+
+    recorded = []
+    for event in sorted(events, key=first_choice):
+        hours = event["startsAt"], event["endsAt"]
+        for other in recorded:
+            if other["startsAt"] >= event["endsAt"] or event["startsAt"] >= other["endsAt"]:
+                continue
+            same_hours, same_course = (other["startsAt"], other["endsAt"]) == hours, other["courseCode"] == event["courseCode"]
+            # Two lessons that have only their number to tell them apart are two lessons.
+            if event["courseCode"] is None or same_course and (same_hours or event.get("recordingID")):
+                give_way(event, other, same_hours, same_course)
+                break
+        else:
+            recorded.append(event)
+
+
+def give_way(event: dict, other: dict, same_hours: bool, same_course: bool) -> None:
+    from .capture_calendar import title_key
+    same = same_hours and same_course and (event["courseCode"] is not None or title_key(event["title"]) == title_key(other["title"]))
+    code = "SAME_LESSON" if same else "OTHER_LESSON"
+    event.update(eligibility="CANCELLED", reasonCode=code, reason=GIVES_WAY[code].format(other["title"]))
+    if same and other["lessonNumber"] is None:
+        other["lessonNumber"] = event["lessonNumber"]
+    if event.get("recordingID"):
+        event["lessonNumber"] = None
+    if same_course and timestamp(max(other["stopAt"], event["stopAt"])) - timestamp(min(other["recordAt"], event["recordAt"])) <= timedelta(hours=14):
+        other["recordAt"], other["stopAt"] = min(other["recordAt"], event["recordAt"]), max(other["stopAt"], event["stopAt"])
+
+
 def validate_windows(events: list[dict], config: dict) -> list[dict]:
     result = copy.deepcopy(events)
     seen = set()
@@ -256,18 +310,31 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
         if event["id"] in seen:
             raise CaptureError("Duplicate event identity")
         seen.add(event["id"])
-        if event["eligibility"] == "CONFLICT":
+        if event["eligibility"] == "CONFLICT" or event.get("reasonCode") in GIVES_WAY:
             event["eligibility"], event["reason"] = "SCHEDULED", ""
             event.pop("reasonCode", None)
         event["recordAt"] = iso(timestamp(event["startsAt"]) - timedelta(seconds=config["recordBeforeSeconds"]))
         event["stopAt"] = iso(timestamp(event["endsAt"]) + timedelta(seconds=config["recordAfterSeconds"]))
     ordered = sorted(result, key=lambda e: (e["startsAt"], e["id"]))
+    share_time([e for e in ordered if e["eligibility"] == "SCHEDULED"], config)
     eligible = [e for e in ordered if e["eligibility"] == "SCHEDULED"]
-    conflicts = set()
+    conflicts, numbered = set(), {}
     for i, first in enumerate(eligible):
         for second in eligible[i + 1:]:
-            if second["startsAt"] < first["endsAt"] or (first["courseCode"] is not None and first["lessonNumber"] is not None and (first["courseCode"], first["lessonNumber"]) == (second["courseCode"], second["lessonNumber"])):
-                conflicts.update((first["id"], second["id"]))
+            if second["startsAt"] >= first["endsAt"]:
+                break
+            conflicts.update((first["id"], second["id"]))
+    for event in eligible:
+        number = lesson_number(event)
+        first = numbered.setdefault(number, event)
+        if number is None or first is event:
+            continue
+        if event.get("recordingID"):
+            event["lessonNumber"] = None
+        elif first.get("recordingID"):  # A recorder needs the number of an event that has none.
+            first["lessonNumber"], numbered[number] = None, event
+        else:
+            conflicts.update((first["id"], event["id"]))
     for event in eligible:
         if event["id"] in conflicts:
             event["eligibility"], event["reason"] = "CONFLICT", "Overlapping lectures or duplicate course/lesson"
@@ -410,6 +477,13 @@ def check_source_replacement(store: CaptureStore, current: dict | None, source: 
     raise capture_links.CalendarLinkError("SOURCE_CHANGED")
 
 
+def with_source(sources: list[dict], source: dict) -> list[dict]:
+    """A calendar that is connected again keeps its place: of a lesson that two have, the first one's is recorded."""
+    if source["sourceID"] not in {item["sourceID"] for item in sources}:
+        return [*sources, source]
+    return [source if item["sourceID"] == source["sourceID"] else item for item in sources]
+
+
 def subscribe(store: CaptureStore, source: dict) -> dict:
     try:
         source = prepare_source(store, source)
@@ -422,7 +496,7 @@ def subscribe(store: CaptureStore, source: dict) -> dict:
         path = store.directory / "sync.json"
         metadata = read_json(path, {"sources": {}})
         check_source_replacement(store, current, source, metadata["sources"].get(source_id, {}))
-        sources = [s for s in config["sources"] if s["sourceID"] != source_id] + [source]
+        sources = with_source(config["sources"], source)
         if len(sources) > 10:
             raise CaptureError("Puoi collegare dieci calendari al massimo: scollegane uno, poi riprova.")
         if current and current != source:
@@ -440,16 +514,16 @@ def recognition_key(details: list[dict]) -> str:
 
 
 def projection_key(source: dict, details: list[dict]) -> str:
-    """HTTP freshness does not imply that local interpretation is unchanged."""
+    """HTTP freshness does not imply that local interpretation is unchanged: a new version reads every calendar again."""
     policy = {key: source.get(key) for key in ("mappings", "importMode", "timezone", "periodStart", "periodEnd")}
-    return hashlib.sha256(json.dumps({"version": 2, "recognition": recognition_key(details), "policy": policy}, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps({"version": 3, "recognition": recognition_key(details), "policy": policy}, sort_keys=True).encode()).hexdigest()
 
 
-def project_calendar(data: bytes, source: dict, old: list[dict], details: list[dict]) -> tuple[list[dict], dict]:
+def project_calendar(data: bytes, source: dict, old: list[dict], details: list[dict], now: datetime | None = None) -> tuple[list[dict], dict]:
     capture_links.validate_body(data, source["url"])
     summary = {}
     try:
-        events = calendar_events(data, source, old, {c["code"] for c in details}, course_details=details, report=summary)
+        events = calendar_events(data, source, old, {c["code"] for c in details}, course_details=details, report=summary, now=now)
     except (ValueError, KeyError, TypeError) as error:
         raise capture_links.CalendarLinkError("INVALID_CALENDAR") from error
     if not summary:
@@ -478,7 +552,7 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             current = next((s for s in config["sources"] if s["sourceID"] == source["sourceID"]), None)
             metadata = read_json(store.directory / "sync.json", {"sources": {}})
             check_source_replacement(store, current, source, metadata["sources"].get(source["sourceID"], {}))
-            sources = [s for s in config["sources"] if s["sourceID"] != source["sourceID"]] + [source]
+            sources = with_source(config["sources"], source)
             if len(sources) > 10:
                 raise capture_links.CalendarLinkError("INVALID_SOURCE")
             if source["importMode"] == "all_timed":
@@ -490,7 +564,7 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             old = store.source_events()
             from .capture_associations import project_events
             imported, summary = project_calendar(data, source, project_events(store, old), details)
-            events = validate_windows([e for e in old if e["sourceID"] != source["sourceID"]] + imported, config)
+            events = [e for e in old if e["sourceID"] != source["sourceID"]] + imported
             now = datetime.now(UTC)
             metadata["sources"][source["sourceID"]] = success_metadata(source, headers, details, summary, now, config)
             config["sources"] = sources
@@ -500,7 +574,10 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             store.save_config(config)  # Notify only after the effective schedule is ready.
         count = summary.get("imported", len(imported))
         message = f"Calendario collegato: {count} {'evento' if count == 1 else 'eventi'} nel periodo selezionato."
-        if count == 0:
+        left_out = [issue["reason"] for issue in summary.get("issues", []) if issue["code"] != "ALL_DAY_EVENT"]
+        if left_out:
+            message += f" Eventi che non si possono registrare: {len(left_out)}. {Counter(left_out).most_common(1)[0][0]}"
+        elif count == 0:
             message += " Il calendario è valido, ma non contiene lezioni nel periodo scelto."
         return {"status": "CONNECTED", "sourceID": source["sourceID"], "summary": summary, "message": message}
     except Exception as error:
@@ -539,10 +616,19 @@ def download(source: dict, metadata: dict) -> tuple[bytes | None, dict]:
         raise
 
 
-def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str], *, course_details=None, report=None) -> list[dict]:
+def teaching_period(source: dict) -> tuple[datetime, datetime]:
+    """The instants between which a calendar is read. An end at midnight is a day that the student chose, and counts whole."""
+    start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
+    last = end.astimezone(ZoneInfo(source["timezone"]))
+    if (last.hour, last.minute, last.second) == (0, 0, 0):
+        end = (last + timedelta(days=1)).astimezone(UTC)
+    return start, end
+
+
+def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str], *, course_details=None, report=None, now=None) -> list[dict]:
     if source.get("importMode", "mapped") == "all_timed":
         from .capture_calendar import all_timed_events
-        return all_timed_events(data, source, old, courses, course_details=course_details, report=report)
+        return all_timed_events(data, source, old, courses, course_details=course_details, report=report, now=now)
     import icalendar
     import recurring_ical_events
 
@@ -552,11 +638,11 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
     # Reject malformed components instead of silently removing scheduled lectures.
     if any(component.errors for component in calendar.walk()):
         raise CaptureError("Questo calendario ha dati che non si leggono: scaricalo di nuovo, oppure copia il link di sottoscrizione iCal.")
-    start, end = timestamp(source["periodStart"]), timestamp(source["periodEnd"])
-    from .capture_calendar import prepare_event_timezones
+    start, end = teaching_period(source)
+    from .capture_calendar import include_last_day, prepare_event_timezones
     for component in calendar.walk("VEVENT"):
         if any(m["match"].casefold() in str(component.get("SUMMARY", "")).casefold() for m in source["mappings"]):
-            prepare_event_timezones(component, source["timezone"])
+            include_last_day(component, prepare_event_timezones(component, source["timezone"]))
     expanded = recurring_ical_events.of(calendar).between(start, end)
     recurring_uids = {str(e.get("UID", "")) for e in calendar.walk("VEVENT") if "RRULE" in e or "RDATE" in e}
     previous = {e["id"]: e for e in old}
@@ -603,7 +689,8 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
         source_uid = event.get("calendarUID")
         is_cancelled = source_uid in cancelled_uids or (source_uid, event.get("originalOccurrence")) in cancelled_instances
         retained = {**event, "eligibility": "CANCELLED" if is_cancelled else "NEEDS_REVIEW",
-                    "reason": "Calendar cancellation" if is_cancelled else "Event disappeared from calendar; verify before recording"}
+                    "reason": "Calendar cancellation" if is_cancelled else "Event disappeared from calendar; verify before recording",
+                    "reasonCode": "CALENDAR_CANCELLED" if is_cancelled else "EVENT_DISAPPEARED"}
         events.append(retained)
     # Store source identity separately, so UID values containing colons stay valid.
     components_by_id = {}
@@ -619,6 +706,14 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
         if event["id"] in components_by_id:
             event["calendarUID"], event["originalOccurrence"] = components_by_id[event["id"]]
     return events
+
+
+def emptied(before: list[dict], after: list[dict], now: datetime) -> bool:
+    """Every lesson still to come disappeared at once: a fault of the calendar rather than a change of the timetable."""
+    def ahead(events):
+        return [event for event in events if timestamp(event["endsAt"]) > now]
+    return (any(event["eligibility"] in {"SCHEDULED", "CONFLICT"} for event in ahead(before))
+            and all(event.get("reasonCode") == "EVENT_DISAPPEARED" for event in ahead(after)))
 
 
 def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = None, source_id: str | None = None) -> dict:
@@ -667,9 +762,12 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                     # destinations too. Validate their effective course, not an
                     # obsolete source snapshot which is projected only later.
                     from .capture_associations import project_events
-                    imported, summary = project_calendar(data, resolved, project_events(store, events), course_details)
+                    imported, summary = project_calendar(data, resolved, project_events(store, events), course_details, now)
+                    if meta.get("lastSuccess") and emptied([e for e in events if e["sourceID"] == calendar_id], imported, now):
+                        raise capture_links.CalendarLinkError("CALENDAR_EMPTY")
                     candidate = [e for e in events if e["sourceID"] != calendar_id] + imported
-                    events = validate_windows(candidate, config)
+                    validate_windows(candidate, config)
+                    events = candidate
                 meta = success_metadata(resolved, headers, course_details, summary, now, config)
                 source["url"] = resolved["url"]
                 reports.append({"sourceID": calendar_id, "status": "UNCHANGED" if data is None else "UPDATED", "summary": summary})
