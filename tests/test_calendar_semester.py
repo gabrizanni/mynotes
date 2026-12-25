@@ -201,3 +201,37 @@ def test_the_last_day_of_the_period_and_of_a_series_counts(store, mode):  # noqa
         capture.prepare_source(store, subscription(periodStart='2026-10-12', periodEnd=day, mappings=mappings)) | {'importMode': mode}, [], {'MATH'})
     assert [e['startsAt'][5:10] for e in until('2026-10-26', '20261130T235959Z')] == ['10-12', '10-19', '10-26']
     assert [e['startsAt'][5:10] for e in until('2026-12-01', '20261026')] == ['10-12', '10-19', '10-26']
+
+
+def chosen(events):
+    return {e['id'].split(':')[1]: e.get('reasonCode') or e['eligibility'] for e in events}
+
+
+def test_the_same_lesson_in_two_calendars_is_recorded_once(connected):
+    connected(feed(component(uid='a', title='Math'), component(uid='c', title='Seminar', start='20261013T100000Z', end='20261013T110000Z')))
+    connected(feed(component(uid='b', title='Math Lesson 3'), component(uid='d', title='seminar', start='20261013T100000Z', end='20261013T110000Z')), name='other')
+    assert chosen(connected.events()) == {'a': 'SCHEDULED', 'b': 'SAME_LESSON', 'c': 'SCHEDULED', 'd': 'SAME_LESSON'}
+    assert [(e['courseCode'], e['lessonNumber']) for e in connected.events() if e['eligibility'] == 'SCHEDULED'] == [('MATH', 3), (None, None)]
+    assert next(e['reason'] for e in connected.events() if e['id'].endswith('b:single')) == 'È la stessa lezione di «Math»: si registra una volta sola.'
+    before = connected.events()
+    capture.configure(connected.store, {'refreshHours': 1})
+    assert connected.events() == before
+
+
+def test_a_lesson_wins_over_office_hours_and_two_courses_stay_in_conflict(connected):
+    settings = connected.store.workspace.configuration_store().load()
+    settings['courses'].append({**settings['courses'][0], 'code': 'PHYS', 'name': 'Physics', 'aliases': []})
+    connected.store.workspace.configuration_store().save(settings)
+    office = component(uid='office', title='Office hours', end='20261012T130000Z')
+    connected(feed(office, component(uid='math', title='Math', start='20261012T103000Z', end='20261012T113000Z')))
+    assert chosen(connected.events()) == {'office': 'OTHER_LESSON', 'math': 'SCHEDULED'}
+    connected(feed(office, component(uid='math', title='Math'), component(uid='phys', title='Physics')))
+    assert chosen(connected.events()) == {'office': 'OTHER_LESSON', 'math': 'SCHEDULE_CONFLICT', 'phys': 'SCHEDULE_CONFLICT'}
+
+
+def test_two_overlapping_parts_of_one_course_are_one_recording(connected):
+    connected(feed(component(uid='a', title='Math'), component(uid='b', title='Math', start='20261012T103000Z', end='20261012T120000Z'),
+                   component(uid='c', title='Seminar', start='20261012T123000Z', end='20261012T133000Z')))
+    assert chosen(connected.events()) == {'a': 'SCHEDULED', 'b': 'OTHER_LESSON', 'c': 'SCHEDULED'}
+    first = connected.events()[0]
+    assert (first['startsAt'], first['endsAt'], first['stopAt']) == ('2026-10-12T10:00:00Z', '2026-10-12T11:00:00Z', '2026-10-12T12:02:00Z')

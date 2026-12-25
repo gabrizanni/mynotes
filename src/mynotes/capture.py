@@ -258,6 +258,49 @@ def lesson_number(event: dict) -> tuple[str, int] | None:
     return (event["courseCode"], event["lessonNumber"]) if event["courseCode"] is not None and event["lessonNumber"] is not None else None
 
 
+# Why an event gives way to another one at the same time. {0} is the title of the one that is recorded.
+GIVES_WAY = {
+    "SAME_LESSON": "È la stessa lezione di «{0}»: si registra una volta sola.",
+    "OTHER_LESSON": "Alla stessa ora si registra «{0}».",
+}
+
+
+def share_time(events: list[dict], config: dict) -> None:
+    """One recording for the events at the same time, unless they are of two known courses: which one to attend is not ours to say."""
+    calendars = [source["sourceID"] for source in config.get("sources", [])]
+
+    def first_choice(event):
+        return (event["courseCode"] is None, event["sourceID"] != "special", bool(event.get("recordingID")), event["startsAt"],
+                calendars.index(event["sourceID"]) if event["sourceID"] in calendars else -1, event["id"])
+
+    recorded = []
+    for event in sorted(events, key=first_choice):
+        hours = event["startsAt"], event["endsAt"]
+        for other in recorded:
+            if other["startsAt"] >= event["endsAt"] or event["startsAt"] >= other["endsAt"]:
+                continue
+            same_hours, same_course = (other["startsAt"], other["endsAt"]) == hours, other["courseCode"] == event["courseCode"]
+            # Two lessons that have only their number to tell them apart are two lessons.
+            if event["courseCode"] is None or same_course and (same_hours or event.get("recordingID")):
+                give_way(event, other, same_hours, same_course)
+                break
+        else:
+            recorded.append(event)
+
+
+def give_way(event: dict, other: dict, same_hours: bool, same_course: bool) -> None:
+    from .capture_calendar import title_key
+    same = same_hours and same_course and (event["courseCode"] is not None or title_key(event["title"]) == title_key(other["title"]))
+    code = "SAME_LESSON" if same else "OTHER_LESSON"
+    event.update(eligibility="CANCELLED", reasonCode=code, reason=GIVES_WAY[code].format(other["title"]))
+    if same and other["lessonNumber"] is None:
+        other["lessonNumber"] = event["lessonNumber"]
+    if event.get("recordingID"):
+        event["lessonNumber"] = None
+    if same_course and timestamp(max(other["stopAt"], event["stopAt"])) - timestamp(min(other["recordAt"], event["recordAt"])) <= timedelta(hours=14):
+        other["recordAt"], other["stopAt"] = min(other["recordAt"], event["recordAt"]), max(other["stopAt"], event["stopAt"])
+
+
 def validate_windows(events: list[dict], config: dict) -> list[dict]:
     result = copy.deepcopy(events)
     seen = set()
@@ -265,12 +308,13 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
         if event["id"] in seen:
             raise CaptureError("Duplicate event identity")
         seen.add(event["id"])
-        if event["eligibility"] == "CONFLICT":
+        if event["eligibility"] == "CONFLICT" or event.get("reasonCode") in GIVES_WAY:
             event["eligibility"], event["reason"] = "SCHEDULED", ""
             event.pop("reasonCode", None)
         event["recordAt"] = iso(timestamp(event["startsAt"]) - timedelta(seconds=config["recordBeforeSeconds"]))
         event["stopAt"] = iso(timestamp(event["endsAt"]) + timedelta(seconds=config["recordAfterSeconds"]))
     ordered = sorted(result, key=lambda e: (e["startsAt"], e["id"]))
+    share_time([e for e in ordered if e["eligibility"] == "SCHEDULED"], config)
     eligible = [e for e in ordered if e["eligibility"] == "SCHEDULED"]
     conflicts = set()
     for i, first in enumerate(eligible):
