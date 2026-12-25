@@ -397,6 +397,37 @@ def _retire_old_numbers(workspace, lectures, code, current, generated):
     return retired
 
 
+def _older_copy(workspace, code, target, current, digest, lectures):
+    """(the lessons that should be in this Word and are not, the last version of it or None), when a copy from before took its place,
+    through a cloud folder for example. None: nothing says so. Lessons deleted by hand usually leave their hidden marks, and are not here.
+    """
+    from . import publication as pub
+    from .course_restore import _rows
+    rows = [row for row in _rows(workspace, code) if Path(row[1]).resolve() == target.resolve()]
+    if not rows or digest in {None, rows[0][2]}:
+        return None
+    gone = [lecture for lecture, _, _ in rows if lecture not in lectures and _marked(current, lecture) and pub._boundaries(current, lecture) is None]
+    updates = pub._transactions(workspace, target)
+    before = {row.get('sha256') for row in pub.publication_history(workspace, code)} | {row.get('target_hash') for row in updates if row.get('status') == 'COMPLETED'}
+    if not gone and digest not in before - {row.get('target_hash') for row in updates if row.get('status') == 'UNDONE'}:
+        return None
+    saved = (_found(workspace, row.get('candidate'), rows[0][2]) for row in updates if row.get('target_hash') == rows[0][2])
+    return gone, next(filter(None, saved), None)
+
+
+def _say_older(gone, kept):
+    from . import publication as pub
+    numbers = [str(parse_lecture_id(lecture)[1]) for lecture in sorted(gone)]
+    one, named = len(numbers) == 1, ' e '.join(filter(None, (', '.join(numbers[:-1]), *numbers[-1:])))
+    degrade(pub.PublicationError('An older copy of the course Word came back'), 'older_word', ' '.join(filter(None, (
+        f'Nel Word del corso non {"c’è più la lezione" if one else "ci sono più le lezioni"} {named}: forse' if gone else
+        'Il Word del corso non era più quello lasciato da MyNotes, ma una versione di prima: forse',
+        'OneDrive, iCloud o un altro programma ha rimesso una copia vecchia.',
+        kept and 'L’ultima versione scritta da MyNotes è nella Cronologia del corso.',
+        'Se dopo avevi fatto altre modifiche, cercale tra le versioni precedenti del file nel tuo cloud.',
+        gone and f'Se {"l’hai tolta" if one else "le hai tolte"} tu, va bene così.'))))
+
+
 def _found(workspace, path, digest):
     """The saved Word with that content, also when the whole workspace was moved since. None when it is not there."""
     path = Path(path or '.')
@@ -618,6 +649,10 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     for lecture in applied:
         retired += _retire_old_numbers(workspace, [lecture], code, current, generated)
         points += drain(lecture)
+    gone, last = [], None
+    if not rebuild and (older := _older_copy(workspace, code, target, current, baseline_hash, [*lectures, *retired])):
+        gone, last = older
+        _say_older(gone, last)
     output = directory / 'course.candidate.docx'; generated.save(output)
     structure = {}
     for lecture in applied:
@@ -634,7 +669,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     validation = {'lecture_id': lectures[0], 'lecture_ids': applied, 'requested_lectures': lectures, 'mode': 'course_update', 'target': str(target),
         'candidate': str(output), 'candidate_hash': file_sha256(output), 'baseline_hash': baseline_hash,
         'source_candidate_hashes': sources, 'generated_baseline': str(raw), 'generated_baseline_sha256': file_sha256(raw),
-        'retired': retired, 'lessons': identities(workspace, applied), 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
+        'retired': retired, 'gone': gone, 'last_version': str(last or ''), 'lessons': identities(workspace, applied), 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
         'content_hashes': {l: pub._content_fingerprint(payloads[l][0]) for l in applied},
         'renderer_hash': pub.word_renderer_hash(), 'validated_at': now_compact_utc()}
     atomic_json_write(output.with_suffix('.validation.json'), validation)
@@ -660,6 +695,8 @@ def publish_course_revision(workspace, candidate_path):
             if file_sha256(workspace.runs_dir/lecture/'lecture_notes.candidate.json') != digest:
                 raise pub.PublicationError(OUTDATED)
             payloads[lecture] = pub._load_candidate(workspace, lecture)
+        if (last := validation.get('last_version')) and Path(last).is_file():
+            pub._archive(workspace, target, code, reason='last version before an older copy came back', saved=Path(last))
         transaction = {'transaction_id': uuid.uuid4().hex, 'lecture_id': lectures[0], 'lecture_ids': lectures,
             'target': str(target), 'candidate': str(candidate_path), 'candidate_hash': validation['candidate_hash'],
             'baseline_hash': validation['baseline_hash'], 'status': 'PREPARED', 'created_at': now_compact_utc(),
@@ -700,9 +737,10 @@ def publish_course_revision(workspace, candidate_path):
                     connection.execute("UPDATE candidate_runs SET status='PUBLISHED',candidate_hash=?,updated_at=? WHERE lecture_id=?", (file_sha256(path), now_compact_utc(), lecture))
                     index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256'],
                                       'lesson': validation.get('lessons', {}).get(lecture)}
-                for lecture in validation.get('retired', []):
-                    connection.execute("UPDATE lesson_runs SET status='RENUMBERED',updated_at=? WHERE lecture_id=?", (now_compact_utc(), lecture))
-                    index.pop(lecture, None)
+                for status, lost in (('RENUMBERED', validation.get('retired', [])), ('REMOVED', validation.get('gone', []))):
+                    for lecture in lost:
+                        connection.execute('UPDATE lesson_runs SET status=?,updated_at=? WHERE lecture_id=?', (status, now_compact_utc(), lecture))
+                        index.pop(lecture, None)
             atomic_json_write(_index_path(workspace, code), index)
             state = WorkflowState(workspace.database_path)
             try:

@@ -493,3 +493,67 @@ def test_what_another_window_has_just_finished_is_not_settled_again(semester, mo
     monkeypatch.setattr(publication, '_transactions', lambda *_: [late])
     assert [row['status'] for row in course_update.recover_interrupted(semester.workspace, semester.code)] == ['COMPLETED' if what == 'update' else 'UNDONE']
     assert Path(semester.word).read_bytes() == word and semester.student.library()['lessons'] == library
+
+
+def said(done, code='older_word'): return next((row['reason'] for row in (done.data.get('notes') or done.data)['warnings'] if row['code'] == code), None)
+
+
+def in_the_word(semester): return {row['number'] for row in semester.student.library()['lessons'] if row['in_course_word']}
+
+
+def test_an_older_copy_that_the_cloud_brought_back_is_said_once(semester):
+    semester.edit(remark()); older = Path(semester.word).read_bytes()
+    semester.add(3); last = Path(semester.word).read_bytes()
+    semester.edit(remark('NOTA TRE', 'argomento 3.')); Path(semester.word).write_bytes(older)
+    words = said(semester.add(4))
+    assert 'non c’è più la lezione 3:' in words and 'Cronologia' in words
+    assert 'MIA NOTA' in semester.lines(1) and in_the_word(semester) == {1, 2, 4}
+    assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == older
+    semester.student.notes(semester.code, 4)
+    assert said(semester.add(5)) is None
+    # What MyNotes had written is a version like the others.
+    kept = next(row for row in publication.publication_history(semester.workspace, semester.code) if Path(row['path']).read_bytes() == last)
+    assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED'
+    assert Path(semester.word).read_bytes() == last and in_the_word(semester) == {1, 2, 3}
+
+
+def test_an_older_copy_with_the_same_lessons_is_said_too(semester):
+    older = Path(semester.word).read_bytes()
+    semester.again(1); Path(semester.word).write_bytes(older)
+    refused = semester.undo()
+    assert 'più vecchia' in refused.error and Path(semester.word).read_bytes() == older
+    assert 'versione di prima' in said(semester.add(3))
+    assert said(semester.add(4)) is None
+
+
+def test_undo_never_takes_back_an_earlier_update_from_an_older_copy(tmp_path, monkeypatch):
+    semester = Semester(tmp_path, monkeypatch); semester.add(1)
+    older = Path(semester.word).read_bytes()
+    semester.add(2); semester.add(3); Path(semester.word).write_bytes(older)
+    assert 'più vecchia' in semester.undo().error and Path(semester.word).read_bytes() == older
+
+
+@pytest.mark.parametrize('back', ['undone', 'restored'])
+def test_a_version_that_the_student_put_back_is_not_an_older_copy(semester, back):
+    semester.edit(remark()); semester.add(3)
+    if back == 'undone':
+        assert semester.undo().status == 'UNDONE'
+    else:
+        kept = publication.publication_history(semester.workspace, semester.code)[-1]
+        assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED'
+    assert 'MIA NOTA' in semester.lines(1) and in_the_word(semester) == {1, 2}
+    assert said(semester.add(4)) is None
+
+
+@pytest.mark.parametrize('how', ['deleted by hand', 'undone', 'asked again'])
+def test_a_lesson_missing_for_another_reason_is_not_an_older_copy(semester, how):
+    newer = Path(semester.word).read_bytes()
+    if how == 'undone':
+        semester.undo(); Path(semester.word).write_bytes(newer)
+        assert said(semester.add(3)) is None
+        return
+    def without(document, marks):
+        first, last = publication._boundaries(document, semester.id(2)); nodes = list(document._body._element)[first:last + 1]
+        for node in nodes if marks else nodes[1:-1]: node.getparent().remove(node)
+    semester.edit(lambda document: without(document, how == 'asked again'))
+    assert said(semester.add(3) if how == 'deleted by hand' else semester.student.notes(semester.code, 2)) is None

@@ -2002,14 +2002,16 @@ def _restore_publication_state(workspace, target, snapshot):
         state.close()
 
 
-def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: str, updated: Any = ()) -> dict[str, Any] | None:
-    if not target.is_file():
+def _archive(workspace: Workspace, target: Path, course_code: str, *, reason: str, updated: Any = (), saved: Path | None = None) -> dict[str, Any] | None:
+    """Keep a copy of the course Word as it is now, or of `saved`, a version of it that is not there any more."""
+    source = saved or target
+    if not source.is_file():
         return None
     directory = workspace.archives_dir / "word" / course_code; directory.mkdir(parents=True, exist_ok=True)
-    original_hash = file_sha256(target)
+    original_hash = file_sha256(source)
     backup_id = f"{now_compact_utc()}-{original_hash[:12]}-{uuid.uuid4().hex[:8]}"
-    path = directory / f"{backup_id}.docx"; shutil.copy2(target, path)
-    if file_sha256(path) != original_hash or file_sha256(target) != original_hash:
+    path = directory / f"{backup_id}.docx"; shutil.copy2(source, path)
+    if file_sha256(path) != original_hash or file_sha256(source) != original_hash:
         raise PublicationError("Word changed while saving its safety backup; no update was made")
     metadata = {"backup_id": backup_id, "course": course_code, "path": str(path), "sha256": file_sha256(path), "source": str(target), "reason": reason, "created_at": now_compact_utc(), "publication_state": _publication_state(workspace, target, course_code, updated)}
     atomic_json_write(directory / f"{backup_id}.json", metadata); return metadata
@@ -2174,6 +2176,16 @@ def _restore_locks(workspace, target, extra=()):
         yield
 
 
+def _expected(workspace: Workspace, target: Path) -> str | None:
+    """The content of this Word after what MyNotes did last: an update, an undo or a version put back."""
+    from .workflow import WorkflowState
+    state = WorkflowState(workspace.database_path)
+    try:
+        return state.expected_output_hash(target)
+    finally:
+        state.close()
+
+
 def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     """Undo one completed publication, including a document's first creation."""
     course = _course(workspace.configuration_store().load(), course_code.upper())
@@ -2196,6 +2208,9 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
     if record is None and digest is None:
         raise CourseWordMissing('Non trovo più il Word del corso, quindi non posso annullare l’ultimo aggiornamento. '
                                 'Rimettilo dov’era, oppure ripristinalo: non ho cambiato nulla.')
+    if record is not None and record is not records[0] and digest != _expected(workspace, target):
+        raise PublicationError('WORD_CHANGED: Nel Word c’è una copia più vecchia dell’ultimo aggiornamento, forse rimessa da OneDrive o iCloud: '
+                               'annullare toglierebbe un aggiornamento di prima. Non ho cambiato nulla.')
     if record is None:
         raise PublicationError('WORD_CHANGED: Hai modificato il Word dopo l’ultimo aggiornamento: annullarlo toglierebbe anche le tue modifiche. Non ho cambiato nulla.')
     with _restore_locks(workspace, target, record.get('lecture_ids', [record['lecture_id']])):
