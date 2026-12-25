@@ -81,10 +81,11 @@ def is_public_google(url: str) -> bool:
 
 def validate_body(data: bytes, url: str) -> None:
     start = data.lstrip(b"\xef\xbb\xbf \r\n\t")[:4096].lower()
-    if start.startswith((b"<!doctype html", b"<html")) or b"<html" in start:
+    if start.startswith(b"begin:vcalendar"):
+        return  # Its events can have descriptions in HTML.
+    if b"<!doctype html" in start or b"<html" in start:
         raise CalendarLinkError("GOOGLE_FEED_UNAVAILABLE" if is_public_google(url) else "WEBPAGE_NOT_CALENDAR")
-    if not start.startswith(b"begin:vcalendar"):
-        raise CalendarLinkError("INVALID_CALENDAR")
+    raise CalendarLinkError("INVALID_CALENDAR")
 
 
 def diagnostic(error: Exception, url: str = "") -> dict:

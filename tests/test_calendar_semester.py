@@ -164,3 +164,8 @@ def test_this_and_the_following_lessons_moved(connected):
 def test_a_title_on_several_lines_is_recorded(connected):
     connected(feed(component(title='Math\\nRoom 5\tBuilding A')))
     assert [(e['title'], e['courseCode'], e['eligibility']) for e in connected.events()] == [('Math Room 5 Building A', 'MATH', 'SCHEDULED')]
+
+
+def test_a_description_in_html_does_not_make_the_calendar_a_web_page(connected):
+    answer = connected(feed(component(extra='X-ALT-DESC;FMTTYPE=text/html:<!DOCTYPE HTML><html><body>Room 5</body></html>\r\n')))
+    assert answer['status'] == 'CONNECTED' and states(connected.events()) == [('SCHEDULED', None)]
