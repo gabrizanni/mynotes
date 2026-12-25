@@ -395,6 +395,80 @@ def test_a_lecture_that_goes_on_is_recorded_to_its_new_end(store, change, minute
     worker.shutdown()
 
 
+def timetable(store, *lessons):
+    """Each lesson as (identity, title, start, minutes), with the margins the calendar gives."""
+    store.save_schedule([capture.normalize_event({"id": f"calendar:{key}", "recordingID": key * 32, "title": title, "startsAt": start,
+                                                  "endsAt": start + timedelta(minutes=minutes)}, set(), "calendar")
+                         for key, title, start, minutes in lessons], store.config())
+
+
+def record(worker, clock, until, *, seconds=0.3):
+    """The microphone hears something, then the clock reaches this instant and what is over is saved."""
+    worker.tick()
+    assert worker.current is not None
+    time.sleep(seconds)
+    clock.now = until
+    settle(worker)
+
+
+def attempts(worker):
+    return sorted((item for item in worker.sessions.values() if item["segments"]), key=lambda item: item["actualStart"])
+
+
+@pytest.mark.parametrize("title", ["Matematica", "MATH 5"])
+@pytest.mark.parametrize("first", ["stopped", "recorded"])
+def test_a_lesson_moved_to_another_day_is_recorded_there(store, title, first):
+    """The teacher does not come: what was recorded on Monday is not Friday's lesson, also when both have the same number."""
+    clock = Clock()
+    monday, friday = clock.now, clock.now + timedelta(days=4)
+    timetable(store, ("a", title, monday, 60))
+    worker = make_worker(store, clock)
+    if first == "stopped":
+        worker.tick()
+        time.sleep(0.3)
+        capture.request(store, "stop", wait_seconds=0)
+        settle(worker)
+    else:
+        record(worker, clock, monday + timedelta(minutes=62))
+    clock.advance(minutes=5)
+    timetable(store, ("a", title, friday, 60))
+    clock.now = friday
+    record(worker, clock, friday + timedelta(minutes=62))
+    empty, lesson = attempts(worker)
+    assert (empty["status"], lesson["status"]) == ("PARTIAL" if first == "stopped" else "COMPLETED", "COMPLETED")
+    assert empty["outputPath"] != lesson["outputPath"] and all(Path(item["outputPath"]).is_file() for item in (empty, lesson))
+    assert empty["event"]["recordingID"] != lesson["event"]["recordingID"], "the library shows one audio for each identity"
+    assert lesson["event"]["id"] == empty["event"]["id"] == "calendar:a"
+    clock.advance(minutes=-10)
+    worker.tick()
+    assert worker.current is None, "Friday's lesson is not recorded twice"
+    worker.shutdown()
+
+
+@pytest.mark.parametrize("first", ["stopped", "recorded"])
+@pytest.mark.parametrize("moved, minutes", [(10, 60), (-10, 80), (0, 120), (30, 60)])
+def test_a_recorded_lesson_that_moves_by_minutes_is_not_recorded_twice(store, first, moved, minutes):
+    clock = Clock()
+    begun = clock.now
+    timetable(store, ("a", "MATH 5", begun, 60))
+    worker = make_worker(store, clock)
+    if first == "stopped":
+        worker.tick()
+        time.sleep(0.3)
+        clock.advance(minutes=50)
+        worker.stop(clock(), "Stopped manually", request_id=uuid.uuid4().hex)
+        settle(worker)
+    else:
+        record(worker, clock, begun + timedelta(minutes=62))
+    timetable(store, ("a", "MATH 5", begun + timedelta(minutes=moved), minutes))
+    for _ in range(4):
+        clock.advance(minutes=2)
+        worker.tick()
+        assert worker.current is None
+    assert len(attempts(worker)) == 1
+    worker.shutdown()
+
+
 @pytest.mark.parametrize("case", ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"])
 def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
     clock = Clock()

@@ -67,6 +67,8 @@ RETRY_AFTER = timedelta(seconds=30)
 REQUEST_LIFETIME = timedelta(minutes=1)
 REQUEST_CLOCK_SKEW = timedelta(seconds=5)
 LATE_START = timedelta(seconds=5)
+SAME_START = timedelta(minutes=15)  # A lesson that moves by less is the same lesson.
+SAVED = {"COMPLETED", "PARTIAL"}
 DOTNET_EPOCH_TICKS = 621_355_968_000_000_000
 # Lecture audio and its metadata are private: owner-only folders and files.
 PRIVATE_DIRECTORY = 0o700
@@ -471,6 +473,19 @@ def _started(session: CaptureSession) -> datetime:
         return datetime.min.replace(tzinfo=UTC)
 
 
+def is_attempt_of(session: CaptureSession, item: Lesson) -> bool:
+    """An attempt counts for the time it was made for: a lesson moved to another time is still to be recorded.
+    One that moves by a few minutes, or whose new time this recording already overlaps, is the same lesson."""
+    event = session["event"]
+    if event["id"] != item["id"]:
+        return False
+    starts, ends = timestamp(event["startsAt"]), timestamp(event["endsAt"])
+    if abs(starts - timestamp(item["startsAt"])) <= SAME_START:
+        return True
+    recorded_to = min(ends, timestamp(session["actualStop"])) if session.get("actualStop") else ends
+    return max(starts, _started(session)) < timestamp(item["endsAt"]) and timestamp(item["startsAt"]) < recorded_to
+
+
 def notify(summary: str, body: str) -> None:
     if os.environ.get(NOTIFY_ENV) != "1":
         return
@@ -816,11 +831,21 @@ class Worker:
 
     def has_output(self, item: Lesson, folder: str | None = None) -> bool:
         folder = folder or self.config["outputDirectory"]
-        for name in (output_stem(item), legacy_stem(item)):
-            if any((Path(folder) / f"{name}{suffix}").exists() for suffix in (".m4a", ".wav")):
-                return True
-        return any(s["event"]["id"] == item["id"] and s.get("outputPath") and Path(s["outputPath"]).exists()
-                   for s in self.sessions.values())
+        paths = [str(Path(folder) / f"{name}{suffix}") for name in (output_stem(item), legacy_stem(item)) for suffix in (".m4a", ".wav")]
+        paths += [s["outputPath"] for s in self.sessions.values() if is_attempt_of(s, item) and s.get("outputPath")]
+        others = {s.get("outputPath") for s in self.sessions.values() if s["status"] in SAVED and not is_attempt_of(s, item)}
+        return any(path not in others and Path(path).exists() for path in paths)
+
+    def _with_free_name(self, session: CaptureSession) -> CaptureSession:
+        """Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
+        The identity is new if another recording has it, or the library would show only one of the two."""
+        event = session["event"]
+        taken = (Path(session["destinationDirectory"]) / f"{output_stem(event)}.m4a").exists()
+        known = event["recordingID"] is not None and any(
+            s["event"]["recordingID"] == event["recordingID"] and s["status"] in SAVED for s in self.sessions.values() if s["id"] != session["id"])
+        if not taken and not known:
+            return session
+        return {**session, "event": {**event, "recordingID": uuid.uuid4().hex, "uniqueName": taken or event.get("uniqueName")}}
 
     def exporting(self, event_id: str) -> bool:
         return any(session["event"]["id"] == event_id for session, _job, _done in self.exports.values())
@@ -852,7 +877,7 @@ class Worker:
             self.announce(FAILED_TITLE, said(error))
 
     def _stopped(self, item: Lesson) -> bool:
-        attempts = [s for s in self.sessions.values() if s["event"]["id"] == item["id"]]
+        attempts = [s for s in self.sessions.values() if is_attempt_of(s, item)]
         return bool(attempts) and bool(max(attempts, key=_started).get("stopped"))
 
     def _waiting(self, now: datetime) -> CaptureSession | None:
@@ -869,7 +894,7 @@ class Worker:
             raise RuntimeError("Recording is unavailable or existing audio was retained")
         self._ensure_update_lease()
         try:
-            earlier = [] if is_test else [s for s in self.sessions.values() if s["event"]["id"] == item["id"]
+            earlier = [] if is_test else [s for s in self.sessions.values() if is_attempt_of(s, item)
                                           and s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"]]
             resumable = sorted((s for s in earlier if can_resume(s["event"], item)), key=_started)
             with_audio = [s for s in resumable if stage_segments(s)]
@@ -968,9 +993,13 @@ class Worker:
                      done: Callable[[bool], None] | None = None) -> None:
         self._ensure_update_lease()
         try:
+            if not value["isTest"]:
+                if self.has_output(value["event"], value["destinationDirectory"]):
+                    raise FileExistsError("Existing output retained")
+                value = self._with_free_name(value)
             destination = (Path(value["directory"]) / "microphone-test.m4a" if value["isTest"]
                            else Path(value["destinationDirectory"]) / f"{output_stem(value['event'])}.m4a")
-            if destination.exists() or (not value["isTest"] and self.has_output(value["event"], value["destinationDirectory"])):
+            if destination.exists():
                 raise FileExistsError("Existing output retained")
             destination.parent.mkdir(parents=True, exist_ok=True)
             temporary = destination.parent / f".capture-{value['id']}-{uuid.uuid4().hex}.tmp"

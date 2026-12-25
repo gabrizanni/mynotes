@@ -180,6 +180,52 @@ foreach (var (change, minutes) in new[] { ("longer", 92), ("shorter", 62), ("mov
     Check(lab.Audio == "to the end|" && !lab.Session.Partial, "The whole lesson is there: " + change);
 }
 
+// The teacher does not come: what was recorded on Monday is not Friday's lesson, also when both have the same number.
+foreach (var first in new[] { "stopped", "recorded" })
+{
+    using var lab = new Lab();
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("empty room");
+    if (first == "stopped")
+    {
+        lab.Request("stop");
+        await lab.Settle();
+    }
+    else
+        await lab.FinishLesson();
+    var friday = lab.Moved(4 * 24 * 60);
+    lab.Timetable(friday);
+    await lab.Until(friday.StartsAt);
+    Check(MicrophoneRecording.Live is not null, "A lesson moved to another day is recorded there: " + first);
+    MicrophoneRecording.Live!.Write("the lesson");
+    await lab.Until(friday.StopAt);
+    Check(lab.Recorded is [{ Audio: "empty room|" }, { Audio: "the lesson|", Session.Status: "COMPLETED" }], "Both recordings are there: " + first);
+    Check(lab.Recorded.Select(item => item.Session.Event.RecordingID).Distinct().Count() == 2, "The library shows one audio for each identity.");
+    await lab.Until(friday.StopAt.AddMinutes(-10));
+    Check(MicrophoneRecording.Live is null, "Friday's lesson is not recorded twice.");
+}
+
+// Moved by minutes, or longer, after it was recorded: it is the same lesson.
+foreach (var (moved, minutes) in new[] { (10, 60), (-10, 80), (0, 120), (30, 60) })
+    foreach (var first in new[] { "stopped", "recorded" })
+    {
+        using var lab = new Lab();
+        await lab.Tick();
+        MicrophoneRecording.Live!.Write("once");
+        if (first == "stopped")
+        {
+            await lab.Tick(50 * 60);
+            lab.Request("stop");
+            await lab.Settle();
+        }
+        else
+            await lab.FinishLesson();
+        lab.Timetable(lab.Moved(moved, minutes));
+        for (var wait = 0; wait < 4; wait++)
+            await lab.Tick(120);
+        Check(MicrophoneRecording.Attempts == 1 && lab.Audio == "once|", $"The same lesson is not recorded twice: {moved} {minutes} {first}");
+    }
+
 // A repeated weekly title takes the unique file name chosen by the engine.
 using (var lab = new Lab(uniqueName: true))
 {
@@ -318,6 +364,7 @@ internal sealed class Lab : IDisposable
     private readonly string folder = Directory.CreateTempSubdirectory("MyNotes capture à ").FullName;
     private readonly Lesson lesson;
     private DateTimeOffset now = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
+    private int revision = 1;
 
     internal Lab(bool uniqueName = false, bool byHand = false)
     {
@@ -345,6 +392,10 @@ internal sealed class Lab : IDisposable
     internal Runtime Status => CaptureJson.Read<Runtime>(StatusFile);
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
         Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
+    /// <summary>What was saved, in the order it was recorded.</summary>
+    internal Saved[] Recorded => Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json")
+        .Select(path => CaptureJson.Read<CaptureSession>(path)).Where(session => session.IsSaved).OrderBy(session => session.ActualStart)
+        .Select(session => new Saved(session, File.ReadAllText(session.OutputPath!))).ToArray();
     internal string Log => File.ReadAllText(Path.Combine(folder, "home", "logs", "capture.err.log"));
     internal string Audio => File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "output")).Single());
 
@@ -380,6 +431,27 @@ internal sealed class Lab : IDisposable
         now = lesson.StopAt;
         await Settle();
     }
+
+    /// <summary>Moves the clock to this instant and lets what is over be saved.</summary>
+    internal async Task Until(DateTimeOffset instant)
+    {
+        now = instant;
+        await Tick();
+        for (var wait = 0; Status.Exporting && wait < 300; wait++)
+        {
+            await Task.Delay(50);
+            await Tick();
+        }
+    }
+
+    internal Lesson Moved(int byMinutes, int minutes = 60) => lesson with
+    {
+        StartsAt = lesson.StartsAt.AddMinutes(byMinutes), RecordAt = lesson.RecordAt.AddMinutes(byMinutes),
+        EndsAt = lesson.StartsAt.AddMinutes(byMinutes + minutes), StopAt = lesson.StartsAt.AddMinutes(byMinutes + minutes + 2)
+    };
+
+    internal void Timetable(params Lesson[] lessons) => CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"),
+        new Schedule(1, ++revision, lessons));
 
     internal void Reschedule(string change)
     {
@@ -420,7 +492,8 @@ internal sealed class Lab : IDisposable
         Directory.Delete(folder, recursive: true);
     }
 
-    internal sealed record Runtime(string Title, CaptureSession? WaitingSession);
+    internal sealed record Saved(CaptureSession Session, string Audio);
+    internal sealed record Runtime(string Title, bool Exporting, CaptureSession? WaitingSession);
 }
 
 namespace MyNotes.Capture

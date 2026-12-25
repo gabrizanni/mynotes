@@ -296,7 +296,7 @@ internal sealed class Worker : IDisposable
         }
     }
 
-    private bool Stopped(Lesson item) => sessions.Values.Where(s => s.Event.Id == item.Id).MaxBy(s => s.ActualStart)?.Stopped == true;
+    private bool Stopped(Lesson item) => sessions.Values.Where(s => s.IsAttemptOf(item)).MaxBy(s => s.ActualStart)?.Stopped == true;
 
     /// <summary>The attempt that has lost its microphone and would be tried again.</summary>
     private CaptureSession? Waiting(DateTimeOffset now) => sessions.Values.Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest
@@ -313,7 +313,7 @@ internal sealed class Worker : IDisposable
         EnsureUpdateLease();
         try
         {
-            var earlier = isTest ? [] : sessions.Values.Where(s => s.Event.Id == item.Id
+            var earlier = isTest ? [] : sessions.Values.Where(s => s.IsAttemptOf(item)
                 && s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest).ToArray();
             var resumable = earlier.Where(s => s.Event.CanResume(item)).OrderBy(s => s.ActualStart).ToArray();
             if (resumable.LastOrDefault(s => StageSegments(s).Length != 0) is { } previous)
@@ -442,9 +442,15 @@ internal sealed class Worker : IDisposable
         EnsureUpdateLease();
         try
         {
+            if (!value.IsTest)
+            {
+                if (HasOutput(value.Event, value.DestinationDirectory))
+                    throw new IOException("Existing output retained");
+                value = WithFreeName(value);
+            }
             var destination = value.IsTest ? Path.Combine(value.Directory, "microphone-test.m4a")
                 : Path.Combine(value.DestinationDirectory, value.Event.OutputStem + ".m4a");
-            if (File.Exists(destination) || (!value.IsTest && HasOutput(value.Event, value.DestinationDirectory)))
+            if (File.Exists(destination))
                 throw new IOException("Existing output retained");
 
             var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".capture-{value.Id}-{Guid.NewGuid():N}.tmp");
@@ -684,10 +690,27 @@ internal sealed class Worker : IDisposable
     private bool HasOutput(Lesson item, string? folder = null)
     {
         folder ??= config.OutputDirectory;
-        if (new[] { item.OutputStem, item.LegacyStem }.Any(name =>
-                new[] { ".m4a", ".wav" }.Any(extension => File.Exists(Path.Combine(folder, name + extension)))))
-            return true;
-        return sessions.Values.Any(s => s.Event.Id == item.Id && File.Exists(s.OutputPath));
+        var named = new[] { item.OutputStem, item.LegacyStem }.SelectMany(name =>
+            new[] { ".m4a", ".wav" }.Select(extension => Path.Combine(folder, name + extension)));
+        var own = sessions.Values.Where(s => s.IsAttemptOf(item)).Select(s => s.OutputPath).OfType<string>();
+        var others = sessions.Values.Where(s => s.IsSaved && !s.IsAttemptOf(item)).Select(s => s.OutputPath).OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return named.Concat(own).Any(path => !others.Contains(path) && File.Exists(path));
+    }
+
+    /// <summary>
+    /// Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
+    /// The identity is new if another recording has it, or the library would show only one of the two.
+    /// </summary>
+    private CaptureSession WithFreeName(CaptureSession session)
+    {
+        var item = session.Event;
+        var taken = File.Exists(Path.Combine(session.DestinationDirectory, item.OutputStem + ".m4a"));
+        var known = item.RecordingID is not null
+            && sessions.Values.Any(s => s.Id != session.Id && s.IsSaved && s.Event.RecordingID == item.RecordingID);
+        return taken || known
+            ? session with { Event = item with { RecordingID = Guid.NewGuid().ToString("N"), UniqueName = taken ? true : item.UniqueName } }
+            : session;
     }
 
     private bool Exporting(string eventID) => exports.Values.Any(entry => entry.Session.Event.Id == eventID);

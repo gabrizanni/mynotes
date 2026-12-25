@@ -36,6 +36,52 @@ final class ToneRecorder: SegmentedRecorder {
                          to: workspace.appendingPathComponent("state/capture/requests/\(id).json"))
 }
 
+/// A recorder in its own folder, that hears a tone. Each timetable published replaces the one before.
+@MainActor
+final class Lab {
+    let root: URL
+    private(set) var engine: CaptureEngine!
+    private let tone: URL
+    private var revision = 0
+    var recordings: URL { root.appendingPathComponent("recordings") }
+    /// With audio, in the order they were made.
+    var attempts: [Session] { engine.sessions.filter { !$0.segments.isEmpty }.sorted { $0.actualStart < $1.actualStart } }
+
+    init(_ name: String, in folder: URL, tone: URL, _ lectures: Lecture...) throws {
+        root = folder.appendingPathComponent("lab \(name)"); self.tone = tone
+        ToneRecorder.made = []; ToneRecorder.unavailable = false
+        try CaptureJSON.save(CaptureConfiguration(revision: 1, enabled: true, paused: false, refreshHours: 6, recordBeforeSeconds: 0, recordAfterSeconds: 120,
+                                                  outputDirectory: recordings.path, stageDirectory: root.appendingPathComponent("staging").path,
+                                                  pythonExecutable: "/usr/bin/false", courseCodes: ["QNT9"]), to: root.appendingPathComponent("config/capture.json"))
+        try publish(lectures)
+        try open()
+    }
+    func open() throws {
+        let tone = tone
+        engine = try CaptureEngine(workspace: root, authorization: { true }, makeRecorder: { ToneRecorder(directory: $0, segments: $1, tone: tone) })
+    }
+    /// Closed, as at a restart: the lock is free again.
+    func close() { engine.shutdown(); engine = nil }
+    func publish(_ lectures: [Lecture]) throws {
+        revision += 1
+        try CaptureJSON.save(Schedule(schemaVersion: 1, revision: revision, events: lectures), to: root.appendingPathComponent("state/capture/schedule.json"))
+    }
+    func settle() async throws {
+        for _ in 0..<200 where engine.sessions.contains(where: { $0.status == "EXPORTING" }) { try await Task.sleep(nanoseconds: 50_000_000) }
+    }
+    func exists(_ session: Session) -> Bool { session.outputPath.map { FileManager.default.fileExists(atPath: $0) } ?? false }
+}
+
+extension Lecture {
+    /// The same lesson at another time: `start` and `minutes` from the instant given.
+    func at(_ instant: Date, minutes: Double = 60, after: TimeInterval = 120) -> Lecture {
+        var moved = self
+        moved.startsAt = instant; moved.recordAt = instant
+        moved.endsAt = instant.addingTimeInterval(minutes * 60); moved.stopAt = moved.endsAt.addingTimeInterval(after)
+        return moved
+    }
+}
+
 /// Standalone regression checks for machines with Command Line Tools but no XCTest.
 @main
 struct Regression {
@@ -386,6 +432,43 @@ struct Regression {
             precondition(engine!.sessions[0].status == "PARTIAL", "The stopped audio must still be saved: \(scenario)")
         }
         engine!.shutdown()
+        }
+
+        // The teacher does not come: what was recorded on Monday is not Friday's lesson, also when both have the same number.
+        let today = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
+        var numbered = event.at(today.addingTimeInterval(-600)); numbered.id = "calendar:a"; numbered.recordingID = String(repeating: "a", count: 32)
+        var unnumbered = numbered; unnumbered.lessonNumber = nil; unnumbered.title = "Matematica"
+        var withoutIdentity = numbered; withoutIdentity.recordingID = nil
+        for lesson in [numbered, unnumbered, withoutIdentity] {
+            for first in ["stopped", "recorded"] {
+                let lab = try Lab("moved \(lesson.title) \(lesson.recordingID ?? "") \(first)", in: root, tone: tone, lesson)
+                lab.engine.evaluate(now: today)
+                if first == "stopped" { lab.engine.stopByStudent() } else { lab.engine.evaluate(now: lesson.stopAt) }
+                try await lab.settle()
+                let friday = lesson.at(today.addingTimeInterval(4 * 86_400))
+                try lab.publish([friday])
+                lab.engine.evaluate(now: friday.startsAt)
+                precondition(lab.engine.isRecording && lab.engine.sessions.count == 2, "A lesson moved to another day must be recorded there: \(first)")
+                lab.engine.stopByStudent(); try await lab.settle()
+                precondition(lab.attempts.count == 2 && lab.attempts.allSatisfy(lab.exists) && Set(lab.attempts.map(\.outputPath)).count == 2, "Both recordings must be there: \(first)")
+                precondition(Set(lab.attempts.map(\.event.recordingID)).count == 2, "The library shows one audio for each identity")
+                lab.engine.evaluate(now: friday.startsAt.addingTimeInterval(60))
+                precondition(!lab.engine.isRecording, "A stop on Friday is a stop")
+                lab.close()
+            }
+        }
+        // Moved by minutes, or longer, after it was recorded: it is the same lesson.
+        for (moved, minutes) in [(600.0, 60.0), (-600, 80), (0, 120), (1800, 60)] {
+            for first in ["stopped", "recorded"] {
+                let lab = try Lab("minutes \(moved) \(minutes) \(first)", in: root, tone: tone, numbered.at(today.addingTimeInterval(-3000)))
+                lab.engine.evaluate(now: today.addingTimeInterval(-3000))
+                if first == "stopped" { lab.engine.stopByStudent() } else { lab.engine.evaluate(now: today.addingTimeInterval(720)) }
+                try await lab.settle()
+                try lab.publish([numbered.at(today.addingTimeInterval(-3000 + moved), minutes: minutes)])
+                for wait in [0.0, 60, 725] { lab.engine.evaluate(now: today.addingTimeInterval(wait)) }
+                precondition(!lab.engine.isRecording && ToneRecorder.made.count == 1, "The same lesson must not be recorded twice: \(moved) \(minutes) \(first)")
+                lab.close()
+            }
         }
 
         // A segment recorded just before a crash or on a full disk may be missing from the session file.

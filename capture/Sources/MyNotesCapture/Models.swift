@@ -75,6 +75,8 @@ struct Lecture: Codable, Identifiable, Equatable {
         guard let code = courseCode, let number = lessonNumber else { return false }
         return courses.contains(code) && (1...999).contains(number)
     }
+    /// A lesson that moves by less is the same lesson.
+    func sameStart(as start: Date) -> Bool { abs(startsAt.timeIntervalSince(start)) <= 15 * 60 }
     // Post-roll extends an existing recording; it must not start a new one.
     func isCurrent(_ now: Date) -> Bool { recordAt <= now && now < endsAt && eligibility == "SCHEDULED" }
 
@@ -146,6 +148,15 @@ struct Session: Codable {
     var isTest: Bool
     /// By the student: only the student starts it again.
     var stopped: Bool?
+    var isSaved: Bool { ["COMPLETED", "PARTIAL"].contains(status) }
+
+    /// An attempt counts for the time it was made for: a lesson moved to another time is still to be recorded.
+    /// One that moves by a few minutes, or whose new time this recording already overlaps, is the same lesson.
+    func isAttempt(of lecture: Lecture) -> Bool {
+        guard event.id == lecture.id else { return false }
+        if event.sameStart(as: lecture.startsAt) { return true }
+        return max(event.startsAt, actualStart) < lecture.endsAt && lecture.startsAt < min(event.endsAt, actualStop ?? event.endsAt)
+    }
 
     func finalReason(_ stopReason: String) -> String {
         // A scheduled end must not erase the gap/recovery explanation.
