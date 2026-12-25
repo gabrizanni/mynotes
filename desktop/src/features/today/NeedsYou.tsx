@@ -4,7 +4,7 @@ import { useId } from "react";
 import { Card, Icon, List, ListRow, StatusChip } from "../../components";
 import { useI18n, type Lang, type Messages } from "../../i18n";
 import { routeToHash } from "../../state";
-import { outcomeWords } from "../lesson/generate/texts";
+import { noTranscriptWords, outcomeWords } from "../lesson/generate/texts";
 import { recordingWords } from "../useRecoverAudio";
 import type { NeedsItem } from "./model";
 import { lessonLabel } from "./TodayHero";
@@ -29,7 +29,7 @@ export function reasonText(t: Messages, lang: Lang, { reason, outcome, failure, 
     case "notesWarnings":
       return n.notesWarnings;
     case "notesNeedsTranscript":
-      return n.notesNeedsTranscript;
+      return (outcome && noTranscriptWords(lang, outcome)) ?? n.notesNeedsTranscript;
     case "recordingMissed":
       return n.recordingMissed;
     case "recordingFailed":

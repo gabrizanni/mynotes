@@ -129,6 +129,8 @@ pub fn set_recording<R: Runtime>(app: &AppHandle<R>, recording: &Recording) {
         (false, false, _) => words().idle.to_owned(),
     };
     let _ = handles.status.set_text(&line);
+    // Asked while a lesson records, "record" would stop it: that is what the other line is for.
+    let _ = handles.record.set_enabled(!(recording.active || recording.waiting));
     let _ = handles.stop.set_enabled(recording.active || recording.waiting);
     let _ = tray.set_tooltip(Some(if recording.active || recording.waiting {
         format!("MyNotes · {line}")

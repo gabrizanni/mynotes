@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -151,10 +152,14 @@ try {
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     encoded = base64.b64encode(command.encode("utf-16-le")).decode("ascii")
     env = dict(os.environ, MYNOTES_SPEECH_TEST_WAV=str(path))
-    result = run_windows_job([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
-                              "-EncodedCommand", encoded], timeout=30, env=env)
+    refused = "Windows non riesce a creare l’audio di prova: riprova più tardi. Puoi trascrivere lo stesso."
+    try:
+        result = run_windows_job([str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive",
+                                  "-EncodedCommand", encoded], timeout=120, env=env)
+    except subprocess.TimeoutExpired as error:
+        raise ValueError(refused) from error
     if result.returncode or not path.is_file():
-        raise ValueError("Windows non riesce a creare l’audio di prova: riprova più tardi. Puoi trascrivere lo stesso.")
+        raise ValueError(refused) from RuntimeError((result.stderr or "").strip()[-2000:])
 
 
 def verify_transcription(executable: str, model_dir: Path, *, model: str = DEFAULT_MODEL,

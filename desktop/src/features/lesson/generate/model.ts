@@ -422,7 +422,7 @@ export function outcomeOf(job: Job): Outcome | null {
   if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord", ...(halves.every((half) => half.kept) ? [] : (["undo"] as const))], cost: "rewrite", message: null, halves };
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
   if (spec?.kind === "warnings" && blocks.length > 0) return { ...spec, others: ["openLesson", ...(spec.others ?? [])], status, cost: null, message: null };
-  if (spec) return { others: [], ...spec, status, cost: null, message: spec.kind === "needsTranscript" ? (job.refusal?.message ?? null) : null, ...(spec.kind === "conflict" ? { stays: whyItStays(runAnswer(job)) } : {}) };
+  if (spec) return { others: [], ...spec, status, cost: null, message: null, ...(spec.kind === "needsTranscript" && job.refusal ? { message: job.refusal.message, refused: job.refusal.code } : {}), ...(spec.kind === "conflict" ? { stays: whyItStays(runAnswer(job)) } : {}) };
   const earlier = EARLIER[status];
   if (earlier && job.batchId) return { ...stopped({ code: earlier, next: "resume", message: null }), ...cancelled };
   // Stopped while the audio was heard: nothing was asked of the agent, and no saved work is there to go on with.

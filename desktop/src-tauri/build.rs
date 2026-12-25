@@ -15,6 +15,7 @@ fn main() {
         "open_web_link",
         "open_system_settings",
         "ui_language",
+        "record_shortcut",
         "old_apps",
         "reveal_old_apps",
     ]);

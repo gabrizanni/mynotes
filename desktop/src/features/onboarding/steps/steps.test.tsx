@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import config from "../../../../tests/fixtures/rpc/config.get.json";
+import doctorFixture from "../../../../tests/fixtures/rpc/doctor.get.json";
 import setupStatus from "../../../../tests/fixtures/rpc/setup.status.json";
 import { loadAll, mockApp } from "../../../../tests/unit/helpers";
 import { I18nProvider } from "../../../i18n";
@@ -25,24 +26,26 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function open(step: StepId, options: { record?: OnboardingRecord; provider?: string; setup?: string; jobs?: unknown[]; agent?: string }) {
+async function open(step: StepId, options: { record?: OnboardingRecord; provider?: string; setup?: string; jobs?: unknown[]; agent?: string; speech?: string }) {
   if (options.record) saveRecord(browserStorage(), options.record);
   const saved = structuredClone(config) as { data: { providers: Record<string, unknown> } };
   saved.data.providers = { default: options.provider ?? "claude" };
+  const doctor = structuredClone(doctorFixture);
+  doctor.data.checks.transcription.status = options.speech ?? "ready";
   const { app } = mockApp("default", {
     now: NOW,
-    fixtures: { "config.get": saved, "setup.status": { ...setupStatus, state: options.setup ?? "complete" }, "job.list": { jobs: options.jobs ?? [] }, "provider.status": { exitCode: 0, data: { provider: options.provider ?? "claude", status: options.agent ?? "ready", version: "2.3.1" } } },
+    fixtures: { "doctor.get": doctor, "config.get": saved, "setup.status": { ...setupStatus, state: options.setup ?? "complete" }, "job.list": { jobs: options.jobs ?? [] }, "provider.status": { exitCode: 0, data: { provider: options.provider ?? "claude", status: options.agent ?? "ready", version: "2.3.1" } } },
   });
   await loadAll(app);
   const call = vi.spyOn(app.rpc, "call");
-  render(
+  const { unmount } = render(
     <StoreProvider value={app}>
       <I18nProvider lang="en">
         <OnboardingProvider step={step}>{step === "assistant" ? <AssistantStep /> : step === "sign-in" ? <SignInStep /> : <ReadyStep />}</OnboardingProvider>
       </I18nProvider>
     </StoreProvider>,
   );
-  return { route: () => app.store.getState().ui.route, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }), methods: () => call.mock.calls.map(([method]) => method as string) };
+  return { unmount, route: () => app.store.getState().ui.route, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }), methods: () => call.mock.calls.map(([method]) => method as string) };
 }
 
 describe("the assistant step", () => {
@@ -56,6 +59,17 @@ describe("the assistant step", () => {
     expect(loadRecord(browserStorage()).provider).toBe("agy");
     expect(methods()).not.toContain("setup.run");
     expect(methods()).not.toContain("preferences.saveModels");
+  });
+
+  it("says on Windows that the speech model is still to download", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const { unmount } = await open("assistant", { speech: "missing" });
+    expect(await screen.findByText(/speech model, 1.6 GB/)).toBeTruthy();
+    expect(screen.queryByText(/nothing to download/)).toBeNull();
+    unmount();
+    await open("assistant", { speech: "ready" });
+    expect(await screen.findByText(/nothing to download/)).toBeTruthy();
+    vi.restoreAllMocks();
   });
 
   it("announces the download when MyNotes is not installed yet", async () => {

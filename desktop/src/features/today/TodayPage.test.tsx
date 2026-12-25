@@ -101,6 +101,16 @@ describe("TodayPage", () => {
       expect(screen.queryByRole("region", { name: "In corso" })).toBeNull();
     });
 
+    it("says why a lesson got no transcript, when the engine did", async () => {
+      const refused = { status: "FAILED", stage: "TRANSCRIBING", transcription: { status: "FAILED", code: "ENGINE_MISSING", message: "Il programma che trascrive non è completo." } };
+      const ended = { jobs: [{ id: "j1", method: "lesson.process", params: { lectureId: "STAT-L07" }, state: "FAILED", exitCode: 2, startedAt: Date.parse(NOW) / 1000 - 60, finishedAt: Date.parse(NOW) / 1000 - 50, result: { exitCode: 2, data: refused } }] };
+      await renderToday("to-transcribe", NOW, "it", { fixtures: { "job.list@to-transcribe": ended } });
+      expect(screen.getByText("Il programma che trascrive non è completo.")).toBeTruthy();
+      cleanup();
+      await renderToday("to-transcribe", NOW, "en", { fixtures: { "job.list@to-transcribe": ended } });
+      expect(screen.getByText(/^The transcription engine isn't complete/)).toBeTruthy();
+    });
+
     it("opens the sheet of the notes here, without another page with the same button", async () => {
       const app = await renderToday("generate", NOW, "it");
       // The hero asks for something: "all in order" would contradict it.

@@ -6,22 +6,21 @@ import { useI18n, useT } from "../../../i18n";
 import type { Job } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
 import { lectureIdOf } from "../../../rpc/lessons";
+import { isTauriRuntime } from "../../../rpc/transports/tauri";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { useWhy } from "../../useWhy";
-import { isMac } from "../../../app/platform";
+import { recordKeys, recordShortcut } from "../../../app/platform";
+import { useRecordShortcut } from "../../../app/useRecordShortcut";
 import { fileName } from "../../courses/model";
 import { validNumber } from "../../lesson/edit";
 import { PathDropZone } from "../../library/PathDropZone";
 import { lessonFileKind, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
 import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
+import { onRecordRequest } from "../platform";
 import { isRecordShortcut, readySummary, TODAY_SETUP, type StepId } from "../model";
 import styles from "../Onboarding.module.css";
 import { StepLayout } from "../StepLayout";
-
-function shortcutKeys(): string[] {
-  return isMac() ? ["⌥", "⇧", "R"] : ["Alt", "Shift", "R"];
-}
 
 /** 11 · Automatic recording: off by default; shortcut test is checked once the keys arrive. */
 export function AutomaticStep() {
@@ -35,12 +34,15 @@ export function AutomaticStep() {
   const [busy, setBusy] = useState(false);
   const why = useWhy();
   const [failed, setFailed] = useState<string | null>(null);
-  const keys = shortcutKeys();
+  const keys = recordKeys();
+  const shortcutGiven = useRecordShortcut();
 
   useEffect(() => {
+    // In the app the keys go to the system, which keeps them from the window: what counts is that they come back as
+    // a request to record. Nothing records during the setup (useRecordRequest is of the pages).
+    if (isTauriRuntime()) return onRecordRequest(() => setPressed(true));
     const onKey = (event: KeyboardEvent) => {
       if (!isRecordShortcut(event)) return;
-      // Inside the window the press is only a test; Rust suppresses the global action meanwhile.
       event.preventDefault();
       setPressed(true);
     };
@@ -89,33 +91,35 @@ export function AutomaticStep() {
           </p>
         )}
       </div>
-      <Card title={a.shortcutTitle} padding="lg">
-        <div className={styles.stack}>
-          <p className="type-body">{a.shortcutBody(keys.join(isMac() ? "" : "+"))}</p>
-          <div className={styles.offRow}>
-            <span className={styles.keys} aria-hidden="true">
-              {keys.map((key) => (
-                <kbd key={key} className={styles.key}>
-                  {key}
-                </kbd>
-              ))}
-            </span>
-            <span className={styles.liveLine} role="status">
-              {pressed ? (
-                <>
-                  <Icon icon={CircleCheck} size={20} className={styles.success} />
-                  {a.shortcutDone}
-                </>
-              ) : (
-                <>
-                  <Icon icon={Keyboard} size={20} className={styles.checkIcon} />
-                  <span className="text-muted">{a.shortcutWaiting}</span>
-                </>
-              )}
-            </span>
+      {shortcutGiven && (
+        <Card title={a.shortcutTitle} padding="lg">
+          <div className={styles.stack}>
+            <p className="type-body">{a.shortcutBody(recordShortcut())}</p>
+            <div className={styles.offRow}>
+              <span className={styles.keys} aria-hidden="true">
+                {keys.map((key) => (
+                  <kbd key={key} className={styles.key}>
+                    {key}
+                  </kbd>
+                ))}
+              </span>
+              <span className={styles.liveLine} role="status">
+                {pressed ? (
+                  <>
+                    <Icon icon={CircleCheck} size={20} className={styles.success} />
+                    {a.shortcutDone}
+                  </>
+                ) : (
+                  <>
+                    <Icon icon={Keyboard} size={20} className={styles.checkIcon} />
+                    <span className="text-muted">{a.shortcutWaiting}</span>
+                  </>
+                )}
+              </span>
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      )}
       {failed && <Banner tone="danger">{failed}</Banner>}
     </StepLayout>
   );

@@ -83,6 +83,7 @@
   min-height: 0;
   margin: 0;
   padding: var(--space-2);
+  position: relative;
   overflow-y: auto;
   list-style: none;
 }

@@ -542,7 +542,8 @@ def test_restart_marks_unfinished_sessions_interrupted_and_lease_is_exclusive(st
 def test_recorder_prefers_pipewire_then_pulse_through_ffmpeg(monkeypatch):
     monkeypatch.delenv(capture_linux.RECORDER_ENV, raising=False)
     tools = {"pw-record": "/usr/bin/pw-record", "ffmpeg": "/usr/bin/ffmpeg"}
-    command = capture_linux.recorder_command("lecture.monitor", which=tools.get)
+    raw = "pw-record [options] [<file>|-]\n  -a, --raw                             RAW mode\n"
+    command = capture_linux.recorder_command("lecture.monitor", which=tools.get, help_of=lambda _: raw)
     assert command[:2] == ["/usr/bin/pw-record", "--raw"] and command[-3:] == ["--target", "lecture.monitor", "-"]
     assert ["--rate", "48000"] == command[2:4] and "s16" in command
     fallback = capture_linux.recorder_command("", which={"ffmpeg": "/usr/bin/ffmpeg"}.get)

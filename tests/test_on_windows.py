@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mynotes import batch_documents, execution, notes_run, publication, rpc_job, utils
+from mynotes import batch_documents, execution, notes_run, onboarding, publication, rpc_job, utils
 from mynotes.utils import checkpoint_folder
 from test_autonomous_organization import prepared
 from test_publication import fake_render
@@ -157,3 +157,15 @@ def test_windows_stays_awake_while_an_agent_writes(monkeypatch):
         assert states == [0x80000001]
         raise KeyboardInterrupt
     assert states == [0x80000001, 0x80000000]
+
+
+def test_the_folders_of_a_course_are_in_the_documents_that_explorer_shows(tmp_path, monkeypatch):
+    """OneDrive moves Documents: a course made in the old one is nowhere the student looks."""
+    monkeypatch.delenv("MYNOTES_USER_HOME", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(onboarding, "documents_home", lambda: tmp_path / "OneDrive - Università" / "Documenti")
+    assert onboarding.documents_root() == tmp_path / "OneDrive - Università" / "Documenti" / "MyNotes"
+    (tmp_path / "Documents" / "MyNotes").mkdir(parents=True)
+    assert onboarding.documents_root() == tmp_path / "Documents" / "MyNotes"  # The courses of before stay together.
+    monkeypatch.setenv("MYNOTES_USER_HOME", str(tmp_path / "other"))
+    assert onboarding.documents_root() == tmp_path / "other" / "Documents" / "MyNotes"

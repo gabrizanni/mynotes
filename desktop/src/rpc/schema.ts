@@ -585,8 +585,8 @@ export const modelCatalogSchema = z.looseObject({
   fetched_at: optStr,
 });
 
-/** `doctor --json` checks carry an `action` (onboarding.doctor). */
-export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr, last_success_at: optStr });
+/** `doctor --json` checks carry an `action` (onboarding.doctor); transcription also says which program and model it has. */
+export const doctorCheckSchema = z.looseObject({ status: str, action: optStr, message: optStr, last_success_at: optStr, executable: optStr, model_present: optBool });
 export const doctorReportSchema = z.looseObject({ ready: optBool, status: optStr, checks: z.record(str, doctorCheckSchema) });
 
 /** `EXISTS`: a course has this name already, and nothing was written; `code` and `name` are its own. */

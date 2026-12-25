@@ -1,6 +1,7 @@
 .nav {
   border-bottom: 1px solid var(--color-border-hairline);
   overflow-x: auto;
+  overflow-y: hidden; /* The underline hangs a pixel below: no scrollbar for that. */
 }
 
 .list {

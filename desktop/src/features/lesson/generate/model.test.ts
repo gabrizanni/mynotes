@@ -191,6 +191,14 @@ describe("the words of an end", () => {
     expect(refused({ lastProgress: { stage: "GENERATING", batch_id: "b1" } })).toMatch(/^The disk is full/);
   });
 
+  it("say why the audio got no transcript, when the engine did", () => {
+    const heard = (transcription?: object) => outcomeOf(ended("FAILED", { status: "FAILED", stage: "TRANSCRIBING", transcription }, { method: "lesson.process" })) as Outcome;
+    const missing = heard({ status: "FAILED", code: "ENGINE_MISSING", message: "Il programma che trascrive non è completo." });
+    expect(outcomeWords(catalogs.it, "it", missing, who).headline).toBe("Il programma che trascrive non è completo.");
+    expect(outcomeWords(catalogs.en, "en", missing, who).headline).toMatch(/^The transcription engine isn't complete/);
+    expect(outcomeWords(catalogs.en, "en", heard(), who).headline).toBe("Lesson 7 has no transcript yet.");
+  });
+
   it("differ for every cause", () => {
     const headlines = STOP_CODES.map((code) => outcomeWords(catalogs.en, "en", outcomeOf(stoppedBy(code, "resume", "free")) as Outcome, who).headline);
     expect(new Set(headlines).size).toBe(STOP_CODES.length);

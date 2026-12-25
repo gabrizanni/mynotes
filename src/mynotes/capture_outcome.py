@@ -16,7 +16,7 @@ FAILURES = (
      ('Microphone recorder stopped', 'The recorder stopped unexpectedly', 'The microphone recorder did not start', 'Recorder unavailable',
       'Audio recording failed', 'Microphone recording interrupted', 'Il microfono non si è avviato', 'Il microfono ha smesso di registrare')),
     ('RECORDING_NO_SOUND', 'Dal microfono non è arrivato alcun suono: controlla che sia collegato, poi provalo dalle Impostazioni.',
-     ('No recorded segments', 'No valid staged audio segments')),
+     ('No recorded segments', 'No valid staged audio segments', '0x80070490')),  # Windows has no microphone, or none that is on.
     ('RECORDING_DISK_FULL', 'Lo spazio sul disco è finito mentre MyNotes registrava: liberane un po’ prima della prossima lezione.',
      ('No space left on device', 'There is not enough space on the disk', 'Lo spazio sul disco è finito')),
     ('RECORDING_COMPUTER_SLEPT', 'Il computer è andato in stop, o si è spento, mentre MyNotes registrava: durante una lezione lascialo aperto e acceso.',

@@ -29,6 +29,7 @@
     "tests/screenshots",
     "tests/e2e",
     "tests/contract",
-    "tests/wdio"
+    "tests/wdio",
+    "tests/installed"
   ]
 }

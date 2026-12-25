@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Banner, Button } from "../../components";
 import { useI18n } from "../../i18n";
 import { isTauriRuntime } from "../../rpc/transports/tauri";
+import { releaseUrl } from "../releaseUrl";
 import { MIC_TEST_SECONDS } from "./model";
 import styles from "./Onboarding.module.css";
 import { playableUrl } from "./platform";
@@ -31,11 +32,13 @@ export function usePlayback(path: string | null): Playback {
 
   useEffect(() => {
     let cancelled = false;
+    let source: string | null = null;
     audio.current = null;
     setState(SILENT);
     if (!path) return undefined;
     void playableUrl(path).then((url) => {
-      if (cancelled) return;
+      if (cancelled) return releaseUrl(url);
+      source = url;
       if (!url) {
         if (isTauriRuntime()) setState({ ...SILENT, failed: true });
         return;
@@ -52,6 +55,7 @@ export function usePlayback(path: string | null): Playback {
     return () => {
       cancelled = true;
       audio.current?.pause();
+      releaseUrl(source);
     };
   }, [path]);
 

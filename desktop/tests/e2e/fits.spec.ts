@@ -20,6 +20,19 @@ const PAGES: ReadonlyArray<readonly [hash: string, scenario: string]> = [
 ];
 const TIME = new Date("2026-11-26T09:42:00Z");
 
+/** The scroll bars nobody needs, always in sight on Windows: around the whole window, or for a pixel or two. */
+function idleBars(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const { scrollHeight, clientHeight } = document.documentElement;
+    const found = scrollHeight > clientHeight ? [`the window itself scrolls: ${scrollHeight} in ${clientHeight}`] : [];
+    for (const element of document.querySelectorAll("body *")) {
+      const more = element.scrollHeight - element.clientHeight;
+      if (more > 0 && more < 4 && /auto|scroll/.test(getComputedStyle(element).overflowY)) found.push(`${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""} scrolls by ${more}px`);
+    }
+    return found;
+  });
+}
+
 /** What sticks out of the page, or out of a box of its own, as `tag.class "words" +12px`. */
 function sticksOut(page: Page, name: string): Promise<string[]> {
   return page.getByRole(name === "page" ? "main" : "complementary", name === "page" ? {} : { name: "Assistente AI" }).evaluate((root) => {
@@ -75,6 +88,7 @@ for (const zoom of [1, 1.25]) {
           await expect(main.locator("h1").first()).toBeVisible();
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           expect(await sticksOut(page, "page"), "without the assistant").toEqual([]);
+          expect(await idleBars(page), "scroll bars").toEqual([]);
 
           await page.keyboard.press("ControlOrMeta+j");
           const dock = page.getByRole("complementary", { name: "Assistente AI" });
@@ -98,6 +112,19 @@ for (const zoom of [1, 1.25]) {
     });
   }
 }
+
+test("a long step of the first launch scrolls inside its window, not the window with it", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 640 });
+  await page.goto("/?lang=en&scenario=first-run#/today");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await page.getByRole("radio", { name: /Claude Code/ }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Go on" }).click();
+  await page.getByRole("button", { name: "I understand" }).click();
+  await page.getByRole("button", { name: "Skip", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Add your first course" })).toBeVisible();
+  expect(await idleBars(page)).toEqual([]);
+});
 
 test("another page is shown even when the assistant had taken its place", async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 640 });

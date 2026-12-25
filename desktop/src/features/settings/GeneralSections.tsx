@@ -12,7 +12,7 @@ import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { useWhy } from "../useWhy";
 import type { Route } from "../../state/routes";
-import { buildReport, sortedChecks } from "./diagnostics";
+import { buildReport, sortedChecks, speechUnchecked } from "./diagnostics";
 import { LastAnswer, lastAnswer } from "./LastAnswer";
 import { canReveal, revealPath } from "./platform";
 import styles from "./Settings.module.css";
@@ -246,7 +246,7 @@ export function DiagnosticsSection() {
               <li key={name}>
                 <ListRow
                   title={d.names[name] ?? d.unknownCheck}
-                  description={answered ? <LastAnswer at={answered} /> : ready ? undefined : name === "agent" && check.status === "unverified" ? d.agentUnverified : (d.problems[name] ?? d.statuses[check.status])}
+                  description={answered ? <LastAnswer at={answered} /> : ready ? undefined : name === "agent" && check.status === "unverified" ? d.agentUnverified : name === "transcription" && speechUnchecked(check) ? d.speechUnchecked : (d.problems[name] ?? d.statuses[check.status])}
                   meta={
                     <>
                       <StatusChip kind="check" status={ready ? "ready" : check.status} />

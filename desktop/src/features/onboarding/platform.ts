@@ -55,6 +55,19 @@ export async function openSystemSettings(pane: SettingsPane): Promise<boolean> {
   }
 }
 
+/** Calls back each time something outside the window asks to record: the global shortcut, the tray. */
+export function onRecordRequest(listener: () => void): () => void {
+  let off: (() => void) | null = null;
+  let gone = false;
+  void import("../../rpc/native").then((native) => {
+    if (!gone) off = native.onAppAction((action) => action === "record-dialog" && listener());
+  });
+  return () => {
+    gone = true;
+    off?.();
+  };
+}
+
 /** A URL the webview can play for a local recording (Tauri asset protocol), or null in the mock. */
 export async function playableUrl(path: string): Promise<string | null> {
   if (!isTauriRuntime()) return null;

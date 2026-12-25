@@ -1,15 +1,16 @@
-import { ArrowLeft, CalendarDays, Command as CommandIcon, FileAudio, FolderOpen, History, Mic, Moon, Settings, Square, Sun, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarDays, Command as CommandIcon, FileAudio, FolderOpen, History, Mic, Moon, Search, Settings, Square, Sun, type LucideIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { isMac, shortcutLabel } from "../../app/platform";
+import { useRecordShortcut } from "../../app/useRecordShortcut";
 import { Icon, useNativeDialog } from "../../components";
 import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
-import { useI18n } from "../../i18n";
+import { useT } from "../../i18n";
 import { liveRecording } from "../../rpc/recorder";
-import { useActions, useAppState, useAppStore } from "../../state";
+import { useActions, useAppState } from "../../state";
+import { useStartRecording } from "../useStartRecording";
 import { useStopRecording } from "../useStopRecording";
-import { useWhy } from "../useWhy";
 import { UndoUpdate } from "../courses/UndoUpdate";
 import { useCourseList } from "../courses/useCourseList";
 import { requestImport } from "../library/importRequest";
@@ -36,11 +37,10 @@ function iconFor(command: Command): LucideIcon {
 
 /** ⌘/Ctrl K: one search field over every command; Esc closes it, Esc again closes the assistant. */
 export function CommandPalette() {
-  const { t, format } = useI18n();
+  const t = useT();
   const actions = useActions();
-  const { store } = useAppStore();
-  const why = useWhy();
   const courses = useCourseList();
+  const startRecording = useStartRecording();
   const stopRecording = useStopRecording();
   const recording = useAppState((state) => liveRecording(state.capture.dashboard) !== null);
   const theme = useAppState((state) => state.ui.theme);
@@ -93,6 +93,7 @@ export function CommandPalette() {
     if (open) input.current?.focus();
   }, [open, mode]);
 
+  const recordShortcutGiven = useRecordShortcut();
   const commands = useMemo(
     () =>
       buildCommands({
@@ -101,9 +102,10 @@ export function CommandPalette() {
         recording,
         resolvedTheme: resolveTheme(theme, systemPrefersDark()),
         shortcut: shortcutLabel,
+        recordShortcutGiven,
         mode,
       }),
-    [t, courses, recording, theme, mode],
+    [t, courses, recording, theme, mode, recordShortcutGiven],
   );
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
   const current = Math.min(active, Math.max(0, results.length - 1));
@@ -129,18 +131,10 @@ export function CommandPalette() {
         setOpen(false);
         actions.ui.navigate(action.route);
         return;
-      case "record": {
+      case "record":
         setOpen(false);
-        const stamp = new Date();
-        const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
-        void actions.capture.start(request).then((result) => {
-          // Today says it next to its button, until the next try.
-          if (!result.ok && store.getState().ui.route.name !== "today") {
-            actions.ui.toast({ message: why(result, t.nav.startFailed), tone: "danger", action: { label: t.nav.today, run: () => actions.ui.navigate({ name: "today" }) } });
-          }
-        });
+        void startRecording();
         return;
-      }
       case "stop":
         setOpen(false);
         void stopRecording();
@@ -198,7 +192,7 @@ export function CommandPalette() {
                   <Icon icon={ArrowLeft} size={20} />
                 </button>
               ) : (
-                <Icon icon={CommandIcon} size={20} className={styles.searchIcon} />
+                <Icon icon={isMac() ? CommandIcon : Search} size={20} className={styles.searchIcon} />
               )}
               <input
                 ref={input}

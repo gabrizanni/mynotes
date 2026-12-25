@@ -93,6 +93,17 @@ describe("Import audio", () => {
     await waitFor(() => expect(sent("library.inspectAudio")).toEqual([{ paths: picked }]));
   });
 
+  it("shows on Linux also the files whose extension is in capitals", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15");
+    open.mockResolvedValue(null);
+    const { user } = await setup(library);
+    await user.click(screen.getByRole("button", { name: "Import audio or text" }));
+    await waitFor(() => expect(open).toHaveBeenCalled());
+    const [{ name, extensions }] = (open.mock.calls[0]?.[0] as { filters: [{ name: string; extensions: string[] }] }).filters;
+    expect(name).toBe("M4A, MP3, WAV, AAC, AIF…");
+    expect(extensions).toEqual(expect.arrayContaining(["wav", "WAV", "pdf", "PDF"]));
+  });
+
   it("does nothing when the dialog is cancelled, and says so when it cannot open", async () => {
     open.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error("no dialog"));
     const { app, user, sent } = await setup(library);

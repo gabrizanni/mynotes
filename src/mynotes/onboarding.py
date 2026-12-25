@@ -14,7 +14,7 @@ from typing import Any
 
 from . import refusals
 from .office import find_soffice
-from .platform_paths import default_runtime_home, is_linux
+from .platform_paths import default_runtime_home, documents_home, is_linux
 from .provider_process import run_windows_job
 from .utils import atomic_json_write, file_sha256
 from .workspace import Workspace
@@ -61,7 +61,10 @@ def managed_tool(name: str) -> str | None:
 
 
 def documents_root() -> Path:
-    return Path(os.environ.get("MYNOTES_USER_HOME", str(Path.home()))).expanduser() / "Documents/MyNotes"
+    home = os.environ.get("MYNOTES_USER_HOME")
+    usual = (Path(home).expanduser() if home else Path.home()) / "Documents/MyNotes"
+    # Courses already there keep their company when OneDrive takes Documents later.
+    return usual if home or usual.exists() else documents_home() / "MyNotes"
 
 
 def _prepare_defaults(settings: dict, provider: str | None = None) -> dict:

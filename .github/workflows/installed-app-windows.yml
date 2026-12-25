@@ -1,0 +1,135 @@
+name: Installed app on Windows
+
+# MyNotes is installed from its installer, as a student would, on a computer that never had it, and
+# the real app is walked through (desktop/tests/installed, tests/installed_app): first launch, every page, a recording
+# that the real engine transcribes, a lesson written in a Word, in English and in Italian, the
+# window that closes to its icon, Documents kept in OneDrive, small screens. Every step keeps a
+# picture. The agent is a script: nothing is asked of a real one. There is no microphone here.
+
+on:
+  push:
+    branches: ["test/app-windows", "test/app-windows-2"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: installed-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The commit whose installer is tried.
+  PACKAGES_OF: "13ffb6a"
+  PACKAGES_BRANCH: feat/one-mynotes
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Playwright, without its browsers
+        working-directory: desktop
+        run: npm ci --ignore-scripts
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: desktop/src-tauri
+          cache-on-failure: true
+      - name: Download the installer
+        shell: bash
+        run: |
+          run=$(gh run list --workflow "Windows internal candidate" --branch "$PACKAGES_BRANCH" --limit 20 --json databaseId,headSha -q "[.[]|select(.headSha|startswith(\"$PACKAGES_OF\"))][0].databaseId")
+          gh run download "$run" -n mynotes-windows-x64-internal -D packages
+          ls -la packages
+      - name: Install MyNotes from its installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = "$env:RUNNER_TEMP\install.log"
+          $setup = (Get-ChildItem packages -Filter *.exe).FullName
+          $result = Start-Process $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"") -Wait -PassThru
+          if ($result.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "Installation failed: $($result.ExitCode)" }
+          "MYNOTES_INSTALLED=$(Join-Path $env:LOCALAPPDATA 'Programs\MyNotes')" >> $env:GITHUB_ENV
+      - name: Put the fixes of this branch in the installed app
+        # Without them the walk tries the installer as it is. A new installer will hold both.
+        shell: bash
+        run: |
+          git fetch --quiet --depth 1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/$PACKAGES_OF" -q .sha)"
+          installed=$(cygpath "$MYNOTES_INSTALLED")
+          if ! git diff --quiet FETCH_HEAD HEAD -- src/mynotes; then
+            echo "engine: the one of this branch"
+            cp -R src/mynotes/. "$installed/runtime/Lib/site-packages/mynotes/"
+          fi
+          if ! git diff --quiet FETCH_HEAD HEAD -- desktop/src desktop/src-tauri; then
+            echo "app: the one of this branch"
+            rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
+            (cd desktop && npm run tauri build -- --no-bundle)
+            cp desktop/src-tauri/target/release/mynotes-desktop.exe "$installed/desktop/mynotes-desktop.exe"
+          fi
+      - name: Open the page of the app to its driver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $program = "$env:MYNOTES_INSTALLED\desktop\mynotes-desktop.exe"
+          function Test-Attach([string]$How) {
+              $window = Start-Process $program -PassThru
+              $open = $false
+              for ($second = 0; $second -lt 25 -and !$open; $second++) {
+                  Start-Sleep 1
+                  $open = Test-NetConnection 127.0.0.1 -Port 9222 -InformationLevel Quiet -WarningAction SilentlyContinue
+              }
+              $browser = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' }
+              Write-Host "== $How -> port open: $open"
+              $browser | ForEach-Object { Write-Host $_.CommandLine }
+              Stop-Process -Id $window.Id
+              Start-Sleep 4
+          }
+          whoami /groups | Select-String 'Mandatory Label', 'S-1-5-32-544'
+          Write-Host "WebView2 $((Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv)"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+          Test-Attach 'the variable msedgedriver uses'
+          Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'mynotes-desktop.exe' -Value '--remote-debugging-port=9222' -PropertyType String -Force | Out-Null
+          Test-Attach 'the policy of Windows'
+      - name: Walk through MyNotes
+        shell: pwsh
+        working-directory: desktop
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe --fail --silent --show-error --location --retry 3 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav' --output "$env:RUNNER_TEMP\speech.wav"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:MYNOTES_SPEECH = "$env:RUNNER_TEMP\speech.wav"
+          $env:MYNOTES_WALK = "$env:RUNNER_TEMP\walk"
+          npx playwright test -c tests/installed/playwright.config.ts
+          exit $LASTEXITCODE
+      - name: Keep what the app wrote in its log
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\walk" | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\io.github.gabrizanni.mynotes.desktop\logs" "$env:RUNNER_TEMP\walk\app-log" -Recurse -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: walk-windows
+          path: ${{ runner.temp }}/walk
+          retention-days: 7
+      - name: Try the layout of the pages in a browser too
+        # The scroll bars and the edges of every page, without the installed app.
+        if: ${{ !cancelled() }}
+        shell: bash
+        working-directory: desktop
+        run: |
+          npx playwright install chromium
+          npx playwright test --project=e2e fits
+          (cd src-tauri && cargo fmt --check)

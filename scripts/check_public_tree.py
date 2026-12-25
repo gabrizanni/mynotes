@@ -275,8 +275,8 @@ DESKTOP_BINARY_SHA256 = {
     "desktop/src-tauri/icons/icon.ico": "c1bb916d4ca3bf8d72a3dce8759150665307de5bcbd93e04289a5f0c5547c188",
     "desktop/src/assets/brand/mynotes-logo-256.png": "993b50997e1ca05c334175ab7a4cc9491c6b82638093c663ccdc80849587ffe4",
     "desktop/src/assets/fonts/eb-garamond/EBGaramond-Medium.woff2": "0adb3925217e1eb28effd7b651186e51a723d3447c9236a9babfd231a38febb7",
-    "desktop/src/assets/fonts/figtree/Figtree-Variable.woff2": "0d516b55d6e79be18423a00cf9d94ed77c1cad4ee4aeb40628b6bef4ef567830",
-    "desktop/src/assets/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2": "4ebab93f27e6db455f0508dde4a4d9051eb9e1749b6fcbe9a14be1ae28c05d3d",
+    "desktop/src/assets/fonts/figtree/Figtree-Variable.woff2": "52a9cbbb4eee45fe5e8bd51bde5d8606210bdb5696d8ddf371955c9766d0e42f",
+    "desktop/src/assets/fonts/jetbrains-mono/JetBrainsMono-Regular.woff2": "827adb6e7f66d830c7f6bd7854096585eaed3c6ce1c28dd2ecbbb68c98dee1fa",
 }
 DESKTOP_IGNORED_PARTS = {"node_modules", "target", "dist", "test-results", "playwright-report"}
 LOCKFILE_INTEGRITY = re.compile(r'"integrity":\s*"[^"]*"')

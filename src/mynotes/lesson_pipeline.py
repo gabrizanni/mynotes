@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +162,18 @@ def _given_audio(workspace: Workspace, course: str, number: int, audio: Path, re
     return copy or audio, other
 
 
+def _give_lesson(workspace: Workspace, course: str, number: int, audio: Path) -> None:
+    """A recording that the library keeps without a course is of the lesson it was chosen for: nobody asks for its course again."""
+    from .capture import CaptureError
+    from .capture_associations import assign_recordings
+    from .recording_library import discover
+    place = str(audio.resolve())
+    row = next((row for row in discover(workspace) if row["path"] == place and not row.get("course_code")), None)
+    if row:
+        with suppress(CaptureError):  # The lesson has another recording already: this one stays where it is.
+            assign_recordings(workspace, [{"recordingID": row["id"], "courseCode": course, "lessonNumber": number}])
+
+
 def _use_for_notes(workspace: Workspace, text: dict) -> None:
     from .lesson_registry import action
     action(workspace, {"action": "review-sources", "id": text["lesson_id"], "transcript": text["id"]})
@@ -205,6 +218,8 @@ def process_lesson(workspace: Workspace, lecture_id: str, *, audio: Path | None 
         audio, taken = _given_audio(workspace, course, number, given, regenerate)
         if taken and not regenerate:
             return 2, {**result, "status": "FAILED", "stage": "CHECKING", "transcription": {**taken, "status": "FAILED"}, "message": taken["message"]}
+        if audio is not None:
+            _give_lesson(workspace, course, number, audio)
     pending, scope = ([], None) if audio is not None else request(workspace, course, [number], instructions=instructions, regenerate=regenerate, resume=resume)
     transcribed = audio is not None or (pending and all(item["reason"] in TRANSCRIPT_REASONS for item in pending))
     if transcribed:

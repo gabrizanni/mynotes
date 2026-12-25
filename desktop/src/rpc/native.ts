@@ -85,9 +85,17 @@ export const revealPath = (path: string) => command("reveal_path", z.null(), { p
 /** The checked, canonical path of a recording the webview may play (`audio_source`). */
 export const audioSource = (path: string) => command("audio_source", z.string(), { path });
 
-/** An asset-protocol URL for a local recording, once Rust has allowed that one file. */
+/**
+ * An asset-protocol URL for a local recording, once Rust has allowed that one file. The players of WebKitGTK open no
+ * address of an app's own (WebKit bug 146351): on Linux the page reads the file and plays its copy, which the caller
+ * lets go with `releaseUrl`.
+ */
 export async function playableUrl(path: string): Promise<string> {
-  return convertFileSrc(await audioSource(path));
+  const url = convertFileSrc(await audioSource(path));
+  if (!navigator.userAgent.includes("Linux")) return url;
+  const file = await fetch(url);
+  if (!file.ok) throw new Error(`the recording cannot be read: ${String(file.status)}`);
+  return URL.createObjectURL(await file.blob());
 }
 
 export const openExternal = (url: string) => command("open_external", z.null(), { url });
@@ -99,6 +107,9 @@ export type OldApp = z.output<typeof oldAppsSchema>[number];
 /** MyNotes apps of before that are still on this Mac: the student may open one by mistake. */
 export const getOldApps = () => command("old_apps", oldAppsSchema);
 export const revealOldApps = () => command("reveal_old_apps", z.null());
+
+/** Whether the system gave the app its record shortcut (`record_shortcut`). */
+export const recordShortcutGiven = () => command("record_shortcut", z.boolean());
 
 /** The language of the window, for the words that Rust shows: tray menu and notifications. */
 export const setNativeLanguage = (lang: "en" | "it") => command("ui_language", z.null(), { lang });

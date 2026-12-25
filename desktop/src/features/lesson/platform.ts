@@ -52,7 +52,9 @@ function typeNames(extensions: readonly string[]): string {
  */
 export async function pickFiles({ title, multiple, extensions }: { title: string; multiple: boolean; extensions: readonly string[] }): Promise<string[]> {
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const chosen: string | string[] | null = await open({ directory: false, multiple, title, filters: [{ name: typeNames(extensions), extensions: [...extensions] }] });
+  // On Linux the dialog tells `wav` from `WAV`, as many recorders write it, and hides what is not in the list.
+  const shown = navigator.userAgent.includes("Linux") ? extensions.flatMap((extension) => [extension, extension.toUpperCase()]) : [...extensions];
+  const chosen: string | string[] | null = await open({ directory: false, multiple, title, filters: [{ name: typeNames(extensions), extensions: shown }] });
   return chosen === null ? [] : Array.isArray(chosen) ? chosen : [chosen];
 }
 

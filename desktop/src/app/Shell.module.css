@@ -18,6 +18,7 @@
   container: page / inline-size;
   grid-area: 1 / 2;
   min-width: 0;
+  position: relative;
   overflow-y: auto;
   scroll-padding-top: var(--space-6);
 }

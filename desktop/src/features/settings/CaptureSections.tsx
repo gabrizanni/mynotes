@@ -1,6 +1,8 @@
 import { CalendarPlus, FolderOpen, LifeBuoy, Mic, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { recordShortcut } from "../../app/platform";
+import { useRecordShortcut } from "../../app/useRecordShortcut";
 import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
@@ -8,14 +10,15 @@ import type { CaptureSource } from "../../rpc";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
-import { useRecoverAudio } from "../useRecoverAudio";
+import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
 import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
 import { openSystemSettings } from "../onboarding/platform";
 import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
-import { canReveal, isWindows, recordShortcut, revealPath } from "./platform";
+import { speechUnchecked } from "./diagnostics";
+import { canReveal, isWindows, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
 const PARALLEL = ["1", "2", "3", "4"] as const;
@@ -72,7 +75,7 @@ function useSavedNumber(saved: number, save: (value: number) => Promise<unknown>
 // ---------------------------------------------------------------------------------------------
 
 export function TranscriptionSection() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const s = t.settings.transcription;
   const actions = useActions();
   const queue = useAppState((state) => state.queue.status);
@@ -84,14 +87,16 @@ export function TranscriptionSection() {
   }, [actions]);
 
   const engine = doctor?.checks.transcription?.status;
+  const unchecked = isWindows() && speechUnchecked(doctor?.checks.transcription);
   const parallel = String(Math.min(4, Math.max(1, queue?.parallel ?? 1))) as (typeof PARALLEL)[number];
 
   return (
     <div className={styles.stack}>
-      <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : "missing"} /> : undefined}>
+      <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : unchecked ? "unverified" : "missing"} /> : undefined}>
         <div className={styles.cardStack}>
-          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : s.engineMissing}</p>
-          {engine !== undefined && engine !== "ready" && (
+          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : unchecked ? s.modelUnchecked : isWindows() ? s.modelMissing : s.engineMissing}</p>
+          {/* On Windows setup has nothing to install: what is missing is the model, below. */}
+          {engine !== undefined && engine !== "ready" && !isWindows() && (
             <div className={styles.buttonRow}>
               <Button variant="soft" onClick={() => actions.ui.navigate({ name: "welcome", step: "assistant" })}>
                 {t.settings.diagnostics.fixes.installation}
@@ -124,7 +129,7 @@ export function TranscriptionSection() {
       {isWindows() && (
         <Card>
           <div className={styles.cardStack}>
-            {engine !== "ready" && (
+            {engine !== "ready" && !unchecked && (
               <>
                 <div className={styles.actionRow}>
                   <div>
@@ -144,7 +149,7 @@ export function TranscriptionSection() {
                 <p className={styles.rowTitle}>{s.verify}</p>
                 <p className={styles.muted}>{s.verifyBody}</p>
               </div>
-              <Button variant="outline" loading={busy === "verify"} onClick={() => void run("verify", () => actions.settings.verifySpeech(lang), s.verified, s.verifyFailed)}>
+              <Button variant="outline" loading={busy === "verify"} onClick={() => void run("verify", () => actions.settings.verifySpeech(), s.verified, s.verifyFailed)}>
                 {s.verify}
               </Button>
             </div>
@@ -162,7 +167,7 @@ export function TranscriptionSection() {
 
 /** The test recording from start to "I hear myself", in the same place: the last one can still be heard. */
 function MicrophoneTest() {
-  const { t, format } = useI18n();
+  const { t, lang, format } = useI18n();
   const r = t.settings.recording;
   const m = t.onboarding.microphone;
   const actions = useActions();
@@ -171,7 +176,7 @@ function MicrophoneTest() {
   const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null);
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const [unheard, setUnheard] = useState(false);
-  const { phase, audio, startedAt } = micPhase({
+  const { phase, audio, startedAt, failure } = micPhase({
     permission: runtime?.microphonePermission,
     requested: true,
     current: runtime?.currentSession ?? null,
@@ -202,7 +207,7 @@ function MicrophoneTest() {
           {phase === "recording" ? r.testLive(format.clock(left)) : phase === "saving" ? m.saving : m.starting}
         </p>
       )}
-      {phase === "late" && <Banner tone="danger">{m.failed}</Banner>}
+      {phase === "late" && <Banner tone="danger">{failure ? recordingWords(lang, failure) : m.failed}</Banner>}
       {phase === "recorded" && (
         <>
           <TestPlayer playback={playback} />
@@ -228,6 +233,7 @@ function MicrophoneTest() {
 export function RecordingSection() {
   const { t } = useI18n();
   const { recovering, failed, recover } = useRecoverAudio();
+  const shortcutGiven = useRecordShortcut();
   const r = t.settings.recording;
   const actions = useActions();
   const dashboard = useAppState((state) => state.capture.dashboard);
@@ -316,14 +322,18 @@ export function RecordingSection() {
               </Button>
             )}
           </div>
-          <div className={styles.divider} />
-          <div className={styles.actionRow}>
-            <div>
-              <p className={styles.rowTitle}>{r.shortcut}</p>
-              <p className={styles.muted}>{r.shortcutBody}</p>
-            </div>
-            <kbd className={styles.kbd}>{recordShortcut()}</kbd>
-          </div>
+          {shortcutGiven && (
+            <>
+              <div className={styles.divider} />
+              <div className={styles.actionRow}>
+                <div>
+                  <p className={styles.rowTitle}>{r.shortcut}</p>
+                  <p className={styles.muted}>{r.shortcutBody}</p>
+                </div>
+                <kbd className={styles.kbd}>{recordShortcut()}</kbd>
+              </div>
+            </>
+          )}
         </div>
       </Card>
     </div>
