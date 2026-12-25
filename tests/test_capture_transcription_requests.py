@@ -68,6 +68,22 @@ def test_missing_audio_is_not_visible(ws):
     assert queue.library(ws) == []
 
 
+def test_a_lesson_of_the_timetable_is_transcribed_as_soon_as_it_is_recorded(ws, monkeypatch):
+    """The recorder has finished it: the ninety seconds are for a file that somebody is copying."""
+    ws.configuration_store().update(lambda config: config['ingestion'].update(stable_seconds=90) or config)
+    code = add_course(ws, 'Statistics')['course']['code']
+    path, _ = audio(ws)
+    lesson = path.with_name(f'{code}_L02.wav')
+    path.rename(lesson)
+    Path(str(path) + '.capture.json').unlink()
+    atomic_json_write(capture.CaptureStore(ws).directory / 'sessions' / 'one.json', {
+        'id': 'one', 'event': {'id': 'local-one', 'courseCode': code, 'lessonNumber': 2, 'title': 'Statistics', 'sourceID': 'manual', 'startsAt': '2026-01-01T00:00:00Z'},
+        'outputPath': str(lesson), 'status': 'COMPLETED', 'partial': False, 'durationSeconds': 4, 'isTest': False})
+    assert queue.library(ws)[0]['can_transcribe']
+    engine = fake_registry(monkeypatch)
+    assert run_transcription(ws, f'{code}-L02', engines={'argmax': engine})['status'] == 'COMPLETED' and engine.calls == 1
+
+
 def test_unknown_course_is_nonblocking_and_uses_neutral_profile(ws, monkeypatch):
     path, identifier = audio(ws)
     data = edit_sidecar(path)

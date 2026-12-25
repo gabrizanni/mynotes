@@ -3,141 +3,18 @@
  * the system. Each test is a new computer; every step keeps a picture (see app.ts).
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { en, type Messages } from "../../src/i18n/en";
-import { refusalInEnglish } from "../../src/i18n/engine.en";
 import { it as italian } from "../../src/i18n/it";
 import { desk, HOME, LOCAL, PYTHON, python, sleep, start, TOOLS, Walk, windowNow } from "./app";
+import { courseCode, docs, firstLaunch, heading, JOBS, NO_SOUND, openLesson, press, SPEECH } from "./student";
 
-/** Eleven seconds of a public speech in English. */
-const SPEECH = process.env.MYNOTES_SPEECH ?? "";
 /** Folders as students call them. */
 const FOLDER = join(HOME, "Università di prova", "Economia & finanza", "Perché l'analisi è così");
-
-/** What a computer without a microphone, as this one, has to say. */
-const NO_SOUND = refusalInEnglish("RECORDING_NO_SOUND") ?? "";
-
-const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true }).first();
-const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first().click();
-const radio = (page: Page, name: string) => page.getByRole("radio", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).first().click();
-
-interface Answers {
-  italian?: boolean;
-  /** An agent is there and signed in. */
-  agent?: boolean;
-  /** The folder of the course, chosen in the window of Windows. */
-  folder?: string;
-  /** What to do on the page of the first notes; without it they wait. */
-  recording?: string;
-  /** The speech model is not on this computer. */
-  noModel?: boolean;
-  /** Stops here: nothing after this page is asked. */
-  until?: "word";
-}
-
-/** The first launch, page by page, until Today. */
-async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): Promise<void> {
-  const o = t.onboarding;
-  await w.must("opens", (page) => expect(heading(page, en.onboarding.steps.language)).toBeVisible({ timeout: 90_000 }), true);
-  w.screen("opens");
-  if (answers.italian) await w.must("italian", async (page) => {
-    await page.getByText("Italiano", { exact: true }).click();
-    await expect(heading(page, o.steps.language)).toBeVisible();
-  });
-  await w.must("assistant", async (page) => {
-    await press(page, o.getStarted);
-    await expect(heading(page, o.steps.assistant)).toBeVisible();
-    await press(page, o.assistant.which);
-    if (answers.noModel) await expect(page.getByText(o.assistant.modelLater)).toBeVisible({ timeout: 40_000 });
-  });
-  await w.must("sign-in", async (page) => {
-    await radio(page, o.assistant.providers.claude.name);
-    await press(page, t.common.continue);
-    await expect(heading(page, o.signIn.title("Claude Code"))).toBeVisible();
-    await expect(page.getByText(answers.agent ? o.signIn.ready("Claude Code") : o.signIn.missing("Claude Code"))).toBeVisible({ timeout: 60_000 });
-  });
-  await w.must("privacy", async (page) => {
-    if (answers.agent) await page.getByRole("button", { name: t.common.continue, exact: true }).click({ timeout: 3_000 }).catch(() => undefined); // It goes on by itself too.
-    else await press(page, o.signIn.later);
-    await expect(heading(page, o.steps.privacy)).toBeVisible();
-  });
-  await w.must("studies", async (page) => {
-    await press(page, o.privacy.accept);
-    await expect(heading(page, o.steps.studies)).toBeVisible();
-    await page.getByLabel(o.studies.label).fill(answers.italian ? "Economia, secondo anno. È difficile la statistica." : "Second-year economics.");
-    await page.getByText(o.studies.goals.exam, { exact: true }).click();
-  });
-  await w.must("course", async (page) => {
-    await press(page, t.common.continue);
-    await expect(heading(page, o.steps.course)).toBeVisible();
-    await page.getByLabel(o.course.name).fill(answers.italian ? "Storia dell'università e società" : "Statistics");
-    await press(page, o.course.details);
-  });
-  await w.must("style", async (page) => {
-    await press(page, t.common.continue);
-    await expect(heading(page, o.steps.style)).toBeVisible();
-    await page.getByText(o.style.layouts.lists, { exact: true }).click();
-  });
-  await w.must("files", async (page) => {
-    await press(page, o.style.use);
-    await expect(heading(page, o.steps.files)).toBeVisible({ timeout: 180_000 });
-  });
-  if (answers.folder) await w.must("files-chosen", async (page) => {
-    await press(page, o.files.choose);
-    w.note(`the window to choose a folder: ${desk("choose", answers.folder, w.path("choose-folder-screen"))}`);
-    await expect(page.getByText(/2 slide|2 PDF|2 slides/)).toBeVisible({ timeout: 60_000 });
-  });
-  await w.must("word", async (page) => {
-    await press(page, t.common.continue);
-    await expect(heading(page, o.steps.word)).toBeVisible({ timeout: 60_000 });
-  });
-  if (answers.until === "word") return;
-  await w.must("schedule", async (page) => {
-    await press(page, t.common.continue);
-    await expect(heading(page, o.steps.schedule)).toBeVisible({ timeout: 60_000 });
-  });
-  await w.must("microphone", async (page) => {
-    await press(page, o.window.skip);
-    await expect(heading(page, o.steps.microphone)).toBeVisible();
-  });
-  if (!answers.agent) await w.step("microphone-test", async (page) => {
-    await press(page, o.microphone.test);
-    await expect(page.getByText(NO_SOUND)).toBeVisible({ timeout: 60_000 });
-  });
-  await w.must("automatic", async (page) => {
-    await press(page, o.window.skip);
-    await expect(heading(page, o.steps.automatic)).toBeVisible();
-    desk("front");
-    desk("keys", "alt+shift+r"); // The keys of the computer: Windows gives them to the app, not to its page.
-    await expect(page.getByText(o.automatic.shortcutDone)).toBeVisible();
-  });
-  await w.must("first-notes", async (page) => {
-    await press(page, o.automatic.notNow);
-    await expect(heading(page, o.steps["first-notes"])).toBeVisible();
-    await radio(page, o.firstNotes.have.title);
-  });
-  if (answers.recording) await w.must("first-notes-chosen", async (page) => {
-    await press(page, t.common.chooseFiles);
-    w.note(`the window to choose a file: ${desk("choose", answers.recording, w.path("choose-file-screen"))}`);
-    await expect(page.getByText(o.firstNotes.chosen)).toBeVisible();
-  });
-  await w.must("ready", async (page) => {
-    if (answers.recording) await press(page, o.firstNotes.generate);
-    else {
-      await radio(page, o.firstNotes.later.title);
-      await press(page, o.firstNotes.finish);
-    }
-    await expect(heading(page, o.steps.ready)).toBeVisible({ timeout: 60_000 });
-  });
-  await w.must("today", async (page) => {
-    await press(page, o.ready.open);
-    await expect(heading(page, t.today.title)).toBeVisible();
-  });
-}
 
 async function everyPage(w: Walk, t: Messages, course: string): Promise<void> {
   for (const [route, name] of [["calendar", t.nav.calendar], ["courses", t.nav.courses], ["library", t.nav.library], ["activity", t.nav.activity]] as const) {
@@ -179,7 +56,6 @@ async function everyPage(w: Walk, t: Messages, course: string): Promise<void> {
   });
 }
 
-const courseCode = (): string => python("import json,os;from pathlib import Path;print(json.loads((Path(os.environ['LOCALAPPDATA'])/'MyNotes/workspace/config/settings.json').read_text('utf-8'))['courses'][0]['code'])");
 /** Where the engine keeps what it makes for the course. */
 const courseFolders = (): string => python("import json,os;from pathlib import Path;s=json.loads((Path(os.environ['LOCALAPPDATA'])/'MyNotes/workspace/config/settings.json').read_text('utf-8'));print(json.dumps([s['courses'][0]['folders'],s['courses'][0].get('files'),s['paths']['recording_dirs']],ensure_ascii=False))");
 /** How long Windows takes to speak the sample of the check, and why it did not. */
@@ -190,20 +66,6 @@ sample, start, said = Path(tempfile.mkdtemp()) / "sample.wav", time.monotonic(),
 try: windows_speech._generate_spoken_test(sample)
 except Exception as error: said = f"{error!r} from {error.__cause__!r}"
 print(f"{time.monotonic() - start:.1f} s, {said}")`;
-/** What the engine said of the jobs that did not end well; the app does not show it. */
-const JOBS = `import json,os
-from pathlib import Path
-for path in sorted((Path(os.environ["LOCALAPPDATA"]) / "MyNotes").rglob("job-*.json")):
-    job, error = json.loads(path.read_text("utf-8")), path.with_suffix(".err")
-    if job.get("state") != "COMPLETED": print(job.get("method"), job.get("state"), error.read_text("utf-8", "replace")[-1500:] if error.is_file() else "")`;
-const docs = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : []);
-
-/** Opens the page of the lesson from the list of its course, as a student does. */
-async function openLesson(page: Page, w: Walk, code: string): Promise<void> {
-  await w.go(`#/courses/${code}/lessons`);
-  await page.locator('a[href^="#/lessons/"]').first().click();
-  await expect(page).toHaveURL(/#\/lessons\//);
-}
 
 test.afterEach(() => void desk("quit"));
 
