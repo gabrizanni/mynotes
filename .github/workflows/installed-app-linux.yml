@@ -78,7 +78,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-            libxdo-dev libssl-dev build-essential file patchelf
+            libxdo-dev libssl-dev build-essential file patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good
           rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -134,7 +134,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool wmctrl imagemagick desktop-file-utils x11-utils \
             webkit2gtk-driver poppler-utils fonts-dejavu fonts-noto-core xdg-utils libnotify-bin \
             dbus-user-session pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools picom
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools picom espeak-ng
           {
             echo "XDG_RUNTIME_DIR=/run/user/$(id -u)"
             echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
@@ -221,6 +221,10 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 12
         run: |
+          # A lesson never says one sentence for three minutes, and the speech engine tries such a sound again and again.
+          espeak-ng -v en-us -s 105 -w "$RUNNER_TEMP/address.wav" -f tests/installed_app/address.txt
+          systemctl --user stop voice.service
+          systemd-run --user --unit=address bash -c "while :; do paplay --device=classroom '$RUNNER_TEMP/address.wav'; sleep 1; done"
           node desktop/tests/wdio/tour.ts --part schedule --app "$APP" --out "$RUNNER_TEMP/tour/4-schedule" --course "$COURSE"; date
           if pgrep -af "mynotes serve"; then echo "an engine survived the app"; fi
       - name: The AppImage, with the engine
@@ -233,13 +237,14 @@ jobs:
           ("$image" 2>&1 || true) | tee "$out/log.txt" & sleep 25
           import -window root "$out/open.png"; wmctrl -l
           pkill -x mynotes-desktop; sleep 5; pgrep -af "mynotes serve" || echo "no engine left"
-          node desktop/tests/wdio/tour.ts --part play --app "$PWD/$image" --out "$RUNNER_TEMP/tour/5-appimage/play" --lesson "$COURSE-L01" || failed=1
+          node desktop/tests/wdio/tour.ts --part play --app "$PWD/$image" --out "$RUNNER_TEMP/tour/5-appimage/play" --course "$COURSE" --lesson "$COURSE-L01" || failed=1
           pkill -x mynotes-desktop || true
-          sleep 150; exit "${failed:-0}"
+          pkill soffice || true
+          sleep 100; exit "${failed:-0}"
       - name: What came of the lesson
         if: ${{ !cancelled() }}
-        timeout-minutes: 12
-        run: node desktop/tests/wdio/tour.ts --part recorded --app "$APP" --out "$RUNNER_TEMP/tour/6-recorded" --course "$COURSE"
+        timeout-minutes: 20
+        run: node desktop/tests/wdio/tour.ts --part recorded --app "$APP" --out "$RUNNER_TEMP/tour/6-recorded" --course "$COURSE" --heard "nation|dedicated|people"
       - name: Opened, closed and asked from outside
         if: ${{ !cancelled() }}
         timeout-minutes: 12

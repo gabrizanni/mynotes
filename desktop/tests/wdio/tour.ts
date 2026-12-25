@@ -4,15 +4,15 @@
  * saves a picture of every step.
  *
  *   node tests/wdio/tour.ts --part <name> --app <binary> --out <folder>
- *     [--lang en|it] [--setup yes] [--missing <command>] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--native-driver <msedgedriver.exe>]
+ *     [--lang en|it] [--setup yes] [--missing <command>] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--heard <words>] [--native-driver <msedgedriver.exe>]
  *
  * Parts: `alone` (the app without its engine), `first` (the first launch; with `--setup` the app
  * installs its engine, `--missing` is the command that installs what setup says is missing, `--agent`
  * is put on PATH as `claude` halfway, the way a student installs it when asked), `pages` (every page;
  * `--audio` is imported from the file dialog of the system), `record` (from Today, then into the
- * course), `lesson` (transcript, playing, notes in the Word), `play` (a lesson is heard), `schedule`
- * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it),
- * `wayland` (a session where the system gives no shortcut).
+ * course), `lesson` (transcript, playing, notes in the Word), `play` (lessons are heard, the Word opened), `schedule`
+ * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it;
+ * with `--heard`, the words to find in its transcript), `wayland` (a session where the system gives no shortcut).
  *
  * A step that fails keeps its picture and what the page said, and the walk goes on from the next
  * page: one run shows everything that is wrong. `tour.json` has every step; exit 1 if one failed.
@@ -298,7 +298,7 @@ async function transcript(step: Do, lesson: string): Promise<void> {
     await w.until("the transcription", (state) => !state.text.includes(s.notTranscribedTitle));
     await sleep(3000);
   });
-  if (asked) await step("transcript", (w) => w.until("the transcript", (state) => /country/i.test(state.text), 900));
+  if (asked) await step("transcript", (w) => w.until("the transcript", (state) => new RegExp(args.get("--heard") ?? "country", "i").test(state.text), 900));
 }
 
 async function playing(step: Do): Promise<void> {
@@ -313,6 +313,15 @@ async function play(step: Do): Promise<void> {
   await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
   await step("lesson", async (w) => { await w.go(`#/lessons/${args.get("--lesson")}`); await w.see(t.lesson.player.keys); });
   await playing(step);
+  await step("a-recording-of-the-recorder", async (w) => {
+    await w.go(`#/courses/${args.get("--course")}/lessons`);
+    await w.click(t.common.lesson(2), true);
+    await w.see(t.lesson.player.keys);
+    await w.click(t.lesson.player.play, true);
+    await w.until("the sound, or why there is none", (state) => /0:0[2-9]/.test(state.text) || state.text.includes(t.lesson.player.failed), 15);
+  });
+  await step("open-word", async (w) => { await w.go(`#/lessons/${args.get("--lesson")}`); await w.click(t.lesson.rail.openInWord); await sleep(25_000); });
+  screen("open-word-screen");
 }
 
 async function wayland(step: Do): Promise<void> {
