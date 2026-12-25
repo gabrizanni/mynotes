@@ -652,8 +652,8 @@ of the calendar is never in it.
 | `correct_fields` | `INVALID_SOURCE` |
 
 `capture.sync` also has `CALENDAR_EMPTY` (`retry`): the lessons still to come disappeared all at once.
-The schedule stays as it was until the last of them is over. In English: "The calendar is empty now. Its
-lessons stay in the schedule: if you emptied it yourself, disconnect it."
+The schedule stays as it was until the last of them is over. In English: "The calendar has no more lessons to
+come. The ones it had stay in the schedule: if you removed them yourself, disconnect it."
 
 ### What a calendar leaves out
 

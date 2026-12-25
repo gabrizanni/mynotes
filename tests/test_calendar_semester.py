@@ -178,7 +178,7 @@ def test_a_calendar_that_is_empty_for_a_day_keeps_its_lessons(connected):
     connected(semester)
     between = datetime(2026, 10, 14, tzinfo=UTC)
     answer = connected(feed(), now=between)
-    assert answer['status'] == 'SYNC_FAILED' and answer['sources'][0]['code'] == 'CALENDAR_EMPTY' and 'risulta vuoto' in answer['message']
+    assert answer['status'] == 'SYNC_FAILED' and answer['sources'][0]['code'] == 'CALENDAR_EMPTY' and 'non ha più lezioni in arrivo' in answer['message']
     assert {e['eligibility'] for e in connected.events()} == {'SCHEDULED'}
     assert capture.read_json(connected.store.directory / 'sync.json')['sources']['teaching']['nextAttempt'] == '2026-10-14T00:15:00Z'
     assert connected(semester, now=between)['status'] == 'SYNCED'
@@ -214,6 +214,8 @@ def test_the_same_lesson_in_two_calendars_is_recorded_once(connected):
     assert [(e['courseCode'], e['lessonNumber']) for e in connected.events() if e['eligibility'] == 'SCHEDULED'] == [('MATH', 3), (None, None)]
     assert next(e['reason'] for e in connected.events() if e['id'].endswith('b:single')) == 'È la stessa lezione di «Math»: si registra una volta sola.'
     before = connected.events()
+    source = capture.read_json(connected.store.config_path)['sources'][0]
+    assert source['sourceID'] == 'teaching' and capture.subscribe(connected.store, source)
     capture.configure(connected.store, {'refreshHours': 1})
     assert connected.events() == before
 
@@ -313,3 +315,11 @@ def test_the_lessons_of_0_5_0_keep_their_identity_and_their_edits(connected):
             'u:single': ('SCHEDULED', 'MATH', None), 'u:2026-10-13T10:00:00Z': ('SCHEDULED', 'MATH', None),
             's:single': ('SCHEDULED', 'MATH', 5), 'x:single': ('CANCELLED', 'MATH', 8)}
         assert {(e['eligibility'], e['lessonNumber']) for key, e in shown.items() if ':w:' in key} == {('SCHEDULED', None)}
+
+
+def test_a_lesson_put_where_another_one_was_is_a_new_lesson(connected):
+    moved = lambda day: component(uid='a', title='Math', start=f'202610{day}T100000Z', end=f'202610{day}T110000Z')  # noqa: E731
+    connected(feed(moved(12)))
+    first, = connected.events()
+    connected(feed(component(uid='b', title='Math'), moved(13)))
+    assert [e['id'] == first['id'] for e in connected.events()] == [False, True]

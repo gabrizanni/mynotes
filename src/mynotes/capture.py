@@ -161,10 +161,11 @@ class CaptureStore:
         from .lesson_registry import project_events as lesson_events
         config["courseCodes"] = sorted(c["code"] for c in self.workspace.configuration_store().load()["courses"])
         projected = lesson_events(self.workspace, project_events(self, events))
-        chosen = {lesson_number(event) for event, source in zip(projected, events) if lesson_number(event) != lesson_number(source)}
-        for event, source in zip(projected, events):
-            if event.get("recordingID") and lesson_number(event) == lesson_number(source) and lesson_number(event) in chosen - {None}:
-                event["lessonNumber"] = None  # The student gave this number to another lesson.
+        by_hand = [lesson_number(event) != lesson_number(source) for event, source in zip(projected, events)]
+        taken = {lesson_number(event) for event, chosen in zip(projected, by_hand) if chosen}
+        for event, chosen in zip(projected, by_hand):
+            if not chosen and event.get("recordingID") and lesson_number(event) in taken:
+                event["lessonNumber"] = None
         return apply_local_changes(projected, changes, config)
 
     def save_schedule(self, events: list[dict], config: dict, *, overrides: dict | None = None) -> None:
@@ -270,8 +271,9 @@ def share_time(events: list[dict], config: dict) -> None:
     calendars = [source["sourceID"] for source in config.get("sources", [])]
 
     def first_choice(event):
-        return (event["courseCode"] is None, event["sourceID"] != "special", bool(event.get("recordingID")), event["startsAt"],
-                calendars.index(event["sourceID"]) if event["sourceID"] in calendars else -1, event["id"])
+        source = event.get("sourceID")
+        return (event["courseCode"] is None, source != "special", bool(event.get("recordingID")), event["startsAt"],
+                calendars.index(source) if source in calendars else -1, event["id"])
 
     recorded = []
     for event in sorted(events, key=first_choice):
@@ -475,6 +477,13 @@ def check_source_replacement(store: CaptureStore, current: dict | None, source: 
     raise capture_links.CalendarLinkError("SOURCE_CHANGED")
 
 
+def with_source(sources: list[dict], source: dict) -> list[dict]:
+    """A calendar that is connected again keeps its place: of a lesson that two have, the first one's is recorded."""
+    if source["sourceID"] not in {item["sourceID"] for item in sources}:
+        return [*sources, source]
+    return [source if item["sourceID"] == source["sourceID"] else item for item in sources]
+
+
 def subscribe(store: CaptureStore, source: dict) -> dict:
     try:
         source = prepare_source(store, source)
@@ -487,7 +496,7 @@ def subscribe(store: CaptureStore, source: dict) -> dict:
         path = store.directory / "sync.json"
         metadata = read_json(path, {"sources": {}})
         check_source_replacement(store, current, source, metadata["sources"].get(source_id, {}))
-        sources = [s for s in config["sources"] if s["sourceID"] != source_id] + [source]
+        sources = with_source(config["sources"], source)
         if len(sources) > 10:
             raise CaptureError("Puoi collegare dieci calendari al massimo: scollegane uno, poi riprova.")
         if current and current != source:
@@ -543,7 +552,7 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             current = next((s for s in config["sources"] if s["sourceID"] == source["sourceID"]), None)
             metadata = read_json(store.directory / "sync.json", {"sources": {}})
             check_source_replacement(store, current, source, metadata["sources"].get(source["sourceID"], {}))
-            sources = [s for s in config["sources"] if s["sourceID"] != source["sourceID"]] + [source]
+            sources = with_source(config["sources"], source)
             if len(sources) > 10:
                 raise capture_links.CalendarLinkError("INVALID_SOURCE")
             if source["importMode"] == "all_timed":

@@ -136,6 +136,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     cancelled_uids, cancelled_instances = set(), set()
     invalid_uids = {}
     invalid_instances = {}
+    uids = {str(component.get("UID", "")) for component in calendar.walk("VEVENT")}
     shared = shared_uids(calendar, source["timezone"])
     recurring_uids = shared | {str(c.get("UID", "")) for c in calendar.subcomponents if "RRULE" in c or "RDATE" in c or "RECURRENCE-ID" in c}
 
@@ -244,7 +245,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     previous = {e["id"]: e for e in old if e["sourceID"] == source["sourceID"]}
     latest = sorted(previous.values(), key=lambda e: e["eligibility"] in {"SCHEDULED", "CONFLICT"})
     known = {(e.get("calendarUID"), e.get("originalOccurrence")): e["id"] for e in latest}
-    gone = gone_events(latest, expanded, source["timezone"])
+    gone = gone_events(latest, uids)
     now = iso(now or datetime.now(UTC))
     events, recognized, seen, used, begun = [], set(), set(), set(), set()
     for component in expanded:
@@ -342,16 +343,11 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     return events
 
 
-def gone_events(previous, components, fallback):
+def gone_events(previous, uids):
     """The lessons whose UID is no longer in the calendar, by hours and title: some calendars give new UIDs at every download."""
-    present = set()
-    for component in components:
-        for name in ("RECURRENCE-ID", "DTSTART"):
-            if isinstance(component.decoded(name, None), datetime):
-                present.add((str(component.get("UID", "")), iso(timestamp(component.decoded(name), fallback))))
     gone = {}
     for event in previous:
-        if (event.get("calendarUID"), event.get("originalOccurrence")) not in present:
+        if event.get("calendarUID") and event["calendarUID"] not in uids:
             gone.setdefault((event["startsAt"], event["endsAt"], event["title"].strip()), []).append(event["id"])
     return gone
 
