@@ -4,8 +4,38 @@ What changed for who studies with MyNotes. How to install or update is in [INSTA
 
 ## 0.5.1 · In preparation
 
+Notes
+- The notes explain more: for each concept what it is, why it works, when it applies and what follows from it, with the
+  examples and every step of the calculations. They say each thing once: a concept that comes back only gets what is new.
+- They teach the subject instead of telling the lecture, and give no reason that the sources do not have.
+- The final questions ask you to work something out; none can be answered with yes or no.
+- When the lecture is in another language, terms and tables are in the language of your notes.
+- GPT-6.1 Terra wrote short notes because Codex gave it the instructions of a programmer: MyNotes now gives it its own.
+  Compared blind on lectures of four courses with the instructions of 0.5.0, its notes are deeper, with fewer errors.
+  Gemini 4 Hydrogen covers more and still adds a cause of its own now and then: read it against the slides.
+- A new course has its recap in the language of its notes. A course you already have keeps its choice.
+
+Slides
+- Text boxes that contain a formula, and SmartArt, are read: in 11 of 33 real decks some words were lost, in one a third.
+- Slides of several lessons (`L5-6`, `L13-L15`, `Lezioni 5-6`) reach each of them.
+
+Word
+- A calculation in money (`$100-84=$ Rs. 16`) leaves no loose signs, and a sentence that opens with a technical term
+  opens with a capital.
+
+Recording and courses
+- The recorder, the microphone test and Record now work also without a calendar.
+- The record shortcut and the icon near the clock really record.
+- A microphone test that fails says why at once.
 - If the Word you link to a course is open in Word or LibreOffice, MyNotes says so at once: close it before notes are added.
 - A recording that is only a link to another file (an alias, a symbolic link) is still not read, but the Library now names it and says what to do.
+- Today says when a transcription failed, and why.
+
+Windows and Linux, used from the first launch to the Word on computers that never had MyNotes
+- Windows: the course folders are in the Documents that Explorer shows, also when OneDrive keeps them; the first launch
+  says that the speech model is still to download, and one that was downloaded is no longer "not installed".
+- Linux: recordings play in the app, Ubuntu 24.04 can record, and the app says when LibreOffice is missing.
+- Both: closing the window leaves MyNotes near the clock, and the window fits a small screen.
 
 ## 0.5.0 · A Word for every lesson, one app for the Mac
 
