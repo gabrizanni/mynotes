@@ -45,7 +45,7 @@ account e non vede mai la tua password. [Privacy](docs/PRIVACY.md) (in inglese)
 ## Altri sistemi
 
 - **Linux x86-64**: funziona dal codice sorgente. [Linux](docs/LINUX.md)
-- **Windows 11 x64**: in verifica, non c'è ancora una versione pubblica. [Elenco delle prove](windows/PARITY.md)
+- **Windows 11 x64**: ancora in prova su computer veri; la pagina di una [release](https://github.com/gabrizanni/mynotes/releases) dice se c'è un pacchetto da provare. [Elenco delle prove](windows/PARITY.md)
 
 ## Per chi sviluppa
 

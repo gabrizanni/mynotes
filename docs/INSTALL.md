@@ -17,7 +17,8 @@
 
 You do not need Python, Homebrew or Xcode.
 
-There is no public version for Windows 11 yet. [What is still being checked](https://github.com/gabrizanni/mynotes/blob/main/windows/PARITY.md)
+On Windows 11 and Linux MyNotes is still being checked on real computers: a [release](https://github.com/gabrizanni/mynotes/releases) that carries a package to
+try says how to install it. [Windows](https://github.com/gabrizanni/mynotes/blob/main/windows/PARITY.md) · [Linux](LINUX.md)
 
 ## First installation
 

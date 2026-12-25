@@ -45,7 +45,7 @@ never sees your password. [Privacy](docs/PRIVACY.md)
 ## Other systems
 
 - **Linux x86-64**: works from a source checkout. [Linux](docs/LINUX.md)
-- **Windows 11 x64**: being validated, no public version yet. [Acceptance list](windows/PARITY.md)
+- **Windows 11 x64**: still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Acceptance list](windows/PARITY.md)
 
 ## For developers
 

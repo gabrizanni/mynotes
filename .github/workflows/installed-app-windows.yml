@@ -20,8 +20,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The commit whose installer is tried.
-  PACKAGES_OF: "13ffb6a"
+  # The commit whose installer is tried: this one, once "Windows internal candidate" has built it.
+  PACKAGES_OF: ${{ github.sha }}
   PACKAGES_BRANCH: feat/one-mynotes
   GH_TOKEN: ${{ github.token }}
 
