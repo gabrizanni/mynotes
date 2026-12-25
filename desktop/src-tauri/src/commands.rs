@@ -162,11 +162,41 @@ fn path_error(error: paths::PathError) -> CommandError {
     }
 }
 
+/// Start a program of the system without what an AppImage adds for its own window.
+fn spawn_outside_bundle(mut command: std::process::Command) -> std::io::Result<()> {
+    use std::process::Stdio;
+    crate::backend::locate::outside_bundle(&mut command);
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    // Reap it when it ends, so no zombie stays behind.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// In an AppImage, open a file or a link from outside the bundle: LibreOffice and the browser do not
+/// start with its libraries, and nothing says so. False elsewhere, where the plugin opens it.
+fn opened_outside_bundle(target: impl AsRef<std::ffi::OsStr>) -> bool {
+    if !cfg!(target_os = "linux") || std::env::var_os("APPDIR").is_none() {
+        return false;
+    }
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(target);
+    let opened = spawn_outside_bundle(command);
+    if let Err(error) = &opened {
+        log::warn!("[Commands] xdg-open did not start — {{ error: {error} }}");
+    }
+    opened.is_ok()
+}
+
 /// Open a document with the OS default application, after [`paths::check_openable`].
 #[tauri::command]
 pub fn open_path(state: State<'_, AppState>, path: String) -> Result<(), CommandError> {
     let checked = paths::check_openable(&path, &state.roots).map_err(path_error)?;
     log::info!("[Commands] Opening file — {{ extension: {:?} }}", checked.extension());
+    if opened_outside_bundle(&checked) {
+        return Ok(());
+    }
     tauri_plugin_opener::open_path(&checked, None::<&str>)
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the file: {error}")))
 }
@@ -230,6 +260,9 @@ pub fn open_external(url: String) -> Result<(), CommandError> {
     let checked =
         external::check_link(&url).map_err(|error| CommandError::new(codes::INVALID_PARAMS, error.to_string()))?;
     log::info!("[Commands] Opening link — {{ host: {:?} }}", checked.host_str());
+    if opened_outside_bundle(checked.as_str()) {
+        return Ok(());
+    }
     tauri_plugin_opener::open_url(checked.as_str(), None::<&str>)
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
 }
@@ -241,6 +274,9 @@ pub fn open_web_link(url: String) -> Result<(), CommandError> {
         external::check_web_link(&url).map_err(|error| CommandError::new(codes::INVALID_PARAMS, error.to_string()))?;
     // Not the address: it can carry words of the student.
     log::info!("[Commands] Opening web page");
+    if opened_outside_bundle(checked.as_str()) {
+        return Ok(());
+    }
     tauri_plugin_opener::open_url(checked.as_str(), None::<&str>)
         .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the link: {error}")))
 }
@@ -290,21 +326,10 @@ pub fn open_system_settings(pane: String) -> Result<(), CommandError> {
             .map_err(|error| CommandError::new(codes::INTERNAL_ERROR, format!("could not open the settings: {error}"))),
         external::SettingsTarget::Program { program, args } => {
             let mut command = std::process::Command::new(program);
-            crate::backend::locate::outside_bundle(&mut command);
-            let mut child = command
-                .args(args)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .map_err(|error| {
-                    CommandError::new(codes::INTERNAL_ERROR, format!("could not open the settings: {error}"))
-                })?;
-            // Reap it when the user closes it, so no zombie stays behind.
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            Ok(())
+            command.args(args);
+            spawn_outside_bundle(command).map_err(|error| {
+                CommandError::new(codes::INTERNAL_ERROR, format!("could not open the settings: {error}"))
+            })
         }
     }
 }
