@@ -40,7 +40,7 @@ from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .refusals import no_course
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
 from .slide_figure import figure_of
-from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, replace_file, temporary_beside
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, replace_file, replace_word, temporary_beside
 from .word_language import comment_in, label
 from .workspace import Workspace
 
@@ -2108,7 +2108,7 @@ def publish_word_candidate(workspace: Workspace, lecture_id: str, candidate_path
                 raise PublicationError("Notes candidate changed during publication; rebuild before publishing")
             if (file_sha256(target) if target.is_file() else None) != current:
                 raise PublicationError("Cumulative Word changed during publication")
-            replace_file(temporary, target)
+            replace_word(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
         transaction["status"] = "PUBLISHED"; transaction["target_hash"] = file_sha256(target); _journal(workspace, transaction)
@@ -2233,7 +2233,7 @@ def undo_last_update(workspace: Workspace, course_code: str) -> dict[str, Any]:
                 shutil.copy2(source, temporary)
                 if file_sha256(temporary) != backup['sha256'] or file_sha256(target) != current:
                     raise PublicationError('WORD_CHANGED: Il Word è cambiato mentre annullavo: chiudilo e riprova. Non ho cambiato nulla.')
-                replace_file(temporary, target)
+                replace_word(temporary, target)
             finally:
                 temporary.unlink(missing_ok=True)
         else:
@@ -2322,7 +2322,7 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
             shutil.copy2(source, temporary)
             if file_sha256(temporary) != metadata['sha256'] or (file_sha256(target) if target.is_file() else None) != current_hash:
                 raise PublicationError("WORD_CHANGED: Il Word è cambiato mentre lo ripristinavo: chiudilo e riprova. Non ho cambiato nulla.")
-            replace_file(temporary, target)
+            replace_word(temporary, target)
             _restore_publication_state(workspace, target, _state_in(target, metadata))
         finally:
             temporary.unlink(missing_ok=True)

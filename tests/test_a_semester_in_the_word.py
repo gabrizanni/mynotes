@@ -6,8 +6,10 @@ from collections import Counter
 from copy import deepcopy
 import errno
 import json
+import os
 import random
 import subprocess
+import sys
 from pathlib import Path
 
 from docx import Document
@@ -372,7 +374,7 @@ def restored(semester):
 def test_a_deleted_word_comes_back_with_the_edits_of_the_last_copy(semester, monkeypatch):
     semester.edit(remark())
     with monkeypatch.context() as patch:
-        patch.setattr(course_update, 'replace_file', full_disk)
+        patch.setattr(course_update, 'replace_word', full_disk)
         assert semester.again(1).status == 'STOPPED'
     assert 'MIA NOTA' in restored(semester)
     assert semester.again(2).status.startswith('COMPLETED') and 'MIA NOTA' in semester.lines(1)
@@ -637,3 +639,21 @@ def test_the_overview_is_still_one_list_after_a_merge(semester, added):
     after = dict(lists())
     assert 'Costo 2' in after and {after[text] for text in after if text != 'Rigo mio'} == {before['Servizio']}
     assert after.get('Rigo mio') == before.get('Rigo mio')
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='permissions of Unix')
+def test_an_update_and_its_undo_change_only_what_is_written_in_the_word(semester):
+    word, labels = Path(semester.word), ['com.apple.metadata:_kMDItemUserTags', 'com.apple.metadata:kMDItemFinderComment']
+    def seen():
+        shown = [subprocess.run(['/usr/bin/xattr', '-p', name, word], capture_output=True, text=True).stdout.strip() for name in labels] if sys.platform == 'darwin' else []
+        return oct(word.stat().st_mode & 0o777), shown
+    for name in labels if sys.platform == 'darwin' else ():
+        subprocess.run(['/usr/bin/xattr', '-w', name, 'da ripassare', word], check=True)
+    word.chmod(0o444)
+    before, content = seen(), word.read_bytes()
+    semester.again(1)
+    assert 'versione 2' in ' '.join(semester.lines(1)) and seen() == before == ('0o444', ['da ripassare'] * (2 if sys.platform == 'darwin' else 0))
+    word.chmod(0o664)
+    assert semester.undo().status == 'UNDONE' and word.read_bytes() == content and seen() == ('0o664', before[1])
+    kept = publication.publication_history(semester.workspace, semester.code)[0]
+    assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED' and seen() == ('0o664', before[1])

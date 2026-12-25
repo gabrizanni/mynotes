@@ -22,7 +22,7 @@ from .lesson_registry import another_lesson, assert_generation_allowed, former_l
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
-from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_file, temporary_beside
+from .utils import atomic_bytes_write, atomic_json_write, file_sha256, now_compact_utc, read_state, replace_word, temporary_beside
 from .workflow import WorkflowState, _generation_lock, parse_lecture_id
 
 # Another lesson was approved first, or the student wrote in the Word: trying again never works, resuming does.
@@ -754,7 +754,7 @@ def publish_course_revision(workspace, candidate_path):
             temporary.write_bytes(candidate_path.read_bytes())
             if file_sha256(temporary) != validation['candidate_hash'] or (file_sha256(target) if target.is_file() else None) != validation['baseline_hash']:
                 raise pub.PublicationError(OUTDATED)
-            replace_file(temporary, target)
+            replace_word(temporary, target)
         finally: temporary.unlink(missing_ok=True)
         transaction['status'] = 'PUBLISHED'; transaction['target_hash'] = file_sha256(target); pub._journal(workspace, transaction)
         originals = {lecture: (workspace.runs_dir/lecture/'lecture_notes.candidate.json').read_bytes() for lecture in lectures}
@@ -791,7 +791,7 @@ def publish_course_revision(workspace, candidate_path):
                     transaction['status'] = 'RECOVERY_REQUIRED'; pub._journal(workspace, transaction); raise
                 temporary = temporary_beside(target)
                 try:
-                    temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
+                    temporary.write_bytes(saved.read_bytes()); replace_word(temporary, target)
                 finally: temporary.unlink(missing_ok=True)
             else:
                 target.resolve().unlink(missing_ok=True)
@@ -837,7 +837,7 @@ def recover_course_revision(workspace, transaction):
                 raise pub.PublicationError('Interrupted update backup is missing or changed')
             temporary = temporary_beside(target)
             try:
-                temporary.write_bytes(saved.read_bytes()); replace_file(temporary, target)
+                temporary.write_bytes(saved.read_bytes()); replace_word(temporary, target)
             finally: temporary.unlink(missing_ok=True)
         elif transaction.get('baseline_hash') is None:
             target.resolve().unlink(missing_ok=True)

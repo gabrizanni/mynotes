@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 import time
 from contextlib import suppress
@@ -127,6 +128,38 @@ def temporary_beside(target: Path) -> Path:
     with suppress(OSError):
         os.chmod(name, target.stat().st_mode & 0o777 | 0o600)
     return Path(name)
+
+
+FINDER = (b"com.apple.metadata:_kMDItemUserTags", b"com.apple.metadata:kMDItemFinderComment", b"com.apple.FinderInfo")
+
+
+def _keep_labels(source: Path, copy: Path) -> None:
+    """The tags, the colour and the comment that the student gave to a file in the Finder. Python has no call for them on macOS."""
+    if sys.platform != "darwin":
+        return
+    import ctypes
+    library = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    library.getxattr.restype = ctypes.c_ssize_t
+    library.getxattr.argtypes = library.setxattr.argtypes = [
+        ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    for name in FINDER:
+        size = library.getxattr(os.fsencode(source), name, None, 0, 0, 0)
+        if size > 0:
+            value = ctypes.create_string_buffer(size)
+            if library.getxattr(os.fsencode(source), name, value, size, 0, 0) == size:
+                library.setxattr(os.fsencode(copy), name, value, size, 0, 0)
+
+
+def replace_word(temporary: Path, target: Path) -> None:
+    """`replace_file` for a Word of the student: only what is written in it changes, not who can write it nor its tags in the Finder."""
+    if not WINDOWS:
+        with suppress(OSError):
+            now = _real(target)
+            mode = now.stat().st_mode & 0o777
+            os.chmod(temporary, mode | 0o600)  # A copy of a read-only Word takes no labels.
+            _keep_labels(now, temporary)
+            os.chmod(temporary, mode)
+    replace_file(temporary, target)
 
 
 def _own_prefix(target: Path) -> str:
