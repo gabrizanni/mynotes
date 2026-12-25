@@ -74,11 +74,6 @@ internal sealed record Lesson(
     }
 
     internal bool IsCurrent(DateTimeOffset now) => Eligibility == "SCHEDULED" && RecordAt <= now && now < EndsAt;
-
-    internal bool CanResume(Lesson lesson) => Id == lesson.Id && RecordingID == lesson.RecordingID
-        && CourseCode == lesson.CourseCode && LessonNumber == lesson.LessonNumber
-        && RecordAt == lesson.RecordAt && StartsAt == lesson.StartsAt && EndsAt == lesson.EndsAt
-        && StopAt == lesson.StopAt && OutputStem.Equals(lesson.OutputStem, StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record CaptureSession(
@@ -86,7 +81,28 @@ internal sealed record CaptureSession(
     DateTimeOffset? ActualStop, string Status, bool Partial, string Reason, string[] Segments,
     string? OutputPath, string DestinationDirectory, double? DurationSeconds, string? RequestID,
     bool IsTest, string? ExportSHA256 = null, string? ExportTemporaryPath = null,
-    bool Stopped = false); // By the student: only the student starts it again.
+    bool Stopped = false) // By the student: only the student starts it again.
+{
+    /// <summary>A lesson that moves by less is the same lesson.</summary>
+    private static readonly TimeSpan SameStart = TimeSpan.FromMinutes(15);
+
+    internal bool IsSaved => Status is "COMPLETED" or "PARTIAL";
+
+    /// <summary>
+    /// An attempt counts for the time it was made for: a lesson moved to another time is still to be recorded.
+    /// One that moves by a few minutes, or whose new time this recording already overlaps, is the same lesson.
+    /// </summary>
+    internal bool IsAttemptOf(Lesson item)
+    {
+        if (Event.Id != item.Id)
+            return false;
+        if ((Event.StartsAt - item.StartsAt).Duration() <= SameStart)
+            return true;
+        var from = ActualStart > Event.StartsAt ? ActualStart : Event.StartsAt;
+        var to = ActualStop is { } stop && stop < Event.EndsAt ? stop : Event.EndsAt;
+        return from < item.EndsAt && item.StartsAt < to;
+    }
+}
 
 internal sealed record RequestPayload(Lesson? Event, string? SessionID);
 internal sealed record ControlRequest(

@@ -24,6 +24,8 @@ internal sealed class Worker : IDisposable
     // Started by hand, so in no calendar, and waiting for its microphone.
     private Lesson? waiting;
     private readonly HashSet<string> automaticRecoveryAttempted = new(StringComparer.Ordinal);
+    private DateTimeOffset nextRecovery;
+    private const string DiskFull = "The disk is full: free some space. The recording is safe, and is saved by itself when there is room.";
     private readonly Dictionary<string, string> blocked = new(StringComparer.Ordinal);
     private CaptureConfig config;
     private Schedule schedule;
@@ -230,20 +232,12 @@ internal sealed class Worker : IDisposable
         if (current is not { IsTest: false } session)
             return;
         var recorded = session.Event;
-        var item = schedule.Events.FirstOrDefault(item => item.Id == recorded.Id && item.Eligibility == "SCHEDULED" && !blocked.ContainsKey(item.Id));
-        if (item is null || item.StartsAt != recorded.StartsAt || item.StopAt <= recorded.StopAt
-            || !item.OutputStem.Equals(recorded.OutputStem, StringComparison.OrdinalIgnoreCase))
+        var item = schedule.Events.FirstOrDefault(item => session.IsAttemptOf(item) && item.Eligibility == "SCHEDULED" && !blocked.ContainsKey(item.Id));
+        if (item is null || item.StopAt <= recorded.StopAt)
             return;
         var ends = item.EndsAt > recorded.EndsAt ? item.EndsAt : recorded.EndsAt;
         current = session with { Event = recorded with { EndsAt = ends, StopAt = item.StopAt } };
-        try
-        {
-            Save(current);
-        }
-        catch (Exception error) when (ResourceError(error))
-        {
-            Announce("Recording state could not be saved", error.Message);
-        }
+        Keep(current);
     }
 
     private void RebuildBlockedEvents(CaptureConfig next, Schedule timetable)
@@ -271,11 +265,20 @@ internal sealed class Worker : IDisposable
     private IEnumerable<Lesson> Due(DateTimeOffset now)
     {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
-        IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
-            : config.Paused ? [] : schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
-                .OrderBy(item => item.RecordAt);
-        return candidates.Where(item => !Stopped(item) && !HasOutput(item) && !Exporting(item.Id));
+        IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !Recorded(waiting) ? [waiting]
+            : config.Paused ? [] : Begun(now).Concat(schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
+                .OrderBy(item => item.RecordAt));
+        return candidates.Where(item => !Stopped(item) && !Recorded(item) && !Exporting(item.Id));
     }
+
+    /// <summary>
+    /// Lessons interrupted while they were recorded, over which the timetable has put another one since:
+    /// the one already begun goes on, to the end it had.
+    /// </summary>
+    private IEnumerable<Lesson> Begun(DateTimeOffset now) => sessions.Values
+        .Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest && s.Segments.Length != 0 && s.Event.IsCurrent(now)
+            && schedule.Events.Any(item => (item.Eligibility == "CONFLICT" || blocked.ContainsKey(item.Id)) && s.IsAttemptOf(item)))
+        .Select(s => s.Event);
 
     private void StartScheduled(DateTimeOffset now)
     {
@@ -296,7 +299,12 @@ internal sealed class Worker : IDisposable
         }
     }
 
-    private bool Stopped(Lesson item) => sessions.Values.Where(s => s.Event.Id == item.Id).MaxBy(s => s.ActualStart)?.Stopped == true;
+    private CaptureSession? Last(Lesson item) => sessions.Values.Where(s => s.IsAttemptOf(item)).MaxBy(s => s.ActualStart);
+
+    private bool Stopped(Lesson item) => Last(item)?.Stopped == true;
+
+    /// <summary>Saved, and not started again by the student after a stop: that attempt is protected like the first.</summary>
+    private bool Recorded(Lesson item) => HasOutput(item) && Last(item)?.Status is not ("INTERRUPTED" or "FAILED");
 
     /// <summary>The attempt that has lost its microphone and would be tried again.</summary>
     private CaptureSession? Waiting(DateTimeOffset now) => sessions.Values.Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest
@@ -306,21 +314,22 @@ internal sealed class Worker : IDisposable
     {
         if (current is not null)
             throw new InvalidOperationException("A recording is already active");
-        if ((!isTest && (!item.ValidWindow(config.CourseCodes) || blocked.ContainsKey(item.Id)))
-            || !item.IsCurrent(now) || (!isTest && (HasOutput(item) || Exporting(item.Id))))
+        if ((!isTest && (!item.ValidWindow(config.CourseCodes) || blocked.ContainsKey(item.Id) && !Begun(now).Contains(item)))
+            // What the student stopped only the student starts again: the rest of the lesson is another file.
+            || !item.IsCurrent(now) || (!isTest && !Stopped(item) && (Recorded(item) || Exporting(item.Id))))
             throw new InvalidOperationException("Recording is unavailable or existing audio was retained");
 
         EnsureUpdateLease();
         try
         {
-            var earlier = isTest ? [] : sessions.Values.Where(s => s.Event.Id == item.Id
-                && s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest).ToArray();
-            var resumable = earlier.Where(s => s.Event.CanResume(item)).OrderBy(s => s.ActualStart).ToArray();
-            if (resumable.LastOrDefault(s => StageSegments(s).Length != 0) is { } previous)
+            var earlier = isTest ? [] : sessions.Values.Where(s => s.IsAttemptOf(item)
+                && s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest).OrderBy(s => s.ActualStart).ToArray();
+            if (earlier.LastOrDefault(s => StageSegments(s).Length != 0) is { } previous)
             {
+                // Also when the timetable has changed since: one file for the lesson, to the end it has now.
                 current = previous with
                 {
-                    ActualStop = null, Status = "RECORDING", Partial = true,
+                    Event = previous.Event with { EndsAt = item.EndsAt, StopAt = item.StopAt }, ActualStop = null, Status = "RECORDING", Partial = true,
                     Reason = "Resumed after interruption; audio contains a gap", RequestID = requestID,
                     OutputPath = null, ExportSHA256 = null, ExportTemporaryPath = null, Stopped = false
                 };
@@ -328,14 +337,12 @@ internal sealed class Worker : IDisposable
             else
             {
                 // A failed attempt without audio keeps its identity: retries must not pile up.
-                var id = resumable.LastOrDefault()?.Id ?? Guid.NewGuid().ToString();
-                var kept = earlier.Any(s => StageSegments(s).Length != 0);
+                var id = earlier.LastOrDefault()?.Id ?? Guid.NewGuid().ToString();
                 var late = !isTest && now > item.StartsAt.AddSeconds(5);
-                var reason = kept ? "New attempt after a calendar change; earlier audio retained"
-                    : late ? "Started late; beginning of the lesson was not recorded" : "";
+                var reason = late ? "Started late; beginning of the lesson was not recorded" : "";
                 var directory = Path.Combine(config.StageDirectory, isTest ? Path.Combine("tests", id) : id);
                 current = new CaptureSession(1, id, item, directory, now, null, "RECORDING",
-                    late || kept, reason, [], null, config.OutputDirectory, null, requestID, isTest);
+                    late, reason, [], null, config.OutputDirectory, null, requestID, isTest);
             }
             Save(current);
             recorder = new MicrophoneRecording(current.Directory);
@@ -416,7 +423,7 @@ internal sealed class Worker : IDisposable
         if (interrupt || segments.Length == 0)
         {
             session = session with { Status = interrupt ? "INTERRUPTED" : "FAILED", Partial = true };
-            Save(session);
+            Keep(session);
             ReleaseWhenIdle();
             if (requestID is not null)
                 Respond(requestID, session.Status, segments.Length == 0 ? "No microphone audio was captured" : reason, session);
@@ -429,7 +436,7 @@ internal sealed class Worker : IDisposable
         catch (Exception error) when (ResourceError(error))
         {
             session = session with { Status = "FAILED", Partial = true, Reason = error.Message };
-            Save(session);
+            Keep(session);
             ReleaseWhenIdle();
             if (requestID is not null)
                 Respond(requestID, session.Status, error.Message, session);
@@ -440,11 +447,18 @@ internal sealed class Worker : IDisposable
     private void QueueExport(CaptureSession value, string? requestID = null, Action<bool>? done = null)
     {
         EnsureUpdateLease();
+        var before = sessions.GetValueOrDefault(value.Id, value);
         try
         {
+            if (!value.IsTest)
+            {
+                if (HasOutput(value.Event, value.DestinationDirectory, value))
+                    throw new IOException("Existing output retained");
+                value = WithFreeName(value);
+            }
             var destination = value.IsTest ? Path.Combine(value.Directory, "microphone-test.m4a")
                 : Path.Combine(value.DestinationDirectory, value.Event.OutputStem + ".m4a");
-            if (File.Exists(destination) || (!value.IsTest && HasOutput(value.Event, value.DestinationDirectory)))
+            if (File.Exists(destination))
                 throw new IOException("Existing output retained");
 
             var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".capture-{value.Id}-{Guid.NewGuid():N}.tmp");
@@ -464,6 +478,9 @@ internal sealed class Worker : IDisposable
         }
         catch
         {
+            // Not begun: it is still to be saved.
+            if (!exports.ContainsKey(value.Id))
+                sessions[value.Id] = before;
             ReleaseWhenIdle();
             throw;
         }
@@ -510,10 +527,13 @@ internal sealed class Worker : IDisposable
             }
             catch (Exception error) when (ResourceError(error))
             {
+                // The room of what was written may be what the next attempt needs.
+                try { File.Delete(session.ExportTemporaryPath!); }
+                catch (Exception refused) when (ResourceError(refused)) { }
                 // A successful move may have been followed by a failed metadata
                 // write. Keep the digest so startup can reconcile that move.
-                session = session with { Status = "FAILED", Partial = true, Reason = error.Message };
-                Save(session);
+                session = session with { Status = "FAILED", Partial = true, Reason = session.IsTest || Room(session) ? error.Message : DiskFull };
+                Keep(session);
             }
             finally
             {
@@ -537,7 +557,8 @@ internal sealed class Worker : IDisposable
         };
         if (final.IsTest)
             CaptureJson.Write(final.OutputPath + ".capture.json", final);
-        Save(final);
+        // The file is there: the next start says so again, by its digest.
+        Keep(final);
         return final;
     }
 
@@ -642,18 +663,43 @@ internal sealed class Worker : IDisposable
 
     private IEnumerable<CaptureSession> RecoveryCandidates() => sessions.Values.Where(session =>
         (session.Status is "INTERRUPTED" or "FAILED") && !session.IsTest && !Exporting(session.Event.Id)
-        && !HasOutput(session.Event, session.DestinationDirectory) && StageSegments(session).Length != 0);
+        && !HasOutput(session.Event, session.DestinationDirectory, session) && StageSegments(session).Length != 0);
+
+    /// <summary>
+    /// Whether the file of this attempt fits on its disk. Windows stages 32-bit stereo, 32 times the size of the file; the rest is margin.
+    /// </summary>
+    private static bool Room(CaptureSession session)
+    {
+        try
+        {
+            return new DriveInfo(Path.GetFullPath(session.DestinationDirectory)).AvailableFreeSpace
+                > StageSegments(session).Sum(path => new FileInfo(path).Length) / 24 + (1 << 20);
+        }
+        catch (Exception error) when (ResourceError(error))
+        {
+            return true; // A folder on the network has no drive to ask.
+        }
+    }
 
     private void RecoverAutomatically(DateTimeOffset now)
     {
+        if (now < nextRecovery)
+            return;
         // What the student stopped does not wait for the end of the lesson, if the recorder restarted before saving it.
-        foreach (var group in RecoveryCandidates().Where(s => (s.Event.StopAt <= now || s.Stopped && s.Status == "INTERRUPTED") && current?.Event.Id != s.Event.Id)
-                     .GroupBy(s => s.Event.OutputStem, StringComparer.OrdinalIgnoreCase).ToArray())
+        // Two attempts of a lesson are two files: each has its own name.
+        foreach (var session in RecoveryCandidates().Where(s => (s.Event.StopAt <= now || s.Stopped && s.Status == "INTERRUPTED") && current?.Event.Id != s.Event.Id)
+                     .OrderBy(s => s.ActualStart).ToArray())
         {
-            var candidates = group.ToArray();
-            if (candidates.Length != 1 || automaticRecoveryAttempted.Contains(candidates[0].Id))
+            if (automaticRecoveryAttempted.Contains(session.Id))
                 continue;
-            var session = candidates[0];
+            if (!Room(session))
+            {
+                // It waits in staging, and is saved as soon as there is room.
+                nextRecovery = now.AddSeconds(30);
+                if (current is null)
+                    Announce("Audio export unavailable", DiskFull);
+                continue;
+            }
             try
             {
                 QueueExport(session with { Partial = true, Reason = "Recovered after interruption; verify coverage", RequestID = null });
@@ -661,9 +707,10 @@ internal sealed class Worker : IDisposable
             }
             catch (Exception error) when (ResourceError(error))
             {
-                if (error is not CaptureBusyException)
-                    automaticRecoveryAttempted.Add(session.Id);
-                Announce("Recovery unavailable", error.Message);
+                // Not even begun, as when its state cannot be written: it is tried again.
+                nextRecovery = now.AddSeconds(30);
+                if (current is null)
+                    Announce("Recovery unavailable", error.Message);
             }
         }
     }
@@ -676,18 +723,42 @@ internal sealed class Worker : IDisposable
             if (sessions.Values.Any(session => session.Event.Id == item.Id))
                 continue;
             var exists = HasOutput(item);
-            Save(new CaptureSession(1, Guid.NewGuid().ToString(), item, "", now, now, exists ? "EXISTING" : "MISSED",
+            Keep(new CaptureSession(1, Guid.NewGuid().ToString(), item, "", now, now, exists ? "EXISTING" : "MISSED",
                 !exists, exists ? "Existing output retained" : "Recording window elapsed", [], null, config.OutputDirectory, null, null, false));
         }
     }
 
-    private bool HasOutput(Lesson item, string? folder = null)
+    /// <summary>Whether the lesson is saved. With an attempt, whether that attempt is: another one of the same lesson does not hold its audio.</summary>
+    private bool HasOutput(Lesson item, string? folder = null, CaptureSession? attempt = null)
     {
+        bool Own(CaptureSession session) => attempt is null ? session.IsAttemptOf(item) : session.Id == attempt.Id;
+
         folder ??= config.OutputDirectory;
-        if (new[] { item.OutputStem, item.LegacyStem }.Any(name =>
-                new[] { ".m4a", ".wav" }.Any(extension => File.Exists(Path.Combine(folder, name + extension)))))
-            return true;
-        return sessions.Values.Any(s => s.Event.Id == item.Id && File.Exists(s.OutputPath));
+        var named = new[] { item.OutputStem, item.LegacyStem }.SelectMany(name =>
+            new[] { ".m4a", ".wav" }.Select(extension => Path.Combine(folder, name + extension))).Where(path => !WrittenBefore(path, item));
+        var own = sessions.Values.Where(Own).Select(s => s.OutputPath).OfType<string>();
+        var others = sessions.Values.Where(s => s.IsSaved && !Own(s)).Select(s => s.OutputPath).OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return named.Concat(own).Any(path => !others.Contains(path) && File.Exists(path));
+    }
+
+    /// <summary>A file older than the lesson is another one's: the numbers start again every semester, and last year's audio is still there.</summary>
+    private static bool WrittenBefore(string path, Lesson item) => File.Exists(path) && File.GetLastWriteTimeUtc(path) < item.RecordAt.UtcDateTime;
+
+    /// <summary>
+    /// Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
+    /// The identity is new if another recording has it, or the library would show only one of the two.
+    /// </summary>
+    private CaptureSession WithFreeName(CaptureSession session)
+    {
+        var item = session.Event;
+        var path = Path.Combine(session.DestinationDirectory, item.OutputStem + ".m4a");
+        var saved = sessions.Values.Where(s => s.Id != session.Id && (s.IsSaved || s.Status == "EXPORTING")).ToArray();
+        var taken = File.Exists(path) || saved.Any(s => s.Status == "EXPORTING" && path.Equals(s.OutputPath, StringComparison.OrdinalIgnoreCase));
+        var known = item.RecordingID is not null && saved.Any(s => s.Event.RecordingID == item.RecordingID);
+        return taken || known
+            ? session with { Event = item with { RecordingID = Guid.NewGuid().ToString("N"), UniqueName = taken ? true : item.UniqueName } }
+            : session;
     }
 
     private bool Exporting(string eventID) => exports.Values.Any(entry => entry.Session.Event.Id == eventID);
@@ -731,15 +802,37 @@ internal sealed class Worker : IDisposable
 
     private void Save(CaptureSession session)
     {
-        CaptureJson.Write(Path.Combine(sessionDirectory, session.Id + ".json"), session);
+        // Memory first: with a full disk the recorder still knows what it recorded.
         sessions[session.Id] = session;
+        CaptureJson.Write(Path.Combine(sessionDirectory, session.Id + ".json"), session);
+    }
+
+    /// <summary>Saves what can wait to be written: a full disk must not end the recorder, which has the audio to save.</summary>
+    private void Keep(CaptureSession session)
+    {
+        try
+        {
+            Save(session);
+        }
+        catch (Exception error) when (ResourceError(error))
+        {
+            Announce("Recording state could not be saved", error.Message);
+        }
     }
 
     private void Respond(string id, string status, string message, CaptureSession? session = null)
     {
-        CaptureJson.Write(Path.Combine(responseDirectory, id + ".json"),
-            new ControlResponse(status, id, message, session?.Id, session?.OutputPath));
-        File.Delete(Path.Combine(requestDirectory, id + ".json"));
+        try
+        {
+            CaptureJson.Write(Path.Combine(responseDirectory, id + ".json"),
+                new ControlResponse(status, id, message, session?.Id, session?.OutputPath));
+            File.Delete(Path.Combine(requestDirectory, id + ".json"));
+        }
+        catch (Exception error) when (ResourceError(error))
+        {
+            // The request stays there, and is answered when there is room.
+            Log("Request not answered. " + error.Message);
+        }
     }
 
     private void SyncCalendar(DateTimeOffset now)

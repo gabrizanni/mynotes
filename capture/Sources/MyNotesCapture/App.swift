@@ -48,7 +48,8 @@ final class CaptureEngine: NSObject {
     private var powerActivity: NSObjectProtocol?
     private var sleeping = false
     private var exporting = Set<String>()
-    private var attempted = Set<String>()
+    /// The start each lesson had when it was recorded.
+    private var attempted: [String: Date] = [:]
     // A microphone lost or busy for a moment must not cost the rest of the lesson.
     private var retryAt: [String: Date] = [:]
     private var unstable = Set<String>()
@@ -68,6 +69,8 @@ final class CaptureEngine: NSObject {
     private var detail = ""
     private let authorization: () -> Bool
     private let makeRecorder: @MainActor (URL, [URL]) -> SegmentedRecorder
+    private let freeSpace: (URL) -> Int64?
+    private static let diskFull = "The disk is full: free some space. The recording is safe, and is saved by itself when there is room"
     var onChange: ((String, String, Bool) -> Void)?
     var onNotice: ((String, String) -> Void)?
     var isRecording: Bool { recorder?.isRecording == true }
@@ -80,10 +83,16 @@ final class CaptureEngine: NSObject {
     }
     var outputDirectory: URL { URL(fileURLWithPath: config.outputDirectory) }
     var paused: Bool { config.paused }
+    /// What "Start" in the menu records: the lesson that is on now, also one stopped by mistake, or one about to begin.
+    func startable(now: Date) -> Lecture? {
+        lectures.first { $0.eligibility == "SCHEDULED" && $0.startsAt.addingTimeInterval(-30 * 60) <= now && now < $0.endsAt
+            && (stoppedByStudent($0) || !isRecorded($0)) }
+    }
     var nextLecture: Lecture? { lectures.first { $0.eligibility == "SCHEDULED" && $0.endsAt > Date() && !outputExists($0) } }
 
     init(workspace: URL, authorization: @escaping () -> Bool = { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized },
-         makeRecorder: @escaping @MainActor (URL, [URL]) -> SegmentedRecorder = { SegmentedRecorder(directory: $0, initialSegments: $1) }) throws {
+         makeRecorder: @escaping @MainActor (URL, [URL]) -> SegmentedRecorder = { SegmentedRecorder(directory: $0, initialSegments: $1) },
+         freeSpace: @escaping (URL) -> Int64? = { SegmentAssembler.freeSpace(at: $0) }) throws {
         self.workspace = workspace.standardizedFileURL
         directory = workspace.appendingPathComponent("state/capture")
         configurationURL = workspace.appendingPathComponent("config/capture.json")
@@ -98,6 +107,7 @@ final class CaptureEngine: NSObject {
         updateLockURL = home.appendingPathComponent("update.lock")
         self.authorization = authorization
         self.makeRecorder = makeRecorder
+        self.freeSpace = freeSpace
         super.init()
         for name in ["requests", "responses", "sessions"] {
             try FileManager.default.createDirectory(at: directory.appendingPathComponent(name), withIntermediateDirectories: true)
@@ -160,7 +170,7 @@ final class CaptureEngine: NSObject {
         do { try reload(); reloadError = nil }
         catch { reloadError = error.localizedDescription; announce("Configuration error", error.localizedDescription, notice: true) }
         if !permissionBlocked.isEmpty && authorization() {
-            attempted.subtract(permissionBlocked)
+            for id in permissionBlocked { attempted[id] = nil }
             permissionBlocked.removeAll()
         }
         handleRequests(now: now)
@@ -170,7 +180,7 @@ final class CaptureEngine: NSObject {
             else if now >= session.event.stopAt { finish(interrupted: false, reason: "Scheduled end") }
         }
         reconcilePast(now: now)
-        if let event = waiting, !event.isCurrent(now) || outputExists(event) { waiting = nil }
+        if let event = waiting, !event.isCurrent(now) || isRecorded(event) { waiting = nil }
         if current == nil && config.enabled && reloadError == nil {
             if let event = due(now).first(where: { (retryAt[$0.id] ?? .distantPast) <= now }) {
                 do { try begin(event, now: now) }
@@ -178,10 +188,10 @@ final class CaptureEngine: NSObject {
                     let firstFailure = retryAt[event.id] == nil
                     if !error.localizedDescription.contains("Capture is already running") {
                         if let failure = error as? CaptureFailure, case .microphonePermission = failure {
-                            attempted.insert(event.id)
+                            attempted[event.id] = event.startsAt
                             permissionBlocked.insert(event.id)
                         } else { retryAt[event.id] = now.addingTimeInterval(30) }
-                        if !sessions.contains(where: { $0.event.id == event.id && $0.status == "FAILED" }) {
+                        if !sessions.contains(where: { $0.isAttempt(of: event) && $0.status == "FAILED" }) {
                             let failure = Session(id: UUID().uuidString, event: event, directory: "", actualStart: now, actualStop: now,
                                                   status: "FAILED", partial: true, reason: error.localizedDescription, segments: [], isTest: false)
                             try? saveSession(failure)
@@ -230,8 +240,7 @@ final class CaptureEngine: NSObject {
     /// A lesson that now ends later in the calendar is recorded to its new end. An earlier end cuts nothing short.
     private func followTimetable() {
         guard var session = current, !session.isTest,
-              let event = lectures.first(where: { $0.id == session.event.id }), event.eligibility == "SCHEDULED",
-              event.startsAt == session.event.startsAt, event.filename == session.event.filename,
+              let event = lectures.first(where: { session.isAttempt(of: $0) }), event.eligibility == "SCHEDULED",
               event.stopAt > session.event.stopAt else { return }
         session.event.endsAt = max(event.endsAt, session.event.endsAt)
         session.event.stopAt = event.stopAt
@@ -244,8 +253,17 @@ final class CaptureEngine: NSObject {
     /// The lessons to record now, also one that waits before its next attempt.
     private func due(_ now: Date) -> [Lecture] {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
-        let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : lectures)
-        return candidates.filter { $0.isCurrent(now) && !outputExists($0) && !attempted.contains($0.id) && !stoppedByStudent($0) && !isExporting($0) }
+        let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : begun(now) + lectures)
+        return candidates.filter { $0.isCurrent(now) && !isRecorded($0) && !wasAttempted($0) && !stoppedByStudent($0) && !isExporting($0) }
+    }
+
+    /// Lessons interrupted while they were recorded, over which the timetable has put another one since:
+    /// the one already begun goes on, to the end it had.
+    private func begun(_ now: Date) -> [Lecture] {
+        sessions.filter { session in
+            ["INTERRUPTED", "FAILED"].contains(session.status) && !session.isTest && !session.segments.isEmpty && session.event.isCurrent(now)
+                && lectures.contains { ($0.eligibility == "CONFLICT" || blockedEvents[$0.id] != nil) && session.isAttempt(of: $0) }
+        }.map(\.event)
     }
 
     /// A Mac left alone in class would fall asleep, and lose the lesson.
@@ -258,9 +276,12 @@ final class CaptureEngine: NSObject {
         }
     }
 
-    func startSelected() {
-        guard let event = nextLecture else { return }
-        do { try begin(event, now: Date(), allowEarly: true) }
+    func startSelected(now: Date = Date()) {
+        guard let event = startable(now: now) else {
+            announce("No lecture to start", "Only a lecture that is on now, or that starts within 30 minutes, can start from here", notice: true)
+            return
+        }
+        do { try begin(event, now: now, allowEarly: true) }
         catch { announce("Recording could not start", error.localizedDescription, notice: true) }
     }
 
@@ -273,14 +294,19 @@ final class CaptureEngine: NSObject {
             throw CaptureFailure.message("Recording window is unavailable")
         }
         guard authorization() else { throw CaptureFailure.microphonePermission }
-        guard isTest || !outputExists(event) else { throw CaptureFailure.message("Existing recording retained") }
-        guard !isExporting(event) else { throw CaptureFailure.message("This lecture is being exported") }
+        // What the student stopped only the student starts again: the rest of the lesson is another file.
+        if !isTest && !stoppedByStudent(event) {
+            guard !isRecorded(event) else { throw CaptureFailure.message("Existing recording retained") }
+            guard !isExporting(event) else { throw CaptureFailure.message("This lecture is being exported") }
+        }
         if updateLease == nil { updateLease = try InstanceLock(url: updateLockURL) }
-        let earlier = isTest ? [] : sessions.filter { $0.event.id == event.id && ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest }
-        let resumable = event.isCurrent(now) ? earlier.filter { $0.event.canResume(with: event) } : []
+        let earlier = isTest ? [] : sessions.filter { $0.isAttempt(of: event) && ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest }
         var session: Session
-        if let previous = resumable.filter({ !$0.segments.isEmpty && !$0.directory.isEmpty }).max(by: { $0.actualStart < $1.actualStart }) {
+        if let previous = earlier.filter({ !$0.segments.isEmpty && !$0.directory.isEmpty }).max(by: { $0.actualStart < $1.actualStart }) {
             session = previous
+            // Also when the timetable has changed since: one file for the lesson, to the end it has now.
+            session.event.endsAt = event.endsAt
+            session.event.stopAt = event.stopAt
             session.actualStop = nil
             session.partial = true
             session.reason = "Resumed after interruption; audio contains a gap"
@@ -288,15 +314,11 @@ final class CaptureEngine: NSObject {
             session.stopped = nil
         } else {
             // A failed attempt without audio keeps its identity: retries must not pile up.
-            let id = resumable.first { $0.segments.isEmpty }?.id ?? UUID().uuidString
+            let id = earlier.first { $0.segments.isEmpty }?.id ?? UUID().uuidString
             let stage = URL(fileURLWithPath: config.stageDirectory).appendingPathComponent(isTest ? "tests/\(id)" : id)
             session = Session(id: id, event: event, directory: stage.path, actualStart: now,
                               status: "RECORDING", partial: now > event.startsAt.addingTimeInterval(5),
                               reason: now > event.startsAt.addingTimeInterval(5) ? "Started late; beginning of the lesson was not recorded" : "", segments: [], isTest: isTest)
-            if earlier.contains(where: { !$0.segments.isEmpty }) {
-                session.partial = true
-                session.reason = "New attempt after timetable change; previous staged audio preserved"
-            }
         }
         session.requestID = requestID
         if session.destinationDirectory == nil { session.destinationDirectory = config.outputDirectory }
@@ -325,7 +347,7 @@ final class CaptureEngine: NSObject {
             if exporting.isEmpty { updateLease = nil }
             throw error
         }
-        attempted.insert(event.id)
+        attempted[event.id] = event.startsAt
         if !isTest { waiting = nil }
         keepAwake(true)
         announce(isTest ? "Microphone test: REC" : "Recording \(event.lectureID)", "Stops at \(display(event.stopAt, timezone: event.timezone))", notice: !unstable.contains(event.id))
@@ -339,7 +361,7 @@ final class CaptureEngine: NSObject {
         if let event = current?.event {
             let repeated = retryAt[event.id].map { Date().timeIntervalSince($0) < 60 } ?? false
             if repeated { notice = unstable.insert(event.id).inserted } else { unstable.remove(event.id) }
-            attempted.remove(event.id)
+            attempted[event.id] = nil
             retryAt[event.id] = Date().addingTimeInterval(repeated ? 30 : 5)
             if event.sourceID == "manual" { waiting = event }
             Task { @MainActor [weak self] in self?.evaluate(now: Date()) }
@@ -381,10 +403,12 @@ final class CaptureEngine: NSObject {
         export(session, requestID: requestID)
     }
 
-    @discardableResult private func export(_ input: Session, requestID: String? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
-        guard !exporting.contains(input.id) else { completion?(false); return false }
+    @discardableResult private func export(_ staged: Session, requestID: String? = nil, completion: ((Bool) -> Void)? = nil) -> Bool {
+        guard !exporting.contains(staged.id) else { completion?(false); return false }
         do { if updateLease == nil { updateLease = try InstanceLock(url: updateLockURL) } }
         catch { completion?(false); return false }
+        let folder = URL(fileURLWithPath: staged.destinationDirectory ?? config.outputDirectory)
+        let input = staged.isTest ? staged : withFreeName(staged, in: folder)
         exporting.insert(input.id)
         if current == nil { announce("Saving audio", "Keep Capture open until export finishes") }
         persistRuntime()
@@ -392,7 +416,7 @@ final class CaptureEngine: NSObject {
             guard let self else { return }
             var session = input
             let destination = session.isTest ? URL(fileURLWithPath: session.directory).appendingPathComponent("microphone-test.m4a")
-                : URL(fileURLWithPath: session.destinationDirectory ?? self.config.outputDirectory).appendingPathComponent(session.event.filename)
+                : folder.appendingPathComponent(session.event.filename)
             do {
                 session.durationSeconds = try await SegmentAssembler.assemble(session.segments.map { URL(fileURLWithPath: $0) }, to: destination, keepGoing: session.partial)
                 session.outputPath = destination.path
@@ -403,10 +427,11 @@ final class CaptureEngine: NSObject {
                 self.announce("Saved \(session.event.lectureID)", session.partial ? "Partial recording: \(destination.lastPathComponent)" : destination.lastPathComponent, notice: true)
                 completion?(true)
             } catch {
-                session.status = "FAILED"; session.partial = true; session.reason = error.localizedDescription
+                session.status = "FAILED"; session.partial = true
+                session.reason = self.hasRoom(for: session) ? error.localizedDescription : Self.diskFull
                 try? self.saveSession(session)
-                if let requestID { self.respond(requestID, status: "FAILED", message: error.localizedDescription, session: session) }
-                self.announce("Audio export failed", "Segments preserved: \(error.localizedDescription)", notice: true)
+                if let requestID { self.respond(requestID, status: "FAILED", message: session.reason, session: session) }
+                self.announce("Audio export failed", "Segments preserved: \(session.reason)", notice: true)
                 completion?(false)
             }
             self.exporting.remove(input.id)
@@ -420,14 +445,30 @@ final class CaptureEngine: NSObject {
     func recoverAutomatic(now: Date = Date()) {
         let eligible = RecoveryPolicy.candidates(sessions, now: now).filter {
             // What the student stopped does not wait for the end of the lesson, if the app restarted before saving it.
-            ($0.event.stopAt <= now || $0.stopped == true && $0.status == "INTERRUPTED") && !outputExists($0.event) && !exporting.contains($0.id)
+            ($0.event.stopAt <= now || $0.stopped == true && $0.status == "INTERRUPTED") && !outputExists($0.event, of: $0) && !exporting.contains($0.id)
                 && current?.event.id != $0.event.id
         }
-        for var session in RecoveryPolicy.unambiguous(eligible) where !automaticRecoveryAttempted.contains(session.id) {
+        // Two attempts of a lesson are two files: each has its own name.
+        for var session in eligible.sorted(by: { $0.actualStart < $1.actualStart }) where !automaticRecoveryAttempted.contains(session.id) {
+            guard hasRoom(for: session) else {
+                if session.reason != Self.diskFull {
+                    session.status = "FAILED"; session.partial = true; session.reason = Self.diskFull
+                    try? saveSession(session)
+                    announce("Audio export failed", "Segments preserved: \(session.reason)", notice: true)
+                }
+                continue
+            }
             session.partial = true
             session.reason = "Recovered after interruption; verify coverage"
             if export(session) { automaticRecoveryAttempted.insert(session.id) }
         }
+    }
+
+    /// Whether the file of this attempt fits on its disk. While it does not, it waits in staging and no attempt is spent.
+    private func hasRoom(for session: Session) -> Bool {
+        guard let free = freeSpace(URL(fileURLWithPath: session.destinationDirectory ?? config.outputDirectory)) else { return true }
+        let staged = session.segments.compactMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.size] as? Int64 }.reduce(0, +)
+        return free > staged + staged / 10 + 1_048_576
     }
 
     func recover(sessionID: String? = nil, requestID: String? = nil) {
@@ -435,7 +476,7 @@ final class CaptureEngine: NSObject {
             if let requestID { respond(requestID, status: "REJECTED", message: "Recover after the current recording finishes") }
             return
         }
-        var eligible = RecoveryPolicy.candidates(sessions, now: Date()).filter { !outputExists($0.event) && !exporting.contains($0.id) }
+        var eligible = RecoveryPolicy.candidates(sessions, now: Date()).filter { !outputExists($0.event, of: $0) && !exporting.contains($0.id) }
         if let sessionID { eligible = eligible.filter { $0.id == sessionID } }
         else if RecoveryPolicy.unambiguous(eligible).count != eligible.count {
             if let requestID { respond(requestID, status: "REJECTED", message: "Multiple attempts exist; specify --session") }
@@ -575,19 +616,47 @@ final class CaptureEngine: NSObject {
         }
     }
 
-    func outputExists(_ event: Lecture) -> Bool {
+    /// Whether the lesson is saved. With an attempt, whether that attempt is: another one of the same lesson does not hold its audio.
+    func outputExists(_ event: Lecture, of attempt: Session? = nil) -> Bool {
         // A naming upgrade must not re-record or re-export an existing original.
-        let candidates = [event.filename, event.legacyFilename].map { outputDirectory.appendingPathComponent($0).path }
-        if candidates.contains(where: { FileManager.default.fileExists(atPath: $0) }) { return true }
-        return sessions.contains { session in
-            guard session.event.id == event.id, let path = session.outputPath else { return false }
-            return FileManager.default.fileExists(atPath: path)
-        }
+        func own(_ session: Session) -> Bool { attempt.map { $0.id == session.id } ?? session.isAttempt(of: event) }
+        let paths = [event.filename, event.legacyFilename].map { outputDirectory.appendingPathComponent($0).path }.filter { !writtenBefore($0, event) }
+            + sessions.filter(own).compactMap(\.outputPath)
+        // What was saved once is not saved again because the student moved it and another lesson has its name now.
+        let others = attempt?.isSaved == true ? [] : Set(sessions.filter { $0.isSaved && !own($0) }.compactMap(\.outputPath))
+        return paths.contains { !others.contains($0) && FileManager.default.fileExists(atPath: $0) }
     }
-    private func stoppedByStudent(_ event: Lecture) -> Bool {
-        sessions.filter { $0.event.id == event.id }.max { $0.actualStart < $1.actualStart }?.stopped == true
+    /// A file older than the lesson is another one's: the numbers start again every semester, and last year's audio is still there.
+    private func writtenBefore(_ path: String, _ event: Lecture) -> Bool {
+        guard let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return false }
+        return written < event.recordAt
     }
-    private func isExporting(_ event: Lecture) -> Bool { sessions.contains { $0.event.lectureID == event.lectureID && exporting.contains($0.id) } }
+    /// Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
+    /// The identity is new if another recording has it, or the library would show only one of the two.
+    private func withFreeName(_ session: Session, in folder: URL) -> Session {
+        let event = session.event
+        let saved = sessions.filter { $0.id != session.id && ($0.isSaved || exporting.contains($0.id)) }
+        let taken = FileManager.default.fileExists(atPath: folder.appendingPathComponent(event.filename).path)
+            || saved.contains { exporting.contains($0.id) && $0.event.filename == event.filename }
+        let known = event.recordingID != nil && saved.contains { $0.event.recordingID == event.recordingID }
+        guard taken || known else { return session }
+        var named = session
+        named.event.recordingID = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        if taken { named.event.uniqueName = true }
+        do { try saveSession(named) }
+        catch { announce("State write failed", error.localizedDescription, notice: true) }
+        return named
+    }
+    private func wasAttempted(_ event: Lecture) -> Bool { attempted[event.id].map(event.sameStart(as:)) ?? false }
+    private func lastAttempt(_ event: Lecture) -> Session? {
+        sessions.filter { $0.isAttempt(of: event) }.max { $0.actualStart < $1.actualStart }
+    }
+    private func stoppedByStudent(_ event: Lecture) -> Bool { lastAttempt(event)?.stopped == true }
+    /// Saved, and not started again by the student after a stop: that attempt is protected like the first.
+    private func isRecorded(_ event: Lecture) -> Bool {
+        outputExists(event) && !["INTERRUPTED", "FAILED"].contains(lastAttempt(event)?.status)
+    }
+    private func isExporting(_ event: Lecture) -> Bool { sessions.contains { ($0.event.id == event.id || $0.event.lectureID == event.lectureID) && exporting.contains($0.id) } }
     private func loadSessions() {
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory.appendingPathComponent("sessions"), includingPropertiesForKeys: nil)) ?? []
         sessions = urls.filter { $0.pathExtension == "json" }.compactMap { try? CaptureJSON.load(Session.self, from: $0) }
@@ -639,9 +708,9 @@ final class CaptureEngine: NSObject {
         }
     }
     @objc private func willSleep() { interrupt() }
-    @objc private func didWake() {
+    @objc func didWake() {
         sleeping = false
-        for session in sessions where session.status == "INTERRUPTED" { attempted.remove(session.event.id) }
+        for session in sessions where session.status == "INTERRUPTED" { attempted[session.event.id] = nil }
         nextSyncCheck = .distantPast
         evaluate(now: Date()); recoverAutomatic()
     }
@@ -719,7 +788,7 @@ final class CaptureApp: NSObject, NSApplicationDelegate {
         statusItem?.button?.title = recording ? "● REC" : ""
         statusItem?.button?.image = recording ? nil : NSImage(systemSymbolName: "mic", accessibilityDescription: "MyNotes Capture")
         statusLine.title = "\(title)\n\(detail)"
-        startItem?.isEnabled = !engine.isRecording && engine.nextLecture != nil
+        startItem?.isEnabled = !engine.isRecording && engine.startable(now: Date()) != nil
         stopItem?.isEnabled = engine.isRecording || engine.waitingSession != nil
         pauseItem?.title = engine.paused ? "Resume automatic recording" : "Pause automatic recording"
     }
