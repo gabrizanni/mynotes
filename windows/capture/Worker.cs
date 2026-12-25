@@ -451,11 +451,7 @@ internal sealed class Worker : IDisposable
         try
         {
             if (!value.IsTest)
-            {
-                if (HasOutput(value.Event, value.DestinationDirectory, value))
-                    throw new IOException("Existing output retained");
                 value = WithFreeName(value);
-            }
             var destination = value.IsTest ? Path.Combine(value.Directory, "microphone-test.m4a")
                 : Path.Combine(value.DestinationDirectory, value.Event.OutputStem + ".m4a");
             if (File.Exists(destination))
@@ -532,7 +528,10 @@ internal sealed class Worker : IDisposable
                 catch (Exception refused) when (ResourceError(refused)) { }
                 // A successful move may have been followed by a failed metadata
                 // write. Keep the digest so startup can reconcile that move.
-                session = session with { Status = "FAILED", Partial = true, Reason = session.IsTest || Room(session) ? error.Message : DiskFull };
+                var full = !session.IsTest && !Room(session);
+                if (full)
+                    automaticRecoveryAttempted.Remove(session.Id);
+                session = session with { Status = "FAILED", Partial = true, Reason = full ? DiskFull : error.Message };
                 Keep(session);
             }
             finally

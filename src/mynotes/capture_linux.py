@@ -1031,8 +1031,6 @@ class Worker:
         before = self.sessions.get(value["id"], value)
         try:
             if not value["isTest"]:
-                if self.has_output(value["event"], value["destinationDirectory"], value):
-                    raise FileExistsError("Existing output retained")
                 value = self._with_free_name(value)
             destination = (Path(value["directory"]) / "microphone-test.m4a" if value["isTest"]
                            else Path(value["destinationDirectory"]) / f"{output_stem(value['event'])}.m4a")
@@ -1081,9 +1079,12 @@ class Worker:
                     Path(session["exportTemporaryPath"]).unlink(missing_ok=True)  # Its room may be what the next attempt needs.
                 except OSError:
                     pass
+                full = not session["isTest"] and not self._room(session)
+                if full:
+                    self.automatic_recovery_attempted.discard(session["id"])
                 # Keep the digest: startup reconciles a move whose metadata write failed.
                 session = self._keep({**session, "status": "FAILED", "partial": True,
-                                      "reason": said(error) if session["isTest"] or self._room(session) else said(DISK_FULL)})
+                                      "reason": said(DISK_FULL) if full else said(error)})
             finally:
                 del self.exports[key]
                 self._release_update_lease()

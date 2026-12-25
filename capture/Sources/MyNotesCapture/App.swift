@@ -300,7 +300,7 @@ final class CaptureEngine: NSObject {
             guard !isExporting(event) else { throw CaptureFailure.message("This lecture is being exported") }
         }
         if updateLease == nil { updateLease = try InstanceLock(url: updateLockURL) }
-        let earlier = isTest ? [] : sessions.filter { $0.isAttempt(of: event) && ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest }
+        let earlier = isTest ? [] : sessions.filter { $0.isAttempt(of: event) && ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest && !exporting.contains($0.id) }
         var session: Session
         if let previous = earlier.filter({ !$0.segments.isEmpty && !$0.directory.isEmpty }).max(by: { $0.actualStart < $1.actualStart }) {
             session = previous
@@ -428,7 +428,9 @@ final class CaptureEngine: NSObject {
                 completion?(true)
             } catch {
                 session.status = "FAILED"; session.partial = true
-                session.reason = self.hasRoom(for: session) ? error.localizedDescription : Self.diskFull
+                let room = self.hasRoom(for: session)
+                session.reason = room ? error.localizedDescription : Self.diskFull
+                if !room { self.automaticRecoveryAttempted.remove(session.id) }
                 try? self.saveSession(session)
                 if let requestID { self.respond(requestID, status: "FAILED", message: session.reason, session: session) }
                 self.announce("Audio export failed", "Segments preserved: \(session.reason)", notice: true)
@@ -444,6 +446,8 @@ final class CaptureEngine: NSObject {
 
     func recoverAutomatic(now: Date = Date()) {
         let eligible = RecoveryPolicy.candidates(sessions, now: now).filter {
+            // A file that was saved and is not there any more was moved or deleted by the student.
+            !$0.isSaved &&
             // What the student stopped does not wait for the end of the lesson, if the app restarted before saving it.
             ($0.event.stopAt <= now || $0.stopped == true && $0.status == "INTERRUPTED") && !outputExists($0.event, of: $0) && !exporting.contains($0.id)
                 && current?.event.id != $0.event.id

@@ -871,6 +871,53 @@ def test_a_lesson_that_does_not_fit_on_the_disk_waits_for_room(store, monkeypatc
     worker.shutdown()
 
 
+def test_room_that_runs_out_while_a_lesson_is_saved_spends_no_attempt(store, monkeypatch):
+    """Two lessons wait and there is room for one: "saved as soon as there is room" is true also for the second."""
+    clock = Clock()
+    begun = clock.now
+    timetable(store, ("a", "Matematica", begun, 60))
+    worker = make_worker(store, clock)
+    worker.tick()
+    time.sleep(0.3)
+    room, begin, usage = [True], worker._start_export, capture_linux.shutil.disk_usage
+    monkeypatch.setattr(capture_linux.shutil, "disk_usage", lambda path: usage(path) if room[0] else usage(path)._replace(free=2**20))
+
+    def fails(identity):
+        room[0] = False
+        return capture_linux.BackgroundCommand([sys.executable, "-c", "raise SystemExit(1)"], worker._child_env())
+    worker._start_export = fails
+    clock.now = begun + timedelta(minutes=62)
+    for _ in range(3):
+        room[0] = True
+        settle(worker)
+        clock.advance(minutes=1)
+    assert attempts(worker)[0]["status"] == "FAILED" and NO_SPACE in attempts(worker)[0]["reason"]
+    worker._start_export, room[0] = begin, True
+    clock.advance(minutes=1)
+    settle(worker)
+    [lesson] = attempts(worker)
+    assert lesson["status"] == "PARTIAL" and Path(lesson["outputPath"]).is_file()
+    worker.shutdown()
+
+
+def test_a_file_of_the_student_that_takes_the_name_during_the_lesson_does_not_cost_the_audio(store):
+    clock = Clock()
+    begun = clock.now
+    timetable(store, ("a", "Matematica", begun, 60))
+    worker = make_worker(store, clock)
+    worker.tick()
+    time.sleep(0.3)
+    own = Path(store.config()["outputDirectory"]) / f"{capture_linux.output_stem(store.schedule()['events'][0])}.m4a"
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.write_bytes(b"put here by the student")
+    clock.now = begun + timedelta(minutes=62)
+    settle(worker)
+    [lesson] = attempts(worker)
+    assert lesson["status"] in {"COMPLETED", "PARTIAL"} and Path(lesson["outputPath"]).is_file() and Path(lesson["outputPath"]) != own
+    assert own.read_bytes() == b"put here by the student"
+    worker.shutdown()
+
+
 def test_invalid_requests_are_rejected_and_disable_ends_the_loop(store):
     clock = Clock()
     worker = make_worker(store, clock)

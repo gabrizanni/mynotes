@@ -322,6 +322,16 @@ using (var lab = new Lab())
     Check(MicrophoneRecording.Attempts == 0, "The file of this lesson still stands for it.");
 }
 
+// A file that takes the name during the lesson does not cost the audio, and stays as it is.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("the lesson");
+    var own = lab.PutAudio("FISICA_L02.m4a", "put here by the student", yearsAgo: 0);
+    await lab.FinishLesson();
+    Check(lab.Recorded is [{ Audio: "the lesson|", Session.Status: "COMPLETED" }] && File.ReadAllText(own) == "put here by the student", "Both files are there.");
+}
+
 // A lesson put over the one being recorded, then an interruption: the one already begun goes on, to the end it had.
 foreach (var lost in new[] { "microphone", "sleep", "restart" })
     foreach (var foundBy in new[] { "the calendar", "the recorder" })

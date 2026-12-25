@@ -536,6 +536,23 @@ struct Regression {
             }
         }
 
+        // What was saved and is not there any more was moved or deleted by the student: it does not come back.
+        do {
+            let over = unnumbered.at(today.addingTimeInterval(-3 * 3600))
+            let lab = try Lab("moved away", in: root, tone: tone, over)
+            lab.close()
+            for part in [0.0, 1800] {
+                let saved = Session(id: UUID().uuidString, event: over, directory: root.path, actualStart: over.startsAt.addingTimeInterval(part), actualStop: over.stopAt, status: "PARTIAL",
+                                    partial: true, reason: "", segments: [segments[0].path], outputPath: lab.recordings.appendingPathComponent("part \(part).m4a").path, isTest: false)
+                try CaptureJSON.save(saved, to: lab.root.appendingPathComponent("state/capture/sessions/\(saved.id).json"))
+            }
+            try lab.open()
+            lab.engine.evaluate(now: Date())
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            precondition(lab.attempts.count == 2 && lab.attempts.allSatisfy { $0.status == "PARTIAL" && !lab.exists($0) }, "A file the student moved must not come back")
+            lab.close()
+        }
+
         // New semester, numbers from 1 again, last year's audio still in the folder: nothing is skipped and nothing is replaced.
         let lastYear = Data("last year".utf8)
         for lesson in [numbered, withoutIdentity] {
@@ -617,6 +634,12 @@ struct Regression {
             try Data().write(to: lab.recordings)  // Nothing can be written there.
             lab.free = 1000
             if crashed { lab.close(); try lab.open() }
+            // Room for one of two lessons: it was there, and is not any more. No attempt is spent.
+            for wait in [0.0, 30] {
+                lab.free = nil; lab.engine.evaluate(now: lesson.stopAt.addingTimeInterval(wait)); lab.free = 1000
+                for _ in 0..<40 { await Task.yield(); try await Task.sleep(nanoseconds: 10_000_000) }  // It fails at once.
+                precondition(lab.attempts[0].status == "FAILED" && lab.attempts[0].reason.contains("disk is full"), "The room that ran out is the reason")
+            }
             for wait in [0.0, 60, 120, 180] { lab.engine.evaluate(now: lesson.stopAt.addingTimeInterval(wait)); try await lab.settle() }
             precondition(lab.attempts[0].status == "FAILED" && lab.attempts[0].reason.contains("disk is full"), "The student must know why")
             try FileManager.default.removeItem(at: lab.recordings)
