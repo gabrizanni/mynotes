@@ -1,3 +1,5 @@
+import { utimesSync } from "node:fs";
+
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -106,8 +108,21 @@ test("a paused job says why and what resuming costs, then resumes to the end", a
   await expect(dialog.getByText("Nothing has been written yet: resuming uses one request of your subscription.")).toBeVisible();
   await dialog.getByRole("button", { name: "Resume" }).click();
   await confirmResume(page);
+  // The list is there while the notes are written, and stays when they are done: no moment to catch.
   await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
   await expect(dialog.getByText("Lesson 6 is in the course Word.")).toBeVisible({ timeout: 10_000 });
+  await expect(dialog.getByRole("list", { name: "Notes progress" })).toBeVisible();
+});
+
+test("a source file saved while the browser tests run does not reload the page under test", async ({ page }) => {
+  await page.goto("/?lang=en&scenario=notes-quota#/lessons/STAT-L06");
+  await page.getByRole("button", { name: "See details" }).click();
+  await expect(sheet(page)).toBeVisible();
+  const reloaded = page.waitForEvent("load", { timeout: 2_000 }).then(() => true, () => false);
+  const source = new URL("../../src/rpc/lessons.ts", import.meta.url);
+  utimesSync(source, new Date(), new Date());
+  expect(await reloaded).toBe(false);
+  await expect(sheet(page)).toBeVisible();
 });
 
 test("Stop says what resuming costs, and Resume finishes the same job", async ({ page }) => {

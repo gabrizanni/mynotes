@@ -126,7 +126,9 @@ export function LibraryPage({ route }: { route: Extract<Route, { name: "library"
     setVerifying(true);
     const result = await actions.library.verifyFiles();
     setVerifying(false);
-    actions.ui.toast(result.ok ? { message: t.library.verified, tone: "success" } : { message: why(result, t.library.verifyFailed), tone: "danger", action: { label: t.common.retry, run: () => void verify() } });
+    const unread = result.ok ? (result.value.not_read ?? []) : [];
+    if (unread.length > 0) actions.ui.toast({ message: t.library.verifiedUnread(unread[0] ?? "", unread.length), tone: "warning", action: { label: t.library.importAudio, run: () => void choose() } });
+    else actions.ui.toast(result.ok ? { message: t.library.verified, tone: "success" } : { message: why(result, t.library.verifyFailed), tone: "danger", action: { label: t.common.retry, run: () => void verify() } });
   };
 
   const clearFilters = () => {

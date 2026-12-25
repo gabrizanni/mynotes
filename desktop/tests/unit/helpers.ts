@@ -79,6 +79,34 @@ export function writtenFromText(course: string, number: number, change: Partial<
   };
 }
 
+/** What the engine lists for a lesson whose notes are in the course Word. */
+const inWord = { in_course_word: true, notes_updated_at: "2026-11-25T09:30:12Z", course_word: "/srv/Words/STAT.docx" };
+
+/** STAT 7 of "generate", written from a TXT; then a recording was given to it (row 64 of the register), which nobody has heard. */
+export function audioOverText(change: Partial<LibraryRecording> = {}): (library: LibraryEdit) => void {
+  return ({ lesson, recording, transcripts }) => {
+    Object.assign(recording("rstat07aa71c2"), { id: "rnew07", title: "Lecture", path: "/srv/Recordings/STAT/Lecture.m4a", origin: "Importato", transcription_status: "NOT_STARTED", can_transcribe: true, source_selected: true }, change);
+    transcripts.push({ id: "ttxt07", title: "From the teacher", path: "/srv/Transcripts/STAT/From the teacher.txt", lecture_id: "STAT-L07", recording_id: null, course_code: "STAT", status: "COMPLETED", created_at: "2026-11-25T09:00:00Z" });
+    Object.assign(lesson("STAT", 7), inWord, { recording_ids: ["rnew07"], transcript_ids: ["ttxt07"] });
+  };
+}
+
+/** The same lesson, written from the first half of the lecture; the others were added since (row 88): the engine waits for a choice. */
+export function laterParts(...parts: ReadonlyArray<Partial<LibraryRecording> & { id: string }>): (library: LibraryEdit) => void {
+  return ({ lesson, recording, recordings }) => {
+    const warnings = [{ code: "SOURCE_SELECTION", message: "Questa lezione ha più audio. Se sono parti della stessa lezione trascrivili tutti e poi unisci i testi, altrimenti scegli quale usare." }];
+    const first = Object.assign(recording("rstat07aa71c2"), { source_selected: false, warnings });
+    recordings.push(...parts.map((part) => ({ ...first, title: part.id, path: `/srv/Recordings/STAT/${part.id}.m4a`, origin: "Importato", transcription_status: "NOT_STARTED", can_transcribe: true, ...part })));
+    Object.assign(lesson("STAT", 7), inWord);
+    lesson("STAT", 7).recording_ids.push(...parts.map((part) => part.id));
+  };
+}
+
+/** The same lesson, after its text was moved to another course (row 95): notes, and nothing to write them from. */
+export const textMoved = ({ lesson }: LibraryEdit): void => {
+  Object.assign(lesson("STAT", 7), inWord, { recording_ids: [], transcript_ids: [], notes_outdated: { reason: "Gli appunti nel Word sono scritti da un testo che ora è della lezione 2 di MICRO. Aggiungi la trascrizione giusta e chiedili di nuovo.", files: [] } });
+};
+
 /** The recorder's dashboard after `edit`, as `fixtures` for `mockApp`. */
 export function dashboardWith(edit: (dashboard: CaptureDashboard) => void): Record<string, unknown> {
   const fixture = structuredClone(fixtures["../fixtures/rpc/capture.dashboard.json"]) as { data: CaptureDashboard };

@@ -704,6 +704,47 @@ describe("three lessons asked for together", () => {
   });
 });
 
+describe("a run that went on without a lesson", () => {
+  const WHY = "La lezione 6 non ha ancora una trascrizione.";
+  const without6 = {
+    status: "COMPLETED_WITH_WARNINGS", batch_id: "b9", requested_lectures: ["STAT-L06", "STAT-L07"], lectures: ["STAT-L07"],
+    lessons_needing_preparation: [{ lecture_id: "STAT-L06", reason: "MISSING_TRANSCRIPT", message: WHY }],
+    warnings: [{ lecture_id: "STAT-L06", code: "not_ready", reason: WHY }],
+  };
+
+  it.each([
+    ["it", "Crea gli appunti", "Lezione 7 è nel Word del corso. Lezione 6 non è stata scritta: manca la sua trascrizione, oppure va scelta quella giusta."],
+    ["en", "Generate notes", "Lesson 7 is in the course Word. Lesson 6 wasn't written: its transcript is missing, or the right one has to be chosen."],
+  ] as const)("names in the last notice only the lessons it wrote, and those it did not (%s)", async (lang, start, words) => {
+    const { app, run, user } = await openSheet({ lang, lessons: [6, 7] });
+    const listen = vi.spyOn(app.rpc, "on");
+    await user.click(await button(start));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    const jobId: unknown = await run.mock.results[0]?.value;
+    cleanup(); // The student goes on with something else.
+    act(() => {
+      for (const [name, listener] of listen.mock.calls) if (name === "job.finished") (listener as (event: unknown) => void)({ jobId, state: "COMPLETED", exitCode: 0, result: { exitCode: 0, data: without6 } });
+    });
+    await waitFor(() => expect(app.store.getState().ui.toasts.map((toast) => toast.message)).toEqual([words]));
+  });
+
+  it("says how many it wrote and why, not that the model stopped", async () => {
+    const job = { ...doneJob("6,7"), result: { exitCode: 0, data: without6 } };
+    await openSheet({ lang: "it", lessons: [6, 7], jobs: [job] });
+    expect(await screen.findByText("Scritta 1 lezione su 2.")).toBeTruthy();
+    expect(screen.getByText("Lezione 7 è nel Word del corso.")).toBeTruthy();
+    expect(screen.getByText(WHY)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("il modello si è fermato");
+  });
+
+  it("counts it with those the model never got to", async () => {
+    const data = { ...without6, requested_lectures: ["STAT-L05", ...without6.requested_lectures], lectures: ["STAT-L05", "STAT-L07"], unwritten: { "STAT-L07": "…" }, warnings: [...without6.warnings, { lecture_id: "STAT-L07", code: "lesson_not_written", reason: "…" }] };
+    await openSheet({ lang: "it", lessons: [5, 6, 7], jobs: [{ ...doneJob("5,6,7"), result: { exitCode: 0, data } }] });
+    expect(await screen.findByText("Scritta 1 lezione su 3.")).toBeTruthy();
+    expect(screen.getByText(/^Manca Lezione 7: il modello si è fermato prima\./)).toBeTruthy();
+  });
+});
+
 describe("what the plan warns of", () => {
   const SAME = "Le lezioni 6 e 7 contengono la stessa lezione: controlla il testo della 6.";
   const MISSING = "Non trovo la cartella delle slide: può essere su un disco scollegato.";

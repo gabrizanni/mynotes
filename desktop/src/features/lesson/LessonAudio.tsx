@@ -8,7 +8,7 @@ import { shallowEqual, useActions, useAppState } from "../../state";
 import type { AudioMove } from "../../state/slices/library";
 import { LostAudio } from "./AbsentAudio";
 import { LessonSelect, lessonName } from "./LessonSelect";
-import { isInCloud, isLocal, registryLesson, type LessonDetail } from "./model";
+import { isAside, isInCloud, isLocal, registryLesson, type LessonDetail } from "./model";
 import { useChange } from "./useChange";
 import styles from "./Lesson.module.css";
 
@@ -42,6 +42,8 @@ export function LessonAudio({ lesson, registryId, onClose }: LessonAudioProps) {
   const recordings = row ? recordingsOf(row, library) : [];
   const gone = (row?.recording_ids ?? []).filter((id) => !recordings.some((recording) => recording.id === id));
   const usable = recordings.filter((recording) => isLocal(recording) && !recording.source_excluded);
+  const { ready, hearing, failed: broken } = lesson.unheard;
+  const unheard = [...ready, ...hearing, ...broken].map((recording) => recording.id);
 
   const owner = (recording: LibraryRecording) => library?.lessons?.find((item) => item.recording_ids.includes(recording.id)) ?? null;
   const facts = (recording: LibraryRecording) => {
@@ -123,9 +125,8 @@ export function LessonAudio({ lesson, registryId, onClose }: LessonAudioProps) {
         <ul role="list" className={styles.fileRows}>
           {recordings.map((recording) => {
             const out = recording.source_excluded === true;
-            // Another one was chosen: it does not count either, until it is taken back.
-            const aside = !out && recording.source_selected === false && usable.some((other) => other.source_selected);
-            const state = out ? a.isOut : aside ? a.isAside : isInCloud(recording) ? a.inCloud : usable.length > 1 && recording.source_selected ? a.isUsed : null;
+            const aside = isAside(recording, recordings);
+            const state = out ? a.isOut : aside ? a.isAside : isInCloud(recording) ? a.inCloud : unheard.includes(recording.id) ? a.isUnheard : usable.length > 1 && recording.source_selected ? a.isUsed : null;
             return (
               <li key={recording.id} className={styles.fileRow}>
                 <span className={styles.fileRowText}>

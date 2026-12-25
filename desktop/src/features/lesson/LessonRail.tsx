@@ -7,7 +7,7 @@ import type { Job } from "../../rpc";
 import { backendDate, recordingFile } from "../../rpc/lessons";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { flowView, jobLessonNumbers, lessonsOf, runAnswer, warningsOf } from "./generate/model";
-import { halvesWords, outcomeWords, pointLines } from "./generate/texts";
+import { halvesWords, outcomeWords, outdatedWords, pointLines } from "./generate/texts";
 import type { StageTiming } from "../../state/slices/jobs";
 import { LiveJob } from "../live";
 import { canProcess, type LessonDetail } from "./model";
@@ -65,8 +65,8 @@ export function LessonRail({ lesson, history, materials, now, assistant, onGener
     </Button>
   );
 
-  // In the Word, but of before the files changed; or nobody knows yet.
-  const stale = notes.outdated ? (lang === "it" && notes.outdated.words) || r.outdated(notes.outdated.files.join(", ")) : notes.toCheck && transcriptReady ? r.toCheck : null;
+  // In the Word, but of before the files changed; or nobody knows yet. Without a text the page says it, where one is added.
+  const stale = onlyNotes ? null : (outdatedWords(t, lang, lesson) ?? (notes.toCheck && transcriptReady ? r.toCheck : null));
 
   /** What happened, and when: older engines and Words made elsewhere do not say when. */
   const added = notes.updatedAt ? r.added(format.relative(notes.updatedAt, now)) : r.notesReady;

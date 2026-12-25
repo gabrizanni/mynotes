@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { useI18n } from "../../../i18n";
+import type { LibraryRecording } from "../../../rpc";
 import { lectureIdOfLesson, recordingsOf } from "../../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
 import { troubleWords } from "../../audioTrouble";
@@ -66,6 +67,20 @@ export function useTranscribeOnly() {
       }
     },
     [rpc, actions, t, why, follow],
+  );
+}
+
+/** Has these recordings heard, by name: the parts of one lesson, or what was added to one that has a text. The texts are chosen or joined later (LessonTexts). */
+export function useTranscribeParts() {
+  const { t } = useI18n();
+  const actions = useActions();
+  const why = useWhy();
+  return useCallback(
+    async (recordings: readonly LibraryRecording[]) => {
+      const result = await actions.queue.enqueue(recordings.map((recording) => recording.id));
+      actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: why(result, t.lesson.states.startError), tone: "danger" });
+    },
+    [actions, t, why],
   );
 }
 

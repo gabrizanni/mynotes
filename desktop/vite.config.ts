@@ -9,7 +9,8 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    watch: { ignored: ["**/src-tauri/**", "**/tests/shots/**"] },
+    // Under the browser tests nothing is watched: a file saved meanwhile would reload the page under test, and close its sheet.
+    watch: process.env.MYNOTES_E2E ? null : { ignored: ["**/src-tauri/**", "**/tests/shots/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {

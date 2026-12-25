@@ -70,6 +70,32 @@ describe("without courses", () => {
   });
 });
 
+describe("Check files again", () => {
+  const verify = async (data: Record<string, unknown>) => {
+    const { user, toasts, app } = await open({ answers: { "library.verify": () => ({ exitCode: 0, data: { status: "OK", ...data } }) } }, false);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Check files again/ }));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    return { user, app, words: toasts()[0] };
+  };
+
+  it("says which text put in the folder is not read there, and imports it", async () => {
+    const { app, words } = await verify({ not_read: ["Lesson 4.srt"] });
+    expect(words).toBe('Files checked. “Lesson 4.srt” isn\'t a TXT: to use it, add it with "Import audio or text".');
+    const chosen = vi.spyOn(screen.getByTestId("library-file-input"), "click");
+    act(() => app.store.getState().ui.toasts[0]?.action?.run());
+    expect(chosen).toHaveBeenCalled();
+  });
+
+  it("names one of several", async () => {
+    expect((await verify({ not_read: ["Lesson 4.srt", "Lesson 5.docx", "Lesson 6.pdf"] })).words).toBe('Files checked. 3 texts aren\'t TXT, for example “Lesson 4.srt”: to use them, add them with "Import audio or text".');
+  });
+
+  it.each([["none", { not_read: [] }], ["an older engine that does not say", {}]])("says only that it is done with %s", async (_name, data) => {
+    expect((await verify(data)).words).toBe("Files checked: Library is up to date. No transcription was started.");
+  });
+});
+
 describe("Add to course", () => {
   const courseField = () => within(screen.getByRole("region", { name: "Choose a course" })).getByRole<HTMLSelectElement>("combobox", { name: "Course" });
   const form = () => within(screen.getByRole("region", { name: "Choose a course" }));

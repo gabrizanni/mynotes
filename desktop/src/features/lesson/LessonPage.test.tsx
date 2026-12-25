@@ -3,8 +3,8 @@ import { cleanup, act, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { libraryWith, loadAll, mockApp, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
-import { I18nProvider } from "../../i18n";
+import { audioOverText, laterParts, libraryWith, loadAll, mockApp, textMoved, writtenFromText, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
+import { I18nProvider, type Lang } from "../../i18n";
 import { RpcCode, RpcError, type LibraryLesson, type LibraryRecording } from "../../rpc";
 import { toJob } from "../../rpc/jobs";
 import { startSync, StoreProvider } from "../../state";
@@ -30,7 +30,7 @@ afterEach(() => {
 type EditAnswer = () => Promise<{ exitCode: number; data: Record<string, unknown> }>;
 
 /** `answerEdit` stands in for `library.editLesson`; every other call reaches the mock. */
-async function openLesson(pageId: string | ((lessons: LibraryLesson[]) => string), scenario = "generate", answerEdit?: EditAnswer, options: MockAppOptions = {}) {
+async function openLesson(pageId: string | ((lessons: LibraryLesson[]) => string), scenario = "generate", answerEdit?: EditAnswer, { lang = "en", ...options }: MockAppOptions & { lang?: Lang } = {}) {
   const { app, rpc } = mockApp(scenario, { now: new Date(NOW), ...options });
   await loadAll(app);
   const lessons = () => app.store.getState().library.library?.lessons ?? [];
@@ -40,7 +40,7 @@ async function openLesson(pageId: string | ((lessons: LibraryLesson[]) => string
     answerEdit && method === "library.editLesson" ? answerEdit() : real(method, ...rest)));
   render(
     <StoreProvider value={app}>
-      <I18nProvider lang="en">
+      <I18nProvider lang={lang}>
         <LessonPage route={{ name: "lesson", id }} />
       </I18nProvider>
     </StoreProvider>,
@@ -70,8 +70,8 @@ function pending() {
 }
 
 /** A lesson of the "generate" scenario after a change to the library. */
-const openEdited = (pageId: Parameters<typeof openLesson>[0], edit: (library: LibraryEdit) => void, options: MockAppOptions = {}) =>
-  openLesson(pageId, "generate", undefined, { ...options, fixtures: libraryWith("generate", edit) });
+const openEdited = (pageId: Parameters<typeof openLesson>[0], edit: (library: LibraryEdit) => void, options: MockAppOptions & { lang?: Lang } = {}) =>
+  openLesson(pageId, "generate", undefined, { ...options, fixtures: { ...libraryWith("generate", edit), ...options.fixtures } });
 
 const registryIdOf = (course: string, number: number) => (lessons: LibraryLesson[]) => lessons.find((row) => row.course === course && row.number === number)?.id ?? "";
 
@@ -831,6 +831,99 @@ describe("a lesson written from a text file", () => {
     const { user } = await open();
     await user.click(screen.getByRole("button", { name: "Lesson actions" }));
     expect(screen.getByRole("menuitem", { name: "Add audio or transcript" })).toBeTruthy();
+  });
+});
+
+describe("audio added to a lesson that has a text", () => {
+  const states = () => within(screen.getByRole("list", { name: "Lesson status" })).getAllByRole("listitem").map((item) => item.textContent);
+  const notices = () => screen.queryAllByRole("status").map((status) => status.textContent).filter((words) => /notes don't use|among the transcriptions/.test(words ?? ""));
+
+  it("says that the notes of a TXT do not use it, and has it transcribed", async () => {
+    const { user, sent } = await openEdited("STAT-L07", audioOverText());
+    expect(states()).toContain("Notes ready");
+    expect(notices()).toEqual([expect.stringMatching(/^The notes don't use “Lecture\.m4a”: it isn't transcribed yet\. Transcribe it, then choose which text to use or join them\./)]);
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+    await waitFor(() => expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["rnew07"] }]));
+  });
+
+  it("says it of the second half of a lecture, added after the notes of the first", async () => {
+    const { user, sent } = await openEdited("STAT-L07", laterParts({ id: "Seconda parte" }), { lang: "it" });
+    expect(screen.getByText(/^Gli appunti non usano «Seconda parte\.m4a»: non è ancora trascritto\./)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Trascrivi" }));
+    // Not the first half, which was heard.
+    await waitFor(() => expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["Seconda parte"] }]));
+  });
+
+  it("names them all when there are several, and transcribes them together", async () => {
+    const { user, sent } = await openEdited("STAT-L07", laterParts({ id: "part 2" }, { id: "part 3" }));
+    expect(notices()).toEqual([expect.stringContaining("The notes don't use “part 2.m4a” and “part 3.m4a”: they aren't transcribed yet.")]);
+    await user.click(screen.getByRole("button", { name: "Transcribe" }));
+    await waitFor(() => expect(sent("queue.enqueue")).toEqual([{ readyRecordings: ["part 2", "part 3"] }]));
+  });
+
+  it.each([
+    ["queued", { transcription_status: "QUEUED", can_transcribe: false }, /^“later\.m4a” is among the transcriptions in Activity\. When it is ready, choose in the lesson which text the notes use/],
+    ["running", { transcription_status: "RUNNING", can_transcribe: false }, /^“later\.m4a” is among the transcriptions in Activity\./],
+    ["failed", { transcription_status: "FAILED", can_transcribe: true }, /^The notes don't use “later\.m4a”: the transcription didn't work\. Activity says why\./],
+  ])("sends to Activity for one that is %s, without transcribing it again", async (_name, change, words) => {
+    const { app, user } = await openEdited("STAT-L07", laterParts({ id: "later", ...change }));
+    expect(notices()).toEqual([expect.stringMatching(words)]);
+    expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Activity" }));
+    expect(app.store.getState().ui.route.name).toBe("activity");
+  });
+
+  it("knows from the queue that it was just asked for, before the library does", async () => {
+    const jobs = [{ id: "q9", recording_id: "later", title: "later", status: "QUEUED", created_at: NOW, source_present: true, actions: ["remove"], queue_position: 1 }];
+    const queue = { exitCode: 0, data: { status: "OK", parallel: 1, paused: false, ui_open: true, jobs } };
+    await openEdited("STAT-L07", laterParts({ id: "later" }), { fixtures: { "queue.status": queue, "queue.status@generate": queue } });
+    expect(notices()).toEqual([expect.stringContaining("among the transcriptions in Activity")]);
+  });
+
+  it("offers to download one that is only in the cloud", async () => {
+    await openEdited("STAT-L07", laterParts({ id: "later", audio_available: false, can_transcribe: false, actions: ["download"] }));
+    expect(within(screen.getByRole("region", { name: "The audio is in the cloud" })).getByText(/later\.m4a/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
+  });
+
+  it.each([
+    ["one that the student left out", laterParts({ id: "later", source_excluded: true, can_transcribe: false })],
+    ["one put aside by choosing another", (library: LibraryEdit) => {
+      laterParts({ id: "later", can_transcribe: false })(library);
+      library.recording("rstat07aa71c2").source_selected = true;
+    }],
+    ["one whose text the lesson has", (library: LibraryEdit) => {
+      audioOverText()(library);
+      for (const text of library.transcripts) if (text.id === "ttxt07") text.recording_id = "rnew07";
+    }],
+    ["a lesson that was removed", (library: LibraryEdit) => {
+      laterParts({ id: "later" })(library);
+      library.lesson("STAT", 7).hidden = true;
+    }],
+    ["a lesson marked as cancelled", (library: LibraryEdit) => {
+      laterParts({ id: "later" })(library);
+      library.lesson("STAT", 7).cancelled = true;
+    }],
+  ])("says nothing of %s", async (_name, edit) => {
+    await openEdited(registryIdOf("STAT", 7), edit);
+    expect(notices()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Transcribe" })).toBeNull();
+  });
+});
+
+describe("notes whose text is another lesson's now", () => {
+  it("gives the reason and the way to add the right one, not that none is needed", async () => {
+    await openEdited("STAT-L07", textMoved, { lang: "it" });
+    expect(screen.getAllByText(/^Gli appunti nel Word sono scritti da un testo che ora è della lezione 2 di MICRO\. Aggiungi la trascrizione giusta/)).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("non servono");
+    expect(screen.getByText("Aggiungi la registrazione o la trascrizione")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apri in Word" })).toBeTruthy();
+  });
+
+  it("says it in English too, where the engine has only Italian", async () => {
+    await openEdited("STAT-L07", textMoved);
+    expect(screen.getByText("The notes in the Word were written from a text that now belongs to another lesson. Add the right transcript, then ask for them again.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/none is needed|before the files of this lesson changed/);
   });
 });
 
