@@ -1,7 +1,7 @@
 {
   "protocol": 1,
   "server": "mynotes",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "python": "3.13.18",
   "platform": "linux",
   "pid": 117274,

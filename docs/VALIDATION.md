@@ -1,18 +1,18 @@
 # What was tried, and what was not
 
 A passing test, a real request, a page seen in Microsoft Word and a real classroom are four different
-proofs. This page says which one each part of 0.5.0 has. The records of earlier versions are in
+proofs. This page says which one each part of 0.5.1 has. The records of earlier versions are in
 `docs/VALIDATION.md` of tag `v0.4.1`.
 
 | Part | Tried | Not tried |
 | --- | --- | --- |
-| Writing a lesson | One real lecture of 18,000 words with Gemini 4 Hydrogen, GPT Luna and GPT Terra; three real lessons one after the other; other long lectures replayed from saved answers | A comparison of the models on many lessons. The ten minutes are a target, not an average |
+| Writing a lesson | One real lecture of 18,000 words with Gemini 4 Hydrogen, GPT Luna and GPT Terra; three real lessons one after the other; other long lectures replayed from saved answers. The instructions of 0.5.1: tried on nine real lectures of four courses with GPT-6.1 Terra and Gemini 4 Hydrogen, their last text on four of them, one per course; each read blind beside transcript and slides by another model; 1 to 3 minutes a lecture | A student who reads the notes and says what is missing. How much two runs of the same lecture differ. Claude with these instructions. The ten minutes are a target, not an average |
 | Stops and resumes | A job stopped at each of its two hundred or so writes to disk, with a fake agent; full disk, lost network, crash, restart | Every way a real agent can fail |
 | The course Word | Automatic tests on synthetic documents, rendered with LibreOffice | A complete review of the pages in Microsoft Word |
 | Contract with the app | Every method that needs no agent, recorder or network, called by the app's own client on the real server | |
 | Mac app | Used in its real window on real data | Many different Macs; recording a whole lecture in a classroom with this version |
-| Linux | See the table in [LINUX.md](LINUX.md) | A real suspend, a lost microphone, a second distribution |
-| Windows | Builds and tests in CI | Everything in [windows/PARITY.md](../windows/PARITY.md) that needs a real computer |
+| Linux | The `.deb` and the AppImage used from the first launch to the Word on an Ubuntu 24.04 computer of GitHub, with a virtual microphone and a script in place of the agent. See [LINUX.md](LINUX.md) | A real computer: microphone, suspend, GNOME or KDE session, a second distribution |
+| Windows | Builds and tests in CI; the installed app used from the first launch to the Word on a Windows Server 2025 computer of GitHub, without a microphone and with a script in place of the agent (`installed-app-windows.yml`) | Windows 11, SmartScreen, a real microphone, Microsoft Word, and everything in [windows/PARITY.md](../windows/PARITY.md) that needs a real computer |
 | Assistant in the chat | The limits of Claude Code and Codex, from their options and from `codex sandbox` | Codex and Antigravity held inside the workspace during a real reply |
 
 ## Before a release

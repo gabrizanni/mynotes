@@ -2,7 +2,7 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
-## 0.5.1 · In preparation
+## 0.5.1 · Deeper notes, and the app tried on Windows and Linux
 
 Notes
 - The notes explain more: for each concept what it is, why it works, when it applies and what follows from it, with the
@@ -30,12 +30,17 @@ Recording and courses
 - If the Word you link to a course is open in Word or LibreOffice, MyNotes says so at once: close it before notes are added.
 - A recording that is only a link to another file (an alias, a symbolic link) is still not read, but the Library now names it and says what to do.
 - Today says when a transcription failed, and why.
+- When a lesson was recorded more than once, the last attempt counts: one that worked is no longer shown as failed.
+- A lesson whose audio is still being saved says so, and is not called missed.
 
 Windows and Linux, used from the first launch to the Word on computers that never had MyNotes
 - Windows: the course folders are in the Documents that Explorer shows, also when OneDrive keeps them; the first launch
   says that the speech model is still to download, and one that was downloaded is no longer "not installed".
-- Linux: recordings play in the app, Ubuntu 24.04 can record, and the app says when LibreOffice is missing.
+- Linux: recordings play in the app, Ubuntu 24.04 can record, and the app says when LibreOffice is missing. The AppImage
+  opens a lesson that has a recording, the Word and the links; it has no decoder for the recordings of MyNotes: to
+  listen to them take the `.deb`.
 - Both: closing the window leaves MyNotes near the clock, and the window fits a small screen.
+- Nobody has used them yet on a real Windows or Linux computer, with its own microphone, in a classroom.
 
 ## 0.5.0 · A Word for every lesson, one app for the Mac
 
