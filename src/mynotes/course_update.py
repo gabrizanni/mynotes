@@ -183,7 +183,7 @@ def _merge_text(base, personal, generated):
     import re
     a, b, c = [re.findall(r'\s+|\S+', value) for value in (base, personal, generated)]
     user, writer = _edits(a, b), _edits(a, c)
-    if any(_overlap(i, j, x, y) and b[k:l] != c[z:w] for i, j, k, l in user for x, y, z, w in writer):
+    if any(_overlap(i, j, x, y) and ((i, j) != (x, y) or b[k:l] != c[z:w]) for i, j, k, l in user for x, y, z, w in writer):
         return None
     combined = [(i, j, c[k:l]) for i, j, k, l in writer]
     for i, j, k, l in user:

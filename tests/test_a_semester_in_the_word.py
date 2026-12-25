@@ -2,7 +2,9 @@
 
 The notes come from a synthetic writer that changes one sentence each time; the Word, the merge, the copies and the undo are real.
 """
+from collections import Counter
 import json
+import random
 import subprocess
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from docx.oxml.ns import nsdecls, qn
 import pytest
 
 from mynotes import providers, publication, workflow
+from mynotes.course_update import _merge_text
 from mynotes.providers import ProviderResponse
 from student_helpers import Student, Writer
 
@@ -226,3 +229,42 @@ def test_a_tracked_change_beside_what_is_rewritten_is_still_open(semester, chang
     assert semester.again(1).status.startswith('COMPLETED')
     assert any('versione 2' in line for line in semester.lines(1))
     assert WAITING.split()[0] in paragraph(Document(semester.word), 'argomento 1.')._p.xml
+
+
+def test_a_word_that_nobody_removed_stays(semester):
+    said = {1: 'La scorta protegge davvero sempre bene dalla domanda incerta.', 2: 'La scorta protegge sempre bene dalla domanda incerta.'}
+    semester.writer.blocks = lambda lecture, version: [
+        {'kind': 'heading', 'text': 'Le scorte', 'level': 3}, {'kind': 'paragraph', 'text': said[min(version, 2)], 'evidence_ids': []},
+        {'kind': 'recap', 'text': 'In breve.'}]
+    semester.add(3)
+    def shorten(document):
+        first, *others = paragraph(document, 'davvero').runs
+        first.text = said[1].replace('davvero sempre bene ', '')
+        for run in others: run.text = ''
+    semester.edit(shorten)
+    before = Path(semester.word).read_bytes()
+    assert semester.again(3).status == 'PERSONAL_CONTENT_CONFLICT' and Path(semester.word).read_bytes() == before
+
+
+@pytest.mark.parametrize('vocabulary', [12, 4])  # With few words the same one comes back in a sentence.
+def test_a_merge_never_loses_what_both_sides_kept(vocabulary):
+    merged = 0
+    for seed in range(4000):
+        chance = random.Random(seed)
+        base = [f'w{number}' for number in (chance.sample(range(12), 8) if vocabulary == 12 else chance.choices(range(vocabulary), k=8))]
+        def changed(name):
+            row = list(base)
+            for turn in range(chance.randint(1, 2)):
+                start = chance.randrange(len(row) + 1); end = start + chance.choice([0, 1, 2, 3])
+                row[start:end] = chance.choice([[], [name + str(turn)]])
+            return row
+        mine, new = changed('mine'), changed('new')
+        text = _merge_text(*map(' '.join, (base, mine, new)))
+        if text is None:
+            continue
+        merged += 1
+        count, had, left, right = map(Counter, (text.split(), base, mine, new))
+        for word in had | left | right:
+            removed = max(0, had[word] - left[word]) + max(0, had[word] - right[word])
+            assert count[word] >= (had[word] - removed if word in had else max(left[word], right[word])), (seed, word, base, mine, new, text)
+    assert merged > 500
