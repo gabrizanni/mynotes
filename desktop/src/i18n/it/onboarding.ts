@@ -73,6 +73,7 @@ export const onboarding: Messages["onboarding"] = {
       PAYLOAD_MISSING: "Questa copia dell'app non contiene i componenti di MyNotes. Scarica l'ultima versione, poi riaprila.",
       PAYLOAD_INVALID: "Questa copia di MyNotes è incompleta. Scaricala di nuovo, poi riaprila.",
       EXTERNAL_INSTALLER: "Manca una parte di MyNotes. Chiudi l'app e installala di nuovo: le tue lezioni restano dove sono.",
+      LIBREOFFICE_MISSING: "MyNotes crea il Word con LibreOffice, che su questo computer non c'è. Installa LibreOffice Writer dal tuo sistema, poi premi Riprova.",
       PYTHON_MISSING: "Serve Python 3.11 o più recente. Installalo dal tuo sistema, poi premi Riprova.",
     },
     retry: "Riprova",

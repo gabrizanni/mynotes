@@ -33,6 +33,10 @@ class LauncherError(SetupError):
     """The `mynotes` command cannot be put where it goes."""
 
 
+class WordRendererError(SetupError):
+    """Linux without LibreOffice, which only its package manager installs."""
+
+
 def atomic_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
@@ -399,7 +403,7 @@ def linux_word_renderer(executable: Path, manifest: dict, environment: dict) -> 
     soffice = (probe.stdout or "").strip()
     if not soffice:
         hint = next((c.get("install_hint") for c in manifest["components"] if c["id"] == "libreoffice"), None)
-        raise SetupError(hint or "Install LibreOffice Writer, then retry setup.")
+        raise WordRendererError(hint or "Install LibreOffice Writer, then retry setup.")
     return soffice
 
 
@@ -419,6 +423,8 @@ def failure_code(error: BaseException) -> str:
     text = str(error)
     if isinstance(error, LauncherError):
         return "COMMAND_TAKEN"
+    if isinstance(error, WordRendererError):
+        return "LIBREOFFICE_MISSING"
     if getattr(error, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or any(words in text for words in NO_SPACE):
         return "DISK_FULL"
     if isinstance(error, PermissionError) or getattr(error, "errno", None) == errno.EROFS:

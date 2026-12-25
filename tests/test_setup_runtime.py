@@ -452,6 +452,7 @@ def test_choosing_an_agent_again_does_not_leave_the_folder(tmp_path, monkeypatch
     (PermissionError(13, "Permission denied"), "NO_PERMISSION"),
     (runtime.SetupError("Release integrity check failed: bin/uv"), "DAMAGED"),
     (runtime.SetupError("Setup interrupted; retry to resume downloads and configuration."), "INTERRUPTED"),
+    (runtime.WordRendererError("Install LibreOffice Writer with your package manager"), "LIBREOFFICE_MISSING"),
     (ValueError("anything else"), "OTHER"),
 ])
 def test_every_stop_says_why_with_a_code(tmp_path, monkeypatch, capsys, error, code):

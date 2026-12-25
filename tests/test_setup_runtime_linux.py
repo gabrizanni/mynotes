@@ -115,7 +115,9 @@ def test_missing_libreoffice_names_package_managers_and_rolls_back(release, tmp_
     system = FakeSystem(root, home, soffice="")
     monkeypatch.setattr(runtime.subprocess, "run", system)
     assert run_setup(root) == 2
-    error = json.loads((home / "setup-progress.json").read_text())["error"]
+    progress = json.loads((home / "setup-progress.json").read_text())
+    error = progress["error"]
+    assert progress["code"] == "LIBREOFFICE_MISSING"
     assert "pacman -S libreoffice-fresh" in error and "apt install libreoffice-writer" in error
     assert not (home / "app/current").exists() and not (home / "app/current").is_symlink()
     assert not (tmp_path / "prefix/bin/mynotes").exists()

@@ -10,7 +10,9 @@
     "linux": {
       "deb": {
         "recommends": [
-          "gstreamer1.0-libav"
+          "gstreamer1.0-libav",
+          "libreoffice-math",
+          "libreoffice-writer"
         ]
       }
     }
