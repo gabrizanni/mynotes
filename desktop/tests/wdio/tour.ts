@@ -394,6 +394,21 @@ async function recorded(step: Do): Promise<void> {
 
 const PARTS: Record<string, (step: Do) => Promise<void>> = { alone, first, pages, record, lesson, play, schedule, recorded, wayland };
 
+/**
+ * The app and its engine have ended: one that is still there takes the place of the app the next part opens, and the
+ * driver has no window. Now and then the driver leaves its own with an empty window, and that one never ends.
+ */
+async function gone(): Promise<void> {
+  const there = (...what: string[]) => spawnSync("pgrep", what).status === 0;
+  const end = Date.now() + 10_000;
+  while (there("-x", "mynotes-desktop") && Date.now() < end) await sleep(300);
+  if (there("-x", "mynotes-desktop")) {
+    console.warn("the driver left its app there: closed by the walk");
+    spawnSync("pkill", ["-x", "mynotes-desktop"]);
+  }
+  while (there("-f", "mynotes serve") && Date.now() < end + 10_000) await sleep(300);
+}
+
 async function main(): Promise<void> {
   const walk = PARTS[part];
   if (!walk) throw new Error(`no part "${part}"`);
@@ -437,9 +452,8 @@ async function main(): Promise<void> {
     await walk(step);
   } finally {
     if (window) await webdriver("DELETE", `/session/${window.id}`).catch(() => undefined);
+    if (process.platform === "linux") await gone();
     driver.kill();
-    // Now and then the driver leaves its app there with an empty window, and the next part would only call that one.
-    if (process.platform === "linux") { await sleep(2000); spawnSync("pkill", ["-x", "mynotes-desktop"]); await sleep(1000); }
     writeFileSync(join(out as string, "tour.json"), JSON.stringify({ platform: process.platform, part, steps }, null, 1));
   }
   const failed = steps.filter((item) => !item.ok);

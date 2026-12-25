@@ -279,7 +279,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: |
-          # The AppImage always asks for X11: in a Wayland session it has both.
+          # The .deb finds only X11 there; the AppImage has both, and chooses Wayland (no picture shows its window).
           out="$RUNNER_TEMP/tour/11-xwayland"; mkdir -p "$out"; export XDG_SESSION_TYPE=wayland
           image=$(find "$PWD/packages" -name '*.AppImage')
           for name in deb-1 appimage-1 deb-2 appimage-2 deb-3 appimage-3; do
