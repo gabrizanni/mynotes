@@ -134,7 +134,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool wmctrl imagemagick desktop-file-utils x11-utils \
             webkit2gtk-driver poppler-utils fonts-dejavu fonts-noto-core xdg-utils libnotify-bin \
             dbus-user-session pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools picom espeak-ng
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools picom espeak-ng weston
           {
             echo "XDG_RUNTIME_DIR=/run/user/$(id -u)"
             echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
@@ -261,10 +261,20 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 12
         run: LANG=it_IT.UTF-8 LANGUAGE=it node desktop/tests/wdio/tour.ts --part pages --lang it --app "$APP" --out "$RUNNER_TEMP/tour/9-pages-it" --course "$COURSE"
-      - name: A Wayland session, as far as the app can tell
+      - name: In a Wayland session
         if: ${{ !cancelled() }}
         timeout-minutes: 12
-        run: XDG_SESSION_TYPE=wayland node desktop/tests/wdio/tour.ts --part wayland --app "$APP" --out "$RUNNER_TEMP/tour/10-wayland"
+        run: |
+          out="$RUNNER_TEMP/tour/10-wayland"; mkdir -p "$out"
+          systemd-run --user --unit=weston weston --backend=headless --renderer=pixman --socket=wayland-9 --width=1280 --height=860 --idle-time=0
+          sleep 4; export WAYLAND_DISPLAY=wayland-9 XDG_SESSION_TYPE=wayland
+          # First without the driver, as a student opens it.
+          (G_MESSAGES_DEBUG='' "$APP" > "$out/alone.txt" 2>&1 &) ; sleep 15
+          pgrep -a WebKitWebProc | head -3; cat "$out/alone.txt"; pkill -x mynotes-desktop; sleep 4
+          node desktop/tests/wdio/tour.ts --part wayland --app "$APP" --out "$out" || failed=1
+          if pkill -x mynotes-desktop; then echo "the app was still open"; fi
+          journalctl --user -u weston.service --no-pager | tail -20
+          exit "${failed:-0}"
       - name: An Italian computer that opens it for the first time
         if: ${{ !cancelled() }}
         timeout-minutes: 12
@@ -277,7 +287,8 @@ jobs:
         if: always()
         run: |
           out="$RUNNER_TEMP/tour/logs"; mkdir -p "$out"
-          cp "$RUNNER_TEMP"/app-used/logs/* "$HOME/$APP_DATA"/logs/* "$out/" 2>/dev/null || true
+          cp "$RUNNER_TEMP"/app-used/logs/* "$out/" 2>/dev/null || true
+          cp "$HOME/$APP_DATA/logs/mynotes-desktop.log" "$out/first-time.log" 2>/dev/null || true
           journalctl --user -u mynotes-capture.service --no-pager > "$out/recorder.txt" 2>&1 || true
           cat ~/.config/systemd/user/mynotes-capture.service > "$out/unit.txt" 2>&1 || true
           ~/.local/bin/mynotes doctor --json > "$out/doctor.json" 2>&1 || true

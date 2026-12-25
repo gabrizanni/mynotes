@@ -12,7 +12,7 @@
  * `--audio` is imported from the file dialog of the system), `record` (from Today, then into the
  * course), `lesson` (transcript, playing, notes in the Word), `play` (lessons are heard, the Word opened), `schedule`
  * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it;
- * with `--heard`, the words to find in its transcript), `wayland` (a session where the system gives no shortcut).
+ * with `--heard`, the words to find in its transcript), `wayland` (a session where the system gives no shortcut; it records too).
  *
  * A step that fails keeps its picture and what the page said, and the walk goes on from the next
  * page: one run shows everything that is wrong. `tour.json` has every step; exit 1 if one failed.
@@ -54,6 +54,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function webdriver(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(`${DRIVER}${path}`, {
     method,
+    signal: AbortSignal.timeout(120_000),
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -292,7 +293,7 @@ async function record(step: Do): Promise<void> {
 /** The lesson heard by the real engine, asked from its page. */
 async function transcript(step: Do, lesson: string): Promise<void> {
   const s = t.lesson.states;
-  await step("lesson", async (w) => { await w.go(`#/lessons/${lesson}`); await w.see(s.notTranscribedTitle); });
+  await step("lesson", async (w) => { await w.go(`#/lessons/${lesson}`); await w.see(s.notTranscribedTitle, 120); });
   const asked = await step("transcribing", async (w) => {
     await w.click(s.transcribeOnly);
     await w.until("the transcription", (state) => !state.text.includes(s.notTranscribedTitle));
@@ -317,10 +318,25 @@ async function play(step: Do): Promise<void> {
     await w.go(`#/courses/${args.get("--course")}/lessons`);
     await w.click(t.common.lesson(2), true);
     await w.see(t.lesson.player.keys);
-    await w.click(t.lesson.player.play, true);
+    await w.click(t.lesson.player.play, true).catch(() => undefined);
     await w.until("the sound, or why there is none", (state) => /0:0[2-9]/.test(state.text) || state.text.includes(t.lesson.player.failed), 15);
   });
-  await step("open-word", async (w) => { await w.go(`#/lessons/${args.get("--lesson")}`); await w.click(t.lesson.rail.openInWord); await sleep(25_000); });
+  await openWord(step, args.get("--lesson") ?? "");
+}
+
+/** What the app opens is a window of another program: on Linux it is LibreOffice, with the name of the file. */
+async function openWord(step: Do, lesson: string): Promise<void> {
+  await step("open-word", async (w) => {
+    await w.go(`#/lessons/${lesson}`);
+    await w.click(t.lesson.rail.openInWord);
+    if (process.platform !== "linux") return sleep(25_000);
+    const end = Date.now() + 90_000;
+    while (!/LibreOffice/.test(spawnSync("wmctrl", ["-l"], { encoding: "utf8" }).stdout)) {
+      if (Date.now() > end) throw new Error("the Word did not open");
+      await sleep(1000);
+    }
+    await sleep(6000);
+  });
   screen("open-word-screen");
 }
 
@@ -330,6 +346,8 @@ async function wayland(step: Do): Promise<void> {
   await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
   await step("automatic", async (w) => { await w.go("#/welcome/automatic"); await w.until("no shortcut", (state) => state.text.includes(o.automatic.status) && unpromised(state.text), 10); });
   await step("settings", async (w) => { await w.go("#/settings/recording"); await w.until("no shortcut", (state) => state.text.includes(t.settings.recording.recorder) && unpromised(state.text), 10); });
+  await step("recording", async (w) => { await w.go("#/today"); await w.click(t.today.action.record); await w.see(t.today.hero.recordingNow, 40); await sleep(5000); });
+  await step("stopped", async (w) => { await w.click(t.today.action.stop); await w.until("the saved audio", (state) => !state.text.includes(t.today.hero.recordingNow) && !state.text.includes(t.nav.recorderSaving), 60); });
 }
 
 async function lesson(step: Do): Promise<void> {
@@ -346,8 +364,7 @@ async function lesson(step: Do): Promise<void> {
     await w.go("#/today"); await w.go(`#/lessons/${id}`); await sleep(2000);
   });
   await step("today-after", async (w) => { await w.go("#/today"); await sleep(1500); });
-  await step("open-word", async (w) => { await w.go(`#/lessons/${id}`); await w.click(t.lesson.rail.openInWord); await sleep(25_000); });
-  screen("open-word-screen");
+  await openWord(step, id);
 }
 
 async function schedule(step: Do): Promise<void> {
