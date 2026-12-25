@@ -9,6 +9,7 @@ Notes
   examples and every step of the calculations. They say each thing once: a concept that comes back only gets what is new.
 - They teach the subject instead of telling the lecture, and give no reason that the sources do not have.
 - The final questions ask you to work something out; none can be answered with yes or no.
+- An answer of Gemini with one forgotten bracket is read all the same: it was thrown away, and had been paid for.
 - When the lecture is in another language, terms and tables are in the language of your notes.
 - GPT-6.1 Terra wrote short notes because Codex gave it the instructions of a programmer: MyNotes now gives it its own.
   Compared blind on lectures of four courses with the instructions of 0.5.0, its notes are deeper, with fewer errors.
@@ -49,6 +50,7 @@ Recording and courses
 - "Record now" says when a lesson is about to start by itself.
 - When the disk is full, the recorder keeps the audio and saves it as soon as there is room.
 - A lesson of the timetable can be transcribed as soon as it ends.
+- On Windows and Linux a recording stopped in the middle of a sentence keeps its transcript: it was refused as a whole.
 - MyNotes opened again right after quitting shows its window.
 - A microphone test that fails says why at once.
 - If the Word you link to a course is open in Word or LibreOffice, MyNotes says so at once: close it before notes are added.
