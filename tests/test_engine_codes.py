@@ -31,6 +31,7 @@ NOT_POINTS = {
     'same_lecture': 'said with the numbers of both lessons (`sameLecture`)',
     'another_lesson': 'the reason of a conflict (`personal_edits_kept`)', 'not_ours': 'the reason of a conflict (`outcome.notOurs`)', 'marks': 'the same (`outcome.marksLost`)',
     'older_word': 'no English words of its own yet: the app says to look closer (`lookCloser`)',
+    'word_open': 'the same: on the page of the course there is `courses.files.wordOpen`',
     'renumbered': 'why a lesson is written again (`generate.renumbered`)', 'sources_unknown': 'the same (`generate.rewritten`)',
 }
 GENERIC = 'the setup page says to try again (`failedGeneric`)'

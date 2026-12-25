@@ -426,6 +426,10 @@ def _retire_old_numbers(workspace, lectures, code, current, generated):
     return retired
 
 
+OPEN = {'code': 'word_open', 'reason': 'Il Word del corso sembrava aperto mentre MyNotes lo aggiornava. Se lo è, chiudilo senza salvare e riaprilo: così vedi '
+        'la versione nuova. Se lì hai modifiche non ancora salvate, prima copiale in un altro file.'}
+
+
 def _older_copy(workspace, code, target, current, digest, lectures):
     """(the lessons that should be in this Word and are not, the last version of it or None), when a copy from before took its place,
     through a cloud folder for example. None: nothing says so. Lessons deleted by hand usually leave their hidden marks, and are not here.
@@ -449,9 +453,9 @@ def _say_older(gone, kept):
     numbers = [str(parse_lecture_id(lecture)[1]) for lecture in sorted(gone)]
     one, named = len(numbers) == 1, ' e '.join(filter(None, (', '.join(numbers[:-1]), *numbers[-1:])))
     degrade(pub.PublicationError('An older copy of the course Word came back'), 'older_word', ' '.join(filter(None, (
-        f'Nel Word del corso non {"c’è più la lezione" if one else "ci sono più le lezioni"} {named}: forse' if gone else
-        'Il Word del corso non era più quello lasciato da MyNotes, ma una versione di prima: forse',
-        'OneDrive, iCloud o un altro programma ha rimesso una copia vecchia.',
+        f'Nel Word del corso non {"c’è più la lezione" if one else "ci sono più le lezioni"} {named}:' if gone else
+        'Il Word del corso non era più quello lasciato da MyNotes, ma una versione di prima:',
+        'forse era aperto in Word durante un aggiornamento e poi è stato salvato, oppure OneDrive o iCloud ha rimesso una copia vecchia.',
         kept and 'L’ultima versione scritta da MyNotes è nella Cronologia del corso.',
         'Se dopo avevi fatto altre modifiche, cercale tra le versioni precedenti del file nel tuo cloud.',
         gone and f'Se {"l’hai tolta" if one else "le hai tolte"} tu, va bene così.'))))
@@ -713,6 +717,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
 
 def publish_course_revision(workspace, candidate_path):
     from . import publication as pub
+    from .note_files import is_open
     validation = json.loads(candidate_path.with_suffix('.validation.json').read_text())
     lectures = validation['lecture_ids']; code = parse_lecture_id(lectures[0])[0]
     course = pub._course(workspace.configuration_store().load(), code); target = pub._target(course, workspace)
@@ -746,6 +751,7 @@ def publish_course_revision(workspace, candidate_path):
             saved = originals_dir/(lecture+'.json'); saved.write_bytes(original.read_bytes())
             transaction['original_candidates'][lecture] = {'path': str(saved), 'sha256': file_sha256(saved)}
         journal = pub._journal(workspace, transaction)
+        points = [*validation.get('review_points', []), *([OPEN] if is_open(target) else [])]
         transaction['backup'] = pub._archive(workspace, target, code, reason='before coordinated update ' + ', '.join(lectures), updated=lectures)
         transaction['status'] = 'BACKED_UP'; pub._journal(workspace, transaction)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -807,7 +813,7 @@ def publish_course_revision(workspace, candidate_path):
     return {'status': 'PARTIALLY_PUBLISHED' if validation['conflicts'] else 'PUBLISHED', 'lecture_id': lectures[0], 'lectures': lectures,
         'output': str(target), 'backup': transaction['backup'], 'transaction': str(journal),
         'conflicts': validation['conflicts'], 'preserved_edits': validation['preserved_edits'],
-        'review_points': validation.get('review_points', []), 'validation': validation}
+        'review_points': points, 'validation': validation}
 
 
 def recover_course_revision(workspace, transaction):

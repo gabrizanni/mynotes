@@ -657,3 +657,18 @@ def test_an_update_and_its_undo_change_only_what_is_written_in_the_word(semester
     assert semester.undo().status == 'UNDONE' and word.read_bytes() == content and seen() == ('0o664', before[1])
     kept = publication.publication_history(semester.workspace, semester.code)[0]
     assert semester.student.call('notes.restore', backupId=kept['backup_id']).status == 'RESTORED' and seen() == ('0o664', before[1])
+
+
+@pytest.mark.parametrize('beside', ['~$STIONEOPER_COURSE_NOTES.docx', '.~lock.GESTIONEOPER_COURSE_NOTES.docx#'], ids=['Word', 'LibreOffice'])
+def test_a_word_that_is_open_is_updated_and_said(semester, beside):
+    """Saved from that window, the text of before goes over the new lesson: what the student wrote is kept, and the lesson is said."""
+    left_open = Document(semester.word); mark = Path(semester.word).with_name(beside); mark.write_bytes(b'x')
+    done = semester.add(3)
+    assert 'chiudilo senza salvare' in said(done, 'word_open') and in_the_word(semester) == {1, 2, 3}
+    mark.unlink(); remark()(left_open); left_open.save(semester.word)
+    again = semester.add(4)
+    assert said(again, 'word_open') is None and 'aperto in Word durante un aggiornamento' in said(again) and 'la lezione 3:' in said(again)
+    assert 'MIA NOTA' in semester.lines(1) and in_the_word(semester) == {1, 2, 4}
+    paid = len(semester.writer.requests)
+    semester.student.notes(semester.code, 3)
+    assert in_the_word(semester) == {1, 2, 3, 4} and len(semester.writer.requests) == paid
