@@ -843,6 +843,12 @@ class WhisperCppEngine:
                             "reason": "Out-of-range terminal emission over near-digital silence",
                         })
                         segments.pop()
+            # A recording stopped in the middle of a sentence: the engine works
+            # on windows of 30 seconds and can end the last words after the
+            # audio. They were heard, and asking again gives the same times: they
+            # end with the recording. The upstream JSON keeps what it said.
+            if segments and segments[-1]["start"] < duration < segments[-1]["end"]:
+                segments[-1]["end"] = duration
         version = "sha256:" + file_sha256(Path(self.executable))
         spoken = parse_asr_payload(segments)
         if not spoken:

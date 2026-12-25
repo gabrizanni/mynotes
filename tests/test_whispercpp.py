@@ -40,6 +40,39 @@ def test_whispercpp_rejects_out_of_range_tail_only_with_pcm_silence_evidence(tmp
     assert len(json.loads(raw.read_text())["transcription"]) == 2
 
 
+@pytest.mark.parametrize("last,kept", [((18140, 26720), True), ((25100, 26720), False)])
+def test_a_recording_stopped_in_the_middle_of_a_sentence_keeps_its_transcript(tmp_path, monkeypatch, last, kept):
+    """The times are those whisper.cpp gave to a clip of 24.89 seconds, the same at every try."""
+    import struct
+    from mynotes.asr import validate_engine_result
+    exe = tmp_path / "whisper-cli"
+    exe.write_bytes(b"fixture")
+    (tmp_path / "ggml-large-v3-turbo.bin").touch()
+    audio = tmp_path / "audio.wav"
+    with wave.open(str(audio), "wb") as sample:
+        sample.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        sample.writeframes(struct.pack("<h", 1000) * 398240)
+
+    def run(argv):
+        Path(argv[argv.index("--output-file") + 1]).with_suffix(".json").write_text(json.dumps({
+            "result": {"language": "en"}, "transcription": [
+                {"text": "Ask not what your country can do for you.", "offsets": {"from": 8460, "to": 18140}},
+                {"text": "And so, my fellow Americans", "offsets": {"from": last[0], "to": last[1]}},
+            ],
+        }))
+
+    monkeypatch.setattr("mynotes.asr._run", run)
+    result = WhisperCppEngine(str(exe), tmp_path).transcribe(
+        audio, tmp_path / "result", model="large-v3-turbo", language="en", vocabulary=[], prompt="")
+    assert [segment["text"] for segment in result.segments][-1] == "And so, my fellow Americans"
+    if kept:
+        validate_engine_result(result, tmp_path / "checked.json", 24.89)
+        assert result.segments[-1]["end"] == 24.89 and result.segments[0]["end"] == 18.14
+    else:  # Words that begin after the end were not heard there: still refused.
+        with pytest.raises(ASRError):
+            validate_engine_result(result, tmp_path / "checked.json", 24.89)
+
+
 def test_whispercpp_keeps_segment_timing_confidence_and_language(tmp_path, monkeypatch):
     exe = tmp_path / "whisper-cli.exe"
     exe.write_bytes(b"fixture")
