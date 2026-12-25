@@ -186,6 +186,13 @@ mod tests {
         );
     }
 
+    /// 1366x768, or 1920x1080 at 150%, has less room than the window asks for.
+    #[test]
+    fn the_main_window_opens_inside_a_small_screen() {
+        use tauri::utils::config::PreventOverflowConfig;
+        assert!(matches!(main_window_config().prevent_overflow, Some(PreventOverflowConfig::Enable(true))));
+    }
+
     #[test]
     fn closing_the_main_window_quits_only_when_no_tray_can_reopen_it() {
         assert_eq!(after_main_closed(true), AfterMainClosed::KeepRunning);
