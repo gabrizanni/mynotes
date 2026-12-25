@@ -61,6 +61,7 @@ export const settings: Messages["settings"] = {
     engineReady: "Installato e verificato.",
     engineMissing: "Non ancora pronto. Apri la configurazione per finire.",
     modelMissing: "Non ancora pronto. Scarica il modello vocale qui sotto: serve una volta sola.",
+    modelUnchecked: "Installato. Verificalo una volta con il pulsante qui sotto.",
     parallel: "In contemporanea",
     parallelHint: "Più lavori insieme sono più rapidi ma impegnano di più il computer.",
     background: "Trascrivi le nuove registrazioni",
@@ -192,6 +193,7 @@ export const settings: Messages["settings"] = {
       word: "La resa del Word non è verificata.",
       capture: "La prova del microfono non è confermata.",
     },
+    speechUnchecked: "La trascrizione è installata, ma non ancora verificata.",
     agentUnverified: "MyNotes non può controllare l'accesso da sé: lo conferma la prima risposta.",
     fixes: {
       installation: "Apri la configurazione",

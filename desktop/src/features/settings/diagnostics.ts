@@ -84,6 +84,11 @@ export function buildReport({ doctor, dashboard, appVersion, platform, now }: Re
   return JSON.stringify(redact(report), null, 2);
 }
 
+/** The program and the model that transcribe are here, and nobody has tried them yet: they are not missing. */
+export function speechUnchecked(check: DoctorReport["checks"][string] | undefined): boolean {
+  return check !== undefined && check.status !== "ready" && Boolean(check.executable) && check.model_present === true;
+}
+
 /** Order checks the way a student reads them; unknown checks go last. */
 export const CHECK_ORDER = ["installation", "agent", "transcription", "word", "capture"];
 

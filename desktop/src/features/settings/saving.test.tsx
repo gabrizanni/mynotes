@@ -83,6 +83,25 @@ it("on Windows says to download the speech model that is missing, without anothe
   vi.restoreAllMocks();
 });
 
+it("on Windows a speech model that was downloaded is not missing: it is to check, with the engine's own sample", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+  const asked: unknown[] = [];
+  const doctor = structuredClone(doctorFixture);
+  Object.assign(doctor.data.checks.transcription, { status: "missing", executable: "C:\\whisper-cli.exe", model_present: true });
+  const answers: Answers = { "doctor.get": () => doctor, "speech.verify": (params) => void asked.push(params) };
+  await open("transcription", answers);
+  expect(await screen.findByText(en.settings.transcription.modelUnchecked)).toBeTruthy();
+  expect(screen.getByText(en.status.assistant.unchecked)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download model" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Check transcription" }));
+  // The sample is in English: asked for the language of the app, the engine refused in Italian.
+  expect(asked).toEqual([undefined]);
+  cleanup();
+  await open("diagnostics", answers);
+  expect(await screen.findByText(en.settings.diagnostics.speechUnchecked)).toBeTruthy();
+  vi.restoreAllMocks();
+});
+
 describe("the language", () => {
   it("reaches the engine from its own page, every time it is changed", async () => {
     const { answers, saved, touch } = engine();

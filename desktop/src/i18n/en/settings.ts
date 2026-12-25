@@ -59,6 +59,7 @@ export const settings = {
     engineReady: "Installed and checked.",
     engineMissing: "Not ready yet. Open setup to finish installing.",
     modelMissing: "Not ready yet. Download the speech model below: it's needed once.",
+    modelUnchecked: "Installed. Check it once with the button below.",
     parallel: "At the same time",
     parallelHint: "More at once is faster but uses more of this computer.",
     background: "Transcribe new recordings",
@@ -190,6 +191,7 @@ export const settings = {
       word: "Word rendering isn't verified.",
       capture: "The microphone test isn't confirmed.",
     } as Record<string, string>,
+    speechUnchecked: "Transcription is installed, but not checked yet.",
     agentUnverified: "MyNotes can't check the sign-in by itself: the first answer confirms it.",
     fixes: {
       installation: "Open setup",

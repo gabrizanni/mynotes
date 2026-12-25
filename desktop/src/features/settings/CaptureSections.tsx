@@ -16,6 +16,7 @@ import { systemZone } from "../calendar/format";
 import { MIC_TEST_SECONDS, micPhase } from "../onboarding/model";
 import { openSystemSettings } from "../onboarding/platform";
 import { TestPlayer, usePlayback } from "../onboarding/TestPlayer";
+import { speechUnchecked } from "./diagnostics";
 import { canReveal, isWindows, revealPath } from "./platform";
 import styles from "./Settings.module.css";
 
@@ -73,7 +74,7 @@ function useSavedNumber(saved: number, save: (value: number) => Promise<unknown>
 // ---------------------------------------------------------------------------------------------
 
 export function TranscriptionSection() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const s = t.settings.transcription;
   const actions = useActions();
   const queue = useAppState((state) => state.queue.status);
@@ -85,13 +86,14 @@ export function TranscriptionSection() {
   }, [actions]);
 
   const engine = doctor?.checks.transcription?.status;
+  const unchecked = isWindows() && speechUnchecked(doctor?.checks.transcription);
   const parallel = String(Math.min(4, Math.max(1, queue?.parallel ?? 1))) as (typeof PARALLEL)[number];
 
   return (
     <div className={styles.stack}>
-      <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : "missing"} /> : undefined}>
+      <Card title={s.engine} headingLevel={3} actions={engine ? <StatusChip kind="assistant" status={engine === "ready" ? "ready" : unchecked ? "unverified" : "missing"} /> : undefined}>
         <div className={styles.cardStack}>
-          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : isWindows() ? s.modelMissing : s.engineMissing}</p>
+          <p className={styles.muted}>{engine === undefined ? t.common.loading : engine === "ready" ? s.engineReady : unchecked ? s.modelUnchecked : isWindows() ? s.modelMissing : s.engineMissing}</p>
           {/* On Windows setup has nothing to install: what is missing is the model, below. */}
           {engine !== undefined && engine !== "ready" && !isWindows() && (
             <div className={styles.buttonRow}>
@@ -126,7 +128,7 @@ export function TranscriptionSection() {
       {isWindows() && (
         <Card>
           <div className={styles.cardStack}>
-            {engine !== "ready" && (
+            {engine !== "ready" && !unchecked && (
               <>
                 <div className={styles.actionRow}>
                   <div>
@@ -146,7 +148,7 @@ export function TranscriptionSection() {
                 <p className={styles.rowTitle}>{s.verify}</p>
                 <p className={styles.muted}>{s.verifyBody}</p>
               </div>
-              <Button variant="outline" loading={busy === "verify"} onClick={() => void run("verify", () => actions.settings.verifySpeech(lang), s.verified, s.verifyFailed)}>
+              <Button variant="outline" loading={busy === "verify"} onClick={() => void run("verify", () => actions.settings.verifySpeech(), s.verified, s.verifyFailed)}>
                 {s.verify}
               </Button>
             </div>

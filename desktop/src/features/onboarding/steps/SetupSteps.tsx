@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Card, ChoiceCards, Icon, Segmented, StatusChip } from "../../../components";
 import { useT, type Lang } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
+import { speechUnchecked } from "../../settings/diagnostics";
 import { isWindows } from "../../settings/platform";
 import { useOnboarding } from "../controller";
 import { AUTO_ADVANCE_MS, commandReady, LOGIN_POLL_MS, LOGIN_TIMEOUT_MS, PROVIDERS, signInPhase, type Provider } from "../model";
@@ -65,7 +66,7 @@ export function AssistantStep() {
   const confirmed = useRef(record.marks.assistant === "done" ? record.provider : null);
   // The Windows installer carries everything but the speech model, which has its button in Settings.
   const { settings } = useActions();
-  const speech = useAppState((state) => state.settings.doctor.value?.checks.transcription?.status);
+  const speech = useAppState((state) => state.settings.doctor.value?.checks.transcription);
   const installed = setup.phase === "complete";
   useEffect(() => {
     if (installed && isWindows()) void settings.loadDoctor();
@@ -115,7 +116,7 @@ export function AssistantStep() {
           {a.whichBody}
         </p>
       )}
-      {installed && <p className={styles.note}>{isWindows() && speech !== undefined && speech !== "ready" ? a.modelLater : a.installed}</p>}
+      {installed && <p className={styles.note}>{isWindows() && speech && speech.status !== "ready" && !speechUnchecked(speech) ? a.modelLater : a.installed}</p>}
       {setupKnown && (setup.phase === "idle" || setup.phase === "failed") && <p className={styles.note}>{a.startsSetup}</p>}
     </StepLayout>
   );
