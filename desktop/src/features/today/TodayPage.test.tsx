@@ -184,4 +184,12 @@ describe("TodayPage", () => {
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Record now" }));
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ unassigned: true, durationMinutes: 180 }));
   });
+
+  it("does not take the place of a lesson that is about to be recorded by itself", async () => {
+    const app = await renderToday("default", "2026-11-26T09:53:00Z");
+    const start = vi.spyOn(app.actions.capture, "start");
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Record now" }));
+    expect(start).not.toHaveBeenCalled();
+    expect(app.store.getState().ui.toasts.at(-1)).toMatchObject({ message: expect.stringMatching(/^The recording of Microeconomics starts by itself at/) as string, action: { label: "Record now anyway" } });
+  });
 });

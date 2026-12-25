@@ -227,8 +227,8 @@ it("counts one lesson and one course in the singular", () => {
 });
 
 it("does not ask for a calendar whose end comes before its start", async () => {
-  const connect = vi.fn(() => ({ exitCode: 0, data: {} }));
-  await open("calendars", { "capture.connectCalendar": connect });
+  const connect = vi.fn(() => undefined);
+  await open("calendars", { "capture.connect": connect });
   await userEvent.type(screen.getByLabelText(/Calendar link/), "https://example.com/a.ics");
   fireEvent.change(screen.getByLabelText(/Until/), { target: { value: "2020-01-01" } });
   await userEvent.click(screen.getByRole("button", { name: "Connect" }));

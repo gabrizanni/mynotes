@@ -204,9 +204,14 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
 
   const jobParams = (raw: unknown): JsonObject => (isObject(raw as Json) ? structuredClone(raw as JsonObject) : {});
 
+  /** What the engine needs to record only the matching courses. */
+  const matchesCourses = ({ mappings }: { mappings?: unknown }) => Array.isArray(mappings) && mappings.length > 0 && (mappings as Json[]).every((mapping) => isObject(mapping) && typeof mapping.firstLesson === "number");
+
   /** `capture connect` once its download is done: the fixture answer, plus the imported events. */
   const connectCalendar = (raw: unknown): QuickOutcome => {
     const file = params(params(raw).source);
+    // As prepare_source in capture.py.
+    if (file.importMode !== "all_timed" && !matchesCourses(file)) return { exitCode: 2, data: { status: "FAILED", code: "INVALID_SOURCE", message: "Controlla nome, fuso, periodo e associazioni del calendario.", retryable: false, suggestedAction: "correct_fields" } };
     const result = jobs.result("capture.connect", { status: "CONNECTED", sourceID: "timetable" });
     const board = dashboard();
     if (!isObject(result.data) || result.data.status !== "CONNECTED" || !board) return result;
@@ -244,7 +249,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
     board.events = [...existing, ...events];
     board.sources = [
       ...sources,
-      { sourceID, label: text(file.label) ?? "Timetable", host: "calendar", timezone, mappings: [], importMode: "all_timed", summary: { imported: 34, recognizedCourses: 1, pending: 3, excluded: 0 } },
+      { sourceID, label: text(file.label) ?? "Timetable", host: "calendar", timezone, mappings: [], importMode: "all_timed", summary: result.data.summary ?? null },
     ];
     board.configured = true;
     emitDashboard();
@@ -416,6 +421,17 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
     "capture.sync": (raw) => jobs.quick("capture.sync", jobParams(raw), () => jobs.result("capture.sync", { status: "SYNCED", message: null })),
     "capture.enable": (raw) => jobs.quick("capture.enable", jobParams(raw), () => setRecorder(true)),
     "capture.disable": (raw) => jobs.quick("capture.disable", jobParams(raw), () => setRecorder(false)),
+
+    "capture.setImportMode": (raw) => {
+      const { source: id, mode } = params(raw);
+      const board = dashboard();
+      const source = board && Array.isArray(board.sources) ? board.sources.filter(isObject).find((item) => item.sourceID === id) : undefined;
+      if (!source) throw new RpcError("capture.setImportMode", RpcCode.CliError, "Questo calendario non è più collegato: aggiorna la pagina.");
+      if (mode !== "all_timed" && !matchesCourses(source)) throw new RpcError("capture.setImportMode", RpcCode.CliError, "Provide title-to-course mappings");
+      source.importMode = text(mode);
+      emitDashboard();
+      return ok({ status: "SUBSCRIBED", sourceID: text(id) });
+    },
 
     "capture.unsubscribe": (raw) => {
       const source = text(params(raw).source);

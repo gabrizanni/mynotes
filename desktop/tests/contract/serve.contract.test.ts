@@ -355,6 +355,14 @@ describe("mynotes serve contract (protocol 1)", () => {
       expect(refusalOf(refused)).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^INVALID_/) as string });
     }, 120_000);
 
+    it("capture.connect: only the matching courses of a calendar without rules is refused, every lesson of it is not", async () => {
+      // Nothing answers there: what is right in the request ends in a download that fails, on this computer.
+      const connect = (importMode: "mapped" | "all_timed") =>
+        runJob(rpc, "capture.connect", { source: { url: "https://127.0.0.1:9/lessons.ics", timezone: "UTC", periodStart: "2030-01-01", periodEnd: "2030-06-30", importMode } }).catch(refusalOf);
+      expect(await connect("mapped")).toMatchObject({ status: "FAILED", code: "INVALID_SOURCE" });
+      expect(await connect("all_timed")).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^(NETWORK_ERROR|RECORDER_INCOMPATIBLE)$/) as string });
+    }, 120_000);
+
     // These install or remove the real recorder service of the machine running the tests
     // (LaunchAgent on macOS, systemd user unit on Linux, Windows worker), so they only run
     // when explicitly asked for, on a disposable machine.

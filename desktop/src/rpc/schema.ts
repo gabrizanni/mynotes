@@ -128,7 +128,8 @@ export const captureSourceSchema = z.looseObject({
       recognizedCourses: z.number(),
       pending: z.number(),
       excluded: z.number(),
-      issues: z.array(z.looseObject({ title: str, reason: str })).optional(),
+      /** What is not in the calendar of MyNotes, and why. */
+      issues: z.array(z.looseObject({ title: str, code: optStr, reason: str, startsAt: optStr, repeats: z.boolean().optional() })).optional(),
     })
     .nullable()
     .optional(),
@@ -706,7 +707,9 @@ export const calendarSourceInputSchema = z.object({
   periodStart: str,
   periodEnd: str,
   label: str.optional(),
-  importMode: z.enum(["mapped", "all_timed"]).optional(),
+  /** `all_timed`: every event with a time is a lesson. `mapped`, what the engine takes when nothing is said, refuses a calendar without rules. */
+  importMode: z.enum(["mapped", "all_timed"]),
+  mappings: z.array(z.object({ match: str, courseCode: str, firstLesson: z.number().int().optional() })).optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1128,7 +1131,7 @@ export const methods = {
   "capture.recover": { params: z.object({ session: str.optional() }).optional(), result: cli(captureActionSchema) },
   "capture.configure": { params: z.object({ config: captureSettingsPatchSchema.optional() }).optional(), result: cli(okSchema) },
   /** Job lane (it downloads the calendar): read the answer with `runJob` (rpc/jobs.ts). */
-  "capture.connect": { params: z.object({ source: anyObject }), result: jobRefSchema },
+  "capture.connect": { params: z.object({ source: calendarSourceInputSchema }), result: jobRefSchema },
   "capture.unsubscribe": { params: z.object({ source: str }), result: cli(okSchema) },
   "capture.setImportMode": { params: z.object({ source: str, mode: z.enum(["mapped", "all_timed"]) }), result: cli(okSchema) },
   /** Job lane, like `capture.connect`, `.enable` and `.disable` (network, OS services). */

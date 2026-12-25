@@ -29,6 +29,7 @@ import {
   parseDayKey,
   recorderTrouble,
   rivals,
+  sameNumber,
   sameName,
   shiftAnchor,
   weekColumns,
@@ -140,7 +141,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
     return null;
   };
 
-  /** One recording at a time: the others at that hour, or with that number, are left out. */
+  /** One recording at a time: the others at that hour are left out, that once. */
   const prefer = async (lesson: CalendarLesson) => {
     setBusy("lesson");
     let result: Awaited<ReturnType<typeof actions.capture.editLesson>> | null = null;
@@ -169,10 +170,16 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
 
   const submit = async (draft: LessonDraft) => {
     const editing = dialog?.editing ?? null;
+    const { changed } = draft;
+    if (editing && !changed.title && !changed.time) return setDialog(null);
     setBusy("dialog");
     setDialogError(null);
     const result = editing
-      ? await actions.capture.editLesson(editing.eventId, { startsAt: draft.startsAt, endsAt: draft.endsAt, timezone: draft.timezone, title: draft.title })
+      ? // What is saved here no longer follows the calendar: a new name must not keep the old time.
+        await actions.capture.editLesson(editing.eventId, {
+          ...(changed.time ? { startsAt: draft.startsAt, endsAt: draft.endsAt, timezone: draft.timezone } : {}),
+          ...(changed.title ? { title: draft.title } : {}),
+        })
       : await actions.capture.addLesson({
           title: draft.title,
           startsAt: draft.startsAt,
@@ -334,6 +341,7 @@ export function CalendarPage({ route, zone: zoneProp }: CalendarPageProps) {
             key={open.lesson.id}
             lesson={open.lesson}
             rivals={rivals(open.lesson, lessons)}
+            numbered={sameNumber(open.lesson, lessons)}
             same={sameName(open.lesson, lessons)}
             makesRule={nameMakesRule(open.lesson, lessons)}
             courses={courses}

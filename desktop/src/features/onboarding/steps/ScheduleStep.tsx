@@ -6,6 +6,7 @@ import { useT } from "../../../i18n";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { refusalOf } from "../../../rpc";
 import { runJob } from "../../../rpc/jobs";
+import { LeftOut } from "../../LeftOut";
 import { useOnboarding } from "../controller";
 import { calendarProblem, defaultPeriod, schedulePreview, validateCalendarUrl, type CalendarCode, type CalendarFix } from "../model";
 import styles from "../Onboarding.module.css";
@@ -20,7 +21,7 @@ export function ScheduleStep() {
   const t = useT();
   const rpc = useRpc();
   const actions = useActions();
-  const { record, update, complete, skip, courseName, courseCode, now } = useOnboarding();
+  const { record, update, complete, skip, courseName, now } = useOnboarding();
   const s = t.onboarding.schedule;
   const events = useAppState((state) => state.capture.dashboard?.events ?? null);
   const sources = useAppState((state) => state.capture.dashboard?.sources ?? null);
@@ -60,8 +61,8 @@ export function ScheduleStep() {
           timezone,
           periodStart: period.start,
           periodEnd: period.end,
+          // No rule of its own: the engine finds a course by its name, and a rule would come before the names of the others.
           importMode: "all_timed",
-          mappings: courseCode && courseName ? [{ match: courseName, courseCode }] : [],
         },
       });
       const sourceID = data.sourceID;
@@ -115,27 +116,30 @@ export function ScheduleStep() {
         secondary={[{ label: s.remove, onSelect: () => void remove(), loading: busy }]}
       >
         <Card title={s.summaryTitle} padding="lg">
-          {summary ? (
-            <ul className={styles.summary} role="list">
-              <li className={styles.summaryItem}>
-                <Icon icon={CalendarDays} size={20} />
-                {s.lessons(summary.lessons)}
-              </li>
-              <li className={styles.summaryItem}>
-                <Icon icon={Split} size={20} />
-                {s.clashes(summary.clashes)}
-              </li>
-              <li className={styles.summaryItem}>
-                <Icon icon={Tag} size={20} />
-                {s.needCourse(summary.needCourse)}
-              </li>
-            </ul>
-          ) : (
-            <p className={styles.liveLine} role="status">
-              <Icon icon={LoaderCircle} size={20} className={styles.spin} />
-              {s.previewing}
-            </p>
-          )}
+          <div className={styles.stack}>
+            {summary ? (
+              <ul className={styles.summary} role="list">
+                <li className={styles.summaryItem}>
+                  <Icon icon={CalendarDays} size={20} />
+                  {s.lessons(summary.lessons)}
+                </li>
+                <li className={styles.summaryItem}>
+                  <Icon icon={Split} size={20} />
+                  {s.clashes(summary.clashes)}
+                </li>
+                <li className={styles.summaryItem}>
+                  <Icon icon={Tag} size={20} />
+                  {s.needCourse(summary.needCourse)}
+                </li>
+              </ul>
+            ) : (
+              <p className={styles.liveLine} role="status">
+                <Icon icon={LoaderCircle} size={20} className={styles.spin} />
+                {s.previewing}
+              </p>
+            )}
+            <LeftOut summary={sources?.find((source) => source.sourceID === connected.sourceID)?.summary} />
+          </div>
         </Card>
         <p className={styles.note}>{s.summaryHint}</p>
         {removeFailed && <Banner tone="danger">{s.removeFailed}</Banner>}

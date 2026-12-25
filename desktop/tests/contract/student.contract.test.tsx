@@ -9,7 +9,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { runJob } from "../../src/rpc/jobs";
+import type { MethodParams } from "../../src/rpc";
 import { refusalCode } from "../../src/rpc/errors";
+import { refusalOf } from "../../src/rpc/outcome";
 import { buildEnvironment, serveCheckout, writeRecording, type Fixture } from "./engine";
 import { equip, readWord, writeWord } from "./machine";
 import { dialog, openWindow, shell, type Window } from "./window";
@@ -219,5 +221,20 @@ describe("a student and the real engine", () => {
     await app.user.click(await screen.findByRole("button", { name: "Approva e aggiorna il Word" }, WAIT));
     await waitFor(() => expect(readWord(fixture, word)).toContain("MYNOTES START STATISTICA-L07"), { timeout: 30_000 });
     expect(requests()).toBe(asked);
+  }, 90_000);
+
+  it("asks for a calendar as the engine takes it, from Settings", async () => {
+    act(() => app.app.actions.ui.navigate({ name: "settings", section: "calendars" }));
+    // Nothing answers there, on this computer: only the download can fail.
+    await paste(await screen.findByRole("textbox", { name: /Link del calendario/ }, WAIT), "https://127.0.0.1:9/lezioni.ics");
+    await app.press("Collega");
+    const call = await waitFor(() => {
+      const last = app.sent.findLast(({ method, answer }) => method === "capture.connect" && answer);
+      if (!last) throw new Error("not asked yet");
+      return last;
+    }, WAIT);
+    const { source } = call.params as { source: MethodParams<"capture.connect">["source"] };
+    const refused = await runJob(app.rpc, "capture.connect", { source }).catch(refusalOf);
+    expect(refused).toMatchObject({ status: "FAILED", code: expect.stringMatching(/^(NETWORK_ERROR|RECORDER_INCOMPATIBLE)$/) as string });
   }, 90_000);
 });

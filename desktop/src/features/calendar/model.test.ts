@@ -20,6 +20,8 @@ import {
   placements,
   recorderTrouble,
   rivals,
+  sameNumber,
+  startsByItself,
   sameName,
   shiftAnchor,
   startOfDay,
@@ -346,13 +348,37 @@ describe("which lessons are recorded by themselves", () => {
       Object.assign(other, { eligibility: "CONFLICT", lessonNumber: 5 });
     });
     expect(same.lesson.plan).toEqual({ records: false, why: "sameNumber" });
-    expect(rivals(same.lesson, same.lessons)).toHaveLength(1);
+    expect(rivals(same.lesson, same.lessons)).toEqual([]);
+    expect(sameNumber(same.lesson, same.lessons)).toHaveLength(1);
     const { app } = mockApp("workspace", { now: NOW });
     await loadAll(app);
     const lessons = calendarLessons({ dashboard: app.store.getState().capture.dashboard, library: null, now: NOW });
     const clash = lessons.find((row) => row.id === "uni-timetable:DIRCOM-L03");
     expect(clash?.plan).toEqual({ records: false, why: "clash" });
     expect(clash && rivals(clash, lessons).map((row) => row.id)).toEqual(["special:corpfin-guest"]);
+  });
+
+  it("finds the lesson that is about to be recorded by itself", async () => {
+    const soon = async (time: string, edit: (dashboard: CaptureDashboard) => void = () => {}) => {
+      const { app } = mockApp("default", { now: NOW, fixtures: dashboardWith(edit) });
+      await loadAll(app);
+      return startsByItself(app.store.getState().capture.dashboard, at(time))?.id ?? null;
+    };
+    const starts = Date.parse((await micro5(() => {})).lesson.start.toISOString());
+    const before = (minutes: number) => new Date(starts - minutes * 60_000).toISOString();
+    // The recorder starts two minutes before the lesson.
+    expect(await soon(before(13))).toBeNull();
+    expect(await soon(before(11))).toBe("uni-timetable:MICRO-L05");
+    expect(await soon(before(-1))).toBe("uni-timetable:MICRO-L05");
+    for (const edit of [
+      (dashboard: CaptureDashboard) => void (dashboard.paused = true),
+      (dashboard: CaptureDashboard) => void (dashboard.enabled = false),
+      (dashboard: CaptureDashboard) => void (dashboard.running = false),
+      ({ events }: CaptureDashboard) => void events.filter((event) => event.id === "uni-timetable:MICRO-L05").forEach((event) => Object.assign(event, { eligibility: "CANCELLED", recordingEnabled: false })),
+      // Tried already: the recorder may not start it again.
+      ({ runtime }: CaptureDashboard) => void (runtime.sessions = [{ id: "s", event: { id: "uni-timetable:MICRO-L05" }, status: "PARTIAL" }]),
+    ])
+      expect(await soon(before(-1), edit)).toBeNull();
   });
 
   it("asks no course for a lesson that has one in the library, as Today does", async () => {

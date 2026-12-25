@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -127,6 +127,20 @@ describe("what is not recorded, and why", () => {
     await waitFor(() => expect(page.asked("capture.editLesson")[1]).toEqual({ event: "uni-timetable:DIRCOM-L03", patch: { recordingEnabled: false } }));
   });
 
+  it("decides for that time only when every week has the same number", async () => {
+    const weekly = dashboardWith(({ events }) => {
+      const [first, other] = [events.find((event) => event.id === "uni-timetable:MICRO-L05"), events.find((event) => event.courseCode === "STAT")];
+      if (!first || !other) throw new Error("not in the fixture");
+      for (const event of events) if (event.courseCode === "MICRO" && event.startsAt >= first.startsAt) Object.assign(event, { eligibility: "CONFLICT", lessonNumber: 2 });
+      events.push({ ...other, id: "uni-timetable:guest", title: "Guest", eligibility: "CONFLICT", startsAt: first.startsAt, endsAt: first.endsAt });
+    });
+    const page = await open("default", { fixtures: weekly });
+    await page.user.click(screen.getByRole("button", { name: /^Microeconomics, Lezione 2, Giovedì.*Sovrapposizione/ }));
+    await page.user.click(within(panel()).getByRole("button", { name: "Registra questa" }));
+    await waitFor(() => expect(page.said()).toHaveLength(1));
+    expect(page.asked("capture.editLesson")).toEqual([{ event: "uni-timetable:guest", patch: { recordingEnabled: false } }]);
+  });
+
   const REFUSED = "Impossibile modificare la lezione. Ferma la registrazione e riprova.";
   const refuse = () => {
     throw new RpcError("capture", RpcCode.CliError, "");
@@ -199,6 +213,7 @@ describe("what is not recorded, and why", () => {
     expect(within(panel()).getByText("Per ora non si registra: un'altra lezione del corso ha lo stesso numero.")).toBeTruthy();
     expect(within(panel()).getByText("Microeconomics, Lunedì 30 novembre")).toBeTruthy();
     expect(within(panel()).getByRole("link", { name: "Cambia il numero" }).getAttribute("href")).toMatch(/^#\/lessons\//);
+    expect(within(panel()).queryByRole("button", { name: "Registra questa" })).toBeNull();
   });
 
   it("says why a lesson in a clash was missed", async () => {
@@ -223,6 +238,37 @@ describe("what is not recorded, and why", () => {
     await page.user.click(screen.getByRole("button", { name: /^Microeconomics, Lezione 5, .*Non si registra$/ }));
     expect(within(panel()).getByText("Non si registra: è annullata nel suo calendario.")).toBeTruthy();
     expect(within(panel()).queryByRole("button", { name: /registra/i })).toBeNull();
+  });
+});
+
+describe("changing a lesson", () => {
+  const edit = async (change: (user: Awaited<ReturnType<typeof open>>["user"], dialog: HTMLElement) => Promise<void>) => {
+    const page = await open("default");
+    await page.user.click(screen.getByRole("button", { name: /^Microeconomics, Lezione 5, / }));
+    await page.user.click(within(panel()).getByRole("button", { name: "Modifica orario" }));
+    const dialog = screen.getByRole("dialog", { name: "Modifica l'orario" });
+    await change(page.user, dialog);
+    await page.user.click(within(dialog).getByRole("button", { name: "Salva l'orario" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Modifica l'orario" })).toBeNull());
+    return page.asked("capture.editLesson");
+  };
+
+  it("sends the new name alone, so that its time still follows the calendar", async () => {
+    const sent = await edit(async (user, dialog) => {
+      const title = within(dialog).getByRole("textbox", { name: /Titolo/ });
+      await user.clear(title);
+      await user.type(title, "Elasticità");
+    });
+    expect(sent).toEqual([{ event: "uni-timetable:MICRO-L05", patch: { title: "Elasticità" } }]);
+  });
+
+  it("sends the new time alone, start and end together", async () => {
+    const sent = await edit((_user, dialog) => Promise.resolve(void fireEvent.change(within(dialog).getByLabelText(/^Fine/), { target: { value: "23:30" } })));
+    expect(sent).toEqual([{ event: "uni-timetable:MICRO-L05", patch: { startsAt: "2026-11-26T10:00:00Z", endsAt: "2026-11-26T22:30:00Z", timezone: "Europe/Rome" } }]);
+  });
+
+  it("sends nothing when nothing changed", async () => {
+    expect(await edit(() => Promise.resolve())).toEqual([]);
   });
 });
 
