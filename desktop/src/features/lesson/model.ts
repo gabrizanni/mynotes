@@ -328,6 +328,12 @@ export function transcribingLectures(jobs: readonly Job[], queue: QueueStatus | 
   return [...new Set([...running, ...queued])];
 }
 
+/** The last time the student had this lesson transcribed outside the queue (`jobs`: newest first). Without a number, it goes by its recording. */
+export function lastTranscriptionOf(id: string | null, recordings: readonly Pick<LibraryRecording, "id">[], jobs: readonly Job[]): Job | null {
+  const transcribes = (job: Job) => job.kind === "transcription" || job.kind === "lesson";
+  return jobs.find((job) => transcribes(job) && ((id !== null && (job.lectureIds ?? []).includes(id)) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
+}
+
 /** The file is on this computer: it can be played and transcribed. */
 export function isLocal(recording: Pick<LibraryRecording, "audio_available">): boolean {
   return recording.audio_available !== false;
@@ -374,8 +380,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   // The engine no longer lists a recording whose file is gone; an older one lists it as not available.
   const gone = lesson.audio_missing ? lesson.recording_ids.find((recordingId) => !recordings.some((recording) => recording.id === recordingId)) : recordings.length > 0 && !hasAudio ? recordings[0]?.id : undefined;
   const lostAudio = !hasAudio && !recordings.some(isInCloud) && gone ? gone : null;
-  // Newest first; a lesson without a number is transcribed by its recording.
-  const lastTranscription = input.jobs.find((job) => (job.kind === "transcription" || job.kind === "lesson") && ((job.lectureIds ?? []).includes(id) || recordings.some((recording) => recording.id === job.request?.recordingId))) ?? null;
+  const lastTranscription = lastTranscriptionOf(id, recordings, input.jobs);
   const transcriptionJob = lastTranscription?.state === "running" ? lastTranscription : null;
   // Refused before it touched the audio: the recording has nothing to say about it.
   const refused = lastTranscription?.state === "failed" ? (lastTranscription.refusal ?? null) : null;

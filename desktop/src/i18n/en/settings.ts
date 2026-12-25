@@ -101,7 +101,7 @@ export const settings = {
     recoverStarted: "Recovering. The audio appears in Library.",
     recoverFailed: "The audio couldn't be recovered now. Anything that was recorded is still on this computer.",
     shortcut: "Record now shortcut",
-    shortcutBody: "Starts the current lesson, or a new recording. Press again to stop.",
+    shortcutBody: "Starts a new recording, outside your calendar. Press again to stop it.",
   },
   calendars: {
     intro: "MyNotes reads your class schedule to record lessons on time.",

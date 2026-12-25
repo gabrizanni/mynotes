@@ -2,6 +2,7 @@
 
 The first lines are from `pw-record --help` of the version named."""
 import os
+import subprocess
 import sys
 
 import pytest
@@ -51,3 +52,18 @@ def test_pw_record_is_asked_once_and_again_after_an_update(tmp_path):
     install(SINCE_1_4, 2)
     assert "--raw" in capture_linux.pw_record_help(str(tool))
     assert capture_linux.pw_record_help(str(tmp_path / "missing")) == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="A script stands for pw-record")
+def test_a_pw_record_that_did_not_answer_is_asked_again(tmp_path, monkeypatch):
+    tool = tmp_path / "pw-record"
+    tool.write_text(f"#!/bin/sh\ncat <<'END'\n{UBUNTU_24_04}END\n")
+    tool.chmod(0o755)
+
+    def slow(*_args, **_options):
+        raise subprocess.TimeoutExpired("pw-record", 10)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(capture_linux.subprocess, "run", slow)
+        assert capture_linux.pw_record_help(str(tool)) == ""
+    assert capture_linux.pw_record_help(str(tool)) == UBUNTU_24_04

@@ -124,22 +124,24 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   forwarded to it as the `app://action` event (`src/rpc/native.ts`).
 - **Closing the window.** Closing it destroys the main webview. With a tray, MyNotes keeps
   running (recording state, notifications) and "Open MyNotes" or a second launch builds the
-  window again from `tauri.conf.json`; an action asked for meanwhile waits for the new
-  webview (`take_pending_action`). Without a tray, closing the window quits the app, so the
+  window again from `tauri.conf.json`; an action asked for meanwhile waits up to 30 seconds for
+  the new webview (`take_pending_action`). Without a tray, closing the window quits the app, so the
   recording capsule can never keep an app alive that nothing can show or quit. Recordings run
   in the Capture service and continue either way.
-- **Global shortcut.** `Alt+Shift+R` (`⌥⇧R` on macOS) records a lesson, and stops it, on
-  macOS, Windows and X11. Wayland gives apps no global shortcuts, and there the app names none
-  (`record_shortcut`): bind the action in the
-  compositor instead, for example on Hyprland
-  `bind = SUPER SHIFT, R, exec, mynotes-desktop --action record-dialog`.
+- **Global shortcut.** `Alt+Shift+R` (`⌥⇧⌘R` on macOS) starts a recording on macOS, Windows and
+  X11; pressed again, it stops it. A lesson that the timetable records is only shown, on Today:
+  the recorder would not take it up again. Wayland gives apps no global shortcuts, and there the
+  app names none (`record_shortcut`): bind the action in the compositor instead, for example on
+  Hyprland `bind = SUPER SHIFT, R, exec, mynotes-desktop --action record-dialog`. The action, like
+  "Record a lesson…" in the tray, starts a recording or shows the one under way, and never stops it.
 - **Tray.** On by default on Linux and Windows (red dot and "Stop recording" while a lesson
   records), off on macOS where Capture owns the menu bar; `MYNOTES_DESKTOP_TRAY=1` or `0`
   overrides. Linux needs a StatusNotifierItem host (waybar's `tray` module on Hyprland).
 - **Recording capsule.** A small always-on-top window (`capsule.html`) appears only while a
   lesson records or is saved.
-- **Window size** is restored; Wayland does not allow restoring the position. If the window
-  stays blank on some Wayland GPUs, start with `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
+- **Window size** is restored, never larger than the screen the window opens on; Wayland does
+  not allow restoring the position. If the window stays blank on some Wayland GPUs, start with
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1`.
 - A system notification says "Notes ready" when a notes job completes while the window is not
   focused.
 - **Playback.** Recordings play through Tauri's asset protocol, whose scope starts empty.

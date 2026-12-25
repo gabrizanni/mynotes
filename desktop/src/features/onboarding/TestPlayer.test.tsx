@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { dashboardWith, loadAll, mockApp } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import { StoreProvider } from "../../state";
 import { SettingsPage } from "../settings";
@@ -115,8 +115,8 @@ describe("the microphone step", () => {
 });
 
 describe("Settings › Recording", () => {
-  async function open(scenario: string) {
-    const { app } = mockApp(scenario, { now: NOW });
+  async function open(scenario: string, fixtures?: Record<string, unknown>) {
+    const { app } = mockApp(scenario, { now: NOW, fixtures });
     await loadAll(app);
     const call = vi.spyOn(app.rpc, "call");
     render(
@@ -138,6 +138,13 @@ describe("Settings › Recording", () => {
     await user.click(screen.getByRole("button", { name: "Yes, I hear it" }));
     await waitFor(() => expect(toast()).toBe("Microphone confirmed."));
     expect(methods()).toContain("capture.confirmTest");
+  });
+
+  it("plays the last test, not the first one", async () => {
+    vi.mocked(playableUrl).mockImplementation((path) => Promise.resolve(`asset:/${path}`));
+    const test = (month: string) => ({ id: `t-${month}`, event: { id: `test:${month}`, sourceID: "test" }, status: "COMPLETED", isTest: true, actualStart: `2026-${month}-26T09:00:00Z`, outputPath: `/t/${month}.m4a` });
+    await open("default", dashboardWith(({ runtime }) => void (runtime.sessions = [test("11"), test("09")])));
+    await waitFor(() => expect(Sound.last?.src).toBe("asset://t/11.m4a"));
   });
 
   it("says when the test did not start, instead of waiting for ever", async () => {

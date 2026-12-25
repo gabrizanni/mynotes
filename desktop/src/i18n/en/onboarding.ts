@@ -451,7 +451,7 @@ export const onboarding = {
     on: "On",
     noSchedule: "Without a schedule, nothing records automatically yet.",
     shortcutTitle: "Try the record shortcut",
-    shortcutBody: (keys: string) => `Press ${keys}. It starts or stops a recording anytime.`,
+    shortcutBody: (keys: string) => `Press ${keys}. While MyNotes is open, it starts a recording, and stops it.`,
     shortcutWaiting: "Waiting for the keys…",
     shortcutDone: "Shortcut works.",
     turnOn: "Turn on",

@@ -4,11 +4,12 @@ import { useState } from "react";
 import { Banner, Card, Icon } from "../../../components";
 import { useI18n } from "../../../i18n";
 import { runJob } from "../../../rpc/jobs";
-import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { attempts } from "../../../rpc/recorder";
+import { useActions, useAppState, useRpc } from "../../../state";
 import { recordingWords } from "../../useRecoverAudio";
 import { useWhy } from "../../useWhy";
 import { useOnboarding } from "../controller";
-import { MIC_TEST_SECONDS, micPhase, type CaptureSessionLike } from "../model";
+import { MIC_TEST_SECONDS, micPhase } from "../model";
 import styles from "../Onboarding.module.css";
 import { openSystemSettings, osFamily } from "../platform";
 import { StepLayout } from "../StepLayout";
@@ -22,19 +23,19 @@ export function MicrophoneStep() {
   const why = useWhy();
   const { record, update, complete, skip, now } = useOnboarding();
   const m = t.onboarding.microphone;
-  const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null, shallowEqual);
-  const automatic = useAppState((state) => state.capture.dashboard?.enabled === true && !state.capture.dashboard.paused);
+  const dashboard = useAppState((state) => state.capture.dashboard);
+  const runtime = dashboard?.runtime;
+  const automatic = dashboard?.enabled === true && !dashboard.paused;
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
-  const sessions: readonly CaptureSessionLike[] = runtime?.sessions ?? [];
   const { phase, audio, startedAt, failure } = micPhase({
     permission: runtime?.microphonePermission,
     requested: record.micTestAt !== null,
     current: runtime?.currentSession ?? null,
     exporting: runtime?.exporting === true,
-    sessions,
+    sessions: attempts(dashboard),
     requestedAt: record.micTestAt,
     now: now.getTime(),
   });

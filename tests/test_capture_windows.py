@@ -87,6 +87,24 @@ def test_export_converts_multiple_wavs_and_preserves_final_output(store):
     assert capture_windows.valid_audio(temporary)
 
 
+def test_the_first_recording_without_a_calendar_makes_its_folder(store):
+    identity = str(uuid.uuid4())
+    stage = store.directory / identity
+    stage.mkdir()
+    with wave.open(str(stage / f"{0:019d}-{uuid.uuid4().hex}.wav"), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(48_000)
+        audio.writeframes(b"\x00\x08" * 48_000)
+    destination = store.workspace.root / "recordings" / "capture" / "STAT" / "lesson.m4a"
+    temporary = destination.parent / f".capture-{identity}-{uuid.uuid4().hex}.tmp"
+    assert not destination.parent.exists()
+    atomic_json_write(store.directory / "sessions" / f"{identity}.json", {
+        "id": identity, "status": "EXPORTING", "directory": str(stage), "outputPath": str(destination), "exportTemporaryPath": str(temporary)})
+    assert capture_windows.export(store, identity) == pytest.approx(1.0, rel=0.01)
+    assert capture_windows.valid_audio(temporary)
+
+
 @pytest.mark.parametrize("damaged", [b"", b"RIFF\x00\x00\x00\x00WAVE", b"\x00" * 4096], ids=["empty", "cut", "zeroed"])
 def test_a_segment_damaged_by_a_power_cut_does_not_lose_the_rest_of_the_lesson(store, damaged):
     identity = str(uuid.uuid4())

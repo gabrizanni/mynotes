@@ -137,7 +137,7 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
         const now = options.now();
         const session: JsonObject = {
           id: `session-${requestID}`,
-          event: { id: `recording:${requestID}`, courseCode: null, lessonNumber: null, title: "Recording" },
+          event: { id: `recording:${requestID}`, sourceID: "manual", courseCode: null, lessonNumber: null, title: "Recording" },
           status: "RECORDING",
           actualStart: iso(now),
           outputPath: null,
@@ -160,7 +160,7 @@ export function createMockTransport(partial: Partial<MockOptions> = {}): Transpo
           if (!isObject(dashboard.runtime)) return;
           const current = dashboard.runtime.currentSession;
           const sessions = Array.isArray(dashboard.runtime.sessions) ? dashboard.runtime.sessions : [];
-          const saved = isObject(current) ? [...sessions, { ...current, status: "COMPLETED" }] : sessions;
+          const saved = isObject(current) ? [{ ...current, status: "COMPLETED" }, ...sessions] : sessions;
           dashboard.runtime = { ...dashboard.runtime, exporting: false, currentSession: null, sessions: saved };
           emit("capture.changed", dashboard);
           emit("capture.requestCompleted", { requestId: requestID, response: { requestID, status: "STOPPED", message: null }, expired: false });

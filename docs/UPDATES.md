@@ -17,7 +17,7 @@ Notes
 
 Slides
 - Text boxes that contain a formula, and SmartArt, are read: in 11 of 33 real decks some words were lost, in one a third.
-- Slides of several lessons (`L5-6`, `L13-L15`, `Lezioni 5-6`) reach each of them.
+- Slides of several lessons (`L5-6`, `L13-L15`, `Lezioni 5-6`) reach each of them; `Lezione 2-10-2026` is a date.
 
 Word
 - A calculation in money (`$100-84=$ Rs. 16`) leaves no loose signs, and a sentence that opens with a technical term
@@ -25,7 +25,8 @@ Word
 
 Recording and courses
 - The recorder, the microphone test and Record now work also without a calendar.
-- The record shortcut and the icon near the clock really record.
+- The record shortcut and the icon near the clock really record. The shortcut stops what you started by hand, never a
+  lesson of the timetable. On the Mac it is ⌥⇧⌘R: without ⌘ those keys write a letter on some keyboards.
 - A microphone test that fails says why at once.
 - If the Word you link to a course is open in Word or LibreOffice, MyNotes says so at once: close it before notes are added.
 - A recording that is only a link to another file (an alias, a symbolic link) is still not read, but the Library now names it and says what to do.

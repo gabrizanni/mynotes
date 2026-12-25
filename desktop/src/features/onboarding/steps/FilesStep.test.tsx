@@ -227,7 +227,7 @@ describe("a new course", () => {
         },
       },
     });
-    const words = "“Old.docx” is open: close it before MyNotes adds notes to it.";
+    const words = "“Old.docx” seems open: close it before MyNotes adds notes to it.";
     await page.next();
     expect(screen.queryByText(words)).toBeNull();
     await page.pick(/^A Word I already have/);

@@ -453,7 +453,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
         if (!board || !isObject(board.runtime)) return;
         const session: JsonObject = {
           id: `session-${requestID}`,
-          event: { id: `test:${requestID}`, courseCode: null, lessonNumber: null, title: "Microphone test" },
+          event: { id: `test:${requestID}`, sourceID: "test", courseCode: null, lessonNumber: null, title: "Microphone test" },
           status: "RECORDING",
           isTest: true,
           actualStart: iso(now()),
@@ -469,7 +469,7 @@ export function onboardingMockHandlers(ctx: OnboardingMockContext): Record<strin
             if (!isObject(board.runtime)) return;
             const sessions = Array.isArray(board.runtime.sessions) ? board.runtime.sessions : [];
             const saved: JsonObject = { ...session, status: "COMPLETED", outputPath: "~/Documents/MyNotes/Recordings/Microphone test.m4a" };
-            board.runtime = { ...board.runtime, exporting: false, currentSession: null, sessions: [...sessions, saved] };
+            board.runtime = { ...board.runtime, exporting: false, currentSession: null, sessions: [saved, ...sessions] };
             emitDashboard();
             emit("capture.requestCompleted", { requestId: requestID, response: { requestID, status: "COMPLETED", message: null }, expired: false });
           });

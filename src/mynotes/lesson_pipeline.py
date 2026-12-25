@@ -23,6 +23,7 @@ step propagate to the CLI, which reports them as `notes` does.
 """
 from __future__ import annotations
 
+import sqlite3
 import threading
 from collections.abc import Callable
 from contextlib import suppress
@@ -164,13 +165,13 @@ def _given_audio(workspace: Workspace, course: str, number: int, audio: Path, re
 
 def _give_lesson(workspace: Workspace, course: str, number: int, audio: Path) -> None:
     """A recording that the library keeps without a course is of the lesson it was chosen for: nobody asks for its course again."""
-    from .capture import CaptureError
     from .capture_associations import assign_recordings
     from .recording_library import discover
     place = str(audio.resolve())
     row = next((row for row in discover(workspace) if row["path"] == place and not row.get("course_code")), None)
     if row:
-        with suppress(CaptureError):  # The lesson has another recording already: this one stays where it is.
+        # The lesson has another recording, or notes of its course are being written: this one stays where it is, and the lesson goes on.
+        with suppress(ValueError, RuntimeError, OSError, sqlite3.Error):
             assign_recordings(workspace, [{"recordingID": row["id"], "courseCode": course, "lessonNumber": number}])
 
 

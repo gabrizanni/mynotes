@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { markStep, type OnboardingRecord } from "../../src/features/onboarding/model";
 import { STORAGE_KEY } from "../../src/features/onboarding/storage";
-import { through } from "../screenshots/onboarding.scenes";
+import { pressRecordShortcut, through } from "../screenshots/onboarding.scenes";
 
 test.use({ locale: "en-GB" });
 
@@ -99,7 +99,7 @@ test("first launch walks all 14 steps, drafts answers and saves them once setup 
   await page.getByRole("button", { name: "Yes, I hear it" }).click();
 
   await expect(heading(page, "Record scheduled lessons automatically?")).toBeVisible();
-  await page.keyboard.press("Alt+Shift+KeyR");
+  await pressRecordShortcut(page);
   await expect(page.getByText("Shortcut works.")).toBeVisible();
   await page.getByRole("button", { name: "Not now" }).click();
 

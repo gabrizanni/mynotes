@@ -70,6 +70,8 @@ def export(store: CaptureStore, session_id: str) -> float:
     total_samples = 0
     # The worker owns the final rename and records a digest before publishing.
     # Exclusive creation prevents a stale temporary file from being overwritten.
+    # Without a calendar nothing has made the folder of the recordings yet, and the Windows worker does not.
+    temporary.parent.mkdir(parents=True, exist_ok=True)
     with _create_temporary(temporary) as handle:
         try:
             with av.open(handle, mode="w", format="ipod") as container:

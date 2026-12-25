@@ -8,6 +8,7 @@
  * - Validation and small mappers for setup progress, sign-in, calendars and imports.
  * What the pages about the files decide is in files.ts.
  */
+import { isMac } from "../../app/platform";
 import { isLang, type Lang } from "../../i18n/lang";
 import type { Config, Job } from "../../rpc";
 import { ownStyle, ownStylePreferences } from "../../rpc/courses";
@@ -803,6 +804,7 @@ export function micPhase(input: {
   requested: boolean;
   current: CaptureSessionLike | null | undefined;
   exporting: boolean;
+  /** Oldest first (`attempts`). */
   sessions: readonly CaptureSessionLike[];
   requestedAt: number | null;
   now: number;
@@ -825,9 +827,9 @@ export function micPhase(input: {
   return { phase: late ? "late" : "starting", audio: null, startedAt: null };
 }
 
-/** ⌥⇧R / Alt+Shift+R, matched on the physical key so layouts with dead keys still work. */
+/** ⌥⇧⌘R / Alt+Shift+R, matched on the physical key so layouts with dead keys still work. */
 export function isRecordShortcut(event: { altKey: boolean; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; code: string }): boolean {
-  return event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === "KeyR";
+  return event.altKey && event.shiftKey && !event.ctrlKey && event.metaKey === isMac() && event.code === "KeyR";
 }
 
 // ---------------------------------------------------------------------------------------------

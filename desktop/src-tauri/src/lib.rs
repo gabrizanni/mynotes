@@ -35,8 +35,10 @@ use backend::supervisor::{Supervisor, SupervisorConfig};
 use commands::{AppState, CAPSULE_LABEL};
 
 /// Global shortcut for "record a lesson" where the platform allows one (not on Wayland). The
-/// window says the same keys (`app/platform.ts`).
-#[cfg(desktop)]
+/// window says the same keys (`app/platform.ts`). On a Mac ⌥⇧ and a letter write a character.
+#[cfg(all(desktop, target_os = "macos"))]
+const RECORD_SHORTCUT: &str = "Alt+Shift+Command+R";
+#[cfg(all(desktop, not(target_os = "macos")))]
 const RECORD_SHORTCUT: &str = "Alt+Shift+R";
 
 /// Wayland sessions get no global shortcuts from the plugin (X11 only on Linux); a compositor
@@ -60,7 +62,7 @@ fn register_global_shortcut(app: &tauri::AppHandle) {
     }
     let registered = app.global_shortcut().on_shortcut(RECORD_SHORTCUT, |app, _shortcut, event| {
         if event.state == ShortcutState::Pressed {
-            actions::dispatch(app, "record-dialog");
+            actions::dispatch(app, actions::RECORD_SHORTCUT_ACTION);
         }
     });
     if let Err(error) = registered {
@@ -101,6 +103,12 @@ pub fn run() {
                 .with_denylist(&[CAPSULE_LABEL])
                 .build(),
         )
+        // After the one above, which gives back the size of the last time on any screen.
+        .plugin(
+            tauri::plugin::Builder::<_>::new("fit-screen")
+                .on_window_ready(|window| actions::fit_screen(&window))
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
@@ -125,7 +133,7 @@ pub fn run() {
                 supervisor: supervisor.clone(),
                 roots,
                 installer: installer::Installer::new(),
-                pending_action: Mutex::new(actions::parse_action(&args)),
+                pending_action: Mutex::new(actions::parse_action(&args).map(actions::PendingAction::new)),
                 session: commands::SessionIntent::default(),
             });
             supervisor.start();
@@ -181,4 +189,13 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    /// Keys it cannot read are only a line in the log: no shortcut, and the window still names one.
+    #[test]
+    fn the_system_understands_the_record_shortcut() {
+        super::RECORD_SHORTCUT.parse::<tauri_plugin_global_shortcut::Shortcut>().unwrap();
+    }
 }

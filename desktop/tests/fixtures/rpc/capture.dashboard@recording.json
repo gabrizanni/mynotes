@@ -7,6 +7,7 @@
         "id": "s-stat-07",
         "event": {
           "id": "uni-timetable:STAT-L07",
+          "sourceID": "uni-timetable",
           "courseCode": "STAT",
           "lessonNumber": 7,
           "title": "Statistics"
@@ -17,45 +18,23 @@
       },
       "sessions": [
         {
-          "id": "s-stat-06",
+          "id": "s-stat-07",
           "event": {
-            "id": "uni-timetable:STAT-L06",
+            "id": "uni-timetable:STAT-L07",
+            "sourceID": "uni-timetable",
             "courseCode": "STAT",
-            "lessonNumber": 6,
+            "lessonNumber": 7,
             "title": "Statistics"
           },
-          "status": "COMPLETED",
-          "actualStart": "2026-11-24T07:58:20Z",
-          "outputPath": "~/Documents/MyNotes/Recordings/STAT-L06.m4a"
-        },
-        {
-          "id": "s-dircom-02",
-          "event": {
-            "id": "uni-timetable:DIRCOM-L02",
-            "courseCode": "DIRCOM",
-            "lessonNumber": 2,
-            "title": "Diritto commerciale"
-          },
-          "status": "COMPLETED",
-          "actualStart": "2026-11-24T12:58:05Z",
-          "outputPath": "~/Documents/MyNotes/Recordings/DIRCOM-L02.m4a"
-        },
-        {
-          "id": "s-micro-04",
-          "event": {
-            "id": "uni-timetable:MICRO-L04",
-            "courseCode": "MICRO",
-            "lessonNumber": 4,
-            "title": "Microeconomics"
-          },
-          "status": "COMPLETED",
-          "actualStart": "2026-11-25T09:58:11Z",
-          "outputPath": "~/Documents/MyNotes/Recordings/MICRO-L04.m4a"
+          "status": "RECORDING",
+          "actualStart": "2026-11-26T07:58:40Z",
+          "outputPath": null
         },
         {
           "id": "s-corpfin-03",
           "event": {
             "id": "uni-timetable:CORPFIN-L03",
+            "sourceID": "uni-timetable",
             "courseCode": "CORPFIN",
             "lessonNumber": 3,
             "title": "Corporate Finance"
@@ -65,16 +44,43 @@
           "outputPath": "~/Documents/MyNotes/Recordings/CORPFIN-L03.m4a"
         },
         {
-          "id": "s-stat-07",
+          "id": "s-micro-04",
           "event": {
-            "id": "uni-timetable:STAT-L07",
+            "id": "uni-timetable:MICRO-L04",
+            "sourceID": "uni-timetable",
+            "courseCode": "MICRO",
+            "lessonNumber": 4,
+            "title": "Microeconomics"
+          },
+          "status": "COMPLETED",
+          "actualStart": "2026-11-25T09:58:11Z",
+          "outputPath": "~/Documents/MyNotes/Recordings/MICRO-L04.m4a"
+        },
+        {
+          "id": "s-dircom-02",
+          "event": {
+            "id": "uni-timetable:DIRCOM-L02",
+            "sourceID": "uni-timetable",
+            "courseCode": "DIRCOM",
+            "lessonNumber": 2,
+            "title": "Diritto commerciale"
+          },
+          "status": "COMPLETED",
+          "actualStart": "2026-11-24T12:58:05Z",
+          "outputPath": "~/Documents/MyNotes/Recordings/DIRCOM-L02.m4a"
+        },
+        {
+          "id": "s-stat-06",
+          "event": {
+            "id": "uni-timetable:STAT-L06",
+            "sourceID": "uni-timetable",
             "courseCode": "STAT",
-            "lessonNumber": 7,
+            "lessonNumber": 6,
             "title": "Statistics"
           },
-          "status": "RECORDING",
-          "actualStart": "2026-11-26T07:58:40Z",
-          "outputPath": null
+          "status": "COMPLETED",
+          "actualStart": "2026-11-24T07:58:20Z",
+          "outputPath": "~/Documents/MyNotes/Recordings/STAT-L06.m4a"
         }
       ]
     }

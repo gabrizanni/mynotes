@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Job } from "../../rpc";
 import { WELCOME_STEPS } from "../../state/routes";
@@ -436,10 +436,15 @@ describe("microphone, shortcut and first notes", () => {
     expect(micPhase({ ...base, permission: "DENIED", sessions }).phase).toBe("denied");
   });
 
-  it("detects ⌥⇧R by physical key", () => {
-    expect(isRecordShortcut({ altKey: true, shiftKey: true, ctrlKey: false, metaKey: false, code: "KeyR" })).toBe(true);
-    expect(isRecordShortcut({ altKey: true, shiftKey: false, ctrlKey: false, metaKey: false, code: "KeyR" })).toBe(false);
-    expect(isRecordShortcut({ altKey: true, shiftKey: true, ctrlKey: true, metaKey: false, code: "KeyR" })).toBe(false);
+  it("detects the record keys by physical key, with ⌘ on a Mac only", () => {
+    const platform = vi.spyOn(navigator, "platform", "get");
+    for (const [system, metaKey] of [["MacIntel", true], ["Win32", false]] as const) {
+      platform.mockReturnValue(system);
+      const keys = { altKey: true, shiftKey: true, ctrlKey: false, metaKey, code: "KeyR" };
+      expect(isRecordShortcut(keys)).toBe(true);
+      for (const other of [{ shiftKey: false }, { ctrlKey: true }, { metaKey: !metaKey }, { code: "KeyT" }]) expect(isRecordShortcut({ ...keys, ...other })).toBe(false);
+    }
+    platform.mockRestore();
   });
 
   it("summarizes done and finish-later steps", () => {

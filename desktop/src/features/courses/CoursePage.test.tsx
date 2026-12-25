@@ -486,8 +486,8 @@ describe("Files tab", () => {
   });
 
   it.each([
-    ["en", "Change the course Word", "Go on in this Word", "“Dispensa di Statistica.docx” is open: close it before MyNotes adds notes to it."],
-    ["it", "Cambia il Word del corso", "Continua in questo Word", "«Dispensa di Statistica.docx» è aperto: chiudilo prima che MyNotes ci aggiunga gli appunti."],
+    ["en", "Change the course Word", "Go on in this Word", "“Dispensa di Statistica.docx” seems open: close it before MyNotes adds notes to it."],
+    ["it", "Cambia il Word del corso", "Continua in questo Word", "«Dispensa di Statistica.docx» sembra aperto: chiudilo prima che MyNotes ci aggiunga gli appunti."],
   ] as const)("links a Word that is open, and says to close it until it is closed (%s)", async (lang, change, go, words) => {
     let open = false;
     const { app, rpc } = mockApp("course", { now: new Date(NOW) });

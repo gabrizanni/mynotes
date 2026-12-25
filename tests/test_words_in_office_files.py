@@ -54,6 +54,25 @@ def test_words_in_a_group_and_in_smartart_are_read(tmp_path):
     assert chunks[0]['content'].split('\n') == ['Revenue-Sharing Contracts', 'Supplier', 'Retailer', 'Plan, source']
 
 
+def test_a_deck_with_signs_drawn_with_the_pen_is_read(tmp_path):
+    presentation, slide, path = deck(tmp_path)
+    ink = '<p:contentPart xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId9"/>'
+    slide.shapes._spTree.append(etree.fromstring(
+        f'<mc:AlternateContent {NS}><mc:Choice Requires="p14">{ink}</mc:Choice><mc:Fallback><p:pic/></mc:Fallback></mc:AlternateContent>'))
+    slide.shapes.add_textbox(0, 0, Inches(2), Inches(1)).text_frame.text = 'After the pen'
+    presentation.save(path)
+    assert extract_pptx(path)[0][0]['content'] == 'Revenue-Sharing Contracts\nAfter the pen'
+
+
+def test_a_formula_in_a_group_is_read_once(tmp_path):
+    presentation, slide, path = deck(tmp_path)
+    group = slide.shapes.add_group_shape()
+    group.shapes.add_textbox(0, 0, Inches(2), Inches(1)).text_frame.text = 'Order'
+    group._element.append(etree.fromstring(box('<a:p><a14:m>' + RATIO + '</a14:m></a:p>')))
+    presentation.save(path)
+    assert extract_pptx(path)[0][0]['content'].split('\n') == ['Revenue-Sharing Contracts', 'Order', 'Q^∗=\\frac{R−W}{R−S}']
+
+
 def test_the_formulas_of_the_students_notes_are_read(tmp_path):
     document = Document()
     paragraph = document.add_paragraph('Critical ratio: ')
