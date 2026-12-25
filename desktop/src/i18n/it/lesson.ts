@@ -443,6 +443,7 @@ export const lesson: Messages["lesson"] = {
       look_lost: "Dove il testo è cambiato, spazi, bordi o colonne che avevi modificato sono tornati quelli di MyNotes.",
       imported_text_replaced: "Il testo di prima veniva da un Word importato, ed è stato sostituito.",
       part_left_out: "Una registrazione o un testo di questa lezione resta fuori dagli appunti. Se è un'altra parte della lezione, unisci i testi; se non serve, escludila.",
+    notReady: (lessons: string, count: number) => `${lessons} ${count > 1 ? "non sono state scritte: manca la loro" : "non è stata scritta: manca la sua"} trascrizione, oppure va scelta quella giusta.`,
       part_corrected: "Hai corretto un testo dopo averlo unito agli altri: gli appunti usano ancora quello di prima. Uniscili di nuovo per usare la correzione.",
       not_ready: "Questa lezione non è stata scritta: le manca la trascrizione, oppure ne ha due e va scelta quella giusta.",
       notes_outdated: "Questi appunti erano già pagati e sono nel Word così, ma sono di prima che cambiassero i file della lezione.",

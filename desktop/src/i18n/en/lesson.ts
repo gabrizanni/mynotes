@@ -430,7 +430,9 @@ export const lesson = {
     transcribing: "Transcribing. When it's done you can create the notes.",
     transcriptReady: (lessons: string, count: number) => `${lessons}: ${count > 1 ? "the transcripts are" : "the transcript is"} ready. You can create the notes now.`,
     transcriptFailed: (lessons: string) => `${lessons}: the transcription didn't work. Activity says why.`,
-    /** The agent stopped before the last lessons. */
+    /** The run went on without them. */
+    notReady: (lessons: string, count: number) => `${lessons} ${count > 1 ? "weren't written: their transcripts are" : "wasn't written: its transcript is"} missing, or the right one has to be chosen.`,
+    /** Not all the lessons asked for were written. */
     incomplete: (written: number, asked: number) => `${written} of ${asked} lessons written.`,
     incompleteBody: (lessons: string, count: number) => `${lessons} ${count > 1 ? "have" : "has"} no notes yet: the model stopped before ${count > 1 ? "them" : "it"}. The rest is in the course Word.`,
     partWritten: (lessons: string) => `The notes of ${lessons} are incomplete: the model stopped before the end.`,

@@ -8,7 +8,7 @@ import type { Job, RpcClient } from "../../../rpc";
 import { finishedFields, jobState } from "../../../rpc/jobs";
 import type { CourseWord } from "../../../rpc/lessons";
 import type { AppActions } from "../../../state";
-import { outcomeOf } from "./model";
+import { jobLessonNumbers, lessonsOf, outcomeOf } from "./model";
 import { outcomeWords } from "./texts";
 
 export interface WatchContext {
@@ -28,8 +28,11 @@ export interface WatchContext {
   isShown: () => boolean;
 }
 
-export function completedToast({ actions, t, lessons, count, openWord }: Pick<WatchContext, "actions" | "t" | "lessons" | "count"> & { openWord: () => void }): void {
-  actions.ui.toast({ message: t.lesson.outcome.completed(lessons, count), tone: "success", action: { label: t.lesson.outcome.openInWord, run: openWord } });
+/** `without`: the lessons it was asked for and could not write. */
+export function completedToast({ actions, t, lessons, count, without = [], openWord }: Pick<WatchContext, "actions" | "t" | "lessons" | "count"> & { without?: readonly number[]; openWord: () => void }): void {
+  const o = t.lesson.outcome;
+  const message = [o.completed(lessons, count), without.length > 0 && o.notReady(t.lesson.lessonsLabel(without), without.length)].filter(Boolean).join(" ");
+  actions.ui.toast({ message, tone: without.length > 0 ? "warning" : "success", action: { label: t.lesson.outcome.openInWord, run: openWord } });
 }
 
 export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
@@ -40,16 +43,19 @@ export function watchNotesJob(jobId: string, ctx: WatchContext): () => void {
     const outcome = outcomeOf(ended);
     // The sheet says it better, with the button that goes on.
     if (!outcome || ctx.isShown()) return;
+    // Not all those asked for may be written. An engine that names none leaves what was asked.
+    const about = jobLessonNumbers({ lectureIds: lessonsOf(ended) });
+    const subject = about.length > 0 ? { ...ctx, lessons: ctx.t.lesson.lessonsLabel(about), count: about.length } : ctx;
     if (outcome.kind === "completed" || outcome.kind === "warnings") {
-      completedToast({ ...ctx, openWord: () => ctx.openWord({ path: ended.word ?? null, missing: false }) });
+      completedToast({ ...subject, without: outcome.without, openWord: () => ctx.openWord({ path: ended.word ?? null, missing: false }) });
       return;
     }
     if (outcome.kind === "unchanged") {
-      ctx.actions.ui.toast({ message: outcomeWords(ctx.t, ctx.lang, outcome, ctx).headline, tone: "neutral", action: { label: ctx.t.lesson.outcome.openInWord, run: () => ctx.openWord({ path: ended.word ?? null, missing: false }) } });
+      ctx.actions.ui.toast({ message: outcomeWords(ctx.t, ctx.lang, outcome, subject).headline, tone: "neutral", action: { label: ctx.t.lesson.outcome.openInWord, run: () => ctx.openWord({ path: ended.word ?? null, missing: false }) } });
       return;
     }
     ctx.actions.ui.toast({
-      message: outcomeWords(ctx.t, ctx.lang, outcome, ctx).headline,
+      message: outcomeWords(ctx.t, ctx.lang, outcome, subject).headline,
       tone: outcome.tone === "danger" ? "danger" : "warning",
       action: { label: ctx.t.lesson.rail.seeDetails, run: () => ctx.actions.ui.navigate({ name: "lesson", id: ctx.lectureId }) },
     });

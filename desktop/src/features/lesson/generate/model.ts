@@ -98,6 +98,8 @@ export interface Outcome {
   refused?: string;
   /** For `incomplete`: how many lessons got their notes, of how many, and which did not. */
   short?: { written: number; asked: number; missing: readonly number[] };
+  /** The lessons a run went on without: they had no text, or two. No agent stopped before them. */
+  without?: readonly number[];
   /** For `partWritten`, and for notes waiting for approval: the lessons whose notes stop before the end. */
   halves?: readonly Half[];
   /** For `conflict`: why the lesson stays as it is in the Word, when it is not an edit of the student. */
@@ -390,7 +392,7 @@ function incomplete(job: Job): Outcome | null {
   const missing = numbersOf(left);
   if (missing.length === 0) return null;
   const written = writtenBy(job).filter((id) => !left.includes(id)).length;
-  return { kind: "incomplete", status: "COMPLETED_WITH_WARNINGS", tone: "warning", fix: "writeOthers", others: ["openWord", "undo"], cost: null, message: null, short: { written, asked: written + missing.length, missing } };
+  return { kind: "incomplete", status: "COMPLETED_WITH_WARNINGS", tone: "warning", fix: "writeOthers", others: ["openWord", "undo"], cost: null, message: null, short: { written, asked: written + missing.length + notReady(job).length, missing } };
 }
 
 /** Outcome of a finished notes job; `null` while it runs. Why it stopped is the engine's to say (`job.stop`). */
@@ -421,7 +423,7 @@ export function outcomeOf(job: Job): Outcome | null {
   const met = Object.keys(publicationOf(runAnswer(job))).filter((id) => !halves.some((half) => half.kept && half.lectureId === id));
   if (spec && halves.length > 0 && spec.kind !== "awaitingApproval" && met.length === 0) return { kind: "partWritten", status: "INCOMPLETE", tone: "warning", fix: "rewrite", others: ["openWord", ...(halves.every((half) => half.kept) ? [] : (["undo"] as const))], cost: "rewrite", message: null, halves };
   if (spec?.kind === "awaitingApproval" && halves.length > 0) return { others: [], ...spec, status, cost: null, message: null, halves };
-  if (spec?.kind === "warnings" && blocks.length > 0) return { ...spec, others: ["openLesson", ...(spec.others ?? [])], status, cost: null, message: null };
+  if (spec?.kind === "warnings" && blocks.length > 0) return { ...spec, others: ["openLesson", ...(spec.others ?? [])], status, cost: null, message: null, without: numbersOf(notReady(job)) };
   if (spec) return { others: [], ...spec, status, cost: null, message: null, ...(spec.kind === "needsTranscript" && job.refusal ? { message: job.refusal.message, refused: job.refusal.code } : {}), ...(spec.kind === "conflict" ? { stays: whyItStays(runAnswer(job)) } : {}) };
   const earlier = EARLIER[status];
   if (earlier && job.batchId) return { ...stopped({ code: earlier, next: "resume", message: null }), ...cancelled };

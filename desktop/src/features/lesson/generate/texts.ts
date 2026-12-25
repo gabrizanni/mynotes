@@ -142,6 +142,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "partWritten": {
       const { headline, detail } = halvesWords(t, lang, outcome.halves ?? [], count);
       return { headline, detail: [detail, left].filter(Boolean).join(" ") || null };
+      if (outcome.without) return { headline: o.incomplete(count, count + outcome.without.length), detail: [o.completed(lessons, count), left].filter(Boolean).join(" ") };
     }
     case "undone":
       return { headline: outcome.earlier ? o.setBack(lessons, count) : o.undone(lessons, count), detail: o.undoneBody };
