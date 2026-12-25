@@ -83,6 +83,8 @@ package and leave "Launch MyNotes" on. Then check by hand:
 - the app opens, has the MyNotes icon, and the Start menu has one MyNotes that opens the same app;
 - with the window closed its icon stays near the clock, "Quit MyNotes" ends it, and a notification
   arrives when notes are ready with the window in the background;
+- with the window closed, a notification in the name of MyNotes says that a recording started and ended, without a
+  sound and without taking the focus;
 - with the app near the clock, a second run of the installer asks to quit it, then goes on;
 - notes started before quitting the app are finished, and an update started meanwhile waits.
 

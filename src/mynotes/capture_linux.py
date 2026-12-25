@@ -1089,7 +1089,7 @@ class Worker:
                 # Keep the digest: startup reconciles a move whose metadata write failed.
                 session = self._keep({**session, "status": "FAILED", "partial": True,
                                       "reason": said(DISK_FULL) if full else said(error)})
-                if not session["isTest"]:
+                if not session["isTest"] and session["id"] not in self.automatic_recovery_attempted:  # Once: it is tried again by itself.
                     notify("Audio non salvato", session["event"]["title"])
             finally:
                 del self.exports[key]
@@ -1262,7 +1262,7 @@ class Worker:
                         "segments": [], "outputPath": None, "destinationDirectory": self.config["outputDirectory"],
                         "durationSeconds": None, "requestID": None, "isTest": False,
                         "exportSHA256": None, "exportTemporaryPath": None})
-            if not exists:
+            if not exists and timestamp(item["endsAt"]) > now - timedelta(days=1):  # Not the whole semester of a new calendar.
                 notify("Lezione non registrata", item["title"])
 
     # -- calendar

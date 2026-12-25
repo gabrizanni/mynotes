@@ -16,6 +16,9 @@ Capture**. This page is about the Mac recorder and what the three systems share;
 - **The computer must be on and awake, with the lid open.** Capture keeps it from falling asleep only
   while it records or waits for a lost microphone; it cannot wake it. A Windows laptop on battery also
   keeps its screen on, and does not lock by itself, until the recording ends: plug it in if you can.
+- A notification says when a recording starts, does not start, is interrupted or ends, when its audio is not
+  saved and when a lesson was not recorded. On Windows it makes no sound; with "Do not disturb" on, it is only in
+  the notification list.
 - Make a test and listen to it before you count on a scheduled lesson. A saved file alone does not
   prove that the voice can be heard.
 
@@ -183,11 +186,14 @@ then save it with `transcription-queue folder --path PATH`. The legacy default i
 `recordings/capture/`; the confirmed user folder may be on a synced drive.
 Capture shows the folder and offers Open folder / Change folder.
 
-Audio is mono 44.1 kHz AAC at 128 kbps, segmented every five minutes. The open
+On the Mac audio is mono 44.1 kHz AAC at 128 kbps, segmented every five minutes. The open
 one is an `.aac`, which can be heard up to its last packet (an `.m4a`, which cannot, only
 on a Mac that does not write the first), and is put on the disk every ten seconds: a
-power cut costs about as much. Export
-validates every segment and total duration, then exclusively renames the finished
+power cut costs about as much. On Windows the pieces are 16-bit mono WAV at the rate of the
+microphone, half a minute each: about 350 MB an hour at 48 kHz, 1.4 GB until 0.5.1.
+Pieces of both kinds are joined in one file.
+
+Export validates every segment and total duration, then exclusively renames the finished
 file in its destination filesystem. Existing files are retained. Coverage metadata
 stays in private native sessions and the recording catalogue; historical sidecars
 remain readable for compatibility. Hidden staging and microphone tests are excluded.

@@ -27,21 +27,35 @@ App
   the notes yet, and offers to transcribe it.
 - The final notice names only the lessons that are really in the Word.
 - **Check files again** names the texts that you put in the folder by hand and that need **Import**.
-- The menu of the microphone on the Mac is now in Italian, and the installer of Windows speaks Italian too.
-- Windows and Linux: one wrong time in a transcript no longer loses all of it, and a passage repeated by the recognizer is
-  marked as uncertain, as on the Mac.
-- Linux: the AppImage plays the recordings of MyNotes, an update keeps the tags of the Word, the courses go in the
-  Documents folder of the computer also when it has another name, and a notice says when a recording cannot start, is not
-  saved or was missed.
-- Windows: a new course no longer tells the voices apart, as on the other systems. It made each request for the notes over
-  three times longer, and if it failed the transcript was lost. Where it is on, it now costs little and never stops a lesson.
-- Mac: a sudden power cut while recording costs some ten seconds, not up to five minutes.
-- Mac: closing the window leaves MyNotes in the Dock, so the recordings in line are transcribed and "Notes ready" arrives, as on
-  the other two. To quit, press ⌘Q: do it also before you replace the app with a newer one.
-- Windows: the first setup downloads the speech model (1.6 GB) by itself while you go on. If it does not arrive, Today says it
-  and has one button to go on from where it was.
 - **Record now** is in Today also while a lecture waits for its notes.
 - Settings does not ask again about a microphone test that you have already confirmed.
+
+Mac
+- Closing the window leaves MyNotes in the Dock, so the recordings in line are transcribed and "Notes ready" arrives, as on
+  the other two. To quit, press ⌘Q: do it also before you replace the app with a newer one.
+- A sudden power cut while recording costs some ten seconds, not up to five minutes.
+- The menu of the microphone is now in Italian.
+
+Windows
+- A recording no longer loses pieces of a lesson while the processor is busy, as with a transcription: 3 seconds of 355 were
+  missing in a test, now none. A voice on one channel only is no longer halved.
+- An hour of recording takes 350 MB of space instead of 1.4 GB.
+- With the window closed, a silent notification says when a recording starts, ends or goes wrong. A microphone unplugged and
+  a full disk are told as such.
+- The first setup downloads the speech model (1.6 GB) by itself while you go on. If it does not arrive, Today says it and has
+  one button to go on from where it was.
+- A new course no longer tells the voices apart, as on the other systems. It made each request for the notes over three times
+  longer, and if it failed the transcript was lost. Where it is on, it now costs little and never stops a lesson.
+- The installer speaks Italian too.
+
+Linux
+- The AppImage plays the recordings of MyNotes, and an update keeps the tags of the Word.
+- The courses go in the Documents folder of the computer also when it has another name, such as Documenti.
+- A notice says when a recording cannot start, is not saved or was missed.
+
+Windows and Linux
+- One wrong time in a transcript no longer loses all of it, and a passage repeated by the recognizer is marked as uncertain, as
+  on the Mac.
 
 ## 0.5.1 · Deeper notes, and the app tried on Windows and Linux
 
