@@ -132,6 +132,13 @@ def test_a_lesson_from_local_texts_is_undone_and_comes_back_free(semester, tmp_p
     assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == kept
 
 
+def test_notes_from_local_texts_leave_no_doubt_on_the_next_lesson(semester):
+    source = semester.student.text('uno.txt', 'TEXT1')
+    assert workflow.process(semester.workspace, semester.id(1), source, provider_adapter=LocalTexts())['status'] == 'PUBLISHED'
+    done = semester.again(2)
+    assert done.code == 0 and not [row for row in done.data['warnings'] if row['code'] == 'earlier_lesson_unread']
+
+
 def renumber(semester, number, new, conflict=None):
     row = semester.student.lesson(semester.code, number)
     edit = {'action': 'update', 'id': row['id'], 'patch': {'number': new}, **({'conflict': conflict} if conflict else {})}

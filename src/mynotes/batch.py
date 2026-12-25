@@ -592,6 +592,8 @@ def _published_history(workspace: Workspace, code: str, selected: list[str], inv
             if not path.is_file() or known_sha256(path) != digest:
                 raise ValueError("published candidate changed")
             payload = json.loads(path.read_text())
+            if "batch_id" not in payload and not json.loads(Path(payload["source_pack"]).read_text(encoding="utf-8"))["sources"]:
+                continue  # Written from texts alone (`mynotes process`): it has no slides to repeat.
             _, prior_snapshots, prior_inventory = _packs(workspace, [lecture],paths={lecture:payload['source_pack']})
             overlap = set(prior_inventory) & set(inventory)
             if not overlap:
