@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 from pptx import Presentation
 
-from mynotes import extraction, extraction_cache, slide_figure
+from mynotes import extraction, extraction_cache, publication, slide_figure
 
 WIDTH, HEIGHT = 720, 405
 RED, GREEN, BLUE, BLACK = (0.8, 0, 0), (0, 0.6, 0), (0, 0, 0.8), (0, 0, 0)  # Of the slide are red, of its figure the others.
@@ -205,3 +205,43 @@ def test_a_figure_that_is_no_longer_certain_goes_away(tmp_path, monkeypatch):
     monkeypatch.setattr(extraction, 'save_figures', lambda *_: None)
     extraction_cache.extract_cached(source, tmp_path / 'another-cache', visual_dir=tmp_path / 'visuals')
     assert image.is_file() and not slide_figure.figure_of(image)
+
+
+def placed(visual):
+    document = publication._new_document({}, {})
+    publication.append_note_blocks(document, {'blocks': [{'kind': 'visual', 'visual_id': 'S001', 'text': 'The stock.', 'evidence_ids': ['S001']}],
+                                              'visual_decisions': [{'evidence_id': 'S001', 'decision': 'include', 'reason': 'It shows it.'}]},
+                                   {'visuals': [{'evidence_id': 'S001', 'source_file': 'deck.pdf', 'page': 1, **visual}]})
+    shape = document.inline_shapes[0]
+    relation = shape._inline.graphic.graphicData.pic.blipFill.blip.embed
+    assert 'Figure — The stock. (deck.pdf, page 1)' in [paragraph.text for paragraph in document.paragraphs]
+    return document.part.related_parts[relation].image, shape
+
+
+@pytest.mark.parametrize('area', [(60, 90, 660, 330), (420, 150, 640, 300)], ids=['large', 'small'])
+def test_the_word_shows_the_figure_as_sharp_as_the_slide(tmp_path, area):
+    source = write(tmp_path / 'deck.pdf', [*furniture(1), *chart(*area)], *text_slides(4))
+    whole = Path(extraction.extract_pdf(source, tmp_path / 'visuals')[1][0]['image_path'])
+    alone, shape = placed({'image_path': str(whole)})
+    assert alone.blob == slide_figure.figure_of(whole).read_bytes()
+    slide, large = placed({'image_path': str(whole), 'original_image_path': str(tmp_path / 'gone.png')})
+    assert slide.blob == whole.read_bytes()
+    assert shape.width <= large.width and shape.height <= 1.31 * large.height
+    assert alone.px_width / shape.width >= 0.999 * slide.px_width / large.width
+    assert shape.width / large.width > 1.5 * (area[2] - area[0]) / WIDTH or shape.width == pytest.approx(large.width, rel=0.01)
+
+
+def test_a_job_saved_before_and_a_slide_changed_since_keep_the_whole_slide(tmp_path):
+    source = write(tmp_path / 'deck.pdf', [*furniture(1), *chart(60, 90, 660, 330)], *text_slides(4))
+    original = Path(extraction.extract_pdf(source, tmp_path / 'visuals')[1][0]['image_path'])
+    staged = tmp_path / 'job' / 'S001.png'
+    staged.parent.mkdir()
+    staged.write_bytes(original.read_bytes())
+    job = {'image_path': str(staged), 'original_image_path': str(original)}
+    assert placed(job)[0].blob == slide_figure.figure_of(original).read_bytes()
+    Image.new('RGB', (1440, 810), 'white').save(staged)  # What the job saw is not what is in the folder of the slides now.
+    assert placed(job)[0].blob == staged.read_bytes()
+    slide_figure.figure_of(original).unlink()  # MyNotes 0.5.1 made none.
+    staged.write_bytes(original.read_bytes())
+    image, shape = placed(job)
+    assert image.blob == original.read_bytes() and shape.width == publication.Inches(5.4)
