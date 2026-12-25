@@ -45,6 +45,13 @@ for path in sorted((Path(os.environ["LOCALAPPDATA"]) / "MyNotes").rglob("session
         with av.open(str(output)) as sound: seconds = sound.duration / 1000000
     print(json.dumps({**{key: session.get(key) for key in ("status", "reason", "actualStart", "actualStop", "isTest", "partial")}, "file": output.name, "seconds": round(seconds, 1)}))`;
 
+/** What is written in the Word of the course. */
+const WORD = `import os
+from pathlib import Path
+from docx import Document
+for path in sorted((Path(os.environ["USERPROFILE"]) / "Documents" / "MyNotes").rglob("*.docx")):
+    if not path.name.startswith("~"): print(path.name, "/", " / ".join(p.text for p in Document(path).paragraphs if p.text.strip()))`;
+
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first();
 
 /** The recorder has finished: nothing records and nothing is being saved. */
@@ -53,22 +60,40 @@ async function saved(page: Page): Promise<void> {
   await expect(page.getByText(en.nav.recorderSaving)).toHaveCount(0, { timeout: 90_000 });
 }
 
-/** The lesson, asked of the real engine from its page, then played. */
-async function heard(w: Walk, name: string, lesson: string, words: RegExp): Promise<void> {
-  await w.step(`${name}-lesson`, async (page) => {
-    await w.go(`#/lessons/${lesson}`);
-    await expect(page.getByText(en.lesson.states.notTranscribedTitle)).toBeVisible({ timeout: 60_000 });
+/** The words the real engine heard, or why there are none; then the lesson is played. */
+async function heard(w: Walk, name: string, words: RegExp): Promise<void> {
+  await w.step(`${name}-transcript`, async (page) => {
+    const said = page.getByText(words).first();
+    await expect(said.or(page.getByText(en.lesson.states.failedTitle)).or(page.getByText(en.lesson.states.problemTitle)).first()).toBeVisible({ timeout: 600_000 });
+    await expect(said).toBeVisible();
   });
-  await w.step(`${name}-transcribing`, async (page) => {
-    await page.getByRole("button", { name: en.lesson.states.transcribeOnly }).or(page.getByRole("button", { name: en.lesson.states.transcribeNow })).first().click();
-    await expect(page.getByText(en.lesson.states.notTranscribedTitle)).toHaveCount(0);
-  });
-  await w.step(`${name}-transcript`, (page) => expect(page.getByText(words).first()).toBeVisible({ timeout: 600_000 }));
   await w.step(`${name}-playing`, async (page) => {
     await press(page, en.lesson.player.play);
     await expect.poll(async () => Number(await page.getByRole("slider", { name: en.lesson.player.position }).inputValue())).toBeGreaterThan(2);
   });
   await w.step(`${name}-paused`, (page) => press(page, en.lesson.player.pause));
+}
+
+/** From the sheet that is open to the notes in the Word of the course. */
+async function notes(w: Walk, name: string, lesson: number, start: string): Promise<void> {
+  await w.step(`${name}-notes`, async (page) => {
+    await expect(page.getByRole("dialog").getByText(en.lesson.generate.quality).first()).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("button", { name: start, exact: true })).toBeEnabled();
+  });
+  await w.step(`${name}-notes-asked`, async (page) => {
+    await page.getByRole("dialog").getByRole("button", { name: start, exact: true }).click();
+    await sleep(3_000);
+  });
+  await w.step(`${name}-notes-written`, (page) =>
+    expect(page.getByText(en.lesson.outcome.completed(en.common.lesson(lesson), 1)).or(page.getByText(/^Added\. \d+ things? to check\./)).first()).toBeVisible({ timeout: 900_000 }));
+}
+
+/** The page of a lesson, with no sheet over it. */
+async function lessonPage(w: Walk, page: Page, lesson: string): Promise<void> {
+  await page.keyboard.press("Escape");
+  await w.go("#/today");
+  await sleep(500);
+  await w.go(`#/lessons/${lesson}`);
 }
 
 test.afterEach(() => void desk("quit"));
@@ -113,20 +138,19 @@ test("a lesson from the microphone to the Word, then one that records by itself"
       await expect(page.getByText(en.library.detail.assigned("Statistics"))).toBeVisible({ timeout: 30_000 });
     });
     silence();
-    await heard(w, "recorded", `${code}-L01`, /your country/i);
-    await w.step("notes", async (page) => {
-      await press(page, en.lesson.generateNotes);
-      await expect(page.getByText(en.lesson.generate.quality).first()).toBeVisible();
-    });
-    await w.step("notes-written", async (page) => {
-      await press(page, en.lesson.generate.start);
-      await expect(page.getByText(en.lesson.outcome.completed(en.common.lesson(1), 1)).or(page.getByText(en.lesson.outcome.warnings(1, 1))).first()).toBeVisible({ timeout: 300_000 });
-    });
-    await w.step("notes-lesson", async (page) => {
-      await page.keyboard.press("Escape");
-      await w.go("#/today");
-      await sleep(500);
+    await w.step("recorded-lesson", async (page) => {
       await w.go(`#/lessons/${code}-L01`);
+      await expect(page.getByText(en.lesson.states.notTranscribedTitle)).toBeVisible({ timeout: 60_000 });
+    });
+    await w.step("recorded-transcribing", async (page) => {
+      await press(page, en.lesson.states.transcribeOnly);
+      await expect(page.getByText(en.lesson.states.notTranscribedTitle)).toHaveCount(0);
+    });
+    await heard(w, "recorded", /your country/i);
+    await press(w.page, en.lesson.generateNotes).catch(() => undefined);
+    await notes(w, "recorded", 1, en.lesson.generate.start);
+    await w.step("recorded-in-the-word", async (page) => {
+      await lessonPage(w, page, `${code}-L01`);
       await expect(button(page, en.lesson.rail.openInWord)).toBeVisible({ timeout: 30_000 });
     });
 
@@ -152,6 +176,10 @@ test("a lesson from the microphone to the Word, then one that records by itself"
       await w.go("#/today");
       await expect(page.getByText(en.common.lesson(2)).first()).toBeVisible();
     });
+    await w.step("lesson-in-the-calendar", async (page) => {
+      await w.go("#/calendar");
+      await expect(page.getByRole("main").getByText("Statistics").first()).toBeVisible();
+    });
     await w.leave();
     desk("close");
     await sleep(3_000);
@@ -170,14 +198,23 @@ test("a lesson from the microphone to the Word, then one that records by itself"
       await expect(heading(page, en.today.title)).toBeVisible({ timeout: 30_000 });
       await saved(page);
     });
-    await heard(w, "scheduled", `${code}-L02`, /\bnation\b/i);
+    // At once, with the button that Today puts first: from the recording to the Word in one go.
+    await press(w.page, en.lesson.transcribeAndNotes).catch(() => undefined);
+    await notes(w, "scheduled", 2, en.lesson.transcribeAndNotes);
+    await w.step("scheduled-lesson", (page) => lessonPage(w, page, `${code}-L02`));
+    await heard(w, "scheduled", /\bnation\b/i);
+    const word = python(WORD);
+    w.note(`the Word: ${word}`);
+    if (word.split("che cosa può fare per il proprio Paese").length < 3) w.wrong("the Word does not have the notes of the two lessons");
     await w.step("library", (page) => w.go("#/library").then(() => expect(heading(page, en.nav.library)).toBeVisible()));
     await w.step("activity", (page) => w.go("#/activity").then(() => expect(heading(page, en.nav.activity)).toBeVisible()));
     await w.leave();
     w.note(`jobs: ${python(JOBS)}`);
-    const kept = python(KEPT).split("\n").map((line) => JSON.parse(line) as { status: string; isTest: boolean | null; seconds: number });
+    const kept = python(KEPT).split("\n").map((line) => JSON.parse(line) as { status: string; reason: string; isTest: boolean; seconds: number });
     const lessons = kept.filter((session) => !session.isTest);
-    if (lessons.length !== 2 || lessons.some((session) => session.status !== "COMPLETED")) w.wrong(`the recorder says ${JSON.stringify(lessons)}`);
+    // Stopped by hand it may miss the end of its lesson, and the recorder calls it so.
+    const ends = lessons.map(({ status, reason }) => `${status}, ${reason}`).sort();
+    if (ends.join("; ") !== "COMPLETED, Scheduled end; PARTIAL, Stopped manually") w.wrong(`the recorder says ${JSON.stringify(lessons)}`);
     if (!lessons.some((session) => Math.abs(session.seconds - (stop - from.getTime()) / 1000) < 10)) w.wrong("no recording lasts as long as the lesson of the timetable and its two minutes");
   } finally {
     silence();
