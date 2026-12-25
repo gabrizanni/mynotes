@@ -2263,14 +2263,26 @@ def copy_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     return {"status": "COPIED", "backup_id": backup_id, "output": str(target)}
 
 
+def _state_in(target: Path, metadata: dict[str, Any]) -> dict[str, Any] | None:
+    """What the records said with this copy, for a Word that can be another file now."""
+    state, source = deepcopy(metadata.get('publication_state')), Path(metadata['source']).resolve()
+    if not state or source == target.resolve():
+        return state
+    places = [(row, 'output_path') for row in state['lessons']]
+    places += [(saved['publication'], 'published_path') for saved in state.get('candidates', {}).values()]
+    for record, key in places:
+        if record.get(key) and Path(record[key]).resolve() == source:
+            record[key] = str(target)
+    return state
+
+
 def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     metadata, source = _backup(workspace, backup_id)
-    target = Path(metadata["source"])
     from .workflow import settle_database
     settle_database(workspace.database_path)
-    if not target.is_file():  # The course may have its Word elsewhere since then.
-        course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == metadata['course']), None)
-        target = _target(course, workspace) if course else target
+    course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == metadata['course']), None)
+    target = _target(course, workspace) if course else Path(metadata['source'])  # The Word in use, also when this copy is of an earlier one.
+    if not target.is_file():
         _place_is_there(target)
         target.parent.mkdir(parents=True, exist_ok=True)
     with _restore_locks(workspace, target, [row["lecture_id"] for row in metadata.get("publication_state", {}).get("lessons", [])]):
@@ -2282,7 +2294,7 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
             if file_sha256(temporary) != metadata['sha256'] or (file_sha256(target) if target.is_file() else None) != current_hash:
                 raise PublicationError("WORD_CHANGED: Il Word è cambiato mentre lo ripristinavo: chiudilo e riprova. Non ho cambiato nulla.")
             replace_file(temporary, target)
-            _restore_publication_state(workspace, target, metadata.get('publication_state'))
+            _restore_publication_state(workspace, target, _state_in(target, metadata))
         finally:
             temporary.unlink(missing_ok=True)
     return {"status": "RESTORED", "backup_id": backup_id, "output": str(target), "pre_restore_backup": safety}

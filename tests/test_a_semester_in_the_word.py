@@ -19,6 +19,7 @@ import pytest
 from mynotes import course_update, providers, publication, workflow
 from mynotes.course_update import _merge_text
 from mynotes.providers import ProviderResponse
+from mynotes.published_lessons import published_lessons
 from student_helpers import Student, Writer
 
 
@@ -444,3 +445,18 @@ def test_a_word_of_the_student_with_a_passage_of_mynotes_stays_theirs(semester, 
     assert linked.exit_code == 0, linked.stderr
     assert semester.add(3).word == mine
     assert the_look(Document(mine))[:-1] == look[:-1] and any('La scorta' in line for line in semester.lines())
+
+
+def test_an_earlier_version_comes_back_in_the_word_in_use(semester, tmp_path):
+    semester.edit(remark()); semester.add(3)
+    old, new = Path(semester.word), tmp_path / 'Secondo semestre' / 'Economia.docx'
+    new.parent.mkdir(); new.write_bytes(old.read_bytes())
+    linked = semester.student.cli('course', 'link', semester.code, str(new.parent), '--handout-file', str(new))
+    assert linked.exit_code == 0, linked.stderr
+    before = old.read_bytes()
+    copy = max(publication.publication_history(semester.workspace, semester.code), key=lambda row: row['created_at'])
+    assert semester.student.call('notes.restore', backupId=copy['backup_id']).status == 'RESTORED'
+    assert old.read_bytes() == before and new.read_bytes() == Path(copy['path']).read_bytes()
+    places = {lecture: word for lecture, (_, word) in published_lessons(semester.workspace).items()}
+    assert {Path(word) for lecture, word in places.items() if lecture[-2:] in {'01', '02'}} == {new}
+    assert semester.add(4).word == new and 'MIA NOTA' in semester.lines(1)
