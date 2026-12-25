@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
@@ -466,6 +467,46 @@ using (var lab = new Lab())
     Check(lab.Log.Split("Access is denied.").Length == 2, "The refusal is in the log, once.");
 }
 
+// With the app closed, what happens to a lesson is said by a notification.
+using (var lab = new Lab())
+{
+    MicrophoneRecording.Missing = true;
+    await lab.Tick();
+    await Notice.Said("La registrazione non parte: FISICA 2");
+    await lab.Tick(30);
+    MicrophoneRecording.Missing = false;
+    await lab.Tick(30);
+    await Notice.Said("Registrazione in corso: FISICA 2"); // Not twice that it did not start.
+    MicrophoneRecording.Live!.Lose("first half");
+    await lab.Tick(1);
+    await Notice.Said("Registrazione interrotta: FISICA 2");
+    await lab.Tick(30);
+    await Notice.Said("Registrazione in corso: FISICA 2");
+    MicrophoneRecording.Live!.Write("second half");
+    File.WriteAllText(lab.ExportFails, "");
+    await lab.FinishLesson();
+    await Notice.Said("Registrazione terminata: FISICA 2", "Audio non salvato: FISICA 2");
+}
+using (var lab = new Lab())
+{
+    lab.Timetable(lab.Moved(-60 * 24 * 30) with { Id = "last month" }, lab.Moved(-180) with { Id = "this morning", Title = "CHIMICA 1", RecordingID = "fedcba9876543210fedcba9876543210" });
+    await lab.Tick();
+    await Notice.Said("Lezione non registrata: CHIMICA 1");
+    lab.Request("test");
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "The microphone is tried.");
+    await Notice.Said();
+}
+foreach (var trouble in new[] { "refused", "never answered" })
+{
+    using var lab = new Lab();
+    Notice.Answer = trouble == "refused" ? () => throw new COMException("The notification platform is unavailable.") : () => Thread.Sleep(Timeout.Infinite);
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("recorded all the same");
+    await lab.FinishLesson();
+    Check(lab.Session.Status == "COMPLETED" && lab.Audio == "recorded all the same|", "A notification does not disturb a recording: " + trouble);
+}
+
 // A status that cannot be written, as on a full disk, does not stop the recording.
 using (var lab = new Lab())
 {
@@ -641,6 +682,7 @@ internal sealed class Lab : IDisposable
     {
         MicrophoneRecording.Reset();
         StayAwake.Reset();
+        Notice.Reset();
         // A link gives this program the name the worker requires; on Windows it already ends in .exe.
         var python = Environment.ProcessPath!;
         if (!OperatingSystem.IsWindows())
@@ -858,6 +900,33 @@ namespace MyNotes.Capture
         }
 
         public void Dispose() => Live = null;
+    }
+
+    /// <summary>Stands in for Notice.cs and keeps what would be shown.</summary>
+    internal static class Notice
+    {
+        private static ConcurrentQueue<string> shown = new();
+        internal static Action? Answer;
+
+        internal static void Reset() => (shown, Answer) = (new(), null);
+
+        internal static void Show(string title, string text)
+        {
+            Answer?.Invoke();
+            shown.Enqueue($"{title}: {text}");
+        }
+
+        /// <summary>These, in any order, and nothing else since the last time.</summary>
+        internal static async Task Said(params string[] expected)
+        {
+            for (var wait = 0; shown.Count < expected.Length && wait < 100; wait++)
+                await Task.Delay(20);
+            await Task.Delay(50);
+            var said = shown.ToArray();
+            shown.Clear();
+            if (!said.Order().SequenceEqual(expected.Order()))
+                throw new InvalidOperationException($"Notifications: {string.Join(" | ", said)} instead of {string.Join(" | ", expected)}");
+        }
     }
 
     /// <summary>Stands in for Power.cs and counts the requests that are active.</summary>

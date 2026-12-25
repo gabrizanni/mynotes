@@ -24,6 +24,7 @@ internal sealed class Worker : IDisposable
     // Started by hand, so in no calendar, and waiting for its microphone.
     private Lesson? waiting;
     private readonly HashSet<string> automaticRecoveryAttempted = new(StringComparer.Ordinal);
+    private readonly HashSet<string> notSaved = new(StringComparer.Ordinal);
     private DateTimeOffset nextRecovery;
     private const string DiskFull = "The disk is full: free some space. The recording is safe, and is saved by itself when there is room.";
     private readonly Dictionary<string, string> blocked = new(StringComparer.Ordinal);
@@ -294,7 +295,11 @@ internal sealed class Worker : IDisposable
             // A live installer holds the lease only temporarily. Retry after
             // it releases the lock, if this worker has not been stopped.
             if (error is not CaptureBusyException)
+            {
+                if (!retryAt.ContainsKey(item.Id))
+                    Notify("La registrazione non parte", item); // Once: it is tried again until the lesson ends.
                 retryAt[item.Id] = now.AddSeconds(30);
+            }
             Announce("Recording failed", error.Message);
         }
     }
@@ -350,6 +355,7 @@ internal sealed class Worker : IDisposable
             if (!isTest)
                 waiting = null;
             Announce(isTest ? "Microphone test" : "Recording", item.Title);
+            Notify("Registrazione in corso", item);
             PersistRuntime(now);
         }
         catch (Exception error) when (ResourceError(error))
@@ -425,10 +431,12 @@ internal sealed class Worker : IDisposable
             session = session with { Status = interrupt ? "INTERRUPTED" : "FAILED", Partial = true };
             Keep(session);
             ReleaseWhenIdle();
+            Notify("Registrazione interrotta", session.Event);
             if (requestID is not null)
                 Respond(requestID, session.Status, segments.Length == 0 ? "No microphone audio was captured" : reason, session);
             return;
         }
+        Notify("Registrazione terminata", session.Event);
         try
         {
             QueueExport(session, requestID);
@@ -441,6 +449,7 @@ internal sealed class Worker : IDisposable
             if (requestID is not null)
                 Respond(requestID, session.Status, error.Message, session);
             Announce("Audio export unavailable", error.Message);
+            NotSaved(session);
         }
     }
 
@@ -533,6 +542,7 @@ internal sealed class Worker : IDisposable
                     automaticRecoveryAttempted.Remove(session.Id);
                 session = session with { Status = "FAILED", Partial = true, Reason = full ? DiskFull : error.Message };
                 Keep(session);
+                NotSaved(session);
             }
             finally
             {
@@ -725,6 +735,9 @@ internal sealed class Worker : IDisposable
             var exists = HasOutput(item);
             Keep(new CaptureSession(1, Guid.NewGuid().ToString(), item, "", now, now, exists ? "EXISTING" : "MISSED",
                 !exists, exists ? "Existing output retained" : "Recording window elapsed", [], null, config.OutputDirectory, null, null, false));
+            // Not the whole semester that a new calendar brings.
+            if (!exists && item.EndsAt > now.AddDays(-1))
+                Notify("Lezione non registrata", item);
         }
     }
 
@@ -905,6 +918,28 @@ internal sealed class Worker : IDisposable
         title = message;
         detail = details;
         nextStatus = DateTimeOffset.MinValue;
+    }
+
+    /// <summary>
+    /// The words are those of Linux. Whatever Windows does with them, also nothing for a long time, the recording goes on.
+    /// A test needs none: the student is looking at the app.
+    /// </summary>
+    private void Notify(string title, Lesson lesson)
+    {
+        if (lesson.SourceID == "test")
+            return;
+        Task.Run(() =>
+        {
+            try { Notice.Show(title, lesson.Title); }
+            catch (Exception error) { Log("Notification not shown. " + error.Message); }
+        });
+    }
+
+    /// <summary>Once for each attempt: it is tried again by itself.</summary>
+    private void NotSaved(CaptureSession session)
+    {
+        if (notSaved.Add(session.Id))
+            Notify("Audio non salvato", session.Event);
     }
 
     private void EnsureUpdateLease()

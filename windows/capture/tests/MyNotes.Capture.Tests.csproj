@@ -8,8 +8,8 @@
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Everything but Audio.cs and Power.cs: Program.cs supplies a microphone that can be lost on purpose
-         and counts the requests to stay awake. -->
+    <!-- Everything but Audio.cs, Power.cs and Notice.cs: Program.cs supplies a microphone that can be lost on purpose,
+         counts the requests to stay awake and keeps the notifications. -->
     <Compile Include="../Contracts.cs" Link="Contracts.cs" />
     <Compile Include="../Mono.cs" Link="Mono.cs" />
     <Compile Include="../Worker.cs" Link="Worker.cs" />
