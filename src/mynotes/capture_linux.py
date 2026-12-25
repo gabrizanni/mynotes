@@ -860,14 +860,14 @@ class Worker:
     def _due(self, now: datetime) -> list[Lesson]:
         """The lessons to record now, also one that waits before its next attempt."""
         # A recording started by hand goes on before the calendar, and also while automatic recording is paused.
-        if self.waiting is not None and is_current(self.waiting, now) and not self.has_output(self.waiting):
+        if self.waiting is not None and is_current(self.waiting, now) and not self._recorded(self.waiting):
             candidates = [self.waiting]
         elif self.config["paused"]:
             candidates = []
         else:
             candidates = self._begun(now) + sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
                                                    key=lambda item: timestamp(item["recordAt"]))
-        return [item for item in candidates if not self._stopped(item) and not self.has_output(item) and not self.exporting(item["id"])]
+        return [item for item in candidates if not self._stopped(item) and not self._recorded(item) and not self.exporting(item["id"])]
 
     def _begun(self, now: datetime) -> list[Lesson]:
         """Lessons interrupted while they were recorded, over which the timetable has put another one since:
@@ -889,9 +889,17 @@ class Worker:
                 self.retry_at[item["id"]] = now + RETRY_AFTER
             self.announce(FAILED_TITLE, said(error))
 
+    def _last(self, item: Lesson) -> CaptureSession | None:
+        return max((s for s in self.sessions.values() if is_attempt_of(s, item)), key=_started, default=None)
+
     def _stopped(self, item: Lesson) -> bool:
-        attempts = [s for s in self.sessions.values() if is_attempt_of(s, item)]
-        return bool(attempts) and bool(max(attempts, key=_started).get("stopped"))
+        last = self._last(item)
+        return last is not None and bool(last.get("stopped"))
+
+    def _recorded(self, item: Lesson) -> bool:
+        """Saved, and not started again by the student after a stop: that attempt is protected like the first."""
+        last = self._last(item)
+        return self.has_output(item) and not (last is not None and last["status"] in {"INTERRUPTED", "FAILED"})
 
     def _waiting(self, now: datetime) -> CaptureSession | None:
         """The attempt that has lost its microphone and would be tried again."""
@@ -903,8 +911,10 @@ class Worker:
         if self.current is not None:
             raise RuntimeError("A recording is already active")
         blocked = item["id"] in self.blocked and item not in self._begun(now)
+        # What the student stopped only the student starts again: the rest of the lesson is another file.
+        saved = not self._stopped(item) and (self._recorded(item) or self.exporting(item["id"]))
         if ((not is_test and (not valid_window(item, self.config["courseCodes"]) or blocked))
-                or not is_current(item, now) or (not is_test and (self.has_output(item) or self.exporting(item["id"])))):
+                or not is_current(item, now) or (not is_test and saved)):
             raise RuntimeError("Recording is unavailable or existing audio was retained")
         self._ensure_update_lease()
         try:

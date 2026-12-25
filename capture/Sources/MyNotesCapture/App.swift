@@ -81,6 +81,11 @@ final class CaptureEngine: NSObject {
     }
     var outputDirectory: URL { URL(fileURLWithPath: config.outputDirectory) }
     var paused: Bool { config.paused }
+    /// What "Start" in the menu records: the lesson that is on now, also one stopped by mistake, or one about to begin.
+    func startable(now: Date) -> Lecture? {
+        lectures.first { $0.eligibility == "SCHEDULED" && $0.startsAt.addingTimeInterval(-30 * 60) <= now && now < $0.endsAt
+            && (stoppedByStudent($0) || !isRecorded($0)) }
+    }
     var nextLecture: Lecture? { lectures.first { $0.eligibility == "SCHEDULED" && $0.endsAt > Date() && !outputExists($0) } }
 
     init(workspace: URL, authorization: @escaping () -> Bool = { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized },
@@ -171,7 +176,7 @@ final class CaptureEngine: NSObject {
             else if now >= session.event.stopAt { finish(interrupted: false, reason: "Scheduled end") }
         }
         reconcilePast(now: now)
-        if let event = waiting, !event.isCurrent(now) || outputExists(event) { waiting = nil }
+        if let event = waiting, !event.isCurrent(now) || isRecorded(event) { waiting = nil }
         if current == nil && config.enabled && reloadError == nil {
             if let event = due(now).first(where: { (retryAt[$0.id] ?? .distantPast) <= now }) {
                 do { try begin(event, now: now) }
@@ -245,7 +250,7 @@ final class CaptureEngine: NSObject {
     private func due(_ now: Date) -> [Lecture] {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
         let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : begun(now) + lectures)
-        return candidates.filter { $0.isCurrent(now) && !outputExists($0) && !wasAttempted($0) && !stoppedByStudent($0) && !isExporting($0) }
+        return candidates.filter { $0.isCurrent(now) && !isRecorded($0) && !wasAttempted($0) && !stoppedByStudent($0) && !isExporting($0) }
     }
 
     /// Lessons interrupted while they were recorded, over which the timetable has put another one since:
@@ -267,9 +272,12 @@ final class CaptureEngine: NSObject {
         }
     }
 
-    func startSelected() {
-        guard let event = nextLecture else { return }
-        do { try begin(event, now: Date(), allowEarly: true) }
+    func startSelected(now: Date = Date()) {
+        guard let event = startable(now: now) else {
+            announce("No lecture to start", "Only a lecture that is on now, or that starts within 30 minutes, can start from here", notice: true)
+            return
+        }
+        do { try begin(event, now: now, allowEarly: true) }
         catch { announce("Recording could not start", error.localizedDescription, notice: true) }
     }
 
@@ -282,8 +290,11 @@ final class CaptureEngine: NSObject {
             throw CaptureFailure.message("Recording window is unavailable")
         }
         guard authorization() else { throw CaptureFailure.microphonePermission }
-        guard isTest || !outputExists(event) else { throw CaptureFailure.message("Existing recording retained") }
-        guard !isExporting(event) else { throw CaptureFailure.message("This lecture is being exported") }
+        // What the student stopped only the student starts again: the rest of the lesson is another file.
+        if !isTest && !stoppedByStudent(event) {
+            guard !isRecorded(event) else { throw CaptureFailure.message("Existing recording retained") }
+            guard !isExporting(event) else { throw CaptureFailure.message("This lecture is being exported") }
+        }
         if updateLease == nil { updateLease = try InstanceLock(url: updateLockURL) }
         let earlier = isTest ? [] : sessions.filter { $0.isAttempt(of: event) && ["INTERRUPTED", "FAILED"].contains($0.status) && !$0.isTest }
         var session: Session
@@ -617,8 +628,13 @@ final class CaptureEngine: NSObject {
         return named
     }
     private func wasAttempted(_ event: Lecture) -> Bool { attempted[event.id].map(event.sameStart(as:)) ?? false }
-    private func stoppedByStudent(_ event: Lecture) -> Bool {
-        sessions.filter { $0.isAttempt(of: event) }.max { $0.actualStart < $1.actualStart }?.stopped == true
+    private func lastAttempt(_ event: Lecture) -> Session? {
+        sessions.filter { $0.isAttempt(of: event) }.max { $0.actualStart < $1.actualStart }
+    }
+    private func stoppedByStudent(_ event: Lecture) -> Bool { lastAttempt(event)?.stopped == true }
+    /// Saved, and not started again by the student after a stop: that attempt is protected like the first.
+    private func isRecorded(_ event: Lecture) -> Bool {
+        outputExists(event) && !["INTERRUPTED", "FAILED"].contains(lastAttempt(event)?.status)
     }
     private func isExporting(_ event: Lecture) -> Bool { sessions.contains { ($0.event.id == event.id || $0.event.lectureID == event.lectureID) && exporting.contains($0.id) } }
     private func loadSessions() {
@@ -752,7 +768,7 @@ final class CaptureApp: NSObject, NSApplicationDelegate {
         statusItem?.button?.title = recording ? "● REC" : ""
         statusItem?.button?.image = recording ? nil : NSImage(systemSymbolName: "mic", accessibilityDescription: "MyNotes Capture")
         statusLine.title = "\(title)\n\(detail)"
-        startItem?.isEnabled = !engine.isRecording && engine.nextLecture != nil
+        startItem?.isEnabled = !engine.isRecording && engine.startable(now: Date()) != nil
         stopItem?.isEnabled = engine.isRecording || engine.waitingSession != nil
         pauseItem?.title = engine.paused ? "Resume automatic recording" : "Pause automatic recording"
     }

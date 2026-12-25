@@ -574,6 +574,37 @@ struct Regression {
             }
         }
 
+        // "Start selected lecture": the lesson on now or about to begin, never tomorrow's; one stopped by mistake goes on.
+        do {
+            var after = numbered.at(today.addingTimeInterval(3000)); after.id = "calendar:b"; after.lessonNumber = 6; after.recordingID = String(repeating: "b", count: 32)
+            let lab = try Lab("stopped by mistake", in: root, tone: tone, numbered.at(today.addingTimeInterval(-600)), after)
+            lab.engine.evaluate(now: Date()); lab.engine.stopByStudent(); try await lab.settle()
+            lab.engine.evaluate(now: Date().addingTimeInterval(20))
+            precondition(!lab.engine.isRecording, "A stop is a stop")
+            lab.engine.startSelected()
+            precondition(lab.engine.isRecording && lab.engine.sessions.contains { $0.status == "RECORDING" && $0.event.id == numbered.id }, "The lesson stopped by mistake goes on, not the next one")
+            ToneRecorder.made.last!.loseDevice(); await Task.yield()
+            lab.engine.evaluate(now: Date().addingTimeInterval(60))
+            precondition(lab.engine.isRecording && lab.attempts.count == 2, "Started again, it is protected again")
+            lab.engine.evaluate(now: today.addingTimeInterval(3120)); try await lab.settle()
+            let parts = lab.attempts.filter { $0.event.id == numbered.id }
+            precondition(parts.count == 2 && parts.allSatisfy(lab.exists) && parts[1].segments.count == 2 && parts[0].outputPath != parts[1].outputPath, "The rest of the lesson is another file")
+            lab.close()
+        }
+        for minutes in [-10.0, 20, 40, 840] {
+            let lesson = unnumbered.at(today.addingTimeInterval(minutes * 60))
+            let lab = try Lab("start \(minutes)", in: root, tone: tone, lesson)
+            if minutes > 0 { lab.engine.evaluate(now: Date()) }
+            precondition(!lab.engine.isRecording)
+            lab.engine.startSelected()
+            precondition(lab.engine.isRecording == (minutes < 30), "Only a lesson on now or about to begin: \(minutes)")
+            if minutes > 30 {
+                lab.engine.evaluate(now: lesson.startsAt.addingTimeInterval(60))
+                precondition(lab.engine.isRecording && lab.engine.sessions.count == 1, "Tomorrow's lesson is still recorded: \(minutes)")
+            }
+            lab.close()
+        }
+
         // A segment recorded just before a crash or on a full disk may be missing from the session file.
         let stageWithExtra = root.appendingPathComponent("unlisted")
         try FileManager.default.createDirectory(at: stageWithExtra, withIntermediateDirectories: true)

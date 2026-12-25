@@ -149,6 +149,27 @@ using (var lab = new Lab())
     Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "A recorder restarted before the file was saved finishes the job.");
 }
 
+// Stopped by mistake and saved: the student starts it again, and the rest is another file, protected like the first.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("before");
+    lab.Request("stop");
+    await lab.Settle();
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Live is null, "A stop is a stop, also when its file is saved.");
+    lab.Request("start");
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "The student can start it again after its file is saved.");
+    MicrophoneRecording.Live!.Lose("after");
+    await lab.Tick(1);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is not null, "The rest is protected too.");
+    MicrophoneRecording.Live!.Write("again");
+    await lab.Until(lab.Moved(0).StopAt);
+    Check(lab.Recorded is [{ Audio: "before|" }, { Audio: "after|again|", Session.Status: "PARTIAL" }], "The rest of the lesson is another file.");
+}
+
 // The recorder is killed: the segments on disk are found and the lesson goes on in the same attempt.
 using (var lab = new Lab())
 {

@@ -270,10 +270,10 @@ internal sealed class Worker : IDisposable
     private IEnumerable<Lesson> Due(DateTimeOffset now)
     {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
-        IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
+        IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !Recorded(waiting) ? [waiting]
             : config.Paused ? [] : Begun(now).Concat(schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
                 .OrderBy(item => item.RecordAt));
-        return candidates.Where(item => !Stopped(item) && !HasOutput(item) && !Exporting(item.Id));
+        return candidates.Where(item => !Stopped(item) && !Recorded(item) && !Exporting(item.Id));
     }
 
     /// <summary>
@@ -304,7 +304,12 @@ internal sealed class Worker : IDisposable
         }
     }
 
-    private bool Stopped(Lesson item) => sessions.Values.Where(s => s.IsAttemptOf(item)).MaxBy(s => s.ActualStart)?.Stopped == true;
+    private CaptureSession? Last(Lesson item) => sessions.Values.Where(s => s.IsAttemptOf(item)).MaxBy(s => s.ActualStart);
+
+    private bool Stopped(Lesson item) => Last(item)?.Stopped == true;
+
+    /// <summary>Saved, and not started again by the student after a stop: that attempt is protected like the first.</summary>
+    private bool Recorded(Lesson item) => HasOutput(item) && Last(item)?.Status is not ("INTERRUPTED" or "FAILED");
 
     /// <summary>The attempt that has lost its microphone and would be tried again.</summary>
     private CaptureSession? Waiting(DateTimeOffset now) => sessions.Values.Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest
@@ -315,7 +320,8 @@ internal sealed class Worker : IDisposable
         if (current is not null)
             throw new InvalidOperationException("A recording is already active");
         if ((!isTest && (!item.ValidWindow(config.CourseCodes) || blocked.ContainsKey(item.Id) && !Begun(now).Contains(item)))
-            || !item.IsCurrent(now) || (!isTest && (HasOutput(item) || Exporting(item.Id))))
+            // What the student stopped only the student starts again: the rest of the lesson is another file.
+            || !item.IsCurrent(now) || (!isTest && !Stopped(item) && (Recorded(item) || Exporting(item.Id))))
             throw new InvalidOperationException("Recording is unavailable or existing audio was retained");
 
         EnsureUpdateLease();

@@ -656,6 +656,45 @@ def test_two_lessons_in_conflict_before_they_begin_still_wait_for_a_choice(store
     worker.shutdown()
 
 
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_lesson_stopped_by_mistake_can_be_started_again(store, by_hand):
+    """What was recorded is already a file: the rest is another one, protected like the first when the microphone drops."""
+    clock = Clock()
+    begun = clock.now
+    timetable(store, ("a", "MATH 5", begun, 60))
+    [event] = store.schedule()["events"]
+    if by_hand:  # As "capture start --course MATH --lesson 5" asked twice.
+        event = {**event, "id": "manual:MATH-L05", "sourceID": "manual"}
+        store.save_schedule([], store.config())
+    launches = []
+
+    def recorder(folder):
+        launches.append(folder)
+        return fake_recorder(*(["200"] if len(launches) == 2 else []))(folder)
+
+    worker = make_worker(store, clock, recorder=recorder)
+    if by_hand:
+        worker.begin(event, clock())
+    worker.tick()
+    time.sleep(0.3)
+    worker.stop(clock(), "Stopped manually", request_id=uuid.uuid4().hex)
+    settle(worker)
+    clock.advance(seconds=30)
+    worker.tick()
+    assert worker.current is None and len(launches) == 1, "a stop is a stop"
+    started = capture.request(store, "start", {"event": {**event, "startsAt": capture.iso(clock.now), "recordAt": capture.iso(clock.now)} if by_hand else event}, wait_seconds=0)
+    clock.advance(seconds=1)
+    worker.tick()
+    assert response(store, started["requestID"])["status"] == "RECORDING"
+    lose_the_microphone(worker)
+    clock.advance(seconds=10)
+    record(worker, clock, begun + timedelta(minutes=62))
+    first, rest = attempts(worker)
+    assert (first["status"], rest["status"]) == ("PARTIAL", "PARTIAL") and len(rest["segments"]) >= 2 and len(launches) == 3
+    assert first["outputPath"] != rest["outputPath"] and all(Path(item["outputPath"]).is_file() for item in (first, rest))
+    worker.shutdown()
+
+
 @pytest.mark.parametrize("case", ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"])
 def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
     clock = Clock()
