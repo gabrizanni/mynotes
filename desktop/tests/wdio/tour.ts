@@ -438,6 +438,8 @@ async function main(): Promise<void> {
   } finally {
     if (window) await webdriver("DELETE", `/session/${window.id}`).catch(() => undefined);
     driver.kill();
+    // Now and then the driver leaves its app there with an empty window, and the next part would only call that one.
+    if (process.platform === "linux") { await sleep(2000); spawnSync("pkill", ["-x", "mynotes-desktop"]); await sleep(1000); }
     writeFileSync(join(out as string, "tour.json"), JSON.stringify({ platform: process.platform, part, steps }, null, 1));
   }
   const failed = steps.filter((item) => !item.ok);
