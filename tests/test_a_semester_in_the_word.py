@@ -557,3 +557,47 @@ def test_a_lesson_missing_for_another_reason_is_not_an_older_copy(semester, how)
         for node in nodes if marks else nodes[1:-1]: node.getparent().remove(node)
     semester.edit(lambda document: without(document, how == 'asked again'))
     assert said(semester.add(3) if how == 'deleted by hand' else semester.student.notes(semester.code, 2)) is None
+
+
+def asks_first(semester):
+    settings = semester.workspace.configuration_store().load()
+    settings['courses'][0]['publication']['mode'] = 'review'; semester.workspace.configuration_store().save(settings)
+
+
+@pytest.mark.parametrize('outer, inner', [(1, 2), (2, 1)])
+def test_a_lesson_dragged_inside_another_is_updated_with_it(semester, outer, inner):
+    """Two lessons in one Word to approve: each was prepared alone, and here they are put together."""
+    def drag(document):
+        place = paragraph(document, f'spiega il livello di servizio: argomento {outer}')._p
+        first, last = publication._boundaries(document, semester.id(inner))
+        for node in list(document._body._element)[first:last + 1]: place.addprevious(node)
+    semester.edit(drag); semester.edit(remark(before=f'argomento {inner}.'))
+    asks_first(semester)
+    before = Path(semester.word).read_bytes()
+    waiting = semester.again(1, 2)
+    assert waiting.status == 'AWAITING_APPROVAL' and Path(semester.word).read_bytes() == before
+    candidate = (waiting.data.get('notes') or waiting.data)['publication']['candidate']
+    assert semester.student.call('notes.publish', lecture=semester.id(1), candidate=candidate).status == 'PUBLISHED'
+    everything = semester.lines()
+    assert [sum(f'La versione 2 spiega il livello di servizio: argomento {number}' in line for line in everything) for number in (1, 2)] == [1, 1]
+    assert everything.count('MIA NOTA') == 1 and 'MIA NOTA' in semester.lines(inner) and set(semester.lines(inner)) < set(semester.lines(outer))
+    assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
+    assert semester.again(1).status == 'AWAITING_APPROVAL'
+
+
+@pytest.mark.parametrize('broken', ['the end of the inner one is gone', 'each ends inside the other'])
+def test_marks_that_cross_do_not_stop_two_lessons_asked_together(semester, broken):
+    def cross(document):
+        body = document._body._element; ends = [publication._boundaries(document, semester.id(number)) for number in (1, 2)]
+        nodes = list(body); end_of_1, start_of_2, end_of_2 = nodes[ends[0][1]], nodes[ends[1][0]], nodes[ends[1][1]]
+        if broken == 'each ends inside the other':
+            start_of_2.getnext().addnext(end_of_1)
+        else:
+            nodes[ends[0][0]].getnext().addnext(start_of_2); body.remove(end_of_2)
+    semester.edit(cross); semester.edit(remark())
+    asks_first(semester)
+    done = semester.again(1, 2)
+    assert done.status == 'AWAITING_APPROVAL', done.error
+    candidate = (done.data.get('notes') or done.data)['publication']['candidate']
+    assert semester.student.call('notes.publish', lecture=semester.id(1), candidate=candidate).status in {'PUBLISHED', 'PARTIALLY_PUBLISHED'}
+    assert sum('MIA NOTA' in line for line in semester.lines()) == 1

@@ -46,6 +46,15 @@ def _marked(document, lecture):
         return False
 
 
+def _outer_first(document, lectures):
+    """The lessons in the order of the Word: one that was dragged inside another comes after it."""
+    from .publication import _boundaries
+    def place(lecture):
+        bounds = _boundaries(document, lecture) if _marked(document, lecture) else None
+        return bounds[0] if bounds else float('inf')
+    return sorted(lectures, key=place)
+
+
 HOLDS = ('w:drawing', 'w:pict', 'w:object', 'w:footnoteReference', 'w:endnoteReference', 'm:oMath')
 MARK = re.compile(r'\s*MYNOTES (START|END) (\S+)\s*')
 
@@ -580,8 +589,9 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     sources, conflicts, preserved, applied, points = {}, {}, {}, [], []
     for lecture in lectures:
         for document in (current, generated): _drop_empty_marks(document, lecture, lambda: own_text(workspace, code, lecture))
-    payloads = {}
-    for lecture in lectures:
+    payloads, fresh = {}, {}
+    order = _outer_first(current, lectures)
+    for lecture in order:
         path = workspace.runs_dir / lecture / 'lecture_notes.candidate.json'
         payload, pack = pub._load_candidate(workspace, lecture)
         related = set(payload.get('related_lessons', [])) - set(lectures)
@@ -601,11 +611,13 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             conflicts[lecture] = [{'code': 'marks', 'reason': 'The marks of this lesson are repeated or missing in the Word; its current text was preserved.'}]
             continue
         pub._replace_or_append(generated, payload['notes'], pack, language=profile.get('notes_language') or course.get('languages', {}).get('notes', 'en'), recap_language=profile.get('recap_language', 'it'))
+        fresh[lecture] = _section(generated, lecture)
         points += drain(lecture)
     directory = workspace.runs_dir / '_course_updates' / code / uuid.uuid4().hex
     directory.mkdir(parents=True, exist_ok=True)
     raw = directory / 'generated.docx'; generated.save(raw)
-    for lecture in lectures:
+    body = generated._body._element
+    for lecture in order:
         if lecture in conflicts: continue
         old = _section(current, lecture)
         if not old:
@@ -615,7 +627,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         if _edited(workspace, code, lecture, current) and _of_another_lesson(workspace, code, lecture):
             conflicts[lecture] = [{'code': 'another_lesson', 'reason': 'The section of this number may be of another lesson and has personal edits; it was preserved.'}]
             merged = old
-        elif whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
+        elif whole_lesson.worse(workspace, lecture, payloads[lecture][0], *map(_length, (old, fresh[lecture]))):
             conflicts[lecture] = [{'code': whole_lesson.CODE, 'reason': whole_lesson.said(payloads[lecture][0]['notes'])}]
             merged = old
         elif base_doc is None or not _section(base_doc, lecture):
@@ -623,11 +635,11 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             merged = old
         else:
             said = _said(workspace, code, lecture, current, base_doc)
-            merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated, said)
+            merged, details = merge_section(_section(base_doc, lecture), old, fresh[lecture], base_doc, current, generated, said)
             # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
             for path, lesson in islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ():
                 if path and _section(older := Document(path), lecture) and not another_lesson(workspace, lecture, lesson):
-                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated, said)
+                    again, added = merge_section(_section(older, lecture), old, fresh[lecture], older, current, generated, said)
                     if again is not None:
                         merged, details = again, added
                         break
@@ -639,10 +651,13 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
                     points.append({'lecture_id': lecture, 'code': 'imported_text_replaced', 'reason': 'Il testo di prima veniva da un Word importato. '
                                    'Se ci avevi scritto note tue prima dell’importazione, MyNotes non poteva riconoscerle: '
                                    'controlla, e se mancano «Annulla l’ultimo aggiornamento» le rimette al loro posto.'})
+        for inner in order[order.index(lecture) + 1:]:  # It comes with this one, and is merged there.
+            if all(any(f'MYNOTES {side} {inner}' in pub._plain(node) for node in merged) for side in ('START', 'END')):
+                for node in _section(generated, inner): body.remove(node)
         bounds = pub._boundaries(generated, lecture)
-        body = generated._body._element
         for node in list(body)[bounds[0]:bounds[1]+1]: body.remove(node)
         for offset, node in enumerate(merged): body.insert(bounds[0]+offset, deepcopy(node))
+    applied.sort(key=lectures.index)
     if not applied:
         return {'status': 'PERSONAL_CONTENT_CONFLICT', 'lectures': lectures, 'conflicts': conflicts, 'output': str(target), 'published_to_word': False}
     retired = []
