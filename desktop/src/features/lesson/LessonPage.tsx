@@ -19,11 +19,13 @@ import { AbsentAudio, FailedRecording, LostAudio } from "./AbsentAudio";
 import { AudioPlayer } from "./AudioPlayer";
 import { GenerateSheet } from "./generate/GenerateSheet";
 import { gatheredFiles } from "./generate/model";
-import { useTranscribeOnly } from "./generate/useTranscribe";
+import { outdatedWords } from "./generate/texts";
+import { useTranscribeOnly, useTranscribeParts } from "./generate/useTranscribe";
 import { EditDialog, LessonActions } from "./LessonActions";
 import { LessonRail, type Materials } from "./LessonRail";
 import { LinkRecording } from "./LinkRecording";
 import { canProcess, deriveLesson, initialPlayer, isInCloud, isLocal, keyBelongsToControl, ownTitle, parseTranscript, playerKey, playerReducer, type LessonDetail } from "./model";
+import { NewAudio } from "./NewAudio";
 import { assistantName } from "./platform";
 import { RestoreLesson } from "./RestoreLesson";
 import { ReviewSources } from "./ReviewSources";
@@ -115,6 +117,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
 
   const [starting, setStarting] = useState(false);
   const transcribeOnly = useTranscribeOnly();
+  const transcribeParts = useTranscribeParts();
   /** The page on screen, for what ends after the student has left it. */
   const onScreen = useRef<string | null>(route.id);
   useEffect(() => {
@@ -130,13 +133,12 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
     setStarting(false);
   };
 
-  /** One lesson in several recordings: all of them are heard, and their texts are joined later (LessonTexts). */
-  const transcribeParts = async (recordings: readonly LibraryRecording[]) => {
+  /** One lesson in several recordings: all of them are heard. */
+  const transcribeAll = async (recordings: readonly LibraryRecording[]) => {
     if (starting) return;
     setStarting(true);
-    const result = await actions.queue.enqueue(recordings.map((recording) => recording.id));
+    await transcribeParts(recordings);
     setStarting(false);
-    actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: why(result, t.lesson.states.startError), tone: "danger" });
   };
 
   const takeBack = async (recording: LibraryRecording) => {
@@ -263,7 +265,9 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
           {lesson.setAside && lesson.registryId && !removed && <SetAside key={`${lesson.id}:${lesson.setAside}`} registryId={lesson.registryId} mark={lesson.setAside} waiting={["notTranscribed", "transcriptProblem", "chooseSource"].includes(lesson.state)} noAudio={lesson.state === "noAudio"} />}
           {lesson.notesBlock && !removed && <ReviewSources key={lesson.id} lesson={lesson} block={lesson.notesBlock} primary={lesson.state === "ready"} onOpen={(path) => void openFile(path)} />}
           {lesson.recording && isInCloud(lesson.recording) && !removed && <AbsentAudio key={lesson.recording.id} recording={lesson.recording} primary={lesson.state === "inCloud"} />}
+          {lesson.unheard.inCloud.map((recording) => recording.id !== lesson.recording?.id && <AbsentAudio key={recording.id} recording={recording} primary={false} />)}
           {lesson.lostAudio && !removed && <LostAudio key={lesson.lostAudio} lesson={lesson} recordingId={lesson.lostAudio} />}
+          <NewAudio key={`new:${lesson.id}`} lesson={lesson} />
           {lesson.recording && isLocal(lesson.recording) && (
             <AudioPlayer
               recording={lesson.recording}
@@ -286,7 +290,7 @@ export function LessonPage({ route }: { route: Extract<Route, { name: "lesson" }
             onTranscribe={() => void transcribe()}
             onProcess={canProcess(lesson) ? () => setSheet({ open: true, jobId: null }) : null}
             onChoose={(recording) => void choose(recording)}
-            onParts={(recordings) => void transcribeParts(recordings)}
+            onParts={(recordings) => void transcribeAll(recordings)}
             onTakeBack={(recording) => void takeBack(recording)}
             onRecheck={() => void actions.library.refresh()}
             onEngine={() => actions.ui.navigate({ name: "settings", section: "transcription" })}
@@ -366,6 +370,7 @@ function MainState({ lesson, transcriptRef, transcript, position, onSeek, starti
   const segments = useMemo(() => (text === null ? [] : parseTranscript(text).filter((segment) => segment.text !== other?.message)), [text, other?.message]);
   const course = useAppState((state) => courseRecord(state.config.config, lesson.courseCode ?? ""), shallowEqual);
   const s = t.lesson.states;
+  const outdated = outdatedWords(t, lang, lesson);
   const [choice, setChoice] = useState(lesson.recording?.id ?? "");
   useEffect(() => setChoice(lesson.recording?.id ?? ""), [lesson.recording?.id]);
 
@@ -433,6 +438,8 @@ function MainState({ lesson, transcriptRef, transcript, position, onSeek, starti
         </>
       );
     case "onlyNotes":
+      // They are to be written again, and there is nothing here to write them from.
+      if (outdated) return <LinkRecording lesson={lesson} title={s.noAudioTitle} body={outdated} />;
       return (
         <Card as="section" aria-label={t.lesson.onlyNotes} className={styles.stateCard}>
           <span className={styles.stateIcon} aria-hidden="true">

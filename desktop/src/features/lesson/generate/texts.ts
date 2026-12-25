@@ -2,6 +2,7 @@
 import { localeFor, type Lang, type Messages } from "../../../i18n";
 import { refusalInEnglish } from "../../../i18n/engine.en";
 import { createFormatters } from "../../../i18n/format";
+import type { LessonDetail } from "../model";
 import { jobLessonNumbers, type Half, type NotCompared, type Outcome, type OutcomeKind, type ReviewPoint, type Rewritten, type StopKind } from "./model";
 
 export interface OutcomeWords {
@@ -65,6 +66,15 @@ export function pointLines(t: Messages, lang: Lang, points: readonly ReviewPoint
     lines.set(words, [...new Set([...(lines.get(words) ?? []), ...numbers])]);
   }
   return [...lines].map(([words, numbers]) => (several && numbers.length > 0 ? `${t.lesson.lessonsLabel(numbers.sort((a, b) => a - b))}: ${words}` : words));
+}
+
+/** Why the notes in the Word are to be written again, null when they are not: the engine's own words in Italian. */
+export function outdatedWords(t: Messages, lang: Lang, { notes, transcriptId }: Pick<LessonDetail, "notes" | "transcriptId">): string | null {
+  if (!notes.outdated) return null;
+  const { words, files } = notes.outdated;
+  // No file changed, and the lesson has no text: the one of the notes was given to another lesson.
+  const elsewhere = files.length === 0 && transcriptId === null;
+  return (lang === "it" && words) || (elsewhere ? t.lesson.rail.textElsewhere : t.lesson.rail.outdated(files.join(", ")));
 }
 
 /** How far the notes of these lessons go, and what a whole version costs. */
@@ -132,6 +142,7 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "completed":
       return { headline: o.completed(lessons, count), detail: left };
     case "warnings":
+      if (outcome.without) return { headline: o.incomplete(count, count + outcome.without.length), detail: [o.completed(lessons, count), left].filter(Boolean).join(" ") };
       return { headline: o.warnings(points || 1, count), detail: left };
     case "unchanged":
       return { headline: o.unchanged(lessons, count), detail: null };
@@ -142,7 +153,6 @@ export function outcomeWords(t: Messages, lang: Lang, outcome: Outcome, { assist
     case "partWritten": {
       const { headline, detail } = halvesWords(t, lang, outcome.halves ?? [], count);
       return { headline, detail: [detail, left].filter(Boolean).join(" ") || null };
-      if (outcome.without) return { headline: o.incomplete(count, count + outcome.without.length), detail: [o.completed(lessons, count), left].filter(Boolean).join(" ") };
     }
     case "undone":
       return { headline: outcome.earlier ? o.setBack(lessons, count) : o.undone(lessons, count), detail: o.undoneBody };

@@ -12,6 +12,8 @@ export type LessonReason = "inCloud" | "lostAudio" | "chooseSource" | "problem" 
 
 export type NextStep =
   | { readonly kind: "restore" | "course" | "number" | "addAudio" | "word" | "restoreWord" }
+  /** Its notes are to be written again, and it has no text to write them from. */
+  | { readonly kind: "addText" }
   /** From its audio to the notes in one job, or only its transcript. `again`: an attempt was stopped. */
   | { readonly kind: "process"; readonly again: boolean }
   /** `recordingId`: a file that is not a lesson yet. */
@@ -42,6 +44,7 @@ function notesStep(lesson: LessonDetail): NextStep {
   if (notes.inWord || view.view === "outcome") {
     if (notes.word.missing) return notes.word.restorable ? { kind: "restoreWord" } : onPage("other");
     if (notes.outdated && lesson.state === "ready" && lesson.lectureId) return { kind: "write", update: true };
+    if (notes.outdated && lesson.state === "onlyNotes") return { kind: "addText" };
     return notes.word.path ? { kind: "word" } : onPage("other");
   }
   if (notes.declined) return onPage("other");

@@ -2,17 +2,20 @@ import { AudioLines, FileAudio, FilePen, FileSearch, FileText, Hash } from "luci
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useNow } from "../../app/useNow";
-import { Button, Dialog } from "../../components";
+import { Banner, Button, Dialog } from "../../components";
 import { cx } from "../../design/cx";
 import { useI18n } from "../../i18n";
+import { recordingFile } from "../../rpc/lessons";
 import { shallowEqual, useActions, useAppState, routeToHash, type AppState } from "../../state";
 import { RestoreWordButton } from "../courses/RestoreWord";
 import { troubleWords } from "../audioTrouble";
 import { GenerateSheet } from "../lesson";
+import { outdatedWords } from "../lesson/generate/texts";
 import { useTranscribeOnly } from "../lesson/generate/useTranscribe";
 import { EditDialog } from "../lesson/LessonActions";
 import { LinkRecording } from "../lesson/LinkRecording";
 import { deriveLesson } from "../lesson/model";
+import { NewAudio } from "../lesson/NewAudio";
 import { RestoreLesson } from "../lesson/RestoreLesson";
 import { useOpenFile } from "../lesson/useOpenFile";
 import { useWhy } from "../useWhy";
@@ -71,6 +74,7 @@ export function NextAction({ item }: { item: LibraryItem }) {
     actions.ui.toast(result.ok ? { message: t.activity.done.enqueued(result.value.added, result.value.skipped), tone: "success" } : { message: why(result, t.library.detail.transcribeFailed), tone: "danger" });
   };
 
+  const outdated = lesson && outdatedWords(t, lang, lesson);
   let words: string | null = null;
   let action = null;
   switch (step.kind) {
@@ -83,6 +87,15 @@ export function NextAction({ item }: { item: LibraryItem }) {
       break;
     case "addAudio":
       action = <Button variant="primary" icon={FileAudio} onClick={() => setDialog("audio")}>{n.addAudio}</Button>;
+      break;
+    case "addText":
+      words = outdated;
+      action = (
+        <>
+          <Button variant="primary" icon={FileAudio} onClick={() => setDialog("audio")}>{t.lesson.menu.linkRecording}</Button>
+          {lesson?.notes.word.path && <Button variant="ghost" icon={FileText} onClick={() => openWord(lesson.notes.word)}>{t.courses.openInWord}</Button>}
+        </>
+      );
       break;
     case "process":
       words = troubleWords(t, lang, lesson?.trouble ?? null) ?? (step.again ? t.lesson.states.problemBody : t.lesson.states.processBody);
@@ -97,6 +110,7 @@ export function NextAction({ item }: { item: LibraryItem }) {
       action = <Button variant="primary" icon={AudioLines} loading={busy} onClick={() => void transcribe(step.recordingId)}>{t.library.detail.transcribe}</Button>;
       break;
     case "write":
+      words = step.update ? outdated : null;
       action = <Button variant="primary" icon={FilePen} onClick={() => setSheet({ jobId: null })}>{step.update ? t.lesson.rail.update : t.lesson.generateNotes}</Button>;
       break;
     case "notes":
@@ -124,6 +138,8 @@ export function NextAction({ item }: { item: LibraryItem }) {
   const link = pageId && step.kind !== "lesson" && step.kind !== "course";
   return (
     <>
+      {lesson && <NewAudio key={lesson.id} lesson={lesson} />}
+      {lesson && lesson.unheard.inCloud.length > 0 && <Banner tone="info">{t.lesson.newAudio.inCloud(lesson.unheard.inCloud.map(recordingFile))}</Banner>}
       {words && <p className={styles.words}>{words}</p>}
       {(action || link || step.kind === "restoreWord") && (
         <div className={styles.step}>

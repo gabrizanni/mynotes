@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { libraryWith, loadAll, mockApp, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
+import { audioOverText, laterParts, libraryWith, loadAll, mockApp, type LibraryEdit, type MockAppOptions } from "../../../tests/unit/helpers";
 import { I18nProvider } from "../../i18n";
 import type { LibraryRecording, LibraryTranscript } from "../../rpc";
 import { StoreProvider } from "../../state";
@@ -143,6 +143,17 @@ describe("Lesson audio", () => {
     await user.click(within(card).getByRole("button", { name: "Use again" }));
     expect(await screen.findByRole("button", { name: "Transcribe only" })).toBeTruthy();
     expect(call.mock.calls.map(([method]) => method).filter((method) => /exclude|restore/.test(method))).toEqual(["library.excludeAudio", "library.restoreAudio"]);
+  });
+
+  it("does not say that the lesson uses an audio nobody has heard", async () => {
+    const { menu } = await open("STAT-L07", audioOverText());
+    const alone = await menu("Lesson audio");
+    expect(alone.textContent).not.toContain("MyNotes uses this audio");
+    expect(within(alone).getByRole("listitem").textContent).toContain("not transcribed yet: the notes don't use it");
+    cleanup();
+    const { menu: again } = await open("STAT-L07", laterParts({ id: "later" }));
+    const states = within(await again("Lesson audio")).getAllByRole("listitem").map((item) => /not transcribed yet/.test(item.textContent ?? ""));
+    expect(states).toEqual([false, true]);
   });
 
   it("shows what follows an audio before it moves it", async () => {

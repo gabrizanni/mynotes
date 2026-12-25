@@ -48,6 +48,19 @@ export interface LessonChips {
   notes: Chip;
 }
 
+/**
+ * The audio of a lesson that has a text already, while no text of the lesson comes from it: the notes do
+ * without it. Not what the student left out, by hand or by choosing another one.
+ */
+export interface Unheard {
+  /** The engine can transcribe them now. */
+  readonly ready: readonly LibraryRecording[];
+  /** In the queue, or heard right now. */
+  readonly hearing: readonly LibraryRecording[];
+  readonly failed: readonly LibraryRecording[];
+  readonly inCloud: readonly LibraryRecording[];
+}
+
 export interface LessonDetail {
   /** The lecture id, or the registry id of a lesson that has no number yet. */
   id: string;
@@ -81,6 +94,7 @@ export interface LessonDetail {
   transcription: QueueJob | null;
   /** The job that is hearing it now: one that only transcribes, or one that writes the notes after. */
   transcriptionJob: Job | null;
+  unheard: Unheard;
   /** The attempt at recording it that failed, while it has no audio. */
   failed: CaptureSession | null;
   /** The student left all its audio out: nothing is transcribed until one is taken back. */
@@ -344,6 +358,30 @@ export function isInCloud(recording: Pick<LibraryRecording, "audio_available" | 
   return !isLocal(recording) && recording.actions?.includes("download") === true;
 }
 
+/** Another recording of its lesson was chosen: it does not count, until it is taken back. */
+export function isAside(recording: LibraryRecording, recordings: readonly LibraryRecording[]): boolean {
+  return !recording.source_excluded && recording.source_selected === false && recordings.some((other) => other.source_selected && !other.source_excluded);
+}
+
+const NONE_UNHEARD: Unheard = { ready: [], hearing: [], failed: [], inCloud: [] };
+
+function unheardOf(lesson: LibraryLesson, recordings: readonly LibraryRecording[], { library, queue }: Pick<LessonInput, "library" | "queue">, job: Job | null): Unheard {
+  const written = new Set((library?.transcripts ?? []).filter((transcript) => lesson.transcript_ids.includes(transcript.id)).map((transcript) => transcript.recording_id));
+  const active = new Set((queue?.jobs ?? []).filter((row) => TRANSCRIPTION_ACTIVE.has(row.status)).map((row) => row.recording_id));
+  // Asked for by lesson, it is the chosen one that is heard.
+  const heardNow = (recording: LibraryRecording) => job?.kind === "transcription" && !job.request?.again && (job.request?.recordingId ? job.request.recordingId === recording.id : recording.source_selected === true);
+  const found: Record<keyof Unheard, LibraryRecording[]> = { ready: [], hearing: [], failed: [], inCloud: [] };
+  for (const recording of recordings) {
+    const status = recording.transcription_status ?? "NOT_STARTED";
+    if (recording.source_excluded || isAside(recording, recordings) || status === "COMPLETED" || written.has(recording.id)) continue;
+    if (active.has(recording.id) || ["QUEUED", "RUNNING", "CANCELLING"].includes(status) || heardNow(recording)) found.hearing.push(recording);
+    else if (isInCloud(recording)) found.inCloud.push(recording);
+    else if (TRANSCRIPTION_PROBLEM.has(status)) found.failed.push(recording);
+    else if (status === "NOT_STARTED" && recording.can_transcribe === true && isLocal(recording)) found.ready.push(recording);
+  }
+  return found;
+}
+
 /**
  * One lesson, or `null` when neither the library nor the calendar knows it. `inCourseNotes`
  * says whether a saved copy already holds the lesson (`notes.history`, for engines without `in_course_word`).
@@ -402,6 +440,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
   const courseCode = lesson.course ?? null;
   const trouble = state === "transcriptProblem" || state === "notTranscribed" ? (audioTrouble(preferred, transcription) ?? (refused && { code: refused.code, words: refused.message })) : null;
   const chips = lessonChips({ lesson, recordings, transcription, notes, input });
+  const setAside = lesson.cancelled ? "cancelled" : lesson.not_recorded && (hasAudio || state === "noAudio") ? "notRecorded" : null;
   return {
     id,
     lectureId,
@@ -417,7 +456,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     lostAudio,
     failed: chips.recording?.status === "FAILED" || chips.recording?.status === "INTERRUPTED" ? failedAttempt(lesson.event_ids, input.dashboard) : null,
     leftOut: hasAudio && usable.length === 0,
-    setAside: lesson.cancelled ? "cancelled" : lesson.not_recorded && (hasAudio || state === "noAudio") ? "notRecorded" : null,
+    setAside,
     transcriptId,
     transcriptPath: transcript?.path ?? null,
     transcriptSource,
@@ -425,6 +464,7 @@ export function deriveLesson(pageId: string, input: LessonInput, inCourseNotes =
     notesBlock: known ? notesBlockOf(known, input.library) : null,
     transcription,
     transcriptionJob,
+    unheard: state === "ready" && setAside === null ? unheardOf(lesson, recordings, input, transcriptionJob) : NONE_UNHEARD,
     state,
     chips: {
       ...chips,

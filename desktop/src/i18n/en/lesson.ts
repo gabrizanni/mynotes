@@ -9,6 +9,8 @@ function lessonsLabel(numbers: readonly number[]): string {
   return `Lessons ${new Intl.ListFormat("en", { type: "conjunction" }).format(numbers.map(String))}`;
 }
 
+const quotedList = (names: readonly string[]): string => new Intl.ListFormat("en", { type: "conjunction" }).format(names.map((name) => `“${name}”`));
+
 export const lesson = {
   title: "Lesson",
   transcript: "Transcript",
@@ -144,11 +146,12 @@ export const lesson = {
   audio: {
     title: "Lesson audio",
     none: "This lesson has no audio.",
-    one: "MyNotes uses this audio for the lesson.",
+    one: "This is the lesson's audio. If it isn't part of the lesson, leave it out: the file stays where it is.",
     body: "Leave out the recordings that aren't part of this lesson. No file is moved or deleted.",
     isOut: "left out",
     isAside: "not used: another one was chosen",
     isUsed: "in use",
+    isUnheard: "not transcribed yet: the notes don't use it",
     inCloud: "in the cloud",
     leaveOut: "Leave out",
     leftOut: (name: string) => `${name} is left out of this lesson. The file stays where it is.`,
@@ -188,6 +191,16 @@ export const lesson = {
     later: (name: string) => `Move ${name} down`,
     notAPart: (name: string) => `${name} is not a part`,
     error: "The transcripts weren't changed, and nothing was lost. If this lesson's notes are being written, wait for that to finish, then try again.",
+  },
+  /** The audio of a lesson that has a text already, while the text does not come from it. */
+  newAudio: {
+    ready: (names: readonly string[]) =>
+      names.length > 1
+        ? `The notes don't use ${quotedList(names)}: they aren't transcribed yet. Transcribe them, then choose which text to use or join them. If you don't need them, leave them out in "Lesson audio", from the lesson's menu.`
+        : `The notes don't use ${quotedList(names)}: it isn't transcribed yet. Transcribe it, then choose which text to use or join them. If you don't need it, leave it out in "Lesson audio", from the lesson's menu.`,
+    hearing: (names: readonly string[]) => `${quotedList(names)} ${names.length > 1 ? "are" : "is"} among the transcriptions in Activity. When ${names.length > 1 ? "they are" : "it is"} ready, choose in the lesson which text the notes use, or join them.`,
+    failed: (names: readonly string[]) => `The notes don't use ${quotedList(names)}: the transcription didn't work. Activity says why.`,
+    inCloud: (names: readonly string[]) => `The notes don't use ${quotedList(names)}: the audio is only in the cloud. Open the lesson and download it to transcribe it.`,
   },
   setAside: {
     cancelled: "This lesson is marked as cancelled",
@@ -303,6 +316,7 @@ export const lesson = {
     update: "Update the notes…",
     /** Italian has the engine's own words. */
     outdated: (files: string) => `The notes in the Word were written before the files of this lesson changed${files ? ` (${files})` : ""}.`,
+    textElsewhere: "The notes in the Word were written from a text that now belongs to another lesson. Add the right transcript, then ask for them again.",
     toCheck: "A file of this lesson changed. \"Write from scratch…\" compares it, for nothing, and says whether the notes need an update.",
     declined: "The notes are ready, but you didn't add them to the Word.",
     declinedInWord: "The Word has the earlier notes. The new ones are ready, but you didn't add them.",

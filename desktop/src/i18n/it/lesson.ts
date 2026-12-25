@@ -11,6 +11,8 @@ function lessonsLabel(numbers: readonly number[]): string {
   return `Lezioni ${new Intl.ListFormat("it", { type: "conjunction" }).format(numbers.map(String))}`;
 }
 
+const quotedList = (names: readonly string[]): string => new Intl.ListFormat("it", { type: "conjunction" }).format(names.map((name) => `«${name}»`));
+
 export const lesson: Messages["lesson"] = {
   title: "Lezione",
   transcript: "Trascrizione",
@@ -146,11 +148,12 @@ export const lesson: Messages["lesson"] = {
   audio: {
     title: "Audio della lezione",
     none: "Questa lezione non ha audio.",
-    one: "MyNotes usa questo audio per la lezione.",
+    one: "Questo è l'audio della lezione. Se non ne fa parte, escludilo: il file resta dov'è.",
     body: "Escludi le registrazioni che non fanno parte di questa lezione. Nessun file viene spostato o eliminato.",
     isOut: "escluso",
     isAside: "non usato: ne è stato scelto un altro",
     isUsed: "in uso",
+    isUnheard: "non ancora trascritto: gli appunti non lo usano",
     inCloud: "nel cloud",
     leaveOut: "Escludi",
     leftOut: (name: string) => `${name} è escluso da questa lezione. Il file resta dov'è.`,
@@ -190,6 +193,16 @@ export const lesson: Messages["lesson"] = {
     later: (name: string) => `Sposta ${name} più giù`,
     notAPart: (name: string) => `${name} non è una parte`,
     error: "Le trascrizioni non sono cambiate e non si è perso nulla. Se gli appunti di questa lezione sono in corso, aspetta che finiscano e riprova.",
+  },
+  /** The audio of a lesson that has a text already, while the text does not come from it. */
+  newAudio: {
+    ready: (names: readonly string[]) =>
+      names.length > 1
+        ? `Gli appunti non usano ${quotedList(names)}: non sono ancora trascritti. Trascrivili, poi scegli quale testo usare o uniscili. Se non servono, escludili in «Audio della lezione», dal menu della lezione.`
+        : `Gli appunti non usano ${quotedList(names)}: non è ancora trascritto. Trascrivilo, poi scegli quale testo usare o uniscili. Se non serve, escludilo in «Audio della lezione», dal menu della lezione.`,
+    hearing: (names: readonly string[]) => `${quotedList(names)} ${names.length > 1 ? "sono tra le trascrizioni in Attività. Quando sono pronte" : "è tra le trascrizioni in Attività. Quando è pronta"}, scegli nella lezione quale testo usare per gli appunti, o uniscili.`,
+    failed: (names: readonly string[]) => `Gli appunti non usano ${quotedList(names)}: la trascrizione non è riuscita. In Attività trovi il motivo.`,
+    inCloud: (names: readonly string[]) => `Gli appunti non usano ${quotedList(names)}: l'audio è solo nel cloud. Apri la lezione e scaricalo per trascriverlo.`,
   },
   setAside: {
     cancelled: "Questa lezione è segnata come annullata",
@@ -305,6 +318,7 @@ export const lesson: Messages["lesson"] = {
     update: "Aggiorna gli appunti…",
     /** Italian has the engine's own words. */
     outdated: (files: string) => `Gli appunti nel Word sono di prima che cambiassero i file di questa lezione${files ? ` (${files})` : ""}.`,
+    textElsewhere: "Gli appunti nel Word sono scritti da un testo che ora è di un'altra lezione. Aggiungi la trascrizione giusta e chiedili di nuovo.",
     toCheck: "Un file di questa lezione è cambiato. Con «Genera da capo…» MyNotes lo confronta, senza costi, e dice se gli appunti vanno aggiornati.",
     declined: "Gli appunti sono pronti ma non li hai aggiunti al Word.",
     declinedInWord: "Nel Word ci sono gli appunti di prima. Quelli nuovi sono pronti ma non li hai aggiunti.",
@@ -429,6 +443,7 @@ export const lesson: Messages["lesson"] = {
     transcribing: "Trascrizione in corso. Quando è pronta potrai creare gli appunti.",
     transcriptReady: (lessons: string, count: number) => `${lessons}: ${count > 1 ? "le trascrizioni sono pronte" : "la trascrizione è pronta"}. Ora puoi creare gli appunti.`,
     transcriptFailed: (lessons: string) => `${lessons}: la trascrizione non è riuscita. In Attività trovi il motivo.`,
+    notReady: (lessons: string, count: number) => `${lessons} ${count > 1 ? "non sono state scritte: manca la loro" : "non è stata scritta: manca la sua"} trascrizione, oppure va scelta quella giusta.`,
     incomplete: (written: number, asked: number) => (written === 1 ? `Scritta 1 lezione su ${asked}.` : `Scritte ${written} lezioni su ${asked}.`),
     incompleteBody: (lessons: string, count: number) => `${count > 1 ? "Mancano" : "Manca"} ${lessons}: il modello si è fermato prima. Il resto è nel Word del corso.`,
     partWritten: (lessons: string) => `Gli appunti di ${lessons} sono incompleti: il modello si è fermato prima della fine.`,
@@ -443,7 +458,6 @@ export const lesson: Messages["lesson"] = {
       look_lost: "Dove il testo è cambiato, spazi, bordi o colonne che avevi modificato sono tornati quelli di MyNotes.",
       imported_text_replaced: "Il testo di prima veniva da un Word importato, ed è stato sostituito.",
       part_left_out: "Una registrazione o un testo di questa lezione resta fuori dagli appunti. Se è un'altra parte della lezione, unisci i testi; se non serve, escludila.",
-    notReady: (lessons: string, count: number) => `${lessons} ${count > 1 ? "non sono state scritte: manca la loro" : "non è stata scritta: manca la sua"} trascrizione, oppure va scelta quella giusta.`,
       part_corrected: "Hai corretto un testo dopo averlo unito agli altri: gli appunti usano ancora quello di prima. Uniscili di nuovo per usare la correzione.",
       not_ready: "Questa lezione non è stata scritta: le manca la trascrizione, oppure ne ha due e va scelta quella giusta.",
       notes_outdated: "Questi appunti erano già pagati e sono nel Word così, ma sono di prima che cambiassero i file della lezione.",
