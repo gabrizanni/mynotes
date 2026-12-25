@@ -6,7 +6,6 @@ status, an exception or a file. The codes are listed in docs/SERVE.md.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import errno
 from pathlib import Path
 
 from . import batch
@@ -16,7 +15,7 @@ from .providers import (ProviderAnswerError, ProviderAuthenticationError, Provid
 from .publication import PublicationError
 from .published_lessons import published_lessons
 from .quota_reset import in_words, quota_returns
-from .refusals import DENIED
+from .refusals import DENIED, disk_full
 from .utils import iso_utc
 from .workflow import NewGenerationNeeded, WorkflowError
 
@@ -65,7 +64,7 @@ def cause(error: BaseException) -> str:
     chain = [error]
     while (chain[-1].__cause__ or chain[-1].__context__) and len(chain) < 10:
         chain.append(chain[-1].__cause__ or chain[-1].__context__)
-    if any(isinstance(link, OSError) and link.errno in {errno.ENOSPC, errno.EDQUOT} for link in chain):
+    if any(map(disk_full, chain)):
         return 'disk_full'
     if any(isinstance(link, BlockingIOError) for link in chain):
         return 'already_running'

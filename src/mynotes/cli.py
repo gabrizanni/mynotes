@@ -1415,8 +1415,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         refusals.show(error)
         return 2
     except Exception as error:  # A defect: the student gets a sentence, the log gets everything.
-        traceback.print_exc()
+        full = refusals.disk_full(error)  # The database says it with an error of its own.
+        if not full:
+            traceback.print_exc()
         refusals.show(error)
-        return 1
+        return 2 if full else 1
     parser.error(f"unsupported command: {arguments.command}")
     return 2

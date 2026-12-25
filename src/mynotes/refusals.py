@@ -49,6 +49,12 @@ def for_students(text: str) -> bool:
     return bool(ITALIAN.search(text)) and not TECHNICAL.search(text)
 
 
+def disk_full(error: BaseException) -> bool:
+    """The database has an error of its own for it, that is no damaged file."""
+    return (isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}
+            or isinstance(error, sqlite3.Error) and getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL)
+
+
 def told(error: BaseException) -> tuple[str, str]:
     """The code for the apps and the sentence for the student. MyNotes' own errors in Italian speak for themselves, the others are for the log.
 
@@ -57,7 +63,7 @@ def told(error: BaseException) -> tuple[str, str]:
     chain = [error]
     while (chain[-1].__cause__ or chain[-1].__context__) and len(chain) < 10:
         chain.append(chain[-1].__cause__ or chain[-1].__context__)
-    if any(isinstance(link, OSError) and link.errno in {errno.ENOSPC, errno.EDQUOT} for link in chain):
+    if any(map(disk_full, chain)):
         return 'DISK_FULL', 'Lo spazio sul disco è finito: libera spazio. Quello che era già salvato è intatto: poi riprova.'
     if isinstance(error, OSError) and error.errno:
         path = Path(str(error.filename)) if error.filename else None

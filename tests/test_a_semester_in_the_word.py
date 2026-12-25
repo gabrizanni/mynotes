@@ -5,6 +5,7 @@ The notes come from a synthetic writer that changes one sentence each time; the 
 from collections import Counter
 from copy import deepcopy
 import errno
+import sqlite3
 import json
 import os
 import random
@@ -558,7 +559,7 @@ def hidden_word(item): cut(item, 'spiega').font.hidden = True
 
 def dressed(item):
     """{word: its look} of each word of a paragraph."""
-    return [(word, run.style.name, run.bold, run.font.highlight_color, run.font.hidden) for run in item.runs for word in run.text.split()]
+    return [(word, run.style and run.style.name, run.bold, run.font.highlight_color, run.font.hidden) for run in item.runs for word in run.text.split()]
 
 
 @pytest.mark.parametrize('change', [moved_term, no_term, bold_word, yellow_word, hidden_word])
@@ -629,6 +630,15 @@ def test_a_highlight_never_goes_on_words_about_something_else(semester):
     before = Path(semester.word).read_bytes()
     done = semester.again(3)
     assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points and Path(semester.word).read_bytes() == before
+
+
+def test_two_paragraphs_with_the_same_words_keep_their_order(semester):
+    several(semester, [FIRST[0], FIRST[0]], ['La scorta di sicurezza protegge sempre dalla domanda incerta.', FIRST[0]])
+    semester.edit(lambda document: yellow_all(the_one(document, 3, 'La scorta')))
+    semester.again(3)
+    rows = [item for item in own(Document(semester.word), 3)[0] if item.text.startswith('La scorta')]
+    assert ['sempre' in item.text for item in rows] == [True, False]
+    assert [bool(item.runs[0].font.highlight_color) for item in rows].count(True) == 1
 
 
 def test_a_highlight_is_not_cut_when_its_paragraph_becomes_two(semester):
@@ -769,6 +779,75 @@ def test_the_size_and_the_place_that_a_program_rounds_are_not_edits():
     formula = parse_xml(f'<w:p {nsdecls("w")} xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMathPara><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></m:oMathPara></w:p>')
     centred = deepcopy(formula); centred.insert(0, parse_xml(f'<w:pPr {nsdecls("w")}><w:jc w:val="center"/></w:pPr>'))
     assert course_update._signature(formula, document, set()) == course_update._signature(centred, document, set())
+
+
+def test_a_full_disk_that_only_the_database_notices_is_no_damaged_file(semester, monkeypatch):
+    from mynotes import notes_outcome, refusals
+    from mynotes.workflow import WorkflowState
+    def small(state, *_):
+        state.connection.execute(f'PRAGMA max_page_count={state.connection.execute("PRAGMA page_count").fetchone()[0]}')
+        state.connection.execute('CREATE TABLE more AS SELECT randomblob(99999)')
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkflowState, 'record_source_pack', small)
+        done = semester.again(1)
+    assert done.code == 2 and 'Lo spazio sul disco è finito' in done.message
+    error = sqlite3.OperationalError('database or disk is full'); error.sqlite_errorcode = sqlite3.SQLITE_FULL
+    assert refusals.told(error)[0] == 'DISK_FULL' and notes_outcome.cause(error) == 'disk_full'
+    assert semester.again(1).code == 0
+
+
+def without_a_default(document):
+    """LibreOffice does not say which style is the usual one, in a Word made from an ODT."""
+    for style in document.styles.element.iterchildren(qn('w:style')):
+        if style.get(qn('w:type')) in {'paragraph', 'character'}: style.attrib.pop(qn('w:default'), None)
+
+
+def test_a_word_without_a_default_style_still_comes_out(semester):
+    with_a_table(semester)
+    semester.edit(without_a_default)
+    done = semester.again(3)
+    assert done.code == 0, done.message
+    assert own(Document(semester.word), 3)[1][0].cell(2, 1).text == '264'
+
+
+def test_a_document_without_a_default_style_is_read(tmp_path):
+    from mynotes.extraction import extract_docx
+    document = Document(); document.add_paragraph('Il punto di riordino.'); without_a_default(document); document.save(tmp_path / 'ordini.docx')
+    assert 'Il punto di riordino.' in str(extract_docx(tmp_path / 'ordini.docx'))
+
+
+def test_eight_points_of_the_student_are_kept(semester):
+    several(semester, ['La scorta protegge dalla domanda 1.'], ['La scorta protegge dalla domanda 2.'])
+    semester.edit(lambda document: setattr(the_one(document, 3, 'La scorta').paragraph_format, 'space_before', Pt(8)))
+    semester.again(3)
+    item = the_one(Document(semester.word), 3, 'La scorta')
+    assert item.text.endswith('2.') and item.paragraph_format.space_before == Pt(8)
+
+
+def test_the_space_under_a_table_that_the_student_takes_away_stays_away(semester):
+    table = {'kind': 'table', 'headers': ['Livello', 'Scorta'], 'rows': [['90%', '128']], 'evidence_ids': []}
+    semester.writer.blocks = lambda lecture, version: [table, {'kind': 'paragraph', 'text': f'La scorta protegge dalla domanda {version}.', 'evidence_ids': []}, {'kind': 'recap', 'text': 'Fine.'}]
+    semester.add(3)
+    semester.edit(lambda document: setattr(the_one(document, 3, 'La scorta').paragraph_format, 'space_before', Pt(0)))
+    semester.again(3)
+    item = the_one(Document(semester.word), 3, 'La scorta')
+    assert item.text.endswith('2.') and item.paragraph_format.space_before == Pt(0)
+
+
+@pytest.mark.parametrize('tables', [(1, 0, 0), (0, 1, 1), (1, 0, 1)])
+def test_the_space_under_a_table_comes_and_goes_with_it(semester, tables):
+    table = {'kind': 'table', 'headers': ['Livello', 'Scorta'], 'rows': [['90%', '128']], 'evidence_ids': []}
+    paragraph = lambda text: {'kind': 'paragraph', 'text': text, 'evidence_ids': []}
+    semester.writer.blocks = lambda lecture, version: [paragraph(f'La versione {version}.'), *([table] if tables[min(version, 3) - 1] else []),
+        paragraph('Questa frase resta uguale.'), {'kind': 'recap', 'text': 'Fine.'}]
+    semester.add(3)
+    semester.edit(lambda document: the_one(document, 3, 'La versione').insert_paragraph_before('MIA NOTA'))  # The lesson is merged from here on.
+    for there in tables[1:]:
+        done = semester.again(3)
+        assert done.code == 0 and not {'look_lost', 'personal_edits_kept'} & done.points
+        document = Document(semester.word)
+        assert len(own(document, 3)[1]) == there and the_one(document, 3, 'MIA NOTA')
+        assert the_one(document, 3, 'Questa frase').paragraph_format.space_before == (Pt(8) if there else None)
 
 
 def test_a_word_from_google_docs_still_gets_tables(semester):

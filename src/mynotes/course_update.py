@@ -314,6 +314,13 @@ def _same_words(before, after):
     return paragraphs and rest(before) == rest(after) and text(before) == text(after)
 
 
+def _by_student(before, after):
+    """What the student changed, as opcodes. If it is only the look, every paragraph is still in its place: of two with the same words none is taken for the other."""
+    if len(before) == len(after) and all(one == two or _same_words(one, two) for one, two in zip(before, after)):
+        return [('equal' if one == two else 'replace', i, i + 1, i, i + 1) for i, (one, two) in enumerate(zip(before, after))]
+    return SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
+
+
 def _pairs(before, after):
     """[(i, k)] of the paragraphs that read the same in two versions with the same text."""
     return list(zip(*([index for index, row in enumerate(rows) if row] for rows in (before, after))))
@@ -410,10 +417,11 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
     ours = _own_comments(base_doc, base)
     kept = {key for key, text in _own_comments(current_doc, current).items() if text in {*ours.values(), *said}}
     a, b, c = _signatures(base, base_doc, ours), _signatures(current, current_doc, kept), _signatures(generated, generated_doc, _own_comments(generated_doc))
+    student = _by_student(a, b)
     if untouched := _seen(a) == _seen(b):
         pairs = _pairs(a, b)
     else:
-        pairs = [(i + step, k + step) for i, k, size in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks() for step in range(size) if a[i + step]]
+        pairs = [(i + step, k + step) for tag, i, j, k, _ in student if tag == 'equal' for step in range(j - i) if a[i + step]]
     frames = word_look.Frames(base_doc), word_look.Frames(current_doc)
     framed = _reframed(base, current, frames, pairs)
     if untouched and not framed:
@@ -421,7 +429,7 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
     if b == c:
         return current, []
     writer = _edits(a, c)
-    user = [part for i, j, k, l in _edits(a, b) for part in (
+    user = [part for tag, i, j, k, l in student if tag != 'equal' for part in (
         [(i + step, i + step + 1, k + step, k + step + 1) for step in range(j - i)]
         if j - i == l - k and all(map(_same_words, a[i:j], b[k:l])) else [(i, j, k, l)])]
     operations = [(i, j, list(generated[k:l])) for i, j, k, l in writer]
@@ -507,9 +515,10 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
     result = list(base)
     # Unchanged base elements are taken from current, whose relationships exist
     # in generated_doc (it was opened from the current Word).
-    matcher = SequenceMatcher(None, a, b, autojunk=False)
-    for tag, i, j, k, l in matcher.get_opcodes():
+    for tag, i, j, k, l in student:
         if tag == 'equal': result[i:j] = current[k:l]
+    for i, n, size in SequenceMatcher(None, a, c, autojunk=False).get_matching_blocks():
+        result[i:i+size] = map(word_look.under_table, result[i:i+size], base[i:i+size], generated[n:n+size])
     for i, j, replacement in sorted(operations, key=lambda op: (op[0], op[1]), reverse=True):
         result[i:j] = replacement
     return _one_list(result, current, generated), preserved

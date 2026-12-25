@@ -246,7 +246,7 @@ def _docx_items(path: Path) -> list[dict[str, Any]]:
             paragraph = Paragraph(child, document)
             text = paragraph_text(paragraph).strip()
             if text:
-                result.append({"content": text, "paragraph": paragraph_number, "style": paragraph.style.name})
+                result.append({"content": text, "paragraph": paragraph_number, "style": paragraph.style.name if paragraph.style else ""})
         elif child.tag.endswith("}tbl"):
             table = Table(child, document)
             text = "\n".join(" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows).strip()

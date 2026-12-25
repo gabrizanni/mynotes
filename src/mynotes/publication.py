@@ -1221,6 +1221,10 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
         for key, value in page.attrib.items():
             if re.fullmatch(r"-?\d+\.\d+", value):
                 page.set(key, str(round(float(value))))
+    for kind, name in ((WD_STYLE_TYPE.PARAGRAPH, "Normal"), (WD_STYLE_TYPE.CHARACTER, "Default Paragraph Font")):
+        if document.styles.default(kind) is None:  # LibreOffice does not say which it is, in a Word made from an ODT.
+            style = document.styles[name] if name in document.styles else document.styles.add_style(name, kind)
+            style._element.set(qn("w:default"), "1")
     guest = not set_page_layout and is_students(document)
     names = {style.name for style in document.styles}
     new = set_page_layout or "MyNotes Body" not in names and not _written(document)

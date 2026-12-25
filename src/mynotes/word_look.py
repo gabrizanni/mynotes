@@ -116,13 +116,33 @@ def _after_table(node):
     return found is not None and abs(_number(found.get(qn('w:before')), -1) - AFTER_TABLE * 20) <= HAIR
 
 
-def _paragraph(node, name, frames):
-    """How a paragraph stands on the page, as it is seen. `frames`: of the student's Word, also for a paragraph of MyNotes."""
+def _below_table(node):
+    above = next((other for other in node.itersiblings(preceding=True) if other.tag in {qn('w:p'), qn('w:tbl')}), None)
+    return above is not None and above.tag == qn('w:tbl')
+
+
+def under_table(node, old, new):
+    """The same paragraph in the next version: the space under a table comes and goes with the table above it."""
+    if node.tag != qn('w:p') or _after_table(old) == _after_table(new) or _after_table(node) != _after_table(old):
+        return node
+    node, space = deepcopy(node), deepcopy(_child(node, 'spacing'))
+    if space is None:
+        space = OxmlElement('w:spacing')
+    if _after_table(new):
+        space.set(qn('w:before'), _child(new, 'spacing').get(qn('w:before')))
+    else:
+        space.attrib.pop(qn('w:before'))
+    _put(node, 'spacing', space if len(space.attrib) else None)
+    return node
+
+
+def _paragraph(node, name, frames, ours):
+    """How a paragraph stands on the page, as it is seen. `frames`: of the student's Word, also for a paragraph of MyNotes. `ours`: it has the space under a table."""
     own = node.find(qn('w:pPr'))
     rows = ([] if own is None else [own]) + frames.said(name, 'pPr')
     def spacing(key):
         return next((value for row in rows for found in row.findall(qn('w:spacing')) if (value := found.get(qn('w:' + key))) is not None
-                     and not (key == 'before' and row is own and _after_table(node))), None)
+                     and not (key == 'before' and row is own and ours)), None)
     def room(side):
         return 'auto' if spacing(side + 'Autospacing') not in {None, *OFF} else round(_number(spacing(side)))
     def switch(key):
@@ -186,9 +206,10 @@ def changed(before, after, old, new):
     if before.tag == qn('w:p'):
         # The style of `before` as the student's Word has it: they may have changed the style itself, and that is already everywhere.
         name = new.name(after)
-        was, now = _paragraph(before, name, new), _paragraph(after, name, new)
+        ours = _after_table(after) and (_after_table(before) or _below_table(after))
+        was, now = _paragraph(before, name, new, ours), _paragraph(after, name, new, ours)
         return [(name, what, now[what], _giver(what, now[what], after)) for what in was
-                if not _same(what, was[what], now[what]) and not (what == 'before' and _after_table(after))]  # It was after a table when it was written: that space is ours.
+                if not _same(what, was[what], now[what]) and not (what == 'before' and ours)]
     if before.tag != qn('w:tbl'):
         return []
     found = []
