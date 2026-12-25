@@ -226,6 +226,64 @@ foreach (var (moved, minutes) in new[] { (10, 60), (-10, 80), (0, 120), (30, 60)
         Check(MicrophoneRecording.Attempts == 1 && lab.Audio == "once|", $"The same lesson is not recorded twice: {moved} {minutes} {first}");
     }
 
+// The timetable changes during a lesson: the attempt after an interruption joins the one before, which would never become a file.
+foreach (var change in new[] { "ends before", "ends later", "a lesson right after", "starts later", "another title" })
+    foreach (var lost in new[] { "microphone", "sleep", "restart" })
+    {
+        using var lab = new Lab();
+        await lab.Tick();
+        var next = change switch
+        {
+            "ends before" => lab.Moved(0, 50),
+            "ends later" => lab.Moved(0, 70),
+            "starts later" => lab.Moved(5),
+            "another title" => lab.Moved(0) with { Title = "FISICA (Aula 3)" },
+            _ => lab.Moved(0) with { StopAt = lab.Moved(0).EndsAt }
+        };
+        if (change == "a lesson right after")
+            lab.Timetable(next, lab.Moved(60) with { Id = "after", Title = "CHIMICA 1", RecordingID = "fedcba9876543210fedcba9876543210" });
+        else
+            lab.Timetable(next);
+        await lab.Tick(60);
+        if (lost == "microphone")
+        {
+            MicrophoneRecording.Live!.Lose("first half");
+            await lab.Tick(1);
+        }
+        else
+        {
+            MicrophoneRecording.Live!.Write("first half");
+            if (lost == "sleep")
+            {
+                lab.Worker.PowerChanged(PowerModes.Suspend);
+                lab.Worker.PowerChanged(PowerModes.Resume);
+            }
+            else
+                lab.Restart();
+        }
+        await lab.Tick(600);
+        await lab.Until(next.StopAt.AddSeconds(-1));
+        Check(MicrophoneRecording.Live is not null, $"The lesson goes on to the end it has now: {change} {lost}");
+        MicrophoneRecording.Live!.Write("second half");
+        await lab.Until(next.StopAt);
+        Check(lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file for the lesson: {change} {lost}");
+    }
+
+// What 0.5.0 left in staging: two attempts of a lesson are two files, also when the second already has the name.
+foreach (var second in new[] { "saved", "staged" })
+{
+    using var lab = new Lab();
+    var over = lab.Moved(-180);
+    lab.Timetable(over);
+    lab.Staged(over with { EndsAt = over.EndsAt.AddMinutes(10) }, over.StartsAt, "first");
+    lab.Staged(over, over.StartsAt.AddMinutes(30), "second", saved: second == "saved");
+    lab.Restart();
+    for (var turn = 0; turn < 3; turn++)
+        await lab.Until(over.EndsAt.AddMinutes(60 + turn));
+    Check(lab.Recorded is [{ Audio: "first|", Session.Status: "PARTIAL" }, { Audio: "second|", Session.Status: "PARTIAL" }], "Each part reaches the student: " + second);
+    Check(lab.Recorded.Select(item => item.Session.Event.RecordingID).Distinct().Count() == 2, "Each part has its identity: " + second);
+}
+
 // A repeated weekly title takes the unique file name chosen by the engine.
 using (var lab = new Lab(uniqueName: true))
 {
@@ -392,9 +450,10 @@ internal sealed class Lab : IDisposable
     internal Runtime Status => CaptureJson.Read<Runtime>(StatusFile);
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
         Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
+    private CaptureSession[] Sessions => Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json")
+        .Select(path => CaptureJson.Read<CaptureSession>(path)).OrderBy(session => session.ActualStart).ToArray();
     /// <summary>What was saved, in the order it was recorded.</summary>
-    internal Saved[] Recorded => Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json")
-        .Select(path => CaptureJson.Read<CaptureSession>(path)).Where(session => session.IsSaved).OrderBy(session => session.ActualStart)
+    internal Saved[] Recorded => Sessions.Where(session => session.IsSaved)
         .Select(session => new Saved(session, File.ReadAllText(session.OutputPath!))).ToArray();
     internal string Log => File.ReadAllText(Path.Combine(folder, "home", "logs", "capture.err.log"));
     internal string Audio => File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "output")).Single());
@@ -437,7 +496,7 @@ internal sealed class Lab : IDisposable
     {
         now = instant;
         await Tick();
-        for (var wait = 0; Status.Exporting && wait < 300; wait++)
+        for (var wait = 0; Sessions.Any(session => session.Status == "EXPORTING") && wait < 300; wait++)
         {
             await Task.Delay(50);
             await Tick();
@@ -449,6 +508,21 @@ internal sealed class Lab : IDisposable
         StartsAt = lesson.StartsAt.AddMinutes(byMinutes), RecordAt = lesson.RecordAt.AddMinutes(byMinutes),
         EndsAt = lesson.StartsAt.AddMinutes(byMinutes + minutes), StopAt = lesson.StartsAt.AddMinutes(byMinutes + minutes + 2)
     };
+
+    /// <summary>An attempt of twenty minutes that an earlier recorder left without its file, or already saved.</summary>
+    internal void Staged(Lesson item, DateTimeOffset start, string audio, bool saved = false)
+    {
+        var id = Guid.NewGuid().ToString();
+        var stage = Directory.CreateDirectory(Path.Combine(folder, "stage", id)).FullName;
+        var segment = Path.Combine(stage, "0000000000000000001.wav");
+        File.WriteAllText(segment, (audio + "|").PadRight(45));
+        var output = Path.Combine(folder, "output");
+        var path = saved ? Path.Combine(output, item.OutputStem + ".m4a") : null;
+        if (path is not null)
+            File.WriteAllText(path, audio + "|");
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "sessions", id + ".json"), new CaptureSession(1, id, item, stage, start,
+            start.AddMinutes(20), saved ? "PARTIAL" : "INTERRUPTED", true, "Windows sleep interrupted recording", [segment], path, output, null, null, false));
+    }
 
     internal void Timetable(params Lesson[] lessons) => CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"),
         new Schedule(1, ++revision, lessons));
@@ -493,7 +567,7 @@ internal sealed class Lab : IDisposable
     }
 
     internal sealed record Saved(CaptureSession Session, string Audio);
-    internal sealed record Runtime(string Title, bool Exporting, CaptureSession? WaitingSession);
+    internal sealed record Runtime(string Title, CaptureSession? WaitingSession);
 }
 
 namespace MyNotes.Capture

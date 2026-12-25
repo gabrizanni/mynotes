@@ -74,11 +74,6 @@ internal sealed record Lesson(
     }
 
     internal bool IsCurrent(DateTimeOffset now) => Eligibility == "SCHEDULED" && RecordAt <= now && now < EndsAt;
-
-    internal bool CanResume(Lesson lesson) => Id == lesson.Id && RecordingID == lesson.RecordingID
-        && CourseCode == lesson.CourseCode && LessonNumber == lesson.LessonNumber
-        && RecordAt == lesson.RecordAt && StartsAt == lesson.StartsAt && EndsAt == lesson.EndsAt
-        && StopAt == lesson.StopAt && OutputStem.Equals(lesson.OutputStem, StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record CaptureSession(

@@ -154,9 +154,11 @@ struct Regression {
         precondition(event.isCurrent(event.recordAt) && !event.isCurrent(event.endsAt), "Fresh starts must end at lesson end, not post-roll")
         precondition(!event.isCurrent(event.recordAt.addingTimeInterval(-1)), "Recording must not start before its window")
         var updated = event; updated.title = "A descriptive title change"; updated.timezone = "Asia/Kolkata"
-        precondition(event.canResume(with: updated), "Cosmetic calendar changes must not strand an interrupted recording")
         updated.endsAt = event.endsAt.addingTimeInterval(60)
-        precondition(!event.canResume(with: updated), "Changed deadlines must not reuse an obsolete session snapshot")
+        let interrupted = Session(id: "x", event: event, directory: "x", actualStart: now, actualStop: now.addingTimeInterval(10), status: "INTERRUPTED", partial: true, reason: "", segments: ["x"], isTest: false)
+        precondition(interrupted.isAttempt(of: updated), "Calendar changes must not strand an interrupted recording")
+        updated.startsAt = event.endsAt.addingTimeInterval(3600); updated.endsAt = updated.startsAt.addingTimeInterval(3600)
+        precondition(!interrupted.isAttempt(of: updated), "A lesson moved to another time is still to be recorded")
         var obsolete = event
         obsolete.id = "old-review"; obsolete.courseCode = "OLDCOURSE"; obsolete.eligibility = "NEEDS_REVIEW"
         var invalid = event
@@ -467,6 +469,66 @@ struct Regression {
                 try lab.publish([numbered.at(today.addingTimeInterval(-3000 + moved), minutes: minutes)])
                 for wait in [0.0, 60, 725] { lab.engine.evaluate(now: today.addingTimeInterval(wait)) }
                 precondition(!lab.engine.isRecording && ToneRecorder.made.count == 1, "The same lesson must not be recorded twice: \(moved) \(minutes) \(first)")
+                lab.close()
+            }
+        }
+
+        // The timetable changes during a lesson: the attempt after an interruption joins the one before, which would never become a file.
+        for change in ["ends before", "ends later", "a lesson right after", "starts later", "another title"] {
+            for lost in ["microphone", "restart"] {
+                let lesson = unnumbered.at(today)
+                let lab = try Lab("split \(change) \(lost)", in: root, tone: tone, lesson)
+                lab.engine.evaluate(now: Date())
+                var next = lesson, following: [Lecture] = []
+                switch change {
+                case "ends before": next = lesson.at(today, minutes: 50)
+                case "ends later": next = lesson.at(today, minutes: 70)
+                case "starts later": next = lesson.at(today.addingTimeInterval(300))
+                case "another title": next.title = "Matematica (Aula 3)"
+                default:
+                    next = lesson.at(today, after: 0)
+                    var after = numbered.at(lesson.endsAt); after.id = "calendar:b"; after.recordingID = String(repeating: "b", count: 32); after.lessonNumber = 6
+                    following = [after]
+                }
+                try lab.publish([next] + following)
+                lab.engine.evaluate(now: Date())
+                if lost == "microphone" { ToneRecorder.made[0].loseDevice(); await Task.yield() } else { lab.close(); try lab.open() }
+                precondition(!lab.engine.isRecording)
+                lab.engine.evaluate(now: today.addingTimeInterval(600))
+                precondition(lab.engine.isRecording, "The lesson goes on: \(change) \(lost)")
+                lab.engine.evaluate(now: next.stopAt.addingTimeInterval(-1))
+                precondition(lab.engine.isRecording, "To the end it has now: \(change) \(lost)")
+                lab.engine.evaluate(now: next.stopAt)
+                try await lab.settle()
+                let parts = lab.attempts.filter { $0.event.id == lesson.id }
+                precondition(parts.count == 1 && parts[0].segments.count == 2 && lab.exists(parts[0]) && abs((parts[0].durationSeconds ?? 0) - 2) < 0.2, "One file for the lesson: \(change) \(lost)")
+                lab.close()
+            }
+        }
+        // What 0.5.0 left in staging: two attempts of a lesson are two files, also when the second already has the name.
+        let otherAudio = Data("the second part".utf8)
+        for lesson in [numbered, unnumbered] {
+            for second in ["saved", "staged"] {
+                let over = lesson.at(today.addingTimeInterval(-3 * 3600))
+                let lab = try Lab("two files \(lesson.title) \(second)", in: root, tone: tone, over)
+                lab.close()
+                var first = Session(id: UUID().uuidString, event: over.at(over.startsAt, minutes: 70), directory: root.path, actualStart: over.startsAt, actualStop: over.startsAt.addingTimeInterval(1200),
+                                    status: "FAILED", partial: true, reason: "The recorder stopped unexpectedly", segments: [segments[0].path], isTest: false)
+                var other = first
+                other.id = UUID().uuidString; other.event = over; other.actualStart = over.startsAt.addingTimeInterval(1800); other.actualStop = over.stopAt
+                if second == "saved" {
+                    try FileManager.default.createDirectory(at: lab.recordings, withIntermediateDirectories: true)
+                    other.status = "PARTIAL"; other.outputPath = lab.recordings.appendingPathComponent(over.filename).path
+                    try otherAudio.write(to: URL(fileURLWithPath: other.outputPath!))
+                }
+                for session in [first, other] { try CaptureJSON.save(session, to: lab.root.appendingPathComponent("state/capture/sessions/\(session.id).json")) }
+                try lab.open()
+                lab.engine.evaluate(now: Date())
+                for _ in 0..<200 where lab.engine.sessions.contains(where: { $0.status != "PARTIAL" }) { try await Task.sleep(nanoseconds: 50_000_000) }
+                precondition(lab.attempts.count == 2 && lab.attempts.allSatisfy { $0.status == "PARTIAL" && lab.exists($0) }, "Each part must reach the student: \(second)")
+                precondition(Set(lab.attempts.map(\.outputPath)).count == 2 && Set(lab.attempts.map(\.event.recordingID)).count == 2)
+                first = lab.attempts[1]
+                if second == "saved" { let kept = try Data(contentsOf: URL(fileURLWithPath: first.outputPath!)); precondition(kept == otherAudio, "The file that was there is not touched") }
                 lab.close()
             }
         }

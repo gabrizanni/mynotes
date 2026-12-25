@@ -199,13 +199,6 @@ def is_current(item: Lesson, now: datetime) -> bool:
     return item["eligibility"] == "SCHEDULED" and timestamp(item["recordAt"]) <= now < timestamp(item["endsAt"])
 
 
-def can_resume(previous: Lesson, item: Lesson) -> bool:
-    same_times = all(timestamp(previous[key]) == timestamp(item[key]) for key in ("recordAt", "startsAt", "endsAt", "stopAt"))
-    return (previous["id"] == item["id"] and previous["recordingID"] == item["recordingID"]
-            and previous["courseCode"] == item["courseCode"] and previous["lessonNumber"] == item["lessonNumber"]
-            and same_times and output_stem(previous).casefold() == output_stem(item).casefold())
-
-
 # ------------------------------------------------------------- privacy
 
 def private_directory(path: Path) -> Path:
@@ -707,10 +700,8 @@ class Worker:
         if self.current is None or self.current["isTest"]:
             return
         event = self.current["event"]
-        item = next((item for item in self._events() if item["id"] == event["id"] and item["id"] not in self.blocked), None)
-        if (item is None or item["eligibility"] != "SCHEDULED" or timestamp(item["startsAt"]) != timestamp(event["startsAt"])
-                or output_stem(item).casefold() != output_stem(event).casefold()
-                or timestamp(item["stopAt"]) <= timestamp(event["stopAt"])):
+        item = next((item for item in self._events() if is_attempt_of(self.current, item) and item["id"] not in self.blocked), None)
+        if item is None or item["eligibility"] != "SCHEDULED" or timestamp(item["stopAt"]) <= timestamp(event["stopAt"]):
             return
         ends = max(item["endsAt"], event["endsAt"], key=timestamp)
         self.current = {**self.current, "event": {**event, "endsAt": ends, "stopAt": item["stopAt"]}}
@@ -829,20 +820,25 @@ class Worker:
 
     # -- outputs
 
-    def has_output(self, item: Lesson, folder: str | None = None) -> bool:
+    def has_output(self, item: Lesson, folder: str | None = None, attempt: CaptureSession | None = None) -> bool:
+        """Whether the lesson is saved. With an attempt, whether that attempt is: another one of the same lesson does not hold its audio."""
+        def own(session: CaptureSession) -> bool:
+            return is_attempt_of(session, item) if attempt is None else session["id"] == attempt["id"]
+
         folder = folder or self.config["outputDirectory"]
         paths = [str(Path(folder) / f"{name}{suffix}") for name in (output_stem(item), legacy_stem(item)) for suffix in (".m4a", ".wav")]
-        paths += [s["outputPath"] for s in self.sessions.values() if is_attempt_of(s, item) and s.get("outputPath")]
-        others = {s.get("outputPath") for s in self.sessions.values() if s["status"] in SAVED and not is_attempt_of(s, item)}
+        paths += [s["outputPath"] for s in self.sessions.values() if own(s) and s.get("outputPath")]
+        others = {s.get("outputPath") for s in self.sessions.values() if s["status"] in SAVED and not own(s)}
         return any(path not in others and Path(path).exists() for path in paths)
 
     def _with_free_name(self, session: CaptureSession) -> CaptureSession:
         """Audio never waits because its name is taken: it gets the one of repeated titles, with date and identity.
         The identity is new if another recording has it, or the library would show only one of the two."""
         event = session["event"]
-        taken = (Path(session["destinationDirectory"]) / f"{output_stem(event)}.m4a").exists()
-        known = event["recordingID"] is not None and any(
-            s["event"]["recordingID"] == event["recordingID"] and s["status"] in SAVED for s in self.sessions.values() if s["id"] != session["id"])
+        path = Path(session["destinationDirectory"]) / f"{output_stem(event)}.m4a"
+        saved = [s for s in self.sessions.values() if s["id"] != session["id"] and s["status"] in {*SAVED, "EXPORTING"}]
+        taken = path.exists() or any(s["status"] == "EXPORTING" and s["outputPath"] == str(path) for s in saved)
+        known = event["recordingID"] is not None and any(s["event"]["recordingID"] == event["recordingID"] for s in saved)
         if not taken and not known:
             return session
         return {**session, "event": {**event, "recordingID": uuid.uuid4().hex, "uniqueName": taken or event.get("uniqueName")}}
@@ -894,26 +890,25 @@ class Worker:
             raise RuntimeError("Recording is unavailable or existing audio was retained")
         self._ensure_update_lease()
         try:
-            earlier = [] if is_test else [s for s in self.sessions.values() if is_attempt_of(s, item)
-                                          and s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"]]
-            resumable = sorted((s for s in earlier if can_resume(s["event"], item)), key=_started)
-            with_audio = [s for s in resumable if stage_segments(s)]
+            earlier = [] if is_test else sorted((s for s in self.sessions.values() if is_attempt_of(s, item)
+                                                 and s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"]), key=_started)
+            with_audio = [s for s in earlier if stage_segments(s)]
             if with_audio:
-                self.current = {**with_audio[-1], "actualStop": None, "status": "RECORDING", "partial": True,
+                # Also when the timetable has changed since: one file for the lesson, to the end it has now.
+                event = {**with_audio[-1]["event"], "endsAt": item["endsAt"], "stopAt": item["stopAt"]}
+                self.current = {**with_audio[-1], "event": event, "actualStop": None, "status": "RECORDING", "partial": True,
                                 "reason": "Resumed after interruption; audio contains a gap", "requestID": request_id,
                                 "outputPath": None, "exportSHA256": None, "exportTemporaryPath": None, "stopped": False}
             else:
                 # A failed attempt without audio keeps its identity: retries must not pile up.
-                identity = resumable[-1]["id"] if resumable else str(uuid.uuid4())
-                kept = any(stage_segments(s) for s in earlier)
+                identity = earlier[-1]["id"] if earlier else str(uuid.uuid4())
                 late = not is_test and now > timestamp(item["startsAt"]) + LATE_START
-                reason = ("New attempt after a calendar change; earlier audio retained" if kept
-                          else "Started late; beginning of the lesson was not recorded" if late else "")
+                reason = "Started late; beginning of the lesson was not recorded" if late else ""
                 stage_root = private_directory(Path(self.config["stageDirectory"]))
                 stage = (private_directory(stage_root / "tests") if is_test else stage_root) / identity
                 self.current = {
                     "schemaVersion": 1, "id": identity, "event": item, "directory": str(stage), "actualStart": iso(now),
-                    "actualStop": None, "status": "RECORDING", "partial": late or kept, "reason": reason,
+                    "actualStop": None, "status": "RECORDING", "partial": late, "reason": reason,
                     "segments": [], "outputPath": None, "destinationDirectory": self.config["outputDirectory"],
                     "durationSeconds": None, "requestID": request_id, "isTest": is_test,
                     "exportSHA256": None, "exportTemporaryPath": None,
@@ -994,7 +989,7 @@ class Worker:
         self._ensure_update_lease()
         try:
             if not value["isTest"]:
-                if self.has_output(value["event"], value["destinationDirectory"]):
+                if self.has_output(value["event"], value["destinationDirectory"], value):
                     raise FileExistsError("Existing output retained")
                 value = self._with_free_name(value)
             destination = (Path(value["directory"]) / "microphone-test.m4a" if value["isTest"]
@@ -1118,7 +1113,7 @@ class Worker:
     def recovery_candidates(self) -> list[CaptureSession]:
         return [s for s in self.sessions.values()
                 if s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"] and not self.exporting(s["event"]["id"])
-                and not self.has_output(s["event"], s["destinationDirectory"]) and stage_segments(s)]
+                and not self.has_output(s["event"], s["destinationDirectory"], s) and stage_segments(s)]
 
     @staticmethod
     def _by_stem(sessions: list[CaptureSession]) -> dict[str, list[CaptureSession]]:
@@ -1169,10 +1164,9 @@ class Worker:
         candidates = [s for s in self.recovery_candidates()
                       if (timestamp(s["event"]["stopAt"]) <= now or s.get("stopped") and s["status"] == "INTERRUPTED")
                       and s["event"]["id"] != current_event]
-        for group in self._by_stem(candidates).values():
-            if len(group) != 1 or group[0]["id"] in self.automatic_recovery_attempted:
+        for session in sorted(candidates, key=_started):  # Two attempts of a lesson are two files: each has its own name.
+            if session["id"] in self.automatic_recovery_attempted:
                 continue
-            session = group[0]
             try:
                 self.queue_export({**session, "partial": True, "reason": "Recovered after interruption; verify coverage", "requestID": None})
                 self.automatic_recovery_attempted.add(session["id"])

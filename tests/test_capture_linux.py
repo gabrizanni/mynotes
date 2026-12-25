@@ -469,6 +469,94 @@ def test_a_recorded_lesson_that_moves_by_minutes_is_not_recorded_twice(store, fi
     worker.shutdown()
 
 
+@pytest.mark.parametrize("lost", ["microphone", "sleep", "restart"])
+@pytest.mark.parametrize("change", ["ends before", "ends later", "a lesson right after", "starts later", "another title"])
+def test_a_timetable_that_changes_during_a_lesson_does_not_split_it(store, change, lost):
+    """The attempt after the interruption joins the one before, which would otherwise never become a file."""
+    clock = Clock()
+    begun, offsets = clock.now, [0.0]
+    launches = []
+
+    def recorder(folder):
+        launches.append(folder)
+        return fake_recorder(*(["200"] if lost == "microphone" and len(launches) == 1 else []))(folder)
+
+    timetable(store, ("a", "Matematica", begun, 60))
+    worker = make_worker(store, clock, recorder=recorder, suspend=lambda: offsets[0])
+    worker.tick()
+    start, minutes, title = begun, {"ends before": 50, "ends later": 70}.get(change, 60), "Matematica (Aula 3)" if change == "another title" else "Matematica"
+    if change == "starts later":
+        start += timedelta(minutes=5)
+    lessons = [("a", title, start, minutes)] + ([("b", "Fisica", begun + timedelta(minutes=60), 60)] if change == "a lesson right after" else [])
+    timetable(store, *lessons)
+    worker.tick()
+    if lost == "microphone":
+        lose_the_microphone(worker)
+    else:
+        time.sleep(0.3)
+        if lost == "sleep":
+            offsets[0] = 600.0
+        else:
+            worker.shutdown()
+            worker = make_worker(store, clock, recorder=recorder, suspend=lambda: offsets[0])
+    clock.advance(minutes=10)
+    worker.tick()
+    assert worker.current is not None, "the lesson goes on"
+    ends = start + timedelta(minutes=minutes + (0 if change == "a lesson right after" else 2))
+    clock.now = ends - timedelta(seconds=1)
+    worker.tick()
+    assert worker.current["event"]["title"] == "Matematica" and len(worker.current["segments"]) >= 1
+    time.sleep(0.3)
+    clock.now = ends
+    settle(worker)
+    [first] = [item for item in worker.sessions.values() if item["event"]["id"] == "calendar:a"]
+    assert first["status"] == "PARTIAL" and Path(first["outputPath"]).is_file() and len(first["segments"]) >= 2
+    worker.shutdown()
+
+
+def staged_attempt(store, event, started, stopped, status="INTERRUPTED"):
+    """An attempt whose audio was never saved, as the recorder of 0.5.0 left it."""
+    identity = str(uuid.uuid4())
+    stage = Path(store.config()["stageDirectory"]) / identity
+    stage.mkdir(parents=True)
+    writer = capture_linux.WavSegmentWriter(stage / capture_linux.segment_name())
+    writer.write(b"\x10\x20" * 48000)
+    writer.close()
+    atomic_json_write(store.directory / "sessions" / f"{identity}.json", {
+        "schemaVersion": 1, "id": identity, "event": event, "directory": str(stage), "actualStart": capture.iso(started),
+        "actualStop": capture.iso(stopped), "status": status, "partial": True, "reason": "System sleep interrupted recording",
+        "segments": [str(writer.path)], "outputPath": None, "destinationDirectory": store.config()["outputDirectory"], "durationSeconds": None,
+        "requestID": None, "isTest": False, "exportSHA256": None, "exportTemporaryPath": None})
+    return identity
+
+
+@pytest.mark.parametrize("second", ["saved", "staged"])
+@pytest.mark.parametrize("title", ["Matematica", "MATH 5"])
+def test_two_attempts_of_a_lesson_are_two_files(store, title, second):
+    """0.5.0 kept the first part in staging for ever, and « Recover » said that there was nothing."""
+    clock = Clock()
+    begun = clock.now - timedelta(hours=3)
+    timetable(store, ("a", title, begun, 60))
+    [event] = store.schedule()["events"]
+    event = capture_linux.lesson(event)
+    first = staged_attempt(store, {**event, "endsAt": capture.iso(begun + timedelta(minutes=70))}, begun, begun + timedelta(minutes=20))
+    other = staged_attempt(store, event, begun + timedelta(minutes=30), begun + timedelta(minutes=62))
+    if second == "saved":
+        audio = Path(store.config()["outputDirectory"]) / f"{capture_linux.output_stem(event)}.m4a"
+        audio.parent.mkdir(parents=True, exist_ok=True)
+        audio.write_bytes(b"the second part")
+        path = store.directory / "sessions" / f"{other}.json"
+        atomic_json_write(path, {**json.loads(path.read_text()), "status": "PARTIAL", "outputPath": str(audio)})
+    worker = make_worker(store, clock)
+    settle(worker)
+    parts = [worker.sessions[first], worker.sessions[other]]
+    assert [part["status"] for part in parts] == ["PARTIAL", "PARTIAL"]
+    assert len({part["outputPath"] for part in parts}) == len({part["event"]["recordingID"] for part in parts}) == 2
+    assert all(Path(part["outputPath"]).is_file() for part in parts)
+    assert second == "staged" or audio.read_bytes() == b"the second part"
+    worker.shutdown()
+
+
 @pytest.mark.parametrize("case", ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"])
 def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
     clock = Clock()

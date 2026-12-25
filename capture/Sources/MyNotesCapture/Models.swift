@@ -86,12 +86,6 @@ struct Lecture: Codable, Identifiable, Equatable {
             && stopAt >= endsAt && stopAt.timeIntervalSince(recordAt) <= 14 * 3600
             && TimeZone(identifier: timezone) != nil
     }
-    func canResume(with updated: Lecture) -> Bool {
-        id == updated.id && lectureID == updated.lectureID
-            && courseCode == updated.courseCode && lessonNumber == updated.lessonNumber
-            && recordAt == updated.recordAt && startsAt == updated.startsAt
-            && endsAt == updated.endsAt && stopAt == updated.stopAt && filename == updated.filename
-    }
 }
 
 struct Schedule: Codable {
