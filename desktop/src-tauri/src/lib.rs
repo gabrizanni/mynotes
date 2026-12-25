@@ -182,9 +182,12 @@ pub fn run() {
         RunEvent::Exit => {
             // Leave no backend or setup process behind.
             if let Some(state) = app.try_state::<AppState>() {
+                state.installer.shutdown();
+                // A busy backend takes seconds to stop. MyNotes opened again meanwhile would be handed
+                // over to this app, which has no window to show any more: from here it is a new one.
+                tauri_plugin_single_instance::destroy(app);
                 let supervisor = state.supervisor.clone();
                 tauri::async_runtime::block_on(supervisor.shutdown());
-                state.installer.shutdown();
             }
         }
         _ => {}
