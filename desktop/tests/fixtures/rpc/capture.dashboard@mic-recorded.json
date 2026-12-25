@@ -12,6 +12,7 @@
           "id": "session-mic-test",
           "event": {
             "id": "test:mic",
+            "sourceID": "test",
             "courseCode": null,
             "lessonNumber": null,
             "title": "Microphone test"

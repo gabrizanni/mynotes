@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import rust from "../../src-tauri/src/lib.rs?raw";
 import { loadAll, mockApp } from "../../tests/unit/helpers";
-import { recordShortcut } from "../app/platform";
+import { isMac, recordShortcut } from "../app/platform";
 import { I18nProvider } from "../i18n";
 import { en } from "../i18n/en";
 import type { AppAction } from "../rpc/native";
@@ -44,9 +44,15 @@ async function open() {
 }
 
 describe("the record shortcut", () => {
-  it("is the one that Rust registers", () => {
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    expect(/RECORD_SHORTCUT: &str = "([^"]+)"/.exec(rust)?.[1]).toBe(recordShortcut());
+  it("is the one that Rust registers, on a Mac and elsewhere", () => {
+    const platform = vi.spyOn(navigator, "platform", "get");
+    const registered = (system: string) => rust.split(`${system}))]\nconst RECORD_SHORTCUT: &str = "`)[1]?.split('"')[0];
+    platform.mockReturnValue("MacIntel");
+    const symbols: Record<string, string> = { Alt: "⌥", Shift: "⇧", Command: "⌘" };
+    expect(registered('desktop, target_os = "macos"')?.split("+").map((key) => symbols[key] ?? key).join("")).toBe(recordShortcut());
+    expect(recordShortcut()).toBe("⌥⇧⌘R");
+    platform.mockReturnValue("Linux x86_64");
+    expect(registered('not(target_os = "macos")')).toBe(recordShortcut());
     const commands = buildCommands({ t: en, courses: [], recording: false, resolvedTheme: "light", shortcut: (key) => key, mode: "all" });
     expect(commands.find((command) => command.id === "record")?.shortcut).toBe(recordShortcut());
   });
@@ -56,7 +62,9 @@ describe("the record shortcut", () => {
     await open();
     expect(await screen.findByText("Waiting for the keys…")).toBeTruthy();
     await vi.waitFor(() => expect(native.listener).not.toBeNull());
-    act(() => native.listener?.("record-dialog"));
+    act(() => native.listener?.("record-dialog")); // The tray, or another launch.
+    expect(screen.queryByText("Shortcut works.")).toBeNull();
+    act(() => native.listener?.("record-shortcut"));
     expect(screen.getByText("Shortcut works.")).toBeTruthy();
   });
 
@@ -73,7 +81,7 @@ describe("the record shortcut", () => {
   it("does not work, in the app, because the window alone saw the keys", async () => {
     shell.__TAURI_INTERNALS__ = {};
     await open();
-    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, shiftKey: true, code: "KeyR" })));
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, shiftKey: true, metaKey: isMac(), code: "KeyR" })));
     expect(screen.queryByText("Shortcut works.")).toBeNull();
   });
 });

@@ -14,7 +14,7 @@ import { attempts, liveRecording, type RecordingFailure } from "../../rpc/record
 import { deriveActivity, type NotesRow, type QueueRow } from "../activity/model";
 import { buildItems } from "../library/model";
 import { declinedIn, flowView, lessonsOf, outcomeOf, speaksFor, type Outcome } from "../lesson/generate/model";
-import { canProcess, deriveLesson, lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
+import { canProcess, deriveLesson, lastTranscriptionOf, lessonNotes, notesBlockOf, notesChipOf, type LessonNotes } from "../lesson/model";
 import type { ChipKind } from "../../components/StatusChip";
 import type { Route } from "../../state/routes";
 
@@ -338,11 +338,14 @@ export function deriveToday(input: TodayInput): TodayModel {
     const failed = audio.find((recording) => !queued.has(recording.id) && (recording.transcription_status === "FAILED" || recording.transcription_status === "INTERRUPTED"));
     // Without a course it has its row below.
     if (!failed || !lesson.course || (id && (said.has(id) || declined.has(id))) || !needsAudio(lesson, audio)) continue;
+    // The student stopped it, or is having it done again: there is nothing to tell them.
+    const last = lastTranscriptionOf(id, audio, input.jobs)?.state;
+    if (last === "cancelled" || last === "running") continue;
     needs.push({
       id: `recording:${failed.id}`,
       lesson: ref(lesson.course, lesson.number, lesson.title),
       reason: "transcriptionToCheck",
-      severity: 0,
+      severity: failed.transcription_status === "FAILED" ? 0 : 1,
       chip: { kind: "transcription", status: failed.transcription_status ?? "FAILED" },
       target: { name: "lesson", id: id ?? lesson.id },
     });

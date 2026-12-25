@@ -261,8 +261,8 @@ export const courses: Messages["courses"] = {
     handoutFile: (name: string) => `Word del corso: ${name}`,
     /** The student goes on in another Word when lessons are written already. */
     previousWord: (name: string) => `Le lezioni già scritte restano nel Word di prima, «${name}»: non vengono copiate in questo.`,
-    /** The course Word is open in Word or LibreOffice. */
-    wordOpen: (name: string) => `«${name}» è aperto: chiudilo prima che MyNotes ci aggiunga gli appunti.`,
+    /** Word or LibreOffice left its lock file next to the course Word. */
+    wordOpen: (name: string) => `«${name}» sembra aperto: chiudilo prima che MyNotes ci aggiunga gli appunti.`,
     othersStay: "Il resto non cambia.",
     questions: {
       recordings: "Quale cartella ha le registrazioni?",

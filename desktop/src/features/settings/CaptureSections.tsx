@@ -7,6 +7,7 @@ import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
+import { attempts } from "../../rpc/recorder";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
@@ -173,7 +174,8 @@ function MicrophoneTest() {
   const actions = useActions();
   const now = useNow(1000);
   const { busy, run, trouble } = useRun();
-  const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null);
+  const dashboard = useAppState((state) => state.capture.dashboard);
+  const runtime = dashboard?.runtime;
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const [unheard, setUnheard] = useState(false);
   const { phase, audio, startedAt, failure } = micPhase({
@@ -181,7 +183,7 @@ function MicrophoneTest() {
     requested: true,
     current: runtime?.currentSession ?? null,
     exporting: askedAt !== null && runtime?.exporting === true,
-    sessions: runtime?.sessions ?? [],
+    sessions: attempts(dashboard),
     requestedAt: askedAt,
     now: now.getTime(),
   });

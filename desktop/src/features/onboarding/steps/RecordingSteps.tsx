@@ -17,7 +17,7 @@ import { PathDropZone } from "../../library/PathDropZone";
 import { lessonFileKind, nextLessonNumber, takenWords, TRANSCRIPT_EXTENSIONS, type LessonFileKind } from "../../library/transcripts";
 import { useAudioExtensions } from "../../library/useAudioExtensions";
 import { useOnboarding } from "../controller";
-import { onRecordRequest } from "../platform";
+import { onRecordKeys } from "../platform";
 import { isRecordShortcut, readySummary, TODAY_SETUP, type StepId } from "../model";
 import styles from "../Onboarding.module.css";
 import { StepLayout } from "../StepLayout";
@@ -40,7 +40,7 @@ export function AutomaticStep() {
   useEffect(() => {
     // In the app the keys go to the system, which keeps them from the window: what counts is that they come back as
     // a request to record. Nothing records during the setup (useRecordRequest is of the pages).
-    if (isTauriRuntime()) return onRecordRequest(() => setPressed(true));
+    if (isTauriRuntime()) return onRecordKeys(() => setPressed(true));
     const onKey = (event: KeyboardEvent) => {
       if (!isRecordShortcut(event)) return;
       event.preventDefault();

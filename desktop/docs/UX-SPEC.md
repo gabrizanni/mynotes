@@ -43,7 +43,7 @@
 | 9 | **Where do the notes go?** / **Dove vanno gli appunti?** | Where MyNotes *writes*. "A new Word", with its name and its folder, or "A Word I already have": the lessons are added at its end. Then when: "Add them to the Word right away" or "Let me read them first" (`--publication-mode review`). Every choice of the two pages goes in one `course link`, and none is made when nothing was chosen. Whatever the engine asks (`NEEDS_SELECTION`) has its answer on one of the two pages. | Continue | No (defaults are fine) |
 | 10 | **Add your class schedule** / **Aggiungi l'orario delle lezioni** | Tabs: Calendar link (HTTPS/webcal), Google Calendar (paste the link, plus a 3-step "find your private iCal address" guide). Period and timezone. Runs `capture configure`, then `capture connect --file` (`importMode: all_timed`), then `capture dashboard --json`. Shows "34 lessons · 2 time clashes · 3 need a course". | Looks right / Remove calendar (`capture unsubscribe`) | Yes |
 | 11 | **Let MyNotes hear your lectures** / **Fai ascoltare le lezioni a MyNotes**. "Audio stays on this computer. Next, macOS asks to allow *MyNotes Capture*, which is our recorder. Choose Allow." | Recorder on with schedule paused (`capture enable`, `capture pause`), then `capture test`, then a timer and an in-app player. "Do you hear yourself clearly?" | **Yes, I hear it** (`capture confirm-test --audio PATH --audible-confirmed`) / Change microphone (opens OS input settings) · Try again | Yes |
-| 12 | **Record scheduled lessons automatically?** Off by default. "Your computer must be awake, lid open." Shortcut test: "Press ⌥⇧R." The step is checked once the press is detected. | `capture resume` turns it on; leaving it off keeps `pause` | Turn on / Not now | Yes |
+| 12 | **Record scheduled lessons automatically?** Off by default. "Your computer must be awake, lid open." Shortcut test: "Press ⌥⇧⌘R" (Alt+Shift+R on Windows and Linux). The step is checked once the press is detected. | `capture resume` turns it on; leaving it off keeps `pause` | Turn on / Not now | Yes |
 | 13 | **Make your first notes** / **Crea i tuoi primi appunti** | "I have a recording or transcript": drop it → `transcription-queue import-audio`, or `prepare --transcript`, then Generate (runs in the background). "After my next lesson": finish. | Generate / Finish | Yes |
 | 14 | **You're ready.** / **Tutto pronto.** A summary, with skipped steps listed as "Finish later". | none | Open MyNotes | n/a |
 
@@ -211,7 +211,7 @@
 
 **Keyboard**
 - **Cmd/Ctrl+K palette:** navigate, Generate notes for…, Record now, Open course Word, Undo last update, toggle theme.
-- **⌥⇧R / Alt+Shift+R (global, rebindable):** starts the current scheduled lesson, otherwise `capture start --unassigned --title "Recording 26 Nov 10:15" --duration-minutes 180`; pressed again, it stops.
+- **⌥⇧⌘R / Alt+Shift+R (global):** `capture start --unassigned --title "Recording 26 Nov 10:15" --duration-minutes 180`; pressed again, it stops that recording. While the timetable records a lesson, it only shows Today. In the window that adds a course it does the same without leaving it, and a toast says so.
 - **Other:** ⌘J (Assistant), ⌘, (Settings), ⌘+ ⌘− ⌘0 (size of the text, from the webview: `zoomHotkeysEnabled`), Esc.
 
 ## 4. Design system

@@ -39,7 +39,7 @@ pub struct AppState {
     pub roots: Arc<paths::AllowedRoots>,
     pub installer: Installer,
     /// `--action` given to the first launch, collected once by the webview.
-    pub pending_action: Mutex<Option<String>>,
+    pub pending_action: Mutex<Option<crate::actions::PendingAction>>,
     /// The window session the webview asked for, replayed when a restarted backend is ready.
     pub session: SessionIntent,
 }
@@ -334,10 +334,11 @@ pub fn open_system_settings(pane: String) -> Result<(), CommandError> {
     }
 }
 
-/// The `--action` the app was launched with, once (`record-dialog`, `show`).
+/// The action asked for before the window could hear it, once; none when it waited too long.
 #[tauri::command]
 pub fn take_pending_action(state: State<'_, AppState>) -> Option<String> {
-    state.pending_action.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+    let pending = state.pending_action.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+    pending.and_then(|pending| pending.still_wanted(std::time::SystemTime::now()))
 }
 
 #[cfg(test)]

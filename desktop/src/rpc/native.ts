@@ -5,8 +5,9 @@
  * - `backend://status` / `getBackendStatus()`: the supervisor's lifecycle. `failed` carries
  *   `code` (`NOT_INSTALLED` → show setup, `PROTOCOL_MISMATCH`, `CRASH_LOOP`, `MISCONFIGURED`),
  *   `message` and `stderrTail` for the failure screen; `restartBackend()` is its "Try again".
- * - `app://action` / `takePendingAction()`: `record-dialog` from the tray, the global shortcut
- *   or a second launch (`mynotes-desktop --action record-dialog`, the Wayland key bind).
+ * - `app://action` / `takePendingAction()`: `record-dialog` from the tray or a second launch
+ *   (`mynotes-desktop --action record-dialog`, the Wayland key bind); `record-shortcut` from the
+ *   global shortcut, the only one that may also stop a recording.
  * - `openPath()` / `revealPath()`: Rust checks the path (local, inside MyNotes folders, a
  *   document or media type) before the OS opens it; the webview has no opener permission.
  * - `openExternal()` / `openSystemSettings()`: an install guide in the browser (https, known
@@ -47,7 +48,7 @@ export const backendStatusSchema = z.discriminatedUnion("state", [
 
 export type BackendStatus = z.output<typeof backendStatusSchema>;
 
-export const appActionSchema = z.looseObject({ action: z.enum(["record-dialog", "show"]) });
+export const appActionSchema = z.looseObject({ action: z.enum(["record-dialog", "record-shortcut", "show"]) });
 export type AppAction = z.output<typeof appActionSchema>["action"];
 
 async function command<T>(name: string, schema: z.ZodType<T>, args?: Record<string, unknown>): Promise<T> {

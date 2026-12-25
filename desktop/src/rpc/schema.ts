@@ -55,6 +55,8 @@ export const captureSessionSchema = z.looseObject({
   id: str,
   event: z.looseObject({
     id: str,
+    /** The calendar it comes from; `manual`: the student started it. `special`: a lesson added by hand, which the recorder starts. */
+    sourceID: optStr,
     courseCode: optStr,
     lessonNumber: optNum,
     title: optStr,

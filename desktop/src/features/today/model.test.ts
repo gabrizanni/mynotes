@@ -318,6 +318,20 @@ describe("Today view-model", () => {
     for (const model of [await after("NOT_STARTED"), await after("FAILED", { hidden: true }), await after("FAILED", { transcript_ids: ["t"] })]) expect(model.needsYou).toEqual([]);
   });
 
+  it("does not ask about a transcription that the student stopped, or that is being done again", async () => {
+    const after = async (status: string, ...states: string[]) => {
+      const jobs = states.map((state, index) => ({ id: `t${index}`, method: "transcription.run", params: { lectureId: "STAT-L07" }, state, startedAt: Date.parse("2026-11-26T09:30:00Z") / 1000 - index * 600 }));
+      const library = libraryWith("to-transcribe", ({ recording }) => void (recording("rstat07aa71c2").transcription_status = status));
+      const { needsYou } = await modelFor("to-transcribe", "2026-11-26T09:42:00Z", { fixtures: { ...library, "job.list@to-transcribe": { jobs } } });
+      return needsYou.map((item) => [item.reason, item.severity]);
+    };
+    expect(await after("INTERRUPTED", "CANCELLED")).toEqual([]);
+    expect(await after("FAILED", "RUNNING", "FAILED")).toEqual([]);
+    // Nobody stopped these: it failed, or the app was closed meanwhile.
+    expect(await after("FAILED", "FAILED", "CANCELLED")).toEqual([["transcriptionToCheck", 0]]);
+    expect(await after("INTERRUPTED", "INTERRUPTED")).toEqual([["transcriptionToCheck", 1]]);
+  });
+
   it("proposes the first course, before everything else, only while there is none", async () => {
     const { app } = mockApp("default", { now: new Date("2026-11-26T09:42:00Z") });
     await loadAll(app);

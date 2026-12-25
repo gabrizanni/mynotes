@@ -103,7 +103,7 @@ export const settings: Messages["settings"] = {
     recoverStarted: "Recupero in corso. L'audio comparirà nella Raccolta.",
     recoverFailed: "Ora non è stato possibile recuperare l'audio. Quello che era stato registrato è ancora su questo computer.",
     shortcut: "Scorciatoia Registra ora",
-    shortcutBody: "Avvia la lezione in corso o una nuova registrazione. Ripremi per fermare.",
+    shortcutBody: "Avvia una nuova registrazione, fuori calendario. Ripremi per fermarla.",
   },
   calendars: {
     intro: "MyNotes legge l'orario delle lezioni per registrarle in tempo.",

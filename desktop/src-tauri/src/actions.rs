@@ -8,9 +8,10 @@
 //! is there to reopen it: no state leaves a running app that nothing can show or quit.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
 
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, PhysicalSize, Runtime, WebviewWindow, WebviewWindowBuilder, Window};
 use tauri_plugin_log::log;
 
 use crate::events::ACTION_EVENT;
@@ -65,6 +66,31 @@ pub fn main_window_destroyed<R: Runtime>(app: &AppHandle<R>) {
 /// Actions a launch argument may request.
 pub const ACTIONS: &[&str] = &["record-dialog", "show"];
 
+/// The record shortcut. Only these keys may also stop a recording (`app/useRecordRequest.ts`).
+pub const RECORD_SHORTCUT_ACTION: &str = "record-shortcut";
+
+/// How long an action waits for a window that can hear it. The first setup and an update of the
+/// engine keep the pages closed for minutes: by then nobody wants that recording any more.
+const PENDING_FOR: Duration = Duration::from_secs(30);
+
+/// An action asked for while no window could hear it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAction {
+    action: String,
+    asked: SystemTime,
+}
+
+impl PendingAction {
+    pub fn new(action: String) -> Self {
+        Self { action, asked: SystemTime::now() }
+    }
+
+    /// The action, unless too much time went by.
+    pub fn still_wanted(self, now: SystemTime) -> Option<String> {
+        now.duration_since(self.asked).is_ok_and(|waited| waited <= PENDING_FOR).then_some(self.action)
+    }
+}
+
 /// The allowlisted value of `--action NAME` or `--action=NAME`, if any.
 pub fn parse_action<S: AsRef<str>>(args: &[S]) -> Option<String> {
     let mut iter = args.iter().map(AsRef::as_ref);
@@ -117,6 +143,28 @@ fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>
     WebviewWindowBuilder::from_config(app, &config)?.build()
 }
 
+/// What the inside of a window may measure on a screen with this much room, `frame` being its title bar and borders.
+fn inside(size: PhysicalSize<u32>, frame: PhysicalSize<u32>, room: PhysicalSize<u32>) -> PhysicalSize<u32> {
+    PhysicalSize::new(
+        size.width.min(room.width.saturating_sub(frame.width)),
+        size.height.min(room.height.saturating_sub(frame.height)),
+    )
+}
+
+/// Bring a main window that is larger than its screen back inside it: its size may come from a display that is gone.
+pub fn fit_screen<R: Runtime>(window: &Window<R>) {
+    let (Ok(size), Ok(outer), Ok(Some(screen))) = (window.inner_size(), window.outer_size(), window.current_monitor())
+    else {
+        return;
+    };
+    let frame = PhysicalSize::new(outer.width.saturating_sub(size.width), outer.height.saturating_sub(size.height));
+    let fitting = inside(size, frame, screen.work_area().size);
+    if window.label() == MAIN_LABEL && fitting != size {
+        let _ = window.set_size(fitting);
+        let _ = window.center();
+    }
+}
+
 /// Bring the window forward and tell the webview what was asked.
 pub fn dispatch<R: Runtime>(app: &AppHandle<R>, action: &str) {
     log::info!("[Actions] Dispatching — {{ action: {action} }}");
@@ -127,7 +175,8 @@ pub fn dispatch<R: Runtime>(app: &AppHandle<R>, action: &str) {
     if created == Some(true) {
         // A new webview is not listening yet: it reads the action with `take_pending_action`.
         if let Some(state) = app.try_state::<crate::commands::AppState>() {
-            *state.pending_action.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(action.to_owned());
+            *state.pending_action.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                Some(PendingAction::new(action.to_owned()));
         }
         return;
     }
@@ -179,11 +228,26 @@ mod tests {
         handle.manage(crate::commands::AppState::for_tests());
         dispatch(handle, "record-dialog");
         let state = handle.state::<crate::commands::AppState>();
-        assert_eq!(
-            state.pending_action.lock().unwrap().as_deref(),
-            Some("record-dialog"),
-            "read by take_pending_action"
-        );
+        let pending = state.pending_action.lock().unwrap().take().expect("read by take_pending_action");
+        assert_eq!(pending.still_wanted(SystemTime::now()).as_deref(), Some("record-dialog"));
+    }
+
+    #[test]
+    fn an_action_that_waited_for_minutes_is_not_wanted_any_more() {
+        let pending = PendingAction::new("record-dialog".into());
+        let after = |seconds| pending.clone().still_wanted(pending.asked + Duration::from_secs(seconds));
+        assert_eq!(after(20).as_deref(), Some("record-dialog"));
+        assert_eq!(after(180), None);
+        // The clock of the computer was set back: nobody knows how long it waited.
+        assert_eq!(pending.clone().still_wanted(pending.asked - Duration::from_secs(60)), None);
+    }
+
+    /// Saved on a 4K display that is not there any more, and given back as it was.
+    #[test]
+    fn a_window_from_a_larger_display_fits_the_screen_it_opens_on() {
+        let (frame, laptop) = (PhysicalSize::new(0, 56), PhysicalSize::new(2880, 1726));
+        assert_eq!(inside(PhysicalSize::new(3600, 2000), frame, laptop), PhysicalSize::new(2880, 1670));
+        assert_eq!(inside(PhysicalSize::new(2400, 1600), frame, laptop), PhysicalSize::new(2400, 1600));
     }
 
     /// 1366x768, or 1920x1080 at 150%, has less room than the window asks for.
@@ -208,6 +272,7 @@ mod tests {
         assert_eq!(parse_action(&["mynotes-desktop", "--action", "record-dialog"]), Some("record-dialog".into()));
         assert_eq!(parse_action(&["mynotes-desktop", "--action=show"]), Some("show".into()));
         assert_eq!(parse_action(&["mynotes-desktop", "--action", "rm -rf"]), None);
+        assert_eq!(parse_action(&["mynotes-desktop", "--action", RECORD_SHORTCUT_ACTION]), None, "it can stop one");
         assert_eq!(parse_action(&["mynotes-desktop", "--action"]), None);
         assert_eq!(parse_action::<&str>(&[]), None);
     }

@@ -55,12 +55,12 @@ export async function openSystemSettings(pane: SettingsPane): Promise<boolean> {
   }
 }
 
-/** Calls back each time something outside the window asks to record: the global shortcut, the tray. */
-export function onRecordRequest(listener: () => void): () => void {
+/** Calls back each time the system passes on the keys that record. */
+export function onRecordKeys(listener: () => void): () => void {
   let off: (() => void) | null = null;
   let gone = false;
   void import("../../rpc/native").then((native) => {
-    if (!gone) off = native.onAppAction((action) => action === "record-dialog" && listener());
+    if (!gone) off = native.onAppAction((action) => action === "record-shortcut" && listener());
   });
   return () => {
     gone = true;

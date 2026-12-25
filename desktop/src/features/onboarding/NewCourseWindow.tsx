@@ -2,10 +2,11 @@ import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useHashRoute } from "../../app/useHashRoute";
+import { useRecordRequest } from "../../app/useRecordRequest";
 import logo from "../../assets/brand/mynotes-logo-256.png";
-import { Banner, Button, Dialog, Icon } from "../../components";
+import { Banner, Button, Dialog, Icon, ToastRegion } from "../../components";
 import { useT } from "../../i18n";
-import { useActions } from "../../state";
+import { useActions, useAppState } from "../../state";
 import { NEW_COURSE_STEPS, type Route } from "../../state/routes";
 import { useWhy } from "../useWhy";
 import { OnboardingProvider, useOnboarding } from "./controller";
@@ -89,7 +90,10 @@ function Leave() {
 /** Another course: the same pages as in the first setup, by themselves (`#/courses/new/<page>`). */
 export function NewCourseWindow({ route }: { route: Extract<Route, { name: "new-course" }> }) {
   useHashRoute();
+  useRecordRequest({ stay: true });
   const t = useT();
+  const { ui } = useActions();
+  const toasts = useAppState((state) => state.ui.toasts);
   const n = t.onboarding.newCourse;
   const current = NEW_COURSE_STEPS.indexOf(route.step);
   return (
@@ -108,6 +112,7 @@ export function NewCourseWindow({ route }: { route: Extract<Route, { name: "new-
         <main aria-label={n.label} className={styles.main}>
           <Body />
         </main>
+        <ToastRegion toasts={toasts} onDismiss={ui.dismissToast} />
       </div>
     </OnboardingProvider>
   );

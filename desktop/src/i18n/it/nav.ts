@@ -14,6 +14,7 @@ export const nav: Messages["nav"] = {
   recorderNext: (course: string, time: string) => `Prossima: ${course} ${time}`,
   recorderLive: (elapsed: string) => `In registrazione · ${elapsed}`,
   recorderSaving: "Salvataggio audio…",
+  recorderRunning: "Sto registrando. Trovi la registrazione in Oggi.",
   recorderWaiting: "Aspetto il microfono",
   recorderStopped: "Fermata. Quello che era già registrato viene salvato.",
   recorderOff: "Registratore spento",

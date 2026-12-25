@@ -453,7 +453,7 @@ export const onboarding: Messages["onboarding"] = {
     on: "Attiva",
     noSchedule: "Senza orario, per ora nulla si registra da solo.",
     shortcutTitle: "Prova la scorciatoia di registrazione",
-    shortcutBody: (keys: string) => `Premi ${keys}. Avvia o ferma una registrazione in ogni momento.`,
+    shortcutBody: (keys: string) => `Premi ${keys}. Con MyNotes aperto, avvia una registrazione e la ferma.`,
     shortcutWaiting: "In attesa dei tasti…",
     shortcutDone: "La scorciatoia funziona.",
     turnOn: "Attiva",

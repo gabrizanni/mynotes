@@ -21,6 +21,12 @@ import { WELCOME_STEPS } from "../../src/state/routes";
 
 export type ShotLang = "en" | "it";
 
+/** The keys that the page teaches, which are not the same on a Mac. */
+export async function pressRecordShortcut(page: Page): Promise<void> {
+  const mac = await page.evaluate(() => navigator.platform.startsWith("Mac"));
+  await page.keyboard.press(mac ? "Alt+Shift+Meta+KeyR" : "Alt+Shift+KeyR");
+}
+
 export interface OnboardingScene {
   /** `<step>-<state>` */
   name: string;
@@ -204,9 +210,7 @@ export const ONBOARDING_SCENES: OnboardingScene[] = [
     scenario: "default",
     time: TIME,
     seed: (lang) => through("automatic", lang, { calendar: { url: "https://timetable.example.org/statistics.ics", sourceID: "timetable" } }),
-    act: async (page) => {
-      await page.keyboard.press("Alt+Shift+KeyR");
-    },
+    act: pressRecordShortcut,
   },
   { name: "first-notes-default", step: "first-notes", scenario: "default", time: TIME, seed: (lang) => through("first-notes", lang) },
   {
