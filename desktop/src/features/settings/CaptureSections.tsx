@@ -9,7 +9,7 @@ import type { CaptureSource } from "../../rpc";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
-import { useRecoverAudio } from "../useRecoverAudio";
+import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
 import { useWhy } from "../useWhy";
 import type { ActionResult } from "../../state/result";
 import { systemZone } from "../calendar/format";
@@ -164,7 +164,7 @@ export function TranscriptionSection() {
 
 /** The test recording from start to "I hear myself", in the same place: the last one can still be heard. */
 function MicrophoneTest() {
-  const { t, format } = useI18n();
+  const { t, lang, format } = useI18n();
   const r = t.settings.recording;
   const m = t.onboarding.microphone;
   const actions = useActions();
@@ -173,7 +173,7 @@ function MicrophoneTest() {
   const runtime = useAppState((state) => state.capture.dashboard?.runtime ?? null);
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const [unheard, setUnheard] = useState(false);
-  const { phase, audio, startedAt } = micPhase({
+  const { phase, audio, startedAt, failure } = micPhase({
     permission: runtime?.microphonePermission,
     requested: true,
     current: runtime?.currentSession ?? null,
@@ -204,7 +204,7 @@ function MicrophoneTest() {
           {phase === "recording" ? r.testLive(format.clock(left)) : phase === "saving" ? m.saving : m.starting}
         </p>
       )}
-      {phase === "late" && <Banner tone="danger">{m.failed}</Banner>}
+      {phase === "late" && <Banner tone="danger">{failure ? recordingWords(lang, failure) : m.failed}</Banner>}
       {phase === "recorded" && (
         <>
           <TestPlayer playback={playback} />

@@ -422,6 +422,14 @@ describe("microphone, shortcut and first notes", () => {
     expect(micPhase({ ...base, sessions: before, requestedAt: null })).toMatchObject({ phase: "recorded", audio: "/tmp/before.m4a" });
   });
 
+  it("says at once why a test failed, and not why an earlier one did", () => {
+    // A Windows computer without a microphone: the page waited a minute and a half, then only said to try again.
+    const failure = { code: "RECORDING_NO_SOUND", message: "Dal microfono non è arrivato alcun suono.", audioSaved: false };
+    const sessions = [{ id: "t", status: "FAILED", isTest: true, actualStart: "2026-11-26T09:40:02Z", failure }];
+    expect(micPhase({ ...base, sessions })).toEqual({ phase: "late", audio: null, startedAt: null, failure });
+    expect(micPhase({ ...base, sessions, requestedAt: Date.parse("2026-11-26T09:41:00Z"), now: Date.parse("2026-11-26T09:41:05Z") }).phase).toBe("starting");
+  });
+
   it("ignores ordinary recordings and shows the denied state first", () => {
     const sessions = [{ id: "r", status: "COMPLETED", isTest: false, outputPath: "/tmp/lesson.m4a", actualStart: "2026-11-26T09:40:02Z" }];
     expect(micPhase({ ...base, sessions }).phase).toBe("starting");

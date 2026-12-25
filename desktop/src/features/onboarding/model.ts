@@ -11,6 +11,7 @@
 import { isLang, type Lang } from "../../i18n/lang";
 import type { Config, Job } from "../../rpc";
 import { ownStyle, ownStylePreferences } from "../../rpc/courses";
+import type { RecordingFailure } from "../../rpc/recorder";
 import { NEW_COURSE_STEPS, WELCOME_STEPS, type NewCourseStep, type WelcomeStep } from "../../state/routes";
 import { outcomeOf } from "../lesson/generate/model";
 import type { FilesDraft } from "./files";
@@ -788,6 +789,7 @@ export interface CaptureSessionLike {
   outputPath?: string | null;
   actualStart?: string | null;
   isTest?: unknown;
+  failure?: RecordingFailure | null;
 }
 
 /** `late`: asked for, and nothing was recorded in time: it did not start. */
@@ -804,16 +806,20 @@ export function micPhase(input: {
   sessions: readonly CaptureSessionLike[];
   requestedAt: number | null;
   now: number;
-}): { phase: MicPhase; audio: string | null; startedAt: string | null } {
+}): { phase: MicPhase; audio: string | null; startedAt: string | null; failure?: RecordingFailure } {
   if (input.permission === "DENIED" || input.permission === "RESTRICTED") return { phase: "denied", audio: null, startedAt: null };
   if (!input.requested) return { phase: "intro", audio: null, startedAt: null };
   const current = input.current;
   if (current && current.isTest === true && current.status === "RECORDING") return { phase: "recording", audio: null, startedAt: current.actualStart ?? null };
   if (input.exporting) return { phase: "saving", audio: null, startedAt: null };
-  const done = [...input.sessions]
+  const tests = [...input.sessions]
     .reverse()
-    .find((session) => session.isTest === true && session.status === "COMPLETED" && session.outputPath && (input.requestedAt === null || Date.parse(session.actualStart ?? "") >= input.requestedAt - 2_000));
+    .filter((session) => session.isTest === true && (input.requestedAt === null || Date.parse(session.actualStart ?? "") >= input.requestedAt - 2_000));
+  const done = tests.find((session) => session.status === "COMPLETED" && session.outputPath);
   if (done?.outputPath) return { phase: "recorded", audio: done.outputPath, startedAt: done.actualStart ?? null };
+  // The recorder has said why, for example that there is no microphone: nothing more to wait for.
+  const failure = input.requestedAt !== null && !(current?.isTest === true) ? tests[0]?.failure : null;
+  if (failure) return { phase: "late", audio: null, startedAt: null, failure };
   // The recording and a second to save it are not a start that never came.
   const late = input.requestedAt !== null && input.now - input.requestedAt > MIC_START_MS && !(current?.isTest === true);
   return { phase: late ? "late" : "starting", audio: null, startedAt: null };

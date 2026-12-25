@@ -5,6 +5,7 @@ import { Banner, Card, Icon } from "../../../components";
 import { useI18n } from "../../../i18n";
 import { runJob } from "../../../rpc/jobs";
 import { shallowEqual, useActions, useAppState, useRpc } from "../../../state";
+import { recordingWords } from "../../useRecoverAudio";
 import { useWhy } from "../../useWhy";
 import { useOnboarding } from "../controller";
 import { MIC_TEST_SECONDS, micPhase, type CaptureSessionLike } from "../model";
@@ -15,7 +16,7 @@ import { TestPlayer, usePlayback } from "../TestPlayer";
 
 /** 10 · Microphone: explain before the OS prompt, record, play back, confirm. */
 export function MicrophoneStep() {
-  const { t, format } = useI18n();
+  const { t, lang, format } = useI18n();
   const rpc = useRpc();
   const { ui, capture } = useActions();
   const why = useWhy();
@@ -28,7 +29,7 @@ export function MicrophoneStep() {
   const [confirming, setConfirming] = useState(false);
 
   const sessions: readonly CaptureSessionLike[] = runtime?.sessions ?? [];
-  const { phase, audio, startedAt } = micPhase({
+  const { phase, audio, startedAt, failure } = micPhase({
     permission: runtime?.microphonePermission,
     requested: record.micTestAt !== null,
     current: runtime?.currentSession ?? null,
@@ -161,7 +162,7 @@ export function MicrophoneStep() {
           )}
         </div>
       </Card>
-      {(error ?? (phase === "late" ? m.failed : null)) && <Banner tone="danger">{error ?? m.failed}</Banner>}
+      {(error !== null || phase === "late") && <Banner tone="danger">{error ?? (failure ? recordingWords(lang, failure) : m.failed)}</Banner>}
     </StepLayout>
   );
 }

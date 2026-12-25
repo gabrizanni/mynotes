@@ -18,6 +18,7 @@ def attempt(reason, *, status='FAILED', segments=('one.caf',)):
 @pytest.mark.parametrize('reason, code', [
     ('Allow microphone access from the Capture menu', 'RECORDING_NOT_ALLOWED'),
     ('Access is denied. (0x80070005 (E_ACCESSDENIED))', 'RECORDING_NOT_ALLOWED'),
+    ('Element not found. (0x80070490)', 'RECORDING_NO_SOUND'),
     ('Resumed after interruption; audio contains a gap; Microphone recording interrupted', 'RECORDING_MICROPHONE_LOST'),
     ('Cannot reserve audio segment: No space left on device', 'RECORDING_DISK_FULL'),
     ('macOS sleeping or app terminating', 'RECORDING_COMPUTER_SLEPT'),
@@ -49,7 +50,7 @@ def test_every_reason_is_one_that_a_recorder_really_gives():
     sources = '\n'.join(path.read_text(encoding='utf-8') for path in [
         *(ROOT / 'capture/Sources/MyNotesCapture').glob('*.swift'), *(ROOT / 'windows/capture').glob('*.cs'),
         *(ROOT / 'src/mynotes').glob('capture_[elw]*.py'), ROOT / 'src/mynotes/refusals.py'])
-    of_the_system = {'0x80070005', 'No space left on device', 'There is not enough space on the disk'}
+    of_the_system = {'0x80070005', '0x80070490', 'No space left on device', 'There is not enough space on the disk'}
     said = {words for _, _, phrases in FAILURES for words in phrases} - of_the_system
     assert not [words for words in said if words not in sources]
 
