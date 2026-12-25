@@ -82,6 +82,9 @@ def _own_comments(document):
 
 LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz'), ('val',)), 'shd': ('fill',), 'rFonts': ('ascii',)}
 PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind': ('left', 'right', 'firstLine', 'hanging'), 'shd': ('fill',)}
+# A change that waits to be accepted or refused: that choice is the student's.
+TRACKED = {'ins', 'del', 'moveFrom', 'moveTo', 'cellIns', 'cellDel', 'cellMerge', 'numberingChange',
+           *(kind + 'PrChange' for kind in ('r', 'p', 'tbl', 'tr', 'tc', 'sect'))}
 MATH = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
 RELATED = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 
@@ -96,6 +99,13 @@ def _look(node, properties, names):
     return tuple((name, *(value(chosen, key) for key in keys))
                  for name, keys in names.items() if (chosen := found.get(qn('w:' + name))) is not None
                  and not (name == 'pageBreakBefore' and value(chosen, 'val') in {'0', 'false', 'off'}))  # Word drops it.
+
+
+def _tracked(node):
+    """The changes that wait in the properties of a paragraph, a run, a table or one of its cells."""
+    properties = node.find(node.tag + 'Pr')
+    return [] if properties is None else [name for inner in properties.iter() if isinstance(inner.tag, str)
+                                          and (name := inner.tag.rsplit('}', 1)[-1]) in TRACKED]
 
 
 def _formula(node):
@@ -128,6 +138,8 @@ def _signature(element, document, own):
         if not isinstance(node.tag, str):
             return
         name = node.tag.rsplit('}', 1)[-1]
+        for waiting in [name] * (name in TRACKED) + (_tracked(node) if name in {'p', 'r', 'tbl', 'tr', 'tc'} else []):
+            add('tracked', waiting)
         if node.tag.startswith(MATH):
             add('formula', _formula(node))
         elif name in {'p', 'tbl', 'tr', 'tc'}:

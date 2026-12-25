@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from docx import Document
-from docx.oxml import OxmlElement, parse_xml
+from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 import pytest
 
@@ -190,3 +190,39 @@ def test_a_lesson_that_kept_its_number_is_merged(semester, saved_by):
         as_written_by_050(semester)
     assert semester.again(1).status.startswith('COMPLETED')
     assert 'MIA NOTA' in semester.lines(1) and any('versione 2' in line for line in semester.lines(1))
+
+
+WAITING = 'w:id="901" w:author="Compagna" w:date="2026-01-01T00:00:00Z"'
+
+
+def proposed(document, where):
+    paragraph(document, where)._p.append(parse_xml(f'<w:ins {nsdecls("w")} {WAITING}><w:r><w:t xml:space="preserve"> PROPOSTA</w:t></w:r></w:ins>'))
+
+
+def struck(document, where):
+    paragraph(document, where)._p.append(parse_xml(f'<w:del {nsdecls("w")} {WAITING}><w:r><w:delText>TOLTO</w:delText></w:r></w:del>'))
+
+
+def joined(document, where):
+    paragraph(document, where)._p.get_or_add_pPr().append(parse_xml(f'<w:rPr {nsdecls("w")}><w:del {WAITING}/></w:rPr>'))
+
+
+def restyled(document, where):
+    paragraph(document, where).runs[0]._r.get_or_add_rPr().append(parse_xml(f'<w:rPrChange {nsdecls("w")} {WAITING}><w:rPr/></w:rPrChange>'))
+
+
+@pytest.mark.parametrize('change', [proposed, struck, joined, restyled])
+def test_a_tracked_change_waits_for_the_student(semester, change):
+    semester.edit(lambda document: change(document, 'La versione 1 spiega'))
+    before = Path(semester.word).read_bytes()
+    done = semester.again(1)
+    assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points
+    assert Path(semester.word).read_bytes() == before
+
+
+@pytest.mark.parametrize('change', [proposed, struck, joined, restyled])
+def test_a_tracked_change_beside_what_is_rewritten_is_still_open(semester, change):
+    semester.edit(lambda document: change(document, 'argomento 1.'))
+    assert semester.again(1).status.startswith('COMPLETED')
+    assert any('versione 2' in line for line in semester.lines(1))
+    assert WAITING.split()[0] in paragraph(Document(semester.word), 'argomento 1.')._p.xml
