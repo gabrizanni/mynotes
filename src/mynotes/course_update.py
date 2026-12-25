@@ -313,6 +313,26 @@ def _set_text(node, text):
     return True
 
 
+def _numbered(node):
+    """(the style, the list) of a paragraph that says itself in which list it is, or (None, None)."""
+    properties = node.find(qn('w:pPr')) if node.tag == qn('w:p') else None
+    style, number = (None, None) if properties is None else (properties.find(qn('w:pStyle')), properties.find(f'{qn("w:numPr")}/{qn("w:numId")}'))
+    return (None, None) if style is None or number is None else (style.get(qn('w:val')), number.get(qn('w:val')))
+
+
+def _one_list(result, current, generated):
+    """The overview has rows of the Word and new ones, each with the list of its own file: Word would count from 1 again."""
+    style, new = next((row for row in map(_numbered, generated) if row[0]), (None, None))
+    old = next((number for name, number in map(_numbered, current) if name == style), None) if style else None
+    if old is None:
+        return result
+    result = [deepcopy(node) if _numbered(node) == (style, new) else node for node in result]
+    for node in result:
+        if _numbered(node) == (style, new):
+            node.find(f'.//{qn("w:numId")}').set(qn('w:val'), old)
+    return result
+
+
 def merge_section(base, current, generated, base_doc, current_doc, generated_doc, said=()):
     """Return merged elements or a concrete conflict; never discard user changes.
 
@@ -373,7 +393,7 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
         if tag == 'equal': result[i:j] = current[k:l]
     for i, j, replacement in sorted(operations, key=lambda op: (op[0], op[1]), reverse=True):
         result[i:j] = replacement
-    return result, preserved
+    return _one_list(result, current, generated), preserved
 
 
 def _retire_old_numbers(workspace, lectures, code, current, generated):

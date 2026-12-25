@@ -615,3 +615,25 @@ def test_a_line_that_begins_with_a_digit_after_a_lesson_does_not_hide_it(semeste
     linked = semester.student.cli('course', 'link', semester.code, str(moved.parent), '--handout-file', str(moved))
     assert linked.exit_code == 0, linked.stderr
     assert semester.undo().status == 'UNDONE' and moved.read_bytes() == before
+
+
+@pytest.mark.parametrize('added', ['a paragraph', 'a row of the overview', 'a list of the student'])
+def test_the_overview_is_still_one_list_after_a_merge(semester, added):
+    """Its last row changes at every version, the others are those of the Word."""
+    def lists():
+        document = Document(semester.word); first, last = publication._boundaries(document, semester.id(1))
+        rows = [(node, node.find(f'.//{qn("w:numId")}')) for node in list(document._body._element)[first:last + 1]]
+        return [(''.join(text.text for text in node.iter(qn('w:t'))), number.get(qn('w:val'))) for node, number in rows if number is not None]
+    def write(document):
+        if added == 'a paragraph':
+            return remark()(document)
+        row = paragraph(document, 'Servizio')._p; mine = deepcopy(row); row.addnext(mine)
+        next(mine.iter(qn('w:t'))).text = 'Rigo mio'
+        if added == 'a list of the student':
+            number = publication._new_numbered_list(document)
+            mine.find(f'.//{qn("w:numId")}').set(qn('w:val'), str(number))
+    semester.edit(write); before = dict(lists())
+    semester.again(1)
+    after = dict(lists())
+    assert 'Costo 2' in after and {after[text] for text in after if text != 'Rigo mio'} == {before['Servizio']}
+    assert after.get('Rigo mio') == before.get('Rigo mio')
