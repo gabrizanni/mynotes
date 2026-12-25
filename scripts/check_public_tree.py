@@ -162,7 +162,7 @@ def public_paths(root: Path = ROOT) -> list[Path]:
         "capture/Package.swift", "capture/Resources/Info.plist", "capture/Resources/Entitlements.plist",
         "capture/Resources/MyNotesCaptureLogo.png", "capture/Resources/MyNotesCapture.icns",
         "capture/Sources/MyNotesCapture/Models.swift", "capture/Sources/MyNotesCapture/Audio.swift",
-        "capture/Sources/MyNotesCapture/App.swift", "capture/Tests/MyNotesCaptureTests/CaptureTests.swift", "capture/Tests/Regression.swift",
+        "capture/Sources/MyNotesCapture/App.swift", "capture/Sources/MyNotesCapture/Words.swift", "capture/Tests/MyNotesCaptureTests/CaptureTests.swift", "capture/Tests/Regression.swift",
     ))
     return paths
 

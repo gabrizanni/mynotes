@@ -21,6 +21,7 @@ def attempt(reason, *, status='FAILED', segments=('one.caf',)):
     ('Element not found. (0x80070490)', 'RECORDING_NO_SOUND'),
     ('Resumed after interruption; audio contains a gap; Microphone recording interrupted', 'RECORDING_MICROPHONE_LOST'),
     ('Cannot reserve audio segment: No space left on device', 'RECORDING_DISK_FULL'),
+    ('The disk is full: free some space. The recording is safe, and is saved by itself when there is room', 'RECORDING_DISK_FULL'),
     ('macOS sleeping or app terminating', 'RECORDING_COMPUTER_SLEPT'),
     ('Audio conversion failed; staged recording preserved for recovery', 'RECORDING_NOT_SAVED'),
     # What the system says in its own language is not a cause that MyNotes knows.

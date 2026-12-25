@@ -699,6 +699,16 @@ struct Regression {
         let retainedRecoveredBytes = try Data(contentsOf: URL(fileURLWithPath: recoveredPath))
         precondition(recoveredBytes == retainedRecoveredBytes, "Repeated evaluation must not overwrite recovered output")
         recoveryEngine.shutdown()
+        // The menu speaks to the student; what is saved for the app and the engine keeps its words.
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Sources/MyNotesCapture/App.swift"), encoding: .utf8)
+        for match in source.matches(of: #/announce\("([^"\\]+)", (?:"([^"\\]+)")?/#) {
+            precondition(Words.title(String(match.1)) != String(match.1) || match.1.hasPrefix("Aggiornamento"), "The menu has no words for: \(match.1)")
+            if let detail = match.2 { precondition(Words.detail(String(detail)) != String(detail), "The menu has no words for: \(detail)") }
+        }
+        precondition(Words.title("Recording STAT-L03") == "Registro STAT-L03" && Words.title("Missed: STAT-L03") == "Non registrata: STAT-L03")
+        precondition(Words.detail("STAT-L03: The recorder stopped unexpectedly").hasPrefix("STAT-L03: Il microfono"))
+        precondition(Words.detail("Segments preserved: The disk is full: free some space").hasPrefix("Lo spazio sul disco è finito"))
+        precondition(Words.detail("something the system said") == "something the system said", "A reason that is not known is never guessed")
         print("PASS: calendar quarantine, deadline and permission-transition guards, crash segment protection, stale-state recovery, expired commands, replay, sleep guard, attempt selection, single instance, synthetic audio assembly, original-file protection, corrupt-segment rejection, periodic staged recovery with real synthetic output")
     }
 }

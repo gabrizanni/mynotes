@@ -35,7 +35,7 @@ from . import capture_links
 
 LABEL = "com.gabrizanni.mynotes-capture"
 RECORDER_BUSY = ("The recorder on this Mac is recording, saving audio or being updated. Nothing was changed. "
-                 "Retry when it has finished; to end a recording now, use Stop and save in MyNotes Capture")
+                 "Retry when it has finished; to end a recording now, use «Ferma e salva» in the menu of the microphone, at the top of the screen")
 MAX_FEED_BYTES = 10 * 1024 * 1024
 
 

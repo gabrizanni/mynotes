@@ -743,7 +743,7 @@ final class CaptureApp: NSObject, NSApplicationDelegate {
     private let engine: CaptureEngine
     private var statusItem: NSStatusItem?
     private var terminationSignal: DispatchSourceSignal?
-    private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let statusLine = NSMenuItem(title: Words.starting, action: nil, keyEquivalent: "")
     private var startItem: NSMenuItem!
     private var stopItem: NSMenuItem!
     private var pauseItem: NSMenuItem!
@@ -764,20 +764,20 @@ final class CaptureApp: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         statusLine.isEnabled = false; menu.addItem(statusLine)
         menu.addItem(.separator())
-        startItem = add("Start selected lecture", #selector(start), menu)
-        stopItem = add("Stop and save", #selector(stop), menu)
-        pauseItem = add("Pause automatic recording", #selector(pause), menu)
-        _ = add("Record 60-second microphone test", #selector(test), menu)
-        _ = add("Update calendar now", #selector(sync), menu)
-        _ = add("Recover staged recordings", #selector(recover), menu)
+        startItem = add(Words.start, #selector(start), menu)
+        stopItem = add(Words.stop, #selector(stop), menu)
+        pauseItem = add(Words.pause, #selector(pause), menu)
+        _ = add(Words.test, #selector(test), menu)
+        _ = add(Words.sync, #selector(sync), menu)
+        _ = add(Words.recover, #selector(recover), menu)
         menu.addItem(.separator())
-        _ = add("Microphone permission…", #selector(permission), menu)
-        _ = add("Open recordings folder", #selector(folder), menu)
-        _ = add("Quit MyNotes Capture", #selector(quit), menu)
+        _ = add(Words.permission, #selector(permission), menu)
+        _ = add(Words.folder, #selector(folder), menu)
+        _ = add(Words.quit, #selector(quit), menu)
         statusItem?.menu = menu
         engine.onChange = { [weak self] title, detail, recording in self?.update(title, detail, recording) }
         engine.onNotice = { title, detail in
-            let content = UNMutableNotificationContent(); content.title = title; content.body = detail
+            let content = UNMutableNotificationContent(); content.title = Words.title(title); content.body = Words.detail(detail)
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
         }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -791,10 +791,10 @@ final class CaptureApp: NSObject, NSApplicationDelegate {
     private func update(_ title: String, _ detail: String, _ recording: Bool) {
         statusItem?.button?.title = recording ? "● REC" : ""
         statusItem?.button?.image = recording ? nil : NSImage(systemSymbolName: "mic", accessibilityDescription: "MyNotes Capture")
-        statusLine.title = "\(title)\n\(detail)"
+        statusLine.title = "\(Words.title(title))\n\(Words.detail(detail))"
         startItem?.isEnabled = !engine.isRecording && engine.startable(now: Date()) != nil
         stopItem?.isEnabled = engine.isRecording || engine.waitingSession != nil
-        pauseItem?.title = engine.paused ? "Resume automatic recording" : "Pause automatic recording"
+        pauseItem?.title = engine.paused ? Words.resume : Words.pause
     }
     @objc private func start() { engine.startSelected(); engine.evaluate(now: Date()) }
     @objc private func stop() { engine.stopByStudent(); engine.evaluate(now: Date()) }
