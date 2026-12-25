@@ -16,6 +16,7 @@ from docx import Document
 from .office import OfficeError, convert_to_pdf, find_soffice
 from .office_text import paragraph_text, shape_text, shapes, smartart
 from .refusals import said
+from .slide_figure import save_figures
 from .utils import known_sha256
 
 
@@ -93,6 +94,8 @@ def extract_pdf(path: Path, visual_dir: Path | None = None) -> tuple[list[dict[s
                     ),
                 }
             )
+        if visual_dir is not None:
+            save_figures(document, visuals, _page_scale)
     finally:
         document.close()
     return chunks, visuals
