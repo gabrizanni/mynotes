@@ -271,10 +271,19 @@ internal sealed class Worker : IDisposable
     {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
         IEnumerable<Lesson> candidates = waiting is not null && waiting.IsCurrent(now) && !HasOutput(waiting) ? [waiting]
-            : config.Paused ? [] : schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
-                .OrderBy(item => item.RecordAt);
+            : config.Paused ? [] : Begun(now).Concat(schedule.Events.Where(item => item.IsCurrent(now) && !blocked.ContainsKey(item.Id))
+                .OrderBy(item => item.RecordAt));
         return candidates.Where(item => !Stopped(item) && !HasOutput(item) && !Exporting(item.Id));
     }
+
+    /// <summary>
+    /// Lessons interrupted while they were recorded, over which the timetable has put another one since:
+    /// the one already begun goes on, to the end it had.
+    /// </summary>
+    private IEnumerable<Lesson> Begun(DateTimeOffset now) => sessions.Values
+        .Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest && s.Segments.Length != 0 && s.Event.IsCurrent(now)
+            && schedule.Events.Any(item => (item.Eligibility == "CONFLICT" || blocked.ContainsKey(item.Id)) && s.IsAttemptOf(item)))
+        .Select(s => s.Event);
 
     private void StartScheduled(DateTimeOffset now)
     {
@@ -305,7 +314,7 @@ internal sealed class Worker : IDisposable
     {
         if (current is not null)
             throw new InvalidOperationException("A recording is already active");
-        if ((!isTest && (!item.ValidWindow(config.CourseCodes) || blocked.ContainsKey(item.Id)))
+        if ((!isTest && (!item.ValidWindow(config.CourseCodes) || blocked.ContainsKey(item.Id) && !Begun(now).Contains(item)))
             || !item.IsCurrent(now) || (!isTest && (HasOutput(item) || Exporting(item.Id))))
             throw new InvalidOperationException("Recording is unavailable or existing audio was retained");
 

@@ -865,9 +865,17 @@ class Worker:
         elif self.config["paused"]:
             candidates = []
         else:
-            candidates = sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
-                                key=lambda item: timestamp(item["recordAt"]))
+            candidates = self._begun(now) + sorted((item for item in self._events() if is_current(item, now) and item["id"] not in self.blocked),
+                                                   key=lambda item: timestamp(item["recordAt"]))
         return [item for item in candidates if not self._stopped(item) and not self.has_output(item) and not self.exporting(item["id"])]
+
+    def _begun(self, now: datetime) -> list[Lesson]:
+        """Lessons interrupted while they were recorded, over which the timetable has put another one since:
+        the one already begun goes on, to the end it had."""
+        interrupted = [s for s in self.sessions.values() if s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"] and s["segments"]
+                       and is_current(s["event"], now)]
+        conflicts = [item for item in self._events() if item["eligibility"] == "CONFLICT" or item["id"] in self.blocked] if interrupted else []
+        return [s["event"] for s in interrupted if any(is_attempt_of(s, item) for item in conflicts)]
 
     def start_scheduled(self, now: datetime) -> None:
         item = next((item for item in self._due(now) if self.retry_at.get(item["id"], now) <= now), None)
@@ -894,7 +902,8 @@ class Worker:
     def begin(self, item: Lesson, now: datetime, request_id: str | None = None, *, is_test: bool = False) -> None:
         if self.current is not None:
             raise RuntimeError("A recording is already active")
-        if ((not is_test and (not valid_window(item, self.config["courseCodes"]) or item["id"] in self.blocked))
+        blocked = item["id"] in self.blocked and item not in self._begun(now)
+        if ((not is_test and (not valid_window(item, self.config["courseCodes"]) or blocked))
                 or not is_current(item, now) or (not is_test and (self.has_output(item) or self.exporting(item["id"])))):
             raise RuntimeError("Recording is unavailable or existing audio was retained")
         self._ensure_update_lease()

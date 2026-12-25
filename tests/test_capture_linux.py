@@ -606,6 +606,56 @@ def test_the_file_of_this_lesson_still_stands_for_it(store):
     worker.shutdown()
 
 
+@pytest.mark.parametrize("found_by", ["the calendar", "the recorder"])
+@pytest.mark.parametrize("lost", ["microphone", "sleep", "restart"])
+def test_a_lesson_already_begun_goes_on_when_another_is_put_over_it(store, lost, found_by):
+    clock = Clock()
+    begun, offsets, launches = clock.now, [0.0], []
+
+    def recorder(folder):
+        launches.append(folder)
+        return fake_recorder(*(["200"] if lost == "microphone" and len(launches) == 1 else []))(folder)
+
+    timetable(store, ("a", "Matematica", begun, 60))
+    worker = make_worker(store, clock, recorder=recorder, suspend=lambda: offsets[0])
+    worker.tick()
+    timetable(store, ("a", "Matematica", begun, 60), ("b", "Ricevimento", begun + timedelta(minutes=30), 60))
+    schedule = store.schedule()
+    assert {event["eligibility"] for event in schedule["events"]} == {"CONFLICT"}
+    if found_by == "the recorder":
+        for event in schedule["events"]:
+            event["eligibility"] = "SCHEDULED"
+        store.save(store.schedule_path, schedule)
+    if lost == "microphone":
+        lose_the_microphone(worker)
+    else:
+        time.sleep(0.3)
+        if lost == "sleep":
+            offsets[0] = 600.0
+        else:
+            worker.shutdown()
+            worker = make_worker(store, clock, recorder=recorder, suspend=lambda: offsets[0])
+    clock.advance(minutes=1)
+    worker.tick()
+    assert worker.current is not None and worker.current["event"]["id"] == "calendar:a"
+    record(worker, clock, begun + timedelta(minutes=62))
+    [lesson] = attempts(worker)
+    assert lesson["status"] == "PARTIAL" and len(lesson["segments"]) >= 2 and Path(lesson["outputPath"]).is_file()
+    assert worker.current is None, "of two lessons in conflict, the one not begun still waits for a choice"
+    worker.shutdown()
+
+
+def test_two_lessons_in_conflict_before_they_begin_still_wait_for_a_choice(store):
+    clock = Clock()
+    timetable(store, ("a", "Matematica", clock.now, 60), ("b", "Ricevimento", clock.now + timedelta(minutes=30), 60))
+    worker = make_worker(store, clock)
+    for _ in range(3):
+        worker.tick()
+        clock.advance(minutes=20)
+    assert worker.current is None and attempts(worker) == []
+    worker.shutdown()
+
+
 @pytest.mark.parametrize("case", ["the export fails", "between two attempts", "between two attempts, by hand", "the recorder restarts"])
 def test_what_the_student_stopped_does_not_start_again_by_itself(store, case):
     clock = Clock()

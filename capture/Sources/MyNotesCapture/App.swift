@@ -244,8 +244,17 @@ final class CaptureEngine: NSObject {
     /// The lessons to record now, also one that waits before its next attempt.
     private func due(_ now: Date) -> [Lecture] {
         // A recording started by hand goes on before the calendar, and also while automatic recording is paused.
-        let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : lectures)
+        let candidates: [Lecture] = waiting.map { [$0] } ?? (config.paused ? [] : begun(now) + lectures)
         return candidates.filter { $0.isCurrent(now) && !outputExists($0) && !wasAttempted($0) && !stoppedByStudent($0) && !isExporting($0) }
+    }
+
+    /// Lessons interrupted while they were recorded, over which the timetable has put another one since:
+    /// the one already begun goes on, to the end it had.
+    private func begun(_ now: Date) -> [Lecture] {
+        sessions.filter { session in
+            ["INTERRUPTED", "FAILED"].contains(session.status) && !session.isTest && !session.segments.isEmpty && session.event.isCurrent(now)
+                && lectures.contains { ($0.eligibility == "CONFLICT" || blockedEvents[$0.id] != nil) && session.isAttempt(of: $0) }
+        }.map(\.event)
     }
 
     /// A Mac left alone in class would fall asleep, and lose the lesson.
@@ -663,7 +672,7 @@ final class CaptureEngine: NSObject {
         }
     }
     @objc private func willSleep() { interrupt() }
-    @objc private func didWake() {
+    @objc func didWake() {
         sleeping = false
         for session in sessions where session.status == "INTERRUPTED" { attempted[session.event.id] = nil }
         nextSyncCheck = .distantPast

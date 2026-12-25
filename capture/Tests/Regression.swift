@@ -550,6 +550,30 @@ struct Regression {
             lab.close()
         }
 
+        // A lesson put over the one being recorded, then an interruption: the one already begun goes on, to the end it had.
+        for lost in ["microphone", "sleep", "restart"] {
+            for foundBy in ["the calendar", "the recorder"] {
+                var lesson = unnumbered.at(today), over = unnumbered.at(today.addingTimeInterval(1800))
+                over.id = "calendar:b"; over.title = "Ricevimento"; over.recordingID = String(repeating: "b", count: 32)
+                let lab = try Lab("conflict \(lost) \(foundBy)", in: root, tone: tone, lesson)
+                lab.engine.evaluate(now: Date())
+                if foundBy == "the calendar" { lesson.eligibility = "CONFLICT"; over.eligibility = "CONFLICT" }
+                try lab.publish([lesson, over])
+                switch lost {
+                case "microphone": ToneRecorder.made[0].loseDevice(); await Task.yield()
+                case "sleep": lab.engine.interrupt(); lab.engine.didWake()
+                default: lab.close(); try lab.open()
+                }
+                lab.engine.evaluate(now: today.addingTimeInterval(60))
+                precondition(lab.engine.isRecording && lab.attempts.count == 1, "The lesson already begun goes on: \(lost) \(foundBy)")
+                lab.engine.evaluate(now: today.addingTimeInterval(3719))
+                precondition(lab.engine.isRecording, "To the end it had: \(lost) \(foundBy)")
+                lab.engine.evaluate(now: today.addingTimeInterval(3720)); try await lab.settle()
+                precondition(!lab.engine.isRecording && lab.attempts.count == 1 && lab.attempts[0].segments.count == 2 && lab.exists(lab.attempts[0]), "One file: \(lost) \(foundBy)")
+                lab.close()
+            }
+        }
+
         // A segment recorded just before a crash or on a full disk may be missing from the session file.
         let stageWithExtra = root.appendingPathComponent("unlisted")
         try FileManager.default.createDirectory(at: stageWithExtra, withIntermediateDirectories: true)

@@ -301,6 +301,41 @@ using (var lab = new Lab())
     Check(MicrophoneRecording.Attempts == 0, "The file of this lesson still stands for it.");
 }
 
+// A lesson put over the one being recorded, then an interruption: the one already begun goes on, to the end it had.
+foreach (var lost in new[] { "microphone", "sleep", "restart" })
+    foreach (var foundBy in new[] { "the calendar", "the recorder" })
+    {
+        using var lab = new Lab();
+        await lab.Tick();
+        var eligibility = foundBy == "the calendar" ? "CONFLICT" : "SCHEDULED";
+        lab.Timetable(lab.Moved(0) with { Eligibility = eligibility }, lab.Moved(30) with
+        {
+            Id = "over", Title = "Ricevimento", RecordingID = "fedcba9876543210fedcba9876543210", Eligibility = eligibility
+        });
+        await lab.Tick(60);
+        if (lost == "microphone")
+        {
+            MicrophoneRecording.Live!.Lose("first half");
+            await lab.Tick(1);
+        }
+        else
+        {
+            MicrophoneRecording.Live!.Write("first half");
+            if (lost == "sleep")
+            {
+                lab.Worker.PowerChanged(PowerModes.Suspend);
+                lab.Worker.PowerChanged(PowerModes.Resume);
+            }
+            else
+                lab.Restart();
+        }
+        await lab.Tick(10);
+        Check(MicrophoneRecording.Live is not null, $"The lesson already begun goes on: {lost} {foundBy}");
+        MicrophoneRecording.Live!.Write("second half");
+        await lab.FinishLesson();
+        Check(MicrophoneRecording.Live is null && lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file: {lost} {foundBy}");
+    }
+
 // A repeated weekly title takes the unique file name chosen by the engine.
 using (var lab = new Lab(uniqueName: true))
 {
