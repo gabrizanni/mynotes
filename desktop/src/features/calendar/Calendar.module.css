@@ -97,6 +97,7 @@
 
 .weekScroll {
   height: max(380px, calc(100vh - 292px));
+  position: relative;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -508,6 +509,7 @@
   height: max(420px, calc(100vh - 258px));
   margin: 0;
   padding: 0;
+  position: relative;
   overflow-y: auto;
   list-style: none;
 }
