@@ -4,10 +4,11 @@
  * saves a picture of every step.
  *
  *   node tests/wdio/tour.ts --part <name> --app <binary> --out <folder>
- *     [--lang en|it] [--agent <script>] [--lesson <id>] [--course <code>] [--native-driver <msedgedriver.exe>]
+ *     [--lang en|it] [--setup yes] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--native-driver <msedgedriver.exe>]
  *
- * Parts: `alone` (the app without its engine), `first` (the first launch; `--agent` is put on PATH
- * as `claude` halfway, the way a student installs it when asked), `pages` (every page), `record`
+ * Parts: `alone` (the app without its engine), `first` (the first launch; with `--setup` the app
+ * installs its engine, `--agent` is put on PATH as `claude` halfway, the way a student installs it when asked), `pages` (every page;
+ * `--audio` is imported from the file dialog of the system), `record`
  * (from Today, then into the course), `lesson` (transcript, playing, notes in the Word), `schedule`
  * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it).
  *
@@ -82,9 +83,9 @@ const STATE = `
   const clipped = [...document.querySelectorAll("button, h1, h2, h3, label, a")].filter((e) => e.getClientRects().length && e.clientWidth > 1
     && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).overflowX !== "visible" && getComputedStyle(e).textOverflow !== "ellipsis").map((e) => e.innerText.trim().slice(0, 60));
   return { heading: h ? h.innerText.trim() : null, text: document.body.innerText.trim(), route: location.hash, clipped,
-    wide: document.documentElement.scrollWidth > innerWidth + 1, crash: !!document.querySelector("[data-crash-screen]"), errors: window.__mynotesErrors || [] };
+    wide: document.documentElement.scrollWidth > innerWidth + 1, tall: document.documentElement.scrollHeight > innerHeight + 1, crash: !!document.querySelector("[data-crash-screen]"), errors: window.__mynotesErrors || [] };
 `;
-interface State { heading: string | null; text: string; route: string; clipped: string[]; wide: boolean; crash: boolean; errors: unknown[] }
+interface State { heading: string | null; text: string; route: string; clipped: string[]; wide: boolean; tall: boolean; crash: boolean; errors: unknown[] }
 
 class Window {
   readonly id: string;
@@ -161,7 +162,12 @@ async function first(step: Do): Promise<void> {
   });
   await step("assistant", async (w) => { await w.click(o.getStarted); await w.see(o.steps.assistant); }, "assistant");
   await step("assistant-help", async (w) => { await w.click(o.assistant.which); await w.see(o.assistant.whichBody); });
-  await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");
+  if (args.get("--setup")) {
+    await step("setup-running", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.steps["sign-in"]); await sleep(4000); }, "sign-in");
+    await step("setup-details", async (w) => { await w.click(o.setup.panelTitle); await sleep(3000); });
+    await step("setup-done", (w) => w.until("the engine", (state) => state.text.includes(o.setup.complete), 600));
+    await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(o.signIn.missing(PROVIDER)); });
+  } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");
   await step("privacy", async (w) => {
     const agent = args.get("--agent");
     if (agent) {
@@ -219,8 +225,24 @@ async function pages(step: Do): Promise<void> {
   for (const page of ["language", "assistant", "sign-in", "privacy", "studies", "course", "schedule", "microphone", "automatic", "first-notes", "ready"]) {
     await step(`welcome-${page}`, async (w) => { await w.go(`#/welcome/${page}`); await w.until(page, (state) => state.route.endsWith(page) && !!state.heading); await sleep(1500); });
   }
-  await step("import", async (w) => { await w.go("#/library"); await w.click(t.library.importAudio); await w.see(t.library.import.chooseBody); });
-  await step("import-closed", async (w) => { await w.click(t.common.close); await sleep(500); });
+  // The button opens the file dialog of the system, where only a keyboard gets.
+  const audio = args.get("--audio");
+  if (audio) {
+    const folder = audio.slice(0, audio.lastIndexOf("/") + 1);
+    await step("import", async (w) => {
+      await w.go("#/library");
+      await w.click(t.library.importAudio);
+      await sleep(3000);
+      spawnSync("xdotool", ["type", "--delay", "40", folder]);
+      await sleep(2000);
+      screen("import-dialog");
+      spawnSync("xdotool", ["type", "--delay", "40", audio.slice(folder.length)]);
+      await sleep(1000);
+      spawnSync("xdotool", ["key", "Return"]);
+      await w.see(t.library.import.reviewBody, 30);
+    });
+    await step("imported", async (w) => { await w.click(t.library.import.submit(1)); await w.see(t.library.import.done(1), 60); await sleep(1500); });
+  }
   await step("schedule-lesson", async (w) => { await w.go("#/calendar"); await w.click(t.calendar.scheduleLesson); });
   await step("schedule-lesson-closed", (w) => w.click(t.common.cancel));
   await step("palette", async (w) => {
@@ -334,6 +356,7 @@ async function main(): Promise<void> {
     if (!problem && !state) problem = "the window does not answer";
     if (!problem && state?.crash) problem = "the page crashed";
     if (!problem && state?.wide) problem = "the page is wider than its window";
+    if (!problem && state?.tall) problem = "the whole window scrolls, not the page in it";
     await window.picture(label).catch((error: unknown) => { problem ??= `no picture: ${String(error)}`; });
     if (await window.scroll("end").catch(() => false)) {
       await sleep(200);

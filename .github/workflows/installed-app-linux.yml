@@ -56,6 +56,7 @@ jobs:
 
   # As in desktop.yml, on the oldest Ubuntu that the packages are for.
   packages:
+    needs: engine
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     defaults:
@@ -82,10 +83,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop/src-tauri
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: engine-of-this-branch
+          path: engine
+      # With the engine inside, as in the .dmg: one download, and the app installs the rest by itself.
       - name: Build the app
         run: |
           npm ci
-          npm run tauri build -- --bundles deb,appimage
+          mkdir ../payload && tar -xzf ../engine/MyNotes-*-linux-x86_64.tar.gz --strip-components 1 -C ../payload
+          npm run tauri build -- --bundles deb,appimage --config '{"bundle":{"resources":{"../../payload/":"payload/"}}}'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app-of-this-branch
@@ -102,7 +109,7 @@ jobs:
           cd src-tauri && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
 
   linux:
-    needs: [engine, packages]
+    needs: packages
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -127,7 +134,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool wmctrl imagemagick desktop-file-utils x11-utils \
             webkit2gtk-driver libreoffice-writer libreoffice-math poppler-utils fonts-dejavu fonts-noto-core xdg-utils libnotify-bin \
             dbus-user-session pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools picom
           {
             echo "XDG_RUNTIME_DIR=/run/user/$(id -u)"
             echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
@@ -142,6 +149,8 @@ jobs:
           systemd-run --user --unit=screen Xvfb :99 -screen 0 1280x860x24
           sleep 2
           systemd-run --user --unit=windows --setenv=DISPLAY=:99 openbox
+          # Without it the small window of the recording has a black box around it, as on no desktop of today.
+          systemd-run --user --unit=compositor --setenv=DISPLAY=:99 picom --backend xrender --config /dev/null
           systemctl --user set-environment DISPLAY=:99
           systemctl --user start pipewire.service pipewire-pulse.service wireplumber.service
           sleep 2
@@ -153,7 +162,7 @@ jobs:
           pactl info | grep -i default
           systemd-run --user --unit=voice bash -c "while :; do paplay --device=classroom '$RUNNER_TEMP/jfk.wav'; sleep 1; done"
 
-      - name: The app, before its engine
+      - name: The app of the menu
         if: ${{ !cancelled() }}
         timeout-minutes: 12
         run: |
@@ -162,9 +171,8 @@ jobs:
           deb=$(find packages -name '*.deb'); name=$(dpkg-deb -f "$deb" Package)
           sudo apt-get install -y "./$deb"
           dpkg -s "$name" | grep -i "depends\|recommends"
-          dpkg -L "$name" | grep -v licenses
+          dpkg -L "$name" | grep -v "licenses\|payload/."
           codecs
-          node desktop/tests/wdio/tour.ts --part alone --app "$APP" --out "$RUNNER_TEMP/tour/0-alone"
       - name: The AppImage, on an Ubuntu as it comes
         if: ${{ !cancelled() }}
         timeout-minutes: 12
@@ -174,18 +182,13 @@ jobs:
           (timeout 15 "$image" 2>&1 || echo "it ended with $?") | tee "$out/first-try.txt" & sleep 10
           import -window root "$out/first-try.png"; wait
 
-      - name: Install the engine
-        run: |
-          mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-alone" || true
-          mkdir payload && tar -xzf packages/MyNotes-*-linux-x86_64.tar.gz -C payload
-          root=$(ls -d payload/mynotes-*)
-          time python3.12 "$root/scripts/setup_runtime.py" --release-root "$root" --provider claude
-          ~/.local/bin/mynotes doctor --json | head -60 || true
-
       - name: The first launch
         if: ${{ !cancelled() }}
         timeout-minutes: 12
-        run: node desktop/tests/wdio/tour.ts --part first --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py
+        run: |
+          mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-alone" || true
+          node desktop/tests/wdio/tour.ts --part first --setup yes --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py
+          ~/.local/bin/mynotes doctor --json | head -60 || true
       - name: A recording in the collection
         if: ${{ !cancelled() }}
         timeout-minutes: 12
@@ -237,7 +240,11 @@ jobs:
       - name: Every page, in English
         if: ${{ !cancelled() }}
         timeout-minutes: 12
-        run: node desktop/tests/wdio/tour.ts --part pages --app "$APP" --out "$RUNNER_TEMP/tour/8-pages-en" --course "$COURSE"
+        run: |
+          # Named by a voice recorder, and not the same sound as the lesson that is there already.
+          python3 -c 'import sys, wave; f = wave.open(sys.argv[1]); g = wave.open(sys.argv[2], "wb"); g.setparams(f.getparams()); s = f.readframes(f.getnframes()); g.writeframes(s + s)' "$RUNNER_TEMP/jfk.wav" "$HOME/REC001.WAV"
+          touch -d "2 hours ago" "$HOME/REC001.WAV"
+          node desktop/tests/wdio/tour.ts --part pages --app "$APP" --out "$RUNNER_TEMP/tour/8-pages-en" --course "$COURSE" --audio "$HOME/REC001.WAV"
       - name: Every page, in Italian
         if: ${{ !cancelled() }}
         timeout-minutes: 12
