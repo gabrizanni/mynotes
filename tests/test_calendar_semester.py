@@ -159,3 +159,8 @@ def test_this_and_the_following_lessons_moved(connected):
     assert [e['startsAt'][5:13] for e in shown] == ['10-12T10', '10-19T14', '10-26T14', '11-02T14'] and {e['eligibility'] for e in shown} == {'SCHEDULED'}
     connected(feed(series, moved))
     assert [e['id'] for e in connected.events()] == [e['id'] for e in shown]
+
+
+def test_a_title_on_several_lines_is_recorded(connected):
+    connected(feed(component(title='Math\\nRoom 5\tBuilding A')))
+    assert [(e['title'], e['courseCode'], e['eligibility']) for e in connected.events()] == [('Math Room 5 Building A', 'MATH', 'SCHEDULED')]

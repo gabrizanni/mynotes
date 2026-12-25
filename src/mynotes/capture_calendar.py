@@ -72,6 +72,11 @@ def prepare_event_timezones(component, fallback):
     return "UTC" if isinstance(value, datetime) and value.tzinfo is not None else fallback
 
 
+def one_line(component):
+    """The title of an event: calendars also write it on several lines."""
+    return re.sub(r"[\x00-\x1f]+", " ", str(component.get("SUMMARY", ""))).strip()
+
+
 def first_moment(component, fallback):
     """When an event that is left out begins, as far as its calendar says: an instant, a day, or None."""
     try:
@@ -153,7 +158,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
         if component.name != "VEVENT":
             valid.append(component)
             continue
-        uid, title = str(component.get("UID", "")), str(component.get("SUMMARY", ""))
+        uid, title = str(component.get("UID", "")), one_line(component)
         if str(component.get("STATUS", "")).upper() == "CANCELLED":
             occurrence = "RECURRENCE-ID" if "RECURRENCE-ID" in component else "DTSTART"
             if "RECURRENCE-ID" in component or uid in shared and "DTSTART" in component:
@@ -223,12 +228,12 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             try:
                 expanded.extend(sorted(recurring_ical_events.of(group).between(start, end), key=lambda c: timestamp(c.decoded("DTSTART"), source["timezone"])))
             except (ValueError, TypeError, KeyError, OverflowError):
-                issue(uid, str(lesson[0].get("SUMMARY", "")), "INVALID_RECURRENCE", lesson[0])
+                issue(uid, one_line(lesson[0]), "INVALID_RECURRENCE", lesson[0])
     previous = {e["id"]: e for e in old if e["sourceID"] == source["sourceID"]}
     known = {(e.get("calendarUID"), e.get("originalOccurrence")): e["id"] for e in sorted(previous.values(), key=lambda e: e["eligibility"] == "SCHEDULED")}
     events, recognized, seen, used = [], set(), set(), set()
     for component in expanded:
-        uid, title = str(component.get("UID", "")), str(component.get("SUMMARY", "")).strip()
+        uid, title = str(component.get("UID", "")), one_line(component)
         dtstart, dtend = component.decoded("DTSTART", None), component.decoded("DTEND", None)
         original = component.decoded("RECURRENCE-ID", dtstart)
         identity, code = None, "INVALID_EVENT"
