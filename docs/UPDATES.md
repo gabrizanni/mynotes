@@ -2,6 +2,29 @@
 
 What changed for who studies with MyNotes. How to install or update is in [INSTALL.md](INSTALL.md).
 
+## 0.5.2 · Your Word stays yours, also in how it looks
+
+Not released yet.
+
+Word
+- The look that you gave to a paragraph or a table stays when MyNotes writes it again: the space between the lines, the
+  borders, the widths of the columns, a bold or a highlight on a word that is still there. If the new text has no place
+  for a space or a width, it comes out all the same and MyNotes tells you.
+- When OneDrive or iCloud brings back an older copy of the Word, MyNotes says which lessons are gone and keeps its last
+  version in the history before it writes. If the Word is open during an update, it tells you what to do in that window.
+- An update keeps the permissions of the file, its tags and its comment in the Finder.
+- Two updates that end at the same moment, and two lessons dragged one inside the other, are both handled.
+
+Notes
+- When the disk is full, an answer that you have paid for is not lost: MyNotes takes its space before asking, and picks
+  up the saved answer without asking again.
+- After a lesson changes number, a new lesson with the old number is written from its own recording, and the one that
+  moved is heard under its new number, whatever the name of the file says.
+
+App
+- **Record now** is in Today also while a lecture waits for its notes.
+- Settings does not ask again about a microphone test that you have already confirmed.
+
 ## 0.5.1 · Deeper notes, and the app tried on Windows and Linux
 
 Notes
