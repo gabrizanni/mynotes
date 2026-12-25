@@ -484,7 +484,9 @@ def main(argv: list[str] | None = None) -> int:
     home = Path(os.environ.get("MYNOTES_HOME", str(default_home()))).expanduser()
     saved = saved_setup(home)
     # Without a new choice the student's own folder stays: the default would leave the courses behind.
-    workspace = Path(options.workspace or saved.get("workspace") or home / "workspace").expanduser().resolve()
+    # On Linux the engine of the app looks in the home itself (`default_workspace_path`): the command must find the same courses.
+    default_workspace = home if sys.platform.startswith("linux") else home / "workspace"
+    workspace = Path(options.workspace or saved.get("workspace") or default_workspace).expanduser().resolve()
     provider = options.provider or saved.get("provider")
     progress = options.progress_file or home / "setup-progress.json"
     app_home = Path(os.environ.get("MYNOTES_APP_HOME", str(home / "app")))

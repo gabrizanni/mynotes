@@ -35,11 +35,13 @@ export interface PaletteInput {
   recording: boolean;
   resolvedTheme: "light" | "dark";
   shortcut: (key: string) => string;
+  /** False where the system gives the app no shortcut to record. */
+  recordShortcutGiven?: boolean;
   /** `undo`: second step, pick the course whose last update to undo. */
   mode: "all" | "undo";
 }
 
-export function buildCommands({ t, courses, recording, resolvedTheme, shortcut, mode }: PaletteInput): Command[] {
+export function buildCommands({ t, courses, recording, resolvedTheme, shortcut, recordShortcutGiven = true, mode }: PaletteInput): Command[] {
   if (mode === "undo") {
     return courses.map((course) => ({
       id: `undo:${course.code}`,
@@ -59,7 +61,7 @@ export function buildCommands({ t, courses, recording, resolvedTheme, shortcut, 
   const actions: Command[] = [
     recording
       ? { id: "stop", group: "actions", label: t.palette.stopRecording, keywords: "capture recorder", action: { kind: "stop" } }
-      : { id: "record", group: "actions", label: t.palette.recordNow, keywords: "capture recorder microphone", shortcut: recordShortcut(), action: { kind: "record" } },
+      : { id: "record", group: "actions", label: t.palette.recordNow, keywords: "capture recorder microphone", ...(recordShortcutGiven ? { shortcut: recordShortcut() } : {}), action: { kind: "record" } },
     { id: "import", group: "actions", label: t.palette.importAudio, keywords: "audio file library transcript text trascrizione", action: { kind: "import" } },
     { id: "undo", group: "actions", label: t.palette.undoLastUpdate, keywords: "word notes restore", action: { kind: "pickUndo" } },
     {

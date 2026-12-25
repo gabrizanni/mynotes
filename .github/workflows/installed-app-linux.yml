@@ -132,7 +132,7 @@ jobs:
           sudo locale-gen it_IT.UTF-8 en_GB.UTF-8
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool wmctrl imagemagick desktop-file-utils x11-utils \
-            webkit2gtk-driver libreoffice-writer libreoffice-math poppler-utils fonts-dejavu fonts-noto-core xdg-utils libnotify-bin \
+            webkit2gtk-driver poppler-utils fonts-dejavu fonts-noto-core xdg-utils libnotify-bin \
             dbus-user-session pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools picom
           {
@@ -169,7 +169,9 @@ jobs:
           codecs() { for codec in avdec_aac faad fdkaacdec qtdemux wavparse; do gst-inspect-1.0 "$codec" >/dev/null 2>&1 && echo "sound: $codec is there" || echo "sound: no $codec"; done; }
           find packages -type f -exec ls -la {} +; codecs
           deb=$(find packages -name '*.deb'); name=$(dpkg-deb -f "$deb" Package)
-          sudo apt-get install -y "./$deb"
+          # First without what it recommends, as somebody could: the app says what is missing.
+          sudo apt-get install -y --no-install-recommends "./$deb"
+          echo "RECOMMENDED=$(dpkg-deb -f "$deb" Recommends | tr -d ',')" >> "$GITHUB_ENV"
           dpkg -s "$name" | grep -i "depends\|recommends"
           dpkg -L "$name" | grep -v "licenses\|payload/."
           codecs
@@ -187,8 +189,11 @@ jobs:
         timeout-minutes: 12
         run: |
           mv "$HOME/$APP_DATA" "$RUNNER_TEMP/app-alone" || true
-          node desktop/tests/wdio/tour.ts --part first --setup yes --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py
-          ~/.local/bin/mynotes doctor --json | head -60 || true
+          node desktop/tests/wdio/tour.ts --part first --setup yes --missing "sudo apt-get install -y $RECOMMENDED" --app "$APP" --out "$RUNNER_TEMP/tour/1-first" --agent tests/installed_app/agent.py || failed=1
+          # In a terminal the command finds the folder of the app, with the microphone test just confirmed there.
+          ~/.local/bin/mynotes doctor --json | tee "$RUNNER_TEMP/tour/1-first/doctor.json"
+          python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); d = d.get("data", d); assert d["ready"] and d["checks"]["capture"]["status"] == "ready", "the command does not see what the app did"' "$RUNNER_TEMP/tour/1-first/doctor.json"
+          exit "${failed:-0}"
       - name: A recording in the collection
         if: ${{ !cancelled() }}
         timeout-minutes: 12
@@ -228,7 +233,9 @@ jobs:
           ("$image" 2>&1 || true) | tee "$out/log.txt" & sleep 25
           import -window root "$out/open.png"; wmctrl -l
           pkill -x mynotes-desktop; sleep 5; pgrep -af "mynotes serve" || echo "no engine left"
-          sleep 150
+          node desktop/tests/wdio/tour.ts --part play --app "$PWD/$image" --out "$RUNNER_TEMP/tour/5-appimage/play" --lesson "$COURSE-L01" || failed=1
+          pkill -x mynotes-desktop || true
+          sleep 150; exit "${failed:-0}"
       - name: What came of the lesson
         if: ${{ !cancelled() }}
         timeout-minutes: 12
@@ -249,6 +256,10 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 12
         run: LANG=it_IT.UTF-8 LANGUAGE=it node desktop/tests/wdio/tour.ts --part pages --lang it --app "$APP" --out "$RUNNER_TEMP/tour/9-pages-it" --course "$COURSE"
+      - name: A Wayland session, as far as the app can tell
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: XDG_SESSION_TYPE=wayland node desktop/tests/wdio/tour.ts --part wayland --app "$APP" --out "$RUNNER_TEMP/tour/10-wayland"
       - name: An Italian computer that opens it for the first time
         if: ${{ !cancelled() }}
         timeout-minutes: 12

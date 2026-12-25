@@ -129,7 +129,8 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   recording capsule can never keep an app alive that nothing can show or quit. Recordings run
   in the Capture service and continue either way.
 - **Global shortcut.** `Alt+Shift+R` (`⌥⇧R` on macOS) records a lesson, and stops it, on
-  macOS, Windows and X11. Wayland gives apps no global shortcuts: bind the action in the
+  macOS, Windows and X11. Wayland gives apps no global shortcuts, and there the app names none
+  (`record_shortcut`): bind the action in the
   compositor instead, for example on Hyprland
   `bind = SUPER SHIFT, R, exec, mynotes-desktop --action record-dialog`.
 - **Tray.** On by default on Linux and Windows (red dot and "Stop recording" while a lesson

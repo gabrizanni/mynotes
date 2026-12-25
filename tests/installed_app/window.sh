@@ -11,6 +11,8 @@ windows() { wmctrl -l | grep -c ' MyNotes$'; }
 recording() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("recording"))' "$runtime" 2>/dev/null || echo unknown; }
 binary=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$entry" | head -1)
 
+# The app that the test driver leaves behind, if any, is not the one a student opens.
+say "left by the walk: $(app) app"; pkill -x mynotes-desktop && sleep 4
 desktop-file-validate "$entry" && say "menu entry: valid"
 cat "$entry" >> "$out/window.txt"
 gio launch "$entry" >/dev/null 2>&1 &
@@ -32,6 +34,8 @@ say "--action record-dialog: recording $(recording), $(app) app"
 wmctrl -c MyNotes
 shot 04-closed 5
 say "window closed: $(windows) window, $(app) app"
+say "a place for icons near the clock: $(busctl --user list --no-pager | grep -c StatusNotifierWatcher)"
+grep -h "Main window closed" "$HOME/$APP_DATA/logs/mynotes-desktop.log" | tail -1 | tee -a "$out/window.txt"
 gio launch "$entry" >/dev/null 2>&1 &
 shot 05-opened-again 10
 say "opened again: $(windows) window, $(app) app"

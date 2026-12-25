@@ -4,13 +4,15 @@
  * saves a picture of every step.
  *
  *   node tests/wdio/tour.ts --part <name> --app <binary> --out <folder>
- *     [--lang en|it] [--setup yes] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--native-driver <msedgedriver.exe>]
+ *     [--lang en|it] [--setup yes] [--missing <command>] [--agent <script>] [--lesson <id>] [--course <code>] [--audio <file>] [--native-driver <msedgedriver.exe>]
  *
  * Parts: `alone` (the app without its engine), `first` (the first launch; with `--setup` the app
- * installs its engine, `--agent` is put on PATH as `claude` halfway, the way a student installs it when asked), `pages` (every page;
- * `--audio` is imported from the file dialog of the system), `record`
- * (from Today, then into the course), `lesson` (transcript, playing, notes in the Word), `schedule`
- * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it).
+ * installs its engine, `--missing` is the command that installs what setup says is missing, `--agent`
+ * is put on PATH as `claude` halfway, the way a student installs it when asked), `pages` (every page;
+ * `--audio` is imported from the file dialog of the system), `record` (from Today, then into the
+ * course), `lesson` (transcript, playing, notes in the Word), `play` (a lesson is heard), `schedule`
+ * (a lesson of three minutes from now, recorded with the window closed), `recorded` (what came of it),
+ * `wayland` (a session where the system gives no shortcut).
  *
  * A step that fails keeps its picture and what the page said, and the walk goes on from the next
  * page: one run shows everything that is wrong. `tour.json` has every step; exit 1 if one failed.
@@ -163,8 +165,17 @@ async function first(step: Do): Promise<void> {
   await step("assistant", async (w) => { await w.click(o.getStarted); await w.see(o.steps.assistant); }, "assistant");
   await step("assistant-help", async (w) => { await w.click(o.assistant.which); await w.see(o.assistant.whichBody); });
   if (args.get("--setup")) {
-    await step("setup-running", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.steps["sign-in"]); await sleep(4000); }, "sign-in");
+    await step("setup-running", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.title(PROVIDER)); await sleep(4000); }, "sign-in");
     await step("setup-details", async (w) => { await w.click(o.setup.panelTitle); await sleep(3000); });
+    const missing = args.get("--missing");
+    if (missing) {
+      await step("setup-paused", (w) => w.see(o.setup.reasons.LIBREOFFICE_MISSING ?? "", 600));
+      await step("setup-again", async (w) => {
+        if (spawnSync("bash", ["-c", missing], { stdio: "inherit" }).status !== 0) throw new Error(`failed: ${missing}`);
+        await w.click(o.setup.retry);
+        await sleep(3000);
+      });
+    }
     await step("setup-done", (w) => w.until("the engine", (state) => state.text.includes(o.setup.complete), 600));
     await step("sign-in-missing", async (w) => { await w.click(o.signIn.checkAgain); await w.see(o.signIn.missing(PROVIDER)); });
   } else await step("sign-in-missing", async (w) => { await w.click(PROVIDER); await w.click(go, true); await w.see(o.signIn.missing(PROVIDER)); }, "sign-in");
@@ -290,16 +301,34 @@ async function transcript(step: Do, lesson: string): Promise<void> {
   if (asked) await step("transcript", (w) => w.until("the transcript", (state) => /country/i.test(state.text), 900));
 }
 
-async function lesson(step: Do): Promise<void> {
-  const id = args.get("--lesson") ?? "";
-  const g = t.lesson.generate;
-  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
-  await transcript(step, id);
+async function playing(step: Do): Promise<void> {
   await step("playing", async (w) => {
     await w.click(t.lesson.player.play, true);
     await w.until("the sound", (state) => /0:0[2-9]/.test(state.text), 10);
   });
   await step("paused", (w) => w.click(t.lesson.player.pause, true, 3));
+}
+
+async function play(step: Do): Promise<void> {
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await step("lesson", async (w) => { await w.go(`#/lessons/${args.get("--lesson")}`); await w.see(t.lesson.player.keys); });
+  await playing(step);
+}
+
+async function wayland(step: Do): Promise<void> {
+  const o = t.onboarding;
+  const unpromised = (text: string) => !text.includes(o.automatic.shortcutTitle) && !text.includes(t.settings.recording.shortcut);
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await step("automatic", async (w) => { await w.go("#/welcome/automatic"); await w.until("no shortcut", (state) => state.text.includes(o.automatic.status) && unpromised(state.text), 10); });
+  await step("settings", async (w) => { await w.go("#/settings/recording"); await w.until("no shortcut", (state) => state.text.includes(t.settings.recording.recorder) && unpromised(state.text), 10); });
+}
+
+async function lesson(step: Do): Promise<void> {
+  const id = args.get("--lesson") ?? "";
+  const g = t.lesson.generate;
+  await step("opens", (w) => w.until("a first page", (state) => !!state.heading, 90));
+  await transcript(step, id);
+  await playing(step);
   await step("notes-sheet", async (w) => { await w.click(t.lesson.generateNotes); await w.see(g.quality); await sleep(2500); });
   await step("notes-running", async (w) => { await w.click(g.start); await sleep(2500); });
   await step("notes-written", (w) => w.until("the notes in the Word", (state) => state.text.includes(t.lesson.outcome.completed(t.common.lesson(1), 1)) || /to check|da controllare/.test(state.text), 300));
@@ -337,7 +366,7 @@ async function recorded(step: Do): Promise<void> {
   await step("activity", async (w) => { await w.go("#/activity"); await sleep(1500); });
 }
 
-const PARTS: Record<string, (step: Do) => Promise<void>> = { alone, first, pages, record, lesson, schedule, recorded };
+const PARTS: Record<string, (step: Do) => Promise<void>> = { alone, first, pages, record, lesson, play, schedule, recorded, wayland };
 
 async function main(): Promise<void> {
   const walk = PARTS[part];

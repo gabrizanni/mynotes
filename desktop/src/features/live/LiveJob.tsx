@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { isMac } from "../../app/platform";
 import { useNow } from "../../app/useNow";
 import { useI18n } from "../../i18n";
 import styles from "./Live.module.css";
@@ -51,7 +52,7 @@ export function LiveJob({ stage, assistant, startedAt, elapsedSeconds = null, sh
         <LiveElapsed key={startedAt ?? elapsedSeconds} startedAt={startedAt} elapsedSeconds={elapsedSeconds} />
       </span>
       <span className={styles.liveTrack} aria-hidden="true" />
-      {transcribing && hint && <span className={styles.liveHint}>{live.transcriptionHint}</span>}
+      {transcribing && hint && <span className={styles.liveHint}>{isMac() ? live.transcriptionHint : live.transcriptionHintProcessor}</span>}
       {showSteps && (
         <span className={styles.steps} role="list">
           {(["transcription", "notes", "word"] as const).map((id, index) => (

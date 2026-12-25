@@ -158,6 +158,7 @@ pub fn run() {
             commands::open_web_link,
             commands::open_system_settings,
             commands::ui_language,
+            commands::record_shortcut,
             commands::old_apps,
             commands::reveal_old_apps,
         ])

@@ -86,7 +86,8 @@ export function SetupStatus({ defaultOpen = false }: { defaultOpen?: boolean }) 
     >
       <div className={styles.statusPanel}>
         <p className={styles.statusTitle}>
-          {setup.phase === "complete" && <Icon icon={CircleCheck} size={16} className={styles.success} />} {t.onboarding.setup.panelTitle}
+          {setup.phase === "complete" && <Icon icon={CircleCheck} size={16} className={styles.success} />}
+          {setup.phase === "complete" ? t.onboarding.setup.complete : t.onboarding.setup.panelTitle}
         </p>
         <SetupDetails />
         {setup.phase !== "complete" && <p className={styles.previewCaption}>{t.onboarding.setup.keepGoing}</p>}

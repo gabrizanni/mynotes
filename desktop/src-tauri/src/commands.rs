@@ -270,6 +270,13 @@ pub fn ui_language(app: AppHandle, lang: String) {
     crate::tray::relabel(&app);
 }
 
+/// Whether the system gave the app its record shortcut: Wayland gives none, and another app may hold the keys.
+#[tauri::command]
+pub fn record_shortcut(app: AppHandle) -> bool {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    app.global_shortcut().is_registered(crate::RECORD_SHORTCUT)
+}
+
 /// Open the system's microphone or sound settings ([`external::settings_target`]).
 #[tauri::command]
 pub fn open_system_settings(pane: String) -> Result<(), CommandError> {

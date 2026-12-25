@@ -110,6 +110,20 @@ def test_linux_setup_installs_locked_runtime_engine_model_and_launcher(release, 
     assert json.loads((home / "setup-progress.json").read_text())["stage"] == "ready"
 
 
+def test_the_command_opens_the_courses_of_the_app(release, tmp_path, monkeypatch):
+    """The app starts the engine without naming a workspace; the launcher names the one that setup saved."""
+    from mynotes import workspace as engine
+    root, _ = release
+    home = tmp_path / ".local/share/mynotes"
+    monkeypatch.setenv("MYNOTES_HOME", str(home))
+    monkeypatch.setenv("MYNOTES_APP_HOME", str(home / "app"))
+    monkeypatch.setattr(runtime.subprocess, "run", FakeSystem(root, home))
+    assert run_setup(root) == 0
+    monkeypatch.setattr(engine.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(engine.Path, "exists", lambda path: False)  # Not a Mac.
+    assert json.loads((home / "setup.json").read_text())["workspace"] == str(engine.default_workspace_path())
+
+
 def test_missing_libreoffice_names_package_managers_and_rolls_back(release, tmp_path, monkeypatch):
     root, home = release
     system = FakeSystem(root, home, soffice="")

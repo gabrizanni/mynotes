@@ -10,6 +10,7 @@ import { isTauriRuntime } from "../../../rpc/transports/tauri";
 import { useActions, useAppState, useRpc } from "../../../state";
 import { useWhy } from "../../useWhy";
 import { recordKeys, recordShortcut } from "../../../app/platform";
+import { useRecordShortcut } from "../../../app/useRecordShortcut";
 import { fileName } from "../../courses/model";
 import { validNumber } from "../../lesson/edit";
 import { PathDropZone } from "../../library/PathDropZone";
@@ -34,6 +35,7 @@ export function AutomaticStep() {
   const why = useWhy();
   const [failed, setFailed] = useState<string | null>(null);
   const keys = recordKeys();
+  const shortcutGiven = useRecordShortcut();
 
   useEffect(() => {
     // In the app the keys go to the system, which keeps them from the window: what counts is that they come back as
@@ -89,33 +91,35 @@ export function AutomaticStep() {
           </p>
         )}
       </div>
-      <Card title={a.shortcutTitle} padding="lg">
-        <div className={styles.stack}>
-          <p className="type-body">{a.shortcutBody(recordShortcut())}</p>
-          <div className={styles.offRow}>
-            <span className={styles.keys} aria-hidden="true">
-              {keys.map((key) => (
-                <kbd key={key} className={styles.key}>
-                  {key}
-                </kbd>
-              ))}
-            </span>
-            <span className={styles.liveLine} role="status">
-              {pressed ? (
-                <>
-                  <Icon icon={CircleCheck} size={20} className={styles.success} />
-                  {a.shortcutDone}
-                </>
-              ) : (
-                <>
-                  <Icon icon={Keyboard} size={20} className={styles.checkIcon} />
-                  <span className="text-muted">{a.shortcutWaiting}</span>
-                </>
-              )}
-            </span>
+      {shortcutGiven && (
+        <Card title={a.shortcutTitle} padding="lg">
+          <div className={styles.stack}>
+            <p className="type-body">{a.shortcutBody(recordShortcut())}</p>
+            <div className={styles.offRow}>
+              <span className={styles.keys} aria-hidden="true">
+                {keys.map((key) => (
+                  <kbd key={key} className={styles.key}>
+                    {key}
+                  </kbd>
+                ))}
+              </span>
+              <span className={styles.liveLine} role="status">
+                {pressed ? (
+                  <>
+                    <Icon icon={CircleCheck} size={20} className={styles.success} />
+                    {a.shortcutDone}
+                  </>
+                ) : (
+                  <>
+                    <Icon icon={Keyboard} size={20} className={styles.checkIcon} />
+                    <span className="text-muted">{a.shortcutWaiting}</span>
+                  </>
+                )}
+              </span>
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      )}
       {failed && <Banner tone="danger">{failed}</Banner>}
     </StepLayout>
   );
