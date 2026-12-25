@@ -477,7 +477,9 @@ def run_notes(workspace, course_code, lesson_numbers=None, *, resume=None, provi
                 + [{'lecture_id': lecture, 'code': 'personal_edits_kept', 'reason':
                     {'not_ours': 'Questa lezione era già nel Word del corso e MyNotes non può distinguere il suo testo dal tuo: l’ha lasciata com’era.',
                      'marks': 'Nel Word del corso MyNotes non trova più dove comincia e finisce questa lezione, per esempio perché è stata copiata due volte: '
-                              'l’ha lasciata com’era. Per aggiornarla lascia una copia sola, oppure cancellala, e chiedi di nuovo gli appunti.'}
+                              'l’ha lasciata com’era. Per aggiornarla lascia una copia sola, oppure cancellala, e chiedi di nuovo gli appunti.',
+                     'another_lesson': 'Nel Word del corso, sotto questo numero, c’è ancora quello che può essere un’altra lezione, con modifiche tue: MyNotes l’ha lasciato '
+                                       'com’era. Copia ciò che ti serve, cancellalo dal Word e chiedi di nuovo gli appunti.'}
                     .get(why[0].get('code'), 'Nel Word del corso questa lezione contiene modifiche tue e non è stata toccata.')
                     + ' La versione nuova è nel Word della singola lezione.'} for lecture, why in (result.get('conflicts') or {}).items() if lecture not in worse]
                 + edited_elsewhere(workspace, written(), state['delivery']['files']))

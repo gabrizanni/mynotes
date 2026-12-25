@@ -345,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     restore.add_argument("--workspace", help="private workspace path")
     restore.add_argument("--json", action="store_true", help="machine-readable output")
     restore.add_argument("name", nargs="?", help="backup filename shown by config history; without it, repair settings that cannot be used")
-    for name, help_text in (("process", "publish a lecture from local text sources"), ("redo", "replace one published lecture from local text sources")):
+    for name, help_text in (("process", "publish a lecture from local text sources"), ("redo", "write one lecture again from local text sources; what you changed in the Word stays")):
         command = subparsers.add_parser(name, help=help_text)
         command.add_argument("lecture_id", help="COURSE-LNN")
         command.add_argument("--workspace", help="private workspace path")

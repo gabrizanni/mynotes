@@ -18,6 +18,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from . import whole_lesson
+from .lesson_registry import another_lesson, assert_generation_allowed, former_lectures, identities
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
@@ -71,30 +72,95 @@ def _length(nodes):
     return sum(len(re.findall(r'\w+', ''.join(node.itertext()))) for node in nodes)
 
 
-def _own_comments(document):
-    """Ids of the comments MyNotes wrote: reading and deleting them changes no notes."""
-    part = next((rel.target_part for rel in document.part.rels.values() if rel.reltype.endswith('/comments')), None)
-    if part is None:
-        return set()
-    return {node.get(qn('w:id')) for node in etree.fromstring(part.blob) if node.get(qn('w:author')) == 'MyNotes'}
+def _part(document, kind):
+    """The XML of a part of this Word, such as its comments; an empty one when there is none."""
+    part = next((rel.target_part for rel in document.part.rels.values() if rel.reltype.endswith('/' + kind)), None)
+    return etree.Element(kind) if part is None else etree.fromstring(part.blob)
 
 
-LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz'), ('val',)), 'shd': ('fill',), 'rFonts': ('ascii',)}
+def _own_comments(document, nodes=None):
+    """{id: text} of the comments MyNotes wrote, in these nodes only if given: reading and deleting them changes no notes."""
+    there = None if nodes is None else {mark.get(qn('w:id')) for node in nodes for mark in node.iter(qn('w:commentReference'))}
+    return {row.get(qn('w:id')): ' '.join(''.join(text.text or '' for text in row.iter(qn('w:t'))).split())
+            for row in _part(document, 'comments') if row.get(qn('w:author')) == 'MyNotes' and (there is None or row.get(qn('w:id')) in there)}
+
+
+LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz', 'caps', 'smallCaps', 'rStyle'), ('val',)),
+        'shd': ('fill',), 'rFonts': ('ascii',)}
 PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind': ('left', 'right', 'firstLine', 'hanging'), 'shd': ('fill',)}
+# What a program writes by itself, or leaves out, when it saves a file: the same as nothing.
+PLAIN = {'pageBreakBefore': {'0', 'false', 'off'}, 'caps': {'0', 'false', 'off'}, 'smallCaps': {'0', 'false', 'off'},
+         'jc': {'left', 'start'}, 'shd': {'', 'auto'}, 'pStyle': {'normal'}}
+AUTOMATIC = ('_Toc', '_GoBack', '_Hlk')  # Bookmarks that Word makes when it draws the index, saves or copies.
+# A change that waits to be accepted or refused: that choice is the student's.
+TRACKED = {'ins', 'del', 'moveFrom', 'moveTo', 'cellIns', 'cellDel', 'cellMerge', 'numberingChange',
+           *(kind + 'PrChange' for kind in ('r', 'p', 'tbl', 'tr', 'tc', 'sect'))}
 MATH = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
 RELATED = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 
 
-def _look(node, properties, names):
+def _look(node, properties, names, styles):
     """The formatting a student can add: bold, highlight, the colour of a cell…"""
     found = node.find(qn('w:' + properties))
     found = {} if found is None else {child.tag: child for child in found}
-    def value(chosen, key):
+    def value(name, chosen, key):
         said = chosen.get(qn('w:' + key)) or ''
+        if name in {'pStyle', 'rStyle'}:
+            return styles.get(said, (said,))[0]
         return '' if said in {'1', 'true', 'on'} else said  # Word writes a plain "yes" in several ways.
-    return tuple((name, *(value(chosen, key) for key in keys))
-                 for name, keys in names.items() if (chosen := found.get(qn('w:' + name))) is not None
-                 and not (name == 'pageBreakBefore' and value(chosen, 'val') in {'0', 'false', 'off'}))  # Word drops it.
+    rows = [(name, *(value(name, chosen, key) for key in keys)) for name, keys in names.items() if (chosen := found.get(qn('w:' + name))) is not None]
+    return tuple(row for row in rows if row[1] not in PLAIN.get(row[0], ()))
+
+
+def _styles(document):
+    """{id: (name, its list)}. Each program gives the styles its own ids, also in the language of its menus."""
+    rows = {row.get(qn('w:styleId')): row for row in document.styles.element.iterchildren(qn('w:style'))}
+    def value(row, name):
+        found = row.find(name)
+        return None if found is None else found.get(qn('w:val'))
+    def numbered(row):
+        for _ in rows:  # As many steps as there are styles: a chain that goes round ends too.
+            if row is None or (found := row.find(f'{qn("w:pPr")}/{qn("w:numPr")}')) is not None:
+                return None if row is None else found
+            row = rows.get(value(row, qn('w:basedOn')))
+    return {key: ((value(row, qn('w:name')) or key).casefold(), numbered(row)) for key, row in rows.items()}
+
+
+def _lists(document):
+    """{list: {level: its kind}}. A program that saves the file can give the lists other numbers."""
+    root = _part(document, 'numbering')
+    def value(node, name):
+        found = node.find(qn('w:' + name))
+        return None if found is None else found.get(qn('w:val'))
+    kinds = {row.get(qn('w:abstractNumId')): {level.get(qn('w:ilvl')): 'bullets' if value(level, 'numFmt') == 'bullet' else 'numbers'
+                                              for level in row.iterchildren(qn('w:lvl'))} for row in root.iterchildren(qn('w:abstractNum'))}
+    return {row.get(qn('w:numId')): kinds.get(value(row, 'abstractNumId'), {}) for row in root.iterchildren(qn('w:num'))}
+
+
+def _line(node, styles, lists):
+    """How a paragraph is marked, when it is in a list, and the section that ends with it."""
+    properties = node.find(qn('w:pPr'))
+    if properties is None:
+        return []
+    def value(parent, name, default=''):
+        found = None if parent is None else parent.find(qn('w:' + name))
+        return default if found is None else found.get(qn('w:val')) or default
+    direct, inherited = properties.find(qn('w:numPr')), styles.get(value(properties, 'pStyle'), (None, None))[1]
+    number = value(direct, 'numId') or value(inherited, 'numId')
+    level = value(direct, 'ilvl') or value(inherited, 'ilvl', '0')
+    rows = [('list', lists[number].get(level, ''), level)] if number in lists else []
+    section = properties.find(qn('w:sectPr'))
+    if section is not None:
+        page = section.find(qn('w:pgSz'))
+        rows.append(('section', value(section, 'type', 'nextPage'), 'portrait' if page is None else page.get(qn('w:orient')) or 'portrait'))
+    return rows
+
+
+def _tracked(node):
+    """The changes that wait in the properties of a paragraph, a run, a table or one of its cells."""
+    properties = node.find(node.tag + 'Pr')
+    return [] if properties is None else [name for inner in properties.iter() if isinstance(inner.tag, str)
+                                          and (name := inner.tag.rsplit('}', 1)[-1]) in TRACKED]
 
 
 def _formula(node):
@@ -105,12 +171,16 @@ def _formula(node):
     return inner if name in {'r', 'oMath', 'oMathPara'} else f'{name}({inner})'
 
 
-def _signature(element, document, own):
+def _signature(element, document, own, known=None):
     """What the reader sees of one paragraph or table.
 
     Opening the file and saving it makes Word rewrite nearly all of the XML: identifiers,
     redundant properties, namespaces, how the text is cut into runs. None of that is an edit.
     """
+    styles, lists = known or (_styles(document), _lists(document))
+    if element.tag == qn('w:p') and next(element.iter(*map(qn, HOLDS), qn('w:commentReference')), None) is None:
+        if mark := MARK.fullmatch(''.join(text.text or '' for text in element.iter(qn('w:t'), qn('w:delText')))):
+            return ('mark', *mark.groups()), *_line(element, {}, {})
     seen = []
     def add(kind, value, look=()):
         if kind == 'text' and seen and seen[-1][0] == 'text' and seen[-1][2] == look:
@@ -127,10 +197,14 @@ def _signature(element, document, own):
         if not isinstance(node.tag, str):
             return
         name = node.tag.rsplit('}', 1)[-1]
+        for waiting in [name] * (name in TRACKED) + (_tracked(node) if name in {'p', 'r', 'tbl', 'tr', 'tc'} else []):
+            add('tracked', waiting)
         if node.tag.startswith(MATH):
             add('formula', _formula(node))
         elif name in {'p', 'tbl', 'tr', 'tc'}:
-            add(name, () if name == 'tr' else _look(node, name + 'Pr', PLACE))  # Word aligns the rows of a centred table.
+            add(name, () if name == 'tr' else _look(node, name + 'Pr', PLACE, styles))  # Word aligns the rows of a centred table.
+            for row in _line(node, styles, lists) if name == 'p' else ():
+                add(*row)
             for child in node: visit(child)
             add('/' + name, '')
         elif name == 't':
@@ -140,14 +214,29 @@ def _signature(element, document, own):
         elif name in {'commentReference', 'footnoteReference', 'endnoteReference'}:
             if name != 'commentReference' or node.get(qn('w:id')) not in own:
                 add(name, '')
+        elif name == 'bookmarkStart':
+            if not (node.get(qn('w:name')) or '_GoBack').startswith(AUTOMATIC):
+                add(name, node.get(qn('w:name')))
+        elif name == 'extent':
+            add(name, tuple(round(int(node.get(side) or 0) / 36000) for side in ('cx', 'cy')))
         elif not name.endswith('Pr') and name not in {'delText', 'lastRenderedPageBreak'}:
             if name in {'drawing', 'pict', 'object'}:
                 add(name, '')
             linked(node)
-            look = _look(node, 'rPr', LOOK) if name == 'r' else look
+            look = _look(node, 'rPr', LOOK, styles) if name == 'r' else look
             for child in node: visit(child, look)
     visit(element)
     return tuple(seen)
+
+
+def _signatures(nodes, document, own):
+    known = _styles(document), _lists(document)
+    return [_signature(node, document, own, known) for node in nodes]
+
+
+def _seen(row):
+    """Without what has nothing to read, such as the end of a bookmark between two paragraphs."""
+    return [signature for signature in row if signature]
 
 
 def _edits(before, after):
@@ -170,7 +259,7 @@ def _merge_text(base, personal, generated):
     import re
     a, b, c = [re.findall(r'\s+|\S+', value) for value in (base, personal, generated)]
     user, writer = _edits(a, b), _edits(a, c)
-    if any(_overlap(i, j, x, y) and b[k:l] != c[z:w] for i, j, k, l in user for x, y, z, w in writer):
+    if any(_overlap(i, j, x, y) and ((i, j) != (x, y) or b[k:l] != c[z:w]) for i, j, k, l in user for x, y, z, w in writer):
         return None
     combined = [(i, j, c[k:l]) for i, j, k, l in writer]
     for i, j, k, l in user:
@@ -215,12 +304,15 @@ def _set_text(node, text):
     return True
 
 
-def merge_section(base, current, generated, base_doc, current_doc, generated_doc):
-    """Return merged elements or a concrete conflict; never discard user changes."""
-    a, b, c = [[_signature(node, document, own) for node in nodes] for nodes, document, own in (
-        (nodes, document, _own_comments(document)) for nodes, document in (
-            (base, base_doc), (current, current_doc), (generated, generated_doc)))]
-    if a == b:
+def merge_section(base, current, generated, base_doc, current_doc, generated_doc, said=()):
+    """Return merged elements or a concrete conflict; never discard user changes.
+
+    `said`: other comments that MyNotes wrote for this lesson. One with another text was changed by the student.
+    """
+    ours = _own_comments(base_doc, base)
+    kept = {key for key, text in _own_comments(current_doc, current).items() if text in {*ours.values(), *said}}
+    a, b, c = _signatures(base, base_doc, ours), _signatures(current, current_doc, kept), _signatures(generated, generated_doc, _own_comments(generated_doc))
+    if _seen(a) == _seen(b):
         return generated, []
     if b == c:
         return current, []
@@ -278,7 +370,6 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
 def _retire_old_numbers(workspace, lectures, code, current, generated):
     """Take out of the Word the sections these lessons had under another number. One edited by hand stays, and it is said."""
     from . import publication as pub
-    from .lesson_registry import former_lectures
     from .published_lessons import lessons_in, published_lessons
     published, retired = published_lessons(workspace), []
     for lecture, old in [(lecture, old) for lecture in lectures for old, taken in former_lectures(workspace, lecture).items() if not taken]:
@@ -340,26 +431,43 @@ def own_text(workspace, code, lecture):
         if found := _found(workspace, record['path'], record['sha256']):
             return found
     # The index is lost: the journal of the last update that wrote this lesson says the same.
-    return next(_own_texts(workspace, code, lecture), None)
+    return next(_own_texts(workspace, code, lecture), (None, None))[0]
 
 
 def _own_texts(workspace, code, lecture):
-    """The same proof for each update that wrote this lesson, the last one first. None where a Word is gone."""
+    """The same proof for each update that wrote this lesson, the last one first: (None where a Word is gone, whose notes they were)."""
     from . import publication as pub
     for transaction in pub._transactions(workspace, pub._target(pub._course(workspace.configuration_store().load(), code), workspace)):
         if transaction.get('status') != 'COMPLETED' or lecture not in transaction.get('lecture_ids', [transaction.get('lecture_id')]):
             continue
-        path, digest = transaction.get('candidate', ''), transaction.get('candidate_hash')
+        path, digest, lesson = transaction.get('candidate', ''), transaction.get('candidate_hash'), None
         if transaction.get('lecture_ids'):  # That candidate holds the student's edits as well: what was written is apart.
             candidate = _found(workspace, path, digest)
             validation = candidate and read_state(candidate.with_suffix('.validation.json')) or {}
             path, digest = validation.get('generated_baseline'), validation.get('generated_baseline_sha256')
-        yield _found(workspace, path, digest)
+            lesson = validation.get('lessons', {}).get(lecture)
+        yield _found(workspace, path, digest), lesson
+
+
+def _of_another_lesson(workspace, code, lecture):
+    """True when the text under this number was written for a lesson that has another number now, or that may have."""
+    kept = (baseline_index(workspace, code).get(lecture) or {}).get('lesson') or next(_own_texts(workspace, code, lecture), (None, None))[1]
+    return another_lesson(workspace, lecture, kept)
 
 
 def holds_edits(workspace, code, lecture, word):
     """True when the lesson in this Word is not exactly the text that MyNotes can prove it wrote."""
     return _edited(workspace, code, lecture, Document(word))
+
+
+def _said(workspace, code, lecture, current, proof):
+    """The comments that MyNotes wrote for this lesson, in this version or, when one is not among them, in the ones before."""
+    said = {*_own_comments(proof, _section(proof, lecture)).values()}
+    if not said >= {*_own_comments(current, _section(current, lecture)).values()}:
+        for path, _ in _own_texts(workspace, code, lecture):
+            if path and _section(older := Document(path), lecture):
+                said |= {*_own_comments(older, _section(older, lecture)).values()}
+    return said
 
 
 def _edited(workspace, code, lecture, current):
@@ -368,9 +476,10 @@ def _edited(workspace, code, lecture, current):
     if (proof := own_text(workspace, code, lecture)) is None:
         return True
     ours = Document(proof)
-    seen = [[_signature(node, document, own) for node in nodes] for nodes, document, own in
-            ((now, current, _own_comments(current)), (_section(ours, lecture), ours, _own_comments(ours)))]
-    return seen[0] != seen[1]
+    said = _said(workspace, code, lecture, current, ours)
+    kept = {key for key, text in _own_comments(current, now).items() if text in said}
+    then = _section(ours, lecture)
+    return _seen(_signatures(now, current, kept)) != _seen(_signatures(then, ours, _own_comments(ours, then)))
 
 
 def course_word(workspace, code):
@@ -421,7 +530,6 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])
     if not lectures or len({parse_lecture_id(value)[0] for value in lectures}) != 1:
         raise pub.PublicationError('A cumulative update requires lessons from one course')
-    from .lesson_registry import assert_generation_allowed
     for lecture in lectures:
         course_code, number = parse_lecture_id(lecture)
         assert_generation_allowed(workspace, course_code, number)
@@ -436,8 +544,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         except (KeyError, ValueError, etree.LxmlError) as error:  # A template, a file with macros, «Strict Open XML»: Word itself may open it.
             raise CourseWordUnreadable(f'Il Word del corso non si apre: «{target.name}»') from error
     current, generated = opened(), opened()
-    # Existing handouts may predate the shared MyNotes style names. Configure
-    # the private generated copy exactly as the ordinary Word builder does.
+    # Existing handouts may predate the shared MyNotes style names.
     pub._configure_document(generated, pub.effective_style(workspace.configuration_store().load(), code))
     sources, conflicts, preserved, applied, points = {}, {}, {}, [], []
     for lecture in lectures:
@@ -474,18 +581,22 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             applied.append(lecture); continue
         proof = own_text(workspace, code, lecture)
         base_doc = proof and Document(proof)
-        if whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
+        if _edited(workspace, code, lecture, current) and _of_another_lesson(workspace, code, lecture):
+            conflicts[lecture] = [{'code': 'another_lesson', 'reason': 'The section of this number may be of another lesson and has personal edits; it was preserved.'}]
+            merged = old
+        elif whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
             conflicts[lecture] = [{'code': whole_lesson.CODE, 'reason': whole_lesson.said(payloads[lecture][0]['notes'])}]
             merged = old
         elif base_doc is None or not _section(base_doc, lecture):
             conflicts[lecture] = [{'code': 'not_ours', 'reason': 'Existing lesson has no verified generated baseline; its current text was preserved.'}]
             merged = old
         else:
-            merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated)
+            said = _said(workspace, code, lecture, current, base_doc)
+            merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated, said)
             # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
-            for older in map(Document, filter(None, islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ())):
-                if _section(older, lecture):
-                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated)
+            for path, lesson in islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ():
+                if path and _section(older := Document(path), lecture) and not another_lesson(workspace, lecture, lesson):
+                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated, said)
                     if again is not None:
                         merged, details = again, added
                         break
@@ -523,7 +634,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     validation = {'lecture_id': lectures[0], 'lecture_ids': applied, 'requested_lectures': lectures, 'mode': 'course_update', 'target': str(target),
         'candidate': str(output), 'candidate_hash': file_sha256(output), 'baseline_hash': baseline_hash,
         'source_candidate_hashes': sources, 'generated_baseline': str(raw), 'generated_baseline_sha256': file_sha256(raw),
-        'retired': retired, 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
+        'retired': retired, 'lessons': identities(workspace, applied), 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
         'content_hashes': {l: pub._content_fingerprint(payloads[l][0]) for l in applied},
         'renderer_hash': pub.word_renderer_hash(), 'validated_at': now_compact_utc()}
     atomic_json_write(output.with_suffix('.validation.json'), validation)
@@ -587,7 +698,8 @@ def publish_course_revision(workspace, candidate_path):
                     values = (lecture, row[0] if row else payload.get('source_pack_hash', ''), 'PUBLISHED', actual.get('provider', requested.get('provider', 'unknown')), actual.get('model', requested.get('model', 'unknown')), actual.get('effort', requested.get('effort', 'unknown')), payload.get('quality', 'standard'), str(target), transaction['target_hash'], json.dumps(pack.get('availability', {}), sort_keys=True), now_compact_utc())
                     connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', values)
                     connection.execute("UPDATE candidate_runs SET status='PUBLISHED',candidate_hash=?,updated_at=? WHERE lecture_id=?", (file_sha256(path), now_compact_utc(), lecture))
-                    index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256']}
+                    index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256'],
+                                      'lesson': validation.get('lessons', {}).get(lecture)}
                 for lecture in validation.get('retired', []):
                     connection.execute("UPDATE lesson_runs SET status='RENUMBERED',updated_at=? WHERE lecture_id=?", (now_compact_utc(), lecture))
                     index.pop(lecture, None)
@@ -666,7 +778,6 @@ def update_course(workspace, lectures, *, timeout_seconds=None, before_publish=N
     from . import publication as pub
     if isinstance(lectures, str): lectures = [lectures]
     lectures = [value.upper() for value in lectures]
-    from .lesson_registry import assert_generation_allowed
     for lecture in lectures:
         course_code, number = parse_lecture_id(lecture)
         assert_generation_allowed(workspace, course_code, number)

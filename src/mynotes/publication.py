@@ -1117,8 +1117,8 @@ def _numbering(document: Document) -> Any:
     return document.part.numbering_part.element
 
 
-def _ensure_template_styles(document: Document, preserve: set[str]) -> None:
-    """Import absent base styles/numbering into a candidate, never its original.
+def _ensure_template_styles(document: Document, preserve: set[str]) -> set[str]:
+    """Import absent base styles/numbering into a candidate, never its original: the names of the lists it had to draw.
 
     Existing cumulative documents may come from older/localized Word exports
     without List Number/List Bullet. Remap imported numbering IDs so existing
@@ -1165,6 +1165,7 @@ def _ensure_template_styles(document: Document, preserve: set[str]) -> None:
         """This list exists and says how its first level looks."""
         abstract = next((n.find(qn('w:abstractNumId')).get(qn('w:val')) for n in numbering if n.tag==qn('w:num') and n.get(qn('w:numId'))==num_id), None)
         return any(a.find(qn('w:lvl')+'/'+qn('w:lvlText')) is not None for a in numbering if a.tag==qn('w:abstractNum') and a.get(qn('w:abstractNumId'))==abstract)
+    redrawn = set()
     for name in ('List Number','List Bullet'):
         style = document.styles[name]
         ppr = style.element.pPr
@@ -1182,11 +1183,14 @@ def _ensure_template_styles(document: Document, preserve: set[str]) -> None:
                 if ppr is not None and ppr.numPr is not None and ppr.numPr.numId is not None and drawn(str(ppr.numPr.numId.val)):
                     continue
                 numpr = ppr.numPr if ppr is not None else None
+            else:
+                redrawn.add(name)
             ppr = style.element.get_or_add_pPr()
             source=deepcopy(template.styles[name].element.pPr.numPr)
             source.numId.val=int(number(str(source.numId.val)))
             if numpr is not None:ppr.remove(numpr)
             ppr.append(source)
+    return redrawn
 
 
 GUEST = "MyNotes Guest"
@@ -1198,19 +1202,26 @@ def is_students(document: Document) -> bool:
 
     The answer stays in the file, as an unused hidden style: it is the same after an undo, a copy or a move.
     """
-    names = {style.name for style in document.styles}
-    if GUEST in names or "MyNotes Body" in names:
-        return GUEST in names
+    # "MyNotes Body" alone says nothing: it also comes with a passage pasted from a lesson.
+    return GUEST in {style.name for style in document.styles} or _written(document) and not any(
+        _LESSON_MARK.search(_marker_text(_plain(item), item) or _plain(item)) for item in document._body._element)
+
+
+def _written(document: Document) -> bool:
     body = document._body._element
-    written = next(body.iter(qn("w:drawing"), qn("w:pict"), qn("m:oMath")), None) is not None or bool(_plain(body).strip())
-    return written and not any(_LESSON_MARK.search(_marker_text(_plain(item), item) or _plain(item)) for item in body)
+    return next(body.iter(qn("w:drawing"), qn("w:pict"), qn("m:oMath")), None) is not None or bool(_plain(body).strip())
 
 
 def _configure_document(document: Document, profile: dict[str, Any], *, set_page_layout: bool = False) -> None:
-    """Apply the selected study design and native Word heading hierarchy."""
+    """Give a Word the study design and the native heading hierarchy.
+
+    A new Word gets everything. One that is there keeps the look it has, and gets only the styles it lacks.
+    """
     guest = not set_page_layout and is_students(document)
-    theirs = {style.name for style in document.styles} if guest else set()
-    _ensure_template_styles(document, theirs)
+    names = {style.name for style in document.styles}
+    new = set_page_layout or "MyNotes Body" not in names and not _written(document)
+    redrawn = _ensure_template_styles(document, names if guest else set())
+    there = set() if new else names - redrawn
     def named_style(name: str, base: str) -> Any:
         if name in document.styles:
             return document.styles[name]
@@ -1236,16 +1247,17 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
 
     body_font = str(profile.get("body_font", "Aptos"))
     heading_font = str(profile.get("heading_font", "Aptos Display"))
-    if guest and GUEST not in theirs:
+    if guest and GUEST not in names:
         mark = document.styles.add_style(GUEST, WD_STYLE_TYPE.PARAGRAPH)
         mark.hidden, mark.quick_style = True, False
     body = named_style("MyNotes Body", "Normal")
-    set_font_family(body, body_font)
-    if not guest:
-        body.font.size = Pt(float(profile.get("body_pt", 11)))
-    body.paragraph_format.space_after = Pt(float(profile.get("body_after_pt", 3)))
-    body.paragraph_format.line_spacing = float(profile.get("body_line_spacing", 1.15))
-    if "Termine tecnico" not in theirs:
+    if "MyNotes Body" not in there:
+        set_font_family(body, body_font)
+        if not guest:
+            body.font.size = Pt(float(profile.get("body_pt", 11)))
+        body.paragraph_format.space_after = Pt(float(profile.get("body_after_pt", 3)))
+        body.paragraph_format.line_spacing = float(profile.get("body_line_spacing", 1.15))
+    if "Termine tecnico" not in there:
         term = named_character_style("Termine tecnico")
         set_font_family(term, body_font)
         term.font.bold = True
@@ -1257,7 +1269,7 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
     heading_color = _profile_color(str(profile.get("heading_color", "0F4761")), "0F4761")
     for level, point_size in ((2, "lesson_heading_pt"), (3, "section_heading_pt"), (4, "subsection_heading_pt")):
         style = document.styles[f"Heading {level - 1}"]
-        if style.name in theirs:
+        if style.name in there:
             continue
         set_font_family(style, heading_font)
         style.font.size = Pt(float(profile.get(point_size, {2: 16, 3: 14, 4: 12}[level])))
@@ -1278,11 +1290,12 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
         style.priority = level - 1
     for name in ("List Number", "List Bullet"):
         style = named_style(f"MyNotes {name}", name)
-        set_font_family(style, body_font)
-        if not guest:
-            style.font.size = Pt(float(profile.get("body_pt", 11)))
-        style.paragraph_format.space_after = Pt(3)
-        if name == "List Bullet" and name not in theirs:
+        if style.name not in there:
+            set_font_family(style, body_font)
+            if not guest:
+                style.font.size = Pt(float(profile.get("body_pt", 11)))
+            style.paragraph_format.space_after = Pt(3)
+        if name == "List Bullet" and name not in there:
             # Unicode bullets avoid a private-use Symbol glyph disappearing in PDF.
             numbering = document.part.numbering_part.element
             num_id = document.styles[name]._element.pPr.numPr.numId.val
@@ -1300,29 +1313,29 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
             fonts.set(qn("w:ascii"), body_font)
             fonts.set(qn("w:hAnsi"), body_font)
     caption = named_style("MyNotes Caption", "Caption")
-    set_font_family(caption, body_font)
-    caption.font.size = Pt(9)
-    caption.font.bold = True
-    caption.font.italic = True
-    caption.font.color.rgb = _profile_color(str(profile.get("caption_color", "595959")), "595959")
+    if caption.name not in there:
+        set_font_family(caption, body_font)
+        caption.font.size = Pt(9)
+        caption.font.bold = True
+        caption.font.italic = True
+        caption.font.color.rgb = _profile_color(str(profile.get("caption_color", "595959")), "595959")
     question = named_style("MyNotes Question", "Intense Quote")
-    question.base_style = document.styles["Intense Quote"]
-    set_font_family(question, body_font)
-    if not guest:
-        question.font.size = Pt(float(profile.get("body_pt", 11)))
-    question.font.color.rgb = _profile_color(str(profile.get("question_color", "4F81BD")), "4F81BD")
-    question.font.bold = True
-    question.font.italic = True
-    question.paragraph_format.left_indent = Pt(46.8)
-    question.paragraph_format.right_indent = Pt(46.8)
-    question.paragraph_format.space_before = Pt(10)
-    question.paragraph_format.space_after = Pt(14)
-    question.paragraph_format.keep_with_next = True
+    if question.name not in there:
+        question.base_style = document.styles["Intense Quote"]
+        set_font_family(question, body_font)
+        if not guest:
+            question.font.size = Pt(float(profile.get("body_pt", 11)))
+        question.font.color.rgb = _profile_color(str(profile.get("question_color", "4F81BD")), "4F81BD")
+        question.font.bold = True
+        question.font.italic = True
+        question.paragraph_format.left_indent = Pt(46.8)
+        question.paragraph_format.right_indent = Pt(46.8)
+        question.paragraph_format.space_before = Pt(10)
+        question.paragraph_format.space_after = Pt(14)
+        question.paragraph_format.keep_with_next = True
     if guest:
         return
-    for section in document.sections:
-        # New outputs use the product's fixed margins even when their baseline
-        # comes from an older cumulative Word. This never edits that baseline.
+    for section in document.sections if new else ():
         section.top_margin = section.bottom_margin = Cm(1.5)
         section.left_margin = section.right_margin = Cm(1.5)
         if set_page_layout:
@@ -1727,10 +1740,19 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
     return _layout_report(pdf, pages, clipped, empty, soffice, docx)
 
 
+def _narrow_margins(document: Document) -> bool:
+    """True when the student moved the text nearer to the edge than MyNotes does: the printable area is theirs."""
+    return any(margin is not None and margin.cm < 1.49 for section in document.sections for margin in
+               (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin))
+
+
 def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str, docx: Path) -> dict[str, Any]:
     def numbers(values): return ', '.join(map(str, sorted(set(values))))
-    if (clipped or empty) and is_students(Document(docx)):
+    document = Document(docx) if clipped or empty else None
+    if document and GUEST in {style.name for style in document.styles}:
         clipped = empty = []  # Their margins and their blank pages.
+    elif clipped and _narrow_margins(document):
+        clipped = []
     if clipped:
         degrade(PublicationError(f'Rendered Word has {clipped[0][0]} outside the printable area at page {clipped[0][1]}'), 'layout_margin',
                 f'Nel Word qualcosa esce dal margine di stampa (pagina {numbers(page for _, page in clipped)}).')
@@ -1798,12 +1820,8 @@ def _docx_structure(path: Path, lecture_id: str, expected_visuals: int, expected
             degrade(PublicationError("Candidate Word is missing an expected native table"))
             continue
         unmatched.pop(match)
-    for section in () if is_students(document) else document.sections:
-        if any(abs(margin.cm - 1.5) >= 0.01 for margin in
-               (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin)):
-            degrade(PublicationError("Candidate Word must use 1.5 cm margins in every section"))
     return {"markers": {"start": start, "end": end}, "equations": equations, "embedded_media": len(media),
-            "lesson_tables": len(tables), "margin_cm": 1.5, "sections": len(document.sections)}
+            "lesson_tables": len(tables), "sections": len(document.sections)}
 
 
 @collecting()
@@ -2254,14 +2272,26 @@ def copy_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     return {"status": "COPIED", "backup_id": backup_id, "output": str(target)}
 
 
+def _state_in(target: Path, metadata: dict[str, Any]) -> dict[str, Any] | None:
+    """What the records said with this copy, for a Word that can be another file now."""
+    state, source = deepcopy(metadata.get('publication_state')), Path(metadata['source']).resolve()
+    if not state or source == target.resolve():
+        return state
+    places = [(row, 'output_path') for row in state['lessons']]
+    places += [(saved['publication'], 'published_path') for saved in state.get('candidates', {}).values()]
+    for record, key in places:
+        if record.get(key) and Path(record[key]).resolve() == source:
+            record[key] = str(target)
+    return state
+
+
 def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
     metadata, source = _backup(workspace, backup_id)
-    target = Path(metadata["source"])
     from .workflow import settle_database
     settle_database(workspace.database_path)
-    if not target.is_file():  # The course may have its Word elsewhere since then.
-        course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == metadata['course']), None)
-        target = _target(course, workspace) if course else target
+    course = next((course for course in workspace.configuration_store().load()['courses'] if course['code'] == metadata['course']), None)
+    target = _target(course, workspace) if course else Path(metadata['source'])  # The Word in use, also when this copy is of an earlier one.
+    if not target.is_file():
         _place_is_there(target)
         target.parent.mkdir(parents=True, exist_ok=True)
     with _restore_locks(workspace, target, [row["lecture_id"] for row in metadata.get("publication_state", {}).get("lessons", [])]):
@@ -2273,7 +2303,7 @@ def restore_backup(workspace: Workspace, backup_id: str) -> dict[str, Any]:
             if file_sha256(temporary) != metadata['sha256'] or (file_sha256(target) if target.is_file() else None) != current_hash:
                 raise PublicationError("WORD_CHANGED: Il Word è cambiato mentre lo ripristinavo: chiudilo e riprova. Non ho cambiato nulla.")
             replace_file(temporary, target)
-            _restore_publication_state(workspace, target, metadata.get('publication_state'))
+            _restore_publication_state(workspace, target, _state_in(target, metadata))
         finally:
             temporary.unlink(missing_ok=True)
     return {"status": "RESTORED", "backup_id": backup_id, "output": str(target), "pre_restore_backup": safety}

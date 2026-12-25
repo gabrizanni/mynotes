@@ -9,14 +9,13 @@ import re
 import sqlite3
 import uuid
 from contextlib import closing, contextmanager
-from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterator
 
 from . import file_lock
 
-from .configuration import ConfigurationError, effective_style
+from .configuration import ConfigurationError
 from .providers import (
     ProviderAdapter,
     ProviderError,
@@ -29,7 +28,7 @@ from .providers import (
     invoke_provider,
 )
 from .refusals import NO_AGENT, no_course
-from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, replace_file, set_aside, temporary_beside
+from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, set_aside
 from .workspace import Workspace
 
 LECTURE_ID_RE = re.compile(r"^(?P<course>[A-Z0-9]+)-L(?P<number>[0-9]{2,3})$")
@@ -365,42 +364,6 @@ def _validate_notes(notes: dict[str, Any], lecture_id: str) -> dict[str, Any]:
     return result
 
 
-def _style(document: Document, profile: dict | None = None) -> None:
-    # Compatibility commands use the same saved Word style as candidates.
-    from .publication import _configure_document
-    _configure_document(document, profile)
-
-
-def _append_lesson(document: Document, notes: dict[str, Any]) -> None:
-    from .publication import _append_block
-    _append_block(document, notes, {"visuals": []}, language=notes.get("language", "en"),
-                  recap_language=notes.get("recap_language", "it"))
-
-
-def _replace_block(document: Document, lecture_id: str, notes: dict[str, Any], *, profile: dict | None = None) -> None:
-    children = list(document._body._element)
-    starts = [index for index, item in enumerate(children) if f"MYNOTES START {lecture_id}" in "".join(item.itertext())]
-    ends = [index for index, item in enumerate(children) if f"MYNOTES END {lecture_id}" in "".join(item.itertext())]
-    if not starts and not ends:
-        _append_lesson(document, notes)
-        return
-    if len(starts) != 1 or len(ends) != 1 or starts[0] >= ends[0]:
-        raise WorkflowError("Existing lecture boundaries are ambiguous; cumulative document was not changed")
-    from docx import Document
-    from docx.oxml.ns import qn
-    temporary = Document()
-    _style(temporary, profile)
-    _append_lesson(temporary, notes)
-    replacement = [deepcopy(item) for item in list(temporary._body._element) if item.tag != qn("w:sectPr")]
-    body = document._body._element
-    insertion = starts[0]
-    for item in children[starts[0] : ends[0] + 1]:
-        body.remove(item)
-    for item in replacement:
-        body.insert(insertion, item)
-        insertion += 1
-
-
 def _output(course: dict[str, Any], workspace: Workspace) -> Path:
     from .note_files import handout_path
     return handout_path(course, workspace)
@@ -450,11 +413,15 @@ def process(
     accept_current_word: bool = False,
     provider_adapter: ProviderAdapter | None = None,
 ) -> dict[str, Any]:
-    """Publish one generic lecture and safely skip identical inputs on rerun."""
-    course_code, _ = parse_lecture_id(lecture_id)
-    configuration = workspace.configuration_store().load()
+    """Write one lesson from local texts and deliver it as every other update. The same input again is skipped."""
+    from .course_update import update_course
+    from .lesson_registry import assert_generation_allowed
     from .memory import writing_configuration
+    lecture_id = lecture_id.upper()
+    course_code, number = parse_lecture_id(lecture_id)
+    configuration = workspace.configuration_store().load()
     course, profile = writing_configuration(configuration, course_code)
+    assert_generation_allowed(workspace, course_code, number)
     requested = resolve_model(configuration, provider, quality)
     sources, texts = _sources(transcript, materials, personal_notes, web_source)
     input_hash = hashlib.sha256(
@@ -464,89 +431,62 @@ def process(
         ).encode()
     ).hexdigest()
     target = _output(course, workspace)
-    with _publication_lock(target):
+    with _generation_lock(workspace, lecture_id), _publication_lock(target):
         state = WorkflowState(workspace.database_path)
         try:
-            baseline_hash = _check_word_conflict(state, target, accept_current_word=accept_current_word)
+            _check_word_conflict(state, target, accept_current_word=accept_current_word)
             if not redo and state.completed(lecture_id, input_hash):
                 return {"lecture_id": lecture_id, "status": "SKIPPED", "reason": "identical completed input"}
-            run_dir = workspace.runs_dir / lecture_id
-            run_dir.mkdir(parents=True, exist_ok=True)
-            request = ProviderRequest(lecture_id, course, texts, requested, run_dir=run_dir, style=profile)
-            try:
-                response = invoke_provider(request, provider_adapter)
-            except ProviderQuotaError as error:
-                state.record_attempt(lecture_id, requested, status="QUOTA_EXHAUSTED", error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "PAUSED_QUOTA")
-                _write_status_markdown(workspace, state.rows())
-                raise WorkflowError(f"Provider quota exhausted; progress was saved as PAUSED_QUOTA: {error}") from error
-            except ProviderUnavailableError as error:
-                state.record_attempt(lecture_id, requested, status="UNAVAILABLE", error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "PROVIDER_UNAVAILABLE")
-                _write_status_markdown(workspace, state.rows())
-                raise WorkflowError(str(error)) from error
-            except ProviderError as error:
-                state.record_attempt(lecture_id, requested, status="FAILED", error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "FAILED")
-                _write_status_markdown(workspace, state.rows())
-                raise WorkflowError(f"Provider failed: {error}") from error
-            try:
-                notes = _validate_notes(response.notes, lecture_id)
-                notes["language"] = course.get("languages", {}).get("notes", "en")
-                notes["recap_language"] = profile.get("recap_language", "it")
-            except WorkflowError as error:
-                state.record_attempt(lecture_id, requested, status="REJECTED", response=response, error=str(error))
-                state.record_nonpublished(lecture_id, input_hash, requested, target, sources, "FAILED")
-                _write_status_markdown(workspace, state.rows())
-                raise
-            state.record_attempt(lecture_id, requested, status="SUCCESS", response=response)
-            atomic_json_write(
-                run_dir / "notes.json",
-                {
-                    "notes": notes,
-                    "requested_model": requested.__dict__,
-                    "actual_model": {
-                        "provider": response.provider,
-                        "model": response.model,
-                        "effort": response.effort,
-                    },
-                    "usage": response.usage,
-                    "sources": sources,
-                },
-            )
-            from docx import Document
-            from .publication import _new_document
-            profile = effective_style(configuration, course_code)
-            document = Document(target) if target.exists() else _new_document(course, profile)
-            _style(document, profile)
-            _replace_block(document, lecture_id, notes, profile=profile)
-            temporary = temporary_beside(target)
-            try:
-                document.save(temporary)
-                current_hash = file_sha256(target) if target.is_file() else None
-                if current_hash != baseline_hash:
-                    raise WorkflowError("Cumulative Word changed during publication; no file was overwritten")
-                replace_file(temporary, target)
-            finally:
-                if temporary.exists():
-                    temporary.unlink()
-            state.record(lecture_id, input_hash, response, requested.quality, target, sources)
-            _write_status_markdown(workspace, state.rows())
-            return {
-                "lecture_id": lecture_id,
-                "status": "PUBLISHED",
-                "output": str(target),
-                "requested_model": requested.__dict__,
-                "actual_model": {
-                    "provider": response.provider,
-                    "model": response.model,
-                    "effort": response.effort,
-                },
-                "usage": response.usage,
-                "sources": sources,
-            }
+            if redo or not state.candidate_completed(lecture_id, input_hash):
+                request = ProviderRequest(lecture_id, course, texts, requested, run_dir=workspace.runs_dir / lecture_id, style=profile)
+                _write_from_texts(workspace, state, request, input_hash, sources, target, provider_adapter)
         finally:
             state.close()
+    done = update_course(workspace, lecture_id)
+    if done["status"] == "PERSONAL_CONTENT_CONFLICT":  # The new version is apart, in the Word of this lesson alone.
+        from .publication import build_word_candidate
+        done["candidate"] = build_word_candidate(workspace, lecture_id, mode="standalone")["candidate"]
+    saved = json.loads((workspace.runs_dir / lecture_id / "lecture_notes.candidate.json").read_text(encoding="utf-8"))
+    return {**{key: done[key] for key in ("status", "output", "reason", "candidate", "conflicts", "review_points", "next_action") if key in done},
+            "lecture_id": lecture_id, "sources": sources, **{key: saved[key] for key in ("requested_model", "actual_model", "usage")}}
+
+
+def _write_from_texts(workspace, state, request, input_hash, sources, target, provider_adapter) -> None:
+    """Ask for the notes and save them as this lesson's candidate, with the record of what was read."""
+    lecture_id, requested = request.lecture_id, request.requested
+    def stopped(attempt, status, error, response=None):
+        state.record_attempt(lecture_id, requested, status=attempt, response=response, error=str(error))
+        state.record_nonpublished(lecture_id, input_hash, requested, target, sources, status)
+        _write_status_markdown(workspace, state.rows())
+    try:
+        response = invoke_provider(request, provider_adapter)
+    except ProviderQuotaError as error:
+        stopped("QUOTA_EXHAUSTED", "PAUSED_QUOTA", error)
+        raise WorkflowError(f"Provider quota exhausted; progress was saved as PAUSED_QUOTA: {error}") from error
+    except ProviderUnavailableError as error:
+        stopped("UNAVAILABLE", "PROVIDER_UNAVAILABLE", error)
+        raise WorkflowError(str(error)) from error
+    except ProviderError as error:
+        stopped("FAILED", "FAILED", error)
+        raise WorkflowError(f"Provider failed: {error}") from error
+    try:
+        notes = _validate_notes(response.notes, lecture_id)
+    except WorkflowError as error:
+        stopped("REJECTED", "FAILED", error, response)
+        raise
+    state.record_attempt(lecture_id, requested, status="SUCCESS", response=response)
+    run_dir = workspace.runs_dir / lecture_id
+    pack = run_dir / "local-texts" / f"{input_hash}.json"
+    pack.parent.mkdir(parents=True, exist_ok=True)
+    atomic_json_write(pack, {"lecture_id": lecture_id, "availability": sources, "sources": [], "evidence": [], "visuals": [], "texts": request.sources})
+    candidate = run_dir / "lecture_notes.candidate.json"
+    atomic_json_write(candidate, {
+        "notes": notes, "source_pack": str(pack), "source_pack_hash": file_sha256(pack), "effective_style": request.style,
+        "requested_model": requested.__dict__, "quality": requested.quality, "usage": response.usage, "published_to_word": False,
+        "actual_model": {"provider": response.provider, "model": response.model, "effort": response.effort},
+    })
+    state.record_candidate(lecture_id, input_hash, response, requested.quality, candidate)
+    _write_status_markdown(workspace, state.rows())
 
 
 def _validate_integer_table_totals(rows: list[list[str]]) -> None:

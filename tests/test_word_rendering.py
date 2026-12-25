@@ -121,7 +121,7 @@ def test_native_table_cells_allow_emphasis_math_and_paths():
     assert document.tables[0].cell(1, 0)._tc.xpath(".//m:oMath")
 
 
-def test_new_candidate_changes_all_section_margins_and_keeps_baseline(tmp_path, monkeypatch):
+def test_new_candidate_keeps_the_margins_that_the_word_has(tmp_path, monkeypatch):
     workspace, target = prepared(tmp_path)
     target.parent.mkdir(parents=True)
     baseline = Document()
@@ -142,15 +142,8 @@ def test_new_candidate_changes_all_section_margins_and_keeps_baseline(tmp_path, 
     document = Document(built["candidate"])
     assert len(document.sections) == 2
     assert document.paragraphs[0].text == baseline.paragraphs[0].text
-    assert all(abs(margin.cm - 1.5) < 0.01 for section in document.sections for margin in
+    assert all(abs(margin.cm - 2.5) < 0.01 for section in document.sections for margin in
                (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin))
-    with zipfile.ZipFile(built["candidate"]) as archive:
-        from lxml import etree
-        xml = etree.fromstring(archive.read("word/document.xml"))
-        namespaces = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        for margins in xml.xpath(".//w:sectPr/w:pgMar", namespaces=namespaces):
-            assert all(abs(int(margins.get("{" + namespaces["w"] + "}" + side)) - 850) <= 1
-                       for side in ("top", "bottom", "left", "right"))
 
 
 def test_structure_checks_cells_but_ignores_historical_lesson_defects(tmp_path):

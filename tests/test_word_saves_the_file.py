@@ -5,7 +5,7 @@ from docx import Document
 from docx.enum.text import WD_COLOR_INDEX
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Cm, Pt
 import pytest
 
 from mynotes.course_update import _signature, merge_section
@@ -99,3 +99,14 @@ def test_a_picture_is_compared_by_its_content(tmp_path):
         if index == 1: document.part.relate_to('https://example.org', 'http://example.org/other', is_external=True)  # Other identifiers.
         document.add_picture(str(path)); documents.append(_signature(body(document)[0], document, set()))
     assert documents[0] == documents[1] != documents[2]
+
+
+def test_a_picture_that_the_student_made_larger_stays_large(tmp_path):
+    from PIL import Image
+    path = tmp_path / 'chart.png'; Image.new('RGB', (40, 20), 'red').save(path)
+    def document(text, width):
+        result = Document(); result.add_picture(str(path), width=Cm(width)); result.add_paragraph(text)
+        return result
+    base, current, generated = document('Old.', 5), document('Old.', 15), document('New.', 5)
+    nodes, _ = merge_section(body(base), body(current), body(generated), base, current, generated)
+    assert 'New.' in words(nodes) and round(next(nodes[0].iter(qn('wp:extent'))).cx / 360000) == 15

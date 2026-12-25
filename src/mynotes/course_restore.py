@@ -1,6 +1,6 @@
 """Put back a course Word that is not there any more, from the copies MyNotes keeps.
 
-Only on an explicit command, never over an existing file. The last published copy comes first; when no copy is
+Only on an explicit command, never over an existing file. The last copy with the student's edits comes first; when no copy is
 intact the Word is made again from the notes of each lesson. What was written while it was missing is then added
 from the saved notes: no agent is ever called.
 """
@@ -51,16 +51,25 @@ def vanished(workspace, code, target):
     return gone if gone and (gone[0] == rows[0] or any(row[1] == str(target) for row in gone)) else []
 
 
+def _has_later_edits(copy, code, expected):
+    """True when the records are still those of when this copy was made: its update did not go through, so it has what the student wrote until then."""
+    lessons = [row for row in (copy.get('publication_state') or {}).get('lessons', []) if row['status'] == 'PUBLISHED' and parse_lecture_id(row['lecture_id'])[0] == code]
+    return bool(lessons) and max(lessons, key=lambda row: row['updated_at'])['output_hash'] == expected
+
+
 def _copies(workspace, code, target, rows):
-    """The intact copies, the most recent first: [(file, hash, when, the records that go with it or None for the current ones)]."""
+    """The copies, the best first: [(file, hash, when, the records that go with it or None for the current ones)]."""
     expected, places = rows[0][2], {str(target), *(path for _, path, _ in rows)}
+    # A Word of this course that is still there is another one: its copies are not of the Word that is missing.
+    saved = sorted((row for row in pub.publication_history(workspace, code) if row.get('source') == str(target) or not Path(row.get('source') or '.').is_file()),
+                   key=lambda row: str(row.get('created_at')), reverse=True)
+    for row in saved:
+        if _has_later_edits(row, code, expected):
+            yield row.get('path', ''), row.get('sha256'), row.get('created_at'), None
     for place in sorted(places):
         for record in pub._transactions(workspace, Path(place)):
             if record.get('target_hash') == expected:
                 yield record.get('candidate', ''), expected, record.get('completed_at') or record.get('created_at'), None
-    # A Word of this course that is still there is another one: its copies are not of the Word that is missing.
-    saved = sorted((row for row in pub.publication_history(workspace, code) if row.get('source') == str(target) or not Path(row.get('source') or '.').is_file()),
-                   key=lambda row: str(row.get('created_at')), reverse=True)
     for same in (True, False):
         for row in saved:
             if (row.get('sha256') == expected) == same:
