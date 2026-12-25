@@ -13,16 +13,18 @@ import { OnboardingProvider } from "./onboarding/controller";
 import { AutomaticStep } from "./onboarding/steps/RecordingSteps";
 import { buildCommands } from "./palette/model";
 
-const native = vi.hoisted(() => ({ listener: null as ((action: AppAction) => void) | null }));
+const native = vi.hoisted(() => ({ listener: null as ((action: AppAction) => void) | null, given: true }));
 vi.mock("../rpc/native", () => ({
   onAppAction: (listener: (action: AppAction) => void) => {
     native.listener = listener;
     return () => undefined;
   },
+  recordShortcutGiven: () => Promise.resolve(native.given),
 }));
 
 const shell = window as unknown as Record<string, unknown>;
 afterEach(() => {
+  native.given = true;
   delete shell.__TAURI_INTERNALS__;
   localStorage.clear();
 });
@@ -56,6 +58,16 @@ describe("the record shortcut", () => {
     await vi.waitFor(() => expect(native.listener).not.toBeNull());
     act(() => native.listener?.("record-dialog"));
     expect(screen.getByText("Shortcut works.")).toBeTruthy();
+  });
+
+  it("is not promised where the system gives none (Wayland)", async () => {
+    shell.__TAURI_INTERNALS__ = {};
+    native.given = false;
+    await open();
+    await vi.waitFor(() => expect(screen.queryByText("Try the record shortcut")).toBeNull());
+    expect(screen.getByText(en.onboarding.automatic.status)).toBeTruthy();
+    const commands = buildCommands({ t: en, courses: [], recording: false, resolvedTheme: "light", shortcut: (key) => key, recordShortcutGiven: false, mode: "all" });
+    expect(commands.find((command) => command.id === "record")?.shortcut).toBeUndefined();
   });
 
   it("does not work, in the app, because the window alone saw the keys", async () => {

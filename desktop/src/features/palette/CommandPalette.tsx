@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, Command as CommandIcon, FileAudio, FolderOpen,
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { isMac, shortcutLabel } from "../../app/platform";
+import { useRecordShortcut } from "../../app/useRecordShortcut";
 import { Icon, useNativeDialog } from "../../components";
 import { cx } from "../../design/cx";
 import { resolveTheme, systemPrefersDark } from "../../design/theme";
@@ -92,6 +93,7 @@ export function CommandPalette() {
     if (open) input.current?.focus();
   }, [open, mode]);
 
+  const recordShortcutGiven = useRecordShortcut();
   const commands = useMemo(
     () =>
       buildCommands({
@@ -100,9 +102,10 @@ export function CommandPalette() {
         recording,
         resolvedTheme: resolveTheme(theme, systemPrefersDark()),
         shortcut: shortcutLabel,
+        recordShortcutGiven,
         mode,
       }),
-    [t, courses, recording, theme, mode],
+    [t, courses, recording, theme, mode, recordShortcutGiven],
   );
   const results = useMemo(() => filterCommands(commands, query), [commands, query]);
   const current = Math.min(active, Math.max(0, results.length - 1));

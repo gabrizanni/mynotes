@@ -2,6 +2,7 @@ import { CalendarPlus, FolderOpen, LifeBuoy, Mic, RefreshCw, Trash2 } from "luci
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { recordShortcut } from "../../app/platform";
+import { useRecordShortcut } from "../../app/useRecordShortcut";
 import { useNow } from "../../app/useNow";
 import { Banner, Button, Card, Dialog, Segmented, Select, StatusChip, Stepper, TextField, Toggle } from "../../components";
 import { useI18n } from "../../i18n";
@@ -229,6 +230,7 @@ function MicrophoneTest() {
 export function RecordingSection() {
   const { t } = useI18n();
   const { recovering, failed, recover } = useRecoverAudio();
+  const shortcutGiven = useRecordShortcut();
   const r = t.settings.recording;
   const actions = useActions();
   const dashboard = useAppState((state) => state.capture.dashboard);
@@ -317,14 +319,18 @@ export function RecordingSection() {
               </Button>
             )}
           </div>
-          <div className={styles.divider} />
-          <div className={styles.actionRow}>
-            <div>
-              <p className={styles.rowTitle}>{r.shortcut}</p>
-              <p className={styles.muted}>{r.shortcutBody}</p>
-            </div>
-            <kbd className={styles.kbd}>{recordShortcut()}</kbd>
-          </div>
+          {shortcutGiven && (
+            <>
+              <div className={styles.divider} />
+              <div className={styles.actionRow}>
+                <div>
+                  <p className={styles.rowTitle}>{r.shortcut}</p>
+                  <p className={styles.muted}>{r.shortcutBody}</p>
+                </div>
+                <kbd className={styles.kbd}>{recordShortcut()}</kbd>
+              </div>
+            </>
+          )}
         </div>
       </Card>
     </div>

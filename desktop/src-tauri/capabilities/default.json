@@ -21,6 +21,7 @@
     "allow-open-web-link",
     "allow-open-system-settings",
     "allow-ui-language",
+    "allow-record-shortcut",
     "allow-old-apps",
     "allow-reveal-old-apps",
     "log:allow-log"

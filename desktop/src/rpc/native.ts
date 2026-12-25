@@ -108,5 +108,8 @@ export type OldApp = z.output<typeof oldAppsSchema>[number];
 export const getOldApps = () => command("old_apps", oldAppsSchema);
 export const revealOldApps = () => command("reveal_old_apps", z.null());
 
+/** Whether the system gave the app its record shortcut (`record_shortcut`). */
+export const recordShortcutGiven = () => command("record_shortcut", z.boolean());
+
 /** The language of the window, for the words that Rust shows: tray menu and notifications. */
 export const setNativeLanguage = (lang: "en" | "it") => command("ui_language", z.null(), { lang });
