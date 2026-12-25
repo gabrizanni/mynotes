@@ -709,6 +709,10 @@ def wider(table):
     for column, width in zip(table.columns, (Cm(4), Cm(12))):
         column.width = width
         for cell in column.cells: cell.width = width
+def narrow(table):
+    for column in table.columns:
+        width = round(column.width * .6); column.width = width
+        for cell in column.cells: cell.width = width
 def drawn(table): table._tbl.tblPr.insert_element_before(parse_xml(f'<w:tblBorders {nsdecls("w")}><w:top w:val="double" w:sz="24" w:space="0" w:color="FF0000"/></w:tblBorders>'), 'w:tblLayout')
 def striped(table): table.style = 'Light Grid'
 def airy(table): spaced(table.cell(0, 0).paragraphs[0])
@@ -720,7 +724,7 @@ def grid(table):
 
 
 @pytest.mark.parametrize('which', [0, 1], ids=['written again', 'not written again'])
-@pytest.mark.parametrize('change', [wider, drawn, striped, airy])
+@pytest.mark.parametrize('change', [wider, narrow, drawn, striped, airy])
 def test_the_look_of_a_table_stays_on_the_new_one(semester, change, which):
     with_a_table(semester)
     table = lambda: own(Document(semester.word), 3)[1][which]
@@ -938,6 +942,19 @@ def test_the_look_that_the_student_gave_to_the_word_stays(semester, change):
         now = the_look(Document(semester.word))
         assert now[:-1] == look[:-1] and set(now[-1]) == set(look[-1])
     assert semester.undo().status == semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
+
+
+@pytest.mark.parametrize('by_word', [False, True], ids=['as they were', 'narrower too'])
+def test_tables_follow_the_margins_of_the_student(semester, by_word):
+    with_a_table(semester)
+    def change(document):
+        wide_margins(document)
+        for table in own(document, 3)[1] if by_word else (): narrow(table)
+    semester.edit(change)
+    done = semester.again(3)
+    document = Document(semester.word); page = document.sections[0]
+    assert done.code == 0 and 'look_lost' not in done.points
+    assert abs(sum(column.width for column in own(document, 3)[1][0].columns) - (page.page_width - page.left_margin - page.right_margin)) < Pt(2)
 
 
 def test_a_word_of_an_older_version_gets_the_styles_it_lacks(semester):

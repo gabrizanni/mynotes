@@ -88,6 +88,8 @@ class Frames:
         self.default = next((key for key, row in self.rows.items() if row.get(qn('w:type')) == 'paragraph' and row.get(qn('w:default')) not in {None, *OFF}), None)
         defaults = root.find(f'{qn("w:docDefaults")}/{qn("w:pPrDefault")}/{qn("w:pPr")}')
         self.defaults = [] if defaults is None else [defaults]
+        from .publication import _usable_width
+        self.page = _usable_width(document) / 635  # In twentieths of a point.
 
     @staticmethod
     def _named(row):
@@ -168,11 +170,13 @@ def _widths(table):
     return [] if grid is None else [_number(column.get(qn('w:w'))) for column in grid.iterchildren(qn('w:gridCol'))]
 
 
-def _resized(before, after):
-    """The student moved the line between two columns. The width of the whole table alone also follows the margins of the page."""
+def _resized(before, after, same_page):
+    """The student moved the line between two columns, or made the table narrower on the same page: with other margins its width follows them by itself."""
     before, after = _widths(before), _widths(after)
     if len(before) != len(after) or not sum(before) or not sum(after):
         return False
+    if same_page and abs(sum(after) - sum(before)) > sum(before) / 20:
+        return True
     return any(abs(new * sum(before) / sum(after) - old) > MILLIMETRE for old, new in zip(before, after))
 
 
@@ -213,7 +217,7 @@ def changed(before, after, old, new):
     if before.tag != qn('w:tbl'):
         return []
     found = []
-    if _resized(before, after):
+    if _resized(before, after, abs(old.page - new.page) < MILLIMETRE):
         found.append((None, 'widths', tuple(_widths(after)), lambda table: _resize(table, _widths(after))))
     style, chosen = old.name(before), new.name(after)
     if chosen and chosen != style and style in new.ids:  # A program that forgets the styles of tables writes none, or one that is not there.
