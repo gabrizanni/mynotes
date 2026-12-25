@@ -18,6 +18,19 @@ def index(ws):
         return {}
 
 
+def not_read(ws):
+    """The texts that the student put by hand in the collection and that only an import reads: the folder shows the TXT alone."""
+    from .recording_library import options
+    from .transcript_text import FORMATS
+    base = folder(ws)
+    try:
+        files = [*((base / 'Trascrizioni').rglob('*') if (base / 'Trascrizioni').is_dir() else ()),
+                 *(path for path in (base.iterdir() if options(ws).get('folder') else ()) if path.suffix.casefold() in {'.srt', '.vtt'})]
+        return sorted(path.name for path in files if path.suffix.casefold() in FORMATS - {'.txt'} and not path.name.startswith(('.', '~$')) and path.is_file())
+    except OSError:
+        return []
+
+
 def scan(ws, *, persist=False):
     from .course_names import read
     from .recording_library import options

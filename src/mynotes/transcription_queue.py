@@ -1274,7 +1274,11 @@ def run_cli(args):
         from .recording_library import sync, tidy
         tidy(ws)
         sync(ws)
-        value = {"status": "OK", "message": "File della raccolta verificati. Nessuna nuova trascrizione avviata."}
+        from .transcript_library import not_read
+        texts = not_read(ws)
+        value = {"status": "OK", "not_read": texts, "message": "File della raccolta verificati. Nessuna nuova trascrizione avviata." + (
+            "" if not texts else f" «{texts[0]}» non è un TXT: per usarlo aggiungilo con Importa." if len(texts) == 1 else
+            f" {len(texts)} testi non sono TXT, come «{texts[0]}»: per usarli aggiungili con Importa.")}
     elif action == "rename-transcript":
         from .transcript_library import rename
         value = rename(ws, args.transcript, args.name)

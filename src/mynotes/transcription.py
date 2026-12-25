@@ -80,6 +80,8 @@ def _run_lecture_transcription(workspace: Workspace, lecture_id: str, audio: Pat
                              if of.get(str(Path(item["path"]).resolve())) in {None, lecture_id}]
                 audio = recording_for_lecture(inventory, lecture_id)
                 if audio is None:
+                    from .lesson_registry import assert_generation_allowed
+                    assert_generation_allowed(workspace, *parse_lecture_id(lecture_id))  # The lesson has another number now, or was taken away.
                     reasons = "; ".join(item.get("reason", item.get("status", "")) for item in inventory)
                     raise ASRError(f"AUDIO_UNAVAILABLE: Questa lezione non ha un audio da trascrivere: aggiungi la registrazione, oppure il testo che hai già. {reasons}".strip())
             else:

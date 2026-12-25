@@ -921,7 +921,7 @@ def import_items(ws, items):
 
 @locked
 def _import_items(ws, items, ready):
-    from .audio_sources import elsewhere, import_audio, inspect_audio, recognised
+    from .audio_sources import beside_a_text, elsewhere, import_audio, inspect_audio, recognised
     from .capture import CaptureStore
     codes = {c['code'] for c in ws.configuration_store().load()['courses']}
     events = {e['id'] for e in CaptureStore(ws).source_events()}
@@ -961,7 +961,7 @@ def _import_items(ws, items, ready):
             results.append(imported)
             if imported['duplicate']:
                 again.append((imported['recording_id'], *((target['course'], target['number']) if target else (item.get('course'), item.get('lesson')))))
-    return {'status': 'OK', 'imported': results, 'message': recognised(results, elsewhere(ws, again))}
+    return {'status': 'OK', 'imported': results, 'message': recognised(results, elsewhere(ws, again), beside_a_text(ws, results))}
 
 
 def assert_generation_allowed(ws, code, number):

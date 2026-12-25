@@ -96,6 +96,15 @@ def test_in_doubt_the_language_of_the_course_stays(lesson, heard):
     assert 'Questa lezione' not in (lesson.workspace.runs_dir / 'DEMO-L01/asr/transcript.txt').read_text(encoding='utf-8')
 
 
+@pytest.mark.parametrize('italian, said', [(10, 'quasi tutta in inglese'), (30, 'in gran parte in inglese'), (90, None)])
+def test_when_most_samples_are_in_another_language_the_notes_say_it_sooner(lesson, italian, said):
+    """One sample in Italian and the lesson stays in Italian, with parts made up: before that costs a request the student is told."""
+    result = lesson(Listener([EN, EN, EN, EN, IT]))
+    warned = lambda told: spoken_language.warnings({'DEMO-L01': {'transcription': told, 'evidence': [{'id': 'T001', 'text': ENGLISH * 40 + ITALIAN * italian}]}})
+    assert said in warned(result)[0]['reason'] if said else not warned(result)
+    assert bool(warned({**result, 'language_check': None})) == (italian == 10)  # Without the samples, as before.
+
+
 @pytest.mark.parametrize('failure', [asr.ASRError('ENGINE_ERROR: fixture'), OSError(28, 'No space left on device'), ValueError('report'), TypeError()], ids=repr)
 def test_a_check_that_fails_never_stops_the_transcription(lesson, failure):
     engine = Listener(failure)

@@ -180,7 +180,14 @@ def untouched_copy(imports, identifier, stat):
     return imports.get(identifier, {}).get('copy') == [stat.st_mtime_ns, stat.st_size]
 
 
-def recognised(results, places=()):
+def beside_a_text(ws, results):
+    """The numbers of the lessons that had a text already: a new audio waits there until the student transcribes it, then they choose or join."""
+    from .lesson_registry import load
+    new = {item['recording_id'] for item in results if not item['duplicate']}
+    return sorted({row['number'] for row in load(ws)['lessons'].values() if row['number'] and row['transcript_ids'] and new & set(row['recording_ids'])})
+
+
+def recognised(results, places=(), texts=()):
     """What an import did, in one sentence for the user. `places` are the lessons that already have the audio given again."""
     count, known = len(results), sum(item['duplicate'] for item in results)
     message = '1 audio riconosciuto nella raccolta.' if count == 1 else f'{count} audio riconosciuti nella raccolta.'
@@ -190,6 +197,9 @@ def recognised(results, places=()):
                     f' {known} erano già presenti e non sono stati copiati di nuovo.')
     if places:
         message += f' {"È" if known == 1 else "Sono"} in: {", ".join(places)}. Per usare un audio in un’altra lezione, apri quella dov’è ora e spostalo.'
+    if texts:
+        message += (f' La lezione {texts[0]} ha già un testo' if len(texts) == 1 else f' Le lezioni {", ".join(map(str, texts))} hanno già un testo')
+        message += ': trascrivi il nuovo audio, poi scegli quale testo usare o uniscili.'
     return message
 
 
@@ -353,7 +363,7 @@ def _import_audio(ws, paths, ready, event_id, course, lesson):
     duplicates = sum(item['duplicate'] for item in results)
     notes = [{'message': 'Un file era già presente: è stato riconosciuto senza creare copie o cambiare le associazioni.' if duplicates == 1 else
               f'{duplicates} file già presenti: sono stati riconosciuti senza creare copie o cambiare le associazioni.'}] if duplicates else []
-    message = recognised(results, elsewhere(ws, [(item['recording_id'], course, lesson) for item in results if item['duplicate']]))
+    message = recognised(results, elsewhere(ws, [(item['recording_id'], course, lesson) for item in results if item['duplicate']]), beside_a_text(ws, results))
     return {'status': 'OK', 'imported': results, 'message': message, 'notices': notes}
 
 

@@ -124,7 +124,9 @@ def listened(attempt):
 
 
 def warnings(packs):
-    """One row for each lesson that MyNotes transcribed in a language, while most of its words are of another."""
+    """One row for each lesson that MyNotes transcribed in a language, while most of its words are of another.
+
+    When most of the samples were in that language too, but not all as the correction wants, more words than the other are enough."""
     found = []
     for lecture, pack in packs.items():
         told = str((pack.get('transcription') or {}).get('language') or '')[:2].casefold()
@@ -132,8 +134,10 @@ def warnings(packs):
             continue
         _, count = _counted(' '.join(str(row.get('text') or '') for row in pack['evidence'] if row['id'].startswith('T')))
         heard = max(count, key=count.get)
-        if heard != told and count[heard] >= max(FEWEST, TIMES * count[told]):
+        samples = ((pack['transcription'].get('language_check') or {}).get('samples') or [])
+        most = sum(row.get('language') == heard and row.get('words', 0) >= SPOKEN for row in samples) >= SURE
+        if heard != told and count[heard] >= max(FEWEST, (1 if most else TIMES) * count[told]):
             found.append({'lecture_id': lecture, 'code': 'other_language', 'reason': (
-                f'La lezione è quasi tutta in {CALLED[heard]}, ma è stata trascritta come se fosse in {CALLED[told]}: alcuni passaggi possono mancare o essere sbagliati. '
+                f'La lezione è {"quasi tutta" if count[heard] >= TIMES * count[told] else "in gran parte"} in {CALLED[heard]}, ma è stata trascritta come se fosse in {CALLED[told]}: alcuni passaggi possono mancare o essere sbagliati. '
                 'Correggi la lingua delle lezioni nel corso, poi scegli «Trascrivi di nuovo…» dal menu della lezione, prima di creare gli appunti.')})
     return found

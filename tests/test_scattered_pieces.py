@@ -1764,3 +1764,32 @@ def test_a_lesson_over_99_is_refused_before_its_audio_is_heard(student):
         reply = student.process(course, 100, **source)
         assert reply.code == 2 and plain(reply.message) and 'da 1 a 99' in reply.message
     assert student.voice.calls == 0 and student.notes(course, 100).message == reply.message
+
+
+@pytest.mark.parametrize('place, name, seen', [('', 'Lezione 4.srt', True), ('', 'Slide 4.pdf', False), ('Trascrizioni/GESTIONEOPER', 'Lezione 4.srt', True),
+    ('Trascrizioni/GESTIONEOPER', 'Lezione 4.docx', True), ('Trascrizioni/GESTIONEOPER', 'Lezione 4.pdf', True), ('Trascrizioni/GESTIONEOPER', '.nascosto.md', False)])
+def test_a_text_put_by_hand_that_is_no_txt_is_named(student, place, name, seen):
+    """Only an import reads it. In the chosen folder itself a PDF can be anything of the student."""
+    folder = student.root / 'Raccolta'
+    student.call('library.folder', path=str(folder)); student.course()
+    path = folder / place / name
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text(CAPTIONS)
+    said = student.call('library.verify')
+    assert said.data['not_read'] == ([name] if seen else []) and (f'«{name}» non è un TXT: per usarlo aggiungilo con Importa.' in said.message) == seen
+
+
+def test_a_new_audio_for_a_lesson_with_a_text_says_what_comes_next(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    add = lambda name, lesson: student.call('library.importAudio', items=[{'path': str(student.audio(name, 8 + lesson)), 'course': course, 'lesson': lesson}]).message
+    assert add('Nuovo.wav', 3).endswith('La lezione 3 ha già un testo: trascrivi il nuovo audio, poi scegli quale testo usare o uniscili.')
+    assert add('Altro.wav', 4) == '1 audio riconosciuto nella raccolta.'
+
+
+def test_the_old_number_of_a_lesson_says_where_it_went(student):
+    course = student.course()
+    student.call('library.importTranscript', path=str(student.text('Testo.txt', 'TEXTONE')), course=course, lesson=3)
+    student.notes(course, 3)
+    student.edit_lesson(student.lesson(course, 3)['id'], number=7)
+    said = student.process(course, 3)
+    assert 'ora è la 7' in (said.error or said.message)
