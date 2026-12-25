@@ -88,6 +88,14 @@ def answers_for(rows):
     return lambda row: None if row['hidden'] and lecture_key(row) in taken else lecture_key(row)
 
 
+def _follows_calendar(row):
+    """A saved lesson that only repeats its event: nothing was chosen, recorded or written for it."""
+    key = next(iter(row['aliases']), '')
+    alias = [f'lesson:{lecture_key(row)}'] if len(row['aliases']) > 1 else []
+    return key.startswith('event:') and row == {**_new_row(key, row['course'], row['number'], row['title'], row['date']),
+                                                'aliases': [key, *alias], 'event_ids': [key.removeprefix('event:')]}
+
+
 def _event_rows(rows):
     """The lesson of each calendar occurrence; after a merge, the visible one."""
     return {key: row for row in sorted(rows, key=lambda row: not row['hidden']) for key in row['event_ids']}
@@ -166,9 +174,11 @@ def snapshot(ws, audio=None, transcripts=None, published=None):
     if transcripts is None:
         transcripts = scan(ws)
     value = deepcopy(load(ws))
-    # Worked out again below: a saved copy would hide the calendar's lesson with the same number.
+    # Worked out again below: a saved copy would hide the calendar's lesson with the same number, or its new number.
+    calendar = {event['id'] for event in events}
     value['lessons'] = rows = {key: row for key, row in value['lessons'].items()
-                               if not lecture_key(row) or row != _notes_row(lecture_key(row), row['date'])}
+                               if (not lecture_key(row) or row != _notes_row(lecture_key(row), row['date']))
+                               and not (_follows_calendar(row) and calendar.issuperset(row['event_ids']))}
     by_alias = {alias: row for row in rows.values() for alias in row['aliases']}
     by_alias.update({'event:' + key: row for key, row in _event_rows(rows.values()).items()})
     by_audio = {key: row for row in rows.values() for key in row['recording_ids']}
@@ -273,7 +283,7 @@ def project_events(ws, events):
             event.update(eligibility='CANCELLED', reason='Occorrenza riunita localmente', reasonCode='LOCAL_EXCLUSION')
             continue
         row = bindings.get(event['id'])
-        if not row: continue
+        if not row or _follows_calendar(row): continue
         event.update(courseCode=row['course'], lessonNumber=row['number'])
         if row['hidden'] or row.get('cancelled'):
             event.update(eligibility='CANCELLED', reason='Lezione rimossa localmente', reasonCode='LOCAL_EXCLUSION')

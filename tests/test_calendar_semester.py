@@ -235,3 +235,27 @@ def test_two_overlapping_parts_of_one_course_are_one_recording(connected):
     assert chosen(connected.events()) == {'a': 'SCHEDULED', 'b': 'OTHER_LESSON', 'c': 'SCHEDULED'}
     first = connected.events()[0]
     assert (first['startsAt'], first['endsAt'], first['stopAt']) == ('2026-10-12T10:00:00Z', '2026-10-12T11:00:00Z', '2026-10-12T12:02:00Z')
+
+
+def test_the_number_in_the_title_wins_unless_the_student_or_a_recording_has_another(connected):
+    titled = lambda *numbers: feed(*(component(uid=uid, title=f'Math Lesson {number}' if number else 'Math', start=f'202610{day}T100000Z', end=f'202610{day}T110000Z')  # noqa: E731
+                                     for uid, day, number in zip('abcde', (12, 13, 14, 15, 16), numbers) if number is not None))
+    now = datetime(2026, 10, 13, 12, tzinfo=UTC)
+    numbers = lambda: {e['id'].split(':')[1]: e['lessonNumber'] for e in connected.events() if e['eligibility'] == 'SCHEDULED'}  # noqa: E731
+    connected(titled(1, 2, 3, 4, 5))
+    choose(connected.store, 'Math Lesson 5', course='MATH', number=9)
+    connected(titled(7, 2, None, 3, 4), now=now)
+    assert numbers() == {'a': 1, 'b': 2, 'd': 3, 'e': 9}
+    rows = {row['date'][5:10]: row['number'] for row in lesson_registry.snapshot(connected.store.workspace)['lessons'].values()}
+    assert (rows['10-12'], rows['10-15'], rows['10-16']) == (1, 3, 9)
+
+
+def test_a_course_added_later_reaches_the_lessons_after_an_edit(connected):
+    data = feed(component(uid='a', title='Math'), component(uid='b', title='Physics Lesson 2', start='20261013T100000Z', end='20261013T110000Z'))
+    connected(data)
+    choose(connected.store, 'Math', course='MATH', number=1)
+    settings = connected.store.workspace.configuration_store().load()
+    settings['courses'].append({**settings['courses'][0], 'code': 'PHYS', 'name': 'Physics', 'aliases': []})
+    connected.store.workspace.configuration_store().save(settings)
+    connected(data)
+    assert [(e['courseCode'], e['lessonNumber']) for e in connected.events()] == [('MATH', 1), ('PHYS', 2)]

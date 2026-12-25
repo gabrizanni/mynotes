@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
@@ -120,7 +120,7 @@ def classify(title, source, courses, details):
     return (ordered[0] if len(ordered) == 1 else None), ordered
 
 
-def all_timed_events(data, source, old, courses, *, course_details=None, report=None):
+def all_timed_events(data, source, old, courses, *, course_details=None, report=None, now=None):
     import icalendar
     import recurring_ical_events
 
@@ -239,7 +239,8 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                 issue(uid, one_line(lesson[0]), "INVALID_RECURRENCE", lesson[0])
     previous = {e["id"]: e for e in old if e["sourceID"] == source["sourceID"]}
     known = {(e.get("calendarUID"), e.get("originalOccurrence")): e["id"] for e in sorted(previous.values(), key=lambda e: e["eligibility"] == "SCHEDULED")}
-    events, recognized, seen, used = [], set(), set(), set()
+    now = iso(now or datetime.now(UTC))
+    events, recognized, seen, used, begun = [], set(), set(), set(), set()
     for component in expanded:
         uid, title = str(component.get("UID", "")), one_line(component)
         dtstart, dtend = component.decoded("DTSTART", None), component.decoded("DTEND", None)
@@ -290,8 +291,9 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
                 # Legacy course/lesson identities are recording destinations.
                 if not prior.get("recordingID"):
                     course, number = prior["courseCode"], prior["lessonNumber"]
-                elif prior["courseCode"] == course and prior.get("lessonNumber") is not None:
-                    number = prior["lessonNumber"]
+                elif prior["courseCode"] == course and prior.get("lessonNumber") is not None and prior["startsAt"] <= now:
+                    number = prior["lessonNumber"]  # Its recording already has this number.
+                    begun.add(identity)
             raw = {"id": identity, "sourceID": source["sourceID"], "courseCode": course, "lessonNumber": number,
                    "title": title or "Lezione senza titolo", "startsAt": dtstart, "endsAt": dtend, "timezone": event_zone,
                    "associationState": "resolved" if course else "ambiguous" if candidates else "pending", "candidateCourses": candidates,
@@ -312,7 +314,7 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
             issue(uid, title, code, component)
             if identity in previous:
                 events.append({**previous[identity], "eligibility": "NEEDS_REVIEW", "reason": LEFT_OUT[code], "reasonCode": code})
-    leave_repeated_numbers(events)
+    leave_repeated_numbers(events, begun)
     current = {e["id"] for e in events}
     for identity, event in previous.items():
         if identity in current:
@@ -331,14 +333,14 @@ def all_timed_events(data, source, old, courses, *, course_details=None, report=
     return events
 
 
-def leave_repeated_numbers(events):
+def leave_repeated_numbers(events, begun):
     """A number that returns at another time, as in a weekly "Fisica 2", is not the number of a lesson."""
     times = {}
     for event in events:
         if event["eligibility"] == "SCHEDULED":
             times.setdefault(lesson_number(event), set()).add(event["startsAt"])
     for event in events:
-        if event.get("recordingID") and len(times.get(lesson_number(event), ())) > 1:
+        if event.get("recordingID") and event["id"] not in begun and len(times.get(lesson_number(event), ())) > 1:
             event["lessonNumber"] = None
 
 

@@ -316,18 +316,23 @@ def validate_windows(events: list[dict], config: dict) -> list[dict]:
     ordered = sorted(result, key=lambda e: (e["startsAt"], e["id"]))
     share_time([e for e in ordered if e["eligibility"] == "SCHEDULED"], config)
     eligible = [e for e in ordered if e["eligibility"] == "SCHEDULED"]
-    conflicts = set()
+    conflicts, numbered = set(), {}
     for i, first in enumerate(eligible):
         for second in eligible[i + 1:]:
-            if second["startsAt"] < first["endsAt"]:
-                conflicts.update((first["id"], second["id"]))
-            elif lesson_number(first) and lesson_number(first) == lesson_number(second):
-                # A recorder needs the number only of an event that has no recordingID.
-                loser = next((event for event in (second, first) if event.get("recordingID")), None)
-                if loser:
-                    loser["lessonNumber"] = None
-                else:
-                    conflicts.update((first["id"], second["id"]))
+            if second["startsAt"] >= first["endsAt"]:
+                break
+            conflicts.update((first["id"], second["id"]))
+    for event in eligible:
+        number = lesson_number(event)
+        first = numbered.setdefault(number, event)
+        if number is None or first is event:
+            continue
+        if event.get("recordingID"):
+            event["lessonNumber"] = None
+        elif first.get("recordingID"):  # A recorder needs the number of an event that has none.
+            first["lessonNumber"], numbered[number] = None, event
+        else:
+            conflicts.update((first["id"], event["id"]))
     for event in eligible:
         if event["id"] in conflicts:
             event["eligibility"], event["reason"] = "CONFLICT", "Overlapping lectures or duplicate course/lesson"
@@ -505,11 +510,11 @@ def projection_key(source: dict, details: list[dict]) -> str:
     return hashlib.sha256(json.dumps({"version": 3, "recognition": recognition_key(details), "policy": policy}, sort_keys=True).encode()).hexdigest()
 
 
-def project_calendar(data: bytes, source: dict, old: list[dict], details: list[dict]) -> tuple[list[dict], dict]:
+def project_calendar(data: bytes, source: dict, old: list[dict], details: list[dict], now: datetime | None = None) -> tuple[list[dict], dict]:
     capture_links.validate_body(data, source["url"])
     summary = {}
     try:
-        events = calendar_events(data, source, old, {c["code"] for c in details}, course_details=details, report=summary)
+        events = calendar_events(data, source, old, {c["code"] for c in details}, course_details=details, report=summary, now=now)
     except (ValueError, KeyError, TypeError) as error:
         raise capture_links.CalendarLinkError("INVALID_CALENDAR") from error
     if not summary:
@@ -611,10 +616,10 @@ def teaching_period(source: dict) -> tuple[datetime, datetime]:
     return start, end
 
 
-def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str], *, course_details=None, report=None) -> list[dict]:
+def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str], *, course_details=None, report=None, now=None) -> list[dict]:
     if source.get("importMode", "mapped") == "all_timed":
         from .capture_calendar import all_timed_events
-        return all_timed_events(data, source, old, courses, course_details=course_details, report=report)
+        return all_timed_events(data, source, old, courses, course_details=course_details, report=report, now=now)
     import icalendar
     import recurring_ical_events
 
@@ -748,7 +753,7 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                     # destinations too. Validate their effective course, not an
                     # obsolete source snapshot which is projected only later.
                     from .capture_associations import project_events
-                    imported, summary = project_calendar(data, resolved, project_events(store, events), course_details)
+                    imported, summary = project_calendar(data, resolved, project_events(store, events), course_details, now)
                     if meta.get("lastSuccess") and emptied([e for e in events if e["sourceID"] == calendar_id], imported, now):
                         raise capture_links.CalendarLinkError("CALENDAR_EMPTY")
                     candidate = [e for e in events if e["sourceID"] != calendar_id] + imported
