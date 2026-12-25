@@ -10,7 +10,7 @@ import type { CaptureDashboard, CaptureEvent, CaptureSession, Config, Job, Libra
 import type { ChipKind } from "../../components/StatusChip";
 import { refusalCode } from "../../rpc/errors";
 import { audioTrouble, backendDate, courseWord, isTranscribed, lectureIdOfLesson, lessonPhase, lessonTimes, needsAudio, publishedNotes, recordingsOf, type AudioTrouble, type CourseWord, type PublishedNotes } from "../../rpc/lessons";
-import { failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
+import { attempts, failedAttempt, liveRecording, liveStatus } from "../../rpc/recorder";
 import { broughtNotes, doneInRun, justEnded, latestNotesJob, lessonsOf, outcomeOf, wasSetBack, wasTakenOut, type Half } from "./generate/model";
 
 export interface Chip {
@@ -103,7 +103,7 @@ export interface LessonInput {
 
 const TRANSCRIPTION_ACTIVE = new Set(["QUEUED", "RUNNING", "CANCELLING", "WAITING"]);
 const TRANSCRIPTION_PROBLEM = new Set(["FAILED", "INTERRUPTED", "NEEDS_REVIEW", "OUTDATED"]);
-const LIVE = new Set(["RECORDING", "MIC_WAITING"]);
+const LIVE = new Set(["RECORDING", "MIC_WAITING", "EXPORTING"]);
 const NOTES_RUNNING = new Set(["CHECKING", "GENERATING", "BUILDING_WORD", "UPDATING_WORD"]);
 
 export function courseNameOf(code: string | null, input: Pick<LessonInput, "config" | "dashboard">): string {
@@ -211,6 +211,8 @@ export function noAudioStatus(lesson: Unrecorded, input: Pick<LessonInput, "dash
   const event = eventOf(lesson, dashboard);
   const live = liveRecording(dashboard);
   if (event && live?.session.event.id === event.id) return liveStatus(live);
+  // Its audio is written once the recording has stopped: a minute or more after a long lesson.
+  if (dashboard?.running && attempts(dashboard).some((session) => session.status === "EXPORTING" && lesson.event_ids.includes(session.event.id))) return "EXPORTING";
   if (lesson.cancelled || event?.eligibility === "CANCELLED") return "CANCELLED";
   const failed = failedAttempt(lesson.event_ids, dashboard);
   if (failed) return failed.status;

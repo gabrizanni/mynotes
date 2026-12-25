@@ -448,18 +448,20 @@ function MainState({ lesson, transcriptRef, transcript, position, onSeek, starti
       return null; // AbsentAudio, where the player would be, says it all.
     case "lostAudio":
       return <LinkRecording lesson={lesson} title={s.lostAudioTitle} body={s.noAudioBody} />;
-    case "recording":
+    case "recording": {
+      const title = lesson.chips.recording?.status === "EXPORTING" ? t.capture.saving : s.recordingTitle;
       return (
-        <Card as="section" aria-label={s.recordingTitle} className={styles.stateCard}>
+        <Card as="section" aria-label={title} className={styles.stateCard}>
           <span className={styles.stateIcon} aria-hidden="true">
             <Icon icon={Mic} size={20} />
           </span>
           <div className={styles.stateText}>
-            <p className={styles.stateTitle}>{s.recordingTitle}</p>
+            <p className={styles.stateTitle}>{title}</p>
             <p className={styles.muted}>{lesson.chips.recording?.status === "MIC_WAITING" ? s.recordingWaits : s.recordingBody}</p>
           </div>
         </Card>
       );
+    }
     case "noAudio": {
       if (lesson.setAside === "cancelled") return null;
       const ahead = lesson.chips.recording?.status === "SCHEDULED";

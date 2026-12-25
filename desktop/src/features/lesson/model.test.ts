@@ -162,14 +162,14 @@ describe("recording status without audio", () => {
   const event = { id: "e1", sourceID: "s", courseCode: "STAT", lessonNumber: 9, title: "Statistics", startsAt: "2026-11-26T08:00:00Z", endsAt: "2026-11-26T09:30:00Z", timezone: "Europe/Rome", eligibility: "SCHEDULED" };
   const row: LibraryLesson = { id: "lesson-a", course: "STAT", number: 9, title: "Statistics", date: event.startsAt, recording_ids: [], transcript_ids: [], event_ids: ["e1"], not_recorded: false, hidden: false, revision_required: false };
 
-  async function statusAt(now: string, lesson: Partial<LibraryLesson> = {}, change: Partial<typeof event> = {}, live = false): Promise<string | undefined> {
+  async function statusAt(now: string, lesson: Partial<LibraryLesson> = {}, change: Partial<typeof event> = {}, live = false, last?: string): Promise<string | undefined> {
     const { app } = mockApp("default");
     await loadAll(app);
     const base = app.store.getState().capture.dashboard;
     if (!base) throw new Error("no dashboard");
     const events = [{ ...base.events[0], ...event, ...change }] as typeof base.events;
     const session = { id: "s1", event: { id: "e1", courseCode: "STAT", lessonNumber: 9, title: "Statistics" }, status: "RECORDING" };
-    const dashboard = { ...base, events, running: true, runtime: { ...base.runtime, recording: live, currentSession: live ? session : null } } as typeof base;
+    const dashboard = { ...base, events, running: true, runtime: { ...base.runtime, recording: live, currentSession: live ? session : null, ...(last && { sessions: [{ ...session, status: last }] }) } } as typeof base;
     return deriveLesson("lesson-a", { library: { recordings: [], transcripts: [], lessons: [{ ...row, ...lesson }] }, dashboard, queue: null, config: null, jobs: [], now: new Date(now) })?.chips.recording?.status;
   }
 
@@ -199,6 +199,10 @@ describe("recording status without audio", () => {
     const added = { date: "2026-11-26T09:40:00Z", event_ids: [], transcript_ids: ["t1"] };
     expect(await statusAt("2026-11-26T09:42:00Z", { ...added, transcript_ids: [] })).toBe("SCHEDULED");
     expect(await statusAt("2026-11-26T09:42:00Z", added)).toBe("NONE");
+  });
+
+  it("is not missed while its audio is being saved", async () => {
+    expect(await statusAt("2026-11-26T09:32:00Z", {}, {}, false, "EXPORTING")).toBe("EXPORTING");
   });
 
   it("says when it is being recorded, excluded or undated", async () => {
