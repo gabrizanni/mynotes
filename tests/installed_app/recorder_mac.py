@@ -8,7 +8,6 @@ the middle of them. Every second of what was saved is then looked for in the spe
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import re
@@ -27,7 +26,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 RATE = 4000  # Enough to recognise a piece of speech, to a quarter of a millisecond.
-F_FULLFSYNC = 51
 PLANT = """
 from mynotes.capture import CaptureStore, _save_enabled, configure
 from mynotes.capture_courses import add_course
@@ -358,19 +356,10 @@ class Disk:
         self.copies.append((time.time(), copy))
 
 
-def flush(segments: list[Path]) -> float:
-    began = time.time()
-    for segment in segments[-1:]:
-        descriptor = os.open(segment, os.O_RDONLY)
-        fcntl.fcntl(descriptor, F_FULLFSYNC)
-        os.close(descriptor)
-    return time.time() - began
-
-
 def walk_disk() -> dict:
-    """Killed, a program leaves what it wrote to macOS; without power, only what macOS had put on the disk is left.
-    The second student's open segment is put on the disk every 9 seconds, from outside: what doing it in the recorder would give."""
-    names = ["disk", "disk-flushed"]
+    """Killed, a program leaves what it wrote to macOS; without power, only what is on the disk is left. Before the recorder
+    put it there by itself, up to 31 seconds were lost."""
+    names = ["disk"]
     disks = [Disk(name) for name in names]
     students = [Student(name, NEW, disk.place) for name, disk in zip(names, disks)]
     for student in students:
@@ -380,19 +369,17 @@ def walk_disk() -> dict:
         student.lesson(starts, 100)
     player = play()
     sleep_until(starts.timestamp() + 0.5)
-    flushes, end = [], starts.timestamp() + 95.5
+    end = starts.timestamp() + 95.5
     for tick in range(1, 32):
         sleep_until(starts.timestamp() + 0.5 + tick * 3)
         for disk in disks:
             disk.copy()
-        if tick % 3 == 0:
-            flushes.append(flush(students[1].segments()))
     sleep_until(end)
     for student in students:
         student.cut()
     began = [student.segments()[-1].stat().st_birthtime for student in students]
     player.kill()
-    result = {"flush_ms": [round(value * 1000, 1) for value in flushes]}
+    result = {}
     for student, disk, start in zip(students, disks, began):
         disk.detach()
         found = []
@@ -415,8 +402,7 @@ def walk_disk() -> dict:
         final = result[student.name]["final"]
         check(abs(final["seconds"] - found[-1]["heard_s"]) < 1 and final["recognised"] > 0.95,
               f"{student.name}: started again after the lesson, the recorder saves {final['seconds']} s of the {found[-1]['recorded_s']} s recorded")
-    check(result["disk"]["worst_s"] < 45, f"without power up to {result['disk']['worst_s']} s are lost, {result['disk']['mean_s']} s on average")
-    check(result["disk-flushed"]["worst_s"] < 15, f"with the open segment put on the disk every 9 s, up to {result['disk-flushed']['worst_s']} s; it takes {max(result['flush_ms'])} ms")
+    check(result["disk"]["worst_s"] < 15, f"without power up to {result['disk']['worst_s']} s are lost, {result['disk']['mean_s']} s on average")
     return result
 
 
