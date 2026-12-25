@@ -431,6 +431,22 @@ function whyNot(event: CaptureEvent, all: readonly CaptureEvent[], dashboard: Ca
   return dashboard.paused ? "paused" : null;
 }
 
+/** So close to a lesson, a recording started now would take its place. */
+const SOON_MS = 600_000;
+
+/** When the recorder starts a lesson: before it begins, by the margin chosen in Settings. */
+export const recordingStart = (event: CaptureEvent): Date => new Date(event.recordAt ?? event.startsAt);
+
+/** The lesson that the recorder is about to start by itself: within ten minutes, or on now and not tried yet. */
+export function startsByItself(dashboard: CaptureDashboard | null, now: Date): CaptureEvent | null {
+  if (!dashboard) return null;
+  const tried = new Set((dashboard.runtime.sessions ?? []).map((session) => session.event.id));
+  const soon = dashboard.events.filter(
+    (event) => recordingStart(event).getTime() - now.getTime() <= SOON_MS && Date.parse(event.endsAt) > now.getTime() && !tried.has(event.id) && whyNot(event, dashboard.events, dashboard) === null,
+  );
+  return soon.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0] ?? null;
+}
+
 export function calendarLessons({ dashboard, library, now }: LessonsInput): CalendarLesson[] {
   if (!dashboard) return [];
   const courseOrder = dashboard.courses.map((course) => course.code);
@@ -523,12 +539,15 @@ export function nameMakesRule(lesson: CalendarLesson, lessons: readonly Calendar
   return lesson.takesRules && name !== "" && !lessons.some((other) => titleKey(other.title) !== name && ` ${titleKey(other.title)} `.includes(` ${name} `));
 }
 
-/** The other lessons that keep this one from being recorded: at its time, or with its course and number. */
+/** The other lessons at the time of this one, which keep it from being recorded. */
 export function rivals(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): CalendarLesson[] {
-  if (!lesson.clash) return [];
-  return lessons.filter(
-    (other) => other.id !== lesson.id && other.clash && ((other.start < lesson.end && lesson.start < other.end) || (lesson.lessonNumber !== null && other.courseCode === lesson.courseCode && other.lessonNumber === lesson.lessonNumber)),
-  );
+  return lesson.clash ? lessons.filter((other) => other.id !== lesson.id && other.clash && other.start < lesson.end && lesson.start < other.end) : [];
+}
+
+/** The others with its course and number, when that is why it is not recorded: what helps is another number, not leaving them out. */
+export function sameNumber(lesson: CalendarLesson, lessons: readonly CalendarLesson[]): CalendarLesson[] {
+  if (lesson.plan?.records !== false || lesson.plan.why !== "sameNumber") return [];
+  return lessons.filter((other) => other.id !== lesson.id && other.clash && other.courseCode === lesson.courseCode && other.lessonNumber === lesson.lessonNumber);
 }
 
 export type RecorderTrouble = Extract<NotRecorded, "off" | "stopped" | "microphone" | "paused">;

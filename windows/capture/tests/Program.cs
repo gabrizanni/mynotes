@@ -149,6 +149,27 @@ using (var lab = new Lab())
     Check(MicrophoneRecording.Attempts == 1 && lab.Session.Status == "PARTIAL" && lab.Audio == "stopped|", "A recorder restarted before the file was saved finishes the job.");
 }
 
+// Stopped by mistake and saved: the student starts it again, and the rest is another file, protected like the first.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("before");
+    lab.Request("stop");
+    await lab.Settle();
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Live is null, "A stop is a stop, also when its file is saved.");
+    lab.Request("start");
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "The student can start it again after its file is saved.");
+    MicrophoneRecording.Live!.Lose("after");
+    await lab.Tick(1);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is not null, "The rest is protected too.");
+    MicrophoneRecording.Live!.Write("again");
+    await lab.Until(lab.Moved(0).StopAt);
+    Check(lab.Recorded is [{ Audio: "before|" }, { Audio: "after|again|", Session.Status: "PARTIAL" }], "The rest of the lesson is another file.");
+}
+
 // The recorder is killed: the segments on disk are found and the lesson goes on in the same attempt.
 using (var lab = new Lab())
 {
@@ -179,6 +200,162 @@ foreach (var (change, minutes) in new[] { ("longer", 92), ("shorter", 62), ("mov
     await lab.Settle();
     Check(lab.Audio == "to the end|" && !lab.Session.Partial, "The whole lesson is there: " + change);
 }
+
+// The teacher does not come: what was recorded on Monday is not Friday's lesson, also when both have the same number.
+foreach (var first in new[] { "stopped", "recorded" })
+{
+    using var lab = new Lab();
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("empty room");
+    if (first == "stopped")
+    {
+        lab.Request("stop");
+        await lab.Settle();
+    }
+    else
+        await lab.FinishLesson();
+    var friday = lab.Moved(4 * 24 * 60);
+    lab.Timetable(friday);
+    await lab.Until(friday.StartsAt);
+    Check(MicrophoneRecording.Live is not null, "A lesson moved to another day is recorded there: " + first);
+    MicrophoneRecording.Live!.Write("the lesson");
+    await lab.Until(friday.StopAt);
+    Check(lab.Recorded is [{ Audio: "empty room|" }, { Audio: "the lesson|", Session.Status: "COMPLETED" }], "Both recordings are there: " + first);
+    Check(lab.Recorded.Select(item => item.Session.Event.RecordingID).Distinct().Count() == 2, "The library shows one audio for each identity.");
+    await lab.Until(friday.StopAt.AddMinutes(-10));
+    Check(MicrophoneRecording.Live is null, "Friday's lesson is not recorded twice.");
+}
+
+// Moved by minutes, or longer, after it was recorded: it is the same lesson.
+foreach (var (moved, minutes) in new[] { (10, 60), (-10, 80), (0, 120), (30, 60) })
+    foreach (var first in new[] { "stopped", "recorded" })
+    {
+        using var lab = new Lab();
+        await lab.Tick();
+        MicrophoneRecording.Live!.Write("once");
+        if (first == "stopped")
+        {
+            await lab.Tick(50 * 60);
+            lab.Request("stop");
+            await lab.Settle();
+        }
+        else
+            await lab.FinishLesson();
+        lab.Timetable(lab.Moved(moved, minutes));
+        for (var wait = 0; wait < 4; wait++)
+            await lab.Tick(120);
+        Check(MicrophoneRecording.Attempts == 1 && lab.Audio == "once|", $"The same lesson is not recorded twice: {moved} {minutes} {first}");
+    }
+
+// The timetable changes during a lesson: the attempt after an interruption joins the one before, which would never become a file.
+foreach (var change in new[] { "ends before", "ends later", "a lesson right after", "starts later", "another title" })
+    foreach (var lost in new[] { "microphone", "sleep", "restart" })
+    {
+        using var lab = new Lab();
+        await lab.Tick();
+        var next = change switch
+        {
+            "ends before" => lab.Moved(0, 50),
+            "ends later" => lab.Moved(0, 70),
+            "starts later" => lab.Moved(5),
+            "another title" => lab.Moved(0) with { Title = "FISICA (Aula 3)" },
+            _ => lab.Moved(0) with { StopAt = lab.Moved(0).EndsAt }
+        };
+        if (change == "a lesson right after")
+            lab.Timetable(next, lab.Moved(60) with { Id = "after", Title = "CHIMICA 1", RecordingID = "fedcba9876543210fedcba9876543210" });
+        else
+            lab.Timetable(next);
+        await lab.Tick(60);
+        if (lost == "microphone")
+        {
+            MicrophoneRecording.Live!.Lose("first half");
+            await lab.Tick(1);
+        }
+        else
+        {
+            MicrophoneRecording.Live!.Write("first half");
+            if (lost == "sleep")
+            {
+                lab.Worker.PowerChanged(PowerModes.Suspend);
+                lab.Worker.PowerChanged(PowerModes.Resume);
+            }
+            else
+                lab.Restart();
+        }
+        await lab.Tick(600);
+        await lab.Until(next.StopAt.AddSeconds(-1));
+        Check(MicrophoneRecording.Live is not null, $"The lesson goes on to the end it has now: {change} {lost}");
+        MicrophoneRecording.Live!.Write("second half");
+        await lab.Until(next.StopAt);
+        Check(lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file for the lesson: {change} {lost}");
+    }
+
+// What 0.5.0 left in staging: two attempts of a lesson are two files, also when the second already has the name.
+foreach (var second in new[] { "saved", "staged" })
+{
+    using var lab = new Lab();
+    var over = lab.Moved(-180);
+    lab.Timetable(over);
+    lab.Staged(over with { EndsAt = over.EndsAt.AddMinutes(10) }, over.StartsAt, "first");
+    lab.Staged(over, over.StartsAt.AddMinutes(30), "second", saved: second == "saved");
+    lab.Restart();
+    for (var turn = 0; turn < 3; turn++)
+        await lab.Until(over.EndsAt.AddMinutes(60 + turn));
+    Check(lab.Recorded is [{ Audio: "first|", Session.Status: "PARTIAL" }, { Audio: "second|", Session.Status: "PARTIAL" }], "Each part reaches the student: " + second);
+    Check(lab.Recorded.Select(item => item.Session.Event.RecordingID).Distinct().Count() == 2, "Each part has its identity: " + second);
+}
+
+// New semester, numbers from 1 again, last year's audio still in the folder: nothing is skipped and nothing is replaced.
+using (var lab = new Lab())
+{
+    var old = lab.PutAudio("FISICA_L02.m4a", "last year", yearsAgo: 1);
+    await lab.Tick();
+    Check(MicrophoneRecording.Live is not null, "Last year's audio does not stand for this year's lesson.");
+    MicrophoneRecording.Live!.Write("this year");
+    await lab.FinishLesson();
+    Check(lab.Recorded is [{ Audio: "this year|", Session.Status: "COMPLETED" }] && File.ReadAllText(old) == "last year", "A new name, and the old file as it was.");
+}
+using (var lab = new Lab())
+{
+    lab.PutAudio("FISICA_L02.m4a", "this lesson", yearsAgo: 0);
+    await lab.Tick(60);
+    Check(MicrophoneRecording.Attempts == 0, "The file of this lesson still stands for it.");
+}
+
+// A lesson put over the one being recorded, then an interruption: the one already begun goes on, to the end it had.
+foreach (var lost in new[] { "microphone", "sleep", "restart" })
+    foreach (var foundBy in new[] { "the calendar", "the recorder" })
+    {
+        using var lab = new Lab();
+        await lab.Tick();
+        var eligibility = foundBy == "the calendar" ? "CONFLICT" : "SCHEDULED";
+        lab.Timetable(lab.Moved(0) with { Eligibility = eligibility }, lab.Moved(30) with
+        {
+            Id = "over", Title = "Ricevimento", RecordingID = "fedcba9876543210fedcba9876543210", Eligibility = eligibility
+        });
+        await lab.Tick(60);
+        if (lost == "microphone")
+        {
+            MicrophoneRecording.Live!.Lose("first half");
+            await lab.Tick(1);
+        }
+        else
+        {
+            MicrophoneRecording.Live!.Write("first half");
+            if (lost == "sleep")
+            {
+                lab.Worker.PowerChanged(PowerModes.Suspend);
+                lab.Worker.PowerChanged(PowerModes.Resume);
+            }
+            else
+                lab.Restart();
+        }
+        await lab.Tick(10);
+        Check(MicrophoneRecording.Live is not null, $"The lesson already begun goes on: {lost} {foundBy}");
+        MicrophoneRecording.Live!.Write("second half");
+        await lab.FinishLesson();
+        Check(MicrophoneRecording.Live is null && lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file: {lost} {foundBy}");
+    }
 
 // A repeated weekly title takes the unique file name chosen by the engine.
 using (var lab = new Lab(uniqueName: true))
@@ -286,6 +463,21 @@ using (var lab = new Lab())
     Check(lab.Session.Status == "COMPLETED" && lab.Audio == "the whole lesson|", "The lesson is whole.");
 }
 
+// Nothing can be written when the lesson ends, as on a full disk: the recorder stays alive, says so, and saves the lesson later.
+using (var lab = new Lab())
+{
+    await lab.Tick();
+    MicrophoneRecording.Live!.Write("the whole lesson");
+    lab.SessionsWritable(false);
+    await lab.Tick(62 * 60);
+    await lab.Tick(5);
+    Check(MicrophoneRecording.Live is null && lab.Title == "Recovery unavailable", "The status says that the audio is not saved yet.");
+    lab.SessionsWritable(true);
+    await lab.Tick(30);
+    await lab.Settle();
+    Check(lab.Session.Status == "PARTIAL" && lab.Audio == "the whole lesson|", "The lesson is saved as soon as it can be.");
+}
+
 // Windows does not replace a file that somebody is reading: the write waits for the reader.
 {
     var shared = Directory.CreateTempSubdirectory("MyNotes status ").FullName;
@@ -318,6 +510,7 @@ internal sealed class Lab : IDisposable
     private readonly string folder = Directory.CreateTempSubdirectory("MyNotes capture à ").FullName;
     private readonly Lesson lesson;
     private DateTimeOffset now = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
+    private int revision = 1;
 
     internal Lab(bool uniqueName = false, bool byHand = false)
     {
@@ -345,6 +538,11 @@ internal sealed class Lab : IDisposable
     internal Runtime Status => CaptureJson.Read<Runtime>(StatusFile);
     internal CaptureSession Session => CaptureJson.Read<CaptureSession>(
         Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json").Single());
+    private CaptureSession[] Sessions => Directory.GetFiles(Path.Combine(folder, "state", "capture", "sessions"), "*.json")
+        .Select(path => CaptureJson.Read<CaptureSession>(path)).OrderBy(session => session.ActualStart).ToArray();
+    /// <summary>What was saved, in the order it was recorded.</summary>
+    internal Saved[] Recorded => Sessions.Where(session => session.IsSaved)
+        .Select(session => new Saved(session, File.ReadAllText(session.OutputPath!))).ToArray();
     internal string Log => File.ReadAllText(Path.Combine(folder, "home", "logs", "capture.err.log"));
     internal string Audio => File.ReadAllText(Directory.GetFiles(Path.Combine(folder, "output")).Single());
 
@@ -380,6 +578,65 @@ internal sealed class Lab : IDisposable
         now = lesson.StopAt;
         await Settle();
     }
+
+    /// <summary>Moves the clock to this instant and lets what is over be saved.</summary>
+    internal async Task Until(DateTimeOffset instant)
+    {
+        now = instant;
+        await Tick();
+        for (var wait = 0; Sessions.Any(session => session.Status == "EXPORTING") && wait < 300; wait++)
+        {
+            await Task.Delay(50);
+            await Tick();
+        }
+    }
+
+    internal Lesson Moved(int byMinutes, int minutes = 60) => lesson with
+    {
+        StartsAt = lesson.StartsAt.AddMinutes(byMinutes), RecordAt = lesson.RecordAt.AddMinutes(byMinutes),
+        EndsAt = lesson.StartsAt.AddMinutes(byMinutes + minutes), StopAt = lesson.StartsAt.AddMinutes(byMinutes + minutes + 2)
+    };
+
+    /// <summary>With a file where their folder should be, no session can be written.</summary>
+    internal void SessionsWritable(bool writable)
+    {
+        var sessions = Path.Combine(folder, "state", "capture", "sessions");
+        if (writable)
+        {
+            File.Delete(sessions);
+            Directory.Move(sessions + " aside", sessions);
+            return;
+        }
+        Directory.Move(sessions, sessions + " aside");
+        File.WriteAllText(sessions, "");
+    }
+
+    /// <summary>A file that no attempt of this recorder has written.</summary>
+    internal string PutAudio(string name, string audio, int yearsAgo)
+    {
+        var path = Path.Combine(folder, "output", name);
+        File.WriteAllText(path, audio);
+        File.SetLastWriteTimeUtc(path, now.AddYears(-yearsAgo).UtcDateTime);
+        return path;
+    }
+
+    /// <summary>An attempt of twenty minutes that an earlier recorder left without its file, or already saved.</summary>
+    internal void Staged(Lesson item, DateTimeOffset start, string audio, bool saved = false)
+    {
+        var id = Guid.NewGuid().ToString();
+        var stage = Directory.CreateDirectory(Path.Combine(folder, "stage", id)).FullName;
+        var segment = Path.Combine(stage, "0000000000000000001.wav");
+        File.WriteAllText(segment, (audio + "|").PadRight(45));
+        var output = Path.Combine(folder, "output");
+        var path = saved ? Path.Combine(output, item.OutputStem + ".m4a") : null;
+        if (path is not null)
+            File.WriteAllText(path, audio + "|");
+        CaptureJson.Write(Path.Combine(folder, "state", "capture", "sessions", id + ".json"), new CaptureSession(1, id, item, stage, start,
+            start.AddMinutes(20), saved ? "PARTIAL" : "INTERRUPTED", true, "Windows sleep interrupted recording", [segment], path, output, null, null, false));
+    }
+
+    internal void Timetable(params Lesson[] lessons) => CaptureJson.Write(Path.Combine(folder, "state", "capture", "schedule.json"),
+        new Schedule(1, ++revision, lessons));
 
     internal void Reschedule(string change)
     {
@@ -420,6 +677,7 @@ internal sealed class Lab : IDisposable
         Directory.Delete(folder, recursive: true);
     }
 
+    internal sealed record Saved(CaptureSession Session, string Audio);
     internal sealed record Runtime(string Title, CaptureSession? WaitingSession);
 }
 

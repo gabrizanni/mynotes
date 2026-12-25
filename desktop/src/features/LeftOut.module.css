@@ -1,0 +1,16 @@
+.reasons {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--text-small);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.line {
+  margin: 0;
+  font: var(--text-small);
+  color: var(--color-text-muted);
+}

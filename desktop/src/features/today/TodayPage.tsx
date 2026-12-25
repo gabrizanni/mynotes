@@ -9,6 +9,7 @@ import { roleProvider } from "../../rpc/courses";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
 import { usePlacedError } from "../usePlacedError";
 import { useRecoverAudio } from "../useRecoverAudio";
+import { useStartRecording } from "../useStartRecording";
 import { useStopRecording } from "../useStopRecording";
 import { useWhy } from "../useWhy";
 import { GenerateSheet } from "../lesson";
@@ -42,6 +43,7 @@ export function TodayPage() {
   const { t, format } = useI18n();
   const actions = useActions();
   const why = useWhy();
+  const startRecording = useStartRecording();
   const stopRecording = useStopRecording();
   const now = useNow(1000);
   const input = useAppState(selectInput, shallowEqual);
@@ -98,15 +100,12 @@ export function TodayPage() {
           if (courseCode && lectureId) setSheet({ open: true, courseCode, lectureIds: asked.length > 0 ? asked : [lectureId], jobId });
           return;
         }
-        case "record": {
-          const stamp = new Date();
-          const request = { unassigned: true, title: t.today.action.recordingTitle(`${format.dayShort(stamp)} ${format.time(stamp)}`), durationMinutes: 180 };
-          void actions.capture.start(request);
+        case "record":
+          void startRecording();
           return;
-        }
       }
     },
-    [actions, t, format, fix, stopRecording, input.jobsById],
+    [fix, startRecording, stopRecording, input.jobsById],
   );
 
   const header = <PageHeader title={t.today.title} subtitle={format.dayLong(now)} />;

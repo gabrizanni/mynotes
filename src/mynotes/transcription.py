@@ -250,7 +250,11 @@ def run_transcription(workspace: Workspace, lecture_id: str | None = None, audio
     if lecture_id is None:
         raise ASRError("Supply a lecture or recording ID")
     if audio is None:
-        archived = [r for r in records if r.get('lecture_id') == lecture_id and r.get('collection') in {'processed', 'legacy'}]
+        mine = [r for r in records if r.get('lecture_id') == lecture_id]
+        archived = [r for r in mine if r.get('collection') in {'processed', 'legacy'}]
         if len(archived) == 1:
             audio = Path(archived[0]['path'])
+        # What the recorder has finished is ready: only a file that somebody may be copying has to stay still for a while.
+        elif len(mine) == 1 and mine[0]['stable'] and mine[0].get('capture_status') in {'COMPLETED', 'PARTIAL'}:
+            audio = Path(mine[0]['path'])
     return _run_lecture_transcription(workspace, lecture_id, audio, progress, engines=engines, again=again)

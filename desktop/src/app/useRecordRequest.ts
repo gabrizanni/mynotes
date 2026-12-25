@@ -31,8 +31,9 @@ export function useRecordRequest({ stay = false }: { stay?: boolean } = {}): voi
     if (pendingAction || Date.now() - at > REQUEST_MS) return;
     const live = liveRecording(dashboard);
     if (byKeys && live?.session.event.sourceID === "manual") return stop();
-    if (!live && !(await start())) return;
-    if (stay) actions.ui.toast({ message: live?.waiting ? t.nav.recorderWaiting : t.nav.recorderRunning, tone: "neutral" });
+    const say = () => void (stay && actions.ui.toast({ message: live?.waiting ? t.nav.recorderWaiting : t.nav.recorderRunning, tone: "neutral" }));
+    if (live) say();
+    else await start(say);
   };
   const latest = useRef(asked);
   useEffect(() => {

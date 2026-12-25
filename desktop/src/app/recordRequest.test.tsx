@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dashboardWith, loadAll, mockApp, type MockAppOptions } from "../../tests/unit/helpers";
 import { NewCourseWindow } from "../features/onboarding";
 import { I18nProvider } from "../i18n";
+import { it as italian } from "../i18n/it";
 import type { AppAction } from "../rpc/native";
 import { StoreProvider } from "../state";
 import { Shell } from "./Shell";
@@ -118,7 +119,7 @@ describe("a request to record from outside the window", () => {
 });
 
 describe("while a course is being added", () => {
-  async function add(scenario: string, options: MockAppOptions = {}) {
+  async function add(scenario: string, options: MockAppOptions = {}, lang: "en" | "it" = "en") {
     const { app } = mockApp(scenario, options);
     await loadAll(app);
     const route = { name: "new-course", step: "course" } as const;
@@ -126,7 +127,7 @@ describe("while a course is being added", () => {
     const call = vi.spyOn(app.rpc, "call");
     render(
       <StoreProvider value={app}>
-        <I18nProvider lang="en">
+        <I18nProvider lang={lang}>
           <NewCourseWindow route={route} />
         </I18nProvider>
       </StoreProvider>,
@@ -156,6 +157,19 @@ describe("while a course is being added", () => {
     expect(app.store.getState().ui.route.name).toBe("new-course");
   });
 
+  it("says that a lesson starts by itself, and that the recording is on once the student insists", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-26T09:53:00Z"));
+    const { asked } = await add("default", { simulate: true }, "it");
+    act(() => native.listener?.("record-shortcut"));
+    expect(await screen.findByText(/^La registrazione di Microeconomics parte da sola alle \d{1,2}:58\.$/)).toBeTruthy();
+    expect(asked()).toEqual([]);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Registra comunque adesso" }));
+    expect(await screen.findByText(italian.nav.recorderRunning)).toBeTruthy();
+    expect(asked()).toEqual(["capture.start"]);
+    vi.useRealTimers();
+  });
+
   it("says why nothing is recorded", async () => {
     const { app } = await add("default", {
       answers: {
@@ -168,5 +182,46 @@ describe("while a course is being added", () => {
     await waitFor(() => expect(app.store.getState().ui.toasts.at(-1)?.tone).toBe("danger"));
     expect(screen.getByText(app.store.getState().ui.toasts.at(-1)?.message ?? "")).toBeTruthy();
     expect(screen.queryByText("Recording is on. You'll find it on Today.")).toBeNull();
+  });
+});
+
+describe("just before a lesson that the timetable records", () => {
+  /** Microeconomics is at 10:00 UTC, and the recorder starts two minutes before. */
+  const at = (time: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`2026-11-26T${time}Z`));
+  };
+  afterEach(() => vi.useRealTimers());
+  const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const ask = () => act(() => native.listener?.("record-shortcut"));
+
+  it("says that it starts by itself, and records only if the student insists", async () => {
+    at("09:53:00");
+    const { calls } = await open();
+    ask();
+    expect(await screen.findByText(/^The recording of Microeconomics starts by itself at \d{1,2}:58\.$/)).toBeTruthy();
+    expect(calls).toEqual([]);
+    await user().click(screen.getByRole("button", { name: "Record now anyway" }));
+    await waitFor(() => expect(calls).toEqual(["start"]));
+  });
+
+  it("says it also when the lesson is on and its recording is about to start", async () => {
+    at("10:00:20");
+    const { calls } = await open();
+    ask();
+    expect(await screen.findByText("The recording of Microeconomics is about to start by itself.")).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it.each<[string, string, Parameters<typeof dashboardWith>[0]]>([
+    ["the lesson is further away", "09:42:00", () => {}],
+    ["automatic recording is paused", "09:53:00", (dashboard) => (dashboard.paused = true)],
+    ["the recorder is off", "09:53:00", (dashboard) => (dashboard.enabled = false)],
+  ])("records at once when %s", async (_when, time, edit) => {
+    at(time);
+    const { calls } = await open("default", { fixtures: dashboardWith(edit) });
+    ask();
+    await waitFor(() => expect(calls).toEqual(["start"]));
+    expect(screen.queryByRole("button", { name: "Record now anyway" })).toBeNull();
   });
 });

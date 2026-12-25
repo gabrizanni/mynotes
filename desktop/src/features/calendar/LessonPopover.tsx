@@ -15,6 +15,8 @@ export interface LessonPopoverProps {
   lesson: CalendarLesson;
   /** The lessons that keep this one from being recorded. */
   rivals: readonly CalendarLesson[];
+  /** The others with its number, when that is what keeps it from being recorded. */
+  numbered?: readonly CalendarLesson[];
   /** The lessons with this name and no course, this one included. */
   same: readonly CalendarLesson[];
   makesRule: boolean;
@@ -37,7 +39,7 @@ export interface LessonPopoverProps {
 }
 
 /** Lesson details from the calendar grid: whether it will be recorded, why not, and one fix each. */
-export function LessonPopover({ lesson, rivals, same, makesRule, courses, waiting = null, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
+export function LessonPopover({ lesson, rivals, numbered = [], same, makesRule, courses, waiting = null, fmt, zone, locale, busy, now, onClose, onRestore, onEdit, onToggleRecording, onPrefer, removal }: LessonPopoverProps) {
   const { t, lang } = useI18n();
   const p = t.calendar.popover;
   const [failed, place] = usePlacedError();
@@ -99,9 +101,10 @@ export function LessonPopover({ lesson, rivals, same, makesRule, courses, waitin
           <div className={styles.noticeText}>
             <p>{p.blocked[blocked]}</p>
             {rivals.map((other) => (
-              <p key={other.id} className={styles.noticeFix}>
-                {blocked === "sameNumber" ? `${other.courseName}, ${fmt.dayLong(other.start)}` : `${other.courseName}, ${fmt.range(other.start, other.end)}`}
-              </p>
+              <p key={other.id} className={styles.noticeFix}>{`${other.courseName}, ${fmt.range(other.start, other.end)}`}</p>
+            ))}
+            {numbered.map((other) => (
+              <p key={other.id} className={styles.noticeFix}>{`${other.courseName}, ${fmt.dayLong(other.start)}`}</p>
             ))}
           </div>
         </div>
@@ -133,9 +136,11 @@ export function LessonPopover({ lesson, rivals, same, makesRule, courses, waitin
       <div className={styles.popoverActions}>
         {lesson.clash && future && (
           <>
-            <Button size="sm" variant="soft" icon={Mic} loading={busy} disabled={rivals.length === 0} onClick={() => void change(onPrefer())}>
-              {p.recordThis}
-            </Button>
+            {rivals.length > 0 && (
+              <Button size="sm" variant="soft" icon={Mic} loading={busy} onClick={() => void change(onPrefer())}>
+                {p.recordThis}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" icon={CircleSlash} disabled={busy} onClick={() => void change(onToggleRecording(false))}>
               {p.skip}
             </Button>

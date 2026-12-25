@@ -87,6 +87,14 @@ class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
 
 @MainActor
 enum SegmentAssembler {
+    /// Also what macOS frees by itself when it is needed. Nil when the disk does not say.
+    nonisolated static func freeSpace(at folder: URL) -> Int64? {
+        var place = folder
+        while place.path != "/" && !FileManager.default.fileExists(atPath: place.path) { place.deleteLastPathComponent() }
+        guard let values = try? place.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]) else { return nil }
+        return [values.volumeAvailableCapacity.map(Int64.init), values.volumeAvailableCapacityForImportantUsage].compactMap { $0 }.max()
+    }
+
     /// A power cut leaves the open segment without its index. `keepGoing` is for
     /// attempts already marked partial: what cannot be read stays in staging and
     /// the rest of the lesson is still delivered.

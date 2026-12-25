@@ -40,7 +40,7 @@ describe("runJob: job-lane methods awaited like direct calls", () => {
 
   it("throws an answer that is not done, and keeps it (a calendar that could not be read)", async () => {
     const rpc = createRpcClient(createMockTransport({ scenario: "schedule-error", simulate: false, latencyMs: 0 }));
-    const refused = await runJob(rpc, "capture.connect", { source: { url: "https://calendar.example/x.ics" } }).catch((error: unknown) => error);
+    const refused = await runJob(rpc, "capture.connect", { source: { url: "https://calendar.example/x.ics", timezone: "UTC", periodStart: "2026-09-01", periodEnd: "2027-01-31", importMode: "all_timed" } }).catch((error: unknown) => error);
     expect(refused).toMatchObject({ code: RpcCode.NotDone, data: { exitCode: 1 } });
     expect(refusalOf(refused)).toMatchObject({ status: "FAILED", code: "GOOGLE_FEED_UNAVAILABLE" });
     rpc.close();

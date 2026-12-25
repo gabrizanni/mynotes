@@ -9,6 +9,7 @@ import { useI18n } from "../../i18n";
 import type { CaptureSource } from "../../rpc";
 import { attempts } from "../../rpc/recorder";
 import { shallowEqual, useActions, useAppState, type AppState } from "../../state";
+import { LeftOut } from "../LeftOut";
 import { PlacedError } from "../PlacedError";
 import { usePlacedError } from "../usePlacedError";
 import { recordingWords, useRecoverAudio } from "../useRecoverAudio";
@@ -356,6 +357,8 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
   const { busy, run, trouble } = useRun();
   const [confirm, setConfirm] = useState(false);
   const problem = source.code ?? (source.error ? "generic" : null);
+  // The engine records only the matching courses when it knows them all, with the number each one starts from.
+  const matches = source.mappings.length > 0 && source.mappings.every((mapping) => typeof mapping.firstLesson === "number");
   const courses = new Set(source.mappings.map((mapping) => mapping.courseCode)).size || (source.summary?.recognizedCourses ?? 0);
   return (
     <Card
@@ -380,15 +383,18 @@ function CalendarCard({ source, lessons, onFix }: { source: CaptureSource; lesso
           </Banner>
         )}
         <p className={styles.muted}>{c.summary(source.summary?.imported ?? lessons, courses)}</p>
-        <Segmented
-          label={c.mode}
-          value={source.importMode === "all_timed" ? "all_timed" : "mapped"}
-          options={[
-            { value: "mapped", label: c.modeMapped },
-            { value: "all_timed", label: c.modeAll },
-          ]}
-          onChange={(mode) => void run("mode", () => actions.capture.setImportMode(source.sourceID, mode), t.settings.saved)}
-        />
+        <LeftOut summary={source.summary} />
+        {matches && (
+          <Segmented
+            label={c.mode}
+            value={source.importMode === "all_timed" ? "all_timed" : "mapped"}
+            options={[
+              { value: "mapped", label: c.modeMapped },
+              { value: "all_timed", label: c.modeAll },
+            ]}
+            onChange={(mode) => void run("mode", () => actions.capture.setImportMode(source.sourceID, mode), t.settings.saved)}
+          />
+        )}
         {trouble("mode", "sync", "remove")}
       </div>
       <Dialog
@@ -453,7 +459,7 @@ export function CalendarsSection() {
     const wrongDates = from === "" || until <= from;
     setDatesError(wrongDates);
     if (wrongDates) return;
-    const ok = await run("connect", () => actions.capture.connectCalendar({ url: url.trim(), timezone: zone, periodStart: from, periodEnd: until }), c.connected, c.connectFailed);
+    const ok = await run("connect", () => actions.capture.connectCalendar({ url: url.trim(), timezone: zone, periodStart: from, periodEnd: until, importMode: "all_timed" }), c.connected, c.connectFailed);
     if (ok) setUrl("");
   };
 

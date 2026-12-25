@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAll, mockApp } from "../../../tests/unit/helpers";
+import { refusalOf } from "../../rpc";
 import { createRpcClient } from "../../rpc/client";
 import { createAppStore, initialAppState } from "../app";
 
-const SOURCE = { url: "https://timetable.example.edu/statistics.ics", timezone: "Europe/Rome", periodStart: "2026-09-01", periodEnd: "2027-01-31" };
+const SOURCE = { url: "https://timetable.example.edu/statistics.ics", timezone: "Europe/Rome", periodStart: "2026-09-01", periodEnd: "2027-01-31", importMode: "all_timed" } as const;
 
 describe("capture actions on the job lane", () => {
   it("connects a calendar once its job ends CONNECTED", async () => {
@@ -20,6 +21,17 @@ describe("capture actions on the job lane", () => {
     await loadAll(app);
     const result = await app.actions.capture.connectCalendar(SOURCE);
     expect(result).toMatchObject({ ok: false, error: "Il calendario Google non è accessibile tramite il feed pubblico." });
+    app.rpc.close();
+  });
+
+  it("cannot have only the matching courses of a calendar without rules, connected or not", async () => {
+    const { app } = mockApp("workspace");
+    await loadAll(app);
+    const refused = await app.actions.capture.connectCalendar({ ...SOURCE, importMode: "mapped" });
+    expect(refused).toMatchObject({ ok: false });
+    expect(!refused.ok && refusalOf(refused.cause)).toMatchObject({ status: "FAILED", code: "INVALID_SOURCE" });
+    expect(await app.actions.capture.setImportMode("google-seminars", "mapped")).toMatchObject({ ok: false });
+    expect(await app.actions.capture.setImportMode("uni-timetable", "all_timed")).toMatchObject({ ok: true });
     app.rpc.close();
   });
 

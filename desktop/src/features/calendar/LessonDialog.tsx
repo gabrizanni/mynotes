@@ -12,6 +12,8 @@ export interface LessonDraft {
   startsAt: string;
   endsAt: string;
   timezone: string;
+  /** What the student changed of the lesson they opened. */
+  changed: { title: boolean; time: boolean };
 }
 
 export interface LessonDialogProps {
@@ -62,7 +64,8 @@ export function LessonDialog(props: LessonDialogProps) {
 function LessonForm({ editing, courses, zone, now, busy, error, onClose, onSubmit }: LessonDialogProps) {
   const t = useT();
   const d = t.calendar.dialog;
-  const [fields, setFields] = useState<Fields>(() => initialFields(editing, courses, zone, now));
+  const [initial] = useState(() => initialFields(editing, courses, zone, now));
+  const [fields, setFields] = useState<Fields>(initial);
   const [problem, setProblem] = useState<{ field: "number" | "end" | "start"; message: string } | null>(null);
   const set = (key: keyof Fields) => (value: string) => setFields((current) => ({ ...current, [key]: value }));
 
@@ -92,6 +95,7 @@ function LessonForm({ editing, courses, zone, now, busy, error, onClose, onSubmi
       startsAt,
       endsAt,
       timezone: zone,
+      changed: { title: fields.title.trim() !== initial.title.trim(), time: (["day", "start", "end"] as const).some((key) => fields[key] !== initial[key]) },
     });
   };
 
