@@ -241,7 +241,10 @@ test("a new student without an agent: every page, then a recording becomes text"
     await w.go("#/activity");
     await expect(heading(page, en.nav.activity)).toBeVisible();
   });
-  await w.step("today-without-model", async () => w.go("#/today"));
+  await w.step("today-without-model", async (page) => {
+    await w.go("#/today");
+    await expect(page.getByText(en.today.needsYou.transcriptionToCheck)).toBeVisible();
+  });
   await w.step("model", async (page) => {
     await openLesson(page, w, code);
     const there = page.getByRole("button", { name: en.lesson.outcome.settings });
@@ -430,7 +433,7 @@ test("Documents kept in OneDrive: the notes go where the student looks", async (
     await w.open();
     await firstLaunch(w, en, { until: "word" });
     w.note(`folders: ${courseFolders()}`);
-    w.note(`in the old Documents: ${docs(join(HOME, "Documents")).join(" | ")}`);
+    w.note(`in the old Documents: ${docs(join(HOME, "Documents", "MyNotes")).join(" | ")}`);
     w.note(`in the Documents the student sees: ${docs(cloud).join(" | ")}`);
     await w.leave();
     if (!existsSync(join(cloud, "MyNotes"))) w.wrong("the folder of the course is not in the Documents that Explorer shows");
