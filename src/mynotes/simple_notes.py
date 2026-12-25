@@ -72,7 +72,8 @@ _ENDS={'{':re.compile(r'"\s*(?:\}|,\s*"\w+"\s*:)'),'[':re.compile(r'"\s*(?:\]|,\
 def _escaped(text):
     """An object typed by hand, with the backslashes and the quotes the model forgot to escape. No word changes.
 
-    One brace forgotten at the end of a list is put back too. A second one would be a guess.
+    One brace forgotten at the end of a list is put back too, or the bracket of a list that ends where the next name
+    begins. A second one would be a guess.
     """
     if not isinstance(text,str) or '{' not in text:return None
     result,around,begun,forgotten,position=[],[],None,False,text.index('{')
@@ -84,7 +85,12 @@ def _escaped(text):
                 if character==']' and around[-2:]==['[','{'] and not forgotten:
                     forgotten=True;result.append('}');around.pop()
                 around=around[:-1]
-            elif character=='"':begun=position
+            elif character=='"':
+                begun=position
+                if around[-1:]==['['] and not forgotten and _NAMED.match(text,position):
+                    comma=next((i for i in reversed(range(len(result))) if not result[i].isspace()),0)
+                    if result[comma]==',':
+                        forgotten=True;result.insert(comma,']');around.pop()
         elif character=='\\':
             whole=_WHOLE.match(text,position)
             character=whole[0] if whole else '' if text[position+1:position+2]=="'" else '\\\\'

@@ -163,8 +163,13 @@ def test_one_forgotten_brace_does_not_cost_a_new_request():
     read = lambda text: usable_answer([{'status': 'SUCCESS', 'response': text}])
     for forgotten in (right.replace(']}}],', ']}],'), right.replace('["T001"]}]}}', '["T001"]]}}')):  # The lesson's own, the last block's.
         assert forgotten != right and read(forgotten)[0] == answer
+    # The bracket of a list that ends where the next name begins: a real answer of 13,000 tokens was thrown away for it.
+    for forgotten in (right.replace(']}}], "slides', ']}}, "slides'), json.dumps(answer, indent=1).replace('  }\n ],\n "slides', '  }\n ,\n "slides'),
+                      right.replace('"items": ["One", "Two"],', '"items": ["One", "Two",')):
+        assert forgotten not in (right, json.dumps(answer, indent=1)) and read(forgotten)[0] == answer
     # Two forgotten, one too many, or an answer cut there: what was meant is a guess.
-    for text in (right.replace('}]}}],', ']}],'), right.replace(']}}],', ']}],', 1)[:-3], right.replace(']}}],', ']]}}],'), right.replace('"Two"]', '"Two"]]')):
+    for text in (right.replace('}]}}],', ']}],'), right.replace(']}}],', ']}],', 1)[:-3], right.replace(']}}],', ']]}}],'), right.replace('"Two"]', '"Two"]]'),
+                 right.replace(']}}], "slides', ']}, "slides'), right.replace('"Two"],', '"Two",').replace(']}}], "slides', ']}}, "slides')):
         assert text != right and read(text) is None, text
 
 
