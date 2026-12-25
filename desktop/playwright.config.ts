@@ -28,6 +28,7 @@ export default defineConfig({
   ],
   webServer: {
     command: `npx vite --port ${PORT} --strictPort`,
+    env: { MYNOTES_E2E: "1" },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 60_000,
