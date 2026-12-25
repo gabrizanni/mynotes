@@ -335,7 +335,7 @@ export function deriveToday(input: TodayInput): TodayModel {
   for (const lesson of notesOf.keys()) {
     const id = lectureIdOfLesson(lesson);
     const audio = recordingsOf(lesson, library);
-    const failed = audio.find((recording) => !queued.has(recording.id) && (recording.transcription_status === "FAILED" || recording.transcription_status === "INTERRUPTED"));
+    const failed = audio.find((recording) => !queued.has(recording.id) && ["FAILED", "INTERRUPTED", "NEEDS_REVIEW"].includes(recording.transcription_status ?? ""));
     // Without a course it has its row below.
     if (!failed || !lesson.course || (id && (said.has(id) || declined.has(id))) || !needsAudio(lesson, audio)) continue;
     // The student stopped it, or is having it done again: there is nothing to tell them.
