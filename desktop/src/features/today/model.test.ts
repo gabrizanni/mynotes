@@ -313,6 +313,8 @@ describe("Today view-model", () => {
       });
     const failed = await after("FAILED");
     expect(failed.needsYou).toMatchObject([{ reason: "transcriptionToCheck", lesson: { courseCode: "STAT", lessonNumber: 7 }, target: { name: "lesson", id: "STAT-L07" } }]);
+    // Refused by the check of its times, on Linux: "To check" in Activity, and nothing here.
+    expect((await after("NEEDS_REVIEW")).needsYou).toMatchObject([{ reason: "transcriptionToCheck", chip: { kind: "transcription", status: "NEEDS_REVIEW" }, target: { name: "lesson", id: "STAT-L07" } }]);
     // An imported file has a course, and often no number.
     expect((await after("FAILED", { id: "lesson-0a", number: null })).needsYou).toMatchObject([{ lesson: { courseName: "Statistics", lessonNumber: null }, target: { name: "lesson", id: "lesson-0a" } }]);
     for (const model of [await after("NOT_STARTED"), await after("FAILED", { hidden: true }), await after("FAILED", { transcript_ids: ["t"] })]) expect(model.needsYou).toEqual([]);

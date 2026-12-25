@@ -279,7 +279,7 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: |
-          # The AppImage always asks for X11: in a Wayland session it has both.
+          # The .deb finds only X11 there; the AppImage has both, and chooses Wayland (no picture shows its window).
           out="$RUNNER_TEMP/tour/11-xwayland"; mkdir -p "$out"; export XDG_SESSION_TYPE=wayland
           image=$(find "$PWD/packages" -name '*.AppImage')
           for name in deb-1 appimage-1 deb-2 appimage-2 deb-3 appimage-3; do
@@ -315,6 +315,8 @@ jobs:
           cat ~/.config/systemd/user/mynotes-capture.service > "$out/unit.txt" 2>&1 || true
           ~/.local/bin/mynotes doctor --json > "$out/doctor.json" 2>&1 || true
           cp "$HOME/$RUNTIME" "$out/" 2>/dev/null || true
+          # What the engine heard, and why a transcript was refused.
+          mkdir -p "$out/asr"; (cd ~/.local/share/mynotes/runs && find . -path '*asr*' -name '*.json' -size -400k -exec cp --parents {} "$out/asr" \;) || true
           find ~/.local/share/mynotes ~/Lectures ~/Documents \( -name '*.m4a' -o -name '*.docx' -o -name '*.wav' \) -exec ls -la {} + > "$out/files.txt" 2>&1 || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
