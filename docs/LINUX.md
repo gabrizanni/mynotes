@@ -116,6 +116,10 @@ that is played, and a small script answers in place of the agent. What it has sh
 - The window closed and opened again, and no process left after quitting.
 - Under a Wayland compositor without a screen (Weston) the app opens, and names no record shortcut.
 
+The setup of the payload alone (`start_setup.sh`) ended in containers of Ubuntu 22.04, Debian 12 and Fedora with the
+libraries of a desktop, without LibreOffice and, on the first two, without any Python (run 51805225377): it
+transcribed the sample and rendered the Word there. The window and the recorder were not opened on those three.
+
 A real computer is still needed for: a real microphone and one that comes off, suspend and lid, a GNOME or KDE
 session with its tray and notifications, a real agent, a long lesson, and every other distribution.
 
