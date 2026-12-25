@@ -440,6 +440,7 @@ export const lesson: Messages["lesson"] = {
     /** What the engine's warnings say, by code; Italian has its own words. */
     points: {
       personal_edits_kept: "Nel Word del corso questa lezione è rimasta com'era. La versione nuova è nel Word della singola lezione.",
+      look_lost: "Dove il testo è cambiato, spazi, bordi o colonne che avevi modificato sono tornati quelli di MyNotes.",
       imported_text_replaced: "Il testo di prima veniva da un Word importato, ed è stato sostituito.",
       part_left_out: "Una registrazione o un testo di questa lezione resta fuori dagli appunti. Se è un'altra parte della lezione, unisci i testi; se non serve, escludila.",
       part_corrected: "Hai corretto un testo dopo averlo unito agli altri: gli appunti usano ancora quello di prima. Uniscili di nuovo per usare la correzione.",

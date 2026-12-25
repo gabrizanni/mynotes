@@ -405,6 +405,7 @@ def saved_by_another_program(document):
             cell.paragraphs[0]._p.get_or_add_pPr().append(parse_xml(f'<w:jc {nsdecls("w")} w:val="left"/>'))
             cell._tc.get_or_add_tcPr().append(parse_xml(f'<w:shd {nsdecls("w")} w:val="clear" w:fill="auto"/>'))
             cell._tc.tcPr.append(parse_xml(f'<w:vAlign {nsdecls("w")} w:val="top"/>'))
+            if cell._tc is cell._tc.getparent().tc_lst[0]: cell._tc.getparent().get_or_add_trPr().append(parse_xml(f'<w:trHeight {nsdecls("w")} w:val="313" w:hRule="atLeast"/>'))
             cell._tc.tcPr.append(parse_xml(f'<w:tcBorders {nsdecls("w")}>' + ''.join(
                 f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>' for side in ('top', 'start', 'bottom', 'end')) + '</w:tcBorders>'))
         for index, column in enumerate(table._tbl.tblGrid):
@@ -495,6 +496,10 @@ def cut(item, word):
     return mine
 
 
+def yellow_all(item):
+    for run in item.runs: run.font.highlight_color = 7
+
+
 def term(item): return next(run for run in item.runs if run.style.name == 'Termine tecnico')
 def moved_term(item): term(item).style = None; cut(item, 'spiega').style = 'Termine tecnico'
 def no_term(item): term(item).style = None
@@ -555,12 +560,38 @@ def test_the_look_goes_on_the_paragraph_that_takes_the_place_of_the_old_one(seme
     assert standing(the_one(document, 3, 'protegge sempre')) == look != standing(the_one(document, 3, 'Il lotto')) == standing(the_one(document, 3, 'tutta nuova'))
 
 
-def test_the_look_of_a_paragraph_without_a_place_is_said(semester):
-    several(semester, FIRST, ['Una frase tutta nuova.', 'Altre parole ancora.', 'Niente di uguale qui.'])
-    semester.edit(lambda document: spaced(the_one(document, 3, 'La scorta')))
+@pytest.mark.parametrize('new', [['Una frase tutta nuova.', 'Altre parole ancora.', 'Niente di uguale qui.'], ['Il professore ha anticipato data e aula.', FIRST[1]], [FIRST[1]]],
+                         ids=['all new', 'one about something else', 'gone'])
+@pytest.mark.parametrize('change', [spaced, framed])
+def test_a_space_without_a_place_does_not_stop_the_new_text_and_is_said(semester, change, new):
+    several(semester, FIRST, new)
+    semester.edit(lambda document: change(the_one(document, 3, 'La scorta')))
+    before = Path(semester.word).read_bytes()
+    done = semester.again(3)
+    assert done.status.startswith('COMPLETED') and 'look_lost' in done.points and 'personal_edits_kept' not in done.points
+    texts = own(Document(semester.word), 3)[0][1:-1]
+    assert {item.text for item in texts} >= {*new} and not any('La scorta' in item.text for item in texts)
+    assert not any(item._p.findall('.//' + qn('w:pBdr')) or item.paragraph_format.line_spacing == 2.0 for item in texts)
+    assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
+
+
+def test_a_highlight_never_goes_on_words_about_something_else(semester):
+    several(semester, FIRST, ['Il professore ha anticipato data e aula.', FIRST[1]])
+    semester.edit(lambda document: yellow_all(the_one(document, 3, 'La scorta')))
     before = Path(semester.word).read_bytes()
     done = semester.again(3)
     assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points and Path(semester.word).read_bytes() == before
+
+
+def test_a_space_without_a_place_does_not_bring_back_an_older_text(semester):
+    """The versions of before are read again when nothing fits: their paragraphs are not the student's."""
+    versions = {1: [], 2: ['Primo giro sul fornitore lento.', 'Secondo giro sul magazzino pieno.'], 3: []}
+    semester.writer.blocks = lambda lecture, version: [*({'kind': 'paragraph', 'text': text, 'evidence_ids': []} for text in ('Uguale sempre.', *versions[version], 'Sempre uguale anche qui.',
+        f'Coda {max(version, 2)}.')), {'kind': 'recap', 'text': 'Fine.'}]
+    semester.add(3); assert semester.again(3).status.startswith('COMPLETED')
+    semester.edit(lambda document: spaced(the_one(document, 3, 'Primo giro')))
+    done = semester.again(3)
+    assert done.status.startswith('COMPLETED') and 'look_lost' in done.points and not any(' giro sul ' in line for line in semester.lines(3))
 
 
 def test_the_lines_of_a_whole_lesson_stay_apart_in_a_new_text(semester):
@@ -573,6 +604,26 @@ def test_the_lines_of_a_whole_lesson_stay_apart_in_a_new_text(semester):
     assert done.status.startswith('COMPLETED') and 'personal_edits_kept' not in done.points
     texts = {item.text: item.paragraph_format.line_spacing for item in own(Document(semester.word), 3)[0][1:-1]}
     assert 'Altre parole ancora.' in texts and set(texts.values()) == {2.0}
+
+
+def some_text(*rows): return {'kind': 'table', 'headers': ['Livello', 'Scorta'], 'rows': [*map(list, rows)], 'evidence_ids': []}
+
+
+@pytest.mark.parametrize('cells', ['too', 'as they were'])
+def test_the_space_given_to_a_whole_lesson_reaches_the_cells_only_if_theirs_changed_too(semester, cells):
+    versions = [[FIRST[0], FIRST[1]], ['Una frase tutta nuova.', 'Altre parole ancora qui.', 'Terza cosa diversa.']]
+    semester.writer.blocks = lambda lecture, version: [*({'kind': 'paragraph', 'text': text, 'evidence_ids': []} for text in versions[version - 1]),
+        some_text(('90%', f'{version}28')), {'kind': 'recap', 'text': 'In breve, una riga che non cambia mai.'}]
+    semester.add(3)
+    inside = lambda document: [item for table in own(document, 3)[1] for row in table.rows for cell in row.cells for item in cell.paragraphs]
+    def change(document):
+        for item in [*own(document, 3)[0][1:-1], *(inside(document) if cells == 'too' else [])]: item.paragraph_format.line_spacing = 2.0
+        cut(the_one(document, 3, 'In breve'), 'riga').font.highlight_color = 7
+    semester.edit(change)
+    done = semester.again(3); document = Document(semester.word)
+    assert done.status.startswith('COMPLETED') and 'look_lost' not in done.points
+    assert {item.paragraph_format.line_spacing for item in own(document, 3)[0][1:-1]} == {2.0}
+    assert {item.paragraph_format.line_spacing for item in inside(document)} == {2.0 if cells == 'too' else None}
 
 
 def test_new_words_and_a_new_space_in_one_paragraph_both_stay(semester):
@@ -590,19 +641,16 @@ def wider(table):
         for cell in column.cells: cell.width = width
 def drawn(table): table._tbl.tblPr.insert_element_before(parse_xml(f'<w:tblBorders {nsdecls("w")}><w:top w:val="double" w:sz="24" w:space="0" w:color="FF0000"/></w:tblBorders>'), 'w:tblLayout')
 def striped(table): table.style = 'Light Grid'
-def taller(table): table.rows[0].height = Cm(3)
-def in_the_middle(table): table.cell(0, 0).vertical_alignment = 1
 def airy(table): spaced(table.cell(0, 0).paragraphs[0])
 
 
 def grid(table):
-    cell = table.cell(0, 0)
-    return ([column.width for column in table.columns], [cell.width for cell in table.rows[1].cells], table.style.name, table.rows[0].height, cell.vertical_alignment,
-            standing(cell.paragraphs[0])[:2], [tuple(side.attrib.values()) for side in table._tbl.iterfind('.//' + qn('w:tblBorders') + '/*')])
+    return ([column.width for column in table.columns], [cell.width for cell in table.rows[1].cells], table.style.name, standing(table.cell(0, 0).paragraphs[0])[:2],
+            [tuple(side.attrib.values()) for side in table._tbl.iterfind('.//' + qn('w:tblBorders') + '/*')])
 
 
 @pytest.mark.parametrize('which', [0, 1], ids=['written again', 'not written again'])
-@pytest.mark.parametrize('change', [wider, drawn, striped, taller, in_the_middle, airy])
+@pytest.mark.parametrize('change', [wider, drawn, striped, airy])
 def test_the_look_of_a_table_stays_on_the_new_one(semester, change, which):
     with_a_table(semester)
     table = lambda: own(Document(semester.word), 3)[1][which]
@@ -616,19 +664,46 @@ def test_the_look_of_a_table_stays_on_the_new_one(semester, change, which):
     assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
 
 
-@pytest.mark.parametrize('change, stays', [(wider, True), (drawn, True), (taller, False), (airy, False)])
+@pytest.mark.parametrize('change, stays', [(wider, True), (drawn, True), (airy, False)])
 def test_a_table_with_another_row_keeps_what_still_has_a_place(semester, change, stays):
     semester.writer.blocks = lambda lecture, version: [{'kind': 'heading', 'text': 'Le scorte', 'level': 3}, {'kind': 'table', 'headers': ['Livello', 'Scorta'],
         'rows': [['90%', '128'], ['95%', '164'], ['99%', '233']][:version + 1], 'evidence_ids': []}, {'kind': 'recap', 'text': 'Fine.'}]
     semester.add(3)
     semester.edit(lambda document: change(own(document, 3)[1][0]))
     before, look = Path(semester.word).read_bytes(), grid(own(Document(semester.word), 3)[1][0])
+    done = semester.again(3); table = own(Document(semester.word), 3)[1][0]
+    assert done.status.startswith('COMPLETED') and len(table.rows) == 4 and (grid(table) == look) == stays and ('look_lost' in done.points) == (not stays)
+    assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == before
+
+
+def another_column(lecture, version):
+    rows = [['Livello', 'Scorta', 'Costo'], ['90%', '128', '3']]
+    return [{'kind': 'paragraph', 'text': 'Le scorte di sicurezza.', 'evidence_ids': []}, {'kind': 'table', 'headers': rows[0][:version + 1], 'rows': [rows[1][:version + 1]], 'evidence_ids': []}, {'kind': 'recap', 'text': 'Fine.'}]
+
+
+def test_a_table_with_another_column_comes_out_and_says_that_its_widths_are_gone(semester):
+    semester.writer.blocks = another_column; semester.add(3)
+    semester.edit(lambda document: wider(own(document, 3)[1][0]))
     done = semester.again(3)
-    if stays:
-        table = own(Document(semester.word), 3)[1][0]
-        assert done.status.startswith('COMPLETED') and grid(table) == look and len(table.rows) == 4
-    else:
-        assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points and Path(semester.word).read_bytes() == before
+    assert done.status.startswith('COMPLETED') and 'look_lost' in done.points and len(own(Document(semester.word), 3)[1][0].columns) == 3
+
+
+@pytest.mark.parametrize('rows', [1, 2])
+def test_a_program_that_draws_in_the_cells_the_lines_of_a_style_it_forgets_changes_nothing(semester, rows):
+    semester.writer.blocks = lambda lecture, version: [some_text(*[('90%', '128'), ('95%', '164')][:1 if version == 1 else rows]),
+        {'kind': 'paragraph', 'text': f'Testo {version}.', 'evidence_ids': []}, {'kind': 'recap', 'text': 'Fine.'}]
+    semester.add(3)
+    def saved(document):
+        for style in [row for row in document.styles.element if row.get(qn('w:type')) == 'table' and row.find(qn('w:name')).get(qn('w:val')) == 'Table Grid']: document.styles.element.remove(style)
+        for table in document.tables:
+            for old in table._tbl.tblPr.findall(qn('w:tblStyle')): table._tbl.tblPr.remove(old)
+            for cell in table._tbl.iter(qn('w:tc')):
+                cell.get_or_add_tcPr().append(parse_xml(f'<w:tcBorders {nsdecls("w")}>' + ''.join(
+                    f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>' for side in ('top', 'left', 'bottom', 'right')) + '</w:tcBorders>'))
+    semester.edit(saved)
+    assert not course_update.holds_edits(semester.workspace, semester.code, semester.id(3), semester.word)
+    done = semester.again(3)
+    assert done.status.startswith('COMPLETED') and not {'look_lost', 'personal_edits_kept'} & done.points
 
 
 def test_the_size_and_the_place_that_a_program_rounds_are_not_edits():

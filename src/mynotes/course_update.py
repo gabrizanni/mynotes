@@ -96,12 +96,11 @@ def _own_comments(document, nodes=None):
 
 
 LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz', 'caps', 'smallCaps', 'rStyle',
-                         'vanish', 'spacing', 'position', 'w', 'bdr', 'em', 'effect', 'outline', 'shadow', 'emboss', 'imprint'), ('val',)),
+                         'vanish', 'spacing'), ('val',)),
         'shd': ('fill',), 'rFonts': ('ascii',)}
 PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind': ('left', 'right', 'firstLine', 'hanging'), 'shd': ('fill',)}
 # What a program writes by itself, or leaves out, when it saves a file: the same as nothing.
-PLAIN = {**dict.fromkeys(('pageBreakBefore', 'caps', 'smallCaps', 'vanish', 'outline', 'shadow', 'emboss', 'imprint'), word_look.OFF),
-         **dict.fromkeys(('bdr', 'em', 'effect'), {'none', 'nil'}), 'spacing': {'', '0'}, 'position': {'', '0'}, 'w': {'', '100', '100%'},
+PLAIN = {**dict.fromkeys(('pageBreakBefore', 'caps', 'smallCaps', 'vanish'), word_look.OFF), 'spacing': {'', '0'},
          'jc': {'left', 'start'}, 'shd': {'', 'auto'}, 'pStyle': {'normal'}}
 # A student cannot give a bookmark a name that starts with "_": programs make those. Only _Ref is behind a cross reference of the student.
 AUTOMATIC = re.compile('_(?!Ref)')
@@ -332,7 +331,7 @@ def _everywhere(framed, pairs, nodes, frames):
     for i, k in pairs:
         if nodes[k].tag == qn('w:p') and 'MYNOTES ' not in ''.join(nodes[k].itertext()):
             alike.setdefault(frames.name(nodes[k]), []).append([row[:3] for row in framed.get((i, k), ())])
-    first = {row[:3]: row for found in framed.values() for row in found}
+    first = {row[:3]: row for (_, k), found in framed.items() if nodes[k].tag == qn('w:p') for row in found}
     return {key: row for key, row in first.items() if len(alike.get(key[0], ())) > 1 and all(key in found for found in alike[key[0]])}
 
 
@@ -343,7 +342,7 @@ def _heir(index, base, generated, a, c, operation):
     if (mine := kind(a[index])) is None:
         return None
     old, new = [i for i in range(x, y) if kind(a[i]) == mine], [n for n in range(z, w) if kind(c[n]) == mine]
-    if len(old) > 1 or len(new) > 1:
+    if len(old) > 1 or len(new) > 1 or mine[0] == 'p':
         bags = {node: Counter(re.findall(r'\w+', ' '.join(text.text or '' for text in node.iter(qn('w:t'))))) for node in (*base[x:y], *generated[z:w])}
         def like(i, n):
             left, right = bags[base[i]], bags[generated[n]]
@@ -391,6 +390,9 @@ def _one_list(result, current, generated):
         if _numbered(node) == (style, new):
             node.find(f'.//{qn("w:numId")}').set(qn('w:val'), old)
     return result
+
+
+LOST = 'Look without a place'
 
 
 def merge_section(base, current, generated, base_doc, current_doc, generated_doc, said=()):
@@ -475,13 +477,14 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
         operations.append((i, j, list(current[k:l]))); preserved.append({'from': i, 'to': j})
     if framed:
         wide = _everywhere(framed, pairs, current, frames[1])
+        cells = {row[:3] for (_, k), found in framed.items() if current[k].tag == qn('w:tbl') for row in found}
         for _, _, nodes in operations if wide else ():
             for place, node in enumerate(nodes):
                 if any(node is new for new in generated):
                     nodes[place] = deepcopy(node)
                     for part in nodes[place].iter(qn('w:p')):
-                        for (style, _, _), row in wide.items():
-                            if frames[1].name(part) == style: row[3](part)
+                        for (style, what, value), row in wide.items():
+                            if frames[1].name(part) == style and (part is nodes[place] or (style, what, value) in cells): row[3](part)
         for (i, k), found in framed.items():
             operation = next((row for row in writer if row[0] <= i < row[1]), None)
             left = [row for row in found if row[:3] not in wide]
@@ -490,9 +493,9 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
             nodes, place = next(nodes for x, y, nodes in operations if (x, y) == operation[:2]), _heir(i, base, generated, a, c, operation)
             if place is not None:
                 nodes[place] = deepcopy(nodes[place])
-            if place is None or any(row[3](nodes[place]) is False for row in left):
-                return conflict(i, i+1, k, k+1, [operation])
-            preserved.append({'from': i, 'to': i+1, 'reason': 'Look'})
+            # A space or a width without a place never stops a lesson: the new text comes out, and the student is told.
+            lost = place is None or [row for row in left if row[3](nodes[place]) is False]
+            preserved.append({'from': i, 'to': i+1, 'reason': LOST if lost else 'Look'})
     result = list(base)
     # Unchanged base elements are taken from current, whose relationships exist
     # in generated_doc (it was opened from the current Word).
@@ -786,6 +789,9 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
                 conflicts[lecture] = details; merged = old
             else:
                 preserved[lecture] = details; applied.append(lecture)
+                if any(row.get('reason') == LOST for row in details):
+                    points.append({'lecture_id': lecture, 'code': 'look_lost', 'reason': 'Avevi cambiato gli spazi, i bordi o le colonne di un punto che ora è scritto '
+                                   'in un altro modo: lì è tornato l’aspetto di MyNotes. «Annulla l’ultimo aggiornamento» rimette il Word di prima.'})
                 if (baseline_index(workspace, code).get(lecture) or {}).get('import_receipt') and merged is not old:
                     points.append({'lecture_id': lecture, 'code': 'imported_text_replaced', 'reason': 'Il testo di prima veniva da un Word importato. '
                                    'Se ci avevi scritto note tue prima dell’importazione, MyNotes non poteva riconoscerle: '

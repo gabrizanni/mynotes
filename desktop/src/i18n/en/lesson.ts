@@ -442,6 +442,7 @@ export const lesson = {
     /** What the engine's warnings say, by code; Italian has its own words. */
     points: {
       personal_edits_kept: "The course Word keeps this lesson as it was. The new version is in the lesson's own Word.",
+      look_lost: "Where the text changed, spacing, borders or columns that you had modified are back to the look of MyNotes.",
       imported_text_replaced: "The earlier text came from an imported Word, and was replaced.",
       part_left_out: "A recording or a text of this lesson stays out of the notes. If it's another part of the lesson, join the texts; if it isn't needed, exclude it.",
       part_corrected: "You corrected a text after joining it to the others: the notes still use the earlier one. Join them again to use the correction.",

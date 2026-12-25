@@ -25,7 +25,6 @@ ORDER = {
          'position sz szCs highlight u effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath rPrChange',
     'tbl': 'tblStyle tblpPr tblOverlap bidiVisual tblStyleRowBandSize tblStyleColBandSize tblW jc tblCellSpacing tblInd tblBorders shd tblLayout '
            'tblCellMar tblLook tblCaption tblDescription tblPrChange',
-    'tr': 'cnfStyle divId gridBefore gridAfter wBefore wAfter cantSplit trHeight tblHeader tblCellSpacing jc hidden ins del trPrChange',
     'tc': 'cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark headers cellIns cellDel cellMerge tcPrChange',
 }
 SIDES = {'start': 'left', 'end': 'right'}
@@ -110,14 +109,20 @@ class Frames:
         return found + (self.defaults if properties == 'pPr' else [])
 
 
+def _after_table(node):
+    """True when it has the space that MyNotes puts after a table."""
+    from .publication import AFTER_TABLE
+    found = _child(node, 'spacing')
+    return found is not None and abs(_number(found.get(qn('w:before')), -1) - AFTER_TABLE * 20) <= HAIR
+
+
 def _paragraph(node, name, frames):
     """How a paragraph stands on the page, as it is seen. `frames`: of the student's Word, also for a paragraph of MyNotes."""
-    from .publication import AFTER_TABLE
     own = node.find(qn('w:pPr'))
     rows = ([] if own is None else [own]) + frames.said(name, 'pPr')
     def spacing(key):
         return next((value for row in rows for found in row.findall(qn('w:spacing')) if (value := found.get(qn('w:' + key))) is not None
-                     and not (key == 'before' and row is own and abs(_number(value) - AFTER_TABLE * 20) <= HAIR)), None)  # MyNotes writes it itself after a table.
+                     and not (key == 'before' and row is own and _after_table(node))), None)
     def room(side):
         return 'auto' if spacing(side + 'Autospacing') not in {None, *OFF} else round(_number(spacing(side)))
     def switch(key):
@@ -170,16 +175,6 @@ def _parts(table):
     return [node for node in table.iter(*map(qn, ('w:tr', 'w:tc', 'w:p')))]
 
 
-def _height(row):
-    found = _child(row, 'trHeight')
-    return 0 if found is None or (value := round(_number(found.get(qn('w:val'))))) < MILLIMETRE else value
-
-
-def _middle(cell):
-    found = _child(cell, 'vAlign')
-    return 'top' if found is None else found.get(qn('w:val')) or 'top'
-
-
 def changed(before, after, old, new):
     """[(the style of the paragraph or None, what, its value, how to give it to another node)] for each thing the student changed in the frame.
 
@@ -192,7 +187,8 @@ def changed(before, after, old, new):
         # The style of `before` as the student's Word has it: they may have changed the style itself, and that is already everywhere.
         name = new.name(after)
         was, now = _paragraph(before, name, new), _paragraph(after, name, new)
-        return [(name, what, now[what], _giver(what, now[what], after)) for what in was if not _same(what, was[what], now[what])]
+        return [(name, what, now[what], _giver(what, now[what], after)) for what in was
+                if not _same(what, was[what], now[what]) and not (what == 'before' and _after_table(after))]  # It was after a table when it was written: that space is ours.
     if before.tag != qn('w:tbl'):
         return []
     found = []
@@ -202,7 +198,7 @@ def changed(before, after, old, new):
     if chosen and chosen != style and style in new.ids:  # A program that forgets the styles of tables writes none, or one that is not there.
         found.append((None, 'style', chosen, lambda table: _put(table, 'tblStyle', _child(after, 'tblStyle'))))
         style = chosen
-    if _drawn(before, style, new) != _drawn(after, style, new):
+    if _drawn(after, style, new) not in (_drawn(before, style, new), _drawn(before, style, old)):
         def borders(table):
             cells = [_child(cell, 'tcBorders') for cell in after.iter(qn('w:tc'))]
             if any(cell is not None for cell in cells):
@@ -213,12 +209,7 @@ def changed(before, after, old, new):
         found.append((None, 'borders', _drawn(after, style, new), borders))
     mine, theirs = _parts(before), _parts(after)
     for index, (one, two) in enumerate(zip(mine, theirs) if [node.tag for node in mine] == [node.tag for node in theirs] else ()):
-        if one.tag == qn('w:p'):
-            inner = changed(one, two, old, new)
-        elif one.tag == qn('w:tr'):
-            inner = [(None, 'height', _height(two), lambda row, two=two: _put(row, 'trHeight', _child(two, 'trHeight')))] if abs(_height(one) - _height(two)) > HAIR else []
-        else:
-            inner = [(None, 'vAlign', _middle(two), lambda cell, two=two: _put(cell, 'vAlign', _child(two, 'vAlign')))] if _middle(one) != _middle(two) else []
+        inner = changed(one, two, old, new) if one.tag == qn('w:p') else []
         found += [(style, what, value, lambda table, index=index, give=give: _alike(table, after) and give(_parts(table)[index]))
                   for style, what, value, give in inner]
     return found
