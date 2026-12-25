@@ -45,7 +45,7 @@ def test_one_course_answer_reaches_saved_settings_and_generation_context(workspa
     context = _context(request)
     assert "Financial Mathematics" in context and "Discounting" in context and "massimo 3" in context
     instructions = " ".join(_editorial_instructions(style, "it"))
-    assert "Write detailed" in instructions and "Prefer connected paragraphs" in instructions
+    assert "in full detail" in instructions and "Prefer connected paragraphs" in instructions
 
 
 def test_a_name_that_is_already_there_changes_nothing_and_an_edit_merges_only_what_it_says(workspace, tmp_path, capsys):

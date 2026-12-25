@@ -520,7 +520,7 @@ def test_course_words_reach_writer_and_current_style_takes_precedence(course, jo
     assert (trusted if joint else trusted["global_note_style"])["how_i_want_my_notes" if joint else "freeform_preferences"] == "Spiega i casi in prosa."
     prompt = _prompt(request)
     assert context in prompt
-    assert "Write detailed" in prompt
+    assert "in full detail" in prompt
     assert ("how_i_want_my_notes; every other rule above; course_in_the_students_words" if joint
             else "Resolved writing preferences override older original answers") in prompt
     coordinator = task_context(settings, "notes", "OPS7", workspace=workspace)

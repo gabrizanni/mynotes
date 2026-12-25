@@ -207,7 +207,7 @@ def settle_pages(response, plan, lectures, mappings):
     lessons = [{**row, 'notes': {**row['notes'], 'blocks': [
         block if 'coverage_role' in block else {**block, **_role(block, row['lecture_id'], aliases, owners, turns[row['lecture_id']])}
         for block in row['notes']['blocks']]}} for row in response.notes['lessons']]
-    notes = {key: value for key, value in response.notes.items() if key != 'slides_not_explained'}
+    notes = {key: value for key, value in response.notes.items() if key not in {'slides_not_explained', 'teaching_points'}}
     return replace(response, notes={**notes, 'lessons': lessons, 'organization': result})
 
 

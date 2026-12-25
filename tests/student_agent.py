@@ -34,13 +34,20 @@ def listed(ranges):
         yield from (f'S{n:03d}' for n in range(int(first[1:]), int(last[1:]) + 1))
 
 
+def code_of(lesson, settings):
+    """An earlier lesson arrives as "lesson 2", never with the code of the course: that ended up in the notes."""
+    word, number = lesson.split()
+    assert word == 'lesson'
+    return f"{settings['lessons'][0].rpartition('-L')[0]}-L{int(number):02d}"
+
+
 def answer(prompt, mode):
     lines = prompt.splitlines()
     settings, index = (json.loads(lines[next(i for i, line in enumerate(lines) if line.startswith(title)) + 1]) for title in ('SETTINGS saved', 'SOURCE INDEX'))
     earlier = index.get('earlier_lessons_for_continuity_not_evidence', [])
     explained = [page for pages in settings.get('slides_explained_in_earlier_lessons', {}).values() for page in listed(pages)]
     with (HOME / 'asked').open('a') as log:
-        log.write(json.dumps({'lessons': settings['lessons'], 'earlier': {row['lesson']: ' '.join(row.get('passages', [])) for row in earlier},
+        log.write(json.dumps({'lessons': settings['lessons'], 'earlier': {code_of(row['lesson'], settings): ' '.join(row.get('passages', [])) for row in earlier},
                               'explained': explained, 'rule': 'what the student has just read' in prompt}) + '\n')
     files = [f'{folder}/{name}' for folder, names in (json.loads(lines[-1]).items() if lines[-1].startswith('{') else ()) for name in names]
     rows = [json.loads(line) for line in ([row for file in files for row in Path(file).read_text().splitlines()] or lines) if line.startswith('["')]

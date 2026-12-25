@@ -19,7 +19,7 @@ WORDS = {
     'difficult_topics': ['Safety stock', 'Batch sizing'], 'preparation': 'Doing the exercises again alone.'}
 KEYS = {'context': 'course_in_the_students_words', 'assessment': 'exam', 'difficult_topics': 'hard_topics', 'preparation': 'notes_are_for'}
 CHOICES = [
-    ({'writing_style': 'concise'}, 'Write concise study prose'), ({'writing_style': 'detailed'}, 'Write detailed, connected explanations'),
+    ({'writing_style': 'concise'}, 'Write concise study prose'), ({'writing_style': 'detailed'}, 'before an exam, in full detail.'),
     ({'list_density': 'prose_first'}, 'use bullets only where'), ({'list_density': 'list_first'}, 'Use bullets generously'),
     ({'image_policy': 'none'}, 'Do not include images.'), ({'image_policy': 'explanatory'}, 'Place every source figure'),
     ({'image_limit': 3}, 'At most 3 images per lesson'), ({'question_count': 2}, 'write 2 qa blocks'), ({'question_count': 1}, 'write one qa block'),
@@ -124,7 +124,7 @@ def test_the_questions_are_in_the_language_of_the_notes_whatever_the_app_speaks(
     """English notes had Italian questions, because the app was in Italian; and "answer in it" is not a language."""
     prompt = providers._prompt(saved(workspace, languages={'lesson': 'en', 'notes': 'en'}))
     assert 'do not support so many, in English:' in prompt and 'Write the lesson in English' in prompt
-    assert not re.search(r'\bin (it|en)\b[ ,.:]', prompt)
+    assert not re.search(r'\b(answer|written|questions) in (it|en)\b[ ,.:]', prompt)
     assert 'Write the lesson in Italian' in providers._prompt(saved(workspace, languages={'lesson': 'en', 'notes': 'it'}))
 
 
@@ -158,7 +158,12 @@ def test_pages_that_are_only_pictures_have_to_be_opened(workspace):
     'Take the rows of the transcript in order',  # Names, prices and examples of the last half hour were missing.
     'a word that no slide and no other passage confirms stays out',  # A word heard wrong became a product nobody had named.
     'In a table that cell is a dash',
-    'never write that a slide or the recording says something'])
+    'never write about the lecture itself',
+    'a plausible reason of your own is an error',  # Longer explanations brought causes that nobody had said.
+    'if a sentence of the notes already gives it, change the question',  # Forty questions of forty repeated the notes.
+    'the slide and your own calculation decide',  # The voice said 840, the slide 814.
+    'in one last sentence what the case teaches',
+    'money always keeps its currency'])
 def test_the_rules_that_a_real_lesson_asked_for_are_said_once(workspace, rule):
     assert providers._prompt(saved(workspace)).count(rule) == 1
 

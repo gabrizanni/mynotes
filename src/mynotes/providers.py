@@ -192,9 +192,9 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
     if recap_language == "same_as_notes":
         recap_language = notes_language
     writing = {
-        "clear_study": "Write clear study prose: explain the definitions, the relationships and the concrete examples of the sources, and each technical term on first use.",
+        "clear_study": "Write notes that can replace the lecture before an exam. For each concept say what it is, how or why it works, when it applies, and what follows from it or from ignoring it, as far as the sources tell; then its example, with names and numbers. A definition alone is not an explanation. Explain each technical term on first use.",
         "concise": "Write concise study prose: fewer words for each fact, never fewer facts. Keep the assumptions, examples and steps needed to understand the lecture.",
-        "detailed": "Write detailed, connected explanations: every step of a reasoning or a calculation, and what each worked example shows.",
+        "detailed": "Write notes that can replace the lecture before an exam, in full detail. For each concept say what it is, how or why it works, when it applies, and what follows from it or from ignoring it, as far as the sources tell; then every example, with names, numbers, each step of the reasoning or calculation, and what it shows. A definition alone is not an explanation.",
     }.get(style.get("writing_style"), "Write clear study prose with definitions, causal links and concrete examples.")
     lists = {
         "balanced": "Prefer connected paragraphs for explanations; use real bullet lists for parallel points, steps or comparisons.",
@@ -213,19 +213,22 @@ def _editorial_instructions(style: dict[str, Any], notes_language: str) -> list[
     return [
         f"Write the lesson in {named(notes_language)}, in the order of the lecture, with the technical terms the sources use.",
         writing, lists, images,
-        "Write for a student who was not in the room. One idea per sentence, normally under 25 words; one idea per paragraph, normally under 90 words; start a new paragraph instead of nesting parentheses and dashes. Shorter sentences, not fewer facts: keep every example with its numbers and names, every step, and every measure by name. "
-        "Explain the subject itself, as a textbook does: name the professor only for their own opinion, estimate, advice or anecdote, and never write that a slide or the recording says something.",
-        "Clarity, detail or examples never justify theories, taxonomies, case details, product names or legal conclusions from outside the sources. Explain each concept once, in its main topic; a later reference adds only what is new.",
-        "Start blocks with one overview block listing the main lecture topics in teaching order. Word adds the numbering: write overview items and headings as plain titles, without '1.', '2)' or '4.2'. Each overview topic has its level 3 heading, and level 4 headings for its subtopics when it is long.",
+        "Write for a student who was not in the room and studies only from these pages. A paragraph carries one line of reasoning, such as cause, mechanism and consequence, or condition, choice and trade-off: join its facts with the words that link them (because, so, unless, whereas), never a row of separate statements. "
+        "Keep it readable: sentences normally under 35 words, paragraphs normally under 120, a new paragraph instead of nested parentheses and dashes. Keep every example with its numbers and names, every step, and every measure by name. State rules and facts as rules and facts: 'a larger sample narrows the interval', not 'may narrow' or 'can narrow'. Keep may, might and could for what the professor doubts, and can for an ability. "
+        "Explain the subject, not the lesson, as a textbook does: write 'prices stay still for months because changing them has a cost', not 'the professor said that prices stay still'. Name the professor only for a personal opinion, estimate or anecdote that others could dispute, a few times in a lesson at most, and never write about the lecture itself: no 'the professor described', 'the lecture cited', 'the slide shows' or 'the recording'. What the sources do not say is passed over in silence: no 'the sources do not specify', 'the discussion treats' or 'this is not a measured result'.",
+        "Give each part the shape of its content. A case: who the companies are and the role of each, the problem, the fact that decides it with its number, what each one does and why, how it ends, and in one last sentence what the case teaches. "
+        "A method or formula: its purpose and assumptions, the formula with every symbol, how to read the result, the worked example step by step, and when to prefer it to the alternatives. A classification: the criterion first, then each class with an example and what to do about it.",
+        "Clarity, detail or examples never justify theories, taxonomies, case details, product names or legal conclusions from outside the sources. Say each thing once in the whole lesson. Explain a concept in its main topic, and when it comes back add only what is new. Prose does not repeat the cells of a table or the items of a list next to it, and a section does not open by announcing what it is about to say or close by summing up what it has just said.",
+        "Start blocks with one overview block listing the main lecture topics in teaching order. Word adds the numbering: write overview items and headings as plain titles, without '1.', '2)' or '4.2'. A heading tells the point of its section, not only its theme: 'Why a small sample hides rare events', not 'Sample size'. Each overview topic has its level 3 heading, and level 4 headings for its subtopics when it is long.",
         "Every formula block must put the LaTeX in its expression field, never in text. Place examples, formulas and relevant visuals immediately after the concept they clarify.",
-        "Use a table for the tabular data of the sources and whenever the lecture compares three or more things on the same criteria, even if only by voice: one row for each thing, then the reasons in prose, without repeating the cells. Do not turn an ordinary set of concepts or bullet points into a table. "
+        "Use a table for the tabular data of the sources and whenever the lecture compares three or more things on the same criteria, even if only by voice: one row for each thing, with short cells. The text after it adds only the reasons, examples and limits that are not in the cells. Do not turn an ordinary set of concepts or bullet points into a table. "
         "Copy a table that is in a slide image from the image, exactly. Never fill an unreadable cell from a plausible pattern, and never invent numbers for a rule the source states in words: explain it in prose.",
         "Use **bold** for ordinary black emphasis, without a fixed density: the label that opens a bullet and, in most paragraphs, the few words that state the rule, condition or consequence to remember. Declare major source-supported technical terms at their first explanatory occurrence as [[term:technical term]]: Word renders them bold orange throughout the narrative. "
         "Include key measures, model names and mechanisms; never whole sentences, headings, nested markers or everyday words such as price or speed, even when the lecture defines them.",
-        f"After the narrative, write {questions}, in {named(style.get('question_language') or notes_language)}: each has one specific question on one topic and a source-supported answer. Prefer application and decision questions grounded in the lecturer's examples over generic definition recall. "
+        f"After the narrative, write {questions}, in {named(style.get('question_language') or notes_language)}: each has one specific question on one topic and a source-supported answer. Each question gives the student something to work out that the notes do not state: a result with a new number, a choice between two rules and its reason, or what happens when one condition of the lecturer's case changes. Never a question that yes or no can answer. The answer reaches the result in two to four sentences. Before you finish, read each answer again: if a sentence of the notes already gives it, change the question, or leave it out: three questions that make the student think are worth more than five that repeat. "
         "Explicit questions of the student come first and keep their original wording and language, also in the answer. Do not add a 'Question 1' prefix or invent an answer to reach the count.",
         "Put any explicit user question that cannot be answered from the evidence or does not fit the configured question count in review_questions; never silently discard it.",
-        f"End with exactly one concise recap block written entirely in {named(recap_language)} after the qa blocks: the points to remember in about 100 words, not a list of everything the lesson did." if style.get("recap", True) else "Do not add a recap block.",
+        f"End with exactly one concise recap block written entirely in {named(recap_language)} after the qa blocks: the three or four ideas that hold the lesson together and how they connect, in about 80 words: not a list of what the sections already say." if style.get("recap", True) else "Do not add a recap block.",
     ]
 
 
@@ -820,7 +823,8 @@ def _run_structured_worker(command, request, environment, timeout, prompt):
 CODEX_OFFLINE = ("-c", 'web_search="disabled"', "-c", "features.apps=false")
 # Read-only still reads the whole disk, and what a command prints could end in the notes. The writer gets
 # its text in the request and opens the figures with `view_image`, so it needs no commands at all.
-CODEX_WRITER = (*CODEX_OFFLINE, "-c", "features.shell_tool=false")
+CODEX_WRITER = (*CODEX_OFFLINE, "-c", "features.shell_tool=false", "-c", 'model_verbosity="high"',
+                "-c", "model_instructions_file=" + json.dumps(str(Path(__file__).with_name("resources") / "writer.md")))
 
 
 class CodexAdapter:

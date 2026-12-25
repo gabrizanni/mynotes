@@ -9,7 +9,7 @@ import pytest
 
 from mynotes import agy_parts, agy_progressive, batch_documents, notes_run, providers, publication
 from mynotes.evidence_refs import spread
-from mynotes.providers import ProviderResponse, _codex_schema
+from mynotes.providers import ProviderRequest, ProviderResponse, RequestedModel, _codex_schema
 from mynotes.writing_request import FIELDS, KINDS, _joined, _rows, answer_schema, instructions, ranges, staged_context
 from test_autonomous_organization import IntegratedWriter, prepared
 from test_publication import fake_render
@@ -293,6 +293,24 @@ def test_ranges_are_read_back():
 def test_every_agent_is_asked_for_the_fields_of_each_block():
     blocks = answer_schema()['properties']['lessons']['items']['properties']['notes']['properties']['blocks']['items']['anyOf']
     assert {row['properties']['kind']['enum'][0]: row['required'][1:] for row in blocks} == {kind: list(fields) for kind, fields in KINDS.items()}
+
+
+def test_the_reading_list_is_asked_first_can_be_missing_and_stays_out_of_the_notes(workspace):
+    """A small model that lists what the professor teaches before it writes leaves out less; Agy can forget it, and the lesson is good all the same."""
+    schema = answer_schema()
+    assert list(schema['properties'])[0] == 'teaching_points' and 'teaching_points' not in schema['required']
+    write(workspace, {**FIRST, 'teaching_points': ['orders vary: demand does']})
+    assert 'orders vary: demand does' not in ''.join(path.read_text() for path in workspace.runs_dir.rglob('lecture_notes*.json'))
+
+
+def test_the_length_follows_the_recording(workspace):
+    """Without it Terra wrote two thousand words for any lesson."""
+    def asked(words, **style):
+        pack = {'evidence': [{'id': 'T001', 'start_seconds': 0, 'text': 'word ' * words}, {'id': 'S001', 'page': 1, 'text': 'slide ' * 9000}]}
+        batch = {'progressive_protocol': 3, 'lessons': ['OPS-L01'], 'lesson_evidence': {'OPS-L01': ['T001']}}
+        return instructions(ProviderRequest('OPS-L01', {'name': 'Ops'}, {}, RequestedModel('codex', '', '', 'standard'), source_pack=pack, batch_context=batch, style=style))
+    assert 'about 12000 words: explained in full it normally takes 2900 to 3800 words' in asked(12000)
+    assert 'explained in full' not in asked(2000) and 'explained in full' not in asked(12000, writing_style='concise')
 
 
 def test_strict_outputs_have_no_field_to_leave_empty():

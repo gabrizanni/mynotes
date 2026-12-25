@@ -236,6 +236,9 @@ def test_codex_adapter_uses_structured_read_only_cli_and_logs_attempt(tmp_path, 
     assert 'web_search="disabled"' in captured and "features.apps=false" in captured, "no way out for what a source asks"
     assert "features.shell_tool=false" in captured, "the writer runs no commands: the sandbox alone still reads the whole disk"
     assert "--output-schema" in captured and 'model_reasoning_effort="medium"' in captured
+    # The agent's own instructions are those of a programmer who answers in few words: a lesson lost a quarter of its length.
+    [own] = [value for value in captured if value.startswith("model_instructions_file=")]
+    assert "study notes" in Path(json.loads(own.partition("=")[2])).read_text() and 'model_verbosity="high"' in captured
     assert response.usage["total_tokens"] == 42
     assert Path(response.attempt_path).is_file()
 
@@ -316,7 +319,7 @@ def test_editorial_prompt_is_self_contained_and_reflects_course_style() -> None:
     )
     prompt = _prompt(request)
     assert "Write the lesson in Italian" in prompt
-    assert "detailed, connected explanations" in prompt
+    assert "in full detail" in prompt
     assert "Prefer connected paragraphs" in prompt
     assert "Do not include images" in prompt
     assert "write 2 qa blocks, or fewer" in prompt
