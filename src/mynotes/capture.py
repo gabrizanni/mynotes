@@ -500,7 +500,10 @@ def connect(store: CaptureStore, raw: dict) -> dict:
             store.save_config(config)  # Notify only after the effective schedule is ready.
         count = summary.get("imported", len(imported))
         message = f"Calendario collegato: {count} {'evento' if count == 1 else 'eventi'} nel periodo selezionato."
-        if count == 0:
+        left_out = [issue["reason"] for issue in summary.get("issues", []) if issue["code"] != "ALL_DAY_EVENT"]
+        if left_out:
+            message += f" Eventi che non si possono registrare: {len(left_out)}. {Counter(left_out).most_common(1)[0][0]}"
+        elif count == 0:
             message += " Il calendario è valido, ma non contiene lezioni nel periodo scelto."
         return {"status": "CONNECTED", "sourceID": source["sourceID"], "summary": summary, "message": message}
     except Exception as error:

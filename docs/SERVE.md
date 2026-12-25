@@ -651,6 +651,25 @@ of the calendar is never in it.
 | `new_calendar` | `SOURCE_CHANGED` |
 | `correct_fields` | `INVALID_SOURCE` |
 
+### What a calendar leaves out
+
+`summary` of `capture.connect`, `capture.sync` and of each source of `capture.dashboard`: `{imported,
+recognizedCourses, pending, excluded, issues}`. `excluded` is the number of `issues`; a series that repeats
+is one. Each one is `{uid, title, code, reason, startsAt, repeats}`: `reason` is plain Italian, ready to
+show; `startsAt` is an instant, a day (`2026-10-12`) or `null`; `title` can be empty.
+
+| `code` | In English |
+| --- | --- |
+| `ALL_DAY_EVENT` (not a problem) | It lasts all day: there is no time to start recording. |
+| `INVALID_START` | The calendar has no start time for it, or not a valid one. |
+| `MISSING_END` | The calendar has no end time for it. |
+| `INVALID_END` | Its end time in the calendar is not valid. |
+| `INVALID_TIMEZONE` | Its time zone is not known, or that hour does not exist because the clocks change. |
+| `INVALID_DURATION` | It is longer than twelve hours, the most for one recording. |
+| `INVALID_RECURRENCE` | The calendar repeats it in a way that cannot be read. |
+| `INVALID_EVENT` | The calendar has data for it that cannot be read. |
+| `UNKNOWN_COURSE` | Its course is no longer in MyNotes. |
+
 ## Connecting a course folder again
 
 `course.link` finds the course Word in the folder that was chosen when it is no
