@@ -199,6 +199,29 @@ def test_a_lesson_that_kept_its_number_is_merged(semester, saved_by):
     assert 'MIA NOTA' in semester.lines(1) and any('versione 2' in line for line in semester.lines(1))
 
 
+def test_a_recording_assigned_by_hand_is_the_lesson_that_050_wrote(semester):
+    """0.5.0 did not say whose notes they were, and « this recording is lesson 3 » is not a change of number."""
+    student = semester.student
+    recording = student.import_audio(student.audio('REC001.wav', 33))
+    row = next(row for row in student.library()['lessons'] if recording in row['recording_ids'])
+    assert student.edit_lesson(row['id'], course=semester.code, number=3).status == 'OK'
+    student.process(semester.code, 3)
+    at_the_end(semester, 3, 'MIA NOTA')
+    as_written_by_050(semester)
+    assert semester.again(3).status.startswith('COMPLETED')
+    assert 'MIA NOTA' in semester.lines(3) and any('versione 2' in line for line in semester.lines(3))
+
+
+def test_a_lesson_from_a_text_is_the_same_when_the_file_gets_another_name(semester):
+    student = semester.student
+    text = student.text(f'{semester.id(3)}.txt', 'Il docente parla delle scorte.', student.folder(semester.code, 'transcripts'))
+    student.process(semester.code, 3)
+    at_the_end(semester, 3, 'MIA NOTA')
+    text.rename(text.with_name(f'{semester.id(3)} Rossi.txt')); student.library()
+    assert semester.again(3).status.startswith('COMPLETED')
+    assert 'MIA NOTA' in semester.lines(3) and any('versione 2' in line for line in semester.lines(3))
+
+
 WAITING = 'w:id="901" w:author="Compagna" w:date="2026-01-01T00:00:00Z"'
 
 
@@ -305,12 +328,17 @@ def a_bookmark(document):
     place.append(parse_xml(f'<w:bookmarkEnd {nsdecls("w")} w:id="77"/>'))
 
 
+def a_cross_reference(document):
+    a_bookmark(document)
+    next(paragraph(document, CHANGED)._p.iter(qn('w:bookmarkStart'))).set(qn('w:name'), '_Ref123456')
+
+
 def an_answer_in_a_comment(document):
     comment = next(row for row in document.comments if row.author == 'MyNotes' and f'w:id="{row.comment_id}"' in paragraph(document, CHANGED)._p.xml)
     comment.paragraphs[0].add_run(' MIA RISPOSTA')
 
 
-@pytest.mark.parametrize('change', [a_term, small_capitals, a_bullet, a_wide_page, a_bookmark, an_answer_in_a_comment])
+@pytest.mark.parametrize('change', [a_term, small_capitals, a_bullet, a_wide_page, a_bookmark, a_cross_reference, an_answer_in_a_comment])
 def test_an_edit_without_new_words_is_an_edit(semester, change):
     semester.edit(change)
     before = Path(semester.word).read_bytes()
@@ -339,6 +367,9 @@ def saved_by_another_program(document):
             item._p.addnext(parse_xml(f'<w:bookmarkEnd {nsdecls("w")} w:id="{900 + index}"/>'))
         for run in item.runs:
             run._r.get_or_add_rPr().append(parse_xml(f'<w:smallCaps {nsdecls("w")} w:val="0"/>'))
+    for name in ('_Int_aB3dE5', '_Hlt123', '_gjdgxs', '_heading=h.30j0zll'):  # Word's Editor, its links, Google Docs.
+        paragraph(document, CHANGED)._p.append(parse_xml(f'<w:bookmarkStart {nsdecls("w")} w:id="{abs(hash(name)) % 9999}" w:name="{name}"/>'))
+    document.styles.element.append(parse_xml(f'<w:style {nsdecls("w")} w:type="paragraph"/>'))
     for table in document.tables:
         for cell in (cell for row in table.rows for cell in row.cells):
             cell.paragraphs[0]._p.get_or_add_pPr().append(parse_xml(f'<w:jc {nsdecls("w")} w:val="left"/>'))
@@ -350,6 +381,31 @@ def test_a_word_only_opened_and_saved_receives_the_new_version(semester):
     done = semester.again(1)
     assert done.status.startswith('COMPLETED') and 'personal_edits_kept' not in done.points
     assert any('versione 2' in line for line in semester.lines(1))
+
+
+def test_the_size_and_the_place_that_a_program_rounds_are_not_edits():
+    size = course_update._Size
+    assert size((5040000, 3000000)) == size((5058000, 2982000)) and size((5040000, 3000000)) != size((5090000, 3000000))
+    document = Document()
+    formula = parse_xml(f'<w:p {nsdecls("w")} xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMathPara><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath></m:oMathPara></w:p>')
+    centred = deepcopy(formula); centred.insert(0, parse_xml(f'<w:pPr {nsdecls("w")}><w:jc w:val="center"/></w:pPr>'))
+    assert course_update._signature(formula, document, set()) == course_update._signature(centred, document, set())
+
+
+def test_a_word_from_google_docs_still_gets_tables(semester):
+    """Its margins have decimals, and no program here reads them: every table became lines of text."""
+    def decimals(document):
+        for margins in document._body._element.iter(qn('w:pgMar')):
+            for side in ('left', 'right', 'top', 'bottom'):
+                margins.set(qn('w:' + side), '850.3937007874016')
+    semester.edit(decimals)
+    text = semester.writer.blocks
+    semester.writer.blocks = lambda *lesson: [*text(*lesson), {'kind': 'table', 'headers': ['Livello', 'Scorta'], 'rows': [['90%', '128'], ['95%', '164']], 'evidence_ids': []}]
+    assert semester.add(3).status.startswith('COMPLETED')
+    document = Document(semester.word)
+    first, last = publication._boundaries(document, semester.id(3))
+    assert [node.tag for node in list(document._body._element)[first:last + 1]].count(qn('w:tbl')) == 1
+    assert document.sections[0].left_margin.cm == pytest.approx(1.5, abs=0.01)
 
 
 def test_a_comment_of_an_earlier_version_is_not_an_answer(semester):

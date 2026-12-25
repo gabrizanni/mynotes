@@ -91,7 +91,8 @@ PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind':
 # What a program writes by itself, or leaves out, when it saves a file: the same as nothing.
 PLAIN = {'pageBreakBefore': {'0', 'false', 'off'}, 'caps': {'0', 'false', 'off'}, 'smallCaps': {'0', 'false', 'off'},
          'jc': {'left', 'start'}, 'shd': {'', 'auto'}, 'pStyle': {'normal'}}
-AUTOMATIC = ('_Toc', '_GoBack', '_Hlk')  # Bookmarks that Word makes when it draws the index, saves or copies.
+# A student cannot give a bookmark a name that starts with "_": programs make those. Only _Ref is behind a cross reference of the student.
+AUTOMATIC = re.compile('_(?!Ref)')
 # A change that waits to be accepted or refused: that choice is the student's.
 TRACKED = {'ins', 'del', 'moveFrom', 'moveTo', 'cellIns', 'cellDel', 'cellMerge', 'numberingChange',
            *(kind + 'PrChange' for kind in ('r', 'p', 'tbl', 'tr', 'tc', 'sect'))}
@@ -123,7 +124,7 @@ def _styles(document):
             if row is None or (found := row.find(f'{qn("w:pPr")}/{qn("w:numPr")}')) is not None:
                 return None if row is None else found
             row = rows.get(value(row, qn('w:basedOn')))
-    return {key: ((value(row, qn('w:name')) or key).casefold(), numbered(row)) for key, row in rows.items()}
+    return {key: ((value(row, qn('w:name')) or key or '').casefold(), numbered(row)) for key, row in rows.items()}
 
 
 def _lists(document):
@@ -154,6 +155,13 @@ def _line(node, styles, lists):
         page = section.find(qn('w:pgSz'))
         rows.append(('section', value(section, 'type', 'nextPage'), 'portrait' if page is None else page.get(qn('w:orient')) or 'portrait'))
     return rows
+
+
+class _Size(tuple):
+    """The size of a picture: the same when it differs by less than a millimetre, as programs round it."""
+    def __eq__(self, other): return isinstance(other, _Size) and all(abs(a - b) < 36000 for a, b in zip(self, other))
+    def __ne__(self, other): return not self == other
+    def __hash__(self): return 0
 
 
 def _tracked(node):
@@ -202,7 +210,10 @@ def _signature(element, document, own, known=None):
         if node.tag.startswith(MATH):
             add('formula', _formula(node))
         elif name in {'p', 'tbl', 'tr', 'tc'}:
-            add(name, () if name == 'tr' else _look(node, name + 'Pr', PLACE, styles))  # Word aligns the rows of a centred table.
+            look_of = () if name == 'tr' else _look(node, name + 'Pr', PLACE, styles)  # Word aligns the rows of a centred table.
+            if name == 'p' and node.find(MATH + 'oMathPara') is not None:
+                look_of = tuple(row for row in look_of if row != ('jc', 'center'))  # LibreOffice centres a formula on its own line.
+            add(name, look_of)
             for row in _line(node, styles, lists) if name == 'p' else ():
                 add(*row)
             for child in node: visit(child)
@@ -215,10 +226,10 @@ def _signature(element, document, own, known=None):
             if name != 'commentReference' or node.get(qn('w:id')) not in own:
                 add(name, '')
         elif name == 'bookmarkStart':
-            if not (node.get(qn('w:name')) or '_GoBack').startswith(AUTOMATIC):
+            if not AUTOMATIC.match(node.get(qn('w:name')) or '_'):
                 add(name, node.get(qn('w:name')))
         elif name == 'extent':
-            add(name, tuple(round(int(node.get(side) or 0) / 36000) for side in ('cx', 'cy')))
+            add(name, _Size(int(node.get(side) or 0) for side in ('cx', 'cy')))
         elif not name.endswith('Pr') and name not in {'delText', 'lastRenderedPageBreak'}:
             if name in {'drawing', 'pict', 'object'}:
                 add(name, '')

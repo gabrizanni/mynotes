@@ -503,7 +503,7 @@ def _usable_width(document: Document) -> int:
     """What fits in every section: a lesson is written at the end and then moved to its place."""
     gutter_at_top = document.settings.element.find(qn("w:gutterAtTop"))
     vertical = gutter_at_top is not None and gutter_at_top.get(qn("w:val")) not in {"0", "false", "off"}
-    return min(section.page_width - section.left_margin - section.right_margin
+    return min((section.page_width or Cm(21)) - (section.left_margin or 0) - (section.right_margin or 0)
                - (0 if vertical else section.gutter or 0) for section in document.sections)
 
 
@@ -1217,6 +1217,10 @@ def _configure_document(document: Document, profile: dict[str, Any], *, set_page
 
     A new Word gets everything. One that is there keeps the look it has, and gets only the styles it lacks.
     """
+    for page in document._body._element.iter(qn("w:pgMar"), qn("w:pgSz")):  # Google Docs writes 850.3937007874016: no program here reads it.
+        for key, value in page.attrib.items():
+            if re.fullmatch(r"-?\d+\.\d+", value):
+                page.set(key, str(round(float(value))))
     guest = not set_page_layout and is_students(document)
     names = {style.name for style in document.styles}
     new = set_page_layout or "MyNotes Body" not in names and not _written(document)

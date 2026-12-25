@@ -1009,9 +1009,11 @@ def another_lesson(ws, lecture, kept):
     now = next((row for row in rows if not row['hidden'] and lecture_key(row) == lecture), {})
     if kept:
         owners = [row['id'] for row in rows if not row['hidden'] and {*kept['sources']} & {*row['recording_ids'], *row['transcript_ids']}]
+        if not owners and all(row['id'] != kept['id'] for row in rows):
+            return False  # The file of a lesson with no recording was renamed: a removed lesson is still in the registry.
         return bool(now or owners) and now.get('id') not in (owners or [kept['id']])
-    # Notes of an earlier version do not say it: they are its own only if this number never changed hands.
-    return bool(now.get('sources_revision')) or any(
+    # Notes of an earlier version do not say it: they are its own if this number never changed hands. A recording assigned by hand changes none.
+    return any(alias.startswith('lesson:') and alias != 'lesson:' + lecture for alias in now.get('aliases', ())) or any(
         row is not now and ('lesson:' + lecture in row['aliases'] or lecture_key(row) == lecture) for row in rows)
 
 

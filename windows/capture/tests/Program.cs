@@ -367,6 +367,11 @@ foreach (var lost in new[] { "microphone", "sleep", "restart" })
         await lab.FinishLesson();
         Check(lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file: {lost} {foundBy}");
         Check((MicrophoneRecording.Live is not null) == (foundBy == "nobody"), $"The other one starts only if nobody has to choose: {lost} {foundBy}");
+        if (foundBy != "nobody")
+            continue;
+        MicrophoneRecording.Live!.Write("the other one");
+        await lab.Until(lab.Moved(30).StopAt);
+        Check(MicrophoneRecording.Live is null && lab.Recorded is [_, { Audio: "the other one|", Session.Status: "COMPLETED" }], $"Both lessons are files: {lost}");
     }
 
 // A repeated weekly title takes the unique file name chosen by the engine.
@@ -576,7 +581,7 @@ internal sealed class Lab : IDisposable
     internal async Task Settle()
     {
         await Tick();
-        for (var wait = 0; Session.Status == "EXPORTING" && wait < 300; wait++)
+        for (var wait = 0; Sessions.Any(session => session.Status == "EXPORTING") && wait < 300; wait++)
         {
             await Task.Delay(50);
             await Tick();
