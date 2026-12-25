@@ -183,7 +183,10 @@ then save it with `transcription-queue folder --path PATH`. The legacy default i
 `recordings/capture/`; the confirmed user folder may be on a synced drive.
 Capture shows the folder and offers Open folder / Change folder.
 
-Audio is mono 44.1 kHz AAC at 128 kbps, segmented every five minutes. Export
+Audio is mono 44.1 kHz AAC at 128 kbps, segmented every five minutes. The open
+one is an `.aac`, which can be heard up to its last packet (an `.m4a`, which cannot, only
+on a Mac that does not write the first), and is put on the disk every ten seconds: a
+power cut costs about as much. Export
 validates every segment and total duration, then exclusively renames the finished
 file in its destination filesystem. Existing files are retained. Coverage metadata
 stays in private native sessions and the recording catalogue; historical sidecars
