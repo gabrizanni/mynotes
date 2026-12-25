@@ -602,9 +602,9 @@ def _inline_math_tokens(line: str) -> list[str]:
         simple = bool(re.fullmatch(r"[\w.,]+|\d[\d\s.,;]*\d", line[content:closing]))
         # Four plain words in a row are a sentence between two dollar signs.
         prose = bool(re.search(r"(?<![\\\w])[^\W\d_]{2,}(?:\s+[^\W\d_]{2,}){3,}", re.sub(r"\\[A-Za-z]+\{[^{}]*\}", "", body)))
-        # "$x + $y$" opens again there; in "$R =$ revenue" the sentence goes on with words.
+        # "$x + $y$" opens again there; in "$R =$ revenue" and "$100-84=$ Rs. 16" the sentence goes on with words.
         incomplete = bool(re.search(r"(?<!\^)[+*/=<>_-]\s*$", body)) and not (
-            re.match(r"[^\s\d].*[=<>]$", line[content:closing]) and not re.match(r"[\w\\({$]", next_character))
+            re.match(r"(?:[^\s\d]|\d[^$]*(?:[-+*/×÷]|\\[a-z]+)).*[=<>]$", line[content:closing]) and not re.match(r"[\w\\({$]", next_character))
         # "$250$M" is a number and its unit; in "$5 and $10M" the second sign opens another price.
         currency = numeric and (next_character.isalnum() and not (simple and next_character.isalpha()) or not (mathematics or simple))
         if delimiter == "$" and (not body or currency or incomplete or prose or "\n" in body or _TEX_PAIR.search(body)):
@@ -615,14 +615,25 @@ def _inline_math_tokens(line: str) -> list[str]:
     return tokens
 
 
+# A sentence that opens with a marked term arrived as "buffer stock protects": the marker hides from the writer that it is a first word.
+# Only plain words: eBay, p-value and x stay as they are.
+_FIRST_TERM = re.compile(r"^(\s*\**\[\[term:)([^\W\d_A-Z])(?=[^\W\d_A-Z]{2,}(?:[\s\]]|-))")
+_NEXT_TERM = re.compile(r"((?<=[^\W\d_]{2}[.!?]\s)\**\[\[term:)([^\W\d_A-Z])(?=[^\W\d_A-Z]{2,}(?:[\s\]]|-))")
+
+
 def _append_inline(paragraph: Any, line: str, key_terms: tuple[str, ...] = ()) -> None:
     """Accent declared technical terms on recurring narrative uses."""
+    if not "".join(paragraph._p.itertext()).strip():
+        line = _FIRST_TERM.sub(lambda found: found[1] + found[2].upper(), line, count=1)
+    line = _NEXT_TERM.sub(lambda found: found[1] + found[2].upper(), line)
     # An acronym is a term only in capitals: "AI" is not the Italian word "ai".
     names = "|".join(re.escape(term) if term.isupper() else f"(?i:{re.escape(term)})" for term in key_terms)
     term_pattern = re.compile(rf"(?<!\w)(?:{names})(?!\w)") if key_terms else None
 
     def append_plain(value: str) -> None:
         value = value.replace(r"\\$", "$" ).replace(r"\$", "$").replace(r'\"', '"')
+        # "$3\\times0.50=$1.50" is money, not a formula, but nobody reads "\\times".
+        value = re.sub(r"(?<=[\d)% ])\\(times|cdot|div|approx|leq|geq|le|ge|pm)(?=[\s\d($]|$)", lambda sign: _MATH_SYMBOLS[sign[1]], value)
         if not value:
             return
         # Recover only an unambiguous parenthesized bounded sum/product.
