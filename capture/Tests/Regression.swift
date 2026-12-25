@@ -572,12 +572,13 @@ struct Regression {
 
         // A lesson put over the one being recorded, then an interruption: the one already begun goes on, to the end it had.
         for lost in ["microphone", "sleep", "restart"] {
-            for foundBy in ["the calendar", "the recorder"] {
+            for foundBy in ["the calendar", "the recorder", "nobody"] {
                 var lesson = unnumbered.at(today), over = unnumbered.at(today.addingTimeInterval(1800))
                 over.id = "calendar:b"; over.title = "Ricevimento"; over.recordingID = String(repeating: "b", count: 32)
                 let lab = try Lab("conflict \(lost) \(foundBy)", in: root, tone: tone, lesson)
                 lab.engine.evaluate(now: Date())
                 if foundBy == "the calendar" { lesson.eligibility = "CONFLICT"; over.eligibility = "CONFLICT" }
+                if foundBy == "nobody" { lesson.eligibility = "CANCELLED"; lesson.reasonCode = "OTHER_LESSON" }
                 try lab.publish([lesson, over])
                 switch lost {
                 case "microphone": ToneRecorder.made[0].loseDevice(); await Task.yield()
@@ -589,7 +590,9 @@ struct Regression {
                 lab.engine.evaluate(now: today.addingTimeInterval(3719))
                 precondition(lab.engine.isRecording, "To the end it had: \(lost) \(foundBy)")
                 lab.engine.evaluate(now: today.addingTimeInterval(3720)); try await lab.settle()
-                precondition(!lab.engine.isRecording && lab.attempts.count == 1 && lab.attempts[0].segments.count == 2 && lab.exists(lab.attempts[0]), "One file: \(lost) \(foundBy)")
+                let parts = lab.attempts.filter { $0.event.id == lesson.id }
+                precondition(parts.count == 1 && parts[0].segments.count == 2 && lab.exists(parts[0]), "One file: \(lost) \(foundBy)")
+                precondition(lab.engine.isRecording == (foundBy == "nobody"), "The other one starts only if nobody has to choose: \(lost) \(foundBy)")
                 lab.close()
             }
         }

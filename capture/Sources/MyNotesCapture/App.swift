@@ -262,7 +262,7 @@ final class CaptureEngine: NSObject {
     private func begun(_ now: Date) -> [Lecture] {
         sessions.filter { session in
             ["INTERRUPTED", "FAILED"].contains(session.status) && !session.isTest && !session.segments.isEmpty && session.event.isCurrent(now)
-                && lectures.contains { ($0.eligibility == "CONFLICT" || blockedEvents[$0.id] != nil) && session.isAttempt(of: $0) }
+                && lectures.contains { ($0.gaveWay || blockedEvents[$0.id] != nil) && session.isAttempt(of: $0) }
         }.map(\.event)
     }
 

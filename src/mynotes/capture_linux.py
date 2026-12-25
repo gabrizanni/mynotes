@@ -33,7 +33,7 @@ from typing import Any, Callable, NotRequired, TypedDict
 from zoneinfo import ZoneInfo
 
 from . import capture_outcome, file_lock
-from .capture import (CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
+from .capture import (GIVES_WAY, CaptureError, CaptureStore, capture_status, is_workspace_of, iso, read_json, require_own_recorder,
                       runtime_home, stable_python, timestamp)
 from .execution import may_sleep, stay_awake
 from .platform_paths import linux_config_home
@@ -85,7 +85,7 @@ SHORT_TITLE = re.compile(r"^([A-Z][A-Z0-9]{1,15})[ _-]+(?:L[ _-]*)?([0-9]{1,3})$
 COURSE = re.compile(r"^[A-Z0-9]+$")
 RECORDING = re.compile(r"^[0-9a-f]{32}$")
 LESSON_FIELDS = ("id", "sourceID", "courseCode", "lessonNumber", "startsAt", "endsAt", "recordAt", "stopAt",
-                 "timezone", "title", "eligibility", "reason", "recordingID", "transcriptionLanguage", "uniqueName")
+                 "timezone", "title", "eligibility", "reason", "recordingID", "transcriptionLanguage", "uniqueName", "reasonCode")
 
 
 class Lesson(TypedDict):
@@ -105,6 +105,7 @@ class Lesson(TypedDict):
     recordingID: str | None
     transcriptionLanguage: str | None
     uniqueName: bool | None
+    reasonCode: str | None
 
 
 class CaptureSession(TypedDict):
@@ -887,7 +888,8 @@ class Worker:
         the one already begun goes on, to the end it had."""
         interrupted = [s for s in self.sessions.values() if s["status"] in {"INTERRUPTED", "FAILED"} and not s["isTest"] and s["segments"]
                        and is_current(s["event"], now)]
-        conflicts = [item for item in self._events() if item["eligibility"] == "CONFLICT" or item["id"] in self.blocked] if interrupted else []
+        conflicts = [item for item in self._events() if item["eligibility"] == "CONFLICT" or item["reasonCode"] in GIVES_WAY
+                     or item["id"] in self.blocked] if interrupted else []
         return [s["event"] for s in interrupted if any(is_attempt_of(s, item) for item in conflicts)]
 
     def start_scheduled(self, now: datetime) -> None:

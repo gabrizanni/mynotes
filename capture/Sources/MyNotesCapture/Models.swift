@@ -35,6 +35,9 @@ struct Lecture: Codable, Identifiable, Equatable {
     var transcriptionLanguage: String? = nil
     /// Set by the engine when several recordings would share the short title's name.
     var uniqueName: Bool? = nil
+    var reasonCode: String? = nil
+    /// The timetable has put another lesson over this one, or records another one in its place.
+    var gaveWay: Bool { eligibility == "CONFLICT" || ["SAME_LESSON", "OTHER_LESSON"].contains(reasonCode) }
     var lectureID: String {
         if let recordingID { return recordingID }
         return String(format: "%@-L%02d", courseCode ?? "", lessonNumber ?? 0)

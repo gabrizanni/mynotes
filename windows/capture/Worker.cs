@@ -277,7 +277,7 @@ internal sealed class Worker : IDisposable
     /// </summary>
     private IEnumerable<Lesson> Begun(DateTimeOffset now) => sessions.Values
         .Where(s => s.Status is "INTERRUPTED" or "FAILED" && !s.IsTest && s.Segments.Length != 0 && s.Event.IsCurrent(now)
-            && schedule.Events.Any(item => (item.Eligibility == "CONFLICT" || blocked.ContainsKey(item.Id)) && s.IsAttemptOf(item)))
+            && schedule.Events.Any(item => (item.GaveWay || blocked.ContainsKey(item.Id)) && s.IsAttemptOf(item)))
         .Select(s => s.Event);
 
     private void StartScheduled(DateTimeOffset now)

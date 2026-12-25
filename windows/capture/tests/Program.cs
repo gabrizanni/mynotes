@@ -334,12 +334,13 @@ using (var lab = new Lab())
 
 // A lesson put over the one being recorded, then an interruption: the one already begun goes on, to the end it had.
 foreach (var lost in new[] { "microphone", "sleep", "restart" })
-    foreach (var foundBy in new[] { "the calendar", "the recorder" })
+    foreach (var foundBy in new[] { "the calendar", "the recorder", "nobody" })
     {
         using var lab = new Lab();
         await lab.Tick();
         var eligibility = foundBy == "the calendar" ? "CONFLICT" : "SCHEDULED";
-        lab.Timetable(lab.Moved(0) with { Eligibility = eligibility }, lab.Moved(30) with
+        var begun = foundBy == "nobody" ? lab.Moved(0) with { Eligibility = "CANCELLED", ReasonCode = "OTHER_LESSON" } : lab.Moved(0) with { Eligibility = eligibility };
+        lab.Timetable(begun, lab.Moved(30) with
         {
             Id = "over", Title = "Ricevimento", RecordingID = "fedcba9876543210fedcba9876543210", Eligibility = eligibility
         });
@@ -364,7 +365,8 @@ foreach (var lost in new[] { "microphone", "sleep", "restart" })
         Check(MicrophoneRecording.Live is not null, $"The lesson already begun goes on: {lost} {foundBy}");
         MicrophoneRecording.Live!.Write("second half");
         await lab.FinishLesson();
-        Check(MicrophoneRecording.Live is null && lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file: {lost} {foundBy}");
+        Check(lab.Recorded is [{ Audio: "first half|second half|", Session.Status: "PARTIAL" }], $"One file: {lost} {foundBy}");
+        Check((MicrophoneRecording.Live is not null) == (foundBy == "nobody"), $"The other one starts only if nobody has to choose: {lost} {foundBy}");
     }
 
 // A repeated weekly title takes the unique file name chosen by the engine.
