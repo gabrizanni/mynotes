@@ -22,7 +22,9 @@ internal sealed class MicrophoneRecording : IDisposable
     {
         this.folder = folder;
         Directory.CreateDirectory(folder);
-        capture = new WasapiCapture();
+        // Windows keeps a second of sound, and NAudio takes it twice in that time. With the tenth it would ask for by itself,
+        // a processor busy with a transcription cost pieces of the lesson.
+        capture = new WasapiCapture(WasapiCapture.GetDefaultCaptureDevice(), useEventSync: false, audioBufferMillisecondsLength: 1000);
         mono = MonoMixer.For(capture.WaveFormat);
         format = mono?.Format ?? capture.WaveFormat;
         capture.DataAvailable += OnDataAvailable;

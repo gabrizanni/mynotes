@@ -646,7 +646,7 @@ internal static class Sound
             : BitConverter.GetBytes((int)Math.Clamp(channel[frame] * 2147483648d, int.MinValue, int.MaxValue))[(4 - format.BitsPerSample / 8)..])).ToArray();
     }
 
-    /// <summary>Given twenty times a second, as Windows does, in parts that are not all alike.</summary>
+    /// <summary>Given twice a second, as Windows does, in parts that are not all alike.</summary>
     internal static float[] Mix(WaveFormat format, params float[][] channels)
     {
         var mono = MonoMixer.For(format)!;
@@ -654,7 +654,7 @@ internal static class Sound
         var heard = new List<float>();
         for (int start = 0, turn = 0; start < recorded.Length; turn++)
         {
-            var length = Math.Min((2_400 + turn % 3 * 480) * format.BlockAlign, recorded.Length - start);
+            var length = Math.Min((24_000 + turn % 3 * 480) * format.BlockAlign, recorded.Length - start);
             foreach (var sample in MemoryMarshal.Cast<byte, short>(mono.Convert(recorded.AsSpan(start, length))))
                 heard.Add(sample / 32768f);
             start += length;

@@ -15,8 +15,8 @@ internal sealed class MonoMixer
     // What each channel shares with each other one, mostly in the last second. Loud sounds weigh more: a pause changes nothing.
     private readonly double[,] shared;
     private readonly int[] signs;
+    private readonly float[] samples;
     private float[]? gains;
-    private float[] samples = [];
     private byte[] output = [];
 
     internal WaveFormat Format { get; }
@@ -26,6 +26,7 @@ internal sealed class MonoMixer
         this.source = source;
         Format = new WaveFormat(source.SampleRate, 16, 1);
         shared = new double[source.Channels, source.Channels];
+        samples = new float[source.SampleRate / 20 * source.Channels];
         signs = Enumerable.Repeat(1, source.Channels).ToArray();
     }
 
@@ -40,21 +41,31 @@ internal sealed class MonoMixer
     /// <summary>The same buffer is used again by the next call: a microphone does not wait for the garbage collector.</summary>
     internal ReadOnlySpan<byte> Convert(ReadOnlySpan<byte> recorded)
     {
-        var channels = source.Channels;
         var frames = recorded.Length / source.BlockAlign;
         if (output.Length < frames * 2)
-        {
-            samples = new float[frames * channels];
             output = new byte[frames * 2];
+        var mixed = output.AsSpan(0, frames * 2);
+        // A twentieth of a second at a time, however much of it Windows gives at once.
+        var part = samples.Length / source.Channels;
+        for (var start = 0; start < frames; start += part)
+        {
+            var count = Math.Min(part, frames - start);
+            Mix(recorded.Slice(start * source.BlockAlign, count * source.BlockAlign), mixed.Slice(start * 2, count * 2));
         }
+        return mixed;
+    }
+
+    private void Mix(ReadOnlySpan<byte> recorded, Span<byte> mixed)
+    {
+        var channels = source.Channels;
+        var frames = mixed.Length / 2;
         for (var index = 0; index < frames * channels; index++)
             samples[index] = Sample(recorded[(index * source.BitsPerSample / 8)..]);
         Compare(frames);
-        var mixed = output.AsSpan(0, frames * 2);
-        if (Mix() is not { } next)
+        if (Gains() is not { } next)
         {
             mixed.Clear(); // Not a sound so far.
-            return mixed;
+            return;
         }
         // From the previous gains to these little by little: a jump would be heard.
         var previous = gains ?? next;
@@ -67,7 +78,6 @@ internal sealed class MonoMixer
                 sum += samples[frame * channels + channel] * (previous[channel] + (next[channel] - previous[channel]) * part);
             BinaryPrimitives.WriteInt16LittleEndian(mixed[(frame * 2)..], (short)Math.Clamp(MathF.Round(sum * 32768), short.MinValue, short.MaxValue));
         }
-        return mixed;
     }
 
     private float Sample(ReadOnlySpan<byte> bytes)
@@ -100,7 +110,7 @@ internal sealed class MonoMixer
     }
 
     /// <summary>The gain of each channel, negative if it is turned over; null before the first sound.</summary>
-    private float[]? Mix()
+    private float[]? Gains()
     {
         var channels = source.Channels;
         var loudest = 0;
