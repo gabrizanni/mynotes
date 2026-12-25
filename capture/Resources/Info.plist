@@ -11,5 +11,5 @@
   <key>CFBundleVersion</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>MyNotes Capture records your selected lectures using the Mac microphone.</string>
+  <key>NSMicrophoneUsageDescription</key><string>MyNotes registra con il microfono del Mac le lezioni che scegli tu.</string>
 </dict></plist>

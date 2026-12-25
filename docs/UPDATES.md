@@ -22,8 +22,14 @@ Notes
   damaged.
 - After a lesson changes number, a new lesson with the old number is written from its own recording, and the one that
   moved is heard under its new number, whatever the name of the file says.
+- If most of a lecture is in another language than the one of its course, MyNotes warns you sooner, before the notes.
 
 App
+- An audio added to a lesson that already has its notes no longer waits in silence: the lesson says that it is not in
+  the notes yet, and offers to transcribe it.
+- The final notice names only the lessons that are really in the Word.
+- **Verify files** names the texts that you put in the folder by hand and that need **Import**.
+- On the Mac the menu of the microphone and its notifications are in Italian.
 - **Record now** is in Today also while a lecture waits for its notes.
 - Settings does not ask again about a microphone test that you have already confirmed.
 
