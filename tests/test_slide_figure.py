@@ -143,10 +143,28 @@ def noise(size=(160, 100)):
     [*furniture(1), box(300, 200, 330, 220), box(340, 200, 370, 220), box(380, 200, 410, 220)],
     [picture(0, 0, 360, HEIGHT, 'Photo'), words(400, 60, 'A title', 26, RED), *chart(400, 120, 690, 320)],
     [*furniture(1), box(60, 80, 660, 340, (0.9, 0.9, 1)), *(words(80, 100 + 40 * row, f'\\225 {BODY}', 14) for row in range(5))],
-], ids=['a photo', 'words over the graph', 'only a list', 'almost nothing', 'a picture as background', 'a list in a frame'])
+    [*furniture(1), box(60, 150, 300, 290), box(300, 215, 384, 218), *(words(392, 160 + 40 * row, f'{row + 1}. A benefit', 16, RED) for row in range(3))],
+    [*furniture(1), *chart(40, 130, 340, 320), *chart(390, 130, 690, 320), words(40, 90, '\\225 In levels'), words(390, 90, '\\225 In rates')],
+], ids=['a photo', 'words over the graph', 'only a list', 'almost nothing', 'a picture as background', 'a list in a frame',
+        'a list that an arrow points to', 'a heading over each graph'])
 def test_in_doubt_the_whole_slide(tmp_path, slide):
     source = write(tmp_path / 'deck.pdf', slide, *text_slides(4), images=[('Photo', noise())])
     assert not any(figures(source, tmp_path / 'visuals'))
+
+
+def test_a_logo_that_moves_and_a_title_of_three_lines_stay_out(tmp_path):
+    title = [words(40, 12 + 27 * line, text, 22, RED) for line, text in enumerate(('What the stock does when', 'the orders of the shops', 'come late'))]
+    slides = [[*title, picture(600 - 40 * number, 340, 650 - 40 * number, 364, 'Logo'), *chart(330, 100, 680, 310)] if number == 1 else
+              [*text, picture(600 - 40 * number, 340, 650 - 40 * number, 364, 'Logo')] for number, text in enumerate([[], *text_slides(4)], 1)]
+    alone = figures(write(tmp_path / 'deck.pdf', *slides), tmp_path / 'visuals')
+    assert clean(alone[0]) and ink(alone[0], slide=False) and not ink(alone[0], slide=True)
+
+
+def test_a_box_of_the_drawing_that_leaves_the_slide_stays_in(tmp_path):
+    boxes = [box(120 + 180 * number, 280, 280 + 180 * number, 340) for number in range(3)]
+    drawn = [box(0, 280, 100, 340, GREEN), words(4, 294, 'WHEN', 30, (1, 1, 1)), box(120, 100, 640, 260), *boxes]
+    source = write(tmp_path / 'deck.pdf', [*furniture(1), *drawn], *text_slides(4))
+    assert figures(source, tmp_path / 'visuals')[0] and slide_box(source)[0] == 0
 
 
 def test_a_graph_that_grows_over_some_slides_is_not_the_template(tmp_path):
