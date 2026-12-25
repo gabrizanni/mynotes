@@ -117,3 +117,45 @@ def test_a_number_the_student_gave_is_not_taken_by_a_new_lesson(connected):
     assert states(connected.events()) == [('SCHEDULED', None), ('SCHEDULED', 4)]
     rows = lesson_registry.snapshot(connected.store.workspace)['lessons'].values()
     assert {row['title']: row['number'] for row in rows} == {'Math Lesson 4': None, 'Math': 4}
+
+
+MONDAY = component(uid='math@university', title='Math')
+TUESDAY = component(uid='math@university', title='Math', start='20261013T100000Z', end='20261013T110000Z')
+FRIDAY = component(uid='math@university', title='Math', start='20261016T100000Z', end='20261016T110000Z', extra=WEEKLY)
+
+
+def test_lessons_that_share_one_uid_are_all_recorded(connected):
+    connected(feed(MONDAY))
+    first, = connected.events()
+    connected(feed(MONDAY, TUESDAY, FRIDAY, MONDAY))
+    shown = connected.events()
+    assert [e['startsAt'][5:10] for e in shown] == ['10-12', '10-13', '10-16', '10-23', '10-30'] and {e['eligibility'] for e in shown} == {'SCHEDULED'}
+    assert (shown[0]['id'], shown[0]['recordingID']) == (first['id'], first['recordingID'])
+    connected(feed(MONDAY, TUESDAY, FRIDAY))
+    assert [e['id'] for e in connected.events()] == [e['id'] for e in shown]
+
+
+def test_one_of_the_lessons_that_share_a_uid_is_cancelled_or_unreadable_alone(connected):
+    connected(feed(MONDAY, TUESDAY.replace('SUMMARY', 'STATUS:CANCELLED\r\nSUMMARY'), FRIDAY.replace('RRULE', 'X-RULE').replace('DTEND:20261016T11', 'DTEND:20261016T09')))
+    assert [(e['startsAt'][5:10], e['eligibility']) for e in connected.events()] == [('10-12', 'SCHEDULED'), ('10-13', 'CANCELLED')]
+
+
+def test_one_moved_lesson_of_a_series_that_shares_its_uid_is_recorded_once(connected):
+    moved = component(uid='math@university', title='Math', start='20261024T140000Z', end='20261024T150000Z', extra='RECURRENCE-ID:20261023T100000Z\r\n')
+    connected(feed(MONDAY, TUESDAY, FRIDAY, moved))
+    assert [e['startsAt'][5:10] for e in connected.events()] == ['10-12', '10-13', '10-16', '10-24', '10-30']
+
+
+def test_a_new_version_of_an_event_is_not_a_second_lesson():
+    events = lessons(feed(MONDAY.replace('SUMMARY', 'SEQUENCE:0\r\nSUMMARY'), TUESDAY.replace('SUMMARY', 'SEQUENCE:1\r\nSUMMARY')))
+    assert [e['startsAt'][5:10] for e in events] == ['10-13']
+
+
+def test_this_and_the_following_lessons_moved(connected):
+    series = component(title='Math', extra='RRULE:FREQ=WEEKLY;COUNT=4\r\n')
+    moved = component(title='Math', start='20261019T140000Z', end='20261019T150000Z', extra='RECURRENCE-ID;RANGE=THISANDFUTURE:20261019T100000Z\r\n')
+    connected(feed(series, moved))
+    shown = connected.events()
+    assert [e['startsAt'][5:13] for e in shown] == ['10-12T10', '10-19T14', '10-26T14', '11-02T14'] and {e['eligibility'] for e in shown} == {'SCHEDULED'}
+    connected(feed(series, moved))
+    assert [e['id'] for e in connected.events()] == [e['id'] for e in shown]
