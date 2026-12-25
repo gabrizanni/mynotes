@@ -31,25 +31,40 @@ class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
             }
         }
     }
+    /// Every packet of an .aac says how long it is: what was written before a power cut can still be heard. An .m4a has its
+    /// index at the end, and without it nothing of it can. A Mac that does not write the first gets the second.
+    private static var kinds = ["aac", "m4a"]
     private func startSegment() throws {
-        let url = try Self.reserveSegment(in: directory, startingAt: segments.count + 1)
-        let next = try AVAudioRecorder(url: url, settings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
-            AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ])
-        next.delegate = self
-        guard next.prepareToRecord(), next.record(), next.isRecording else {
-            throw CaptureFailure.message("The microphone recorder did not start")
+        let kind = Self.kinds[0]
+        let url = try Self.reserveSegment(in: directory, startingAt: segments.count + 1, kind: kind)
+        let next: AVAudioRecorder
+        do {
+            next = try AVAudioRecorder(url: url, settings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
+                AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000,
+                AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+            ])
+            next.delegate = self
+            guard next.prepareToRecord(), next.record(), next.isRecording else {
+                throw CaptureFailure.message("The microphone recorder did not start")
+            }
+        } catch {
+            guard kind == "aac" else { throw error }
+            try? FileManager.default.removeItem(at: url)
+            Self.kinds.removeFirst()
+            do { return try startSegment() }
+            catch { Self.kinds = ["aac", "m4a"]; throw error }  // It was not the file: the microphone is not there.
         }
         recorder = next
         segments.append(url)
         onSegment?(segments)
     }
-    static func reserveSegment(in directory: URL, startingAt number: Int) throws -> URL {
+    static func reserveSegment(in directory: URL, startingAt number: Int, kind: String = "aac") throws -> URL {
         var index = max(1, number)
         while true {
-            let url = directory.appendingPathComponent(String(format: "segment-%03d.m4a", index))
+            let url = directory.appendingPathComponent(String(format: "segment-%03d.", index) + kind)
+            let other = url.deletingPathExtension().appendingPathExtension(kind == "aac" ? "m4a" : "aac")
+            if FileManager.default.fileExists(atPath: other.path) { index += 1; continue }
             let descriptor = open(url.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
             if descriptor >= 0 { close(descriptor); return url }
             guard errno == EEXIST else {
@@ -63,7 +78,7 @@ class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
         guard !directory.isEmpty else { return listed }
         let known = Set(listed.map { URL(fileURLWithPath: $0).lastPathComponent })
         let files = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
-        return listed + files.filter { $0.hasPrefix("segment-") && $0.hasSuffix(".m4a") && !known.contains($0) }
+        return listed + files.filter { $0.hasPrefix("segment-") && ($0.hasSuffix(".aac") || $0.hasSuffix(".m4a")) && !known.contains($0) }
             .sorted().map { URL(fileURLWithPath: directory).appendingPathComponent($0).path }
     }
     func stop() -> [URL] {
@@ -95,7 +110,7 @@ enum SegmentAssembler {
         return [values.volumeAvailableCapacity.map(Int64.init), values.volumeAvailableCapacityForImportantUsage].compactMap { $0 }.max()
     }
 
-    /// A power cut leaves the open segment without its index. `keepGoing` is for
+    /// A power cut leaves an open .m4a without its index. `keepGoing` is for
     /// attempts already marked partial: what cannot be read stays in staging and
     /// the rest of the lesson is still delivered.
     static func assemble(_ segments: [URL], to destination: URL, keepGoing: Bool = false) async throws -> Double {
@@ -110,7 +125,8 @@ enum SegmentAssembler {
         var cursor = CMTime.zero
         for url in segments {
             do {
-                let asset = AVURLAsset(url: url)
+                // An .aac does not say how long it is: its packets are counted.
+                let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
                 let tracks = try await asset.loadTracks(withMediaType: .audio)
                 let duration = try await asset.load(.duration)
                 guard let track = tracks.first, duration.isNumeric, duration.seconds > 0 else {

@@ -238,7 +238,7 @@ struct Regression {
         let protectedSegment = Data("unjournalled audio must survive".utf8)
         try protectedSegment.write(to: unjournalled)
         let reserved = try SegmentedRecorder.reserveSegment(in: sentinel, startingAt: 1)
-        precondition(reserved.lastPathComponent == "segment-002.m4a", "Crash leftovers must not be reused")
+        precondition(reserved.lastPathComponent == "segment-002.aac", "Crash leftovers must not be reused, whatever their kind")
         let unchangedSegment = try Data(contentsOf: unjournalled)
         precondition(unchangedSegment == protectedSegment, "Unjournalled segments must remain byte-identical")
         engine.interrupt()
@@ -273,6 +273,16 @@ struct Regression {
             try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
             segments.append(url)
         }
+        // The power goes away while a segment is written: what is on the disk is heard, up to its last packet.
+        let whole = root.appendingPathComponent("whole.aac"), cut = root.appendingPathComponent("cut.aac"), saved = root.appendingPathComponent("cut-saved.m4a")
+        do {
+            let file = try AVAudioFile(forWriting: whole, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 128_000])
+            for _ in 0..<20 { try file.write(from: buffer) }
+        }
+        let bytes = try Data(contentsOf: whole)
+        try bytes.prefix(bytes.count / 2 + 3).write(to: cut)
+        let heard = try await SegmentAssembler.assemble([segments[0], cut], to: saved, keepGoing: true)
+        precondition(heard > 9.5 && heard < 13.5, "Half of an open segment must give half of its audio, not \(heard) s")
         let output = root.appendingPathComponent("QNT9_L01.m4a")
         let duration = try await SegmentAssembler.assemble(segments, to: output)
         precondition(abs(duration - 3) < 0.1, "Audio assembly must preserve segment duration")
@@ -656,9 +666,9 @@ struct Regression {
         // A segment recorded just before a crash or on a full disk may be missing from the session file.
         let stageWithExtra = root.appendingPathComponent("unlisted")
         try FileManager.default.createDirectory(at: stageWithExtra, withIntermediateDirectories: true)
-        for name in ["segment-001.m4a", "segment-002.m4a", "other.txt"] { try Data("x".utf8).write(to: stageWithExtra.appendingPathComponent(name)) }
+        for name in ["segment-001.m4a", "segment-002.aac", "other.txt"] { try Data("x".utf8).write(to: stageWithExtra.appendingPathComponent(name)) }
         let listedOnly = [stageWithExtra.appendingPathComponent("segment-001.m4a").path]
-        precondition(SegmentedRecorder.staged(in: stageWithExtra.path, listed: listedOnly).map { URL(fileURLWithPath: $0).lastPathComponent } == ["segment-001.m4a", "segment-002.m4a"])
+        precondition(SegmentedRecorder.staged(in: stageWithExtra.path, listed: listedOnly).map { URL(fileURLWithPath: $0).lastPathComponent } == ["segment-001.m4a", "segment-002.aac"])
         // A weekly "FISICA 2" is not lesson 2 every time: marked occurrences keep distinct names and stay scheduled.
         var weekly = standalone
         weekly.title = "FISICA 2"; weekly.uniqueName = true
