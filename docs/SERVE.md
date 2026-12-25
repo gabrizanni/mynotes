@@ -651,6 +651,10 @@ of the calendar is never in it.
 | `new_calendar` | `SOURCE_CHANGED` |
 | `correct_fields` | `INVALID_SOURCE` |
 
+`capture.sync` also has `CALENDAR_EMPTY` (`retry`): the lessons still to come disappeared all at once.
+The schedule stays as it was until the last of them is over. In English: "The calendar is empty now. Its
+lessons stay in the schedule: if you emptied it yourself, disconnect it."
+
 ### What a calendar leaves out
 
 `summary` of `capture.connect`, `capture.sync` and of each source of `capture.dashboard`: `{imported,

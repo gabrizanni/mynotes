@@ -102,7 +102,8 @@ and preserve the last valid schedule. Invalid links, unavailable feeds and other
 errors requiring correction suspend automatic retries for a link that never worked; a link
 that already worked is tried again at the next refresh. Explicit sync always
 allows a manual retry. Explicit cancellations disable the event; unexplained
-disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. The
+disappearance becomes `NEEDS_REVIEW` and suppresses automatic recording. When every
+lesson still to come disappears at once the refresh fails and the schedule stays. The
 teaching period is bounded to 550 days, feeds to ten sources and downloads to ten
 MB each. Refreshes require no AI runtime.
 

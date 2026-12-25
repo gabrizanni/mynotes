@@ -1,4 +1,6 @@
 """Timetables as universities write them, for a whole semester: each lesson is recorded, once, and what is left out is said."""
+from datetime import UTC, datetime
+
 import pytest
 
 from mynotes import capture, lesson_registry
@@ -169,3 +171,23 @@ def test_a_title_on_several_lines_is_recorded(connected):
 def test_a_description_in_html_does_not_make_the_calendar_a_web_page(connected):
     answer = connected(feed(component(extra='X-ALT-DESC;FMTTYPE=text/html:<!DOCTYPE HTML><html><body>Room 5</body></html>\r\n')))
     assert answer['status'] == 'CONNECTED' and states(connected.events()) == [('SCHEDULED', None)]
+
+
+def test_a_calendar_that_is_empty_for_a_day_keeps_its_lessons(connected):
+    semester = feed(component(uid='a', title='Math Lesson 1'), component(uid='b', title='Math Lesson 2', start='20261019T100000Z', end='20261019T110000Z'))
+    connected(semester)
+    between = datetime(2026, 10, 14, tzinfo=UTC)
+    answer = connected(feed(), now=between)
+    assert answer['status'] == 'SYNC_FAILED' and answer['sources'][0]['code'] == 'CALENDAR_EMPTY' and 'risulta vuoto' in answer['message']
+    assert {e['eligibility'] for e in connected.events()} == {'SCHEDULED'}
+    assert capture.read_json(connected.store.directory / 'sync.json')['sources']['teaching']['nextAttempt'] == '2026-10-14T00:15:00Z'
+    assert connected(semester, now=between)['status'] == 'SYNCED'
+
+
+def test_a_calendar_may_be_empty_after_its_last_lesson_or_when_it_cancels(connected):
+    lesson = component(title='Math')
+    connected(feed(lesson))
+    before = datetime(2026, 10, 10, tzinfo=UTC)
+    assert connected(feed(lesson.replace('SUMMARY', 'STATUS:CANCELLED\r\nSUMMARY')), now=before)['status'] == 'SYNCED'
+    assert connected(feed(lesson), now=before)['status'] == 'SYNCED'
+    assert connected(feed(), now=datetime(2026, 10, 13, tzinfo=UTC))['status'] == 'SYNCED'

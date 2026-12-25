@@ -19,6 +19,7 @@ ERRORS = {
     "TIMEOUT": ("Il calendario non ha risposto in tempo. Riprova tra poco.", True, "retry"),
     "TLS_ERROR": ("Non è stato possibile verificare la connessione sicura al calendario. Controlla rete, data del dispositivo e certificati.", False, "check_connection"),
     "INVALID_CALENDAR": ("La risposta non contiene un calendario iCal valido. Controlla il link di sottoscrizione.", False, "use_ical"),
+    "CALENDAR_EMPTY": ("Il calendario adesso risulta vuoto. Le lezioni che conteneva restano in programma: se l’hai svuotato tu, scollegalo.", True, "retry"),
     "FEED_TOO_LARGE": ("Il calendario supera il limite di dieci MB. Usa un feed più piccolo.", False, "correct_link"),
     "INSECURE_REDIRECT": ("Il calendario rimanda a una connessione non HTTPS. Usa un link iCal sicuro.", False, "correct_link"),
     "RECORDER_INCOMPATIBLE": ("Aggiorna il registratore Capture per importare lezioni senza corso o numero.", False, "update_capture"),

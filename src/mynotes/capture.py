@@ -622,7 +622,8 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
         source_uid = event.get("calendarUID")
         is_cancelled = source_uid in cancelled_uids or (source_uid, event.get("originalOccurrence")) in cancelled_instances
         retained = {**event, "eligibility": "CANCELLED" if is_cancelled else "NEEDS_REVIEW",
-                    "reason": "Calendar cancellation" if is_cancelled else "Event disappeared from calendar; verify before recording"}
+                    "reason": "Calendar cancellation" if is_cancelled else "Event disappeared from calendar; verify before recording",
+                    "reasonCode": "CALENDAR_CANCELLED" if is_cancelled else "EVENT_DISAPPEARED"}
         events.append(retained)
     # Store source identity separately, so UID values containing colons stay valid.
     components_by_id = {}
@@ -638,6 +639,14 @@ def calendar_events(data: bytes, source: dict, old: list[dict], courses: set[str
         if event["id"] in components_by_id:
             event["calendarUID"], event["originalOccurrence"] = components_by_id[event["id"]]
     return events
+
+
+def emptied(before: list[dict], after: list[dict], now: datetime) -> bool:
+    """Every lesson still to come disappeared at once: a fault of the calendar rather than a change of the timetable."""
+    def ahead(events):
+        return [event for event in events if timestamp(event["endsAt"]) > now]
+    return (any(event["eligibility"] in {"SCHEDULED", "CONFLICT"} for event in ahead(before))
+            and all(event.get("reasonCode") == "EVENT_DISAPPEARED" for event in ahead(after)))
 
 
 def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = None, source_id: str | None = None) -> dict:
@@ -687,6 +696,8 @@ def sync(store: CaptureStore, *, if_due: bool = False, now: datetime | None = No
                     # obsolete source snapshot which is projected only later.
                     from .capture_associations import project_events
                     imported, summary = project_calendar(data, resolved, project_events(store, events), course_details)
+                    if meta.get("lastSuccess") and emptied([e for e in events if e["sourceID"] == calendar_id], imported, now):
+                        raise capture_links.CalendarLinkError("CALENDAR_EMPTY")
                     candidate = [e for e in events if e["sourceID"] != calendar_id] + imported
                     validate_windows(candidate, config)
                     events = candidate
