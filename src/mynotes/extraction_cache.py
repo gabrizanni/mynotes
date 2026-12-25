@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from . import extraction, office, office_text
+from . import extraction, office, office_text, slide_figure
 from .utils import atomic_json_write, file_sha256, replace_file
 
 CACHE_VERSION = 1
@@ -40,7 +40,7 @@ def extractor_identity(suffix: str, *, render_visuals: bool) -> dict:
         except importlib.metadata.PackageNotFoundError:
             versions[name] = None
     identity = {"cache_version": CACHE_VERSION, "cache_implementation_sha256": file_sha256(Path(__file__)), "extractor_sha256": file_sha256(Path(extraction.__file__)),
-                "office_text_sha256": file_sha256(Path(office_text.__file__)),
+                "office_text_sha256": file_sha256(Path(office_text.__file__)), "slide_figure_sha256": file_sha256(Path(slide_figure.__file__)),
                 "python": list(sys.version_info[:3]), "dependencies": versions}
     if suffix in {".pdf", ".ppt"} or (suffix == ".pptx" and render_visuals):
         import pypdfium2_raw
@@ -121,6 +121,12 @@ def _materialize(data: dict, entry: Path, source: Path, visual_dir: Path | None)
             target = visual_dir / spec["name"]
             _copy_verified(_relative(entry, asset), target, spec["sha256"])
             visual["image_path"] = str(target)
+            figure = slide_figure.beside(target)
+            drawn = next((relative for relative, spec in data["assets"].items() if spec["name"] == figure.name), None)
+            if drawn:
+                _copy_verified(_relative(entry, drawn), figure, data["assets"][drawn]["sha256"])
+            else:
+                figure.unlink(missing_ok=True)
     return chunks, visuals
 
 
@@ -166,11 +172,12 @@ def extract_cached(source: Path, cache_dir: Path, *, visual_dir: Path | None = N
             for visual in data["visuals"]:
                 image = visual.get("image_path")
                 if image is not None:
-                    asset = _relative(staging, str(Path(image).relative_to(staging)))
-                    checksum = file_sha256(asset)
-                    relative = "assets/" + checksum + "-" + asset.name
-                    _copy_verified(asset, entry / relative, checksum)
-                    data["assets"][relative] = {"sha256": checksum, "name": asset.name}
+                    for picture in filter(None, (slide_figure.figure_of(Path(image)), image)):
+                        asset = _relative(staging, str(Path(picture).relative_to(staging)))
+                        checksum = file_sha256(asset)
+                        relative = "assets/" + checksum + "-" + asset.name
+                        _copy_verified(asset, entry / relative, checksum)
+                        data["assets"][relative] = {"sha256": checksum, "name": asset.name}
                     visual["image_path"] = relative
             # Do not make a temporary renderer failure a permanent cache hit.
             transient = visual_dir is not None and any(v.get("render_error") for v in visuals)

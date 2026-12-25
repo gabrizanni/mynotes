@@ -39,6 +39,7 @@ from .configuration import effective_style
 from .office import OfficeError, OfficeUnavailable, convert_to_pdf, find_soffice
 from .refusals import no_course
 from .review_points import MISSING_FIGURE, collecting, degrade, drain, tolerant
+from .slide_figure import figure_of
 from .utils import atomic_json_write, file_sha256, forget_temporaries, now_compact_utc, read_state, replace_file, temporary_beside
 from .word_language import comment_in, label
 from .workspace import Workspace
@@ -484,7 +485,12 @@ def _append_visual(document: Document, visual: dict[str, Any], decision: dict[st
     paragraph = document.add_paragraph(style="MyNotes Body"); paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
     paragraph.paragraph_format.space_before = Pt(6)
     paragraph.paragraph_format.keep_with_next = True
-    paragraph.add_run().add_picture(str(image), width=min(Inches(5.4), _usable_width(document)))
+    width, figure = min(Inches(5.4), _usable_width(document)), figure_of(Path(visual.get("original_image_path") or image), image)
+    if figure:
+        from PIL import Image
+        with Image.open(image) as slide, Image.open(figure) as alone:
+            width = int(width * min(1, alone.width / slide.width))  # As sharp as the whole slide would be.
+    paragraph.add_run().add_picture(str(figure or image), width=width)
     caption = document.add_paragraph(style="MyNotes Caption")
     caption.paragraph_format.keep_with_next = False
     page = f", {label('page', language)} {visual['page']}" if visual.get("page") is not None else ""
