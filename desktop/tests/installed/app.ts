@@ -21,6 +21,8 @@ export const INSTALLED = process.env.MYNOTES_INSTALLED ?? join(LOCAL, "Programs"
 export const PYTHON = join(INSTALLED, "runtime", "python.exe");
 const PROGRAM = join(INSTALLED, "desktop", "mynotes-desktop.exe");
 const PICTURES = process.env.MYNOTES_WALK ?? "test-results/walk";
+/** What the walk asks of the computer rather than of the page. */
+export const TOOLS = join(import.meta.dirname, "../../../tests/installed_app");
 const DEVTOOLS = "http://127.0.0.1:9222";
 
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -35,7 +37,7 @@ function student(): NodeJS.ProcessEnv {
 }
 
 export function desk(action: string, value = "", other = ""): string {
-  return execFileSync("pwsh", ["-NoProfile", "-File", join(import.meta.dirname, "desk.ps1"), "-Do", action, "-Value", value, "-Other", other], { encoding: "utf8", timeout: 90_000 }).trim();
+  return execFileSync("pwsh", ["-NoProfile", "-File", join(TOOLS, "desk.ps1"), "-Do", action, "-Value", value, "-Other", other], { encoding: "utf8", timeout: 90_000 }).trim();
 }
 
 export interface DeskWindow {

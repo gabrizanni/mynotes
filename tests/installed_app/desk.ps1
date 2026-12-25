@@ -1,4 +1,4 @@
-# The desktop of Windows for the walk (app.ts): what a hand does outside the page, and what an eye sees there.
+# The desktop of Windows for the walk (desktop/tests/installed/app.ts): what a hand does outside the page, and what an eye sees there.
 #   pwsh desk.ps1 -Do shot -Value picture.png
 param(
     [Parameter(Mandatory)][ValidateSet('shot', 'window', 'front', 'close', 'choose', 'keys', 'tray', 'documents', 'screen', 'fresh', 'quit')][string]$Do,

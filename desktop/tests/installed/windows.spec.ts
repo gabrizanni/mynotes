@@ -9,13 +9,17 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { en, type Messages } from "../../src/i18n/en";
+import { refusalInEnglish } from "../../src/i18n/engine.en";
 import { it as italian } from "../../src/i18n/it";
-import { desk, HOME, LOCAL, PYTHON, python, sleep, start, Walk, windowNow } from "./app";
+import { desk, HOME, LOCAL, PYTHON, python, sleep, start, TOOLS, Walk, windowNow } from "./app";
 
 /** Eleven seconds of a public speech in English. */
 const SPEECH = process.env.MYNOTES_SPEECH ?? "";
 /** Folders as students call them. */
 const FOLDER = join(HOME, "Università di prova", "Economia & finanza", "Perché l'analisi è così");
+
+/** What a computer without a microphone, as this one, has to say. */
+const NO_SOUND = refusalInEnglish("RECORDING_NO_SOUND") ?? "";
 
 const heading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true }).first();
 const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).first().click();
@@ -101,10 +105,8 @@ async function firstLaunch(w: Walk, t: Messages, answers: Answers = {}): Promise
     await expect(heading(page, o.steps.microphone)).toBeVisible();
   });
   if (!answers.agent) await w.step("microphone-test", async (page) => {
-    // There is no microphone on this computer: what does the page say?
     await press(page, o.microphone.test);
-    await expect(page.getByRole("alert").or(page.getByRole("timer")).first()).toBeVisible({ timeout: 100_000 });
-    w.note(`the test of the microphone: ${(await page.getByRole("alert").allInnerTexts()).join(" / ") || "it records"}`);
+    await expect(page.getByText(NO_SOUND)).toBeVisible({ timeout: 60_000 });
   });
   await w.must("automatic", async (page) => {
     await press(page, o.window.skip);
@@ -180,6 +182,20 @@ async function everyPage(w: Walk, t: Messages, course: string): Promise<void> {
 const courseCode = (): string => python("import json,os;from pathlib import Path;print(json.loads((Path(os.environ['LOCALAPPDATA'])/'MyNotes/workspace/config/settings.json').read_text('utf-8'))['courses'][0]['code'])");
 /** Where the engine keeps what it makes for the course. */
 const courseFolders = (): string => python("import json,os;from pathlib import Path;s=json.loads((Path(os.environ['LOCALAPPDATA'])/'MyNotes/workspace/config/settings.json').read_text('utf-8'));print(json.dumps([s['courses'][0]['folders'],s['courses'][0].get('files'),s['paths']['recording_dirs']],ensure_ascii=False))");
+/** How long Windows takes to speak the sample of the check, and why it did not. */
+const VOICE = `import sys,tempfile,time
+from pathlib import Path
+from mynotes import windows_speech
+sample, start, said = Path(tempfile.mkdtemp()) / "sample.wav", time.monotonic(), "done"
+try: windows_speech._generate_spoken_test(sample)
+except Exception as error: said = f"{error!r} from {error.__cause__!r}"
+print(f"{time.monotonic() - start:.1f} s, {said}")`;
+/** What the engine said of the jobs that did not end well; the app does not show it. */
+const JOBS = `import json,os
+from pathlib import Path
+for path in sorted((Path(os.environ["LOCALAPPDATA"]) / "MyNotes").rglob("job-*.json")):
+    job, error = json.loads(path.read_text("utf-8")), path.with_suffix(".err")
+    if job.get("state") != "COMPLETED": print(job.get("method"), job.get("state"), error.read_text("utf-8", "replace")[-1500:] if error.is_file() else "")`;
 const docs = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : []);
 
 /** Opens the page of the lesson from the list of its course, as a student does. */
@@ -238,10 +254,13 @@ test("a new student without an agent: every page, then a recording becomes text"
     await sleep(4_000);
   });
   await w.must("model-downloaded", (page) => expect(page.getByText(en.settings.transcription.downloaded)).toBeVisible({ timeout: 600_000 }));
+  await w.step("model-unchecked", (page) => expect(page.getByText(en.settings.transcription.modelUnchecked)).toBeVisible());
   await w.step("model-checked", async (page) => {
     await press(page, en.settings.transcription.verify);
     await expect(page.getByText(en.settings.transcription.verified)).toBeVisible({ timeout: 300_000 });
+    await expect(page.getByText(en.settings.transcription.engineReady)).toBeVisible();
   });
+  for (const time of ["first", "second"]) w.note(`the voice of Windows, ${time} time here: ${python(VOICE)}`);
   await w.step("lesson-after-model", (page) => openLesson(page, w, code));
   await w.step("transcript", async (page) => {
     const again = page.getByRole("button", { name: new RegExp(`${en.lesson.states.transcribeAgain}|${en.lesson.states.transcribeOnly}|${en.lesson.states.transcribeNow}|${en.lesson.generate.checkFiles}`) }).first();
@@ -251,10 +270,8 @@ test("a new student without an agent: every page, then a recording becomes text"
   });
   await w.step("playing", async (page) => {
     await press(page, en.lesson.player.play);
-    await sleep(2_500);
-    const at = await page.evaluate(() => document.querySelector("audio")?.currentTime ?? -1);
-    w.note(`the audio is at ${at.toFixed(1)} s`);
-    expect(at).toBeGreaterThan(0.5);
+    // The clock of the player follows the audio of the computer, not a timer of the page.
+    await expect.poll(async () => Number(await page.getByRole("slider", { name: en.lesson.player.position }).inputValue())).toBeGreaterThan(2);
   });
   await w.step("full-text", async (page) => {
     await page.getByRole("button", { name: en.lesson.openFullText }).click();
@@ -269,6 +286,7 @@ test("a new student without an agent: every page, then a recording becomes text"
     await expect(page.getByText(en.settings.diagnostics.verifyDone)).toBeVisible({ timeout: 240_000 });
   });
   await w.leave();
+  w.note(`jobs: ${python(JOBS)}`);
   expect(w.problems).toEqual([]);
 });
 
@@ -291,7 +309,7 @@ for name in ("Lezione 1 - Introduzione all'università.pptx", "Lezione 2 - Citt�
 mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI: spiega meglio questo passaggio"); mine.save(folder / "Appunti miei.docx")`,
     FOLDER,
   );
-  execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "agent.ps1"), "-Python", PYTHON], { stdio: "inherit" });
+  execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(TOOLS, "agent_windows.ps1"), "-Python", PYTHON], { stdio: "inherit" });
   const t = italian;
   const w = new Walk("2-italiano", t, en);
   await w.open();
@@ -304,9 +322,14 @@ mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI
     await w.go("#/activity");
     await expect(heading(page, t.nav.activity)).toBeVisible();
   });
+  await w.must("today-written", async (page) => {
+    await w.go("#/today");
+    await expect(page.getByRole("button", { name: t.courses.openInWord }).first()).toBeVisible({ timeout: 600_000 });
+    await expect(page.getByText(t.today.needsYou.filesWithoutCourse(1))).toHaveCount(0);
+  });
   await w.step("lesson-written", async (page) => {
     await openLesson(page, w, code);
-    await expect(page.getByRole("button", { name: t.lesson.rail.openInWord }).first()).toBeVisible({ timeout: 600_000 });
+    await expect(page.getByRole("button", { name: t.lesson.rail.openInWord }).first()).toBeVisible();
   });
   for (const file of [join(HOME, "Documents", "MyNotes"), FOLDER].flatMap((folder) => docs(folder).filter((name) => name.endsWith(".docx")).map((name) => join(folder, name)))) {
     const said = python("import sys;from docx import Document;print(' / '.join(p.text for p in Document(sys.argv[1]).paragraphs if p.text.strip())[:900])", file);
@@ -321,6 +344,11 @@ mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI
     w.screen("open-in-word");
   });
   desk("keys", "esc");
+  await w.step("model-checked", async (page) => {
+    await w.go("#/settings/transcription");
+    await press(page, t.settings.transcription.verify);
+    await expect(page.getByText(t.settings.transcription.verified)).toBeVisible({ timeout: 300_000 });
+  });
   await everyPage(w, t, code);
   await w.step("assistant-answers", async (page) => {
     await w.go("#/today");
@@ -330,6 +358,7 @@ mine = Document(); mine.add_heading("Lezione 1", 1); mine.add_paragraph("NOTA AI
     await expect(page.getByText(/È già tutto pronto/)).toBeVisible({ timeout: 60_000 });
   });
   await w.leave();
+  w.note(`jobs: ${python(JOBS)}`);
   expect(w.problems).toEqual([]);
 });
 
@@ -348,7 +377,7 @@ test("the window closes to the icon near the clock, and comes back", async () =>
   if (closed.running === 0 || closed.engine === 0) w.wrong("closing the window ends MyNotes, with its icon near the clock");
 
   /** Asks for the window in one of the ways there are; true when it comes. */
-  const comesBack = async (name: string, ask: () => void): Promise<boolean> => {
+  const comesBack = async (name: string, ask: () => void, says?: string): Promise<boolean> => {
     try {
       ask();
       await sleep(4_000);
@@ -356,6 +385,7 @@ test("the window closes to the icon near the clock, and comes back", async () =>
       if (!now.open) throw new Error(JSON.stringify(now));
       await w.open(null);
       await w.step(name, (page) => expect(heading(page, en.today.title)).toBeVisible({ timeout: 30_000 }));
+      if (says) await w.step(`${name}-says`, (page) => expect(page.getByText(says).first()).toBeVisible({ timeout: 60_000 }));
       w.screen(name);
       if (windowNow().running !== 1) w.wrong(`${name}: there is not one MyNotes but ${windowNow().running}`);
       await w.leave();
@@ -378,11 +408,11 @@ test("the window closes to the icon near the clock, and comes back", async () =>
   await comesBack("icon-open", () => desk("tray", w.path("menu-screen"), "open"));
   await away();
   await comesBack("second-launch", () => start());
-  // From another program, with the keys the app teaches: there is no microphone here, so what does it say?
+  // From another program, with the keys the app teaches.
   await away();
-  await comesBack("shortcut", () => desk("keys", "alt+shift+r"));
+  await comesBack("shortcut", () => desk("keys", "alt+shift+r"), NO_SOUND);
   await away();
-  await comesBack("icon-record", () => desk("tray", "", "record"));
+  await comesBack("icon-record", () => desk("tray", "", "record"), NO_SOUND);
   desk("tray", "", "quit");
   await sleep(8_000);
   const quit = windowNow();

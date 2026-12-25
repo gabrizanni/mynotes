@@ -1,14 +1,14 @@
 name: Installed app on Windows
 
 # MyNotes is installed from its installer, as a student would, on a computer that never had it, and
-# the real app is walked through (desktop/tests/installed): first launch, every page, a recording
+# the real app is walked through (desktop/tests/installed, tests/installed_app): first launch, every page, a recording
 # that the real engine transcribes, a lesson written in a Word, in English and in Italian, the
 # window that closes to its icon, Documents kept in OneDrive, small screens. Every step keeps a
 # picture. The agent is a script: nothing is asked of a real one. There is no microphone here.
 
 on:
   push:
-    branches: ["test/app-windows"]
+    branches: ["test/app-windows", "test/app-windows-2"]
   workflow_dispatch:
 
 permissions:
@@ -131,5 +131,5 @@ jobs:
         working-directory: desktop
         run: |
           npx playwright install chromium
-          npx playwright test --project e2e fits
+          npx playwright test --project=e2e fits
           (cd src-tauri && cargo fmt --check)

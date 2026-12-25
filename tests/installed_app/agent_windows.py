@@ -1,4 +1,4 @@
-"""What answers in place of Claude Code in the walk: no request leaves the computer. `claude.exe` runs it (agent.ps1)."""
+"""What answers in place of Claude Code in the walk: no request leaves the computer. `claude.exe` runs it (agent_windows.ps1)."""
 import json
 import re
 import sys
