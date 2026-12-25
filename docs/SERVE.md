@@ -645,15 +645,15 @@ of the calendar is never in it.
 | `correct_link` | `INVALID_URL`, `FEED_UNAVAILABLE`, `FEED_TOO_LARGE`, `INSECURE_REDIRECT`, `APP_ONLY` |
 | `use_ical` | `GOOGLE_MULTIPLE_CALENDARS`, `GOOGLE_LINK_UNSUPPORTED`, `WEBPAGE_NOT_CALENDAR`, `ACCESS_DENIED`, `INVALID_CALENDAR` |
 | `use_private_ical` | `GOOGLE_FEED_UNAVAILABLE` |
-| `retry` | `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` (`retryable: true`) |
+| `retry` | `NETWORK_ERROR`, `TIMEOUT`, `CALENDAR_EMPTY`, `INTERNAL_ERROR` (`retryable: true`) |
 | `check_connection` | `TLS_ERROR` |
 | `update_capture` | `RECORDER_INCOMPATIBLE` |
 | `new_calendar` | `SOURCE_CHANGED` |
 | `correct_fields` | `INVALID_SOURCE` |
 
-`capture.sync` also has `CALENDAR_EMPTY` (`retry`): the lessons still to come disappeared all at once.
+Only `capture.sync` gives `CALENDAR_EMPTY`: the lessons still to come disappeared all at once.
 The schedule stays as it was until the last of them is over. In English: "The calendar has no more lessons to
-come. The ones it had stay in the schedule: if you removed them yourself, disconnect it."
+come. The ones it had stay in the schedule: if you removed them yourself, remove it."
 
 ### What a calendar leaves out
 
