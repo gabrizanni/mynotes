@@ -803,8 +803,11 @@ class WhisperCppEngine:
             for item in items:
                 start, end = item["offsets"]["from"], item["offsets"]["to"]
                 text = item["text"]
-                if type(start) is not int or type(end) is not int or not 0 <= start < end or not isinstance(text, str):
+                # One without length is a time to doubt, not a transcript to lose: the checks after this one see to it.
+                if type(start) is not int or type(end) is not int or not 0 <= start <= end or not isinstance(text, str):
                     raise ValueError("Invalid segment")
+                if not text.strip():
+                    continue
                 probabilities = [
                     token["p"] for token in item.get("tokens", [])
                     if isinstance(token.get("p"), (int, float)) and 0 <= token["p"] <= 1
@@ -1068,7 +1071,7 @@ def _transcribe_audio_locked(
     if primary_name not in registry:
         raise ASRError(ENGINE_MISSING) from LookupError(primary_name)
     prompt = f"Spoken with {settings['accent']} accent" if settings.get("accent") else ""
-    selective = primary_name == 'argmax' and settings.get('verification_mode', 'selective') == 'selective'
+    selective = primary_name in {'argmax', 'whispercpp'} and settings.get('verification_mode', 'selective') == 'selective'
     passes: list[EngineResult] = []
     update("primary_pass")
     if recover_from:

@@ -289,7 +289,7 @@ def test_a_recorder_that_exits_at_once_fails_the_lesson_once(store, monkeypatch,
     while time.monotonic() < deadline:
         worker.tick()
         time.sleep(0.1)
-    assert len(launches) == 1 and notifications == []
+    assert len(launches) == 1 and notifications == [("La registrazione non parte", next(iter(worker.sessions.values()))["event"]["title"])]
     assert worker.current is None and worker.recorder is None
     [failed] = [json.loads(path.read_text()) for path in (store.directory / "sessions").glob("*.json")]
     assert failed["status"] == "FAILED"
@@ -882,12 +882,15 @@ def test_a_lesson_that_does_not_fit_on_the_disk_waits_for_room(store, monkeypatc
         return capture_linux.BackgroundCommand([sys.executable, "-c", "raise SystemExit(1)"], worker._child_env())
     worker._start_export = fails
     monkeypatch.setattr(capture_linux.shutil, "disk_usage", lambda path: usage(path)._replace(free=2**20))
+    told = []
+    monkeypatch.setattr(capture_linux, "notify", lambda summary, body: told.append(summary))
     clock.now = begun + timedelta(minutes=62)
     settle(worker)
     assert NO_SPACE in attempts(worker)[0]["reason"]
     for _ in range(5):
         clock.advance(minutes=1)
         settle(worker)
+    assert told == ["Registrazione terminata", "Audio non salvato"]  # Once, not at every attempt.
     assert len(exports) == 1 and worker.title == capture_linux.NOT_SAVED_TITLE and NO_SPACE in dashboard(store)["runtime"]["detail"]
     assert not list(Path(store.config()["outputDirectory"]).glob(".capture-*.tmp"))
     worker._start_export = begin
@@ -1260,8 +1263,11 @@ def test_scheduled_lessons_start_alone_and_elapsed_ones_are_reported(store, monk
     config = store.config()
     config["enabled"] = True
     store.save_config(config)
+    told = []
+    monkeypatch.setattr(capture_linux, "notify", lambda *message: told.append(message))
     worker = make_worker(store, Clock())
     worker.tick()
+    assert sorted(summary for summary, _ in told) == ["Lezione non registrata", "Registrazione in corso"]
     assert worker.current is not None and worker.current["event"]["lessonNumber"] == 2
     assert worker.current["partial"] is True and "Started late" in worker.current["reason"]
     sessions = [json.loads(path.read_text()) for path in (store.directory / "sessions").glob("*.json")]

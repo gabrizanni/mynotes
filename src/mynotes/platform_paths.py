@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -27,10 +28,21 @@ def default_runtime_home() -> Path:
 
 
 def documents_home() -> Path:
-    """The Documents folder of the learner. On Windows, the one Explorer shows: OneDrive often moves it."""
+    """The Documents folder of the learner. On Windows, the one Explorer shows: OneDrive often moves it. Linux names it in
+    the language of the computer. The Mac only shows it with another name."""
     if os.name == "nt":
         return _windows_documents() or Path.home() / "Documents"
-    return Path.home() / "Documents"
+    return is_linux() and _linux_documents() or Path.home() / "Documents"
+
+
+def _linux_documents() -> Path | None:
+    try:
+        named = re.search(r'^XDG_DOCUMENTS_DIR="(\$HOME)?(/[^"]*)"', (linux_config_home() / "user-dirs.dirs").read_text(encoding="utf-8"), re.M)
+    except (OSError, ValueError):
+        return None
+    found = Path((str(Path.home()) if named[1] else "") + named[2]) if named else None
+    # One that is not there, or is the home itself, is how a computer without these folders says so.
+    return found if found and found.is_dir() and found != Path.home() else None
 
 
 def _windows_documents() -> Path | None:

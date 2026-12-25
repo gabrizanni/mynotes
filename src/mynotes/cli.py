@@ -1379,7 +1379,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if arguments.command in {"install-speech-model", "verify-transcription"}:
             from .platform_paths import is_linux
             if os.name != "nt" and not is_linux():
-                raise ValueError("Questo comando serve solo su Windows.")
+                raise ValueError("Questo comando serve solo su Windows e Linux.")
             from .asr import ENGINE_MISSING, default_engines
             from .windows_speech import install_default_model, verify_transcription
             if arguments.command == "install-speech-model":

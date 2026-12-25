@@ -22,9 +22,9 @@ non lo è ancora.
 | Audio import | PyAV decodes and resamples; `afconvert` and `afinfo` are not used. |
 | Recording | `mynotes.capture_linux`, a Python port of the Windows worker. It reads and writes the same request, response, session and `runtime.json` files. Audio is 48 kHz mono PCM staged in WAV segments that rotate every 10 minutes, then exported to M4A. Recordings and staging folders are owner-only (0600 and 0700). |
 | Background service | `mynotes capture enable` writes `~/.config/systemd/user/mynotes-capture.service` (`Restart=on-failure`, `RestartSec=30`, `WantedBy=default.target`) and starts it; `mynotes capture disable` stops and removes it. For a runtime installed by `setup_runtime.py`, the unit runs `<app>/current/venv/bin/python`, the symlink that setup switches to each new version; from a source checkout it runs that checkout's Python. Run again while the service runs, `capture enable` answers `alreadyRunning` only when the unit it would write is the one installed; otherwise it rewrites the unit, reloads systemd and restarts the service. |
-| Recorder errors | A recorder that exits within 0.5 s of starting (no PipeWire session, no device) fails that lesson once: the session is saved `FAILED` with the recorder's last stderr line, and the worker does not relaunch it for the rest of the lesson. A recorder lost after that interrupts the recording; during a scheduled lesson the worker starts it again and the session is marked partial, with a gap. |
+| Recorder errors | A recorder that exits within 0.5 s of starting (no PipeWire session, no device) fails that attempt: the session is saved `FAILED` with a sentence for the student, the recorder's last stderr line goes to the journal, and the worker tries again every 30 seconds until the lesson ends. A recorder lost after that interrupts the recording; during a scheduled lesson the worker starts it again and the session is marked partial, with a gap. |
 | Suspend | A jump between `CLOCK_BOOTTIME` and `CLOCK_MONOTONIC` marks a suspend; the attempt is interrupted and resumes as a partial recording, as on Windows. While it records or waits for a lost microphone, while a lesson is transcribed and while notes are written, `systemd-inhibit` keeps the computer from falling asleep by itself; closing the lid still suspends it. Not yet tried on a real Linux computer. |
-| Notifications | `notify-send` at recording start and stop, only when `MYNOTES_CAPTURE_NOTIFY=1`. The service sets it. |
+| Notifications | `notify-send` when a recording starts, ends, is interrupted or cannot start, when its audio is not saved and when a lesson was missed; only when `MYNOTES_CAPTURE_NOTIFY=1`. The service sets it. |
 
 Optional recorder settings: `MYNOTES_CAPTURE_SOURCE` (a PipeWire target or
 PulseAudio source name; the default input otherwise) and
@@ -135,5 +135,5 @@ session with its tray and notifications, a real agent, a long lesson, and every 
 - Until `mynotes capture enable` has installed the service, unassigned recordings and
   all-timed calendar imports are refused, as on a computer without the recorder app.
   Enable Capture first.
-- FluidAudio recovery passes and diarization are not available on Linux.
+- FluidAudio recovery passes and diarization are not available on Linux. Repeated passages are marked `[passaggio incerto]`, as on the Mac.
 - With the app closed, the notification is the only sign that a recording is running.

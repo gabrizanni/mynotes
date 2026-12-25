@@ -158,10 +158,6 @@ def repair(primary, *, audio, duration, engine, settings, directory, update):
         return primary, plan
     if not groups or any(x.get('code') == 'UNLOCATABLE_REPAIR' for x in issues):
         reject('UNLOCATABLE_REPAIR', 'Local recovery has no trustworthy timing anchors; a new complete attempt is required')
-    fraction = sum(g['clip_end']-g['clip_start'] for g in groups)/duration
-    plan['audio_fraction'] = fraction
-    if fraction > .30:
-        reject('REPAIR_TOO_EXTENSIVE', f'Local verification would cover {fraction:.0%} of the audio (limit 30%); no complete secondary pass was started')
     if engine is None and all(issue.get('code') in DOUBTS and issue.get('segment') for issue in issues):
         # Setup installs one engine: without a second one the doubts are marked where they are, and the text is ready.
         rows = deepcopy(primary.segments)
@@ -172,6 +168,10 @@ def repair(primary, *, audio, duration, engine, settings, directory, update):
         plan['warnings'] = [{'code': 'PASSAGE_TO_CHECK', 'start': group['start'], 'end': group['end']} for group in groups]
         atomic_json_write(report, plan)
         return EngineResult(primary.engine, primary.model, primary.version, rows, primary.timestamp_mode, language=primary.language), plan
+    fraction = sum(g['clip_end']-g['clip_start'] for g in groups)/duration
+    plan['audio_fraction'] = fraction
+    if fraction > .30:
+        reject('REPAIR_TOO_EXTENSIVE', f'Local verification would cover {fraction:.0%} of the audio (limit 30%); no complete secondary pass was started')
     if engine is None:
         reject('REPAIR_ENGINE_UNAVAILABLE', 'Configure the local FluidAudio engine to repair these passages; original audio and reports are preserved')
     replacements = []

@@ -54,8 +54,8 @@ STATUS_SECONDS = 4
 SYNC_MINUTES = 5
 STOP_TIMEOUT_SECONDS = 10
 # A recorder still running this long after Popen has opened its source. One
-# that exits sooner (no device, no PipeWire session) fails the attempt once,
-# instead of being relaunched on every tick for the rest of the lesson.
+# that exits sooner (no device, no PipeWire session) fails the attempt, which
+# is tried again after RETRY_AFTER and not on every tick.
 STARTUP_CHECK_SECONDS = 0.5
 STDERR_TAIL_BYTES = 2048
 NOT_SAVED_TITLE = "L’audio non è stato salvato"
@@ -901,6 +901,8 @@ class Worker:
         except (OSError, ValueError, RuntimeError) as error:
             # The installer holds the lease only briefly; retry once it is released.
             if not isinstance(error, CaptureBusyError):
+                if item["id"] not in self.retry_at:  # Once: it is tried again every half a minute.
+                    notify("La registrazione non parte", item["title"])
                 self.retry_at[item["id"]] = now + RETRY_AFTER
             self.announce(FAILED_TITLE, said(error))
 
@@ -1087,6 +1089,8 @@ class Worker:
                 # Keep the digest: startup reconciles a move whose metadata write failed.
                 session = self._keep({**session, "status": "FAILED", "partial": True,
                                       "reason": said(DISK_FULL) if full else said(error)})
+                if not session["isTest"]:
+                    notify("Audio non salvato", session["event"]["title"])
             finally:
                 del self.exports[key]
                 self._release_update_lease()
@@ -1258,6 +1262,8 @@ class Worker:
                         "segments": [], "outputPath": None, "destinationDirectory": self.config["outputDirectory"],
                         "durationSeconds": None, "requestID": None, "isTest": False,
                         "exportSHA256": None, "exportTemporaryPath": None})
+            if not exists:
+                notify("Lezione non registrata", item["title"])
 
     # -- calendar
 

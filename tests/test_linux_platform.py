@@ -77,6 +77,26 @@ def test_linux_config_home_follows_absolute_xdg_only(home, monkeypatch, tmp_path
     assert platform_paths.linux_config_home() == tmp_path / "xdg"
 
 
+def test_linux_courses_go_in_the_documents_folder_that_the_computer_has(home, monkeypatch):
+    """A computer in Italian has Documenti: a second folder, Documents, would hide the lessons from the student."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.delenv("MYNOTES_USER_HOME", raising=False)
+    names = home / ".config/user-dirs.dirs"
+    names.parent.mkdir()
+    assert platform_paths.documents_home() == home / "Documents"
+    names.write_text('# comment\nXDG_DESKTOP_DIR="$HOME/Scrivania"\nXDG_DOCUMENTS_DIR="$HOME/Documenti"\n')
+    assert platform_paths.documents_home() == home / "Documents"  # Named, and not there.
+    (home / "Documenti").mkdir()
+    assert onboarding.documents_root() == home / "Documenti/MyNotes"
+    names.write_text('XDG_DOCUMENTS_DIR="$HOME/"\n')  # How that file says that there is none.
+    assert platform_paths.documents_home() == home / "Documents"
+    names.write_text(f'XDG_DOCUMENTS_DIR="{home / "Documenti"}"\n')
+    assert platform_paths.documents_home() == home / "Documenti"
+    (home / "Documents/MyNotes").mkdir(parents=True)  # Courses that are there already keep their company.
+    assert onboarding.documents_root() == home / "Documents/MyNotes"
+
+
 @pytest.mark.linux_defaults
 def test_linux_courses_default_to_cpu_whispercpp_without_diarization(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
@@ -178,7 +198,7 @@ def test_linux_cli_runs_speech_setup_commands(home, monkeypatch, tmp_path, capsy
 def test_macos_cli_still_rejects_speech_setup_commands(monkeypatch, capsys):
     monkeypatch.setattr(sys, "platform", "darwin")
     assert main(["install-speech-model"]) == 2
-    assert capsys.readouterr().out.strip() == "mynotes: Questo comando serve solo su Windows."
+    assert capsys.readouterr().out.strip() == "mynotes: Questo comando serve solo su Windows e Linux."
 
 
 def test_audio_probe_accepts_decodable_audio_only(tmp_path):

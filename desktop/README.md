@@ -6,8 +6,8 @@ grow one Word per course, without a terminal. Tauri 2 shell, React 19 + TypeScri
 
 > Status: this is the app of MyNotes 0.5.2. On the Mac it is the only one, delivered in the DMG that
 > `scripts/build_dmg.py` makes with the whole engine inside. Inside the app the screens talk to the
-> real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it is built
-> from source. On Windows it comes with its engine in one installer (`windows/setup/MyNotes.iss`),
+> real `mynotes serve --stdio`; in a browser they run against the fixture mock. On Linux it comes
+> as a `.deb` and an AppImage ([Linux](../docs/LINUX.md)). On Windows it comes with its engine in one installer (`windows/setup/MyNotes.iss`),
 > not public yet: what is still to be tried on a real computer is in
 > [`windows/PARITY.md`](../windows/PARITY.md).
 >

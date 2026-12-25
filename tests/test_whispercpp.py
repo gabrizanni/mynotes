@@ -165,3 +165,39 @@ def test_whispercpp_transcription_uses_existing_validation_and_cache(tmp_path, m
     assert (workspace.runs_dir / "TEST-L01/asr/transcript.txt").is_file()
     monkeypatch.setattr("mynotes.asr._run", lambda argv: pytest.fail("Expected the validated transcript cache"))
     assert transcribe_audio(workspace, "TEST-L01", course, audio, engines=engines)["cache_reused"]
+
+
+@pytest.mark.parametrize("fault, rows", [
+    ("a hair before the one above", [("Prima frase.", 0, 900), ("Seconda frase.", 1400, 1500), ("Terza frase.", 1100, 1900)]),
+    ("without length", [("Prima frase.", 0, 900), ("Seconda frase.", 900, 900), ("Terza frase.", 900, 1900)]),
+    ("said again and again", [("Una frase sola.", 300 * n, 300 * n + 300) for n in range(6)]),
+])
+def test_a_doubtful_time_or_passage_never_costs_the_transcript(tmp_path, monkeypatch, fault, rows):
+    """As on the Mac: whisper.cpp had a check of its own, and one wrong time out of a thousand lost the whole lecture."""
+    workspace = Workspace.from_value(tmp_path / "workspace")
+    workspace.initialize()
+    exe, models, audio = tmp_path / "whisper-cli.exe", tmp_path / "models", tmp_path / "audio.wav"
+    exe.write_bytes(b"fixture")
+    models.mkdir()
+    (models / "ggml-large-v3-turbo.bin").touch()
+    with wave.open(str(audio), "wb") as sample:
+        sample.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        sample.writeframes(b"\0\0" * 16000 * 2)
+    report = {"result": {"language": "it"}, "transcription": [
+        {"text": text, "offsets": {"from": start, "to": end}, "tokens": [{"text": text, "p": 0.9}]}
+        for text, start, end in rows]}
+    monkeypatch.setattr("mynotes.asr._run", lambda argv: Path(argv[argv.index("--output-file") + 1]).with_suffix(".json")
+                        .write_text(json.dumps(report), encoding="utf-8"))
+    course = course_template()
+    course.update(code="TEST", name="Test")
+    course["transcription"].update(primary_engine="whispercpp", primary_model="large-v3-turbo", language="it", diarization_engine=None)
+    transcript = transcribe_audio(workspace, "TEST-L01", course, audio, engines={"whispercpp": WhisperCppEngine(str(exe), models)})
+    segments = transcript["segments"]
+    assert transcript["status"] == "COMPLETED" and [item["text"] for item in segments] == [text for text, _, _ in rows]
+    text = (workspace.runs_dir / "TEST-L01/asr/transcript.txt").read_text(encoding="utf-8")
+    if fault == "without length":  # Its words stay, without a time made up for them.
+        assert [bool(item.get("timestamp_unavailable")) for item in segments] == [False, True, False]
+    elif fault == "said again and again":
+        assert text.count("[passaggio incerto]") == 7 and all(item["needs_review"] for item in segments)
+    else:
+        assert [item["start_seconds"] for item in segments] == [0, 1.4, 1.4] and "[passaggio incerto]" not in text

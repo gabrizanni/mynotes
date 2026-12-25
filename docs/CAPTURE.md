@@ -329,9 +329,9 @@ validated legacy final results remain reusable with the same source/settings;
 legacy filenames or matching durations alone never establish source identity.
 
 Configure an existing local FluidAudio CLI through the course transcription
-`tools.fluidaudio` path. No engine/model upgrade is needed. If that tool is
-unavailable and a repair is required, the attempt stops with a recoverable
-explanation. Capture, direct chat transcription and lesson preparation all use
+`tools.fluidaudio` path. No engine/model upgrade is needed. Setup does not
+install it. Without it, repeated or doubtful passages are marked and the text is
+ready; if some times cannot be trusted, the text is saved without them. Capture, direct chat transcription and lesson preparation all use
 the same pipeline, shared ASR slot and finalization.
 
 ## Queue controls and unassigned transcripts

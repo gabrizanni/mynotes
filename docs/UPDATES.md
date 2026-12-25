@@ -26,9 +26,13 @@ App
 - An audio added to a lesson that already has its notes no longer waits in silence: the lesson says that it is not in
   the notes yet, and offers to transcribe it.
 - The final notice names only the lessons that are really in the Word.
-- **Verify files** names the texts that you put in the folder by hand and that need **Import**.
-- Closer on the three systems: the menu of the microphone on the Mac and the installer of Windows speak Italian too, the
-  AppImage of Linux plays the recordings of MyNotes, and on Linux an update keeps the tags of the Word as on the Mac.
+- **Check files again** names the texts that you put in the folder by hand and that need **Import**.
+- The menu of the microphone on the Mac is now in Italian, and the installer of Windows speaks Italian too.
+- Windows and Linux: one wrong time in a transcript no longer loses all of it, and a passage repeated by the recognizer is
+  marked as uncertain, as on the Mac.
+- Linux: the AppImage plays the recordings of MyNotes, an update keeps the tags of the Word, the courses go in the
+  Documents folder of the computer also when it has another name, and a notice says when a recording cannot start, is not
+  saved or was missed.
 - Windows: a new course no longer tells the voices apart, as on the other systems. It made each request for the notes over
   three times longer, and if it failed the transcript was lost. Where it is on, it now costs little and never stops a lesson.
 - **Record now** is in Today also while a lecture waits for its notes.
