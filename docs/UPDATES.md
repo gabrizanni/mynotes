@@ -20,13 +20,36 @@ Slides
 - Slides of several lessons (`L5-6`, `L13-L15`, `Lezioni 5-6`) reach each of them; `Lezione 2-10-2026` is a date.
 
 Word
+- Figures show the graph, the diagram or the table without the rest of the slide, when its place is certain: titles,
+  lists and logos stay out. In any doubt you get the whole slide, as before.
+- What you wrote stays with its lesson, also when the lessons are renumbered, when you write a lesson again from the
+  command line, and when all you changed is a style, a picture or a comment.
+- A tracked change that you have not accepted or refused yet is never settled by an update: the new version goes in the
+  Word of that lesson. An update no longer drops a word that nobody removed.
 - A calculation in money (`$100-84=$ Rs. 16`) leaves no loose signs, and a sentence that opens with a technical term
   opens with a capital.
+
+Calendar
+- A calendar can be connected from Settings: in 0.5.0 it was always refused there.
+- Outlook, Exchange and Teams calendars are read, and MyNotes says which events it left out and why.
+- Timetables that repeat a number, give one identity to all the lessons or a new one at every download, put the room on a
+  second line, or come back empty for a day no longer stop the recordings. The last day of the semester counts.
+- The same lesson in two calendars is recorded once. Two different courses at the same time still wait for your choice.
+- When the university moves or renumbers a lesson, MyNotes follows it. What you changed or recorded stays as it is.
 
 Recording and courses
 - The recorder, the microphone test and Record now work also without a calendar.
 - The record shortcut and the icon near the clock really record. The shortcut stops what you started by hand, never a
   lesson of the timetable. On the Mac it is ⌥⇧⌘R: without ⌘ those keys write a letter on some keyboards.
+- A lesson that is stopped, or recorded in an empty room, and then moved to another day is recorded on that day.
+- When the computer sleeps or the microphone drops, both parts of the lesson are saved, also if the timetable changed in
+  the meantime. Last year's file with the same name no longer stands for this year's lesson. Audio that an earlier version
+  left aside is saved at the first start, as new files.
+- A lesson stopped by mistake can be started again while it lasts. The menu of the Mac never starts tomorrow's lesson.
+- "Record now" says when a lesson is about to start by itself.
+- When the disk is full, the recorder keeps the audio and saves it as soon as there is room.
+- A lesson of the timetable can be transcribed as soon as it ends.
+- MyNotes opened again right after quitting shows its window.
 - A microphone test that fails says why at once.
 - If the Word you link to a course is open in Word or LibreOffice, MyNotes says so at once: close it before notes are added.
 - A recording that is only a link to another file (an alias, a symbolic link) is still not read, but the Library now names it and says what to do.

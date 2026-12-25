@@ -119,7 +119,7 @@ jobs:
           $segmentation = Join-Path $env:RUNNER_TEMP 'speaker-segmentation.tar.bz2'
           $embedding = Join-Path $env:RUNNER_TEMP 'speaker-embedding.onnx'
           $embeddingLicense = Join-Path $env:RUNNER_TEMP 'speaker-embedding-license.txt'
-          curl.exe --fail --silent --show-error --location --retry 3 'https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi' --output $office
+          curl.exe --fail --silent --show-error --location --retry 8 --retry-delay 20 'https://download.documentfoundation.org/libreoffice/stable/26.8.3/win/x86_64/LibreOffice_26.8.3_Win_x86-64.msi' --output $office
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           curl.exe --fail --silent --show-error --location --retry 3 'https://github.com/activescott/lessmsi/releases/download/v2.12.9/lessmsi-v2.12.9.zip' --output $lessmsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
