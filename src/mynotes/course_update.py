@@ -1,6 +1,7 @@
 """One cumulative Word transaction with conservative three-way preservation."""
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import ExitStack
 from copy import deepcopy
 from difflib import SequenceMatcher
@@ -17,7 +18,7 @@ from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 
-from . import whole_lesson
+from . import whole_lesson, word_look
 from .lesson_registry import another_lesson, assert_generation_allowed, former_lectures, identities
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
@@ -94,11 +95,12 @@ def _own_comments(document, nodes=None):
             for row in _part(document, 'comments') if row.get(qn('w:author')) == 'MyNotes' and (there is None or row.get(qn('w:id')) in there)}
 
 
-LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz', 'caps', 'smallCaps', 'rStyle'), ('val',)),
+LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz', 'caps', 'smallCaps', 'rStyle',
+                         'vanish', 'spacing'), ('val',)),
         'shd': ('fill',), 'rFonts': ('ascii',)}
 PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind': ('left', 'right', 'firstLine', 'hanging'), 'shd': ('fill',)}
 # What a program writes by itself, or leaves out, when it saves a file: the same as nothing.
-PLAIN = {'pageBreakBefore': {'0', 'false', 'off'}, 'caps': {'0', 'false', 'off'}, 'smallCaps': {'0', 'false', 'off'},
+PLAIN = {**dict.fromkeys(('pageBreakBefore', 'caps', 'smallCaps', 'vanish'), word_look.OFF), 'spacing': {'', '0'},
          'jc': {'left', 'start'}, 'shd': {'', 'auto'}, 'pStyle': {'normal'}}
 # A student cannot give a bookmark a name that starts with "_": programs make those. Only _Ref is behind a cross reference of the student.
 AUTOMATIC = re.compile('_(?!Ref)')
@@ -304,6 +306,52 @@ def _only_words(before, after):
     return shape(before) == shape(after)
 
 
+def _same_words(before, after):
+    """True when a student changed nothing but the look of a paragraph: its place on the page, a bold, a highlight."""
+    rest = lambda row: [(kind, [part for part in value if part[0] == 'pStyle'] if kind == 'p' else value, look) for kind, value, look in row if kind != 'text']
+    text = lambda row: ''.join(value for kind, value, _ in row if kind == 'text')
+    paragraphs = all(row and row[0][0] == 'p' for row in (before, after))
+    return paragraphs and rest(before) == rest(after) and text(before) == text(after)
+
+
+def _pairs(before, after):
+    """[(i, k)] of the paragraphs that read the same in two versions with the same text."""
+    return list(zip(*([index for index, row in enumerate(rows) if row] for rows in (before, after))))
+
+
+def _reframed(before, after, frames, pairs):
+    """{(i, k): what the student changed there in the space, the borders, the columns…}. `frames`: of the two Words."""
+    rows = {(i, k): word_look.changed(before[i], after[k], *frames) for i, k in pairs if 'MYNOTES ' not in ''.join(before[i].itertext())}
+    return {pair: found for pair, found in rows.items() if found}
+
+
+def _everywhere(framed, pairs, nodes, frames):
+    """What the student changed in every paragraph of a style, such as the space between the lines of the whole lesson: the new ones get it too."""
+    alike = {}
+    for i, k in pairs:
+        if nodes[k].tag == qn('w:p') and 'MYNOTES ' not in ''.join(nodes[k].itertext()):
+            alike.setdefault(frames.name(nodes[k]), []).append([row[:3] for row in framed.get((i, k), ())])
+    first = {row[:3]: row for (_, k), found in framed.items() if nodes[k].tag == qn('w:p') for row in found}
+    return {key: row for key, row in first.items() if len(alike.get(key[0], ())) > 1 and all(key in found for found in alike[key[0]])}
+
+
+def _heir(index, base, generated, a, c, operation):
+    """The new paragraph or table that takes the place of an old one: the only one of its kind there, or the only one with half of its words."""
+    x, y, z, w = operation
+    kind = lambda row: (row[0][0], [part for part in row[0][1] if part[0] == 'pStyle']) if row and row[0][0] in {'p', 'tbl'} else None
+    if (mine := kind(a[index])) is None:
+        return None
+    old, new = [i for i in range(x, y) if kind(a[i]) == mine], [n for n in range(z, w) if kind(c[n]) == mine]
+    if len(old) > 1 or len(new) > 1 or mine[0] == 'p':
+        bags = {node: Counter(re.findall(r'\w+', ' '.join(text.text or '' for text in node.iter(qn('w:t'))))) for node in (*base[x:y], *generated[z:w])}
+        def like(i, n):
+            left, right = bags[base[i]], bags[generated[n]]
+            return 4 * (left & right).total() >= left.total() + right.total() > 0
+        new = [n for n in new if like(index, n)]
+        old = [i for i in old if len(new) == 1 and like(i, new[0])]
+    return new[0] - z if len(new) == len(old) == 1 else None
+
+
 def _set_text(node, text):
     # Keep the generated paragraph/run formatting for unchanged portions.
     elements = etree.XPath('.//w:t', namespaces={'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'})(node)
@@ -344,6 +392,9 @@ def _one_list(result, current, generated):
     return result
 
 
+LOST = 'Look without a place'
+
+
 def merge_section(base, current, generated, base_doc, current_doc, generated_doc, said=()):
     """Return merged elements or a concrete conflict; never discard user changes.
 
@@ -352,15 +403,35 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
     ours = _own_comments(base_doc, base)
     kept = {key for key, text in _own_comments(current_doc, current).items() if text in {*ours.values(), *said}}
     a, b, c = _signatures(base, base_doc, ours), _signatures(current, current_doc, kept), _signatures(generated, generated_doc, _own_comments(generated_doc))
-    if _seen(a) == _seen(b):
+    if untouched := _seen(a) == _seen(b):
+        pairs = _pairs(a, b)
+    else:
+        pairs = [(i + step, k + step) for i, k, size in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks() for step in range(size) if a[i + step]]
+    frames = word_look.Frames(base_doc), word_look.Frames(current_doc)
+    framed = _reframed(base, current, frames, pairs)
+    if untouched and not framed:
         return generated, []
     if b == c:
         return current, []
-    user, writer = _edits(a, b), _edits(a, c)
+    writer = _edits(a, c)
+    user = [part for i, j, k, l in _edits(a, b) for part in (
+        [(i + step, i + step + 1, k + step, k + step + 1) for step in range(j - i)]
+        if j - i == l - k and all(map(_same_words, a[i:j], b[k:l])) else [(i, j, k, l)])]
     operations = [(i, j, list(generated[k:l])) for i, j, k, l in writer]
     preserved = []
+    def reframe(node, i, k):
+        for row in _reframed(base, current, frames, [(i, k)]).get((i, k), ()): row[3](node)
+    def conflict(i, j, k, l, overlaps):
+        text = lambda nodes: '\n'.join(''.join(etree.XPath('.//w:t/text()', namespaces={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'})(n)) for n in nodes)
+        return None, [{'from': i, 'to': j, 'reason': 'Personal and generated changes overlap; current lesson retained for source-grounded reconciliation.',
+                       'baseline_text': text(base[i:j]), 'current_text': text(current[k:l]),
+                       'proposed_text': text([node for x,y,z,w in overlaps for node in generated[z:w]]),
+                       'source_content_only': True}]
+    looks = [lambda run, names=_styles(document): _look(run, 'rPr', LOOK, names) for document in (base_doc, current_doc)]
     for i, j, k, l in user:
         overlaps = [(x, y, z, w) for x, y, z, w in writer if _overlap(i, j, x, y)]
+        if overlaps and untouched:
+            continue  # The end of a bookmark that a program put there.
         if overlaps:
             # A historical renderer may replace an entire XML section while
             # retaining a paragraph's exact words. That uniquely unchanged
@@ -381,21 +452,50 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
                         continue
             if len(overlaps) == 1 and j-i == l-k == 1:
                 x, y, z, w = overlaps[0]
-                if (i, j) == (x, y) and w-z == 1 and _only_words(a[i], b[k]):
+                if _same_words(a[i], b[k]):  # Only its look is the student's: it goes on the new words, or everything stays.
+                    replacement = next((nodes for left, right, nodes in operations if (left, right) == (x, y)), None)
+                    place = _heir(i, base, generated, a, c, overlaps[0])
+                    if replacement is not None and place is not None and all(_plain_text(node) is not None for node in (base[i], current[k], generated[z+place])):
+                        node = deepcopy(generated[z+place])
+                        if word_look.give_words(base[i], current[k], node, *looks):
+                            for name in {part[0] for part in {*a[i][0][1]} ^ {*b[k][0][1]}}:
+                                word_look.put_like(node, name, current[k])
+                            reframe(node, i, k)
+                            replacement[place] = node
+                            preserved.append({'from': i, 'to': j, 'reason': 'Look'}); continue
+                elif (i, j) == (x, y) and w-z == 1 and _only_words(a[i], b[k]) and not word_look.words_changed(base[i], current[k], *looks):
                     values = [_plain_text(node) for node in (base[i], current[k], generated[z])]
                     if all(value is not None for value in values):
                         text = _merge_text(*values)
                         if text is not None:
                             node = deepcopy(generated[z])
                             if _set_text(node, text):
+                                reframe(node, i, k)
                                 operations = [op for op in operations if op[:2] != (x, y)]
                                 operations.append((i, j, [node])); preserved.append({'from': i, 'to': j}); continue
-            text = lambda nodes: '\n'.join(''.join(etree.XPath('.//w:t/text()', namespaces={'w':'http://schemas.openxmlformats.org/wordprocessingml/2006/main'})(n)) for n in nodes)
-            return None, [{'from': i, 'to': j, 'reason': 'Personal and generated changes overlap; current lesson retained for source-grounded reconciliation.',
-                           'baseline_text': text(base[i:j]), 'current_text': text(current[k:l]),
-                           'proposed_text': text([node for x,y,z,w in overlaps for node in generated[z:w]]),
-                           'source_content_only': True}]
+            return conflict(i, j, k, l, overlaps)
         operations.append((i, j, list(current[k:l]))); preserved.append({'from': i, 'to': j})
+    if framed:
+        wide = _everywhere(framed, pairs, current, frames[1])
+        cells = {row[:3] for (_, k), found in framed.items() if current[k].tag == qn('w:tbl') for row in found}
+        for _, _, nodes in operations if wide else ():
+            for place, node in enumerate(nodes):
+                if any(node is new for new in generated):
+                    nodes[place] = deepcopy(node)
+                    for part in nodes[place].iter(qn('w:p')):
+                        for (style, what, value), row in wide.items():
+                            if frames[1].name(part) == style and (part is nodes[place] or (style, what, value) in cells): row[3](part)
+        for (i, k), found in framed.items():
+            operation = next((row for row in writer if row[0] <= i < row[1]), None)
+            left = [row for row in found if row[:3] not in wide]
+            if operation is None or not left:
+                continue  # Not written again: it comes from the Word of the student, below.
+            nodes, place = next(nodes for x, y, nodes in operations if (x, y) == operation[:2]), _heir(i, base, generated, a, c, operation)
+            if place is not None:
+                nodes[place] = deepcopy(nodes[place])
+            # A space or a width without a place never stops a lesson: the new text comes out, and the student is told.
+            lost = place is None or [row for row in left if row[3](nodes[place]) is False]
+            preserved.append({'from': i, 'to': i+1, 'reason': LOST if lost else 'Look'})
     result = list(base)
     # Unchanged base elements are taken from current, whose relationships exist
     # in generated_doc (it was opened from the current Word).
@@ -559,7 +659,10 @@ def _edited(workspace, code, lecture, current):
     said = _said(workspace, code, lecture, current, ours)
     kept = {key for key, text in _own_comments(current, now).items() if text in said}
     then = _section(ours, lecture)
-    return _seen(_signatures(now, current, kept)) != _seen(_signatures(then, ours, _own_comments(ours, then)))
+    rows = _signatures(then, ours, _own_comments(ours, then)), _signatures(now, current, kept)
+    if _seen(rows[0]) != _seen(rows[1]):
+        return True
+    return bool(_reframed(then, now, (word_look.Frames(ours), word_look.Frames(current)), _pairs(*rows)))
 
 
 def course_word(workspace, code):
@@ -687,6 +790,9 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
                 conflicts[lecture] = details; merged = old
             else:
                 preserved[lecture] = details; applied.append(lecture)
+                if any(row.get('reason') == LOST for row in details):
+                    points.append({'lecture_id': lecture, 'code': 'look_lost', 'reason': 'Avevi cambiato gli spazi, i bordi o le colonne di un punto che ora è scritto '
+                                   'in un altro modo: lì è tornato l’aspetto di MyNotes. «Annulla l’ultimo aggiornamento» rimette il Word di prima.'})
                 if (baseline_index(workspace, code).get(lecture) or {}).get('import_receipt') and merged is not old:
                     points.append({'lecture_id': lecture, 'code': 'imported_text_replaced', 'reason': 'Il testo di prima veniva da un Word importato. '
                                    'Se ci avevi scritto note tue prima dell’importazione, MyNotes non poteva riconoscerle: '
