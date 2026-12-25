@@ -26,6 +26,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, NotRequired, TypedDict
 from zoneinfo import ZoneInfo
@@ -264,15 +265,35 @@ class WavSegmentWriter:
             self._handle.close()
 
 
-def recorder_command(source: str | None = None, *, which: Callable[[str], str | None] = shutil.which) -> list[str]:
+@lru_cache(maxsize=4)
+def _help(executable: str, _changed: float) -> str:
+    try:
+        return subprocess.run([executable, "--help"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def pw_record_help(executable: str) -> str:
+    """What the installed pw-record says it can do, asked again when it is updated."""
+    try:
+        return _help(executable, os.stat(executable).st_mtime)
+    except OSError:
+        return ""
+
+
+def recorder_command(source: str | None = None, *, which: Callable[[str], str | None] = shutil.which,
+                     help_of: Callable[[str], str] = pw_record_help) -> list[str]:
     """Raw s16le mono 48 kHz PCM on stdout from PipeWire, else PulseAudio via FFmpeg."""
     source = os.environ.get(SOURCE_ENV) if source is None else source
     forced = os.environ.get(RECORDER_ENV, "")
     if forced not in {"", "pw-record", "ffmpeg"}:
         raise CaptureError(f"{RECORDER_ENV} must be pw-record or ffmpeg")
     pipewire = which("pw-record") if forced in {"", "pw-record"} else None
-    if pipewire:
-        command = [pipewire, "--raw", "--rate", str(SAMPLE_RATE), "--channels", str(CHANNELS), "--format", "s16"]
+    offered = help_of(pipewire) if pipewire else ""
+    if "|-" in offered:  # Ubuntu 22.04 has a pw-record that writes only to a file.
+        # `--raw` came with PipeWire 1.4 and stops the older ones (Ubuntu 24.04), whose standard output is always raw.
+        command = [pipewire, *(["--raw"] if "--raw" in offered else []), "--rate", str(SAMPLE_RATE), "--channels", str(CHANNELS), "--format", "s16"]
         return command + (["--target", source] if source else []) + ["-"]
     ffmpeg = which("ffmpeg") if forced in {"", "ffmpeg"} else None
     if ffmpeg:
