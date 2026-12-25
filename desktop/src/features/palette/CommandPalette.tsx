@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, Command as CommandIcon, FileAudio, FolderOpen, History, Mic, Moon, Settings, Square, Sun, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarDays, Command as CommandIcon, FileAudio, FolderOpen, History, Mic, Moon, Search, Settings, Square, Sun, type LucideIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { isMac, shortcutLabel } from "../../app/platform";
@@ -189,7 +189,7 @@ export function CommandPalette() {
                   <Icon icon={ArrowLeft} size={20} />
                 </button>
               ) : (
-                <Icon icon={CommandIcon} size={20} className={styles.searchIcon} />
+                <Icon icon={isMac() ? CommandIcon : Search} size={20} className={styles.searchIcon} />
               )}
               <input
                 ref={input}
