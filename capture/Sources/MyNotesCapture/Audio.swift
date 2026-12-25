@@ -6,6 +6,7 @@ import Darwin
 class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
+    private var keeper: Timer?
     private let directory: URL
     private let segmentSeconds: TimeInterval
     var segments: [URL] = []
@@ -26,16 +27,27 @@ class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
                 guard let self else { return }
                 self.recorder?.stop()
                 self.recorder = nil
+                self.segments.last.map(Self.putOnDisk)
                 do { try self.startSegment() }
                 catch { self.timer?.invalidate(); self.onError?(error) }
             }
         }
+        keeper = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.segments.last.map(Self.putOnDisk) }
+        }
+    }
+    /// macOS keeps what is written in memory for up to half a minute, and a power cut takes it away.
+    private nonisolated static func putOnDisk(_ segment: URL) {
+        DispatchQueue.global(qos: .utility).async {
+            let file = open(segment.path, O_RDONLY)
+            guard file >= 0 else { return }
+            _ = fcntl(file, F_FULLFSYNC)
+            close(file)
+        }
     }
     /// Every packet of an .aac says how long it is: what was written before a power cut can still be heard. An .m4a has its
     /// index at the end, and without it nothing of it can. A Mac that does not write the first gets the second.
-    private static var kinds = ["aac", "m4a"]
-    private func startSegment() throws {
-        let kind = Self.kinds[0]
+    private func startSegment(kind: String = "aac") throws {
         let url = try Self.reserveSegment(in: directory, startingAt: segments.count + 1, kind: kind)
         let next: AVAudioRecorder
         do {
@@ -51,9 +63,7 @@ class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
         } catch {
             guard kind == "aac" else { throw error }
             try? FileManager.default.removeItem(at: url)
-            Self.kinds.removeFirst()
-            do { return try startSegment() }
-            catch { Self.kinds = ["aac", "m4a"]; throw error }  // It was not the file: the microphone is not there.
+            return try startSegment(kind: "m4a")
         }
         recorder = next
         segments.append(url)
@@ -83,6 +93,7 @@ class SegmentedRecorder: NSObject, AVAudioRecorderDelegate {
     }
     func stop() -> [URL] {
         timer?.invalidate(); timer = nil
+        keeper?.invalidate(); keeper = nil
         recorder?.stop(); recorder = nil
         return segments
     }
