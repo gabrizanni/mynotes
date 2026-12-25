@@ -364,7 +364,7 @@ def test_a_microphone_missing_for_a_moment_costs_only_that_moment(store, started
     worker.shutdown()
 
 
-@pytest.mark.parametrize("change, minutes", [("longer", 92), ("shorter", 62), ("moved", 62), ("over another", 62)])
+@pytest.mark.parametrize("change, minutes", [("longer", 92), ("shorter", 62), ("moved", 62), ("over another", 132)])
 def test_a_lecture_that_goes_on_is_recorded_to_its_new_end(store, change, minutes):
     clock = Clock()
     begun = clock()
@@ -380,7 +380,7 @@ def test_a_lecture_that_goes_on_is_recorded_to_its_new_end(store, change, minute
     worker.tick()
     worker.tick()
     assert worker.current is not None
-    if change == "over another":  # Two lessons at the same time: this one keeps the end it had.
+    if change == "over another":  # Neither has a course: one recording, to the end of both.
         reschedule(begun, 90, ("Chimica", "b", begun + timedelta(minutes=70), 60))
     else:
         reschedule(begun + timedelta(hours=3 * (change == "moved")), {"longer": 90, "shorter": 30}.get(change, 60))
@@ -390,17 +390,25 @@ def test_a_lecture_that_goes_on_is_recorded_to_its_new_end(store, change, minute
     time.sleep(0.3)
     clock.now = begun + timedelta(minutes=minutes)
     settle(worker)
-    assert worker.current is None or worker.current["event"]["title"] == "Chimica"
+    assert worker.current is None
     first = next(item for item in worker.sessions.values() if item["event"]["title"] == "Ripasso" and item["segments"])
     assert first["status"] == "COMPLETED" and not first["partial"]
     worker.shutdown()
 
 
 def timetable(store, *lessons):
-    """Each lesson as (identity, title, start, minutes), with the margins the calendar gives."""
+    """Each lesson as (identity, title, start, minutes) and its course if it has one, with the margins the calendar gives."""
     store.save_schedule([capture.normalize_event({"id": f"calendar:{key}", "recordingID": key * 32, "title": title, "startsAt": start,
-                                                  "endsAt": start + timedelta(minutes=minutes)}, set(), "calendar")
-                         for key, title, start, minutes in lessons], store.config())
+                                                  "endsAt": start + timedelta(minutes=minutes), **dict(zip(["courseCode"], course))}, set(course), "calendar")
+                         for key, title, start, minutes, *course in lessons], store.config())
+
+
+def two_courses(store):
+    """Which of two lessons to attend at the same time is asked only when both are of the student's courses."""
+    settings = store.workspace.configuration_store().load()
+    settings["courses"] = [{**course_template(), "code": code, "name": name} for code, name in (("MATH", "Matematica"), ("PHYS", "Fisica"))]
+    store.workspace.configuration_store().save(settings)
+    capture.configure(store, {})
 
 
 def record(worker, clock, until, *, seconds=0.3):
@@ -616,10 +624,11 @@ def test_a_lesson_already_begun_goes_on_when_another_is_put_over_it(store, lost,
         launches.append(folder)
         return fake_recorder(*(["200"] if lost == "microphone" and len(launches) == 1 else []))(folder)
 
-    timetable(store, ("a", "Matematica", begun, 60))
+    two_courses(store)
+    timetable(store, ("a", "Matematica", begun, 60, "MATH"))
     worker = make_worker(store, clock, recorder=recorder, suspend=lambda: offsets[0])
     worker.tick()
-    timetable(store, ("a", "Matematica", begun, 60), ("b", "Ricevimento", begun + timedelta(minutes=30), 60))
+    timetable(store, ("a", "Matematica", begun, 60, "MATH"), ("b", "Fisica", begun + timedelta(minutes=30), 60, "PHYS"))
     schedule = store.schedule()
     assert {event["eligibility"] for event in schedule["events"]} == {"CONFLICT"}
     if found_by == "the recorder":
@@ -647,12 +656,27 @@ def test_a_lesson_already_begun_goes_on_when_another_is_put_over_it(store, lost,
 
 def test_two_lessons_in_conflict_before_they_begin_still_wait_for_a_choice(store):
     clock = Clock()
-    timetable(store, ("a", "Matematica", clock.now, 60), ("b", "Ricevimento", clock.now + timedelta(minutes=30), 60))
+    two_courses(store)
+    timetable(store, ("a", "Matematica", clock.now, 60, "MATH"), ("b", "Fisica", clock.now + timedelta(minutes=30), 60, "PHYS"))
     worker = make_worker(store, clock)
     for _ in range(3):
         worker.tick()
         clock.advance(minutes=20)
     assert worker.current is None and attempts(worker) == []
+    worker.shutdown()
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_one_recording_for_a_lesson_and_what_is_at_the_same_time(store, known):
+    """0.5.0 recorded neither: the lesson was lost for the office hours put over it."""
+    clock = Clock()
+    begun = clock.now
+    two_courses(store)
+    timetable(store, ("a", "Matematica", begun, 60, *["MATH"] * known), ("b", "Ricevimento", begun + timedelta(minutes=30), 60))
+    worker = make_worker(store, clock)
+    record(worker, clock, begun + timedelta(minutes=62 if known else 92))
+    [lesson] = attempts(worker)
+    assert lesson["status"] == "COMPLETED" and lesson["event"]["id"] == "calendar:a" and worker.current is None
     worker.shutdown()
 
 
