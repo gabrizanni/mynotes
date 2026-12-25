@@ -27,7 +27,7 @@ describe("how long a transcription takes", () => {
   // whisper.cpp on the processor: 0.46-0.60 of the length of the audio (docs/LINUX.md).
   it("is not a few minutes where the processor does it all", () => {
     on("Linux x86_64");
-    expect(screen.getByText(/half an hour or more/)).toBeTruthy();
+    expect(screen.getByText(/from half an hour to two hours/)).toBeTruthy();
     expect(screen.queryByText(/a few minutes/)).toBeNull();
   });
 });

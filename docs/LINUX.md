@@ -121,7 +121,8 @@ session with its tray and notifications, a real agent, a long lesson, and every 
 
 - The AppImage plays a WAV and does not play the recordings of MyNotes, which are AAC: it carries no
   decoder for it. The `.deb` does, with `gstreamer1.0-libav`, which it recommends.
-
+- On a desktop that shows no icons near the clock (GNOME without its AppIndicator extension), closing the window
+  leaves MyNotes open. Opening it again brings the window back.
 - MyNotes does not pass a thread count, so whisper.cpp uses its default of 4.
   On this machine 8 threads took 23% less time on the 120 s excerpt.
 - An update leaves the service unit unchanged: the unit names
@@ -134,5 +135,4 @@ session with its tray and notifications, a real agent, a long lesson, and every 
   all-timed calendar imports are refused, as on a computer without the recorder app.
   Enable Capture first.
 - FluidAudio recovery passes and diarization are not available on Linux.
-- The app is built from source ([desktop/README.md](../desktop/README.md)). With the app closed, the
-  notification is the only sign that a recording is running.
+- With the app closed, the notification is the only sign that a recording is running.

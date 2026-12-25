@@ -34,7 +34,7 @@ export const activity = {
   live: {
     transcribing: "The model is transcribing the audio on this computer",
     transcriptionHint: "An hour of class usually takes a few minutes to transcribe. You can keep using MyNotes.",
-    transcriptionHintProcessor: "An hour of class can take half an hour or more to transcribe. You can keep using MyNotes.",
+    transcriptionHintProcessor: "An hour of class can take from half an hour to two hours to transcribe, depending on the computer. You can keep using MyNotes.",
     checking: "I'm checking the lesson sources",
     writing: (assistant: string) => `${assistant} is writing the notes`,
     word: "I'm preparing the Word document",

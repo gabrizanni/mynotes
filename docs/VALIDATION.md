@@ -15,7 +15,7 @@ proofs. This page says which one each part of 0.5.1 has. The records of earlier 
 | Contract with the app | Every method that needs no agent, recorder or network, called by the app's own client on the real server | |
 | Mac app | Used in its real window on real data | Many different Macs; recording a whole lecture in a classroom with this version |
 | Linux | The `.deb` and the AppImage used from the first launch to the Word on an Ubuntu 24.04 computer of GitHub, with a virtual microphone and a script in place of the agent. See [LINUX.md](LINUX.md) | A real computer: microphone, suspend, GNOME or KDE session, a second distribution |
-| Windows | Builds and tests in CI; the installed app used from the first launch to the Word on a Windows Server 2025 computer of GitHub, without a microphone and with a script in place of the agent (`installed-app-windows.yml`) | Windows 11, SmartScreen, a real microphone, Microsoft Word, and everything in [windows/PARITY.md](../windows/PARITY.md) that needs a real computer |
+| Windows | Builds and tests in CI; the installed app used from the first launch to the Word on a Windows Server 2025 computer of GitHub, with a script in place of the agent; with a virtual microphone, a recording from Today and a lesson of the timetable with the window closed, both transcribed and in the Word (`installed-app-windows.yml`) | Windows 11, SmartScreen, a real microphone and its permission, a whole lecture, Microsoft Word, and everything in [windows/PARITY.md](../windows/PARITY.md) that needs a real computer |
 | Assistant in the chat | The limits of Claude Code and Codex, from their options and from `codex sandbox` | Codex and Antigravity held inside the workspace during a real reply |
 
 ## Before a release
