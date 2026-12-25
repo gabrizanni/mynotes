@@ -3,6 +3,7 @@
 The notes come from a synthetic writer that changes one sentence each time; the Word, the merge, the copies and the undo are real.
 """
 from collections import Counter
+from copy import deepcopy
 import json
 import random
 import subprocess
@@ -268,3 +269,89 @@ def test_a_merge_never_loses_what_both_sides_kept(vocabulary):
             removed = max(0, had[word] - left[word]) + max(0, had[word] - right[word])
             assert count[word] >= (had[word] - removed if word in had else max(left[word], right[word])), (seed, word, base, mine, new, text)
     assert merged > 500
+
+
+CHANGED = 'La versione 1 spiega'
+
+
+def runs(document): return paragraph(document, CHANGED).runs
+
+
+def a_term(document):
+    runs(document)[0].style = 'Termine tecnico'
+
+
+def small_capitals(document):
+    runs(document)[0].font.small_caps = True
+
+
+def a_bullet(document):
+    number = document.styles['List Bullet'].element.pPr.numPr.numId.val
+    paragraph(document, CHANGED)._p.get_or_add_pPr().append(parse_xml(f'<w:numPr {nsdecls("w")}><w:ilvl w:val="0"/><w:numId w:val="{number}"/></w:numPr>'))
+
+
+def a_wide_page(document):
+    section = deepcopy(document._body._element.sectPr)
+    section.find(qn('w:pgSz')).set(qn('w:orient'), 'landscape')
+    paragraph(document, CHANGED)._p.get_or_add_pPr().append(section)
+
+
+def a_bookmark(document):
+    place = paragraph(document, CHANGED)._p
+    place.insert(1, parse_xml(f'<w:bookmarkStart {nsdecls("w")} w:id="77" w:name="punto_chiave"/>'))
+    place.append(parse_xml(f'<w:bookmarkEnd {nsdecls("w")} w:id="77"/>'))
+
+
+def an_answer_in_a_comment(document):
+    comment = next(row for row in document.comments if row.author == 'MyNotes' and f'w:id="{row.comment_id}"' in paragraph(document, CHANGED)._p.xml)
+    comment.paragraphs[0].add_run(' MIA RISPOSTA')
+
+
+@pytest.mark.parametrize('change', [a_term, small_capitals, a_bullet, a_wide_page, a_bookmark, an_answer_in_a_comment])
+def test_an_edit_without_new_words_is_an_edit(semester, change):
+    semester.edit(change)
+    before = Path(semester.word).read_bytes()
+    done = semester.again(1)
+    assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points
+    assert Path(semester.word).read_bytes() == before
+
+
+def saved_by_another_program(document):
+    """What Word in Italian, or LibreOffice, writes by itself: other identifiers for styles and lists, marks for the index, defaults said aloud."""
+    names = {row.get(qn('w:styleId')): f'Stile{index}' for index, row in enumerate(document.styles.element.iterchildren(qn('w:style')))}
+    parts = [document._body._element, document.styles.element, document.part.numbering_part.element]
+    for node in (node for part in parts for node in part.iter()):
+        if node.tag == qn('w:style'):
+            node.set(qn('w:styleId'), names[node.get(qn('w:styleId'))])
+        elif node.tag in {qn('w:' + name) for name in ('pStyle', 'rStyle', 'basedOn', 'link', 'next', 'tblStyle')} and node.get(qn('w:val')) in names:
+            node.set(qn('w:val'), names[node.get(qn('w:val'))])
+        elif node.tag == qn('w:num') or node.tag == qn('w:numId') and node.get(qn('w:val')) != '0':
+            key = qn('w:numId') if node.tag == qn('w:num') else qn('w:val')
+            node.set(key, str(int(node.get(key)) + 300))
+    for index, item in enumerate(document.paragraphs):
+        for mark in item._p.iter(qn('w:pageBreakBefore')):
+            mark.getparent().remove(mark); break
+        if item.style.name.startswith('Heading'):
+            item._p.append(parse_xml(f'<w:bookmarkStart {nsdecls("w")} w:id="{900 + index}" w:name="_Toc{index}"/>'))
+            item._p.addnext(parse_xml(f'<w:bookmarkEnd {nsdecls("w")} w:id="{900 + index}"/>'))
+        for run in item.runs:
+            run._r.get_or_add_rPr().append(parse_xml(f'<w:smallCaps {nsdecls("w")} w:val="0"/>'))
+    for table in document.tables:
+        for cell in (cell for row in table.rows for cell in row.cells):
+            cell.paragraphs[0]._p.get_or_add_pPr().append(parse_xml(f'<w:jc {nsdecls("w")} w:val="left"/>'))
+            cell._tc.get_or_add_tcPr().append(parse_xml(f'<w:shd {nsdecls("w")} w:val="clear" w:fill="auto"/>'))
+
+
+def test_a_word_only_opened_and_saved_receives_the_new_version(semester):
+    semester.edit(saved_by_another_program)
+    done = semester.again(1)
+    assert done.status.startswith('COMPLETED') and 'personal_edits_kept' not in done.points
+    assert any('versione 2' in line for line in semester.lines(1))
+
+
+def test_a_comment_of_an_earlier_version_is_not_an_answer(semester):
+    """A paragraph that did not change keeps the comment it had, and that is not the student's."""
+    semester.edit(remark())
+    for _ in range(3):
+        assert semester.again(1).status.startswith('COMPLETED')
+    assert 'MIA NOTA' in semester.lines(1) and any('versione 4' in line for line in semester.lines(1))

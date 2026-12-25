@@ -72,16 +72,26 @@ def _length(nodes):
     return sum(len(re.findall(r'\w+', ''.join(node.itertext()))) for node in nodes)
 
 
-def _own_comments(document):
-    """Ids of the comments MyNotes wrote: reading and deleting them changes no notes."""
-    part = next((rel.target_part for rel in document.part.rels.values() if rel.reltype.endswith('/comments')), None)
-    if part is None:
-        return set()
-    return {node.get(qn('w:id')) for node in etree.fromstring(part.blob) if node.get(qn('w:author')) == 'MyNotes'}
+def _part(document, kind):
+    """The XML of a part of this Word, such as its comments; an empty one when there is none."""
+    part = next((rel.target_part for rel in document.part.rels.values() if rel.reltype.endswith('/' + kind)), None)
+    return etree.Element(kind) if part is None else etree.fromstring(part.blob)
 
 
-LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz'), ('val',)), 'shd': ('fill',), 'rFonts': ('ascii',)}
+def _own_comments(document, nodes=None):
+    """{id: text} of the comments MyNotes wrote, in these nodes only if given: reading and deleting them changes no notes."""
+    there = None if nodes is None else {mark.get(qn('w:id')) for node in nodes for mark in node.iter(qn('w:commentReference'))}
+    return {row.get(qn('w:id')): ' '.join(''.join(text.text or '' for text in row.iter(qn('w:t'))).split())
+            for row in _part(document, 'comments') if row.get(qn('w:author')) == 'MyNotes' and (there is None or row.get(qn('w:id')) in there)}
+
+
+LOOK = {**dict.fromkeys(('b', 'i', 'u', 'strike', 'dstrike', 'highlight', 'color', 'vertAlign', 'sz', 'caps', 'smallCaps', 'rStyle'), ('val',)),
+        'shd': ('fill',), 'rFonts': ('ascii',)}
 PLACE = {'pStyle': ('val',), 'jc': ('val',), 'pageBreakBefore': ('val',), 'ind': ('left', 'right', 'firstLine', 'hanging'), 'shd': ('fill',)}
+# What a program writes by itself, or leaves out, when it saves a file: the same as nothing.
+PLAIN = {'pageBreakBefore': {'0', 'false', 'off'}, 'caps': {'0', 'false', 'off'}, 'smallCaps': {'0', 'false', 'off'},
+         'jc': {'left', 'start'}, 'shd': {'', 'auto'}, 'pStyle': {'normal'}}
+AUTOMATIC = ('_Toc', '_GoBack', '_Hlk')  # Bookmarks that Word makes when it draws the index, saves or copies.
 # A change that waits to be accepted or refused: that choice is the student's.
 TRACKED = {'ins', 'del', 'moveFrom', 'moveTo', 'cellIns', 'cellDel', 'cellMerge', 'numberingChange',
            *(kind + 'PrChange' for kind in ('r', 'p', 'tbl', 'tr', 'tc', 'sect'))}
@@ -89,16 +99,61 @@ MATH = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
 RELATED = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 
 
-def _look(node, properties, names):
+def _look(node, properties, names, styles):
     """The formatting a student can add: bold, highlight, the colour of a cell…"""
     found = node.find(qn('w:' + properties))
     found = {} if found is None else {child.tag: child for child in found}
-    def value(chosen, key):
+    def value(name, chosen, key):
         said = chosen.get(qn('w:' + key)) or ''
+        if name in {'pStyle', 'rStyle'}:
+            return styles.get(said, (said,))[0]
         return '' if said in {'1', 'true', 'on'} else said  # Word writes a plain "yes" in several ways.
-    return tuple((name, *(value(chosen, key) for key in keys))
-                 for name, keys in names.items() if (chosen := found.get(qn('w:' + name))) is not None
-                 and not (name == 'pageBreakBefore' and value(chosen, 'val') in {'0', 'false', 'off'}))  # Word drops it.
+    rows = [(name, *(value(name, chosen, key) for key in keys)) for name, keys in names.items() if (chosen := found.get(qn('w:' + name))) is not None]
+    return tuple(row for row in rows if row[1] not in PLAIN.get(row[0], ()))
+
+
+def _styles(document):
+    """{id: (name, its list)}. Each program gives the styles its own ids, also in the language of its menus."""
+    rows = {row.get(qn('w:styleId')): row for row in document.styles.element.iterchildren(qn('w:style'))}
+    def value(row, name):
+        found = row.find(name)
+        return None if found is None else found.get(qn('w:val'))
+    def numbered(row):
+        for _ in rows:  # As many steps as there are styles: a chain that goes round ends too.
+            if row is None or (found := row.find(f'{qn("w:pPr")}/{qn("w:numPr")}')) is not None:
+                return None if row is None else found
+            row = rows.get(value(row, qn('w:basedOn')))
+    return {key: ((value(row, qn('w:name')) or key).casefold(), numbered(row)) for key, row in rows.items()}
+
+
+def _lists(document):
+    """{list: {level: its kind}}. A program that saves the file can give the lists other numbers."""
+    root = _part(document, 'numbering')
+    def value(node, name):
+        found = node.find(qn('w:' + name))
+        return None if found is None else found.get(qn('w:val'))
+    kinds = {row.get(qn('w:abstractNumId')): {level.get(qn('w:ilvl')): 'bullets' if value(level, 'numFmt') == 'bullet' else 'numbers'
+                                              for level in row.iterchildren(qn('w:lvl'))} for row in root.iterchildren(qn('w:abstractNum'))}
+    return {row.get(qn('w:numId')): kinds.get(value(row, 'abstractNumId'), {}) for row in root.iterchildren(qn('w:num'))}
+
+
+def _line(node, styles, lists):
+    """How a paragraph is marked, when it is in a list, and the section that ends with it."""
+    properties = node.find(qn('w:pPr'))
+    if properties is None:
+        return []
+    def value(parent, name, default=''):
+        found = None if parent is None else parent.find(qn('w:' + name))
+        return default if found is None else found.get(qn('w:val')) or default
+    direct, inherited = properties.find(qn('w:numPr')), styles.get(value(properties, 'pStyle'), (None, None))[1]
+    number = value(direct, 'numId') or value(inherited, 'numId')
+    level = value(direct, 'ilvl') or value(inherited, 'ilvl', '0')
+    rows = [('list', lists[number].get(level, ''), level)] if number in lists else []
+    section = properties.find(qn('w:sectPr'))
+    if section is not None:
+        page = section.find(qn('w:pgSz'))
+        rows.append(('section', value(section, 'type', 'nextPage'), 'portrait' if page is None else page.get(qn('w:orient')) or 'portrait'))
+    return rows
 
 
 def _tracked(node):
@@ -116,12 +171,16 @@ def _formula(node):
     return inner if name in {'r', 'oMath', 'oMathPara'} else f'{name}({inner})'
 
 
-def _signature(element, document, own):
+def _signature(element, document, own, known=None):
     """What the reader sees of one paragraph or table.
 
     Opening the file and saving it makes Word rewrite nearly all of the XML: identifiers,
     redundant properties, namespaces, how the text is cut into runs. None of that is an edit.
     """
+    styles, lists = known or (_styles(document), _lists(document))
+    if element.tag == qn('w:p') and next(element.iter(*map(qn, HOLDS), qn('w:commentReference')), None) is None:
+        if mark := MARK.fullmatch(''.join(text.text or '' for text in element.iter(qn('w:t'), qn('w:delText')))):
+            return ('mark', *mark.groups()), *_line(element, {}, {})
     seen = []
     def add(kind, value, look=()):
         if kind == 'text' and seen and seen[-1][0] == 'text' and seen[-1][2] == look:
@@ -143,7 +202,9 @@ def _signature(element, document, own):
         if node.tag.startswith(MATH):
             add('formula', _formula(node))
         elif name in {'p', 'tbl', 'tr', 'tc'}:
-            add(name, () if name == 'tr' else _look(node, name + 'Pr', PLACE))  # Word aligns the rows of a centred table.
+            add(name, () if name == 'tr' else _look(node, name + 'Pr', PLACE, styles))  # Word aligns the rows of a centred table.
+            for row in _line(node, styles, lists) if name == 'p' else ():
+                add(*row)
             for child in node: visit(child)
             add('/' + name, '')
         elif name == 't':
@@ -153,14 +214,29 @@ def _signature(element, document, own):
         elif name in {'commentReference', 'footnoteReference', 'endnoteReference'}:
             if name != 'commentReference' or node.get(qn('w:id')) not in own:
                 add(name, '')
+        elif name == 'bookmarkStart':
+            if not (node.get(qn('w:name')) or '_GoBack').startswith(AUTOMATIC):
+                add(name, node.get(qn('w:name')))
+        elif name == 'extent':
+            add(name, tuple(round(int(node.get(side) or 0) / 36000) for side in ('cx', 'cy')))
         elif not name.endswith('Pr') and name not in {'delText', 'lastRenderedPageBreak'}:
             if name in {'drawing', 'pict', 'object'}:
                 add(name, '')
             linked(node)
-            look = _look(node, 'rPr', LOOK) if name == 'r' else look
+            look = _look(node, 'rPr', LOOK, styles) if name == 'r' else look
             for child in node: visit(child, look)
     visit(element)
     return tuple(seen)
+
+
+def _signatures(nodes, document, own):
+    known = _styles(document), _lists(document)
+    return [_signature(node, document, own, known) for node in nodes]
+
+
+def _seen(row):
+    """Without what has nothing to read, such as the end of a bookmark between two paragraphs."""
+    return [signature for signature in row if signature]
 
 
 def _edits(before, after):
@@ -228,12 +304,15 @@ def _set_text(node, text):
     return True
 
 
-def merge_section(base, current, generated, base_doc, current_doc, generated_doc):
-    """Return merged elements or a concrete conflict; never discard user changes."""
-    a, b, c = [[_signature(node, document, own) for node in nodes] for nodes, document, own in (
-        (nodes, document, _own_comments(document)) for nodes, document in (
-            (base, base_doc), (current, current_doc), (generated, generated_doc)))]
-    if a == b:
+def merge_section(base, current, generated, base_doc, current_doc, generated_doc, said=()):
+    """Return merged elements or a concrete conflict; never discard user changes.
+
+    `said`: other comments that MyNotes wrote for this lesson. One with another text was changed by the student.
+    """
+    ours = _own_comments(base_doc, base)
+    kept = {key for key, text in _own_comments(current_doc, current).items() if text in {*ours.values(), *said}}
+    a, b, c = _signatures(base, base_doc, ours), _signatures(current, current_doc, kept), _signatures(generated, generated_doc, _own_comments(generated_doc))
+    if _seen(a) == _seen(b):
         return generated, []
     if b == c:
         return current, []
@@ -381,15 +460,26 @@ def holds_edits(workspace, code, lecture, word):
     return _edited(workspace, code, lecture, Document(word))
 
 
+def _said(workspace, code, lecture, current, proof):
+    """The comments that MyNotes wrote for this lesson, in this version or, when one is not among them, in the ones before."""
+    said = {*_own_comments(proof, _section(proof, lecture)).values()}
+    if not said >= {*_own_comments(current, _section(current, lecture)).values()}:
+        for path, _ in _own_texts(workspace, code, lecture):
+            if path and _section(older := Document(path), lecture):
+                said |= {*_own_comments(older, _section(older, lecture)).values()}
+    return said
+
+
 def _edited(workspace, code, lecture, current):
     if not (now := _section(current, lecture)):
         return False
     if (proof := own_text(workspace, code, lecture)) is None:
         return True
     ours = Document(proof)
-    seen = [[_signature(node, document, own) for node in nodes] for nodes, document, own in
-            ((now, current, _own_comments(current)), (_section(ours, lecture), ours, _own_comments(ours)))]
-    return seen[0] != seen[1]
+    said = _said(workspace, code, lecture, current, ours)
+    kept = {key for key, text in _own_comments(current, now).items() if text in said}
+    then = _section(ours, lecture)
+    return _seen(_signatures(now, current, kept)) != _seen(_signatures(then, ours, _own_comments(ours, then)))
 
 
 def course_word(workspace, code):
@@ -502,11 +592,12 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             conflicts[lecture] = [{'code': 'not_ours', 'reason': 'Existing lesson has no verified generated baseline; its current text was preserved.'}]
             merged = old
         else:
-            merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated)
+            said = _said(workspace, code, lecture, current, base_doc)
+            merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated, said)
             # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
             for path, lesson in islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ():
                 if path and _section(older := Document(path), lecture) and not another_lesson(workspace, lecture, lesson):
-                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated)
+                    again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated, said)
                     if again is not None:
                         merged, details = again, added
                         break
