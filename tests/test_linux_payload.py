@@ -27,6 +27,13 @@ def test_linux_model_pin_is_the_windows_default_model():
     assert LOCK["asr"] == {"engine": "whispercpp", "model": windows_speech.DEFAULT_MODEL}
 
 
+def test_linux_brings_the_libreoffice_of_the_mac():
+    linux, mac = (next(c for c in lock["components"] if c["id"] == "libreoffice")
+                  for lock in (LOCK, json.loads((ROOT / "setup/components.lock.json").read_text())))
+    assert linux["version"] == mac["version"] and linux["format"] == "debs"
+    assert all(f"/{linux['version']}/deb/x86_64/" in url for url in (linux["url"], *linux["mirrors"]))
+
+
 def test_linux_engine_uses_the_windows_whisper_tag_and_pinned_commit():
     workflow = (ROOT / ".github/workflows/windows-candidate.yml").read_text()
     pin = LOCK["build"]["whispercpp"]

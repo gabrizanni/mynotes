@@ -7,6 +7,7 @@ import errno
 import fcntl
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -34,7 +36,7 @@ class LauncherError(SetupError):
 
 
 class WordRendererError(SetupError):
-    """Linux without LibreOffice, which only its package manager installs."""
+    """Linux where neither the system's LibreOffice nor the one of MyNotes can start."""
 
 
 def atomic_json(path: Path, data: dict) -> None:
@@ -293,16 +295,81 @@ def default_home() -> Path:
     return Path.home() / "Library/Application Support/MyNotes"
 
 
+def system_word_renderer() -> str | None:
+    """The LibreOffice that this computer has, as mynotes.office.find_soffice looks for it."""
+    places = (os.environ.get("MYNOTES_SOFFICE"), shutil.which("soffice"), shutil.which("libreoffice"))
+    return next((place for place in places if place and Path(place).is_file()), None)
+
+
+def deb_files(package: bytes):
+    """The files of a Debian package under /opt, with their mode. An `ar` archive: 60 bytes of header for each member."""
+    if not package.startswith(b"!<arch>\n"):
+        raise SetupError("A package of LibreOffice is not readable")
+    at = 8
+    while at + 60 <= len(package):
+        name, size = package[at:at + 16].decode("ascii", "replace").strip(), int(package[at + 48:at + 58])
+        if name.startswith("data.tar"):
+            with tarfile.open(fileobj=io.BytesIO(package[at + 60:at + 60 + size])) as files:
+                for member in files:
+                    path = member.name.removeprefix("./")
+                    if member.isfile() and path.startswith("opt/"):
+                        yield path, member.mode, files.extractfile(member)
+        at += 60 + size + size % 2
+
+
+def install_linux_office(component: dict, home: Path, emit) -> str:
+    """LibreOffice for a computer without one, as on the Mac: its official packages, unpacked in the folder of MyNotes.
+    The system stays as it is, so nobody asks for a password."""
+    component_id, version = component["id"], component["version"]
+    destination = home / "tools" / component_id / version
+    executable, receipt = safe_relative(destination, component["executable"]), destination / ".component.json"
+    try:
+        complete = json.loads(receipt.read_text()).get("sha256") == component["sha256"] and executable.is_file()
+    except (OSError, ValueError, AttributeError):
+        complete = False
+    if not complete:
+        archive = component_download(component, home / "downloads" / f"{component_id}-{version}.tar.gz", emit, component_id, "LibreOffice")
+        emit("components", "Preparing the Word renderer", component=component_id, phase="prepare")
+        shutil.rmtree(destination, ignore_errors=True)  # Half made by an interruption: the receipt comes last.
+        destination.mkdir(parents=True)
+        if shutil.disk_usage(destination).free < component["unpacked_bytes"]:
+            raise SetupError("Not enough free space; free disk space and retry setup")
+        with tarfile.open(archive) as packages:
+            for package in packages:
+                if package.isfile() and package.name.endswith(".deb"):
+                    for name, mode, content in deb_files(packages.extractfile(package).read()):
+                        target = safe_relative(destination, name)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with target.open("wb") as output:
+                            shutil.copyfileobj(content, output)
+                        target.chmod(0o755 if mode & 0o100 else 0o644)
+        if not executable.is_file():
+            raise SetupError("Component application has no expected executable")
+        atomic_json(receipt, {"sha256": component["sha256"]})
+        archive.unlink(missing_ok=True)
+    try:
+        started = subprocess.run([str(executable), "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        why = (started.stderr or "").strip() if started.returncode else None
+    except (OSError, subprocess.TimeoutExpired) as error:
+        why = str(error)
+    if why is not None:  # A library that every desktop has, and this computer does not: its own LibreOffice brings it.
+        print(f"LibreOffice does not start: {why}", file=sys.stderr, flush=True)
+        raise WordRendererError(component["install_hint"])
+    return str(executable)
+
+
 def install_linux_components(root: Path, manifest: dict, home: Path, emit) -> dict:
-    """Linux payloads use the system LibreOffice and a pinned, prebuilt whisper-cli."""
+    """Linux payloads use the LibreOffice of the system, or else their own, and a pinned, prebuilt whisper-cli."""
     tools = {"schema_version": 1}
     for number, component in enumerate(manifest["components"], start=1):
         component_id = component["id"]
         if not re.fullmatch(r"[a-z0-9-]+", component_id):
             raise SetupError("Unsafe component identifier or version")
         emit("components", f"Preparing {component_id}", number, len(manifest["components"]), component=component_id, phase="prepare")
-        if component.get("format") == "system":
-            continue  # Resolved with mynotes.office.find_soffice once the runtime exists.
+        if component.get("format") == "debs":
+            if not system_word_renderer():
+                tools["soffice"] = install_linux_office(component, home, emit)
+            continue  # The system's is resolved with mynotes.office.find_soffice once the runtime exists.
         if component.get("format") != "speech-models" or "files" not in component:
             raise SetupError("Unknown component format")
         # The same folder that `mynotes install-speech-model` and doctor use.
@@ -585,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
             if not executable.is_file() or (app_home / "current").resolve() != version_dir.resolve():
                 select_version(app_home, version_dir)
             write_posix_launcher(launcher, app_home, home)
-            tools["soffice"] = linux_word_renderer(executable, manifest, environment)
+            tools["soffice"] = tools.get("soffice") or linux_word_renderer(executable, manifest, environment)
         elif not (version_dir / "venv/bin/mynotes").is_file():
             install_mac_application([str(root / "scripts/install-mynotes.sh")], environment)
         elif not executable.is_file() or (app_home / "current").resolve() != version_dir.resolve():

@@ -543,10 +543,37 @@ def provider_environment() -> dict[str, str]:
     return environment
 
 
+# npm puts in its folder only a batch file; the program is in the package of this kind of processor, that npm puts inside
+# the package of the assistant or beside it. Without its installation script, `bin/claude.exe` is a text that says so.
+NPM_PROGRAMS = {
+    "codex.exe": ("@openai/codex", tuple((f"@openai/codex-win32-{kind}", f"vendor/{target}-pc-windows-msvc/bin/codex.exe")
+                                         for kind, target in (("x64", "x86_64"), ("arm64", "aarch64"))), None),
+    "claude.exe": ("@anthropic-ai/claude-code", tuple((f"@anthropic-ai/claude-code-win32-{kind}", "claude.exe") for kind in ("x64", "arm64")),
+                   "bin/claude.exe"),
+}
+
+
+def npm_program(folder: Path, name: str) -> Path | None:
+    """The program that the batch file of npm in this folder would start."""
+    if name not in NPM_PROGRAMS or not (folder / name).with_suffix(".cmd").is_file():
+        return None
+    package, platforms, own = NPM_PROGRAMS[name]
+    modules = folder / "node_modules"
+    places = [root / platform / program for platform, program in platforms for root in (modules / package / "node_modules", modules)]
+    for candidate in [*places, *([modules / package / own] if own else [])]:
+        try:
+            with candidate.open("rb") as source:
+                if source.read(2) == b"MZ":
+                    return candidate
+        except OSError:
+            continue
+    return None
+
+
 def provider_executable(provider: str, *, path: str | None = None) -> str | None:
     if os.name == "nt":
         # Batch wrappers would interpret parts of arbitrary chat prompts as shell
-        # syntax. Use the provider's standalone executable on Windows.
+        # syntax. Use the provider's own executable on Windows.
         name = provider if provider in {"codex.exe", "agy.exe", "claude.exe"} else f"{provider}.exe"
         if name not in {"codex.exe", "agy.exe", "claude.exe"}:
             return None
@@ -557,6 +584,8 @@ def provider_executable(provider: str, *, path: str | None = None) -> str | None
                 executable = root / name
                 if executable.is_file():
                     return str(executable)
+                if packaged := npm_program(root, name):
+                    return str(packaged)
         return None
     if path is not None:
         return shutil.which(provider, path=path)

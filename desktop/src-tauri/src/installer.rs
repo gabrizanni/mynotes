@@ -9,11 +9,12 @@
 //! Where the release payload comes from:
 //! - **Linux:** the Linux payload of `scripts/build_linux_payload.py` (docs/LINUX.md, "Install
 //!   from the Linux payload"), extracted. `MYNOTES_DESKTOP_PAYLOAD` points to it; a bundle that
-//!   ships it puts it under `<resources>/payload`. The script runs with a system Python 3.11+
-//!   (`python3.12`, `python3.13`, `python3`, or `MYNOTES_DESKTOP_SETUP_PYTHON`).
+//!   ships it puts it under `<resources>/payload`.
 //! - **macOS:** the same flow with the macOS release root under `<resources>/payload`, put there by
-//!   `scripts/build_dmg.py`; without it `setup_run` answers `PAYLOAD_MISSING`. A Mac has no Python to
-//!   count on: `scripts/start_setup.sh` gets a private one with the bundled `uv`, then runs the script.
+//!   `scripts/build_dmg.py`; without it `setup_run` answers `PAYLOAD_MISSING`.
+//! - **Both:** there is no Python to count on: `scripts/start_setup.sh` gets a private one with the
+//!   bundled `uv`, then runs the script. `MYNOTES_DESKTOP_SETUP_PYTHON` names another; on Linux a payload
+//!   without that file runs with a system Python 3.11+ (`python3.12`, `python3.13`, `python3`).
 //! - **Windows:** the runtime comes from the Inno Setup installer; `setup_run` answers
 //!   `EXTERNAL_INSTALLER` and the UI points the student there.
 //!
@@ -42,7 +43,7 @@ pub const PAYLOAD_ENV: &str = "MYNOTES_DESKTOP_PAYLOAD";
 pub const SETUP_PYTHON_ENV: &str = "MYNOTES_DESKTOP_SETUP_PYTHON";
 pub const PROGRESS_EVENT: &str = "setup://progress";
 const SCRIPT: &str = "scripts/setup_runtime.py";
-const MAC_SCRIPT: &str = "scripts/start_setup.sh";
+const START_SCRIPT: &str = "scripts/start_setup.sh";
 const STDERR_TAIL_LINES: usize = 20;
 /// Time `setup_runtime.py` gets to roll back after SIGTERM when the app quits.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
@@ -536,13 +537,12 @@ pub fn resolve_command(request: &SetupRunRequest, resources: Option<&Path>) -> R
     let workspace = checked_workspace(request.workspace.as_deref())?;
     let root = release_root(payload_from_environment(), resources)?;
     let path = locate::backend_path();
-    let bootstrap = root.join(MAC_SCRIPT);
+    let bootstrap = root.join(START_SCRIPT);
     let (program, mut args): (PathBuf, Vec<OsString>) =
-        if Platform::current() == Platform::MacOs && std::env::var_os(SETUP_PYTHON_ENV).is_none() {
-            if !bootstrap.is_file() {
-                return Err(SetupError::PayloadInvalid(root));
-            }
+        if std::env::var_os(SETUP_PYTHON_ENV).is_none() && bootstrap.is_file() {
             ("/bin/sh".into(), vec![bootstrap.into()])
+        } else if std::env::var_os(SETUP_PYTHON_ENV).is_none() && Platform::current() == Platform::MacOs {
+            return Err(SetupError::PayloadInvalid(root));
         } else {
             let script = vec!["-I".into(), root.join(SCRIPT).into(), "--release-root".into(), root.into()];
             (setup_python(path.as_deref())?, script)

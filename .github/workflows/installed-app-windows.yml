@@ -28,6 +28,30 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  # Codex and Claude Code from npm, which gives only a batch file on the PATH. Only their version is asked.
+  npm:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: "0.12.15"
+          python-version: "3.12"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+      - name: As npm installs them, and without their installation scripts
+        shell: pwsh
+        run: |
+          uv sync --locked
+          foreach ($option in @('--foreground-scripts'), @('--ignore-scripts')) {
+            npm install --global $option '@openai/codex' '@anthropic-ai/claude-code'
+            uv run python tests/installed_app/npm_assistants.py codex claude
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            npm uninstall --global '@openai/codex' '@anthropic-ai/claude-code'
+          }
+
   windows:
     name: ${{ matrix.walk }}
     strategy:

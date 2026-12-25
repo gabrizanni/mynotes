@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -481,8 +482,8 @@ esac
 
 
 @pytest.fixture
-def mac_package(tmp_path, monkeypatch):
-    """A package as the app carries it, on a Mac without Python: only /usr/bin and /bin are on PATH."""
+def package(tmp_path, monkeypatch):
+    """A package as the app carries it, on a computer without its Python: only /usr/bin and /bin are on PATH."""
     root = tmp_path / "My App.app/Contents/Resources/payload"
     (root / "bin").mkdir(parents=True)
     (root / "scripts").mkdir()
@@ -501,9 +502,9 @@ def mac_package(tmp_path, monkeypatch):
     return root, home, start
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the Mac package")
-def test_first_start_needs_no_python_on_the_mac(mac_package):
-    root, home, start = mac_package
+@pytest.mark.skipif(os.name == "nt", reason="Windows has its own installer")
+def test_first_start_needs_no_python(package):
+    root, home, start = package
     code, last, uv = start("--provider", "claude")
     assert code == 0 and last["argv"] == ["--release-root", str(root.resolve()), "--provider", "claude"]
     assert any("install" in line for line in uv)
@@ -512,9 +513,9 @@ def test_first_start_needs_no_python_on_the_mac(mac_package):
     assert code == 0 and not any("install" in line for line in uv[before:])
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the Mac package")
-def test_first_start_stops_with_a_reason(mac_package):
-    root, home, start = mac_package
+@pytest.mark.skipif(os.name == "nt", reason="Windows has its own installer")
+def test_first_start_stops_with_a_reason(package):
+    root, home, start = package
     assert start("--provider", "claude", UV_OFFLINE="1")[1]["code"] == "OFFLINE"
     (root / "bin/uv").write_text("#!/bin/sh\ntouch \"$HOME/ran\"\n")
     code, last, _ = start("--provider", "claude")

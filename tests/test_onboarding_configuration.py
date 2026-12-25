@@ -176,7 +176,7 @@ def test_natural_language_persistence_is_course_scoped_and_lesson_request_is_not
 
 
 def test_provider_detection_reports_unavailable_without_substitution(monkeypatch) -> None:
-    monkeypatch.setattr("mynotes.configuration.shutil.which", lambda _: None)
+    monkeypatch.setattr("shutil.which", lambda *_, **__: None)
     status = provider_availability("agy")
     assert status == {"provider": "agy", "available": False, "detail": "local launcher not detected"}
 

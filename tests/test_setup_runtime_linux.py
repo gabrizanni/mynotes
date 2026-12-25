@@ -1,10 +1,12 @@
 """Linux branch of the verified setup, with synthetic uv, LibreOffice and checks."""
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -41,6 +43,7 @@ def release(tmp_path, monkeypatch):
     (root / "samples/jfk.wav").write_bytes(b"RIFF fixture")
     home = tmp_path / "runtime"
     monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(runtime, "system_word_renderer", lambda: "/usr/bin/soffice")
     monkeypatch.setenv("MYNOTES_HOME", str(home))
     monkeypatch.setenv("MYNOTES_APP_HOME", str(home / "app"))
     monkeypatch.setenv("MYNOTES_PREFIX", str(tmp_path / "prefix"))
@@ -124,10 +127,84 @@ def test_the_command_opens_the_courses_of_the_app(release, tmp_path, monkeypatch
     assert json.loads((home / "setup.json").read_text())["workspace"] == str(engine.default_workspace_path())
 
 
-def test_missing_libreoffice_names_package_managers_and_rolls_back(release, tmp_path, monkeypatch):
-    root, home = release
-    system = FakeSystem(root, home, soffice="")
-    monkeypatch.setattr(runtime.subprocess, "run", system)
+SOFFICE = "opt/libreoffice25.8/program/soffice"
+
+
+def packed(files, mode="w:gz"):
+    target = io.BytesIO()
+    with tarfile.open(fileobj=target, mode=mode) as archive:
+        for name, content, permissions in files:
+            member = tarfile.TarInfo(name)
+            member.size, member.mode = len(content), permissions
+            archive.addfile(member, io.BytesIO(content))
+    return target.getvalue()
+
+
+def deb(files):
+    members = {"debian-binary": b"2.0\n", "control.tar.xz": b"odd", "data.tar.xz": packed(files, "w:xz")}
+    return b"!<arch>\n" + b"".join(f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n".encode() + data + b"\n" * (len(data) % 2)
+                                   for name, data in members.items())
+
+
+@pytest.fixture
+def no_office(release, monkeypatch):
+    """A computer without LibreOffice, and the official archive with one package for the program and one for the system."""
+    archive = packed([("LO/readmes/README", b"text", 0o644),
+                      ("LO/DEBS/core.deb", deb([(f"./{SOFFICE}", b"#!/bin/sh\n", 0o755), ("./opt/libreoffice25.8/program/lib.so", b"library", 0o644)]), 0o644),
+                      ("LO/DEBS/menus.deb", deb([("./usr/share/menu", b"not ours", 0o644)]), 0o644)])
+    got = []
+
+    def download(spec, destination, *args):
+        got.append(spec["url"])
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(archive if "libreoffice" in spec["url"] else MODEL)
+        return destination
+    monkeypatch.setattr(runtime, "system_word_renderer", lambda: None)
+    monkeypatch.setattr(runtime, "component_download", download)
+    return *release, lambda: sum("libreoffice" in url for url in got)
+
+
+def test_a_computer_without_libreoffice_gets_its_own(no_office, monkeypatch):
+    root, home, downloads = no_office
+    monkeypatch.setattr(runtime.subprocess, "run", FakeSystem(root, home, soffice=""))
+    assert run_setup(root) == 0
+    office = home / "tools/libreoffice/25.8.7"
+    assert json.loads((home / "tools.json").read_text())["soffice"] == str(office / SOFFICE)
+    assert os.access(office / SOFFICE, os.X_OK) and not os.access(office / "opt/libreoffice25.8/program/lib.so", os.X_OK)
+    assert sorted(path.name for path in office.iterdir()) == [".component.json", "opt"]
+    assert not list((home / "downloads").glob("libreoffice*"))
+    assert run_setup(root) == 0 and downloads() == 1  # An update finds it there.
+    (office / ".component.json").unlink()  # Interrupted before the end.
+    (office / "opt/half").write_text("half")
+    assert run_setup(root) == 0 and downloads() == 2 and not (office / "opt/half").exists()
+
+
+def test_the_libreoffice_of_the_system_is_used_and_nothing_is_downloaded(no_office, monkeypatch):
+    root, home, downloads = no_office
+    monkeypatch.setattr(runtime, "system_word_renderer", lambda: "/usr/bin/soffice")
+    monkeypatch.setattr(runtime.subprocess, "run", FakeSystem(root, home))
+    assert run_setup(root) == 0
+    assert downloads() == 0 and json.loads((home / "tools.json").read_text())["soffice"] == "/usr/bin/soffice"
+
+
+def test_a_package_never_writes_outside_its_folder(no_office, tmp_path, monkeypatch):
+    root, home, _ = no_office
+    bad = packed([("LO/DEBS/bad.deb", deb([("./opt/../../../../escaped", b"no", 0o644)]), 0o644)])
+    monkeypatch.setattr(runtime, "component_download", lambda spec, destination, *args: (destination.parent.mkdir(parents=True, exist_ok=True), destination.write_bytes(bad), destination)[2])
+    monkeypatch.setattr(runtime.subprocess, "run", FakeSystem(root, home, soffice=""))
+    assert run_setup(root) == 2
+    assert not list(tmp_path.rglob("escaped"))
+
+
+def test_a_libreoffice_that_cannot_start_names_package_managers_and_rolls_back(no_office, tmp_path, monkeypatch):
+    root, home, _ = no_office
+    system = FakeSystem(root, home)
+
+    def without_a_library(command, **kwargs):
+        if command[-1] == "--version":
+            return subprocess.CompletedProcess(command, 127, stdout="", stderr="libX11.so.6: cannot open shared object file")
+        return system(command, **kwargs)
+    monkeypatch.setattr(runtime.subprocess, "run", without_a_library)
     assert run_setup(root) == 2
     progress = json.loads((home / "setup-progress.json").read_text())
     error = progress["error"]
@@ -136,12 +213,10 @@ def test_missing_libreoffice_names_package_managers_and_rolls_back(release, tmp_
     assert not (home / "app/current").exists() and not (home / "app/current").is_symlink()
     assert not (tmp_path / "prefix/bin/mynotes").exists()
     assert not (home / "tools.json").exists()
-    assert (home / "app/versions/0.2.1/installation.json").is_file()
 
-    system.soffice = "/usr/bin/soffice"
-    system.calls.clear()
+    monkeypatch.setattr(runtime, "system_word_renderer", lambda: "/usr/bin/soffice")  # The student installed the system's.
     assert run_setup(root) == 0
-    assert not any(command[0] == str(root / "bin/uv") for command in system.calls)
+    assert json.loads((home / "tools.json").read_text())["soffice"] == "/usr/bin/soffice"
     assert (home / "app/current").resolve() == (home / "app/versions/0.2.1").resolve()
 
 

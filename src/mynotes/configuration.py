@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -83,7 +82,8 @@ def provider_availability(provider: str) -> dict[str, str | bool]:
     """Report local launcher detection; never silently selects another provider."""
     if provider not in SUPPORTED_PROVIDERS:
         raise ConfigurationError(f"Unsupported provider: {provider}")
-    executable = shutil.which(provider)
+    from .providers import provider_executable
+    executable = provider_executable(provider)
     return {
         "provider": provider,
         "available": executable is not None,

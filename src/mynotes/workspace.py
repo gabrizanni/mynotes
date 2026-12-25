@@ -203,8 +203,9 @@ class Workspace:
                 configuration = self.configuration_store().load()
                 results.append(f"onboarding: {configuration['onboarding']['status']}")
                 results.append(f"courses: {len(configuration['courses'])}")
+                from .providers import provider_executable
                 for provider in sorted(configuration["providers"]["configured"]):
-                    results.append(f"provider {provider}: {shutil.which(provider) or 'NOT FOUND'}")
+                    results.append(f"provider {provider}: {provider_executable(provider) or 'NOT FOUND'}")
                 for directory in configured_directories(configuration):
                     results.append(f"path {'ok' if directory.exists() else 'MISSING'}: {directory}")
             except Exception as error:
