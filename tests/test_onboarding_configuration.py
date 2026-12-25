@@ -290,3 +290,13 @@ def test_first_run_questions_offer_course_style_after_global_style(monkeypatch, 
     assert effective_style(saved, "QNT9")["list_density"] == "list_first"
     assert effective_style(saved, "QNT9")["recap_language"] == "en"
     assert effective_style(saved)["recap_language"] == "it"
+
+
+def test_a_new_course_has_its_recap_in_the_language_of_its_notes_and_an_old_choice_stays(tmp_path):
+    """From the command line a course with English notes ended with a recap in Italian."""
+    from mynotes.configuration import effective_style
+    from mynotes.resources import default_configuration
+    fresh = default_configuration()
+    assert effective_style(fresh)["recap_language"] == "same_as_notes"
+    fresh["style"]["profile"]["recap_language"] = "it"
+    assert effective_style(fresh)["recap_language"] == "it"

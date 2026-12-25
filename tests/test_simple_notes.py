@@ -221,9 +221,10 @@ def test_minor_recap_language_issue_delivers_with_comment_not_model_repair(tmp_p
     from mynotes import notes_run,publication,batch_documents
     from zipfile import ZipFile
     ws=prepared(tmp_path);cfg=ws.configuration_store().load()
+    cfg['style']['profile']['recap_language']='it'
     cfg['providers']['configured']['agy']={'model':'gemini-test','effort':'medium'};ws.configuration_store().save(cfg)
     def english(result,request):
-        assert request.style.get('recap_language','it')=='it'
+        assert request.style.get('recap_language')=='it'
         for lesson in result['lessons']:
             recap=next(b for b in lesson['notes']['blocks'] if b['kind']=='recap')
             recap['text']='The source explains this mechanism which connects these concepts with their context while preserving the distinction between them. '*5

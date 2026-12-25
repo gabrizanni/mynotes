@@ -70,7 +70,7 @@
       "image_limit": null,
       "question_count": 5,
       "recap": true,
-      "recap_language": "it"
+      "recap_language": "same_as_notes"
     }
   }
 }

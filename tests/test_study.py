@@ -23,6 +23,7 @@ def fixture(tmp_path):
     course["folders"]["materials"] = str(tmp_path / "materials")
     course["folders"]["handout"] = str(tmp_path / "handout")
     configuration["courses"] = [course]
+    configuration["style"]["profile"]["recap_language"] = "it"
     configuration["providers"]["default"] = "codex"
     configuration["providers"]["configured"]["codex"] = {"model": "gpt-5.6-terra", "effort": "high"}
     workspace.configuration_store().save(configuration)
