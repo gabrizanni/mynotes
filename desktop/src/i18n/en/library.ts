@@ -15,6 +15,9 @@ export const library = {
   verifyHint: "If you moved, renamed or added audio by hand in the MyNotes folder.",
   verifying: "Checking your files…",
   verified: "Files checked: Library is up to date. No transcription was started.",
+  /** Texts put in the folder by hand that are not TXT: `name` is one of the `n`. */
+  verifiedUnread: (name: string, n: number) =>
+    `Files checked. ${n === 1 ? `“${name}” isn't a TXT: to use it, add it` : `${n} texts aren't TXT, for example “${name}”: to use them, add them`} with "Import audio or text".`,
   verifyFailed: "Couldn't check the files. Try again.",
   count: (shown: number, total: number) => (shown === total ? plural("en", total, { one: "1 lesson", other: `${total} lessons` }) : `${shown} of ${total}`),
   results: (n: number) => plural("en", n, { one: "1 result", other: `${n} results` }),

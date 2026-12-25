@@ -17,6 +17,9 @@ export const library: Messages["library"] = {
   verifyHint: "Se hai spostato, rinominato o aggiunto audio a mano nella cartella MyNotes.",
   verifying: "Controllo dei file in corso…",
   verified: "File ricontrollati: la Raccolta è aggiornata. Non è partita nessuna trascrizione.",
+  /** Texts put in the folder by hand that are not TXT: `name` is one of the `n`. */
+  verifiedUnread: (name: string, n: number) =>
+    `File ricontrollati. ${n === 1 ? `«${name}» non è un TXT: per usarlo aggiungilo` : `${n} testi non sono TXT, per esempio «${name}»: per usarli aggiungili`} con «Importa audio o testi».`,
   verifyFailed: "Impossibile controllare i file. Riprova.",
   count: (shown: number, total: number) => (shown === total ? plural("it", total, { one: "1 lezione", other: `${total} lezioni` }) : `${shown} di ${total}`),
   results: (n: number) => plural("it", n, { one: "1 risultato", other: `${n} risultati` }),

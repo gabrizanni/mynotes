@@ -1177,7 +1177,8 @@ export const methods = {
       .refine((value) => !(value.join && value.replace), { message: "Join the texts or replace the old one" }),
     result: cli(transcriptImportSchema),
   },
-  "library.verify": { params: none, result: cli(okSchema) },
+  /** `not_read`: files the student put in the collection folder by hand that are texts, but not TXT: only an import reads them. */
+  "library.verify": { params: none, result: cli(okSchema.extend({ not_read: z.array(str).optional() })) },
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** Job lane: brings a recording that is only in the cloud onto this computer. */
   "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },
