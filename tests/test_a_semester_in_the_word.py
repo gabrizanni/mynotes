@@ -460,3 +460,16 @@ def test_an_earlier_version_comes_back_in_the_word_in_use(semester, tmp_path):
     places = {lecture: word for lecture, (_, word) in published_lessons(semester.workspace).items()}
     assert {Path(word) for lecture, word in places.items() if lecture[-2:] in {'01', '02'}} == {new}
     assert semester.add(4).word == new and 'MIA NOTA' in semester.lines(1)
+
+
+@pytest.mark.parametrize('side, theirs', [(1.0, True), (1.5, False), (4.0, False)])
+def test_only_narrower_margins_move_the_printable_area(tmp_path, side, theirs):
+    word = tmp_path / 'Economia.docx'
+    document = publication._new_document({}, {}); publication._marker(document, 'MYNOTES START OPS7-L01')
+    document.sections[0].left_margin = Cm(side); document.save(word)
+    def look(): publication._layout_report(word, ['page'], [('text', 1)], [], '', word)
+    if theirs:
+        look()
+    else:
+        with pytest.raises(publication.PublicationError, match='outside the printable area'):
+            look()

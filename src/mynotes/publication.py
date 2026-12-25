@@ -1734,16 +1734,19 @@ def _render_and_validate(docx: Path, output_dir: Path, *, timeout_seconds: float
     return _layout_report(pdf, pages, clipped, empty, soffice, docx)
 
 
-def _own_pages(document: Document) -> bool:
-    """True when the student chose the margins, in their own Word or in the one MyNotes made."""
-    return is_students(document) or any(margin is None or abs(margin.cm - 1.5) >= 0.01 for section in document.sections for margin in
-                                        (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin))
+def _narrow_margins(document: Document) -> bool:
+    """True when the student moved the text nearer to the edge than MyNotes does: the printable area is theirs."""
+    return any(margin is not None and margin.cm < 1.49 for section in document.sections for margin in
+               (section.top_margin, section.bottom_margin, section.left_margin, section.right_margin))
 
 
 def _layout_report(pdf: Path, pages: list, clipped: list, empty: list, soffice: str, docx: Path) -> dict[str, Any]:
     def numbers(values): return ', '.join(map(str, sorted(set(values))))
-    if (clipped or empty) and _own_pages(Document(docx)):
+    document = Document(docx) if clipped or empty else None
+    if document and GUEST in {style.name for style in document.styles}:
         clipped = empty = []  # Their margins and their blank pages.
+    elif clipped and _narrow_margins(document):
+        clipped = []
     if clipped:
         degrade(PublicationError(f'Rendered Word has {clipped[0][0]} outside the printable area at page {clipped[0][1]}'), 'layout_margin',
                 f'Nel Word qualcosa esce dal margine di stampa (pagina {numbers(page for _, page in clipped)}).')
