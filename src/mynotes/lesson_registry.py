@@ -983,6 +983,24 @@ def former_lectures(ws, lecture):
             if alias.startswith('lesson:') and alias != 'lesson:' + lecture and alias not in others}
 
 
+def identities(ws, lectures):
+    """{lecture: what its lesson keeps when its number changes}, for the numbers that a lesson has."""
+    return {lecture_key(row): {'id': row['id'], 'sources': [*row['recording_ids'], *row['transcript_ids']]}
+            for row in snapshot(ws)['lessons'].values() if not row['hidden'] and lecture_key(row) in lectures}
+
+
+def another_lesson(ws, lecture, kept):
+    """True when the notes that `identities` said were of `kept` are not, or may not be, of the lesson that has this number now."""
+    rows = list(snapshot(ws)['lessons'].values())
+    now = next((row for row in rows if not row['hidden'] and lecture_key(row) == lecture), {})
+    if kept:
+        owners = [row['id'] for row in rows if not row['hidden'] and {*kept['sources']} & {*row['recording_ids'], *row['transcript_ids']}]
+        return bool(now or owners) and now.get('id') not in (owners or [kept['id']])
+    # Notes of an earlier version do not say it: they are its own only if this number never changed hands.
+    return bool(now.get('sources_revision')) or any(
+        row is not now and ('lesson:' + lecture in row['aliases'] or lecture_key(row) == lecture) for row in rows)
+
+
 def inspect_imports(ws, paths):
     from .audio_sources import inspect_audio, settled
     from .recording_library import discover

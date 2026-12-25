@@ -18,6 +18,7 @@ from docx.oxml.ns import qn
 from lxml import etree
 
 from . import whole_lesson
+from .lesson_registry import another_lesson, assert_generation_allowed, former_lectures, identities
 from .publication import CourseWordMissing, CourseWordNotWritable, CourseWordUnreadable
 from .published_lessons import baseline_index, index_path as _index_path
 from .review_points import collecting, degrade, drain, summary
@@ -278,7 +279,6 @@ def merge_section(base, current, generated, base_doc, current_doc, generated_doc
 def _retire_old_numbers(workspace, lectures, code, current, generated):
     """Take out of the Word the sections these lessons had under another number. One edited by hand stays, and it is said."""
     from . import publication as pub
-    from .lesson_registry import former_lectures
     from .published_lessons import lessons_in, published_lessons
     published, retired = published_lessons(workspace), []
     for lecture, old in [(lecture, old) for lecture in lectures for old, taken in former_lectures(workspace, lecture).items() if not taken]:
@@ -340,21 +340,28 @@ def own_text(workspace, code, lecture):
         if found := _found(workspace, record['path'], record['sha256']):
             return found
     # The index is lost: the journal of the last update that wrote this lesson says the same.
-    return next(_own_texts(workspace, code, lecture), None)
+    return next(_own_texts(workspace, code, lecture), (None, None))[0]
 
 
 def _own_texts(workspace, code, lecture):
-    """The same proof for each update that wrote this lesson, the last one first. None where a Word is gone."""
+    """The same proof for each update that wrote this lesson, the last one first: (None where a Word is gone, whose notes they were)."""
     from . import publication as pub
     for transaction in pub._transactions(workspace, pub._target(pub._course(workspace.configuration_store().load(), code), workspace)):
         if transaction.get('status') != 'COMPLETED' or lecture not in transaction.get('lecture_ids', [transaction.get('lecture_id')]):
             continue
-        path, digest = transaction.get('candidate', ''), transaction.get('candidate_hash')
+        path, digest, lesson = transaction.get('candidate', ''), transaction.get('candidate_hash'), None
         if transaction.get('lecture_ids'):  # That candidate holds the student's edits as well: what was written is apart.
             candidate = _found(workspace, path, digest)
             validation = candidate and read_state(candidate.with_suffix('.validation.json')) or {}
             path, digest = validation.get('generated_baseline'), validation.get('generated_baseline_sha256')
-        yield _found(workspace, path, digest)
+            lesson = validation.get('lessons', {}).get(lecture)
+        yield _found(workspace, path, digest), lesson
+
+
+def _of_another_lesson(workspace, code, lecture):
+    """True when the text under this number was written for a lesson that has another number now, or that may have."""
+    kept = (baseline_index(workspace, code).get(lecture) or {}).get('lesson') or next(_own_texts(workspace, code, lecture), (None, None))[1]
+    return another_lesson(workspace, lecture, kept)
 
 
 def holds_edits(workspace, code, lecture, word):
@@ -421,7 +428,6 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     lectures = sorted(set(lecture.upper() for lecture in lectures), key=lambda value: parse_lecture_id(value)[1])
     if not lectures or len({parse_lecture_id(value)[0] for value in lectures}) != 1:
         raise pub.PublicationError('A cumulative update requires lessons from one course')
-    from .lesson_registry import assert_generation_allowed
     for lecture in lectures:
         course_code, number = parse_lecture_id(lecture)
         assert_generation_allowed(workspace, course_code, number)
@@ -474,7 +480,10 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
             applied.append(lecture); continue
         proof = own_text(workspace, code, lecture)
         base_doc = proof and Document(proof)
-        if whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
+        if _edited(workspace, code, lecture, current) and _of_another_lesson(workspace, code, lecture):
+            conflicts[lecture] = [{'code': 'another_lesson', 'reason': 'The section of this number may be of another lesson and has personal edits; it was preserved.'}]
+            merged = old
+        elif whole_lesson.worse(workspace, lecture, payloads[lecture][0], *(_length(_section(document, lecture)) for document in (current, generated))):
             conflicts[lecture] = [{'code': whole_lesson.CODE, 'reason': whole_lesson.said(payloads[lecture][0]['notes'])}]
             merged = old
         elif base_doc is None or not _section(base_doc, lecture):
@@ -483,8 +492,8 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
         else:
             merged, details = merge_section(_section(base_doc, lecture), old, _section(generated, lecture), base_doc, current, generated)
             # Word was open during the last update, and the student saved the text of before over it: that one is ours too.
-            for older in map(Document, filter(None, islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ())):
-                if _section(older, lecture):
+            for path, lesson in islice(_own_texts(workspace, code, lecture), 1, 6) if merged is None else ():
+                if path and _section(older := Document(path), lecture) and not another_lesson(workspace, lecture, lesson):
                     again, added = merge_section(_section(older, lecture), old, _section(generated, lecture), older, current, generated)
                     if again is not None:
                         merged, details = again, added
@@ -523,7 +532,7 @@ def build_course_revision(workspace, lectures, *, timeout_seconds=None, rebuild=
     validation = {'lecture_id': lectures[0], 'lecture_ids': applied, 'requested_lectures': lectures, 'mode': 'course_update', 'target': str(target),
         'candidate': str(output), 'candidate_hash': file_sha256(output), 'baseline_hash': baseline_hash,
         'source_candidate_hashes': sources, 'generated_baseline': str(raw), 'generated_baseline_sha256': file_sha256(raw),
-        'retired': retired, 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
+        'retired': retired, 'lessons': identities(workspace, applied), 'structure': structure, 'render': render, 'conflicts': conflicts, 'preserved_edits': preserved, 'review_points': points,
         'content_hashes': {l: pub._content_fingerprint(payloads[l][0]) for l in applied},
         'renderer_hash': pub.word_renderer_hash(), 'validated_at': now_compact_utc()}
     atomic_json_write(output.with_suffix('.validation.json'), validation)
@@ -587,7 +596,8 @@ def publish_course_revision(workspace, candidate_path):
                     values = (lecture, row[0] if row else payload.get('source_pack_hash', ''), 'PUBLISHED', actual.get('provider', requested.get('provider', 'unknown')), actual.get('model', requested.get('model', 'unknown')), actual.get('effort', requested.get('effort', 'unknown')), payload.get('quality', 'standard'), str(target), transaction['target_hash'], json.dumps(pack.get('availability', {}), sort_keys=True), now_compact_utc())
                     connection.execute('INSERT OR REPLACE INTO lesson_runs VALUES(?,?,?,?,?,?,?,?,?,?,?)', values)
                     connection.execute("UPDATE candidate_runs SET status='PUBLISHED',candidate_hash=?,updated_at=? WHERE lecture_id=?", (file_sha256(path), now_compact_utc(), lecture))
-                    index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256']}
+                    index[lecture] = {'path': validation['generated_baseline'], 'sha256': validation['generated_baseline_sha256'],
+                                      'lesson': validation.get('lessons', {}).get(lecture)}
                 for lecture in validation.get('retired', []):
                     connection.execute("UPDATE lesson_runs SET status='RENUMBERED',updated_at=? WHERE lecture_id=?", (now_compact_utc(), lecture))
                     index.pop(lecture, None)
@@ -666,7 +676,6 @@ def update_course(workspace, lectures, *, timeout_seconds=None, before_publish=N
     from . import publication as pub
     if isinstance(lectures, str): lectures = [lectures]
     lectures = [value.upper() for value in lectures]
-    from .lesson_registry import assert_generation_allowed
     for lecture in lectures:
         course_code, number = parse_lecture_id(lecture)
         assert_generation_allowed(workspace, course_code, number)

@@ -123,3 +123,70 @@ def test_a_lesson_from_local_texts_is_undone_and_comes_back_free(semester, tmp_p
     assert ask(redo=True, accept_current_word=True)['status'] == 'PUBLISHED' and writer.calls == 2
     assert 'MIA NOTA' in semester.lines() and 'Testo rifatto 2.' in semester.lines(1)
     assert semester.undo().status == 'UNDONE' and Path(semester.word).read_bytes() == kept
+
+
+def renumber(semester, number, new, conflict=None):
+    row = semester.student.lesson(semester.code, number)
+    edit = {'action': 'update', 'id': row['id'], 'patch': {'number': new}, **({'conflict': conflict} if conflict else {})}
+    token = semester.student.call('library.editLesson', edit={**edit, 'preview': True}).data['token']
+    assert semester.student.call('library.editLesson', edit={**edit, 'token': token}).status == 'OK'
+
+
+def confirm(semester, number):
+    row = semester.student.lesson(semester.code, number)
+    assert semester.student.call('library.editLesson', edit={'action': 'review-sources', 'id': row['id'], 'recording': row['recording_ids'][0]}).status == 'OK'
+
+
+def as_written_by_050(semester):
+    """The baselines and the journals did not say whose notes they were."""
+    index = semester.workspace.state_dir / 'published-baselines' / f'{semester.code}.json'
+    index.write_text(json.dumps({lecture: {key: row[key] for key in ('path', 'sha256')} for lecture, row in json.loads(index.read_text()).items()}))
+    for path in semester.workspace.runs_dir.glob('_course_updates/*/*/*.validation.json'):
+        saved = json.loads(path.read_text()); saved.pop('lessons', None); path.write_text(json.dumps(saved))
+
+
+def at_the_end(semester, number, text):
+    def change(document):
+        _, last = publication._boundaries(document, semester.id(number))
+        list(document._body._element)[last].addprevious(document.add_paragraph(text)._p)
+    semester.edit(change)
+
+
+@pytest.mark.parametrize('saved_by', ['this version', '0.5.0'])
+@pytest.mark.parametrize('happened', ['a forgotten lesson', 'two swapped'])
+def test_a_note_stays_with_its_lesson_when_the_numbers_change(semester, happened, saved_by):
+    at_the_end(semester, 2, 'MIA NOTA sull’argomento 2')
+    if saved_by == '0.5.0':
+        as_written_by_050(semester)
+    if happened == 'two swapped':
+        renumber(semester, 1, 2, 'swap'); confirm(semester, 1); confirm(semester, 2)
+        semester.writer.topics.update({semester.id(1): 'argomento 2', semester.id(2): 'argomento 1'})
+        done = semester.again(2)
+    else:
+        renumber(semester, 2, 3); confirm(semester, 3)
+        semester.writer.topics.update({semester.id(2): 'argomento nuovo', semester.id(3): 'argomento 2'})
+        done = semester.add(2, 'la lezione dimenticata')
+    assert done.status == 'PERSONAL_CONTENT_CONFLICT' and 'personal_edits_kept' in done.points
+    assert 'può essere un’altra lezione' in str(done.data)
+    section = semester.lines(2)
+    assert 'MIA NOTA sull’argomento 2' in section and any(line.startswith('La scorta') and 'argomento 2' in line for line in section)
+
+
+@pytest.mark.parametrize('saved_by', ['this version', '0.5.0'])
+def test_a_section_without_edits_follows_the_numbers(semester, saved_by):
+    if saved_by == '0.5.0':
+        as_written_by_050(semester)
+    renumber(semester, 1, 2, 'swap'); confirm(semester, 1); confirm(semester, 2)
+    semester.writer.topics.update({semester.id(1): 'argomento 2', semester.id(2): 'argomento 1'})
+    for number in (1, 2):
+        assert semester.again(number).status.startswith('COMPLETED')
+    assert any('argomento 2' in line for line in semester.lines(1)) and any('argomento 1' in line for line in semester.lines(2))
+
+
+@pytest.mark.parametrize('saved_by', ['this version', '0.5.0'])
+def test_a_lesson_that_kept_its_number_is_merged(semester, saved_by):
+    semester.edit(remark())
+    if saved_by == '0.5.0':
+        as_written_by_050(semester)
+    assert semester.again(1).status.startswith('COMPLETED')
+    assert 'MIA NOTA' in semester.lines(1) and any('versione 2' in line for line in semester.lines(1))
