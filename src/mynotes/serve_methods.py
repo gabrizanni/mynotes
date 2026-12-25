@@ -267,6 +267,8 @@ METHODS: tuple[Method, ...] = (
     Method("library.folder", "slow", (*QUEUE, "folder"), (P("path", "--path", required=True),), summary="Managed folder."),
     Method("library.relink", "slow", (*QUEUE, "relink"), (P("recordingId", "--recording", required=True),
            P("path", "--path", required=True)), summary="Point a recording to a moved file."),
+    Method("library.playable", "slow", (*QUEUE, "playable"), (P("path", "--path", required=True),),
+           summary="A WAV copy of one recording, for a player that does not know its format."),
     Method("library.download", "job", (*QUEUE, "download"), (P("recordingId", "--recording", required=True),),
            summary="Make a cloud-backed recording local."),
     Method("library.associate", "slow", (*QUEUE, "associate"), (P("recordingId", "--recording", required=True),

@@ -322,7 +322,11 @@ async function play(step: Do): Promise<void> {
     await w.click(t.common.lesson(2), true);
     await w.see(t.lesson.player.keys);
     await w.click(t.lesson.player.play, true).catch(() => undefined);
-    await w.until("the sound, or why there is none", (state) => /0:0[2-9]/.test(state.text) || state.text.includes(t.lesson.player.failed), 15);
+    // The AppImage does not know AAC: the engine makes a WAV first.
+    await w.until("the sound", (state) => {
+      if (state.text.includes(t.lesson.player.failed)) throw new Error("the recording does not play");
+      return /0:0[2-9]/.test(state.text);
+    }, 40);
   });
   await openWord(step, args.get("--lesson") ?? "");
 }

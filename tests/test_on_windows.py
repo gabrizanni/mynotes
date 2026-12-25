@@ -1,5 +1,6 @@
 """What Windows does otherwise: short paths, files that are open, names it refuses, updates over the old version, sleep."""
 import ast
+import errno
 import importlib.util
 import json
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from mynotes import batch_documents, execution, notes_run, onboarding, publication, rpc_job, utils
+from mynotes import batch_documents, execution, notes_run, onboarding, publication, refusals, rpc_job, utils
 from mynotes.utils import checkpoint_folder
 from test_autonomous_organization import prepared
 from test_publication import fake_render
@@ -114,6 +115,21 @@ def test_a_windows_update_leaves_nothing_of_the_version_before():
     assert removed == ["desktop", r"runtime\Lib\site-packages\mynotes", r"runtime\Lib\site-packages\*.dist-info"]
     prepare = script.partition("function PrepareToInstall")[2].partition("\nend;")[0]
     assert prepare.index("MaintainCapture('quiesce'") < prepare.index("EngineIsRunning")
+
+
+def test_the_windows_installer_says_everything_in_the_two_languages_of_the_app():
+    script = (Path(__file__).parents[1] / "windows/setup/MyNotes.iss").read_text(encoding="utf-8-sig")
+    said = {lang: set(re.findall(rf"^{lang}\.(\w+)=\S", script, re.MULTILINE)) for lang in ("en", "it")}
+    assert said["en"] == said["it"] >= set(re.findall(r"CustomMessage\('(\w+)'\)", script)) | {"SetupAppRunningError", "UninstallAppRunningError"}
+    assert re.findall(r"RaiseException\('|MsgBox\('|Result := '[A-Z]", script) == []
+
+
+@pytest.mark.parametrize("number", [39, 112, 1295])
+def test_every_full_disk_of_windows_is_a_full_disk(number):
+    """Python gives an errno of its own only to the second."""
+    error = OSError(errno.EINVAL, "disk")
+    error.winerror = number
+    assert refusals.disk_full(error) and refusals.told(error)[0] == "DISK_FULL"
 
 
 def test_the_windows_installer_carries_one_app_and_knows_when_it_is_open(tmp_path, monkeypatch):

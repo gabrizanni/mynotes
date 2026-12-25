@@ -1205,6 +1205,7 @@ most 80 characters. `message` is 1 to 20 000 characters.
 | `library.inspectAudio` | slow | `paths`: json | `{exitCode, data}` of `mynotes transcription-queue inspect-audio` (see Editing a lesson and importing audio) | — | -32602, -32001 |
 | `library.lessons` | fast | — | `{exitCode, data}` of `mynotes transcription-queue lessons` | — | -32602, -32001 |
 | `library.list` | fast; slow with `sync` | `query`?: string<br>`date`?: string<br>`course`?: string<br>`sync`?: boolean | `{exitCode, data}` of `mynotes transcription-queue library`, computed in-process | — | -32602, -32001 |
+| `library.playable` | slow | `path`: string | `{exitCode, data: {status, path}}` of `mynotes transcription-queue playable`: a WAV copy of the recording at `path`, in `state/listening` of the workspace, for a player that does not know its format (the AppImage with AAC). The next copy takes its place | — | -32602, -32001 |
 | `library.preferAudio` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prefer-audio` | — | -32602, -32001 |
 | `library.prepareTrash` | slow | `recordingId`: string | `{exitCode, data}` of `mynotes transcription-queue prepare-trash` | — | -32602, -32001 |
 | `library.readNames` | fast | `names`: string[] | `{exitCode: 0, data: {names: [{name, course, lesson, sure}]}}`, computed in-process: what the library reads in each file name. With `sure` false `course` is only a proposal, and `lesson` is always the number to propose; both can be `null` | — | -32602, -32001 |

@@ -30,6 +30,7 @@ describe("native commands", () => {
 
   it("reads the recording itself on Linux, whose players open no asset address", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15");
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
     const sound = new Blob(["sound"], { type: "audio/mp4" });
     const read = vi.fn(() => Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(sound) }));
     const copy = vi.fn(() => "blob:tauri://localhost/1");
@@ -41,6 +42,26 @@ describe("native commands", () => {
     expect(copy).toHaveBeenCalledWith(sound);
     read.mockResolvedValue({ ok: false, status: 403, blob: () => Promise.resolve(sound) });
     await expect(native.playableUrl("/srv/rec/STAT-L01.m4a")).rejects.toThrow(/cannot be read/);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("asks the engine for a WAV where the player does not know AAC, as in the AppImage", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15");
+    const known = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("");
+    const read = vi.fn((_url: string) => Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob(["sound"])) }));
+    vi.stubGlobal("fetch", read);
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL: () => "blob:tauri://localhost/2" }));
+    const wav = "/srv/ws/state/listening/0123456789abcdef.wav";
+    invoke.mockImplementation((name, args) => Promise.resolve(name === "rpc_call" ? { exitCode: 0, data: { status: "OK", path: wav } } : (args as { path: string }).path));
+    const asked = () => invoke.mock.calls.filter(([name]) => name === "rpc_call").map(([, args]) => args);
+    expect(await native.playableUrl("/srv/rec/STAT-L01.m4a")).toBe("blob:tauri://localhost/2");
+    expect(asked()).toEqual([{ method: "library.playable", params: { path: "/srv/rec/STAT-L01.m4a" } }]);
+    expect(read).toHaveBeenLastCalledWith(`asset://localhost/${encodeURIComponent(wav)}`);
+    await native.playableUrl("/srv/rec/voice.MP3"); // Every GStreamer knows it.
+    known.mockReturnValue("maybe"); // The .deb, with its decoder.
+    await native.playableUrl("/srv/rec/STAT-L01.m4a");
+    expect(asked()).toHaveLength(1);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });

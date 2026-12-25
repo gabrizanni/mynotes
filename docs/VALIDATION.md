@@ -1,12 +1,12 @@
 # What was tried, and what was not
 
 A passing test, a real request, a page seen in Microsoft Word and a real classroom are four different
-proofs. This page says which one each part of 0.5.1 has. The records of earlier versions are in
+proofs. This page says which one each part of 0.5.2 has. The records of earlier versions are in
 `docs/VALIDATION.md` of tag `v0.4.1`.
 
 | Part | Tried | Not tried |
 | --- | --- | --- |
-| Writing a lesson | One real lecture of 18,000 words with Gemini 4 Hydrogen, GPT Luna and GPT Terra; three real lessons one after the other; other long lectures replayed from saved answers. The instructions of 0.5.1: tried on nine real lectures of four courses with GPT-6.1 Terra and Gemini 4 Hydrogen, their last text on four of them, one per course; each read blind beside transcript and slides by another model; 1 to 3 minutes a lecture | A student who reads the notes and says what is missing. How much two runs of the same lecture differ. Claude with these instructions. The ten minutes are a target, not an average |
+| Writing a lesson | One real lecture of 18,000 words with Gemini 4 Hydrogen, GPT Luna and GPT Terra; three real lessons one after the other; other long lectures replayed from saved answers. The instructions of the notes, the same since 0.5.1: tried on nine real lectures of four courses with GPT-6.1 Terra and Gemini 4 Hydrogen, their last text on four of them, one per course; each read blind beside transcript and slides by another model; 1 to 3 minutes a lecture | A student who reads the notes and says what is missing. How much two runs of the same lecture differ. Claude with these instructions. The ten minutes are a target, not an average |
 | Stops and resumes | A job stopped at each of its two hundred or so writes to disk, with a fake agent; full disk, lost network, crash, restart | Every way a real agent can fail |
 | The course Word | Automatic tests on synthetic documents, rendered with LibreOffice; two courses of 25 lessons with a student who writes in them, in random order: no edit lost, every undo gives back the same file | A complete review of the pages in Microsoft Word |
 | Figures without the rest of the slide | About 800 crops from 50 decks that the rule had not been written on, looked at one by one: four were wrong, and are fixed. Three real lectures written with it | Every kind of slide: a rare wrong crop is still possible. The caption names the slide |

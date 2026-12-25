@@ -1180,7 +1180,7 @@ def change_job(workspace, identifier, action):
 def add_parser(subparsers):
     parser = subparsers.add_parser("transcription-queue", help="local recording transcription queue")
     commands = parser.add_subparsers(dest="queue_command", required=True)
-    for action in ("library", "transcripts", "rename-transcript", "enqueue", "status", "pause", "resume", "clear", "configure", "heartbeat", "close", "retry", "restart", "recover", "remove", "cancel", "finish", "folder", "relink", "download", "associate", "rename", "inspect-audio", "import-audio", "prefer-audio", "exclude-audio", "restore-audio", "prepare-trash", "associate-audio", "verify-library", "lessons", "lesson-edit", "course-profile", "run", "worker"):
+    for action in ("library", "transcripts", "rename-transcript", "enqueue", "status", "pause", "resume", "clear", "configure", "heartbeat", "close", "retry", "restart", "recover", "remove", "cancel", "finish", "folder", "relink", "download", "associate", "rename", "playable", "inspect-audio", "import-audio", "prefer-audio", "exclude-audio", "restore-audio", "prepare-trash", "associate-audio", "verify-library", "lessons", "lesson-edit", "course-profile", "run", "worker"):
         command = commands.add_parser(action)
         command.add_argument("--workspace")
         command.add_argument("--json", action="store_true")
@@ -1214,7 +1214,7 @@ def add_parser(subparsers):
             command.add_argument("--session", required=True)
         if action in {"worker", "retry", "restart", "recover", "remove", "cancel"}:
             command.add_argument("--job", required=True)
-        if action in {'folder', 'relink'}:
+        if action in {'folder', 'relink', 'playable'}:
             command.add_argument('--path', required=True)
         if action in {'finish', 'relink', 'download', 'associate'}:
             command.add_argument('--recording', required=True)
@@ -1333,6 +1333,9 @@ def run_cli(args):
         from .capture_associations import assign
         from .capture import CaptureStore
         value = assign(CaptureStore(ws), {'assignments': [{'recordingID': args.recording, 'courseCode': args.course, 'lessonNumber': args.lesson}]})
+    elif action == 'playable':
+        from .audio_sources import playable
+        value = {'status': 'OK', 'path': str(playable(ws, args.path))}
     elif action == 'relink':
         from .recording_library import relink
         value = relink(ws, args.recording, args.path)

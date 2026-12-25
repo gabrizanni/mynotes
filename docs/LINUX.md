@@ -6,8 +6,8 @@ comando: trascrizione locale con whisper.cpp sulla CPU (modello
 LibreOffice di sistema, e Capture come servizio utente systemd che registra le
 lezioni del calendario anche a interfaccia chiusa, con PipeWire (`pw-record`)
 o, in alternativa, `ffmpeg -f pulse`. I dati privati restano in
-`~/.local/share/mynotes`. L'app in `desktop/` funziona anche su Linux, ma si
-compila dal codice: non c'è ancora un pacchetto da scaricare. La tabella qui sotto distingue ciò che è stato provato su una macchina reale da ciò che
+`~/.local/share/mynotes`. L'app è la stessa del Mac: una [release](https://github.com/gabrizanni/mynotes/releases) porta i pacchetti
+di prova `.deb` (Ubuntu 24.04, consigliato) e AppImage. La tabella qui sotto distingue ciò che è stato provato su una macchina reale da ciò che
 non lo è ancora.
 
 ## What runs on Linux
@@ -119,8 +119,9 @@ session with its tray and notifications, a real agent, a long lesson, and every 
 
 ## Known limits
 
-- The AppImage plays a WAV and does not play the recordings of MyNotes, which are AAC: it carries no
-  decoder for it. The `.deb` does, with `gstreamer1.0-libav`, which it recommends.
+- The AppImage carries no decoder for AAC, which is what MyNotes records: before it plays a recording the engine
+  makes a WAV of it, that takes a few seconds and about 2 MB a minute, and only the last one is kept. The `.deb` plays
+  the recording itself, with `gstreamer1.0-libav`, which it recommends.
 - On a desktop that shows no icons near the clock (GNOME without its AppIndicator extension), closing the window
   leaves MyNotes open. Opening it again brings the window back.
 - MyNotes does not pass a thread count, so whisper.cpp uses its default of 4.

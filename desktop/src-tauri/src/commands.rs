@@ -137,7 +137,14 @@ pub async fn rpc_call(
         return Err(CommandError::new(codes::INVALID_PARAMS, "params must be an object"));
     }
     state.session.observe(&method, params.as_ref());
-    state.supervisor.call(&method, params).await.map_err(CommandError::from)
+    let answer = state.supervisor.call(&method, params).await.map_err(CommandError::from)?;
+    // The copy that the engine has just made for the player: only its folder joins the ones that may be heard.
+    if method == "library.playable" {
+        if let Some(folder) = answer["data"]["path"].as_str().and_then(|path| std::path::Path::new(path).parent()) {
+            state.roots.set_audio_folders("copy", &[folder.to_path_buf()]);
+        }
+    }
+    Ok(answer)
 }
 
 #[tauri::command]

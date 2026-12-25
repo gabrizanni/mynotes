@@ -154,7 +154,9 @@ real-app smoke test on Linux (Xvfb, `webkit2gtk-driver`, `tauri-driver`, `tests/
   `media-src`. Recordings are AAC: the .deb recommends `gstreamer1.0-libav`, which plays them. It
   recommends LibreOffice too, which makes the Word and has no part in the package. The AppImage
   sees no plugin of the computer, and a lesson with a recording left its window blank: it carries
-  the plugins of the build machine (`bundleMediaFramework`), without an AAC decoder.
+  the plugins of the build machine (`bundleMediaFramework`), without an AAC decoder. Where the
+  player does not know AAC the page asks the engine for a WAV (`library.playable`), and Rust adds
+  only the folder of that copy.
 - **Links and settings.** Install guides open in the browser through Rust (`open_external`:
   https only, on the guides' hosts). "Open settings" opens the microphone privacy pane on
   macOS and Windows and the first sound settings program found on Linux (GNOME Settings, KDE

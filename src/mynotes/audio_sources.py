@@ -226,6 +226,28 @@ def _picked(ws, source):
     return path
 
 
+def playable(ws, source):
+    """A WAV of a recording, for a computer whose player does not know its format, as the AppImage with AAC. Only the last one is kept."""
+    from .asr import normalize_audio
+    path = _picked(ws, source)
+    now = path.stat()
+    folder = ws.state_dir / 'listening'
+    copy = folder / f"{hashlib.sha256(f'{path.resolve()}|{now.st_mtime_ns}|{now.st_size}'.encode()).hexdigest()[:16]}.wav"
+    if not copy.is_file():
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        writing = folder / f'{uuid.uuid4().hex}.wav'
+        try:
+            normalize_audio(path, writing)
+            os.replace(writing, copy)
+        except FileNotFoundError:
+            if not copy.is_file(): raise  # Asked for twice at once: the other one is ready.
+        finally:
+            writing.unlink(missing_ok=True)
+    for other in folder.iterdir():
+        if other != copy: other.unlink(missing_ok=True)
+    return copy
+
+
 def settled(ws, sources):
     """The chosen files as they are once nobody writes them: one wait for all, before the library is locked."""
     from .ingestion import settle

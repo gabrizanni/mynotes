@@ -98,6 +98,7 @@ pub const METHODS: &[(&str, Lane)] = &[
     ("library.inspectAudio", Lane::Slow),
     ("library.lessons", Lane::Fast),
     ("library.list", Lane::Fast),
+    ("library.playable", Lane::Slow),
     ("library.preferAudio", Lane::Slow),
     ("library.prepareTrash", Lane::Slow),
     ("library.readNames", Lane::Fast),

@@ -50,8 +50,8 @@ def for_students(text: str) -> bool:
 
 
 def disk_full(error: BaseException) -> bool:
-    """The database has an error of its own for it, that is no damaged file."""
-    return (isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}
+    """The database has an error of its own for it, that is no damaged file; Windows has three, and Python knows only one of them."""
+    return (isinstance(error, OSError) and (error.errno in {errno.ENOSPC, errno.EDQUOT} or getattr(error, 'winerror', None) in {39, 112, 1295})
             or isinstance(error, sqlite3.Error) and getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_FULL)
 
 

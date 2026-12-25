@@ -1182,6 +1182,8 @@ export const methods = {
   "library.finish": { params: z.object({ recordingId: str }), result: cli(okSchema) },
   /** Job lane: brings a recording that is only in the cloud onto this computer. */
   "library.download": { params: z.object({ recordingId: str }), result: jobRefSchema },
+  /** A WAV of a recording, that every player opens (`playableUrl` in native.ts). */
+  "library.playable": { params: z.object({ path: str }), result: cli(okSchema.extend({ path: str })) },
   /** The file of this recording is at `path` now. The engine takes only the same audio, in the folder of the recordings. */
   "library.relink": { params: z.object({ recordingId: str, path: str }), result: cli(okSchema) },
   /** `prefer-audio`: use this recording for the lesson's transcription. */

@@ -20,6 +20,7 @@ import { listen } from "@tauri-apps/api/event";
 import { z } from "zod";
 
 import { toRpcError } from "./errors";
+import { methods } from "./schema";
 
 export const BACKEND_STATUS_EVENT = "backend://status";
 export const APP_ACTION_EVENT = "app://action";
@@ -83,18 +84,26 @@ export const onAppAction = (listener: (action: AppAction) => void) =>
 export const openPath = (path: string) => command("open_path", z.null(), { path });
 export const revealPath = (path: string) => command("reveal_path", z.null(), { path });
 
+/** What GStreamer decodes with the plugins that the AppImage carries. */
+const EVERY_PLAYER = /\.(wav|mp3|flac|ogg|oga|opus)$/i;
+
 /** The checked, canonical path of a recording the webview may play (`audio_source`). */
 export const audioSource = (path: string) => command("audio_source", z.string(), { path });
 
 /**
  * An asset-protocol URL for a local recording, once Rust has allowed that one file. The players of WebKitGTK open no
  * address of an app's own (WebKit bug 146351): on Linux the page reads the file and plays its copy, which the caller
- * lets go with `releaseUrl`.
+ * lets go with `releaseUrl`. The AppImage carries no decoder for AAC, which is what MyNotes records, and a computer may
+ * lack it too: there the engine makes a WAV first.
  */
 export async function playableUrl(path: string): Promise<string> {
-  const url = convertFileSrc(await audioSource(path));
-  if (!navigator.userAgent.includes("Linux")) return url;
-  const file = await fetch(url);
+  let source = await audioSource(path);
+  if (!navigator.userAgent.includes("Linux")) return convertFileSrc(source);
+  if (!EVERY_PLAYER.test(source) && new Audio().canPlayType('audio/mp4; codecs="mp4a.40.2"') === "") {
+    const { data } = await command("rpc_call", methods["library.playable"].result, { method: "library.playable", params: { path: source } });
+    source = await audioSource(data.path);
+  }
+  const file = await fetch(convertFileSrc(source));
   if (!file.ok) throw new Error(`the recording cannot be read: ${String(file.status)}`);
   return URL.createObjectURL(await file.blob());
 }

@@ -10,7 +10,7 @@ import av
 import pytest
 
 from mynotes import asr, transcription_queue as queue
-from mynotes.audio_sources import import_audio, inspect_audio
+from mynotes.audio_sources import import_audio, inspect_audio, playable
 from mynotes.configuration import AUDIO_TYPES, course_template
 from mynotes.course_links import OTHER_AUDIO, link_course_folder
 from mynotes.resources import default_configuration
@@ -132,3 +132,23 @@ def test_a_folder_of_files_that_are_not_read_says_why(ws, tmp_path):
     record(audio / 'Storia 4.amr')
     found = link_course_folder(ws, 'HIST', tmp_path / 'HIST', recordings=audio)['recordings_found']
     assert found['total'] == 1 and found['message'] == 'MyNotes non legge un file audio di questa cartella (.dvf): convertilo in M4A o MP3.'
+
+
+def test_a_recording_is_heard_also_where_the_player_does_not_know_its_format(ws, tmp_path):
+    """The AppImage has no decoder for AAC. The copy is not a recording of the library, and only the last one takes space."""
+    first, second = record(tmp_path / 'Storia 1.m4a'), record(tmp_path / 'Storia 2.m4a')
+    copy = playable(ws, str(first))
+    seconds, note = heard(copy)
+    assert abs(seconds - SECONDS) < 0.2 and abs(note - 440) < 5 and copy.parent == ws.state_dir / 'listening'
+    made = copy.stat().st_mtime_ns
+    assert playable(ws, str(first)) == copy and copy.stat().st_mtime_ns == made
+    other = playable(ws, str(second))
+    assert other != copy and list(copy.parent.iterdir()) == [other]
+    second.write_bytes(first.read_bytes() + b'\0')  # Another sound in the same place.
+    assert playable(ws, str(second)) != other
+    (tmp_path / 'Storia 3.m4a').write_bytes(b'not a sound')
+    with pytest.raises(asr.ASRError):
+        playable(ws, str(tmp_path / 'Storia 3.m4a'))
+    with pytest.raises(ValueError, match='non supportato'):
+        playable(ws, str(Path(__file__)))
+    assert len(list(copy.parent.iterdir())) == 1

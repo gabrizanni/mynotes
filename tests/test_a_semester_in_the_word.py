@@ -1209,16 +1209,19 @@ def test_one_bullet_that_the_student_numbered_does_not_number_the_others(tmp_pat
 
 @pytest.mark.skipif(os.name == 'nt', reason='permissions of Unix')
 def test_an_update_and_its_undo_change_only_what_is_written_in_the_word(semester):
-    word, labels = Path(semester.word), ['com.apple.metadata:_kMDItemUserTags', 'com.apple.metadata:kMDItemFinderComment']
+    """Its permissions, and the labels given to it in the Finder or in the file manager of Linux."""
+    word, mac = Path(semester.word), sys.platform == 'darwin'
+    labels = ['com.apple.metadata:_kMDItemUserTags', 'com.apple.metadata:kMDItemFinderComment'] if mac else ['user.xdg.tags', 'user.xdg.comment']
     def seen():
-        shown = [subprocess.run(['/usr/bin/xattr', '-p', name, word], capture_output=True, text=True).stdout.strip() for name in labels] if sys.platform == 'darwin' else []
+        shown = [subprocess.run(['/usr/bin/xattr', '-p', name, word], capture_output=True, text=True).stdout.strip() if mac
+                 else os.getxattr(word, name).decode() for name in labels]
         return oct(word.stat().st_mode & 0o777), shown
-    for name in labels if sys.platform == 'darwin' else ():
-        subprocess.run(['/usr/bin/xattr', '-w', name, 'da ripassare', word], check=True)
+    for name in labels:
+        subprocess.run(['/usr/bin/xattr', '-w', name, 'da ripassare', word], check=True) if mac else os.setxattr(word, name, b'da ripassare')
     word.chmod(0o444)
     before, content = seen(), word.read_bytes()
     semester.again(1)
-    assert 'versione 2' in ' '.join(semester.lines(1)) and seen() == before == ('0o444', ['da ripassare'] * (2 if sys.platform == 'darwin' else 0))
+    assert 'versione 2' in ' '.join(semester.lines(1)) and seen() == before == ('0o444', ['da ripassare'] * 2)
     word.chmod(0o664)
     assert semester.undo().status == 'UNDONE' and word.read_bytes() == content and seen() == ('0o664', before[1])
     kept = publication.publication_history(semester.workspace, semester.code)[0]

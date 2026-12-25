@@ -44,8 +44,8 @@ never sees your password. [Privacy](docs/PRIVACY.md)
 
 ## Other systems
 
-- **Linux x86-64**: works from a source checkout. [Linux](docs/LINUX.md)
-- **Windows 11 x64**: still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Acceptance list](windows/PARITY.md)
+- **Linux x86-64**: the same app, still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Linux](docs/LINUX.md)
+- **Windows 11 x64**: the same app, still being checked on real computers; a [release](https://github.com/gabrizanni/mynotes/releases) says if it has a package to try. [Acceptance list](windows/PARITY.md)
 
 ## For developers
 

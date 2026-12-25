@@ -106,6 +106,7 @@ export const outcomes: Readonly<Record<CommandMethod, Outcome>> = {
   "library.verify": { done: ["OK"] },
   "library.finish": { done: ["OK"] },
   "library.preferAudio": { done: ["OK"] },
+  "library.playable": { done: ["OK"] },
   "library.relink": { done: ["OK"] },
   "library.excludeAudio": { done: ["OK"] },
   "library.restoreAudio": { done: ["OK"] },

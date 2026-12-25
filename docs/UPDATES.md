@@ -16,8 +16,8 @@ Word
 
 Notes
 - When the disk is full, an answer that you have paid for is not lost: MyNotes takes its space before asking, and picks
-  up the saved answer without asking again. It also always says that the disk is full, never that a file is
-  damaged.
+  up the saved answer without asking again. It also always says that the disk is full, also in the words of
+  Windows, never that a file is damaged.
 - After a lesson changes number, a new lesson with the old number is written from its own recording, and the one that
   moved is heard under its new number, whatever the name of the file says.
 - If most of a lecture is in another language than the one of its course, MyNotes warns you sooner, before the notes.
@@ -27,7 +27,8 @@ App
   the notes yet, and offers to transcribe it.
 - The final notice names only the lessons that are really in the Word.
 - **Verify files** names the texts that you put in the folder by hand and that need **Import**.
-- On the Mac the menu of the microphone and its notifications are in Italian.
+- Closer on the three systems: the menu of the microphone on the Mac and the installer of Windows speak Italian too, the
+  AppImage of Linux plays the recordings of MyNotes, and on Linux an update keeps the tags of the Word as on the Mac.
 - **Record now** is in Today also while a lecture waits for its notes.
 - Settings does not ask again about a microphone test that you have already confirmed.
 

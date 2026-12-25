@@ -1,4 +1,4 @@
-#ifndef StageDir
+﻿#ifndef StageDir
   #error StageDir must refer to a verified build
 #endif
 #ifndef OutputFolder
@@ -33,10 +33,30 @@ AppMutex=MyNotes.Windows.Desktop.Running,io.github.gabrizanni.mynotes.desktop-si
 SetupIconFile=..\..\desktop\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\desktop\mynotes-desktop.exe
 LicenseFile={#StageDir}\LICENSE
+; In the language of Windows, without asking.
+ShowLanguageDialog=no
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "it"; MessagesFile: "compiler:Languages\Italian.isl"
 
 [Messages]
-SetupAppRunningError=MyNotes is open. Closing its window is not enough: right-click its icon near the clock and choose Quit MyNotes.%n%nThen click OK to continue, or Cancel to change nothing.
-UninstallAppRunningError=MyNotes is open. Closing its window is not enough: right-click its icon near the clock and choose Quit MyNotes.%n%nThen click OK to continue, or Cancel to change nothing.
+en.SetupAppRunningError=MyNotes is open. Closing its window is not enough: right-click its icon near the clock and choose Quit MyNotes.%n%nThen click OK to continue, or Cancel to change nothing.
+it.SetupAppRunningError=MyNotes è aperto. Chiudere la finestra non basta: premi con il tasto destro la sua icona vicino all'orologio e scegli Esci da MyNotes.%n%nPoi premi OK per continuare, o Annulla per non cambiare nulla.
+en.UninstallAppRunningError=MyNotes is open. Closing its window is not enough: right-click its icon near the clock and choose Quit MyNotes.%n%nThen click OK to continue, or Cancel to change nothing.
+it.UninstallAppRunningError=MyNotes è aperto. Chiudere la finestra non basta: premi con il tasto destro la sua icona vicino all'orologio e scegli Esci da MyNotes.%n%nPoi premi OK per continuare, o Annulla per non cambiare nulla.
+
+[CustomMessages]
+en.EngineBusy=MyNotes is still transcribing or writing notes, also with its window closed. Wait for it to finish and try again.
+it.EngineBusy=MyNotes sta ancora trascrivendo o scrivendo appunti, anche con la finestra chiusa. Aspetta che finisca e riprova.
+en.CaptureBusy=MyNotes is recording or saving audio, or another installer is running. Wait for it to finish and try again.
+it.CaptureBusy=MyNotes sta registrando o salvando l'audio, oppure è aperta un'altra installazione. Aspetta che finisca e riprova.
+en.CaptureNotPaused=Setup could not pause the recorder of MyNotes. Restart Windows and try again.
+it.CaptureNotPaused=Il registratore di MyNotes non si è fermato. Riavvia Windows e riprova.
+en.CaptureNotRestarted=MyNotes is installed, but its recorder did not start again. Turn it on in the Settings of MyNotes.
+it.CaptureNotRestarted=MyNotes è installato, ma il registratore non è ripartito. Accendilo dalle Impostazioni di MyNotes.
+en.CaptureNotRemoved=The recorder of MyNotes could not be removed. Restart Windows and try again.
+it.CaptureNotRemoved=Il registratore di MyNotes non si è potuto togliere. Riavvia Windows e riprova.
 
 [InstallDelete]
 ; An update writes over the installed version: without this, what a new version no longer has stays importable,
@@ -62,8 +82,6 @@ Type: filesandordirs; Name: "{app}\runtime"
 [Code]
 const
   InvalidHandle = -1;
-  EngineBusyMessage = 'MyNotes is still transcribing or writing notes, also with its window closed. Wait for it to finish and try again.';
-  BusyMessage = 'MyNotes Capture is recording or exporting audio, or another installer is running. Wait for it to finish and try again.';
 
 var
   CaptureUpdateHandle: Int64;
@@ -151,7 +169,7 @@ begin
   Result := '';
   if not AcquireCaptureLease then
   begin
-    Result := BusyMessage;
+    Result := CustomMessage('CaptureBusy');
     Exit;
   end;
   if FileExists(ExpandConstant('{app}\runtime\python.exe')) and not RestartCapture then
@@ -160,7 +178,7 @@ begin
       ((State <> 'ENABLED') and (State <> 'DISABLED') and (State <> 'ABSENT')) then
     begin
       ReleaseCaptureLease;
-      Result := 'Setup could not pause the installed MyNotes Capture task. See the Setup log.';
+      Result := CustomMessage('CaptureNotPaused');
       Exit;
     end;
     RestartCapture := State = 'ENABLED';
@@ -168,7 +186,7 @@ begin
   if EngineIsRunning then
   begin
     ReleaseCaptureLease;
-    Result := EngineBusyMessage;
+    Result := CustomMessage('EngineBusy');
   end;
 end;
 
@@ -181,7 +199,7 @@ begin
   Restart := RestartCapture;
   RestartCapture := False;
   if Restart and not MaintainCapture('resume', State) then
-    RaiseException('Setup could not restart MyNotes Capture. Enable Capture again in MyNotes.');
+    RaiseException(CustomMessage('CaptureNotRestarted'));
 end;
 
 { As soon as the files are in place: the last page can stay open for hours, and the app starts from it. }
@@ -200,7 +218,7 @@ function InitializeUninstall: Boolean;
 begin
   Result := not EngineIsRunning;
   if not Result then
-    SuppressibleMsgBox(EngineBusyMessage, mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(CustomMessage('EngineBusy'), mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -210,9 +228,9 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     if not AcquireCaptureLease then
-      RaiseException(BusyMessage);
+      RaiseException(CustomMessage('CaptureBusy'));
     if not MaintainCapture('remove', State) then
-      RaiseException('Uninstall could not remove the MyNotes Capture task. See the Setup log.');
+      RaiseException(CustomMessage('CaptureNotRemoved'));
   end;
 end;
 
